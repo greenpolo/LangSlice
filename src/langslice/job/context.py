@@ -12,7 +12,7 @@ from langslice.job.atlas import Atlas
 from langslice.job.caller import SCRIPT_CALLER, Call
 from langslice.job.exchange import Exchange
 from langslice.job.pictures import Pictures
-from langslice.job.section import Grids, Reach, Records, Section, section_of
+from langslice.job.section import Reach, Records, Section, section_of
 from langslice.job.writes import Writes
 
 if TYPE_CHECKING:
@@ -26,8 +26,7 @@ class ToolContext:
         self._run = run
         self._call = Call(call)
         self._records = Records(run)
-        grids = Grids(run, self._records)
-        self._reach = Reach(run, self._records, grids, self._call)
+        self._reach = Reach(run, self._records, self._call)
         self.atlas = Atlas(run, self._records)
         self.exchange = Exchange(self._reach, self.section)
         self.writes = Writes(self._reach)

@@ -5,6 +5,10 @@ A tool's reply gives its pictures as saved ``Picture`` objects.
 
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
 from tests.slab_job import POSITIONS, slab_job
 
 FIRST, SECOND, THIRD = POSITIONS
@@ -25,3 +29,18 @@ def test_a_replys_pictures_are_saved_pictures_a_sheet_takes() -> None:
         assert job.zoom(picture=sheet.number, box=[10, 30, 100, 120])["status"] == "ok"
         idle = job.status()
         assert idle.pictures == [] and "pictures" not in idle
+
+
+def test_a_mirrored_transform_keeps_its_size_in_the_planes_picture() -> None:
+    from types import SimpleNamespace
+
+    from langslice.core.pictures.look import section_size
+
+    def held(scale_x: float, scale_y: float) -> Any:
+        knobs = SimpleNamespace(scale_x=scale_x, scale_y=scale_y)
+        return SimpleNamespace(transform=SimpleNamespace(physical=knobs))
+
+    assert section_size(held(1.2, 1.2)) == pytest.approx(1.2)
+    assert section_size(held(1.2, -1.2)) == pytest.approx(1.2)
+    assert section_size(held(-0.8, 0.8)) == pytest.approx(0.8)
+    assert section_size(SimpleNamespace(transform=None)) == 1.0

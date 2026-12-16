@@ -11,7 +11,6 @@ from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
-    from langslice.core.stack.deformation import DeformationRef
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
@@ -66,8 +65,16 @@ class Placed:
         return self.job.persist
 
     def warp(self, section: Section) -> tuple[DeformableRecord | None, str | None]:
-        """The section's applied deformation and its stored folder (:func:`applied_warp`)."""
-        return applied_warp(self.job, self.state, section)
+        """The section's applied deformation and its stored folder, ``(None, None)`` without one;
+        ``ValueError`` when the record it names cannot be read."""
+        from langslice.core.stack.record_store import applied
+
+        try:
+            loaded = self.job.deformations.applied_record(self.state, section)
+        except RefusedError as exc:
+            raise ValueError(exc.message or str(exc)) from exc
+        held = applied(self.state, section)
+        return loaded, None if loaded is None or held is None else held.record or None
 
 
 class Exporter(Protocol):
@@ -102,32 +109,6 @@ def placed(job: Job, workspace: Workspace) -> Placed:
     with job.writing():
         state = copy.deepcopy(job.state)
     return Placed(job, workspace, state)
-
-
-def applied_deformation(state: Stack, section: Section) -> DeformationRef | None:
-    """The section's deformation as it stands on its current placement, or None."""
-    from langslice.core.stack.record_store import linear_key
-
-    held = section.deformation
-    if held is None or held.linear_key != linear_key(state, section):
-        return None
-    return held
-
-
-def applied_warp(
-    job: Job, state: Stack, section: Section
-) -> tuple[DeformableRecord | None, str | None]:
-    """The section's applied deformation record (None: linear) and folder; ValueError if unread."""
-    held = applied_deformation(state, section)
-    if held is None:
-        return None, None
-    try:
-        loaded = job.deformations.get(section.id, held.key or "")
-    except RefusedError as exc:
-        raise ValueError(exc.message or str(exc)) from exc
-    if loaded is None:
-        raise ValueError("its applied deformation record cannot be read")
-    return loaded, held.record or None
 
 
 def nothing_placed(skipped: list[dict[str, str]] | None = None) -> RefusedError:

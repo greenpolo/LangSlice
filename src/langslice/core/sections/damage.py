@@ -24,7 +24,6 @@ from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.space import Plane
-from langslice.core.stack.record_store import fit_grid
 
 if TYPE_CHECKING:
     from langslice.core.pictures.frame import Frame
@@ -93,13 +92,17 @@ def side_pair_refusal(
     where closer to horizontal. Returns a ``PRECONDITION`` naming the pair to
     use; None when every side fits or the section has no usable placement.
     """
+    from langslice.core.maps.section_maps import section_frame
+
+    if section.transform is None:
+        return None
     try:
-        grid = fit_grid(state, workspace, section)
+        frame = section_frame(state, workspace, section)
     except ValueError:
         return None
-    placement = grid.placement
+    placement = frame.placement
     sides = sides_for(
-        names, placement.on(workspace.atlas), placement.plane_to_pixels(grid.mm_per_px)
+        names, placement.on(workspace.atlas), placement.plane_to_pixels(frame.fit_mm_per_px)
     )
     pair = None if sides is None else sides.shown_names
     for name in names:

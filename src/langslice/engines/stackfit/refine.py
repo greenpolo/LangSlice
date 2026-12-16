@@ -14,8 +14,6 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.engines.stackfit.search import (
-    PROBE,
-    PROBE_HINT,
     SEARCH,
     AngleSearch,
     DepthSearch,
@@ -25,7 +23,11 @@ from langslice.engines.stackfit.search import (
     _cosine,
     _move,
     _Teller,
+    atlas_grid,
+    check_per_pair,
     default_loss,
+    grid_maps,
+    placed_linear,
 )
 from langslice.job.activity import reported
 from langslice.job.proposal import Proposal
@@ -576,14 +578,10 @@ class _Descent:
         seed, row = pairs // n, pairs % n
         position = p["positions"].reshape(-1)[pairs]
         pitch, yaw = p["angles"][seed, 0], p["angles"][seed, 1]
-        to_um = plane_to_um(self.frame, position, pitch, yaw)
         held = self.held[row]
-        matrix, offset = held[:, :, :2], held[:, :, 2]
-        to_grid = self.sampler.to_grid
-        plane_grid = to_grid[:, :3] @ to_um
-        fit_grid = plane_grid[:, :, :2] @ matrix
-        grid_offset = (plane_grid[:, :, :2] @ offset[..., None])[..., 0] + plane_grid[:, :, 2]
-        grid_offset = grid_offset + to_grid[:, 3]
+        fit_grid, grid_offset = grid_maps(
+            self.sampler, plane_to_um(self.frame, position, pitch, yaw), held
+        )
         residual = p["residual"].reshape(-1)[pairs]
         log_scale = p["size"][seed] + residual - self.held_log_size[row]
         turn = p["turn"].reshape(-1)[pairs]
@@ -592,14 +590,7 @@ class _Descent:
         shift = p["shift"].reshape(-1, 2)[pairs]
         move = _move(turn, log_scale, stretch, skew)
         centre = self.centre[row]
-        pixel = fit_grid @ move
-        moved = (fit_grid @ (centre + shift)[..., None])[..., 0] + grid_offset
-        relative = self.fit_xy[row] - centre[:, None, None, :]
-        grid = torch.addcmul(
-            torch.addcmul(moved[:, None, None, :], relative[..., :1], pixel[:, None, None, :, 0]),
-            relative[..., 1:],
-            pixel[:, None, None, :, 1],
-        )
+        grid = atlas_grid(fit_grid, grid_offset, centre, shift, move, self.fit_xy[row])
         value = loss(self.sampler.at_grid(grid), images)
         if value.shape != (int(pairs.shape[0]),):
             raise RefusedError(
@@ -673,13 +664,7 @@ class _Descent:
         with torch.no_grad():
             together = float(self._batch(pairs, images, loss)[0][0])
             single = float(self._batch(pairs[:1], alone, loss)[0][0])
-        if not np.isclose(together, single, rtol=PROBE.rtol, atol=PROBE.atol):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                f"the loss of a pair changes with the other pairs of its batch ({single:.6g} "
-                f"alone, {together:.6g} among {int(pairs.shape[0])}): each pair's value comes "
-                f"from its own images and sample only{PROBE_HINT}",
-            )
+        check_per_pair(together, single, int(pairs.shape[0]))
 
     def run(self, loss: Loss) -> StackRefinement:
         self.check(loss)
@@ -749,14 +734,9 @@ class _Descent:
         device = self.centre.device
         per_section, totals = self._evaluate(loss, backward=False)
         linear = torch.empty((b * n, 2, 3), device=device)
-        bottom = torch.tensor([0.0, 0.0, 1.0], device=device)
         for pairs, images in zip(self.batches, self.pair_images, strict=True):
             _, move, shift, centre, held = self._batch(pairs, images, loss)
-            in_fit = torch.cat(
-                [move, (centre + shift - (move @ centre[..., None])[..., 0])[..., None]], -1
-            )
-            square = torch.cat([in_fit, bottom.expand(int(pairs.shape[0]), 1, 3)], dim=1)
-            linear[pairs] = held @ square
+            linear[pairs] = placed_linear(held, move, centre, shift)
         p = self.params
         positions = p["positions"].detach().cpu().numpy().astype(np.float64)
         if "log_spacing" in p:

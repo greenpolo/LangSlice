@@ -16,8 +16,9 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from langslice.core.geometry.image import Image
 from langslice.job.proposal import Proposal
-from langslice.job.section import Section, SectionRaster
+from langslice.job.section import Section
 
 
 class WarpField(torch.nn.Module):
@@ -54,7 +55,7 @@ class WarpField(torch.nn.Module):
 
 def warp_proposals(
     sections: Sequence[Section],
-    rasters: Sequence[SectionRaster],
+    rasters: Sequence[Image],
     native: torch.Tensor,
     *,
     note: str = "stack warp",

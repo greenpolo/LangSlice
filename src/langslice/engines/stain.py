@@ -13,7 +13,6 @@ import cv2
 import numpy as np
 
 from langslice.core.atlas.images import normalize_intensity
-from langslice.core.geometry.grids import WorkingGrid, sample_native, warp_affine
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import (
     MASK_THRESHOLD,
@@ -147,10 +146,11 @@ class Regrid:
     transform (an affine; bilinear), the labels and the moving mask by the nearest pixel, the
     fixed mask's weights area-averaged. The moving image's grid is the working grid placed in the
     moving space, so the initial transform still maps fixed points to moving points. The fixed
-    image is 2-D on a square-pixel grid.
+    image is 2-D on a square-pixel grid; the working grid is at least *least_px* pixels a side.
     """
 
     spacing_um: float = 20.0
+    least_px: int = 8
 
     def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
         """*inputs* on the working grid (``ValueError`` for inputs it cannot place)."""
@@ -160,16 +160,23 @@ class Regrid:
             raise ValueError("Regrid takes a 2-D fixed image on a square-pixel grid")
         fixed_values, moving_values = channels(fixed), channels(moving)
         size = fixed.size
-        grid = WorkingGrid.for_section(
-            (size[0], size[1]), float(spacing[0]), self.spacing_um / 1000.0
+        step = float(spacing[0])
+        factor = min(1.0, step / (self.spacing_um / 1000.0))
+        grid_size = (
+            max(self.least_px, int(round(size[0] * factor))),
+            max(self.least_px, int(round(size[1] * factor))),
         )
-        origin = np.asarray(grid.origin_mm) + fixed.origin
-        working = Image.grid((grid.size[1], grid.size[0]), _grid_affine(grid, origin))
+        sx, sy = step * size[0] / grid_size[0], step * size[1] / grid_size[1]
+        origin = np.array([0.5 * sx - 0.5 * step, 0.5 * sy - 0.5 * step]) + fixed.origin
+        working = Image.grid(
+            (grid_size[1], grid_size[0]),
+            np.array([[sx, 0.0, origin[0]], [0.0, sy, origin[1]], [0.0, 0.0, 1.0]]),
+        )
         initial = inputs.initial_transform or AffineTransform.identity(2)
         to_native = index_map(moving, initial, working)
         if to_native is None:
             raise ValueError("Regrid reads the moving image through an affine")
-        height, width = grid.size[1], grid.size[0]
+        height, width = grid_size[1], grid_size[0]
         yy, xx = np.indices((height, width), dtype=np.float64)
         coords = np.stack(
             [to_native[k, 0] * xx + to_native[k, 1] * yy + to_native[k, 2] for k in range(2)], -1
@@ -177,25 +184,32 @@ class Regrid:
         to_working = np.linalg.inv(to_native)
         on_moving = moving.affine @ to_native
         fixed_layers = [
-            grid.to_working(np.ascontiguousarray(fixed_values[..., k]))
+            _area_down(np.ascontiguousarray(fixed_values[..., k]), grid_size)
             for k in range(fixed_values.shape[-1])
         ]
         moving_layers = [
-            warp_affine(np.ascontiguousarray(moving_values[..., k]), to_working, grid.size)
+            cv2.warpAffine(
+                np.ascontiguousarray(moving_values[..., k]).astype(np.float32),
+                to_working[:2],
+                grid_size,
+                flags=cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=0,
+            )
             for k in range(moving_values.shape[-1])
         ]
         labels = None
         if inputs.labels is not None:
             native_labels = _on_grid(inputs.labels, moving.shape, "labels")
-            labels = Image(sample_native(native_labels, coords), on_moving)
+            labels = Image(_gathered(native_labels, coords), on_moving)
         fixed_mask = None
         if inputs.fixed_mask is not None:
             weights = _on_grid(inputs.fixed_mask, fixed.shape, "fixed_mask").astype(np.float32)
-            fixed_mask = grid.to_working(weights)
+            fixed_mask = _area_down(weights, grid_size)
         moving_mask = None
         if inputs.moving_mask is not None:
             left_out = ~_compared(inputs.moving_mask, moving.shape, "moving_mask")
-            moving_mask = ~sample_native(left_out, coords)
+            moving_mask = ~_gathered(left_out, coords)
         return replace(
             inputs,
             fixed=working.with_array(_stacked(fixed_layers)),
@@ -583,9 +597,23 @@ def _down_index(scale: tuple[float, float]) -> np.ndarray:
     return np.array([[sx, 0.0, 0.5 * sx - 0.5], [0.0, sy, 0.5 * sy - 0.5], [0.0, 0.0, 1.0]])
 
 
-def _grid_affine(grid: WorkingGrid, origin: np.ndarray) -> np.ndarray:
-    sx, sy = grid.spacing_mm
-    return np.array([[sx, 0.0, origin[0]], [0.0, sy, origin[1]], [0.0, 0.0, 1.0]])
+def _area_down(image: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """*image* area-averaged down to *size* ``(width, height)`` (as it is at that size)."""
+    if tuple(image.shape[1::-1]) == size:
+        return image
+    return cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+
+
+def _gathered(values: np.ndarray, coordinates: np.ndarray) -> np.ndarray:
+    """*values* gathered at ``(H, W, 2)`` ``[x, y]`` pixels by the nearest pixel, as stored
+    (ids keep every bit); 0 off the grid."""
+    x, y = coordinates[..., 0], coordinates[..., 1]
+    height, width = values.shape
+    ix, iy = np.rint(x).astype(np.int64), np.rint(y).astype(np.int64)
+    inside = (ix >= 0) & (ix < width) & (iy >= 0) & (iy < height)
+    result = np.zeros(x.shape, dtype=values.dtype)
+    result[inside] = values[iy[inside], ix[inside]]
+    return result
 
 
 def _stacked(layers: list[np.ndarray]) -> np.ndarray:

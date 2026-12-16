@@ -109,9 +109,9 @@ class Atlas:
             table = job.atlas.planes(depths[:, None], pitch_deg=np.array([0, 5, 10])[None, :])
             mm2 = table.areas_mm2(job.atlas.regions(["HF:left", "CPu:left"]))   # (125, 3, 2)
 
-            f = job.section("s14.png").frame(stain=True)
+            section = job.section("s14.png")
             here = job.atlas.planes(8.2, pitch_deg=-11)
-            labels = here.sample("annotation", xy=f.native_xy(M))   # the atlas on the section
+            labels = here.sample("annotation", xy=section.native_xy(M))   # the atlas on the section
 
             many = job.atlas.planes(positions, pitch_deg=pitches)   # (B,)
             values = many.sample("template", xy=xy, xy_per_plane=True, device="cuda")

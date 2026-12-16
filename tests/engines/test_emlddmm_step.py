@@ -1,13 +1,14 @@
-"""emlddmm's affine step follows the atlas's size, and a plane fit that stayed put says so."""
+"""emlddmm's affine step follows the atlas's size."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any, cast
 
+import numpy as np
 import pytest
 
-from langslice.engines.emlddmm_fit.run import schedule_of
+from langslice.engines.emlddmm_fit.api import SORTING_NAMES, stack_method
 from langslice.engines.emlddmm_fit.settings import atlas_spread, atlas_step_scale
 
 WAXHOLM_RAT_39UM = (1024 * 39.0, 512 * 39.0, 512 * 39.0)
@@ -25,18 +26,33 @@ def test_the_spread_of_a_box_is_its_volume_times_its_squared_extents_over_twelve
     )
 
 
-def schedule_on(extent_um: tuple[float, float, float], *, rigid: bool) -> Any:
-    stack = cast("Any", SimpleNamespace(weight_um=20.0, spacing_um=20.0))
-    return schedule_of(
-        stack, [10, 5, 2], 500.0, 10000.0, rigid=rigid, warp=True, atlas_extent=extent_um
+def method_on(extent_um: tuple[float, float, float], *, rigid: bool) -> Any:
+    stack = SimpleNamespace(
+        weight_um=20.0,
+        spacing_um=20.0,
+        white_slide=True,
+        images=np.zeros((1, 2, 2, 2)),
+        dy=np.array([0.0, 1.0, 0.0]),
+    )
+    return stack_method(
+        cast("Any", stack),
+        [10, 5, 2],
+        kernel_um=500.0,
+        warp_freedom=10000.0,
+        rigid=rigid,
+        warp=True,
+        atlas_extent_um=extent_um,
+        sorting=dict.fromkeys(SORTING_NAMES),
+        free_plane=False,
+        out_of_plane=False,
     )
 
 
-def test_the_affine_step_of_a_schedule_follows_the_atlas_and_stays_off_without_a_rigid_fit() -> (
+def test_the_affine_step_of_the_method_follows_the_atlas_and_stays_off_without_a_rigid_fit() -> (
     None
 ):
-    mouse = schedule_on(ALLEN_MOUSE_25UM, rigid=True)
-    rat = schedule_on(WAXHOLM_RAT_39UM, rigid=True)
-    assert mouse.affine_step == pytest.approx(1e7, rel=0.01)
-    assert rat.affine_step == pytest.approx(86.6e7, rel=0.01)
-    assert schedule_on(WAXHOLM_RAT_39UM, rigid=False).affine_step == 0.0
+    mouse = method_on(ALLEN_MOUSE_25UM, rigid=True)
+    rat = method_on(WAXHOLM_RAT_39UM, rigid=True)
+    assert mouse.affine_learning_rate == pytest.approx(1e7, rel=0.01)
+    assert rat.affine_learning_rate == pytest.approx(86.6e7, rel=0.01)
+    assert method_on(WAXHOLM_RAT_39UM, rigid=False).affine_learning_rate == 0.0

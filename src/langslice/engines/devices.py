@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from langslice.runtime.slots import on_gpu
 
@@ -16,6 +17,7 @@ __all__ = [
     "gpu_name",
     "on_gpu",
     "resolve_device",
+    "torch_device",
 ]
 
 AUTO = "auto"
@@ -43,6 +45,22 @@ def resolve_device(option: str) -> str:
     if option == GPU:
         return FIRST_GPU
     return option
+
+
+def torch_device(option: str) -> Any:
+    """The ``torch.device`` of a device option (:func:`resolve_device`, or ``mps``) for a run in
+    this process; ``RuntimeError`` for one torch here does not see."""
+    import torch
+
+    device = torch.device(resolve_device(option))
+    available = True
+    if device.type == GPU:
+        available = torch.cuda.is_available() and (device.index or 0) < torch.cuda.device_count()
+    elif device.type == "mps":
+        available = torch.backends.mps.is_available()
+    if not available:
+        raise RuntimeError(f"Requested device {option!r} is not available")
+    return device
 
 
 def gpu_name(device: str) -> str | None:

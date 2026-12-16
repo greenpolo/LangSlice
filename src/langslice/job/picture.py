@@ -15,6 +15,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
+    from langslice.job.views import PictureRecord
 
 ARRAY_PERCENTILE = 99.5
 
@@ -61,27 +62,40 @@ def saved(picture: Picture, name: str, folder: Path, caption: str | None) -> Pic
     )
 
 
+def saved_image(job: Job, record: PictureRecord) -> Image.Image | None:
+    """A saved picture's image: from memory (a dry run's newest), else its file; None when
+    neither holds it."""
+    from langslice.job.views import PICTURE_FILE
+
+    try:
+        if record.picture is not None:
+            return record.picture.image.convert("RGB")
+        if record.path:
+            path = Path(job.layout.resolve(record.path)) / PICTURE_FILE
+            if path.is_file():
+                with Image.open(path) as opened:
+                    return opened.convert("RGB")
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def saved_picture(
     job: Job, number: int, *, image: Image.Image | None = None, caption: str | None = None
 ) -> Picture:
-    """The job's saved picture *number*: its file read unless the *image* is
-    at hand, with the caption the index holds unless one is given.
+    """The job's saved picture *number*: its image read (:func:`saved_image`) unless the *image*
+    is at hand, with the caption the index holds unless one is given.
     ``RefusedError`` ``NOT_FOUND`` for a number the job has no picture of."""
     from langslice.job.views import PICTURE_FILE
 
     record = job.views.lookup(int(number))
     if record is None or not record.path:
         raise RefusedError(RefusalCode.NOT_FOUND, f"the job has no saved picture {number}")
-    path = Path(job.layout.resolve(record.path)) / PICTURE_FILE
     if image is None:
         job.views.flush()
-        try:
-            with Image.open(path) as opened:
-                image = opened.convert("RGB")
-        except OSError as exc:
-            raise RefusedError(
-                RefusalCode.NOT_FOUND, f"picture {number} has no file: {exc}"
-            ) from exc
+        image = saved_image(job, record)
+        if image is None:
+            raise RefusedError(RefusalCode.NOT_FOUND, f"picture {number} has no file")
     said = record.caption if caption is None else caption
     return Picture(
         image,
@@ -89,7 +103,7 @@ def saved_picture(
         sections=tuple(record.sections),
         mode=record.mode,
         number=int(record.seq),
-        path=path,
+        path=Path(job.layout.resolve(record.path)) / PICTURE_FILE,
         saved_as=record.name,
     )
 
@@ -111,4 +125,12 @@ def reply_pictures(job: Job, entries: Sequence[object], media: Sequence[object])
     return out
 
 
-__all__ = ["Picture", "array_tile", "as_picture", "reply_pictures", "saved", "saved_picture"]
+__all__ = [
+    "Picture",
+    "array_tile",
+    "as_picture",
+    "reply_pictures",
+    "saved",
+    "saved_image",
+    "saved_picture",
+]

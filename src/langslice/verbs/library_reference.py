@@ -108,7 +108,7 @@ def library_text(folder: str) -> str:
     from langslice.job.pictures import Pictures
     from langslice.job.proposal import Proposal
     from langslice.job.proposals import Proposals
-    from langslice.job.section import Section, SectionRaster
+    from langslice.job.section import Section
     from langslice.verbs.handle import JobHandle
 
     lines = [
@@ -130,9 +130,10 @@ def library_text(folder: str) -> str:
     )
     lines += _class_lines(SectionMask, "SectionMask (langslice.SectionMask)")
     lines += _class_lines(AtlasMask, "AtlasMask (langslice.AtlasMask)")
-    lines += _class_lines(SectionRaster, "SectionRaster (section.raster)")
     lines += _function_lines(engines, engines.__all__, "langslice.engines")
-    lines += _class_lines(Image, "Image (langslice.Image; section.image, job.atlas.reslice)")
+    lines += _class_lines(
+        Image, "Image (langslice.Image; section.image, section.raster, job.atlas.reslice)"
+    )
     lines += _function_lines(
         transforms,
         ("AffineTransform", "DisplacementField", "CompositeTransform", "resample"),

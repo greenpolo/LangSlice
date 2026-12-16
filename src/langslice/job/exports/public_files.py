@@ -25,7 +25,8 @@ import langslice
 from langslice.core.jsonable import to_jsonable
 from langslice.core.maps.section_maps import placement_problem, section_frame
 from langslice.core.refusal import RefusalCode
-from langslice.job.exports.exporter import Placed, Written, applied_deformation
+from langslice.core.stack.record_store import applied
+from langslice.job.exports.exporter import Placed, Written
 from langslice.job.exports.quint import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.job.folder.layout import (
     IMAGES_ARE_PARENT,
@@ -137,7 +138,7 @@ def parameters(
 ) -> dict[str, Any]:
     """The section's registration parameters in public units, as ``state.json`` holds them."""
     transform = record.transform
-    held = applied_deformation(state, record)
+    held = applied(state, record)
     deformation: dict[str, Any] | None
     if held is None:
         deformation = None

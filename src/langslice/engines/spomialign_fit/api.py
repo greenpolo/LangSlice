@@ -13,16 +13,20 @@ from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import blocks
-from langslice.engines.candidates import for_section, section_mask, sections_of
+from langslice.engines.candidates import (
+    NO_MASK,
+    SCRIPT_MASK,
+    for_section,
+    section_mask,
+    sections_of,
+)
 from langslice.engines.devices import AUTO
-from langslice.engines.fit_inputs import NO_MASK, SCRIPT_MASK
 from langslice.engines.pixels import sample_pixels
 from langslice.engines.spomialign_fit import engine, matching
 from langslice.engines.spomialign_fit.canvas import Pair, pair_inputs
-from langslice.engines.spomialign_fit.inputs import inputs_block
-from langslice.job.proposal import Proposal
+from langslice.job.proposal import Proposal, digest_now
 from langslice.job.proposals import Failed, Proposals
-from langslice.job.section import FitFrame, Section
+from langslice.job.section import Section
 from langslice.runtime import executor
 
 ENGINE_VERSION = "SPOmiAlign c7f8b7a"
@@ -33,12 +37,12 @@ FITS = ("transform", "warp")
 
 @dataclass(frozen=True)
 class _Ready:
-    """One section ready to match: it, its fit frame, the pair SPOmiAlign sees, its ``inputs`` block
-    and the atlas image used.
+    """One section ready to match: it, its digest as read, the pair SPOmiAlign sees, its ``inputs``
+    block and the atlas image used.
     """
 
     section: Section
-    frame: FitFrame
+    digest: str
     pair: Pair
     inputs: dict[str, Any]
     resolved: str
@@ -80,9 +84,9 @@ def _to_native(pair: Pair, canvas_xy: np.ndarray) -> np.ndarray:
     return sample_pixels(pair.applied, grid.T).T
 
 
-def _full_map(frame: FitFrame, pair: Pair, matrix: np.ndarray, residual: np.ndarray) -> np.ndarray:
+def _full_map(section: Section, pair: Pair, matrix: np.ndarray, residual: np.ndarray) -> np.ndarray:
     """Native atlas px of every fit-grid pixel under SPOmiAlign's full map."""
-    gh, gw = blocks.section_pixels(frame).shape[:2]
+    gw, gh = section.fit_size
     ys, xs = np.mgrid[0:gh, 0:gw]
     u = np.stack([xs.ravel(), ys.ravel(), np.ones(xs.size)]).astype(np.float64)
     c = (pair.to_canvas @ u)[:2]
@@ -102,9 +106,9 @@ def _full_map(frame: FitFrame, pair: Pair, matrix: np.ndarray, residual: np.ndar
     return _to_native(pair, moved).T.reshape(gh, gw, 2)
 
 
-def _refusal(section: Section, frame: FitFrame, mode: str) -> RefusedError | None:
+def _refusal(section: Section, mode: str) -> RefusedError | None:
     """Why the engine *mode* cannot start on this section, before the engine runs."""
-    if frame.placement is None:
+    if section.affine is None:
         return RefusedError(
             RefusalCode.PRECONDITION,
             "SPOmiAlign starts from the section's placement: give it a transform first",
@@ -129,32 +133,34 @@ def _ready(
     atlas_window: tuple[float, float],
 ) -> _Ready | RefusedError:
     """The section's pair, or why it cannot start."""
-    frame = section.frame(atlas=(atlas_image, "annotation"), image=section_image)
-    plane_image, resolved = blocks.atlas_plane(frame, atlas_image)
-    refused = _refusal(section, frame, mode)
+    digest = digest_now(section.reach, section.reach.records.get(section.id))
+    plane_image = blocks.moving_image(section, atlas_image).array
+    resolved = blocks.resolved_name(section, atlas_image)
+    stain = blocks.section_rgb(section, section_image)
+    refused = _refusal(section, mode)
     if refused is not None:
         return refused
     label, weights = section_mask(mask, section)
+    labels = np.asarray(blocks.moving_image(section, "annotation").array)
+    applied = blocks.applied_map(section) if mode == engine.WARP else None
     pair = pair_inputs(
-        frame,
+        section,
+        stain,
         plane_image,
+        labels,
         weights=weights,
-        on_grid=mode == engine.WARP and frame.applied_map is not None,
+        applied=None if applied is None else np.asarray(applied, np.float32),
         smoothness_um=smoothness_um,
         atlas_window=atlas_window,
     )
-    reach = section.reach
-    inputs = inputs_block(
-        reach.run.workspace,
-        reach.records.get(section.id),
+    inputs = blocks.inputs_block(
+        section,
         section_image=section_image,
         atlas_image=atlas_image,
         mask=label,
-        damage=section.damaged_regions,
-        resolved=resolved,
         brightness=BRIGHTNESS,
     )
-    return _Ready(section, frame, pair, inputs.payload(), resolved)
+    return _Ready(section, digest, pair, inputs, resolved)
 
 
 @plain_numbers
@@ -248,9 +254,7 @@ def _transform_proposal(ready: _Ready, matrix: np.ndarray, note: str, image: str
     """The section's transform SPOmiAlign fitted, as a proposal not written."""
     pair = ready.pair
     to_native = (pair.from_canvas @ engine.homogeneous(matrix) @ pair.to_canvas)[:2]
-    return ready.section.transform_from(
-        to_native, note=note, images=(image,), digest=ready.frame.digest
-    )
+    return ready.section.transform_from(to_native, note=note, images=(image,), digest=ready.digest)
 
 
 def _warp_proposal(
@@ -263,10 +267,10 @@ def _warp_proposal(
 ) -> Proposal:
     """The section's deformation SPOmiAlign fitted, as a proposal not written."""
     assert got.matrix is not None and got.residual is not None
-    native = _full_map(ready.frame, ready.pair, got.matrix, got.residual)
+    native = _full_map(ready.section, ready.pair, got.matrix, got.residual)
     return ready.section.deformation_from(
         native,
-        digest=ready.frame.digest,
+        digest=ready.digest,
         note=note,
         meta={"inputs": ready.inputs, "estimated": None},
         start="current" if ready.pair.on_grid else "linear",

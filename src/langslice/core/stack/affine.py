@@ -79,6 +79,9 @@ class StoredAffine(Part):
     orientation
         A host's record of the orientation its affine was made at, which must
         match the section's (``flip``, ``rotation_deg``).
+    fit
+        The settings a script's native fit ran at (its engine, version,
+        runtime and parameters); None for any other transform.
     stale
         A host's mark that the affine no longer holds.
     """
@@ -95,6 +98,7 @@ class StoredAffine(Part):
     fit_images: tuple[str, ...] | None = omitted()
     orientation: Object | None = omitted()
     stale: Flag | None = omitted()
+    fit: Object | None = omitted()
 
     def arranged(self, data: dict[str, Any]) -> dict[str, Any]:
         """Write an imported affine's render reading and ``mirrored`` before its calibration."""

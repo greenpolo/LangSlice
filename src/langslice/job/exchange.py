@@ -12,12 +12,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from PIL import Image
 
-from langslice.core.geometry.grids import warp_affine
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.proposal import Proposal, is_invertible, matrix_proposal
-from langslice.job.section import Reach, Section
+from langslice.job.section import Reach, Section, linear_frame
 
 if TYPE_CHECKING:
     from langslice.job.imports.readers import RegistrationFile
@@ -30,7 +28,6 @@ class Exchange:
         self._reach = reach
         self._run = reach.run
         self._records = reach.records
-        self._grids = reach.grids
         self._section = section
 
     def write_frame(
@@ -41,7 +38,7 @@ class Exchange:
         format: str = "tif",
     ) -> dict[str, Path]:
         """Write what an engine outside LangSlice registers, into *folder*: on the fit grid
-        (:attr:`FitFrame.image`'s pixels), ``section`` (RGB), ``stain`` (the preprocessed
+        (``section.image``'s pixels), ``section`` (RGB), ``stain`` (the preprocessed
         image the native fits read, gray) and ``placed_template`` / ``placed_annotation``
         (the atlas plane drawn on that grid at the section's current placement, so the two
         images already overlap where the placement puts them); on the native atlas grid
@@ -63,48 +60,55 @@ class Exchange:
                 RefusalCode.BAD_ARGUMENT,
                 f"format is one of {', '.join(IMAGE_FORMATS)}; got {format!r}",
             )
+        from langslice.core.geometry.affine import IDENTITY_PARAMS
+        from langslice.core.stack.record_store import FIT_LONG_EDGE
+        from langslice.job.atlas import Atlas
+
         record = self._records.get(section)
-        f = self._section(record.id).frame(stain=True)
-        height, width = f.image.shape[:2]
-        placed = np.linalg.inv(f.fit_to_native())
+        here = self._section(record.id)
+        width, height = here.fit_size
+        placed = np.linalg.inv(np.vstack([here.fit_to_native, [0.0, 0.0, 1.0]]))
+        atlas = Atlas(self._run, self._records)
+        template = np.asarray(atlas.reslice(here.slice_plane, "template").array, np.float32)
+        annotation = np.asarray(atlas.reslice(here.slice_plane, "annotation").array)
         target = Path(folder)
         target.mkdir(parents=True, exist_ok=True)
-        stain = np.asarray(Image.fromarray(np.asarray(f.stain)).convert("L"))
         images: dict[str, np.ndarray] = {
-            "section": np.asarray(f.image, dtype=np.uint8),
-            "stain": stain,
-            "template": np.asarray(f.atlas["template"], dtype=np.float32),
-            "annotation": np.asarray(f.atlas["annotation"]).astype(np.uint32),
+            "section": np.asarray(here.raster(long_edge=FIT_LONG_EDGE).array, dtype=np.uint8),
+            "stain": np.asarray(here.image("preprocessed").array).astype(np.uint8),
+            "template": template,
+            "annotation": annotation.astype(np.uint32),
             "placed_template": cv2.warpAffine(
-                np.asarray(f.atlas["template"], dtype=np.float32),
+                template,
                 placed[:2],
                 (width, height),
                 flags=cv2.INTER_LINEAR,
                 borderValue=0.0,
             ),
-            "placed_annotation": warp_affine(
-                np.asarray(f.atlas["annotation"]).astype(np.uint32),
-                placed,
+            "placed_annotation": cv2.warpAffine(
+                annotation.astype(np.float64),
+                placed[:2],
                 (width, height),
-                nearest=True,
-            ),
+                flags=cv2.INTER_NEAREST,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=0,
+            ).astype(np.uint32),
         }
+        linear = linear_frame(self._reach, record)
+        identity = linear_frame(self._reach, record, IDENTITY_PARAMS)
         written = {
             name: write_image(target / f"{name}.{format}", array) for name, array in images.items()
         }
         info = {
             "section": record.id,
             "fit_size": [int(width), int(height)],
-            "native_size": [
-                int(f.atlas["annotation"].shape[1]),
-                int(f.atlas["annotation"].shape[0]),
-            ],
-            "fit_mm_per_px": f.fit_um_per_px / 1000.0,
-            "section_to_plane": f.linear.section_to_plane.matrix.tolist(),
-            "identity_section_to_plane": f.identity.section_to_plane.matrix.tolist(),
-            "native_to_um": f.plane.pixel_to_um().tolist(),
-            "position_mm": f.position_mm,
-            "angles": list(f.angles),
+            "native_size": [int(annotation.shape[1]), int(annotation.shape[0])],
+            "fit_mm_per_px": linear.fit_mm_per_px,
+            "section_to_plane": linear.placement.section_to_plane.matrix.tolist(),
+            "identity_section_to_plane": identity.placement.section_to_plane.matrix.tolist(),
+            "native_to_um": here.plane.pixel_to_um().tolist(),
+            "position_mm": here.slice_plane.position_mm,
+            "angles": list(here.slice_plane.angles),
             "files": {name: path.name for name, path in written.items()},
             "convention": "Pixel centres at integers, [x, y] = [column, row]; every image "
             "spacing 1, origin 0. section, stain and placed_* on the fit grid; "
@@ -153,7 +157,7 @@ class Exchange:
                 "register against placed_template (atlas='placed')",
             )
         record = self._records.get(section)
-        width, height = self._grids.of(record).image.size
+        width, height = self._section(record.id).fit_size
         try:
             points = mapped_points(source, (width, height), spacing=float(spacing))
             if fixed == "atlas":
@@ -162,8 +166,8 @@ class Exchange:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{record.id}: {exc}") from exc
         if atlas == "native":
             return points
-        placed = self._grids.placed(record)
-        to_native = placed.placement.pixels_to_plane(placed.mm_per_px)
+        placed = linear_frame(self._reach, record)
+        to_native = placed.placement.pixels_to_plane(placed.fit_mm_per_px)
         return np.stack(
             [
                 to_native[0, 0] * points[..., 0]
@@ -195,7 +199,7 @@ class Exchange:
 
         _check_images(fixed, atlas)
         record = self._records.get(section)
-        size = self._grids.of(record).image.size
+        size = self._section(record.id).fit_size
         try:
             matrix = linear_matrix(source, (int(size[0]), int(size[1])), spacing=float(spacing))
         except (ValueError, RuntimeError) as exc:
@@ -205,8 +209,8 @@ class Exchange:
                 raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{record.id}: the map is degenerate")
             matrix = np.linalg.inv(matrix)
         if atlas == "placed":
-            placed = self._grids.placed(record)
-            matrix = placed.placement.pixels_to_plane(placed.mm_per_px) @ matrix
+            placed = linear_frame(self._reach, record)
+            matrix = placed.placement.pixels_to_plane(placed.fit_mm_per_px) @ matrix
         return matrix_proposal(self._reach, record, matrix[:2], note=note)
 
     def read_registration(

@@ -20,7 +20,8 @@ from langslice.core.maps.section_maps import placement_problem, section_frame
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.images import image_plane
 from langslice.core.space import atlas_space_context
-from langslice.job.exports.exporter import Placed, Written, applied_deformation
+from langslice.core.stack.record_store import applied
+from langslice.job.exports.exporter import Placed, Written
 from langslice.job.folder.layout import section_dirname
 from langslice.runtime.files import write_json_atomic
 
@@ -370,11 +371,7 @@ class _Row:
 
 def _warped(state: Stack) -> list[str]:
     """List the sections that hold an applied deformation."""
-    return [
-        section.id
-        for section in state.in_order()
-        if applied_deformation(state, section) is not None
-    ]
+    return [section.id for section in state.in_order() if applied(state, section) is not None]
 
 
 def _frame(state: Stack, workspace: Workspace) -> DmcFrame:

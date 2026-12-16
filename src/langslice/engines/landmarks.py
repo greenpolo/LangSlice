@@ -14,21 +14,21 @@ import scipy
 
 from langslice.core.geometry import landmarks as geometry
 from langslice.core.geometry.affine import orientation_fractions
-from langslice.core.geometry.fields import MeshStep, mesh_fields, sample_field
-from langslice.core.geometry.grids import WorkingGrid
 from langslice.core.geometry.linear_placement import digest
 from langslice.core.geometry.triangulation import (
     DegenerateMesh,
     PiecewiseAffine,
     visualign_mesh,
 )
-from langslice.core.geometry.warp_building import EngineResult, finish_fit, prepare_warp
 from langslice.core.jsonable import JsonObject, to_jsonable
+from langslice.core.maps.section_maps import section_frame
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack import record_store
 from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
 from langslice.core.stack.landmarks import Pair
+from langslice.core.stack.record_build import Fields, deformation_record
+from langslice.core.stack.record_fields import MeshStep, mesh_fields, sample_field
 from langslice.job.landmarks import landmark_section
 
 if TYPE_CHECKING:
@@ -242,7 +242,9 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         return _unchanged(record, pairs)
     started = time.monotonic()
     try:
-        grid = record_store.fit_grid(job.state, workspace, record)
+        if record.transform is None:
+            raise ValueError(workspace.settings.missing_transform)
+        frame = section_frame(job.state, workspace, record)
         try:
             current = job.deformations.current(job.state, record)
         except ValueError:
@@ -266,7 +268,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             baseline_steps = applied_warp.baseline_steps
         elif held is not None:
             baseline_key, baseline_steps = held.key, held.steps
-        size = grid.image.size
+        size = frame.fit_size
         source = (
             geometry.transform(
                 orientation_fractions(record.rotation_deg, record.flip),
@@ -276,24 +278,16 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             - 0.5
         )
         target = geometry.transform(
-            grid.placement.plane_to_pixels(grid.mm_per_px), [p.atlas_native_xy for p in pairs]
+            frame.placement.plane_to_pixels(frame.fit_mm_per_px), [p.atlas_native_xy for p in pairs]
         )
         if previous is not None:
             assert previous.inverse_field_mm is not None
             target += sample_field(previous.inverse_field_mm, target) / previous.mm_per_px
         names = [p.id for p in pairs]
-        prepared = prepare_warp(
-            workspace.atlas,
-            grid.placement,
-            size,
-            grid.mm_per_px,
-            record_store.DETAIL_LEVEL,
-            previous=previous,
-        )
         mesh = _mesh(names, source, target, size)
         yy, xx = np.indices((size[1], size[0]), dtype=float)
         points = np.stack([xx, yy], -1)
-        mm = grid.mm_per_px
+        mm = frame.fit_mm_per_px
         step = MeshStep(mesh.source, mesh.target, mesh.simplices)
         forward_mm, inverse_mm = mesh_fields(step, size, mm)
         folds = _folds(mesh, points, names)
@@ -301,13 +295,16 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         finite = finite and np.isfinite(inverse_mm).all()
         if not finite:
             raise ValueError("The mesh does not cover the full section frame")
-        prepared.grid = WorkingGrid(size, mm, size)
-        result = finish_fit(
-            prepared,
-            EngineResult(
-                field_mm=forward_mm,
-                inverse_field_mm=inverse_mm,
+        result = deformation_record(
+            workspace.atlas,
+            frame.placement,
+            mm,
+            Fields(
+                forward_mm=forward_mm,
+                inverse_mm=inverse_mm,
                 inverse_source="exact inverse on the same landmark triangles",
+                engine="landmark_triangulation",
+                engine_version=scipy.__version__,
                 native_parameters={
                     "source_xy": mesh.source.tolist(),
                     "target_xy": mesh.target.tolist(),
@@ -316,11 +313,10 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
                     "pair_count": len(names),
                 },
                 runtime_s=time.monotonic() - started,
-                engine_version=scipy.__version__,
             ),
+            previous=previous,
             landmark_warp=True,
         )
-        result.engine["name"] = "landmark_triangulation"
         result.stored_step = step
     except (ValueError, OSError) as exc:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc

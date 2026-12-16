@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
 from langslice.core.refusal import RefusalCode, RefusedError
 
@@ -45,19 +45,13 @@ def _write_angles(job: Job, workspace: Workspace, pitch_deg: float, yaw_deg: flo
 
 @dataclass(frozen=True)
 class SectionsPositioned:
-    """What :func:`position_sections` wrote."""
+    """What :func:`position_sections` wrote: each section and the position it took, each one
+    clamped into the atlas range (its id, the position asked and the one written), and the
+    stack's cutting angles ``(pitch_deg, yaw_deg)`` when they were set."""
 
     written: list[tuple[str, float]] = field(default_factory=list)
     clamped: list[tuple[str, float, float]] = field(default_factory=list)
-    unknown: list[str] = field(default_factory=list)
-    position_range: tuple[float, float] = (0.0, 0.0)
-    cutting_angles: dict[str, float] | None = None
-    order: list[str] = field(default_factory=list)
-    reordered: list[str] = field(default_factory=list)
-
-    @property
-    def touched(self) -> list[str]:
-        return [section_id for section_id, _value in self.written]
+    cutting_angles: tuple[float, float] | None = None
 
 
 def renumber(order: Sequence[Section]) -> list[str]:
@@ -78,105 +72,56 @@ def order_by_position(job: Job) -> list[str]:
 
 def checked_request(
     job: Job,
-    sections: Iterable[Any],
-    cutting_angles: Any = None,
-) -> tuple[list[tuple[object, float]], tuple[float, float] | None]:
-    """The positions and angles :func:`position_sections` would write, or its whole-call refusal.
-
-    A caller that writes something else in the same step checks here first.
-    """
+    positions: Sequence[tuple[str, float]],
+    angles: tuple[float, float] | None = None,
+) -> None:
+    """Refuse (``BAD_ARGUMENT``, nothing written) what :func:`position_sections` would refuse:
+    a position or angle that is not finite, nothing asked, or angles asked with the positions of
+    only some sections (they would move every section, which a call naming a few does not
+    mean). A caller that writes something else in the same step checks here first."""
     import math
 
-    pairs: list[tuple[object, float]] = []
-    entries = list(sections) if sections is not None else []
-    for entry in entries:
-        if not isinstance(entry, Mapping) or "id" not in entry:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                message="each section is {id, position_mm}",
-            )
-        given = cast("Mapping[str, object]", entry).get("position_mm")
-        if not isinstance(given, (int, float, str)):
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, message="position_mm must be a number")
-        try:
-            value = float(given)
-        except ValueError:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, message="position_mm must be a number"
-            ) from None
-        if not math.isfinite(value):
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, message="position_mm must be finite")
-        pairs.append((entry["id"], value))
-    angles: tuple[float, float] | None = None
-    if cutting_angles is not None:
-        try:
-            angles = (
-                float(cutting_angles["pitch_deg"]),
-                float(cutting_angles["yaw_deg"]),
-            )
-        except (TypeError, ValueError, KeyError):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                message="cutting_angles is {pitch_deg, yaw_deg}",
-            ) from None
-        if not all(math.isfinite(value) for value in angles):
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, message="cutting angles must be finite")
-    if not pairs and angles is None:
+    if not all(math.isfinite(value) for _, value in positions):
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="position_mm must be finite")
+    if angles is not None and not all(math.isfinite(value) for value in angles):
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="cutting angles must be finite")
+    if not positions and angles is None:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="give sections or cutting_angles")
-    if angles is not None and pairs and len(pairs) < len(job.state.slices):
+    if angles is not None and positions and len(positions) < len(job.state.slices):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=(
                 f"cutting_angles tilt the plane of all {len(job.state.slices)} sections, not "
-                f"only the {len(pairs)} named here: write them in a call of their own, or with "
-                "every section's position. To try a tilt on one section, draw the atlas at "
-                "those angles (`look` or `atlas.planes`), which writes nothing."
+                f"only the {len(positions)} named here: write them in a call of their own, or "
+                "with every section's position. To try a tilt on one section, draw the atlas "
+                "at those angles (`look` or `atlas.planes`), which writes nothing."
             ),
         )
-
-    return pairs, angles
 
 
 def position_sections(
     job: Job,
     workspace: Workspace,
-    sections: Iterable[Any],
-    cutting_angles: Any = None,
+    positions: Sequence[tuple[str, float]],
+    angles: tuple[float, float] | None = None,
 ) -> SectionsPositioned:
-    """Set where sections sit and the stack's cutting angles; ONE write.
-
-    *sections* is a list of ``{"id", "position_mm"}`` (an id is a filename, ``Stack.resolve``;
-    values are clamped into the atlas range and reported) and *cutting_angles*
-    ``{"pitch_deg", "yaw_deg"}`` for the whole stack, or None. Afterwards the stack runs in the
-    order of the positions; the answer lists that order. Either part may be left out. Unknown
-    ids are reported (``unknown``), the rest written.
-
-    Refused, nothing written: ``BAD_ARGUMENT`` (an entry that is not an id with a finite number,
-    angles that are not two finite numbers, nothing asked, angles asked together with the
-    positions of only some sections: they would move every section, which a call naming a few
-    does not mean).
+    """Set where sections sit, ``(section id, position_mm)`` pairs clamped into the atlas range,
+    and the stack's cutting angles ``(pitch_deg, yaw_deg)`` (None: kept); ONE write. Afterwards
+    the stack runs in the order of the positions. Refused as :func:`checked_request` refuses.
     """
-    pairs, angles = checked_request(job, sections, cutting_angles)
-    low, high = workspace.position_range
+    checked_request(job, positions, angles)
     before = job.snapshot()
-    written, clamped, unknown = _write_positions(job, workspace, pairs)
+    written, clamped, _unknown = _write_positions(job, workspace, positions)
     if angles is not None:
         _write_angles(job, workspace, *angles)
-    reordered = order_by_position(job) if written else []
+    if written:
+        order_by_position(job)
     if written or angles is not None:
         job.commit(before)
-    cutting = None
-    if angles is not None:
-        pitch, yaw = job.state.stack_angles
-        cutting = {"pitch": pitch, "yaw": yaw}
     return SectionsPositioned(
         written=written,
         clamped=clamped,
-        unknown=unknown,
-        position_range=(low, high),
-        cutting_angles=cutting,
-        order=[record.id for record in job.state.in_order()],
-        reordered=reordered,
+        cutting_angles=None if angles is None else job.state.stack_angles,
     )
 
 

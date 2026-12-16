@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, cast
 
-from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.record_store import linear_key
 from langslice.core.stack.section import Angles, Section
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import deformation_entry, transform_entry
+from langslice.job.history import Registration
 from langslice.job.refusal import named_section, named_sections
 from langslice.job.state_file import stack_from_json
 from langslice.job.steps.history import (
@@ -19,42 +18,11 @@ from langslice.job.steps.history import (
     REGISTRATION_KEYS,
     Row,
     guessed_maker,
-    registration_value,
     set_head,
 )
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
-
-
-@dataclass(frozen=True)
-class Listed:
-    """A section's registrations, oldest first, and the number of the one it holds now."""
-
-    id: str
-    held: int | None
-    rows: list[dict[str, Any]]
-
-
-@dataclass(frozen=True)
-class Restored:
-    """What :func:`restore` did for one section: the registration it holds now, the one it
-    replaced (None: none, or never numbered), whether anything was written (False: it held that
-    one already); or why it was not restored."""
-
-    id: str
-    registration: int = 0
-    replaced: int | None = None
-    written: bool = False
-    refusal: RefusedError | None = None
-
-
-@dataclass(frozen=True)
-class RestoredMany:
-    """What :func:`restore` did: one :class:`Restored` per section named, and those written."""
-
-    rows: list[Restored]
-    written: list[str]
 
 
 def _where(position_mm: float | None, angles: Angles) -> str:
@@ -136,8 +104,9 @@ def saved_pictures(job: Job, section: str) -> dict[int, list[int]]:
     return found
 
 
-def listing(job: Job, section: str) -> Listed:
-    """The section's registrations; the one it holds now is numbered first when it never was."""
+def listing(job: Job, section: str) -> tuple[Registration, ...]:
+    """The registrations *section* held, oldest first (``section.history``); the one it holds
+    now is numbered first when it never was."""
     with job.writing():
         record = _resolve(job, section)
         held = job.journal.number_registration(record)
@@ -152,7 +121,20 @@ def listing(job: Job, section: str) -> Listed:
             )
             for entry in job.histories.registrations(record.id)
         ]
-        return Listed(id=record.id, held=held, rows=rows)
+    return tuple(
+        Registration(
+            id=record.id,
+            number=int(listed["registration"]),
+            by=str(listed["by"]),
+            at=str(listed.get("at") or ""),
+            transform=dict(listed.get("transform") or {}),
+            deformation=dict(listed.get("deformation") or {}),
+            held=bool(listed.get("held")),
+            not_here=str(listed.get("not_here") or ""),
+            pictures=tuple(int(n) for n in listed.get("pictures") or ()),
+        )
+        for listed in rows
+    )
 
 
 def _unknown(job: Job, record: Section, number: object) -> RefusedError:
@@ -230,58 +212,30 @@ def _check_entry(job: Job, record: Section, entry: Row) -> None:
         )
 
 
-def _restore_one(job: Job, record: Section, number: object) -> Restored:
-    """Put registration *number* back on *record*; the caller holds the lock and commits."""
+def _restore_one(job: Job, record: Section, number: object) -> bool:
+    """Put registration *number* back on *record*; whether anything changed (False: it held that
+    one already). The caller holds the lock and commits."""
     held = job.journal.number_registration(record)
     entry = _listed(job, record, number)
     if entry is None:
         raise _unknown(job, record, number)
-    restored = cast("int", entry.registration)
-    if held == restored:
-        return Restored(id=record.id, registration=restored, replaced=held, written=False)
-    changes: list[str] = []
-    if (record.flip, record.rotation_deg) != (entry.flip, entry.rotation_deg):
-        changes.append("orientation")
-    if record.transform != entry.transform:
-        changes.append("affine")
-    current = registration_value(job.state, record)
-    if _record_key(current) != _record_key(entry.section):
-        changes.append("deformation")
+    if held == entry.registration:
+        return False
     _check_entry(job, record, entry)
     set_head(record, {key: entry.section.get(key) for key in REGISTRATION_KEYS})
-    return Restored(id=record.id, registration=restored, replaced=held, written=True)
+    return True
 
 
-def _record_key(registration: JsonObject | None) -> str | None:
-    """Return the record key of a registration's deformation, or None."""
-    deformation = None if registration is None else registration.get("deformation")
-    if not isinstance(deformation, Mapping):
-        return None
-    key = deformation.get("key")
-    return key if isinstance(key, str) else None
-
-
-def restore(job: Job, sections: Any) -> RestoredMany:
-    """Put back one registration of each section named, as ONE write.
-
-    *sections* is ``[{"id": filename, "registration": number}]``; orientation, transform and
-    deformation come back as the section held them. A section that cannot be restored is its
-    own row and the others are written; any other failure partway puts back the sections
-    already changed and raises. Refused, nothing written: ``BAD_ARGUMENT`` (no entries, an entry
-    that is not ``{"id", "registration"}``), ``NOT_FOUND``.
+def restore(job: Job, entries: Sequence[Registration]) -> list[dict[str, Any]]:
+    """Put back each registration of *entries* (entries of ``section.history``) as ONE write;
+    one reply row per entry. Orientation, transform and deformation come back as the section
+    held them. An entry that cannot be put back is its own row and the others are written; any
+    other failure partway puts back the sections already changed and raises. Refused, nothing
+    written: ``BAD_ARGUMENT`` (a section named twice), ``NOT_FOUND``.
     """
-    entries = list(sections or [])
-    if not entries or not all(
-        isinstance(e, dict) and set(e) == {"id", "registration"} for e in entries
-    ):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            message='sections is a list of {"id": filename, '
-            '"registration": number}, one per section to put back.',
-        )
     with job.writing():
         state = job.state
-        named = named_sections(state, [str(item["id"]) for item in entries], unique=False)
+        named = named_sections(state, [entry.id for entry in entries], unique=False)
         ids = [record.id for record in named]
         doubled = sorted({name for name in ids if ids.count(name) > 1})
         if doubled:
@@ -291,22 +245,23 @@ def restore(job: Job, sections: Any) -> RestoredMany:
                 message="Name each section once.",
             )
         before = job.snapshot()
-        rows: list[Restored] = []
-        written: list[str] = []
+        rows: list[dict[str, Any]] = []
+        written = False
         try:
-            for record, item in zip(named, entries, strict=True):
+            for record, entry in zip(named, entries, strict=True):
                 try:
-                    number = cast("object", item["registration"])
-                    done = _restore_one(job, record, number)
+                    changed = _restore_one(job, record, entry.number)
                 except RefusedError as refusal:
-                    rows.append(Restored(record.id, refusal=refusal))
+                    rows.append(refusal.payload(section_id=record.id))
                     continue
-                rows.append(done)
-                if done.written:
-                    written.append(done.id)
+                written = written or changed
+                rows.append(
+                    {"id": record.id, "status": "ok", "registration": entry.number}
+                    | ({} if changed else {"unchanged": True})
+                )
         except BaseException:
             job.state.replace_with(stack_from_json(before))
             raise
         if written:
             job.commit(before)
-        return RestoredMany(rows=rows, written=written)
+        return rows

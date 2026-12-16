@@ -437,7 +437,7 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
         slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job,
         langslice.open_job(job.folder) as other,
     ):
-        read_as = job.section(section).frame().digest
+        read_as = job.section(section).digest
         held = inputs(job, section)
         for step in script:
             assert write(other, step)["status"] == OK
