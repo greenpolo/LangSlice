@@ -51,3 +51,25 @@ def test_refusals_say_what_to_do(tmp_path: Path) -> None:
     assert (
         per_brain["error"]["code"] == "BAD_ARGUMENT" and "--brain" in per_brain["error"]["message"]
     )
+
+
+def test_a_slide_added_to_a_project_is_one_brain_of_its_scenes(tmp_path: Path) -> None:
+    """``add`` converts a slide's scenes into the project's ``converted`` folder and groups
+    them as the slide's brain; a file it cannot read is named in the warnings."""
+    import numpy as np
+    import tifffile
+
+    slide = tmp_path / "scans" / "BrainF.ome.tif"
+    slide.parent.mkdir()
+    with tifffile.TiffWriter(slide, ome=True) as tif:
+        for value in (50, 90, 130):
+            tif.write(np.full((40, 60), value, np.uint8), metadata={"axes": "YX"})
+    broken = tmp_path / "scans" / "F8.nd2"
+    broken.write_bytes(b"no")
+    folder = tmp_path / "Exp"
+    _result(call(str(folder), "new", []))
+    envelope = call(str(folder), "add", [str(slide), str(broken)]).to_dict()
+    assert envelope["ok"] and any("F8.nd2" in line for line in envelope["warnings"])
+    images = read_project(folder).brains["BrainF"].images
+    assert [Path(path).name for path in images] == [f"BrainF_s0{n}.ome.tif" for n in (1, 2, 3)]
+    assert all(Path(path).is_relative_to(folder / "converted") for path in images)
