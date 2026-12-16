@@ -124,10 +124,9 @@ Tell the user:
 1. What you changed, in one or two lines.
 2. "Quit the Claude app completely and open it again." Say only that; the
    app reads PATH and its settings when it starts, which the user need not hear.
-3. In a new session, send: "Call LangSlice's start_job tool with no
-   arguments and tell me what it says." LangSlice answers that no job is
-   named yet and asks for an image folder; that answer means LangSlice is
-   connected. If the tools are still missing, see
-   https://langslice.readthedocs.io/en/latest/troubleshooting.html#the-app-cannot-start-langslice.
+3. In a new session, ask: "Do you have LangSlice's start_job tool?" Yes
+   means LangSlice is connected. If not, run `/mcp`, pick
+   `plugin:langslice:langslice` and choose **Reconnect**: Claude Code keeps
+   the failed start from before setup for up to 15 minutes, across restarts.
 4. To register, ask Claude to register the brain in an image folder (the
    `langslice:register-brain` skill).

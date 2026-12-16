@@ -161,8 +161,7 @@ Tell the user:
 1. "Quit the Codex app completely and open it again." Say only that; Codex
    reads PATH, its agents, rules and settings when it starts, which the user
    need not hear.
-2. In a new chat, send: "Call LangSlice's start_job tool with no arguments
-   and tell me what it says." LangSlice answers that no job is named yet and
-   asks for an image folder; that answer means LangSlice is connected.
+2. In a new chat, ask: "Do you have LangSlice's start_job tool?" Yes means
+   LangSlice is connected.
 3. To register, ask Codex to register the brain in an image folder (the
    `register-brain` skill).
