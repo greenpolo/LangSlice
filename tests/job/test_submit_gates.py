@@ -97,3 +97,25 @@ def test_submit_asks_for_no_deformation_when_the_job_does_not_require_one() -> N
         give_transforms(job, SECTIONS)
         done = submit(job)
         assert done["status"] == "ok", done
+
+
+def stack_of(numbers: list[int], positions: list[float]) -> Any:
+    from langslice.core.stack.section import Section
+    from langslice.core.stack.stack import Stack
+
+    return Stack(
+        slices=[
+            Section(id=f"slide_{n}.tif", index_original=i, index_corrected=i, position_mm=p)
+            for i, (n, p) in enumerate(zip(numbers, positions, strict=True))
+        ]
+    )
+
+
+def test_f0010_a_file_missing_from_the_numbering_is_a_break_whatever_its_written_spacing() -> None:
+    from langslice.job.gates import unsupported_breaks
+
+    numbers = [6, 12, 18, 30, 36, 42]
+    positions = [0.0, 0.332, 0.664, 1.039, 1.371, 1.703]
+    assert unsupported_breaks(stack_of(numbers, positions), [3]) is None
+    even = [6, 12, 18, 24, 30, 36]
+    assert unsupported_breaks(stack_of(even, positions), [3]) is not None
