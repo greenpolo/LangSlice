@@ -26,7 +26,6 @@ OK = "ok"
 TOLD_APART = ("made", "written_at", "created_at", "updated_at", "langslice")
 PLACES = {"s0.png": (0.6, 0.62), "s1.png": (1.0, 1.02), "s2.png": (1.4, 1.42)}
 TURNS = (0.0, 7.0, -12.0)
-BEYOND_THE_ATLAS_DEG = 200.0
 sections = st.sampled_from(SECTIONS)
 calls = st.one_of(
     st.tuples(st.just("place"), sections, st.integers(0, 1)),
@@ -170,7 +169,7 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
                 accepted = False
                 refused = job.write(
                     [job.section(name).placed_at(PLACES[name][0])],
-                    angles=(BEYOND_THE_ATLAS_DEG, 0.0),
+                    angles=(float("nan"), 0.0),
                 )
                 assert not refused.ok and refused.error == RefusalCode.BAD_ARGUMENT
                 assert refused.written == []

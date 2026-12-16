@@ -96,12 +96,12 @@ def test_a_candidate_plane_is_written_with_its_proposal() -> None:
             job.section(SECOND).overlay(there)
 
 
-def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None:
+def test_the_stacks_angles_are_written_with_some_or_all_positions() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         before = registered(job)
         partial = job.write([job.section(SECOND).placed_at(0.17)], angles=(3.0, -2.0))
-        assert not partial.ok and partial.error == RefusalCode.BAD_ARGUMENT
-        assert registered(job) == before
+        assert partial.ok and partial.details["angles"] == [3.0, -2.0]
+        assert registered(job) != before
         tilted = job.write([], angles=(3.0, -2.0))
         assert tilted.ok and tilted.details["angles"] == [3.0, -2.0]
         assert {section.angles for section in job.sections} == {(3.0, -2.0)}
