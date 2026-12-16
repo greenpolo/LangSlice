@@ -122,8 +122,8 @@ The rule allows every tool of the plugin's LangSlice MCP server, all the
 Tell the user:
 
 1. What you changed, in one or two lines.
-2. Quit the Claude app completely and open it again: the app reads PATH and
-   its settings when it starts.
+2. "Quit the Claude app completely and open it again." Say only that; the
+   app reads PATH and its settings when it starts, which the user need not hear.
 3. In a new session, send: "Call LangSlice's start_job tool with no
    arguments and tell me what it says." LangSlice answers that no job is
    named yet and asks for an image folder; that answer means LangSlice is
