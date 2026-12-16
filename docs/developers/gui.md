@@ -59,8 +59,8 @@ With no project known the page shows only **New project**; otherwise it lists
 the projects, with **New project** beside the search (name, folder or atlas).
 Recent projects open in Setup until a brain starts, then in Run.
 
-**New project** is a folder: make a new, empty folder wherever the experiment
-lives and choose it in the system's folder dialog. That folder becomes the
+**New project** asks for a new folder, created in the experiment or image
+folder and chosen in the system's folder dialog. That folder becomes the
 project (its `langslice-project.json`, with `brains/` and `agents/` beside it).
 The name starts as the folder's name and can be changed. A folder that is not
 empty and holds no project is refused, with a message to make an empty one. A

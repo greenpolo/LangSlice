@@ -13,8 +13,9 @@ Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org))
 
 ## Set up a project
 
-Run `langslice gui`, choose **New project** and pick a new, empty folder for the
-experiment: it becomes the project.
+Run `langslice gui` and choose **New project**. In your experiment or image
+folder, create a new folder (e.g. `my_experiment/langslice-registrations`) and
+choose it.
 
 ```{image} img/window/projects.webp
 :alt: The Projects page, with New project at the top right and one project, Exp12 cFos, listed with its 4 brains, 48 images, atlas and the state Setting up.

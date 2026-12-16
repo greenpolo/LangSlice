@@ -168,7 +168,7 @@ def test_a_new_project_takes_an_empty_folder_and_opens_a_project_it_holds(tmp_pa
     assert listed.new(str(folder), "Other") == (index, True)
     assert read_project(folder).name == "Exp12 cFos"
     _, files = _project(tmp_path)
-    with pytest.raises(ValueError, match="not empty"):
+    with pytest.raises(ValueError, match="already has files"):
         listed.new(str(Path(files[0]).parent), "Imaging")
     assert not (Path(files[0]).parent / "langslice-project.json").exists()
     broken = tmp_path / "broken"
