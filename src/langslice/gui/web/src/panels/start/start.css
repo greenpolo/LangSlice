@@ -148,6 +148,14 @@
   border: 1px solid color-mix(in srgb, white 13%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, white 14%, transparent), inset 0 -1px 0 color-mix(in srgb, black 30%, transparent), 0 14px 40px #000a, 0 2px 8px #0006;
 }
+.selection-hint { margin-right: 4px; color: var(--muted); font-size: var(--size-sm); }
+.brain-empty {
+  display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 96px; padding: 16px;
+  color: var(--muted); font-size: var(--size-sm); border: 1px dashed var(--tract); border-radius: 10px;
+}
+.brain-row.over .brain-empty { border-color: var(--lavender); color: var(--lavender); }
+.sheet.remove-brain { width: min(520px, 94vw); }
+.remove-brain .sheet-foot { justify-content: end; }
 .selection-count { margin-right: 8px; color: var(--name); font-weight: var(--weight-strong); font-size: var(--size-sm); font-variant-numeric: tabular-nums; }
 .action-button, .action-menu .popover-button {
   display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 0; border-radius: 999px; background: none;

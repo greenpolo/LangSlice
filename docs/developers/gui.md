@@ -81,6 +81,8 @@ Changes made by an agent are highlighted briefly.
    the image count for each brain before you save: **One brain per folder** for
    separate specimens, **Group by filename** for names like `A_s001` and
    `B_s001`, or **Add to one brain** with a new or existing brain name.
+   **New brain** adds an empty brain to drag images into, or to fill with
+   **Add images** from inside it; it is saved once it holds an image.
    Each brain is one row: its name, its section count, what it sets for itself
    (an atlas, a plane, thickness, interval, pixel size, cell maps) and a strip of
    every section. Click a row to open it; one brain is open at a time, and its
@@ -92,13 +94,16 @@ Changes made by an agent are highlighted briefly.
    Drag the selection to reorder it, onto another brain's row (hold it there to
    open that brain and drop it at a place), onto **Unsorted**, or onto **New
    brain**, which appears below the brains while you drag. Moving images to a
-   place in another brain saves the move and the order in one edit. While
-   images are selected, a bar at the bottom (hidden while you drag) offers **Move to** (a brain or
-   **Unsorted**), **New brain** and **Remove** (out of the project; the files
-   stay where they are). Drag a brain's row onto another to merge the two.
-   A brain's **⋯** menu holds **Rename** (or double-click its name), **Brain
-   settings**, **Sort by file name**, **Reverse order** and **Move images to
-   Unsorted**. Under an open brain's sections, a free-text box holds notes on
+   place in another brain saves the move and the order in one edit.
+   Right-click an image for **Preview**, **Move to** each brain or
+   **Unsorted**, **New brain from** the selection and **Remove from project**
+   (the files stay where they are); Delete removes the selection too.
+   Drag a brain's row onto another to merge the two.
+   Right-click a brain's row, or open its **⋯** menu, for **Add images…**,
+   **Rename** (or double-click its name), **Brain settings**, **Sort by file
+   name**, **Reverse order**, **Move images to Unsorted** and **Remove brain**,
+   which asks whether its images go back to Unsorted or leave the project.
+   Under an open brain's sections, a free-text box holds notes on
    that brain (its stain, damage, sections out of order, which hemisphere is
    marked, what its cell maps mark), given to its agent as written; grey
    example text shows the kind of thing to write.

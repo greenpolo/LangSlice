@@ -24,15 +24,16 @@ choose it.
 
 **1. Brains and images.** **Add images** or **Add a folder**, chosen in your
 system's own dialog, then **Make brains…** to group them by folder or file
-name.
+name. Or choose **New brain** and drag images into it.
 
 ```{image} img/window/make-brains.webp
 :alt: The Make brains sheet set to Group by filename, listing four new brains, M12_cFos, M14_cFos, M17_cFos and M20_cFos, with their image counts.
 :class: ls-shot
 ```
 
-Drag images to reorder them or move them between brains. Under a brain, note
-anything its agent should know, such as torn sections.
+Drag images to reorder them or move them between brains. Right-click an image
+or a brain to move, rename or remove it. Under a brain, note anything its
+agent should know, such as torn sections.
 
 ```{image} img/window/move-images.webp
 :alt: Brain M12_cFos open with sections 12 to 14 selected and being dragged onto the row of brain M17_cFos; a New brain drop zone shows below the brains.

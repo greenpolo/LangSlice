@@ -237,6 +237,7 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
 .popover-list button:not(:disabled):hover, .popover-list button:focus-visible { background: var(--lavender); color: var(--ground); outline: none; }
 .popover-list button:disabled { color: var(--faint); cursor: default; }
 .popover-list hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
+.popover-list.context-menu { position: fixed; right: auto; top: auto; z-index: 50; transform-origin: top left; }
 
 .icon-button {
   flex: none; width: 34px; display: inline-flex; align-items: center; justify-content: center;
