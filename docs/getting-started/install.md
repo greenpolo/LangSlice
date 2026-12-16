@@ -18,17 +18,31 @@ I want to install LangSlice. Read this and follow the steps: https://raw.githubu
 
 With [Miniforge](https://conda-forge.org/download/) installed:
 
+::::{tab-set}
+
+:::{tab-item} Default
 ```bash
-git clone https://github.com/greenpolo/LangSlice.git
-cd LangSlice
-conda env create -f environment.yml
+conda create -n langslice python=3.11 git -y
 conda activate langslice
+pip install git+https://github.com/greenpolo/LangSlice.git
 ```
+:::
 
-On Windows with an NVIDIA GPU, also install
-[PyTorch's CUDA build](https://pytorch.org/get-started/locally/) and
-[turn on long paths](../troubleshooting.md#windows-a-path-is-too-long).
+:::{tab-item} Windows with an NVIDIA GPU
+```bash
+conda create -n langslice python=3.11 git -y
+conda activate langslice
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install git+https://github.com/greenpolo/LangSlice.git
+```
+:::
 
+::::
+
+On Windows, [turn on long paths](../troubleshooting.md#windows-a-path-is-too-long)
+first.
+
+(connect-your-ai-app)=
 ### 2. Connect your AI app
 
 ::::{tab-set}
@@ -120,3 +134,20 @@ and restart the app.
 ### 3. Open the window
 
 Run `langslice gui` and go on to the [Tutorial](../register.md).
+
+## For developers
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), at the
+versions in `uv.lock` and the CUDA build that fits your GPU:
+
+```bash
+git clone https://github.com/greenpolo/LangSlice.git
+cd LangSlice
+uv venv --python 3.11 .venv
+uv export --frozen --extra dev --no-hashes --no-emit-project -o lock.txt
+uv pip install -r lock.txt --torch-backend=auto
+uv pip install --no-deps -e .
+```
+
+Checks and conventions are in
+[CONTRIBUTING.md](https://github.com/greenpolo/LangSlice/blob/main/CONTRIBUTING.md).

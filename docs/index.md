@@ -19,14 +19,22 @@
 :file: _includes/ascii_hero.html
 ```
 
+:::{container} ls-lead
 LangSlice is a set of tools that lets AI agents register brain slices to
-neuroanatomical atlases. For now, 2D histological sections only.
+neuroanatomical atlases.
+:::
+
+:::{container} ls-subtext
+Only 2D histological sections for now; 3D volumes may come later. That said,
+modern agents are capable enough that they could probably register a 3D
+volume with LangSlice as it is.
+:::
 
 ## Supported agents
 
-- Claude Code
-- Antigravity
-- Codex
+- [Claude Code](https://code.claude.com/docs/en/setup)
+- [Antigravity](https://antigravity.google/download)
+- [Codex](https://developers.openai.com/codex/cli/)
 
 ## Quickstart
 
