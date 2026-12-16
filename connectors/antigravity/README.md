@@ -69,6 +69,8 @@ reaches it with the last picture inline and the others saved under
 `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/`; the reply
 names each file, and `view_file` opens it.
 
+Antigravity holds at most 24 MB of pictures in one conversation, pictures it opens itself count too, so draw its own contact sheets small; the LangSlice server sends it smaller JPEGs and says in each picture reply how much of that budget is used.
+
 The agent is `mainAgent` and `subagent`: the main session starts one with
 `invoke_subagent`, and a run without a chat starts one directly, in the job
 folder, with the launch prompt as its message:
