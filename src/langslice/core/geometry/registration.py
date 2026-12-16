@@ -49,7 +49,8 @@ class RegistrationInputs:
     (None when no step needs them), and per channel of the images:
     ``weights`` (None: each 1), ``metric`` (None, or one per channel, None
     where the method's own) and ``keep_values`` (True where a preparation
-    keeps the channel's own values rather than stretching them)."""
+    keeps the channel's own values rather than stretching them). ``report`` is what steps say of
+    what they did (``warnings``: plain sentences) and :func:`~langslice.engines.register` keeps."""
 
     fixed: Image
     moving: Image
@@ -60,6 +61,7 @@ class RegistrationInputs:
     weights: tuple[float, ...] | None = None
     metric: tuple[Metric | None, ...] | None = None
     keep_values: tuple[bool, ...] = ()
+    report: dict[str, Any] = field(default_factory=dict)
 
 
 Preprocess = Callable[[RegistrationInputs], RegistrationInputs]

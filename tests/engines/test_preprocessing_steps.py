@@ -3,6 +3,8 @@ a mask unless named, and ``StainPreparation`` is its steps in order."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -113,3 +115,22 @@ def test_a_step_that_reads_one_grid_says_to_regrid_first() -> None:
     for step in (FootprintMasks(), EdgeChannel()):
         with pytest.raises(ValueError, match="Regrid"):
             step(_raw())
+
+
+def test_footprint_margin_reports_tissue_it_leaves_out() -> None:
+    placed = Regrid(40.0)(_raw())
+    labels = np.asarray(placed.labels.array)
+    tissue = np.zeros(labels.shape[:2], dtype=bool)
+    tissue[:, :] = True
+    placed = replace(placed, fixed_mask=tissue)
+    tight = FootprintMasks(margin_um=0.0)(placed)
+    left_out = tight.report["fixed_mask_left_out"]
+    outside = float((labels == 0).mean())
+    assert outside > 0.1
+    assert left_out["fraction"] == pytest.approx(outside, abs=0.01)
+    assert left_out["margin_um"] == 0.0
+    warning = " ".join(tight.report["warnings"])
+    assert "margin_um" in warning and "0 um" in warning
+    wide = FootprintMasks(margin_um=3000.0)(placed)
+    assert wide.report["fixed_mask_left_out"]["fraction"] == 0.0
+    assert "warnings" not in wide.report

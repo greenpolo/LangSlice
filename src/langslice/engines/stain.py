@@ -220,12 +220,19 @@ class Regrid:
         )
 
 
+LEFT_OUT_WARNING = 0.10
+"""The share of a given fixed mask the footprint margin may leave out before a warning."""
+
+
 @dataclass(frozen=True)
 class FootprintMasks:
     """The masks from the atlas footprint (``labels`` not 0) on the images' one pixel grid (as
     :class:`Regrid` leaves them): the fixed mask is the footprint widened by *margin_um* (narrowed
     by a given fixed mask); the moving mask is that footprint less the pixels a given moving mask
-    leaves out, widened by *damage_margin_um*. ``ValueError`` when either is empty.
+    leaves out, widened by *damage_margin_um*. ``ValueError`` when either is empty. The share of
+    a given fixed mask's tissue the margin leaves out goes in ``report["fixed_mask_left_out"]``
+    (with the *margin_um* used), and over :data:`LEFT_OUT_WARNING` a warning names the setting
+    to widen.
     """
 
     margin_um: float = 200.0
@@ -245,11 +252,27 @@ class FootprintMasks:
             left_out = ~_compared(inputs.moving_mask, shape, "moving_mask")
         damage = grown(left_out, self.damage_margin_um / 1000.0 / step) > 0
         fixed_mask, moving_mask = footprint.copy(), footprint & ~damage
+        report = dict(inputs.report)
         if inputs.fixed_mask is not None:
-            fixed_mask &= _compared(inputs.fixed_mask, shape, "fixed_mask")
+            given = _compared(inputs.fixed_mask, shape, "fixed_mask")
+            if given.any():
+                share = round(float((given & ~footprint).sum() / given.sum()), 3)
+                report["fixed_mask_left_out"] = {
+                    "fraction": share,
+                    "margin_um": round(float(self.margin_um), 1),
+                }
+                if share > LEFT_OUT_WARNING:
+                    report["warnings"] = [
+                        *report.get("warnings", []),
+                        f"{share:.0%} of the given section mask lies beyond the atlas footprint "
+                        f"widened by {self.margin_um:g} um and is left out of the fit; widen "
+                        "margin_um (StainPreparation(margin_um=...) or "
+                        "FootprintMasks(margin_um=...)) to include it",
+                    ]
+            fixed_mask &= given
         if not fixed_mask.any() or not moving_mask.any():
             raise ValueError("The fit masks are empty")
-        return replace(inputs, fixed_mask=fixed_mask, moving_mask=moving_mask)
+        return replace(inputs, fixed_mask=fixed_mask, moving_mask=moving_mask, report=report)
 
 
 @dataclass(frozen=True)
