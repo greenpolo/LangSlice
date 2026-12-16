@@ -347,8 +347,7 @@ class ProjectList:
             raise ValueError(found.error)
         if found.state == "occupied":
             raise ValueError(
-                f"{found.folder} already has files in it. "
-                "Create a new folder and choose that."
+                f"{found.folder} already has files in it. Create a new folder and choose that."
             )
         where = Path(found.folder)
         new_project(where, name)

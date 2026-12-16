@@ -73,7 +73,7 @@ def test_closing_the_window_marks_the_file_closed_unless_another_wrote_it(tmp_pa
     looking.close()
     closed = read_view(path)
     assert closed is not None and not closed.open and closed.page == "projects"
-    looking.report({"page": "settings"}, projects, jobs)
+    looking.report({"page": "setup"}, projects, jobs)
     other = WindowView(open=True, pid=GONE_PID, page="projects")
     path.write_text(other.model_dump_json())
     looking.close()
@@ -94,7 +94,6 @@ def test_a_window_whose_process_is_gone_is_not_open(tmp_path: Path) -> None:
 
 
 def test_the_sentence_names_the_page_the_step_and_what_is_in_front() -> None:
-    assert says(WindowView(page="settings")) == "In Settings."
     assert says(WindowView(page="jobs", brain="F38", section="s043")) == (
         "Watching a job. Brain F38 is shown. Looking at s043."
     )

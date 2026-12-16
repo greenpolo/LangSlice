@@ -24,7 +24,6 @@ from langslice.gui.dialogs import PICKS, DialogError, choose
 from langslice.gui.forms.export import ExportError, Exports, export_menu, reveal
 from langslice.gui.forms.looking import Looking, ViewError
 from langslice.gui.forms.projects import EditError, choices, edit, preview_add
-from langslice.gui.forms.settings import POSTS, Settings, SettingsError
 from langslice.gui.pictures.files import FileThumbs, ThumbError, edge_of
 from langslice.gui.pictures.parts import Part
 from langslice.gui.pictures.render import (
@@ -115,7 +114,6 @@ class GuiServer:
         jobs: JobList,
         *,
         port: int = 0,
-        settings: Settings | None = None,
         renders: RenderPool | None = None,
         exports: Exports | None = None,
         projects: ProjectList | None = None,
@@ -128,7 +126,6 @@ class GuiServer:
         self.picker = picker if picker is not None else choose
         self.thumbs = FileThumbs()
         self.exports = _exports(exports)
-        self.settings = settings if settings is not None else Settings()
         self.renders = renders if renders is not None else RenderPool()
         self.token = secrets.token_urlsafe(24)
         self._comments: dict[Path, CommentWatch] = {}
@@ -207,8 +204,6 @@ class GuiServer:
                 return (STATIC / name).read_bytes(), kind
             if resource == "jobs":
                 return self._json({"jobs": self.jobs.listing(), "home": str(Path.home())})
-            if resource == "settings":
-                return self._json(self.settings.state())
             if resource == "exports":
                 return self._json({"formats": export_menu()})
             if resource == "projects":
@@ -459,7 +454,7 @@ class GuiServer:
     def post(
         self, raw_path: str, headers: Any, body: bytes | None
     ) -> int | tuple[bytes, str] | tuple[bytes, str, int]:
-        """A POST to a Settings, Export, review comment, project, dialog or view resource.
+        """A POST to an Export, review comment, project, dialog or view resource.
 
         It needs the token, ``Host``, an ``Origin`` of this server and a JSON body of at most
         :data:`MAX_BODY` bytes (:data:`MAX_PROJECT_EDIT` for project edits); other paths are GET
@@ -475,8 +470,7 @@ class GuiServer:
         comments = _COMMENTS.fullmatch(resource)
         project = resource in PROJECT_POSTS or _PROJECT_EDIT.fullmatch(resource) is not None
         if (
-            resource not in POSTS
-            and resource not in WINDOW_POSTS
+            resource not in WINDOW_POSTS
             and comments is None
             and not project
             and _EXPORT.fullmatch(resource) is None
@@ -504,17 +498,7 @@ class GuiServer:
         if comments is not None:
             index = int(comments.group(1))
             return self._comment(index, cast("object", request))
-        if resource not in POSTS:
-            return self._export_post(resource, cast("object", request))
-        try:
-            return self._json(self.settings.post(resource, request))
-        except SettingsError as exc:
-            return (*self._json({"error": str(exc)}), 400)
-        except OSError:
-            return (
-                *self._json({"error": "The settings could not be saved in ~/.langslice/."}),
-                500,
-            )
+        return self._export_post(resource, cast("object", request))
 
     def _comment(
         self, index: int, request: object

@@ -1,6 +1,6 @@
 # `gui/`: the LangSlice window
 
-A loopback page with Projects, a project's Setup and Run tabs, and Settings.
+A loopback page with Projects and a project's Setup and Run tabs.
 Run shows the project's brains, the current work, an activity log and a 2D
 or 3D viewer. The page is a React app in `web/`
 built into `static/` (fixed names, no inline script or style, so the content
@@ -25,14 +25,14 @@ Node. The user's page is `docs/developers/gui.md`.
   `drawing.py`), the 3D view's numbers (`space.py`), and the
   thumbnails of a project's image files (`files.py`).
 - `forms/`: the Setup page's edits and choices (`projects.py`), what the
-  person is looking at, written for the agent (`looking.py`), the Settings
-  tab and the Export menu.
+  person is looking at, written for the agent (`looking.py`), and the
+  Export menu.
 - `web/src/`: `data/` (the polled stores, `run.ts` for jobs and `projects.ts`
   for projects, and the picture loader), `ui/`
   (controls, motion, the sheet dialog, the window's CSS), `stage/` (what the views share: the
   section pictures, the cutting axis, the speaker, the 3D stage), `views/`
   (Viewer, Workspace, Journal, Review, the Run tab's brain strip),
-  `panels/` (Projects, Start, Settings, Export).
+  `panels/` (Projects, Start, Export).
 - The page computes nothing the library knows: a project's problems,
   section names and handoff line, the export formats, the 3D view's frame
   and the atlas's cross-sections all come from the server.
@@ -45,8 +45,7 @@ Node. The user's page is `docs/developers/gui.md`.
   import of a run. It
   reads a job as the agent CLI does, never opens it, and nothing imports it but
   `cli/gui.py`.
-- It changes no registration. Its only writes: the Settings tab's two POSTs
-  (the user's settings file, a saved key), the review
+- It changes no registration. Its only writes: the review
   comments (`review.json`, through `job.review`) and the Export menu (a job's
   `exports/` folder and its `registration.json`, never its state;
   `export/reveal` opens that folder), a project's file, and the view file
@@ -86,9 +85,6 @@ Node. The user's page is `docs/developers/gui.md`.
   agent's words in a serif face, the window's in a sans-serif face
   (`static/tokens.css`). Motion values live in `web/src/ui/motion.ts` and
   `tokens.css` and are the same family.
-- The chosen connection's agent model in the user's settings is read by
-  `langslice linear run` when `--model` is not given, with its effort unless
-  `--reasoning` is.
 - Pictures are read through the page's polled store (`web/src/data/run.ts`): the job
   list every 2 s, the shown job every 300 ms, its positioning strip at most
   every 1.5 s. Projects through `web/src/data/projects.ts`: the list every

@@ -502,7 +502,7 @@ FOLDER show` (`result.window`), so the person and their agent see one picture
 |---|---|
 | `open` | true while the window's process (`pid`) lives; `langslice window` prints `{"open": false}` once it does not |
 | `at` | when the person last went somewhere else, UTC |
-| `page` | `projects`, `setup`, `run`, `jobs` (a job opened without a project) or `settings` |
+| `page` | `projects`, `setup`, `run` or `jobs` (a job opened without a project) |
 | `step` | on `setup`: `images`, `registration`, `agents` or `launch` |
 | `project`, `name` | the open project's folder and name |
 | `job` | the shown job's folder, on `run` and `jobs` |
@@ -512,8 +512,8 @@ FOLDER show` (`result.window`), so the person and their agent see one picture
 
 ## Settings (`~/.langslice/settings.json`)
 
-Outside the job folder: what the LangSlice window's Settings tab saves
-([the LangSlice window](../developers/gui.md)). No key is in it.
+Outside the job folder: the built-in agent's model choice
+([built-in agent](../developers/builtin.md)), written by hand. No key is in it.
 
 ```json
 {

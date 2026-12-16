@@ -19,7 +19,7 @@ langslice gui ~/data/exp12             # a project folder (it holds langslice-pr
 langslice gui ~/data/brain1            # an image folder (its langslice/ job folder) ...
 langslice gui ~/data/brain1/langslice  # ... or the job folder itself, in the viewer
 langslice linear run ~/data/brain1 --gui   # start a run and open the window on it
-langslice gui ~/data/exp12 --tab viewer    # open on another tab: projects, start, viewer or settings
+langslice gui ~/data/exp12 --tab viewer    # open on another tab: projects, start or viewer
 ```
 
 LangSlice serves the window from this computer only. It opens as
@@ -40,8 +40,7 @@ until the window has been closed for five seconds.
 
 **Projects** takes you back to the project list. Inside a project, switch
 between **Setup** to edit the experiment and **Run** to monitor registration.
-**Settings** opens preferences for LangSlice's built-in agent. **Done**
-returns to the previous page, including your selected brain and page of sections. **Recent jobs** on the Projects page opens the viewer independently of
+**Recent jobs** on the Projects page opens the viewer independently of
 a project. Paths under your home folder are shortened to `~`.
 
 ## Projects
@@ -139,7 +138,7 @@ Changes made by an agent are highlighted briefly.
 
 The window writes what you are looking at to `~/.langslice/window.json`
 (`LANGSLICE_WINDOW` names another file, or `off`): when you last moved, the
-page (`projects`, `setup`, `run`, `jobs` or `settings`), the Setup step
+page (`projects`, `setup`, `run` or `jobs`), the Setup step
 (`images`, `registration`, `agents` or `launch`), the project's folder, the
 shown job's folder, the brain and section open, the sections on screen, and
 all of it as one sentence in `says`. It is rewritten shortly after you go
@@ -269,32 +268,6 @@ While a file is written the menu says so; then it gives the file's path,
 project needs the Allen mouse atlas, coronal sections and one pair of
 cutting angles for the whole stack.
 
-## Settings
-
-These defaults apply to the built-in agent. Claude Code, Codex and
-Antigravity use their own settings. Agent tools cannot read or edit these
-preferences.
-
-- **Connection.** How LangSlice reaches a model: an OpenAI, Claude
-  (Anthropic) or Gemini API key pasted into its card. Each row says whether
-  it has a key saved or a key set in the environment. Click a row to choose
-  it. Keys are saved on this computer in
-  `~/.langslice/provider_credentials.json`; a saved key is never shown again,
-  and saving a new one replaces it.
-  A key set in the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
-  `GEMINI_API_KEY` or `GOOGLE_API_KEY`) wins over a saved one. A Claude key in
-  `~/.langslice/anthropic_api_key` counts as saved.
-- **Agent model.** The model and reasoning effort for the chosen connection,
-  starting at LangSlice's default where it has one (`gpt-6.1-sol` for the OpenAI API key). The Claude and Gemini
-  keys have no LangSlice default: choose a model. `langslice linear run`
-  started without `--model` uses the chosen connection's saved model, and its
-  saved effort unless `--reasoning` is given; with nothing saved it uses its
-  own default model.
-
-The choices are saved in `~/.langslice/settings.json`
-([file formats](../reference/file_formats.md#settings-langslicesettingsjson)); `LANGSLICE_SETTINGS` names another file, or
-`off` for none.
-
 ## How it works
 
 The page is built from `src/langslice/gui/web/` (React, TypeScript,
@@ -324,7 +297,7 @@ LangSlice. Thumbnails are drawn only of image files the project lists. The
 window lists no folder of its own: the dialogs that choose a folder, images or
 a cell table are the system's, and the server reads only the folder you have
 just chosen for a project, to say whether it is empty, a project or taken. The
-viewer only reads; the project pages' edits, the Settings tab's changes,
+viewer only reads; the project pages' edits,
 the review comments (`review.json` in the job folder), the Export menu
 and the view file are the only requests that write (Export only under the
 job's `exports/` folder and `registration.json`, never the job's state);

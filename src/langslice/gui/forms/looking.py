@@ -18,7 +18,7 @@ from langslice.gui.watch.jobs import JobList
 from langslice.gui.watch.projects import ProjectList
 from langslice.job.folder.window import WindowView, read_view, window_file, write_view
 
-PAGES = ("projects", "setup", "run", "jobs", "settings")
+PAGES = ("projects", "setup", "run", "jobs")
 MAX_SHOWN = 12
 MAX_TEXT = 260
 
@@ -49,8 +49,6 @@ def says(view: WindowView) -> str:
     of = f" of {view.name}" if view.name else ""
     if view.page == "projects":
         return "On the Projects page."
-    if view.page == "settings":
-        return "In Settings."
     if view.page == "setup":
         step = labels.STEP_LABELS.get(view.step, view.step)
         words = [f"On the {step} step{of}."]

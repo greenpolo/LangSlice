@@ -33,7 +33,7 @@ export function Reporter() {
   const brainOfJob = useProjects(s => (s.run && job !== null
     ? Object.entries(s.run.brains).find(([, b]) => b.job === job)?.[0] ?? '' : ''));
   const looking = useSyncExternalStore(subscribe, () => state);
-  const page = tab === 'settings' ? 'settings' : tab === 'projects' ? 'projects'
+  const page = tab === 'projects' ? 'projects'
     : tab === 'start' ? 'setup' : project !== null ? 'run' : 'jobs';
   const report = JSON.stringify({
     page,

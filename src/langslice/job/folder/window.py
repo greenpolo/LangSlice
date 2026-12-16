@@ -27,8 +27,8 @@ class WindowView(BaseModel):
     """The window's view of itself.
 
     ``open`` is true while the window's process lives; ``at`` is when the person last went
-    somewhere else (UTC, ISO 8601). ``page`` is ``projects``, ``setup``, ``run``, ``jobs`` (a
-    job opened without a project) or ``settings``; ``step`` is the Setup step (``images``,
+    somewhere else (UTC, ISO 8601). ``page`` is ``projects``, ``setup``, ``run`` or ``jobs`` (a
+    job opened without a project); ``step`` is the Setup step (``images``,
     ``registration``, ``agents`` or ``launch``). ``project`` is the project's folder, ``job``
     the shown job's folder, ``brain`` the open brain, ``section`` the one the person picked and
     ``shown`` the sections on screen. ``says`` is all of it as a sentence.
