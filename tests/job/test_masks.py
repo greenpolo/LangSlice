@@ -180,3 +180,21 @@ def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissu
         assert len(split) == 2
         together = sum(piece.inside.astype(int) for piece in split)
         assert together.max() == 1 and np.array_equal(together > 0, tissue > 0)
+
+
+def test_section_mask_hull_closes_a_ring_outline() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        section = job.section(SECTION)
+        width, height = section.fit_size
+        rows, cols = np.mgrid[0:height, 0:width]
+        radius_sq = (rows - height / 2) ** 2 + (cols - width / 2) ** 2
+        outer = (min(height, width) / 3) ** 2
+        ring = (radius_sq < outer) & (radius_sq > outer / 4)
+        speck = np.zeros_like(ring)
+        speck[2:4, 2:4] = True
+        broken = SectionMask.from_array(section, ring | speck)
+        assert not broken.inside[height // 2, width // 2]
+        hull = broken.hull()
+        assert hull.inside[height // 2, width // 2] and not hull.inside[3, 3]
+        assert hull.inside[ring].all()
+        assert hull.fraction > broken.fraction

@@ -338,6 +338,7 @@ class Atlas:
         device: Any = None,
         um: float | None = None,
         classes: RegionSet | None = None,
+        exclude: RegionSet | str | Iterable[str] = (),
     ) -> Any:
         """The atlas as a differentiable function of 3-D points
         (:class:`langslice.engines.stackfit.AtlasSampler`): *images* read in
@@ -346,7 +347,10 @@ class Atlas:
         per entry, such as :meth:`partition`) each point's share of each class,
         at any torch tensor of atlas micrometres, on *device* (the GPU when
         torch sees one). *um* averages the volumes to about that many
-        micrometres per voxel first."""
+        micrometres per voxel first. *exclude* (a region set, or names as
+        :meth:`regions` takes them; both sides of each) reads those regions as
+        outside the brain: ``inside`` 0 and the images 0 there, so tissue every
+        section lacks (a removed olfactory bulb) does not pull a plane search."""
         import torch
 
         from langslice.core.atlas.images import atlas_volume
@@ -369,6 +373,10 @@ class Atlas:
             find_regions=lambda name: [int(i) for i in self.regions(name).ids],
             read_image=lambda name: atlas_volume(atlas, name),
             classes=classes,
+            exclude=[
+                int(i)
+                for i in (exclude if isinstance(exclude, RegionSet) else self.regions(exclude)).ids
+            ],
         )
 
     def extents(

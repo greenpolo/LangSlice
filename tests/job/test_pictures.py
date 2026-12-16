@@ -44,3 +44,13 @@ def test_a_mirrored_transform_keeps_its_size_in_the_planes_picture() -> None:
     assert section_size(held(1.2, -1.2)) == pytest.approx(1.2)
     assert section_size(held(-0.8, 0.8)) == pytest.approx(0.8)
     assert section_size(SimpleNamespace(transform=None)) == 1.0
+
+
+def test_raster_without_pixel_size_uses_the_fit_scale() -> None:
+    with slab_job(positions=POSITIONS, pixel_size_um=None) as job:
+        section = job.section("s0.png")
+        width, height = section.fit_size
+        raster = section.raster(um_per_px=section.fit_um_per_px)
+        assert raster.array.shape[:2] == (height, width)
+        coarser = section.raster(um_per_px=2 * section.fit_um_per_px)
+        assert abs(max(coarser.array.shape[:2]) - max(width, height) / 2) <= 1
