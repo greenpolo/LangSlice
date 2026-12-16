@@ -49,7 +49,9 @@ def test_pairs_4_cutting_angles_with_some_sections_positions_are_written() -> No
     with slab_job(positions=POSITIONS) as job:
         names = list(POSITIONS)
         before = {n: job.section(n).position_mm for n in names}
-        reply = job.write([job.section(names[0]).placed_at(before[names[0]] + 0.05)], angles=(2.0, 0.0))
+        reply = job.write(
+            [job.section(names[0]).placed_at(before[names[0]] + 0.05)], angles=(2.0, 0.0)
+        )
         held = job.status()["cutting_angles_deg"]
         after = {n: job.section(n).position_mm for n in names}
     assert reply.ok, reply
@@ -71,7 +73,7 @@ def test_pairs_5_copy_workers_log_start_and_retire(caplog: pytest.LogCaptureFixt
         def close(self) -> None:
             return None
 
-    worker = object.__new__(executor._CopyWorker)
+    worker = object.__new__(executor._CopyWorker)  # noqa: SLF001
     worker.copy, worker.digest = "C:/copy", "abcdef0123456789"
     worker.process, worker.connection = Process(), Connection()
     with caplog.at_level(logging.INFO, logger=executor.logger.name):
