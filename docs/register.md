@@ -50,7 +50,7 @@ instructions for every agent.
 **3. Agents.** Give each brain to an agent. Agents run in parallel.
 
 ```{image} img/window/agents.webp
-:alt: The Agents step, with all brains assigned: Agent 1 has M12_cFos and M14_cFos, Agent 2 has M17_cFos and M20_cFos, each with Model and Effort set to Session default.
+:alt: The Agents step, with all brains assigned: Agent 1 and Agent 2 as cards at the top, each showing 2 brains and 48 sections with Model and Effort set to Session default, and an empty Unassigned area below.
 :class: ls-shot
 ```
 

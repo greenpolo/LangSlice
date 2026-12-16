@@ -122,11 +122,13 @@ Changes made by an agent are highlighted briefly.
    instructions for all agents. Under **Registration engines**, unchecking an
    engine adds `Do not use <engine> in this project.` to the instructions.
    Checking it again removes that line.
-3. **Agents.** Drag a brain from **Unassigned** to an agent, or select one
-   or more brains and use **Assign** on the destination agent. Move brains back to
-   **Unassigned** to leave them out. **Add agent** creates another session.
-   Each agent shows its section count, model and effort. The default uses
-   the current session’s settings. Removing an agent leaves its brains
+3. **Agents.** The agents are cards at the top, the unassigned brains
+   below. Drag a brain onto an agent, or select one or more brains and use
+   **Assign** on the destination agent. Each card shows its brain and section
+   counts, model and effort; click the counts to list its brains, unassign
+   one, or drag it to another agent or back to **Unassigned**, which leaves it
+   out. **Add agent** creates another session. The default model and effort
+   are the current session’s. Removing an agent leaves its brains
    unassigned.
 4. **Review run.** Check the atlas, steps and assignments, the brains no
    agent has and the unsorted images, which the run leaves out. **Copy prompt**
