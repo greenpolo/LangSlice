@@ -22,10 +22,12 @@ from anyio import to_thread
 from mcp.server.lowlevel.server import NotificationOptions, Server
 from mcp.server.models import InitializationOptions
 from mcp.server.stdio import stdio_server
-from mcp.types import ContentBlock, TextContent, Tool, ToolAnnotations
+from mcp.types import ContentBlock, ImageContent, TextContent, Tool, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
+from langslice.core.pictures.jpeg import JPEG_QUALITY
 from langslice.core.pictures.opening import CLAUDE_MAX_VIEW_EDGE
+from langslice.core.pictures.sizes import asked_edge, picture_edge
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -34,11 +36,12 @@ from langslice.job.job import Job
 from langslice.job.project import safe_name
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tool_table import TOOLS, enabled
+from langslice.mcp.budget import ANTIGRAVITY_JPEG_QUALITY, PictureBudget, is_antigravity
 from langslice.mcp.pages import opening_pages, result_blocks, save_page
 from langslice.mcp.stdio import protocol_input
 from langslice.verbs.arguments import normalize_arguments
 from langslice.verbs.build import build_tools
-from langslice.verbs.descriptions.description import DescriptionFacts
+from langslice.verbs.descriptions.description import PICTURE_SIZE_NAME, DescriptionFacts
 from langslice.verbs.descriptions.door_text import read_notes
 from langslice.verbs.descriptions.render import declaration
 from langslice.verbs.events import EventLog, plain
@@ -142,17 +145,19 @@ def open_job(opened: Opened) -> Session:
     return Session(opened, box, tools=enabled())
 
 
-def arm_opening(session: Session) -> int:
+def arm_opening(session: Session, quality: int = JPEG_QUALITY) -> int:
     """Require the opening pages to be read before any write; the number of pages."""
     if not session.pages:
-        session.pages = opening_pages(session)
+        session.pages = opening_pages(session, quality)
     session.box.require_opening(len(session.pages))
     return len(session.pages)
 
 
-def opened_reply(session: Session, name: str, others: int) -> list[ContentBlock]:
+def opened_reply(
+    session: Session, name: str, others: int, quality: int = JPEG_QUALITY
+) -> list[ContentBlock]:
     """``start_job``'s reply for a brain a launching message named; arms the opening-read gate."""
-    pages = arm_opening(session)
+    pages = arm_opening(session, quality)
     shown = "page 1" if pages == 1 else f"pages 1 to {pages}"
     naming = f'brain="{name}", ' if others else ""
     held = (
@@ -372,8 +377,10 @@ class Door:
         *,
         atlas_loader: Callable[[str], Any] | None = None,
         sessions: dict[str, Session] | None = None,
+        harness: str = "",
     ) -> None:
         self.spec_for = spec_for
+        self.harness = harness
         self.atlas_loader = atlas_loader
         self.brains = Brains({} if sessions is None else sessions)
         self.listing: dict[str, Listed] = {
@@ -381,6 +388,8 @@ class Door:
         }
         self.variants: list[DescriptionFacts] = []
         self.own: dict[tuple[str, DescriptionFacts], Listed] = {}
+        self.client = ""
+        self.budget = PictureBudget()
         self.server: Server[Any, Any] = Server(SERVER_NAME, instructions=INSTRUCTIONS)
         self.server.list_tools()(self.list_tools)
         self.server.call_tool(validate_input=False)(self.call_tool)
@@ -388,6 +397,29 @@ class Door:
     async def list_tools(self) -> list[Tool]:
         """The tools listed so far, in the order they were added."""
         return [entry.tool for entry in self.listing.values()]
+
+    @property
+    def antigravity(self) -> bool:
+        """Whether the host is Antigravity: ``langslice mcp --harness antigravity`` (as the
+        Antigravity plugin starts it), or the ``clientInfo.name`` it sent at ``initialize``."""
+        if is_antigravity(self.harness):
+            return True
+        try:
+            params = self.server.request_context.session.client_params
+        except LookupError:
+            params = None
+        if params is not None:
+            self.client = params.clientInfo.name
+        return is_antigravity(self.client)
+
+    def counted(self, blocks: list[ContentBlock]) -> list[ContentBlock]:
+        """*blocks* with the picture bytes added to the session's total, and on Antigravity a last
+        line saying how much of its budget that is."""
+        sent = sum(len(block.data) * 3 // 4 for block in blocks if isinstance(block, ImageContent))
+        self.budget.add(sent)
+        if sent and self.antigravity:
+            blocks = [*blocks, TextContent(type="text", text=self.budget.line())]
+        return blocks
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> list[ContentBlock]:
         """Run the listed tool *name*; ``ToolFailed`` for a tool not listed or a misfit call."""
@@ -417,14 +449,25 @@ class Door:
             raise
         sent = {key: value for key, value in given.items() if key != "brain"}
 
+        small = self.antigravity
+        halve = small and not sent.get(PICTURE_SIZE_NAME)
+
         def invoke() -> object:
-            result: object = tool(**sent)
+            if halve:
+                with asked_edge(picture_edge(session.ctx) // 2):
+                    result: object = tool(**sent)
+            else:
+                result = tool(**sent)
             if name == "submit" and session.state.submitted:
                 finish(session)
             return result
 
         result = await to_thread.run_sync(invoke)
-        return result_blocks(result, job=session.job, tool=name)
+        quality = ANTIGRAVITY_JPEG_QUALITY if small else JPEG_QUALITY
+        blocks = self.counted(result_blocks(result, job=session.job, tool=name, quality=quality))
+        if small and name == "status" and not any(isinstance(b, ImageContent) for b in blocks):
+            blocks = [*blocks, TextContent(type="text", text=self.budget.line())]
+        return blocks
 
     def declared_for(self, name: str, session: Session) -> Listed:
         """The tool *name* as the brain of *session* declares it; calls are checked against it."""
@@ -464,7 +507,8 @@ class Door:
         except RefusedError as refusal:
             return refusal_blocks(refusal)
         if not session.pages:
-            session.pages = await to_thread.run_sync(opening_pages, session)
+            quality = ANTIGRAVITY_JPEG_QUALITY if self.antigravity else JPEG_QUALITY
+            session.pages = await to_thread.run_sync(opening_pages, session, quality)
         if not 1 <= page <= len(session.pages):
             log_door_call(
                 session, "show_stack", {"page": page, "brain": brain}, failed=True, status="error"
@@ -478,7 +522,7 @@ class Door:
         )
         session.box.opening_read(page)
         save_page(session, page, blocks)
-        return blocks
+        return self.counted(blocks)
 
     async def start_job(self, image_folder: str = "") -> list[ContentBlock]:
         """:data:`START_JOB`: open a brain the launch message names and give its tools."""
@@ -500,7 +544,10 @@ class Door:
         log_door_call(
             session, "start_job", {"image_folder": image_folder}, failed=False, status="ok"
         )
-        return await to_thread.run_sync(opened_reply, session, name, len(self.brains.held) - 1)
+        quality = ANTIGRAVITY_JPEG_QUALITY if self.antigravity else JPEG_QUALITY
+        return await to_thread.run_sync(
+            opened_reply, session, name, len(self.brains.held) - 1, quality
+        )
 
     async def tell_tools_changed(self) -> None:
         """Tell the host the tool list grew; a call outside a host's request has no host to tell."""
@@ -517,9 +564,10 @@ def build_server(
     *,
     atlas_loader: Callable[[str], Any] | None = None,
     sessions: dict[str, Session] | None = None,
+    harness: str = "",
 ) -> Door:
     """The door."""
-    door = Door(spec_for, atlas_loader=atlas_loader, sessions=sessions)
+    door = Door(spec_for, atlas_loader=atlas_loader, sessions=sessions, harness=harness)
     if folder is not None:
         door.install(
             open_folder(os.path.abspath(os.path.expanduser(folder)), spec_for, atlas_loader)
@@ -527,7 +575,7 @@ def build_server(
     return door
 
 
-def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None) -> None:
+def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None, harness: str = "") -> None:
     """Run the server over stdio until the host disconnects.
 
     The protocol gets private duplicates of stdout and stdin
@@ -540,7 +588,7 @@ def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None) -> None
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     with redirect_stdout(sys.stderr), protocol_input() as host_input:
         sessions: dict[str, Session] = {}
-        door = build_server(spec_for, folder, sessions=sessions)
+        door = build_server(spec_for, folder, sessions=sessions, harness=harness)
         try:
             anyio.run(_run_stdio, door.server, wire, host_input)
         finally:
