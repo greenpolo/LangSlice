@@ -434,21 +434,9 @@ missing keeps the surrounding anatomy safe.
 
 ### `submit`
 
-Ends the run. Checks the run's requirements,
-then writes the QuickNII and VisuAlign exports, `registration.json`
-and the scripts' layers. It
-writes no per-section maps (see `export_maps`). Refused, with nothing changed,
-while something is missing:
-
-- Positioning on: every section needs a position supplied or written (none
-  still at its initial position). With
-  [`strict_interval`](settings.md#position-settings), every spacing is within
-  10% of the interval and no interval break may be reported; without it, a
-  reported break must exceed 1.5 times the median spacing.
-- Linear on: every section needs a transform, damaged ones included.
-- Nonlinear on: no deformation is required, unless the job sets
-  [`require_deformation`](settings.md#nonlinear-settings); then every
-  section needs one at its current placement (`GATE_REFUSED`).
+Ends the run and writes the QuickNII and VisuAlign exports, `registration.json`
+and the scripts' layers. It writes no per-section maps (see `export_maps`) and
+refuses nothing: the registration is what the agent wrote.
 
 | Argument | What it does |
 |---|---|

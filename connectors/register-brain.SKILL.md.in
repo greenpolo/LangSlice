@@ -126,6 +126,11 @@ When a subagent returns, do not trust its summary alone. For each of its brains
   `launch` prompt first and, after it, your own brief of what to fix, in your
   own words. When the subagent returns, run `review_comments` again: a comment
   whose section changed is `revised`.
+- Once the user is happy with a brain and no more subagent runs on it are
+  planned, delete its `BRAIN_FOLDER/scratch/` folder: the subagent's own
+  intermediate files (saved arrays, trial fits), often several GB, which
+  nothing reads after the run. Keep `scripts/`: they are how the work can be
+  read and rerun.
 
 ## 4. Import and export with other software
 

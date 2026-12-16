@@ -1,4 +1,4 @@
-"""Ending the run: the submit gates, the final write, the ``submit`` tool."""
+"""Ending the run: the final write and the ``submit`` tool."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import break_ids, normalize_to_atlas_order
-from langslice.job.gates import submit_errors
 from langslice.job.refusal import named_sections
 
 if TYPE_CHECKING:
@@ -53,12 +52,7 @@ def submit(
     interval_breaks: Sequence[Any] = (),
     workspace: Workspace | None = None,
 ) -> Submitted:
-    """Check the job's submit gates, then end the run: ONE write.
-
-    The gates, in order: the job's (:func:`~langslice.job.gates.submit_errors`:
-    positions, interval breaks, transforms, and, when the host requires one
-    (``NonlinearSpec.require_deformation``), a deformation on every section). A refusal
-    is :class:`RefusedError` with the gate's payload, nothing written.
+    """End the run: ONE write. Nothing is refused: what the registration holds is what it is.
 
     The write: the interval breaks (*interval_breaks*: the filenames of the sections
     after each gap, :func:`clean_breaks`; kept as corrected indices, sorted, unique),
@@ -71,10 +65,6 @@ def submit(
     per-section maps are not written: the ``export_maps`` verb writes them on demand.
     """
     breaks = clean_breaks(job, interval_breaks)
-    refusal = submit_errors(job.state, job.spec, breaks)
-    if refusal is not None:
-        raise refusal
-
     state = job.state
     before = job.snapshot()
     state.interval_breaks = sorted(set(breaks))

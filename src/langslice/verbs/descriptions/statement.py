@@ -38,9 +38,6 @@ from langslice.core.pictures.options import available_atlas_channels
 from langslice.core.pictures.sizes import AUTO_RESOLUTION
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
-from langslice.job.gates import (
-    STRICT_INTERVAL_TOLERANCE,
-)
 from langslice.job.settings.spec import JobSpec
 from langslice.verbs.descriptions.run_facts import (
     Channels,
@@ -105,7 +102,6 @@ JOB_TRANSFORM_AND_ORIENTATION = (
     "align each section in plane, turning or mirroring any section that is {turned}"
 )
 MIRRORED_OR_TURNED = "turned or mirrored"
-JOB_EVERY_DEFORMATION = "warp every section onto the atlas on top of its linear alignment"
 JOB_SOME_DEFORMATIONS = "warp a section onto the atlas where that improves on its linear alignment"
 JOB_REVIEW = "review the stack"
 
@@ -116,15 +112,6 @@ TASK_NOTE_TITLES: dict[str, str] = {
 }
 TASK_NOTES = "{title} notes from the user:"
 
-SUBMIT_POSITIONS = "- `submit` is refused while any section is still at its starting position."
-STRICT_SPACING = (
-    "- Every consecutive spacing must be within {tolerance:.0%} of "
-    "{interval:.3f} mm, and no interval break may be reported."
-)
-SUBMIT_TRANSFORMS = "- `submit` is refused unless every section carries a transform."
-SUBMIT_DEFORMATIONS = (
-    "- `submit` is refused unless every section carries a deformation at its current placement."
-)
 NO_LIMITS = (
     "- There is no limit on time, tokens or tool calls: only the quality of "
     "the registration counts."
@@ -380,12 +367,7 @@ def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]
         ),
         *borrowed_nissl_facts(facts.atlas_channels),
     ]
-    constraints = [
-        *_position_constraints(spec, state),
-        *_transform_constraints(spec),
-        *_deformation_constraints(spec),
-        NO_LIMITS,
-    ]
+    constraints = [NO_LIMITS]
     return shown, constraints
 
 
@@ -407,37 +389,12 @@ def _job(spec: JobSpec) -> list[str]:
     if spec.has("transform"):
         jobs.append(_transform_job(spec))
     if spec.has("nonlinear"):
-        deformation = JOB_SOME_DEFORMATIONS
-        if spec.nonlinear.require_deformation:
-            deformation = JOB_EVERY_DEFORMATION
-        jobs.append(deformation)
+        jobs.append(JOB_SOME_DEFORMATIONS)
     return jobs
 
 
 def _transform_job(_spec: JobSpec) -> str:
     return JOB_TRANSFORM_AND_ORIENTATION.format(turned=MIRRORED_OR_TURNED)
-
-
-def _position_constraints(spec: JobSpec, state: Stack) -> list[str]:
-    if not _writes_positions(spec):
-        return []
-    if not spec.position.strict_interval:
-        return [SUBMIT_POSITIONS]
-    interval = state.interval_mm
-    spacing = STRICT_SPACING.format(tolerance=STRICT_INTERVAL_TOLERANCE, interval=interval)
-    return [SUBMIT_POSITIONS, spacing]
-
-
-def _transform_constraints(spec: JobSpec) -> list[str]:
-    if not spec.has("transform"):
-        return []
-    return [SUBMIT_TRANSFORMS]
-
-
-def _deformation_constraints(spec: JobSpec) -> list[str]:
-    if spec.has("nonlinear") and spec.nonlinear.require_deformation:
-        return [SUBMIT_DEFORMATIONS]
-    return []
 
 
 def _method(spec: JobSpec, names: Collection[str]) -> list[str]:

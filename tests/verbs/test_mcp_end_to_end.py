@@ -67,11 +67,6 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
         looked = called(server, "look", {"mode": "section", "sections": list(POSITIONS)})
         assert any(isinstance(block, ImageContent) for block in looked)
         assert reply_of(looked)["status"] == "ok"
-        early = reply_of(
-            called(server, "submit", {"summary": "Too early.", "notes": [], "interval_breaks": []})
-        )
-        assert early["error"] == "GATE_REFUSED"
-        assert early["missing_ids"] == ["s0", "s1", "s2"]
         repo = str(Path(__file__).resolve().parents[2])
         done = subprocess.run(
             [sys.executable, "-c", WRITES_THE_REGISTRATION.format(folder=folder)],

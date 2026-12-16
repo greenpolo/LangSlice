@@ -42,9 +42,6 @@ class RefusalCode(TextEnum):
         The job is not in the state the call needs: no transform yet, no
         deformation, a deformation already held, an opening not read, nothing
         to export, no sides on this plane.
-    ``GATE_REFUSED``
-        A submit gate refused: missing positions, transforms or deformations,
-        a strict interval, interval breaks that are not supported.
     ``TOOL_OFF``
         The tool or verb is not offered in this job or at this door.
     ``ENGINE_UNAVAILABLE``
@@ -63,7 +60,6 @@ class RefusalCode(TextEnum):
     BUSY = "BUSY"
     STALE_INPUT = "STALE_INPUT"
     PRECONDITION = "PRECONDITION"
-    GATE_REFUSED = "GATE_REFUSED"
     TOOL_OFF = "TOOL_OFF"
     ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE"
     FIT_FAILED = "FIT_FAILED"
@@ -91,7 +87,7 @@ class RefusedError(Exception):
         reply's order. ``status`` among them is the reply's status word:
         ``error`` (the call could not run; the default) or ``refused`` (a
         gate: the call is valid but the job is not ready, as the opening
-        pages' gate and the submit gates).
+        pages' gate).
     """
 
     def __init__(

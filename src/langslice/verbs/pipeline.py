@@ -19,7 +19,6 @@ from langslice.core.refusal import (
     FAILED_STATUSES,
     RefusalCode,
     RefusedError,
-    ReplyStatus,
 )
 from langslice.job.folder.lock import JobBusy
 from langslice.job.job import Job
@@ -56,7 +55,6 @@ class ToolBox:
     tools: list[Callable[..., object]] = field(default_factory=list)
     submission: dict[str, Any] = field(default_factory=dict)
     max_view_edge: int = DEFAULT_IMAGE_LIMIT[0]
-    opening_unread: set[int] | None = None
     run: Run | None = None
     verbs: Mapping[str, ToolDef] = field(default_factory=dict[str, ToolDef])
     door: str = "agent"
@@ -67,16 +65,6 @@ class ToolBox:
     def names(self) -> list[str]:
         return [tool.__name__ for tool in self.tools]
 
-    def require_opening(self, pages: int) -> None:
-        """Arm the opening-read gate once per toolbox: writes are refused until *pages* are read."""
-        if self.opening_unread is None:
-            self.opening_unread = set(range(1, int(pages) + 1))
-
-    def opening_read(self, page: int) -> None:
-        """Mark opening page *page* (from 1) as read."""
-        if self.opening_unread is not None:
-            self.opening_unread.discard(int(page))
-
     def notify(self, event: dict[str, Any]) -> None:
         """Send *event* to every observer, skipping one that fails."""
         for observer in self.observers:
@@ -84,21 +72,6 @@ class ToolBox:
                 observer(event)
             except Exception:
                 logger.warning("Tool execution observer failed", exc_info=True)
-
-    def opening_refusal(self) -> RefusedError | None:
-        """The gate's ``PRECONDITION`` refusal naming unread pages, or None when open."""
-        if not self.opening_unread:
-            return None
-        pages = sorted(self.opening_unread)
-        calls = ", ".join(f"show_stack(page={page})" for page in pages)
-        return RefusedError(
-            RefusalCode.PRECONDITION,
-            f"Read every opening page before the first write: {calls}"
-            " (the pictures of the stack the job statement asks for); "
-            "nothing was written.",
-            status=ReplyStatus.REFUSED,
-            pages=pages,
-        )
 
 
 @dataclass(eq=False)
@@ -266,15 +239,6 @@ def _strict_arguments(call: ToolCall) -> Generator[None]:
     yield
 
 
-@contextlib.contextmanager
-def _opening_gate(call: ToolCall) -> Generator[None]:
-    """Refuse a write while some opening page is unread (MCP's gate)."""
-    refusal = call.box.opening_refusal()
-    if refusal is not None:
-        raise refusal
-    yield
-
-
 StepFunction = Callable[[ToolCall], contextlib.AbstractContextManager[None]]
 
 
@@ -321,7 +285,6 @@ TOOL_STEPS: tuple[Step, ...] = (
     Step(_clear_stale_deformations, writes_only=True),
     Step(_answer_refusals),
     Step(_strict_arguments),
-    Step(_opening_gate, writes_only=True),
     Step(_size_pictures),
 )
 
