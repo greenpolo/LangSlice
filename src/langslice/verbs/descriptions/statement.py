@@ -123,7 +123,9 @@ def look() -> str:
     return (
         "- Judge a registration by eye, as people do: by how well visibly distinct internal "
         "structures line up with their atlas borders. Zoom in on those structures and align "
-        "them. A fit's numbers can rate a wrong registration as good."
+        "them. A fit's numbers can rate a wrong registration as good: overlap and similarity "
+        "scores such as Dice, IoU or image correlation are poor stand-ins for accuracy (Rohlfing "
+        "2012, IEEE Transactions on Medical Imaging 31:153)."
     )
 
 
@@ -158,10 +160,13 @@ TURNED = (
     "reversed."
 )
 DAMAGE = (
-    "- A section that lost a large part (a hemisphere, torn-away cortex) still has the whole "
+    "- Registration matches images, so the atlas a fit compares should look like the section. "
+    "A section that lost a large part (a hemisphere, torn-away cortex) still has the whole "
     "atlas drawn on it, and the missing part pulls fits and searches: an affine shrinks the "
     "atlas onto what is left and pulls the surviving tissue into the gap. `mark_damage` the "
-    "lost regions before the first fit, since marking later does not undo a pulled fit. "
+    "lost regions before the first fit, since marking later does not undo a pulled fit; "
+    "`register` (Elastix, FireANTs) and a fit of your own leave them out only through "
+    "`moving_mask=~AtlasMask.damage(section)`. "
     "Generally a coarse mark (a whole region on one side) does as well as the lost "
     "subregions, small losses (a frayed edge, a nick) move no fit, and marking a region that "
     "is mostly there makes the fit worse. A moved but intact piece, a tear or a hole is not a "
@@ -172,6 +177,12 @@ LANDMARKS = (
     "`set_landmarks` with anchors (pairs whose two ends are one point) on the tissue around "
     "it, then `landmark_triangulation`, moves that tissue and leaves the rest, "
     "often where whole-section warps, B-splines included, cannot."
+)
+PIECES = (
+    "- A piece of tissue that came off whole (a cut-off cerebellum, a drifted hippocampus) can "
+    "be fitted on its own against its own regions and joined back with "
+    "`section.pieces_deformation` (LIBRARY.md ends with the example); the ground between "
+    "pieces can fold, so judge it by the overlay."
 )
 NARRATE = (
     "- Before each step, write one plain sentence on what you are about to do, to which "
@@ -404,6 +415,8 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
         method.append(DAMAGE)
     if {"set_landmarks", "landmark_triangulation"} <= set(names):
         method.append(LANDMARKS)
+    if spec.has("nonlinear"):
+        method.append(PIECES)
     method += [NARRATE]
     return method
 
