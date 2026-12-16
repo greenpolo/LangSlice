@@ -6,6 +6,7 @@ import contextlib
 import contextvars
 import logging
 import os
+import sys
 import time
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
@@ -133,8 +134,25 @@ def turn(resource: Resource, n: int = 1) -> Generator[Turn, None, None]:
         yield taken_turn
     finally:
         _HELD.reset(token)
+        if resource == "gpu":
+            release_cached_gpu_memory()
         for lock in taken.values():
             lock.release()
+
+
+def release_cached_gpu_memory() -> None:
+    """Hand this process's cached, unused GPU memory back to the driver.
+
+    PyTorch keeps what a fit freed so the next one starts quickly, and keeps it while the process
+    idles, so other processes see the GPU full at 0% use. Does nothing before torch or CUDA is in
+    use here.
+    """
+    torch = sys.modules.get("torch")
+    if torch is None:
+        return
+    with contextlib.suppress(Exception):
+        if torch.cuda.is_available() and torch.cuda.is_initialized():
+            torch.cuda.empty_cache()
 
 
 def on_gpu(device: object) -> bool:

@@ -36,3 +36,22 @@ def test_the_use_is_read_from_the_first_gpus_sample() -> None:
         assert monitor.gpu_use() == (30.5, 32.0, 0.97)
     with mock.patch.object(monitor, "_gpu_rows", return_value=[]):
         assert monitor.gpu_use() is None
+
+
+def test_machine_names_idle_processes_holding_gpu_memory() -> None:
+    from langslice.job.looking.machine import idle_gpu_holders
+
+    now = {
+        "processes": [
+            {"pid": 1, "gpu_gb": 12.0, "cpu_pct": 0.0, "job": "J1", "command": "python a.py"},
+            {"pid": 2, "gpu_gb": 9.0, "cpu_pct": 80.0, "job": "J2", "command": "python b.py"},
+            {"pid": 3, "gpu_gb": None, "cpu_pct": 0.0, "job": None, "command": "x"},
+        ]
+    }
+    assert [row["pid"] for row in idle_gpu_holders(now)] == [1]
+
+
+def test_an_absurd_memory_reading_is_dropped() -> None:
+    row = ["0", "RTX", "0", str(2**44), "32607", "18"]
+    with mock.patch.object(monitor, "_nvidia", return_value=[row]):
+        assert monitor.gpu_use() is None

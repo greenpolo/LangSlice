@@ -83,3 +83,25 @@ def test_items_on_threads_each_take_their_cost_and_keep_the_callers_context(
 def test_a_task_runs_here_in_its_turns_when_the_service_is_off(four_cores: Path) -> None:
     assert executor.run(slots.held, cost=executor.Cost(cpu=1)) == {"cpu"}
     assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == frozenset()
+
+
+def test_gpu_turn_releases_cached_memory_when_it_ends(tmp_path, monkeypatch) -> None:
+    import sys
+    import types
+    from unittest import mock
+
+    monkeypatch.setenv(slots.FOLDER_VARIABLE, str(tmp_path))
+    monkeypatch.setenv(slots.GPU_SLOTS_VARIABLE, "2")
+    emptied = mock.Mock()
+    cuda = types.SimpleNamespace(
+        is_available=lambda: True, is_initialized=lambda: True, empty_cache=emptied
+    )
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
+    with slots.gpu_turn("cuda"):
+        with slots.gpu_turn("cuda"):
+            pass
+        emptied.assert_not_called()
+    emptied.assert_called_once()
+    with slots.gpu_turn("cpu"):
+        pass
+    emptied.assert_called_once()
