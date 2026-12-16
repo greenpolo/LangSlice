@@ -247,6 +247,9 @@ class JobHandle:
           (each deformation is named in ``facts["warps_left_out"]``).
           ``channel`` (``dapi``, ``green``, ``n3``, ``cy3``, ``cy5``) and
           ``section_image`` (``preprocessed``, a raw channel or a made image).
+        - ``qupath``: each section's atlas regions as QuPath annotations, in the
+          QuPath project its image came from or in ``exports/qupath/project.qpproj``.
+          ``sections`` (ids; every placed section when empty).
         - ``maps``: each section's maps in ``sections/<name>/``.
           ``sections`` (filenames; every section when empty) and
           ``full_resolution``.
