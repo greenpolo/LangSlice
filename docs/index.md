@@ -20,24 +20,26 @@
 ```
 
 :::{container} ls-lead
-Give LangSlice your brain-section images. In its window you sort them into
-brains and say what you know; AI agents place each section in a brain atlas
-and draw the atlas region borders on it. You can then assign cells and
-signal to brain regions.
+LangSlice is a set of tools that lets AI agents register brain slices to
+neuroanatomical atlases.
 :::
 
-:::{admonition} Before you start
-:class: important
-
-- **Your AI provider sees your sections.** Pictures of them go to OpenAI,
-  Google or Anthropic, whichever runs your app, and a registration counts
-  against your plan's usage limits. Your image files stay on your computer,
-  unchanged.
-- **Check every result.** The agent can be wrong.
+:::{container} ls-subtext
+Only 2D histological sections for now; 3D volumes may come later. That said,
+modern agents are capable enough that they could probably register a 3D
+volume with LangSlice as it is.
 :::
 
-**New here?** Start with [Installation](getting-started/install.md), then
-[Register brains](register.md).
+## Supported agents
+
+- [Claude Code](https://code.claude.com/docs/en/setup)
+- [Antigravity](https://antigravity.google/download)
+- [Codex](https://developers.openai.com/codex/cli/)
+
+## Quickstart
+
+- [Installation](getting-started/install.md)
+- [Tutorial](register.md)
 
 ## Cite LangSlice
 
@@ -45,11 +47,7 @@ Baughman, N. (2026). *LangSlice: VLM-driven registration of histological brain
 sections to BrainGlobe atlases* (version 0.2.1) [Computer software]. Zenodo.
 <https://doi.org/10.5281/zenodo.23900540>
 
-That DOI stands for every version; [Zenodo](https://doi.org/10.5281/zenodo.23900540)
-lists a DOI for each release, to cite the exact one you used.
-
-GitHub's **Cite this repository** button gives it as BibTeX. Questions and
-problems go to [GitHub issues](https://github.com/greenpolo/LangSlice/issues).
+BibTeX: **Cite this repository** on GitHub.
 
 % The left bar of every page lists these, one group per caption; `self` is this
 % page, listed as Overview.
