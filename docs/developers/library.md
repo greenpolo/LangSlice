@@ -471,6 +471,9 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
 - `AtlasMask` is a set of pixels on a section's native atlas plane, worked
   out for the section a fit asks it for: `AtlasMask.full()`, `empty()`,
   `from_regions(regions)` (the regions on every plane, sides applied),
+  `damage(section)` (what `mark_damage` marked on it, on every plane: the same
+  pixels LangSlice's damage-aware fits leave out, before their margin
+  `damage_margin_um(section)`),
   `from_array(section, array)`, `from_brush(section, strokes, radius_um=,
   grid="native")`, `from_polygon(...)`, with `|`, `&`, `-`, `~`, `grow(um)`,
   `shrink(um)`, `.paint(section, ...)` and `.erase(section, ...)`.

@@ -25,6 +25,12 @@ def add_mcp_parser(
         "as saved, else a new one. Without it the host names the folder "
         "through the start_job tool",
     )
+    p.add_argument(
+        "--harness",
+        default="",
+        help="The host that starts this server, when it needs pictures of its own "
+        "(antigravity: smaller JPEGs and a picture budget)",
+    )
     add_flags(p, "job")
     p.set_defaults(resume=True)
 
@@ -36,4 +42,4 @@ def run_mcp(args: argparse.Namespace) -> None:
         spec_from_args(args, args.image_folder or ".")
     except ValueError as exc:
         raise SystemExit(f"langslice mcp: {exc}") from exc
-    serve(lambda folder: build_job_spec(args, folder)[0], args.image_folder)
+    serve(lambda folder: build_job_spec(args, folder)[0], args.image_folder, args.harness)

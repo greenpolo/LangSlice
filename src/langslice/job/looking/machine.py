@@ -11,6 +11,8 @@ if TYPE_CHECKING:
     from langslice.job.job import Job
 
 HISTORY_MINUTES = 15.0
+IDLE_HOLDER_GB = 1.0
+IDLE_HOLDER_CPU_PCT = 5.0
 
 
 def machine_state(job: Job) -> dict[str, Any]:
@@ -25,7 +27,21 @@ def machine_state(job: Job) -> dict[str, Any]:
             for process in now.get("processes", [])
             if process.get("job") and _same(str(process["job"])) == here
         ]
+        found["gpu_held_idle"] = idle_gpu_holders(now)
     return found
+
+
+def idle_gpu_holders(now: dict[str, Any]) -> list[dict[str, Any]]:
+    """The processes of a sample that hold GPU memory while using almost no processor: each one's
+    ``pid``, ``gpu_gb``, ``job`` and ``command``, largest first. Memory they hold is cache a
+    process keeps; it frees when that process ends or empties torch's cache."""
+    held = [
+        {key: process.get(key) for key in ("pid", "gpu_gb", "job", "command")}
+        for process in now.get("processes", [])
+        if (process.get("gpu_gb") or 0.0) >= IDLE_HOLDER_GB
+        and (process.get("cpu_pct") or 0.0) < IDLE_HOLDER_CPU_PCT
+    ]
+    return sorted(held, key=lambda row: -(row["gpu_gb"] or 0.0))
 
 
 def _same(path: str) -> str:

@@ -1259,7 +1259,7 @@ class Section:
             "runtime_s": round(float(result.runtime_s), 2),
             **dict(record or {}),
         }
-        text = note or f"{result.method}"
+        text = " ".join([note or f"{result.method}", *result.parameters.get("warnings", ())])
         step = self.mm_per_px
         affine = collapsed(result.transform)
         if affine is not None and taper is not None:

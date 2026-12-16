@@ -198,3 +198,25 @@ def test_section_mask_hull_closes_a_ring_outline() -> None:
         assert hull.inside[height // 2, width // 2] and not hull.inside[3, 3]
         assert hull.inside[ring].all()
         assert hull.fraction > broken.fraction
+
+
+@pytest.mark.slow
+def test_marked_damage_is_an_atlas_mask_a_fit_of_your_own_can_use() -> None:
+    from langslice.job.masks import damage_margin_um, damage_marked, damage_zone
+
+    with slab_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        section = job.section(SECTION)
+        assert damage_marked(section) is None and damage_zone(section) is None
+        assert not AtlasMask.damage(section).on(section).any()
+        assert job.mark_damage(section, ["CTX:left"], note="lost")["status"] == "ok"
+        section = job.section(SECTION)
+        marked = AtlasMask.damage(section).on(section)
+        expected = AtlasMask.from_regions(job.atlas.regions("CTX:left")).on(section)
+        assert marked.any() and np.array_equal(marked, expected)
+        assert np.array_equal(damage_marked(section), marked)
+        zone = damage_zone(section)
+        assert zone is not None and zone.sum() > marked.sum() and not np.any(marked & ~zone)
+        grown = AtlasMask.damage(section).grow(damage_margin_um(section)).on(section)
+        assert np.array_equal(zone, grown)
+        assert np.array_equal((~AtlasMask.damage(section)).on(section), ~marked)

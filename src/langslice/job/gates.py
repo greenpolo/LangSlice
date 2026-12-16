@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from langslice.core.refusal import RefusalCode, RefusedError, ReplyStatus
 from langslice.core.stack import record_store
-from langslice.core.stack.section import INITIAL
-from langslice.core.stack.stack import Stack
+from langslice.core.stack.section import INITIAL, Section
+from langslice.core.stack.stack import Stack, filename_stem
 from langslice.job.settings.spec import JobSpec
 
 INTERVAL_BREAK_MIN_RATIO = 1.5
 STRICT_INTERVAL_TOLERANCE = 0.10
+TRAILING_NUMBER = re.compile(r"(\d+)\D*$")
 
 
 def _gate(code: RefusalCode, message: str, **facts: object) -> RefusedError:
@@ -76,6 +78,21 @@ def strict_interval_error(state: Stack, breaks: list[int]) -> RefusedError | Non
     )
 
 
+def numbering_skips(ordered: list[Section]) -> set[str]:
+    """The ids of sections whose filename number jumps further from the section before
+    it than the stack's usual step (a file missing from the numbering); empty when any
+    stem carries no number."""
+    found = [TRAILING_NUMBER.search(filename_stem(record.id)) for record in ordered]
+    if not all(found):
+        return set()
+    numbers = [int(match.group(1)) for match in found if match]
+    steps = [b - a for a, b in zip(numbers, numbers[1:], strict=False)]
+    if not steps or min(steps) <= 0:
+        return set()
+    usual = sorted(steps)[len(steps) // 2]
+    return {record.id for record, step in zip(ordered[1:], steps, strict=True) if step > usual}
+
+
 def unsupported_breaks(state: Stack, breaks: list[int]) -> RefusedError | None:
     """Check reported interval breaks against the spacing that was WRITTEN."""
     if not breaks:
@@ -88,6 +105,7 @@ def unsupported_breaks(state: Stack, breaks: list[int]) -> RefusedError | None:
         return None
     median = float(sorted(deltas)[len(deltas) // 2])
     threshold = median * INTERVAL_BREAK_MIN_RATIO
+    skipped = numbering_skips(ordered)
 
     failures: list[dict[str, Any]] = []
     for index in sorted(set(breaks)):
@@ -109,7 +127,7 @@ def unsupported_breaks(state: Stack, breaks: list[int]) -> RefusedError | None:
             continue
         before, after = ordered[position - 1], ordered[position]
         written = abs(after.position_mm - before.position_mm)
-        if written > threshold:
+        if written > threshold or after.id in skipped:
             continue
         failures.append(
             {
@@ -127,7 +145,8 @@ def unsupported_breaks(state: Stack, breaks: list[int]) -> RefusedError | None:
         f"{len(failures)} reported interval break(s) are not in the "
         "positions you wrote. A break is accepted only where the "
         f"written interval exceeds {INTERVAL_BREAK_MIN_RATIO:g}x the "
-        "stack's median written spacing; check the positions on both sides of each reported "
+        "stack's median written spacing, or where the filenames' numbers skip a step the "
+        "rest of the stack takes; check the positions on both sides of each reported "
         "break first.",
         failures=failures,
     )

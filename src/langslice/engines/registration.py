@@ -391,7 +391,11 @@ def register(
                 None if explicit is None else plane,
                 digest=digest,
                 taper=taper_value,
+                note=" ".join([result.method, *inputs.report.get("warnings", [])])
+                if inputs.report.get("warnings")
+                else "",
                 record={
+                    **({"preprocess_report": inputs.report} if inputs.report else {}),
                     "fixed": _named(fixed_value),
                     "moving": _named(moving_value),
                     "channels": [channel.payload() for channel in held_channels],

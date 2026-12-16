@@ -81,7 +81,7 @@ writes one prompt per agent into `agents/<agent>/logs/launches/`, and prints
 each agent under `result.agents`: its `brains`, `model`, `effort`, `role` and
 `prompt`. A refusal says what to fix (`problems`).
 
-Use `invoke_subagent` once per agent with `TypeName` set to `register` (`role`) and `Workspace` set to `inherit`, that agent's `prompt` at the start of its prompt, unchanged. It has LangSlice's MCP tools, plus run_command, write_to_file, replace_file_content and the web for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has), and packages installed in its agent's own environment. The model is the user's choice: the agents inherit this session's. Without a chat, an agent runs headless, started in its agent folder: `agy -p "<its prompt>" --agent register --model MODEL --effort LEVEL --output-format stream-json`.
+Use `invoke_subagent` once per agent with `TypeName` set to `register` (`role`) and `Workspace` set to `inherit`, that agent's `prompt` at the start of its prompt, unchanged. It has LangSlice's MCP tools, plus run_command, write_file, edit_file and the web for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has), and packages installed in its agent's own environment. The model is the user's choice: the agents inherit this session's. Without a chat, an agent runs headless, started in its agent folder: `agy -p "<its prompt>" --agent register --model MODEL --effort LEVEL --output-format stream-json`.
 
 Launch every agent of `result.agents` at once: one MCP server holds all the
 brains, and each agent names the brain each tool acts on. Pass each agent's
@@ -110,7 +110,7 @@ When a subagent returns, do not trust its summary alone. For each of its brains
   Submit writes no per-section maps: `langslice job BRAIN_FOLDER export_maps`
   writes them when they are wanted. `docs/reference/file_formats.md` in the
   LangSlice repository describes every file.
-- Look at the pictures the brain saved (`views/`, paths in `artifacts`) with view_file,
+- Look at the pictures the brain saved (`views/`, paths in `artifacts`) with read_file,
   and tell the user in plain words what looks right and what does not. If a
   picture and a number disagree, say so.
 - Changes the user asks for go through another subagent run on the brain's

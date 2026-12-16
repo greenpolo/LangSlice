@@ -24,6 +24,7 @@ from langslice.engines.emlddmm_fit.settings import (
 )
 from langslice.engines.pixels import area_average, placed_outline, sample_pixels, slide_level
 from langslice.job.context import ToolContext
+from langslice.job.masks import damage_zone
 from langslice.job.proposal import digest_now
 from langslice.job.section import Section
 
@@ -126,7 +127,7 @@ def _read_section(view: Section, ask: Ask) -> _Section:
     px_um = float(np.mean(plane.px_um)) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
     outline = placed_outline(labels, placed, (gw, gh))
     applied = blocks.applied_map(view)
-    zone = blocks.damage(view, labels)[1]
+    zone = damage_zone(view)
     planes = [
         (grey / unit).astype(np.float32),
         *blocks.extra_channels(view, ask.extra_images, outline),
