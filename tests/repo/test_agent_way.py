@@ -13,23 +13,19 @@ from langslice.runtime.machine import machine_words
 
 CONNECTORS = Path(__file__).resolve().parents[2] / "connectors"
 PAST_RUN_LESSONS = (
-    "a wrong cutting angle hid behind the structure that fitted",
-    "half a millimetre or more off the anatomy on several brains",
-    "5 key sections left the middle 0.6 mm off",
-    "hardest-to-read sections are where past lines went wrong",
-    "scores barely differed across several degrees",
-    "fixed the orientations a search over every orientation had half wrong",
+    "In our experience the ends and the hardest-to-read sections are where a line goes wrong",
+    "scores often barely differ across several degrees",
+    "comparing with neighbours is more reliable than a search over every orientation",
     "an affine shrinks the atlas onto what is left",
-    "a coarse mark (a whole region on one side) did as well as the lost subregions",
-    "small losses (a frayed edge, a nick) moved no fit",
-    "marking a region that is mostly there made the fit worse",
-    "10 to 20 pairs with anchors moved flaps",
-    "placed a stack to 32 µm that way",
+    "Generally a coarse mark (a whole region on one side) does as well as the lost subregions",
+    "small losses (a frayed edge, a nick) move no fit",
+    "marking a region that is mostly there makes the fit worse",
+    "often where whole-section warps, B-splines included, cannot",
     "about half a minute",
-    "in 8 of 12 past runs took half an hour or more",
-    "left a lost olfactory bulb out of its depth search placed its sections to 32 µm",
+    "usually takes half an hour or more",
+    "Zoom in on those structures and align them",
 )
-"""Each evidence clause from past runs, which the launch prompt says exactly once."""
+"""Each practice the launch prompt says exactly once, as a principle rather than a run anecdote."""
 
 
 def test_every_connector_has_one_registering_agent() -> None:
