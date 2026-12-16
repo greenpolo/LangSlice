@@ -1,6 +1,6 @@
 # LangSlice
 
-> LangSlice registers histology brain sections to BrainGlobe atlases. A user's coding-agent app (Codex, Antigravity, Claude Code) reads or builds a project (`langslice project FOLDER new`, `add`, `assign`: one experiment's brains, each a job folder, and the agents that register them), launches one registration agent per agent of the project with the prompts `langslice project FOLDER launch` writes, and checks the saved pictures. Install from source into a Python 3.11 conda environment named `langslice` (see Install LangSlice below).
+> LangSlice registers histology brain sections to BrainGlobe atlases. A user's coding-agent app (Codex, Antigravity, Claude Code) reads or builds a project (`langslice project FOLDER new`, `add`, `assign`: one experiment's brains, each a job folder, and the agents that register them), launches one registration agent per agent of the project with the prompts `langslice project FOLDER launch` writes, and checks the saved pictures. Install from PyPI (`pip install langslice`) into a Python 3.11 conda environment named `langslice` (see Install LangSlice below).
 
 Rules for an agent setting up a registration: never register sections yourself; put what the user says about one brain in its notes (`langslice project FOLDER set --brain NAME --notes`) and what holds for every brain in the instructions (`set --instructions`); pass each agent's `prompt` from `launch` (`result.agents`) to its registration agent unchanged; run `launch` again for each launch; judge the result by its pictures, not the agent's summary.
 
