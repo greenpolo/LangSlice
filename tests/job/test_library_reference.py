@@ -96,5 +96,5 @@ def test_the_launch_paragraph_sends_pieces_to_the_library_and_leaves_no_blank() 
             folder="F", brain="B", python="py", install="pip", machine="a GPU", slots=2
         )
         assert "`B/LIBRARY.md` documents every class and function" in paragraph
-        assert "pieces" in paragraph and "when you need it" in paragraph
+        assert "pieces" in paragraph and "help(name)" in paragraph
         assert not re.search(r"\{[a-z_]+\}", paragraph)

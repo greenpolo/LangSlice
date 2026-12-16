@@ -889,8 +889,9 @@ class Section:
         tissue (:func:`langslice.job.masks.region_coverage`: area mm2 and
         covered share per entry of *regions*, through the registration or
         *proposal*; *tissue* the caller's tissue, a ``SectionMask`` or a
-        fit-grid array). A region with little tissue under it is one the
-        section lost, for ``mark_damage``, or one placed wrong."""
+        fit-grid array). A region with little tissue under it is either lost tissue
+        (``mark_damage``) or a region the plane or fit placed wrong: look at the picture
+        first."""
         from langslice.job.masks import region_coverage
 
         return list(region_coverage(self, regions, tissue=tissue, proposal=proposal))

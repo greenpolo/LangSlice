@@ -87,8 +87,8 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
         assert job.write(list(engines.stalign(job.section(SECTION), iterations=10))).ok
         warp = job.section(SECTION).deformation
         assert warp is not None
-        assert [step["start"] for step in warp["steps"]] == ["linear"]
-        settings = warp["steps"][0]["settings"]
+        assert [step["start"] for step in warp.steps] == ["linear"]
+        settings = warp.steps[0]["settings"]
         assert settings["engine"] == "LDDMMRegistration" and "STalign" in settings["version"]
         assert "SlideTissueLevels" in settings["preprocess"]
         assert job.section(SECTION).affine == linear
