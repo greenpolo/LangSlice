@@ -12,6 +12,24 @@ from langslice.runtime import machine
 from langslice.runtime.machine import machine_words
 
 CONNECTORS = Path(__file__).resolve().parents[2] / "connectors"
+PAST_RUN_LESSONS = (
+    "a wrong cutting angle hid behind the structure that fitted",
+    "half a millimetre or more off the anatomy on several brains",
+    "5 key sections left the middle 0.6 mm off",
+    "hardest-to-read sections are where past lines went wrong",
+    "scores barely differed across several degrees",
+    "fixed the orientations a search over every orientation had half wrong",
+    "an affine shrinks the atlas onto what is left",
+    "a coarse mark (a whole region on one side) did as well as the lost subregions",
+    "small losses (a frayed edge, a nick) moved no fit",
+    "marking a region that is mostly there made the fit worse",
+    "10 to 20 pairs with anchors moved flaps",
+    "placed a stack to 32 µm that way",
+    "about half a minute",
+    "in 8 of 12 past runs took half an hour or more",
+    "left a lost olfactory bulb out of its depth search placed its sections to 32 µm",
+)
+"""Each evidence clause from past runs, which the launch prompt says exactly once."""
 
 
 def test_every_connector_has_one_registering_agent() -> None:
@@ -57,7 +75,8 @@ def test_launch_gives_the_one_agent_its_prompt() -> None:
         assert f"{job.folder}/LIBRARY.md` documents every class and function" in prompt
         assert "when you need it" in prompt and "background mode" in prompt
         assert "langslice.gpu_turn" in prompt and "Read depths by eye" in prompt
-        assert "past run" not in prompt and "in one run" not in prompt.lower()
+        for lesson in PAST_RUN_LESSONS:
+            assert prompt.count(lesson) == 1, lesson
         found = [match for pattern in FOLDER_PATTERNS if (match := pattern.search(prompt))]
         assert found, "the transcript hook finds no job folder in the launch prompt"
         with pytest.raises(Refusal):
