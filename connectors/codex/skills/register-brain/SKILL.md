@@ -1,6 +1,6 @@
 ---
 name: register-brain
-description: Set up and run a LangSlice registration of the brains in a LangSlice project (folders of histology section images to a BrainGlobe atlas): read or build the project, launch one registration subagent per agent of the project with its brains, then check and export the results. Use when the user asks to register, align or place brain sections in an atlas, or points to a LangSlice project.
+description: Set up and run a LangSlice registration of the brains in a LangSlice project (folders of histology section images to a BrainGlobe atlas): read or build the project, launch one registration subagent per agent of the project with its brains, then check and export the results. Use when the user asks to register, align or place brain sections in an atlas, points to a LangSlice project, or mentions the LangSlice window or workspace ("do you see the LangSlice workspace?", "what I have open").
 ---
 
 # Register brains with LangSlice
@@ -12,6 +12,14 @@ happens in the subagents, so each brain's work is recorded in its own folder and
 every write lands in its sections' histories, which put an earlier registration
 back; changes the user asks for go through another
 subagent run.
+
+The LangSlice window (`langslice gui`) and you share one picture: the project
+file, and `~/.langslice/window.json`, where the window records what the user is
+looking at (its page and step, the project, the brain and section open, the
+sections on screen). Read it with `langslice window`, or in `result.window` of
+`langslice project FOLDER show`: it tells you what "this brain" or "here" means.
+You can do everything the window does with `langslice project`; the window
+starts no run, so launching is yours (step 2).
 
 ## 1. The project
 

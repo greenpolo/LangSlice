@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from langslice.cli.converting import ConvertingLines
 from langslice.cli.job.envelope import Envelope, emit, stdout_to_stderr
+from langslice.cli.window import shown
 from langslice.core.refusal import RefusalCode
 from langslice.job import project as projects
 from langslice.job.converting import CONVERTED_DIR, describe_skipped, section_images
@@ -23,7 +24,7 @@ from langslice.job.settings.flags import load_json_arg
 
 COMMANDS = {
     "new": "make the project in FOLDER (made when missing): new [--name NAME]",
-    "show": "print the project",
+    "show": "print the project and what the LangSlice window shows now",
     "add": "add images, slides, QuPath projects or folders of them: add PATH [PATH ...] "
     "[--brain NAME]; each slide's sections and each QuPath image are converted into "
     "FOLDER/converted first; without --brain they are grouped into proposed brains",
@@ -298,7 +299,7 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     except ValueError as exc:
         return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
     if command == "show":
-        return Envelope(result=described(where, project))
+        return Envelope(result={**described(where, project), "window": shown()})
     if command == "launch":
         with stdout_to_stderr():
             return launch(where, project, args.agent, atlas_loader=atlas_loader)

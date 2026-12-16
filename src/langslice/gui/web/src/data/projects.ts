@@ -288,32 +288,23 @@ export function edit(...ops: EditOp[]): Promise<string> {
   return result;
 }
 
-export async function newProject(folder: string, name: string): Promise<string> {
+// What a folder the person chose can be for a project: `new` (empty), `project` (it holds
+// the project `name`), `occupied` (it holds `items` files and no project) or `unreadable`
+// (a project file that cannot be read, said in `error`).
+export type Chosen = { folder: string; state: 'new' | 'project' | 'occupied' | 'unreadable'; name: string; items: number; error: string };
+
+export async function chosenFolder(path: string): Promise<Chosen> {
+  return getJson(`projects/folder?path=${encodeURIComponent(path)}`);
+}
+
+// Make a project in an empty folder, or open the one the folder holds (`opened`).
+export async function newProject(folder: string, name: string): Promise<{ error: string; opened: boolean }> {
   const { ok, body } = await postJson('projects/new', { folder, name });
-  if (!ok) return String(body.error || 'Couldn’t create the project. Check the folder location.');
+  if (!ok) return { error: String(body.error || 'Couldn’t create the project. Choose the folder again.'), opened: false };
   chooseProject(body.index);
   take(body as ProjectView);
   pollList();
-  return '';
-}
-
-export async function openProject(folder: string): Promise<string> {
-  const { ok, body } = await postJson('projects/open', { folder });
-  if (!ok) return String(body.error || 'Choose a folder containing langslice-project.json.');
-  chooseProject(body.index);
-  take(body as ProjectView);
-  pollList();
-  return '';
-}
-
-export type Listing = {
-  path: string; parent: string | null; folders: { name: string; path: string }[];
-  images: { name: string; path: string }[]; tables: { name: string; path: string }[];
-  more: boolean; roots: string[];
-};
-
-export async function browse(path: string): Promise<Listing> {
-  return getJson(`browse?path=${encodeURIComponent(path)}`);
+  return { error: '', opened: Boolean(body.opened) };
 }
 
 export const thumbUrl = (index: number, path: string, edge: number) =>
@@ -324,11 +315,6 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 export function displayPath(path: string, home: string) {
   if (home && (path === home || path.startsWith(home + '/') || path.startsWith(home + '\\'))) return '~' + path.slice(home.length);
   return path;
-}
-
-export function joinPath(folder: string, name: string) {
-  const sep = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
-  return folder.replace(/[\\/]+$/, '') + sep + name;
 }
 
 export function naturalCompare(a: string, b: string) {

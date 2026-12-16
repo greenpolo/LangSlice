@@ -163,12 +163,11 @@ sandbox import LangSlice and read the atlases.
 Tell the user:
 
 1. What you changed, in one or two lines.
-2. Quit Antigravity completely and open it again: Antigravity reads PATH and
-   its settings file when it starts.
-3. In a new conversation, send: "Call LangSlice's start_job tool with no
-   arguments and tell me what it says." LangSlice answers that no job is
-   named yet and asks for an image folder; that answer means LangSlice is
-   connected. If the tools are still missing, see
+2. "Quit Antigravity completely and open it again." Say only that;
+   Antigravity reads PATH and its settings file when it starts, which the user
+   need not hear.
+3. In a new conversation, ask: "Do you have LangSlice's start_job tool?"
+   Yes means LangSlice is connected. If not, see
    https://langslice.readthedocs.io/en/latest/troubleshooting.html#the-app-cannot-start-langslice.
 4. To register, ask Antigravity to register the brain in an image folder (the
    `register-brain` skill).

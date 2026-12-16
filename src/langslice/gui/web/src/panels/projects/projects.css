@@ -13,8 +13,10 @@
 .sheet.new-project { width: min(510px, 95vw); overflow: auto; }
 .new-project-inner { display: grid; gap: 20px; padding: 25px; }
 .new-project .sheet-foot { justify-content: end; }
+.new-project-inner .lead { margin: 0; color: var(--muted); line-height: var(--leading); text-wrap: pretty; }
 .input.big { font-size: var(--size-lg); padding: 9px 12px; }
 .where-row { display: flex; align-items: stretch; gap: 8px; }
+.where-row .input { flex: 1; min-width: 0; }
 
 .project-search { margin-bottom: 12px; color: var(--muted); }
 .project-search label { position: relative; }

@@ -544,10 +544,38 @@ with `folder` (the job folder), `image_folder`, `atlas` and `at` (UTC, ISO
 file is rewritten with the newest line of each of the newest 500 job folders.
 `LANGSLICE_RECENT_JOBS` names another file, or `off` for none.
 
+## What the window shows (`~/.langslice/window.json`)
+
+Outside the job folder: what the person is looking at in the LangSlice window,
+written by the window (rewritten shortly after they go somewhere else, marked
+closed when it ends) and read by `langslice window` and `langslice project
+FOLDER show` (`result.window`), so the person and their agent see one picture
+([the LangSlice window](../developers/gui.md#what-your-agent-sees)).
+`LANGSLICE_WINDOW` names another file, or `off` for none.
+
+```json
+{"open": true, "pid": 18420, "at": "2026-12-16T20:40:32+00:00",
+ "page": "setup", "step": "agents", "project": "D:/Exp12 cFos", "name": "Exp12 cFos",
+ "job": "", "brain": "F38", "section": "", "shown": [],
+ "says": "On the Agents step of Exp12 cFos. Brain F38 is open."}
+```
+
+| Field | Meaning |
+|---|---|
+| `open` | true while the window's process (`pid`) lives; `langslice window` prints `{"open": false}` once it does not |
+| `at` | when the person last went somewhere else, UTC |
+| `page` | `projects`, `setup`, `run` or `jobs` (a job opened without a project) |
+| `step` | on `setup`: `images`, `registration`, `agents` or `launch` |
+| `project`, `name` | the open project's folder and name |
+| `job` | the shown job's folder, on `run` and `jobs` |
+| `brain`, `section` | the brain open and the section the person picked |
+| `shown` | the sections on screen |
+| `says` | all of it as one sentence |
+
 ## Settings (`~/.langslice/settings.json`)
 
-Outside the job folder: what the LangSlice window's Settings tab saves
-([the LangSlice window](../developers/gui.md)). No key is in it.
+Outside the job folder: the built-in agent's model choice
+([built-in agent](../developers/builtin.md)), written by hand. No key is in it.
 
 ```json
 {

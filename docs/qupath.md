@@ -6,8 +6,8 @@ images QuPath shows. It works with QuPath 0.5 to 0.7.
 
 ## Bring a QuPath project in
 
-In **Add images**, tick the QuPath project's folder or its `project.qpproj`
-(or give it to `langslice project FOLDER add`). Each image of the QuPath
+Choose **Add images** and select its `project.qpproj`, or **Add a folder** and
+choose the QuPath project's folder (or give it to `langslice project FOLDER add`). Each image of the QuPath
 project becomes a section:
 
 - the series QuPath shows of a file that holds several;
@@ -15,7 +15,7 @@ project becomes a section:
   replaces the one the file records.
 
 LangSlice converts each image into an OME-TIFF in the project's `converted/`
-folder, as it does a slide ([Register brains](register.md#prepare-the-images)).
+folder, as it does a slide ([Tutorial](register.md#prepare-the-images)).
 The QuPath project and its images stay as they are. **Make brains** puts the
 images of one QuPath project in one brain named after its folder.
 
