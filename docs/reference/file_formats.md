@@ -143,6 +143,17 @@ set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
   and VERSO), `dmc-brainmap` and `abba`; the main agent prepares their files
   once a brain is checked.
 
+Each launch gives each agent it starts its own copy of LangSlice's library,
+made anew from the LangSlice that runs, in `<agent folder>/library/langslice/`
+(for one brain launched alone, its job folder plays the agent's folder): the
+subpackages `core`, `job`, `engines` and `verbs` whole, and the package's
+`__init__.py` and `__main__.py`; the `__init__.py` ends by adding the running LangSlice's package folder to
+`__path__` so the other subpackages load from there. The agent's Python
+(`env/`) puts `library/` first on its path and sets `LANGSLICE_LIBRARY` to it
+for the processes it starts; an edit in one agent's copy reaches no other
+agent and no later launch. Each brain's `logs/library_copy.json` names the
+copy of the agent last launched on it.
+
 Brain and agent names are folder names: letters, digits, spaces, `_`, `-` and
 `.`, at most 64 characters, not starting with a dot or a space.
 
@@ -179,7 +190,7 @@ Format 1.
 |---|---|
 | `format_version` | 1 |
 | `written_by` | the LangSlice version |
-| `source` | the code that wrote it: `version`, `commit` (the git commit of the LangSlice checkout, null for an installed package) and `uncommitted_changes` (whether that checkout had uncommitted edits to tracked files), read once per process |
+| `source` | the code that wrote it: `version`, `commit` (the git commit of the LangSlice checkout, null for an installed package) and `uncommitted_changes` (whether that checkout had uncommitted edits to tracked files), read once per process; when the brain's agent was launched with its own copy of the library (`logs/library_copy.json` names it), also `library_copy` (the copy's folder) and `library_copy_hash` (SHA-256 of the copy's files as they are now) |
 | `note`, `convention` | what the file is; the conventions above, in words |
 | `atlas` | `name`, `version`, `orientation`, `shape` (voxels per axis), `resolution_um` (per axis) |
 | `plane` | `coronal`, `sagittal` or `horizontal` |
