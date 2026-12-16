@@ -1,42 +1,38 @@
 # QUINT
 
-LangSlice writes each registration in the formats of the
-[QUINT workflow](https://quint-workflow.readthedocs.io), so its tools open it
-as is: [PyNutil](https://github.com/Neural-Systems-at-UIO/PyNutil) to count
-cells per region, and VisuAlign to look at or adjust the warps.
+LangSlice exports in the formats of the
+[QUINT workflow](https://quint-workflow.readthedocs.io): count cells per
+region with [PyNutil](https://github.com/Neural-Systems-at-UIO/PyNutil), and
+view or adjust the warps in VisuAlign.
 
 ## The files
 
-Once a brain is submitted, its `exports/` folder (in the project,
-`brains/<brain>/exports/`) holds:
+Once a brain is submitted, `brains/<brain>/exports/` holds:
 
 | File | What it is |
 |---|---|
 | `visualign.json` | Each section's placement and warp. Use this one. |
-| `quicknii.json` | The placement only, without the warps |
-| `<name>_sNNN.png` | One copy of each section, numbered; the two files name these |
+| `quicknii.json` | Placement only, no warps |
+| `<name>_sNNN.png` | A numbered copy of each section, which both files point to |
 
-QuickNII and VisuAlign open the copies from the folder that holds the file,
-so keep them together. They know the Allen mouse and Waxholm rat atlases
-only, and run on Windows and macOS; PyNutil takes every BrainGlobe atlas and
-runs anywhere.
+Keep them in one folder. QuickNII and VisuAlign run on Windows and macOS and
+know only the Allen mouse and Waxholm rat atlases. PyNutil runs anywhere,
+with any BrainGlobe atlas.
 
 ## Count cells with PyNutil (recommended)
 
-If you gave LangSlice your cell tables, its region maps already include
-`cells_ccf.csv`, each cell with its atlas region
-([Register brains](register.md#get-the-results)); PyNutil counts from segmentation images.
+If you gave LangSlice cell tables, its region maps already include
+`cells_ccf.csv` ([Register brains](register.md#get-the-results)). PyNutil
+counts from segmentation images instead:
 
-1. **Segment** your sections with any tool (ilastik, Cellpose, a threshold in
-   Fiji): one image per section, the objects in one colour on a plain
-   background. Name each after its section's copy, keeping the `_sNNN`:
-   `M04_s007_seg.png` for `M04_s007.png`. Any size with the copy's
-   proportions works.
-2. **Install** PyNutil: `pip install PyNutil`, or the Windows and macOS app
-   from its [releases](https://github.com/Neural-Systems-at-UIO/PyNutil/releases).
-3. **Run** it. In the app, choose the atlas, `exports/visualign.json` as the
-   registration JSON, your segmentation folder, and leave the object colour on
-   **auto**. In Python:
+1. **Segment** each section with any tool (ilastik, Cellpose, a Fiji
+   threshold): objects in one colour on a plain background, named after the
+   section's copy with its `_sNNN` (`M04_s007_seg.png` for `M04_s007.png`),
+   any size with the copy's proportions.
+2. **Install** it: `pip install PyNutil`, or the Windows and macOS app from
+   its [releases](https://github.com/Neural-Systems-at-UIO/PyNutil/releases).
+3. **Run** it. In the app, choose the atlas, `exports/visualign.json`, your
+   segmentation folder, and object colour **auto**. In Python:
 
    ```python
    from brainglobe_atlasapi import BrainGlobeAtlas
@@ -50,16 +46,13 @@ If you gave LangSlice your cell tables, its region maps already include
    pnt.save_analysis("/data/exp12/pynutil/M04", coords, atlas, label_df=counts)
    ```
 
-PyNutil writes the object count and area of every region, per hemisphere,
-and point clouds you can open in
-[MeshView](https://meshview.apps.ebrains.eu/?atlas=ABA_Mouse_CCFv3_2017_25um).
+You get each region's object count and area per hemisphere, and point clouds
+for [MeshView](https://meshview.apps.ebrains.eu/?atlas=ABA_Mouse_CCFv3_2017_25um).
 
-- **The atlas:** `allen_mouse_25um` for every Allen mouse job, whichever
-  resolution it was registered on: the export is on that atlas's grid. Any
-  other job: its own atlas.
-- **The colour:** leave it on auto, or draw the objects in black. PyNutil
-  reads a colour you set as blue, green, red, so a red set as red finds
-  nothing.
+- **Atlas:** `allen_mouse_25um` for any Allen mouse job, whatever resolution
+  it ran at, since the export is on that grid. Otherwise, the job's own atlas.
+- **Colour:** leave it on auto, or draw objects in black. PyNutil reads a
+  colour you set as blue, green, red, so red set as red finds nothing.
 - If `BrainGlobeAtlas` fails with “cannot safely cast non-equivalent int64 to
   uint16”, run `pip install "pandas==3.0.5"`.
 
@@ -67,7 +60,6 @@ and point clouds you can open in
 
 Open `exports/visualign.json` in
 [VisuAlign](https://quint-workflow.readthedocs.io/en/latest/VisuAlign.html).
-Each section shows the atlas over it, warped as LangSlice fitted it. The
-warp arrives as a dense grid of markers, about a thousand per section. Save
-your changes with **File ‣ Save As** to a new file and give that file to
-PyNutil. [VERSO](verso.md) opens the same file.
+The warp arrives as about a thousand markers per section. Save changes to a
+new file with **File ‣ Save As** and give that file to PyNutil.
+[VERSO](verso.md) opens the same file.
