@@ -259,8 +259,13 @@ float32 `(H, W)` arrays, and the atlas's label image resampled the same way
 with its deformation (`initial_transform="current"`). The space is the
 section's fixed image grid, or `size` pixels on the long edge; `square=True` pads the
 short side, so the spaces of several sections stack into one batch.
-`space.mask(m)` resamples a `SectionMask` or an `AtlasMask`
-(`AtlasMask.damage(s)`, regions) into the space.
+`box=(x0, y0, x1, y1)` (fixed image pixels) makes a space over that part of
+the section only. `space.mask(m)` resamples a `SectionMask` or an `AtlasMask`
+(`AtlasMask.damage(s)`, regions) into the space, and
+`job.atlas.regions(names).mask(space.labels)` gives regions by name.
+`section.transform_points(xy, src=space.reference, dst="native")` takes pixels
+of the space to any coordinate space (`"fixed"`, `"native"`, `"atlas_um"`), and
+back with `src` and `dst` swapped.
 
 A registration returns, per pixel `p = (x, y)` of the space, the point the
 moving image is sampled at: `space.proposal(affine=A)` for `A @ (x, y, 1)`
