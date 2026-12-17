@@ -132,7 +132,7 @@ own flag:
 | `damaged` | `--damaged JSON` | `{filename: note}`: notes for the agent. A note excludes no region from the fits; marked regions do in the calls that read them (`damaged_regions`, or the agent's `mark_damage`). |
 | `damaged_regions` | `--damaged-regions JSON` | `{filename: [region, ...]}`: the section's damage marks, as `mark_damage` takes them (`stalign`, `emlddmm`, `emlddmm_plane` and `spomialign` leave them out; `stalign_plane` and `stalign_3d` ignore them; `register` leaves out its `moving_mask`): atlas acronyms or ids, each optionally one hemisphere of the animal (`"<acronym>:left"`, `"root:right"`) or one half of the section's picture (`"<acronym>:shown_left"`). Checked when the job opens: an unknown region, an unknown side, a side on a sagittal job, or a half of the picture the section's placement does not have is refused. |
 | `pixel_size_um` | `--pixel-size-um UM or JSON` | Micrometres per pixel: one number for every file, or `{filename: um}`; a file the mapping does not name reads its own TIFF or OME tags. |
-| `channel_names` | (hosts only) | One name per page of a multi-page image. |
+| `channel_names` | (`job.json` or the library only) | One name per page of a multi-page image. |
 | `cells` | `--cells JSON` | Cell maps: the cells a segmentation found, `[{channel, ...}, ...]`, one entry per channel (see [cell maps](#cell-maps)). |
 
 Flags marked JSON take inline JSON or the path of a JSON file. Any other key is
