@@ -21,6 +21,7 @@ def check(path: str) -> None:
             "langslice/providers/credentials.py", "langslice/job/exports/abba.py",
             "langslice/gui/static/index.html",
             "langslice/gui/static/ui.css", "langslice/gui/static/ui.js",
+            "langslice/gui/static/ui-outlines.js",
             # the vendored engines' licences ship with their code
             "langslice/engines/deepslice_fit/LICENSE",
         }
