@@ -30,12 +30,15 @@ async function post(resource: string, body?: object) {
   return answer;
 }
 
+// The jobs exported from this window, so an export's end is news here however soon it came
+// and whether or not the panel was open meanwhile.
+const exported = new Set<number>();
+
 export function Export({ brain }: { brain: string }) {
   const job = useRun(s => s.job);
   const home = useRun(s => s.home);
   const [note, setNote] = useState<State | null>(null);
   const [copied, setCopied] = useState(false);
-  const asked = useRef(false);
   const timer = useRef(0);
   const currentJob = useRef<number | null>(job);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -52,10 +55,9 @@ export function Export({ brain }: { brain: string }) {
       const r = await fetch(`jobs/${index}/export`, { cache: 'no-store' });
       if (!r.ok || index !== currentJob.current) return;
       const state: State = await r.json();
-      // An export finished before this page opened is not news; one seen running is, so its
-      // end is shown even when the panel was opened again while it ran.
-      if (state.state === 'running') asked.current = true;
-      else if (!asked.current) return;
+      // An export finished before this window opened is not news; one seen running is.
+      if (state.state === 'running') exported.add(index);
+      else if (!exported.has(index)) return;
       setNote(state);
       if (state.state === 'running') timer.current = window.setTimeout(() => poll(index), POLL_MS);
     } catch {
@@ -66,7 +68,6 @@ export function Export({ brain }: { brain: string }) {
   // A new job: the note goes, and an export running for it is shown.
   useEffect(() => {
     currentJob.current = job;
-    asked.current = false;
     setNote(null);
     if (job !== null) poll(job);
     return () => clearTimeout(timer.current);
@@ -75,7 +76,7 @@ export function Export({ brain }: { brain: string }) {
   async function start(kind: string) {
     if (job === null) return;
     const index = job;
-    asked.current = true;
+    exported.add(index);
     setCopied(false);
     setNote({ state: 'running', format: kind });
     try {

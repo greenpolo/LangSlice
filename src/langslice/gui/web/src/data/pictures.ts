@@ -30,12 +30,14 @@ export function newestOf(job: number, id: string): HTMLImageElement | null {
   return newest.get(`${job}/${id}`) ?? null;
 }
 
-// The width over the height of the pictures of these sections drawn so far (their median),
-// or *fallback* before any: a sagittal brain's sections are wider than a coronal one's.
+// The width over the height of these sections' pictures (their median), once every one of
+// them has been drawn, else *fallback*: a sagittal brain's sections are wider than a coronal
+// one's, and a brain's pictures differ in shape (the olfactory bulb is tall), so the tiles
+// change shape once, when all are in, not with each picture that arrives.
 export function aspectOf(job: number, ids: string[], fallback: number): number {
-  const shapes = ids.map(id => newest.get(`${job}/${id}`)).filter((img): img is HTMLImageElement => Boolean(img?.naturalHeight))
-    .map(img => img.naturalWidth / img.naturalHeight).sort((a, b) => a - b);
-  if (!shapes.length) return fallback;
+  const pictures = ids.map(id => newest.get(`${job}/${id}`));
+  if (!pictures.length || pictures.some(img => !img?.naturalHeight)) return fallback;
+  const shapes = pictures.map(img => img!.naturalWidth / img!.naturalHeight).sort((a, b) => a - b);
   return Math.min(2.4, Math.max(0.6, shapes[Math.floor(shapes.length / 2)]));
 }
 const flying = new Map<string, Waiting>();

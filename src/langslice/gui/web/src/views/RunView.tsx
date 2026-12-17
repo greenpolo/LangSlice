@@ -112,7 +112,9 @@ export function RunView({ taken, onTake, onPictures }: {
         </AnimatePresence>
         {taken?.kind === 'seen' && room && <PictureGrid urls={taken.urls} area={{ x: 32, y: 64, w: room.width - 64, h: room.height - 96 }} onPicture={url => take({ kind: 'picture', url })} />}
         {taken?.kind === 'picture' && box && <TakenPicture url={taken.url} box={box} />}
-        {taken?.kind === 'sections' && job !== null && <Sections job={job} box={box} onSection={id => take({ kind: 'section', id })} />}
+        {taken?.kind === 'sections' && job !== null && (unreadable
+          ? <p className="stage-loading stage-problem" role="alert">This brain's folder can't be read: {unreadable}</p>
+          : <Sections job={job} box={box} onSection={id => take({ kind: 'section', id })} />)}
         {taken?.kind === 'section' && job !== null && <TakenSection job={job} id={taken.id} />}
         {!taken && <Voice voiceRef={voiceRef} scene={scene} />}
       </section>
@@ -562,6 +564,9 @@ function Dock() {
 }
 
 let followedAgent: { project: string; agent: string } | null = null;
+// The agent last seen working: between its calls it is still the one shown, so a pause
+// never hands the stage to an agent that is idle or has not started.
+let lastWorking: { project: string; agent: string } | null = null;
 const followers = new Set<() => void>();
 
 // Which agent the stage follows: the one the person chose, else the one working.
@@ -572,7 +577,11 @@ function useFollowed() {
   const folder = useProjects(s => s.view?.folder ?? '');
   const run = useProjects(s => s.run);
   const agents = project ? Object.keys(project.agents).sort(naturalCompare) : [];
-  const active = agents.find(a => run?.agents[a]?.doing) ?? agents.find(a => run?.agents[a]?.current) ?? agents[0] ?? null;
+  const working = agents.filter(a => run?.agents[a]?.doing);
+  const before = lastWorking?.project === folder && agents.includes(lastWorking.agent) ? lastWorking.agent : null;
+  const active = (before && (working.includes(before) || !working.length) ? before : working[0])
+    ?? agents.find(a => run?.agents[a]?.current) ?? agents[0] ?? null;
+  if (active && working.includes(active) && active !== before) lastWorking = { project: folder, agent: active };
   const chosen = followedAgent && followedAgent.project === folder && agents.includes(followedAgent.agent) ? followedAgent.agent : null;
   return {
     agent: chosen ?? active,
