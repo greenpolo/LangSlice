@@ -82,8 +82,10 @@ Register the brains in /data/exp12. Coronal sections, Allen mouse atlas, 40 µm 
 ```
 
 The agent can be wrong. Check that borders follow internal anatomy, not just
-the outline. In **Review** (`r`), box what is wrong, type a comment, then
-**Copy review prompt** and send it to the agent.
+the outline. **Review & export** shows each section with its atlas borders,
+zoomable down to the image file's own pixels; hover to name a region. Shift+drag
+a box over what is wrong, type a comment and press `Enter`, then **Copy review
+prompt** and send it to the agent.
 
 ```{image} img/window/review.webp
 :alt: Review of section M14_cFos_s043, with a box drawn on the upper left cortex and the comment "The cortex outline sits outside the tissue here." being typed.
@@ -92,9 +94,9 @@ the outline. In **Review** (`r`), box what is wrong, type a comment, then
 
 ## Get the results
 
-**Export** writes the brain for [ABBA](abba.md), [QUINT](quint.md),
-[QuPath](qupath.md) or [DMC-BrainMap](dmc-brainmap.md) into
-`brains/<brain>/exports/`.
+The **Export** panel of **Review & export** writes the brain for
+[ABBA](abba.md), [QUINT](quint.md), [QuPath](qupath.md) or
+[DMC-BrainMap](dmc-brainmap.md) into `brains/<brain>/exports/`.
 
 ```{image} img/window/export.webp
 :alt: The Export menu open, listing ABBA project, ABBA project linear only, QuickNII, VisuAlign and DMC-BrainMap, each with a line on what it holds.
