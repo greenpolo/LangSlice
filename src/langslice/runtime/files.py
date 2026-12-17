@@ -136,3 +136,27 @@ class Records:
     def all(self) -> list[dict[str, Any]]:
         """Every record that can be read, in no order."""
         return [held for name in self.names() if (held := self.read(name)) is not None]
+
+
+@contextlib.contextmanager
+def scratch_folder(prefix: str, folder: str | os.PathLike[str] | None = None) -> Iterator[Path]:
+    """A new empty folder in *folder* (the system's temporary folder by default), removed with
+    what it holds when the block ends. Unlike ``tempfile.TemporaryDirectory`` it is made with
+    the permissions its parent passes on: on Windows ``mkdtemp``'s owner-only access list
+    shuts out a process the agent's sandbox runs with a restricted token, and an engine
+    writing there fails with "Access is denied"."""
+    import uuid
+
+    parent = Path(tempfile.gettempdir() if folder is None else folder)
+    while True:
+        made = parent / f"{prefix}{uuid.uuid4().hex[:12]}"
+        try:
+            made.mkdir(parents=True)
+            break
+        except FileExistsError:
+            continue
+    try:
+        yield made
+    finally:
+        with contextlib.suppress(OSError):
+            remove_tree(made)

@@ -22,7 +22,6 @@ from __future__ import annotations
 import math
 import re
 import shutil
-import tempfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +29,8 @@ from typing import Any, Protocol
 
 import cv2
 import numpy as np
+
+from langslice.runtime.files import scratch_folder
 
 
 @dataclass(frozen=True)
@@ -470,9 +471,7 @@ def write_scene(
     out.parent.mkdir(parents=True, exist_ok=True)
     target = out.with_name(f".{out.name}.part")
     try:
-        with tempfile.TemporaryDirectory(
-            dir=out.parent, prefix=".converting-", ignore_cleanup_errors=True
-        ) as scratch:
+        with scratch_folder(".converting-", out.parent) as scratch:
             half = None
             if len(sizes) > 1:
                 half_w, half_h = sizes[1]
