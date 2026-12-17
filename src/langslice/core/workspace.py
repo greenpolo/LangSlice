@@ -7,7 +7,7 @@ import json
 import logging
 import os
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -18,8 +18,6 @@ from langslice.core.atlas.load import get_position_range_mm, load_atlas
 from langslice.core.pictures.frame import Rendered
 from langslice.core.sections.reading import (
     channel_planes,
-    host_preprocess,
-    normalize_image,
     read_pixel_size_um,
     read_working_image,
     read_working_pages,
@@ -31,8 +29,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-HostPreprocessing = Mapping[str, str | bool | float | Sequence[float]]
-
 
 @dataclass(frozen=True)
 class ImageSettings:
@@ -41,13 +37,11 @@ class ImageSettings:
     atlas: str
     plane: Plane
     preprocess: str
-    host_preprocessing: HostPreprocessing | None
     supplied_pixel_size: object
     stack_pixel_size_um: float | None
     file_pixel_sizes_um: Mapping[str, float]
     channel_names: tuple[str, ...] | None
     picture_level: str
-    settings_text: str
     missing_transform: str
     cell_channels: tuple[CellChannel, ...] = ()
 
@@ -114,13 +108,7 @@ class Workspace:
         """
         cached = self.source_cache.get(slice_id)
         if cached is None:
-            settings = self.settings.host_preprocessing
-            if settings is not None:
-                pages, factor = read_working_pages(self.image_path(slice_id))
-                blended = host_preprocess(pages, settings).convert("L")
-                cached = (normalize_image(blended), factor)
-            else:
-                cached = read_working_image(self.image_path(slice_id))
+            cached = read_working_image(self.image_path(slice_id))
             self.source_cache[slice_id] = cached
         return cached
 
@@ -141,7 +129,6 @@ class Workspace:
                 held.st_size,
                 held.st_mtime_ns,
                 settings.preprocess,
-                repr(settings.host_preprocessing),
                 repr(settings.channel_names),
             ],
             sort_keys=True,
