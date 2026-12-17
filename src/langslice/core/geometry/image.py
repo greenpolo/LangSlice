@@ -13,6 +13,26 @@ import numpy as np
 import numpy.typing as npt
 
 
+@dataclass(frozen=True)
+class InsideTest:
+    """How :meth:`Image.contains` avoids solving for every point's index.
+
+    The index of a point is estimated with the inverse of the linear part, whose error is a few
+    units of the last place times the linear part's condition number (at most *max_condition*,
+    else every point is solved for). A point whose estimate lies further than *slack* (times
+    the largest index the points can reach) from every edge of the grid is on the same side of
+    them as the solved index, which is the same number to within that error; the other points
+    are solved for, *solved_at_once* at a time, so that each solve stays a small one.
+    """
+
+    slack: float = 1e-9
+    max_condition: float = 1e3
+    solved_at_once: int = 8192
+
+
+INSIDE_TEST = InsideTest()
+
+
 @dataclass(frozen=True, eq=False)
 class Image:
     """``array`` (numpy order, trailing axes for a vector or colour per pixel) and
@@ -109,7 +129,10 @@ class Image:
         """``(..., d)``: the index of physical points ``(..., D)``; with
         ``D > d`` the index of each point's projection onto the image (least
         squares)."""
-        held = np.asarray(points, dtype=np.float64) - self.affine[:-1, -1]
+        return self._index_of(np.asarray(points, dtype=np.float64) - self.affine[:-1, -1])
+
+    def _index_of(self, held: np.ndarray) -> np.ndarray:
+        """:meth:`physical_to_index` of points already taken from the origin."""
         linear = self.affine[:-1, :-1]
         if linear.shape[0] == linear.shape[1]:
             if np.array_equal(linear, np.eye(linear.shape[0])):
@@ -119,10 +142,64 @@ class Image:
             )
         return held @ np.linalg.pinv(linear).T
 
+    @functools.cached_property
+    def _estimating_inverse(self) -> np.ndarray | None:
+        """The inverse of the linear part when it is square and conditioned well enough for
+        :meth:`contains` to estimate an index with it (:class:`InsideTest`), else None."""
+        linear = self.affine[:-1, :-1]
+        if linear.shape[0] != linear.shape[1]:
+            return None
+        try:
+            if np.linalg.cond(linear) > INSIDE_TEST.max_condition:
+                return None
+            return np.linalg.inv(linear)
+        except np.linalg.LinAlgError:
+            return None
+
     def contains(self, points: npt.ArrayLike) -> np.ndarray:
         """``(...)`` bool: each physical point's index lies within the grid's
-        pixels (``-0.5 <= i < n - 0.5`` on every axis)."""
-        return self.contains_index(self.physical_to_index(points))
+        pixels (``-0.5 <= i < n - 0.5`` on every axis), as :meth:`contains_index` of
+        :meth:`physical_to_index` says: a point whose index an estimate puts clear of every
+        edge is decided by the estimate, and only the others are solved for
+        (:class:`InsideTest`)."""
+        held = np.asarray(points, dtype=np.float64) - self.affine[:-1, -1]
+        inverse = self._estimating_inverse
+        flat = held.reshape(-1, held.shape[-1])
+        reach = 0.0
+        if inverse is not None and len(flat) > 1:
+            reach = float(np.abs(inverse).sum(axis=1).max()) * max(-flat.min(), flat.max())
+        if inverse is None or len(flat) < 2 or not np.isfinite(reach):
+            return self.contains_index(self._index_of(held))
+        slack = INSIDE_TEST.slack * (1.0 + reach + max(self.size))
+        spread: np.ndarray | None = None
+        for axis, extent in enumerate(self.size):
+            estimate = inverse[axis, 0] * flat[:, 0]
+            for column in range(1, flat.shape[1]):
+                estimate += inverse[axis, column] * flat[:, column]
+            estimate -= (extent - 1) / 2.0
+            np.abs(estimate, out=estimate)
+            estimate -= extent / 2.0
+            spread = estimate if spread is None else np.maximum(spread, estimate, out=spread)
+        assert spread is not None
+        inside = spread < -slack
+        unsure = ~(inside | (spread > slack))
+        if unsure.any():
+            chosen = flat[unsure]
+            chunk = INSIDE_TEST.solved_at_once
+            inside[unsure] = np.concatenate(
+                [
+                    self._solved_inside(chosen[start : start + chunk])
+                    for start in range(0, len(chosen), chunk)
+                ]
+            )
+        return inside.reshape(held.shape[:-1])
+
+    def _solved_inside(self, points: np.ndarray) -> np.ndarray:
+        """:meth:`contains` of *points* ``(n, D)`` from their solved index. A single point is
+        solved with another routine than several are and can come out a unit in the last
+        place apart, so it is solved with a copy of itself."""
+        held = np.concatenate([points, points]) if len(points) == 1 else points
+        return self.contains_index(self._index_of(held))[: len(points)]
 
     def contains_index(self, index: npt.ArrayLike) -> np.ndarray:
         """``(...)`` bool: :meth:`contains` for an index."""
