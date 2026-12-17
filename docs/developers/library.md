@@ -558,9 +558,10 @@ the extension, or sections), `for_section(name)`, `by_section`,
 `best_per_section(score)`
 (a score ranks candidates to look at; the pictures decide) and `pictures()`
 read it, and `job.write(proposals)` writes a batch. `proposals.save(path)`
-keeps a batch for a later script (a gzip-compressed pickle; a deformation
-proposal carries its fields and full map) and `Proposals.load(path, job)` reads it
-back bound to the job, each proposal with the digest it was computed from, so
+keeps a batch for a later script (a pickle with its arrays packed beside it; a
+deformation proposal carries its fields and full map) and
+`Proposals.load(path, job)` reads it back bound to the job, each proposal with
+the digest it was computed from, so
 a write still refuses one whose section changed since (`STALE_INPUT`);
 `langslice.Proposals` is the class (`langslice.engines.Proposals` too). An engine call over more than one
 candidate writes a line to standard error as each ends (flushed) and keeps
