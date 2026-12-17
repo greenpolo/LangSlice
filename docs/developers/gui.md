@@ -133,7 +133,11 @@ Changes made by an agent are highlighted briefly.
    Escape to reset an invalid entry. Select the registration steps and write
    instructions for all agents. Under **Registration engines**, unchecking an
    engine adds `Do not use <engine> in this project.` to the instructions.
-   Checking it again removes that line.
+   Checking it again removes that line. **Position and angle search** (GPU
+   search code for each section's position and cutting angles) starts
+   unchecked: a new project's instructions start with its line
+   (`langslice.job.project.SEARCH_OFF`), which asks the agent to place every
+   position and angle by eye.
 3. **Agents.** The agents are cards at the top, the unassigned brains
    below. Drag a brain onto an agent, or select one or more brains and use
    **Assign** on the destination agent. Each card shows its brain and section

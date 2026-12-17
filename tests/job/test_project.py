@@ -11,6 +11,7 @@ from langslice.job.folder.recent import RECENT_PROJECTS_ENV
 from langslice.job.folder.recent import read as read_recent
 from langslice.job.project import (
     PROJECT_FILE,
+    SEARCH_OFF,
     Project,
     ProjectBrain,
     StaleProject,
@@ -98,6 +99,7 @@ def test_a_project_is_written_and_read_back(tmp_path: Path) -> None:
     folder = tmp_path / "Exp12"
     project = new_project(folder)
     assert project.name == "Exp12" and (folder / PROJECT_FILE).is_file()
+    assert project.instructions == SEARCH_OFF
     assert (folder / "brains").is_dir() and (folder / "agents").is_dir()
     images = _touch(tmp_path / "scans", "F38_s001.tif", "F38_s002.tif")
     project = add_images(project, [str(tmp_path / "scans")])
