@@ -43,6 +43,11 @@ PROJECT_LOCK = ".langslice-project.lock"
 BRAINS_DIR = "brains"
 AGENTS_DIR = "agents"
 PROJECT_FORMAT = 1
+SEARCH_OFF = (
+    "Do not run searches for sections' positions or cutting angles (the stackfit searches, "
+    "fit_at_planes, planes_near, stalign_plane, emlddmm_plane or a search of your own): place "
+    "every section's position and angles by eye."
+)
 _Model = TypeVar("_Model", bound=BaseModel)
 PROJECT_SETTINGS = (
     "name",
@@ -261,13 +266,18 @@ def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
     and add it to the projects this computer lists
     (:func:`~langslice.job.folder.recent.remember_project`). ``FileExistsError`` when
     the folder already holds a project.
+
+    Its instructions start with :data:`SEARCH_OFF`: GPU searches for positions and angles
+    cost the shared GPU half an hour or more and do not set them on stained histology, so a
+    project starts with them off, and the person turns them on by deleting the line (the
+    window's **Position and angle search** box).
     """
     where = Path(folder).expanduser().resolve()
     if project_file(where).exists():
         raise FileExistsError(f"{where} already holds a LangSlice project")
     for part in (where / BRAINS_DIR, where / AGENTS_DIR):
         part.mkdir(parents=True, exist_ok=True)
-    project = write_project(where, Project(name=name or where.name))
+    project = write_project(where, Project(name=name or where.name, instructions=SEARCH_OFF))
     remember_project(where)
     return project
 

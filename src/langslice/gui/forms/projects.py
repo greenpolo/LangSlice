@@ -22,17 +22,26 @@ SPECIES: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 @dataclass(frozen=True)
 class Engine:
-    """An engine the Setup page lists: turning it off adds :attr:`line` to the instructions."""
+    """An engine the Setup page lists: turning it off adds :attr:`line` to the instructions.
+
+    *off_line* is the line when it is not ``Do not use <name> in this project.``"""
 
     name: str
     about: str
+    off_line: str = ""
 
     @property
     def line(self) -> str:
-        return f"Do not use {self.name} in this project."
+        return self.off_line or f"Do not use {self.name} in this project."
 
 
 ENGINES: tuple[Engine, ...] = (
+    Engine(
+        "Position and angle search",
+        "lets the agent run GPU search code for each section's position and cutting angles; "
+        "off, the agent places every position and angle by eye",
+        projects.SEARCH_OFF,
+    ),
     Engine("Elastix", "affine fits and B-spline warps"),
     Engine("FireANTs", "affine fits and SyN warps"),
     Engine("SPOmiAlign", "feature-matched transforms and warps"),
