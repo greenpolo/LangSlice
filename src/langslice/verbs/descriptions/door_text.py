@@ -88,11 +88,20 @@ MCP_SERVED = (
 )
 BRAIN_NOTES = "About {name}: {notes}"
 PERSON_INSTRUCTIONS = "The person's instructions:"
-TIME_TARGET = (
-    "Time: the person set aside about {span} for this work, from now. Plan to use it: once "
-    "every section looks right, spend what is left checking them closer before you submit. "
-    "`status` shows the time spent so far."
+TIME_QUICK = (
+    "Time: the person wants this work done efficiently: aim to submit in about {span} from "
+    "now. `status` shows the time spent so far."
 )
+TIME_LONG = (
+    "Time: there is no hurry. Take as long as the work needs; the person expects about {span} "
+    "from now. Once every section looks right, spend any time left checking them closer before "
+    "you submit. `status` shows the time spent so far."
+)
+TIME_CUSTOM = (
+    "Time: the person set aside about {span} for this work, from now: aim to submit around "
+    "then. `status` shows the time spent so far."
+)
+TIME_BY_PACE = {"quick": TIME_QUICK, "long": TIME_LONG, "custom": TIME_CUSTOM}
 SCRIPT_BRAINS = (
     "- Each brain is a job of its own: a script opens it with "
     '`langslice.open_job(r"<its folder>")`, and an engine call fits one brain\'s sections. '

@@ -107,11 +107,17 @@ def test_an_agents_time_reaches_its_launch_prompt(tmp_path: Path) -> None:
     folder = str(tmp_path / "Exp12")
     _result(call(folder, "new", []))
     _result(call(folder, "add", [str(scans), "--brain", "F1"]))
+    atlas = {"atlas_loader": lambda _name: AllenSlab()}
     _result(call(folder, "assign", ["F1", "--agent", "agent-1", "--time-minutes", "90"]))
-    launched = _result(call(folder, "launch", [], atlas_loader=lambda _name: AllenSlab()))
-    agent = launched["agents"]["agent-1"]
+    balanced = _result(call(folder, "launch", [], **atlas))["agents"]["agent-1"]
+    assert balanced["pace"] == "balanced" and "Time:" not in balanced["prompt"]
+    _result(call(folder, "assign", ["F1", "--agent", "agent-1", "--pace", "quick"]))
+    quick = _result(call(folder, "launch", [], **atlas))["agents"]["agent-1"]
+    assert "efficiently: aim to submit in about 1 hour 30 minutes" in quick["prompt"]
+    _result(call(folder, "assign", ["F1", "--agent", "agent-1", "--pace", "long"]))
+    agent = _result(call(folder, "launch", [], **atlas))["agents"]["agent-1"]
     assert agent["time_minutes"] == 90
-    assert "about 1 hour 30 minutes for this work" in agent["prompt"]
+    assert "the person expects about 1 hour 30 minutes" in agent["prompt"]
     with langslice.open_job(Path(folder) / "brains" / "F1") as job:
         reply = job.status()
     assert str(reply["time"]).endswith("spent of about 1 hour 30 minutes")

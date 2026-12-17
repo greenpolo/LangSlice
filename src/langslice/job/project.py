@@ -146,17 +146,37 @@ class ProjectBrain(Strict):
     cells: list[ProjectCells] = Field(default_factory=list)
 
 
+Pace = Literal["quick", "balanced", "long", "custom"]
+"""How the person wants an agent to spend time: ``quick`` (work efficiently and submit around
+the time set), ``balanced`` (nothing said about time), ``long`` (no hurry; the time set is what
+the person expects, and time left goes to checking closer) or ``custom`` (submit around a time
+the person chose)."""
+
+
 class ProjectAgent(Strict):
     """One registration agent: the brains it registers, the model and effort its launch asks
-    for (empty: the main session's own) and ``time_minutes``, the time the person set aside for
-    its work (None: none set). Time and effort are apart: a model at a low effort can use a
-    long time well, and some models do the fewest steps they can unless told how long to
-    work, so the launch prompt states the time and ``status`` shows how much has passed."""
+    for (empty: the main session's own), its ``pace`` and ``time_minutes``, the time that pace
+    is measured against (the window's estimate for the agent's brains, or the person's own).
+    Time and effort are apart: a model at a low effort can use a long time well, and some
+    models do the fewest steps they can unless told how long to work, so a ``quick`` or
+    ``long`` launch prompt states the time and ``status`` shows how much has passed."""
 
     brains: list[str] = Field(default_factory=list)
     model: str = ""
     effort: str = ""
+    pace: Pace = "balanced"
     time_minutes: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _timed(self) -> Self:
+        if self.pace != "balanced" and self.time_minutes is None:
+            raise ValueError(f"a {self.pace} pace needs time_minutes")
+        return self
+
+    @property
+    def timed(self) -> bool:
+        """Whether the launch prompt states a time: a ``quick`` or ``long`` pace."""
+        return self.pace != "balanced" and self.time_minutes is not None
 
 
 class Project(Strict):
@@ -667,8 +687,9 @@ def set_brain(project: Project, brain: str, **facts: object) -> Project:
 
 
 def set_agent(project: Project, agent: str, **settings: object) -> Project:
-    """Change agent *agent*'s ``model``, ``effort`` or ``time_minutes`` (made when new)."""
-    unknown = set(settings) - {"model", "effort", "time_minutes"}
+    """Change agent *agent*'s ``model``, ``effort``, ``pace`` or ``time_minutes`` (made when
+    new)."""
+    unknown = set(settings) - {"model", "effort", "pace", "time_minutes"}
     if unknown:
         raise ValueError(f"an agent has no setting {', '.join(sorted(unknown))}")
     held = project.agents.get(agent, ProjectAgent())
@@ -715,7 +736,7 @@ class TimeSpent:
 def time_spent(job_folder: str | os.PathLike[str], now: float) -> TimeSpent | None:
     """The time spent on the brain whose job is *job_folder*, at *now* (seconds since the epoch),
     by the project agent that registers it; None outside a project, for a brain no agent has, an
-    agent with no ``time_minutes`` or one not launched yet."""
+    agent whose pace states no time or one not launched yet."""
     brain = Path(job_folder)
     folder = brain.parent.parent
     if brain.parent.name != BRAINS_DIR or not project_file(folder).is_file():
@@ -725,7 +746,7 @@ def time_spent(job_folder: str | os.PathLike[str], now: float) -> TimeSpent | No
     except (OSError, ValueError):
         return None
     for name, held in project.agents.items():
-        if brain.name in held.brains and held.time_minutes is not None:
+        if brain.name in held.brains and held.timed and held.time_minutes is not None:
             launches = JobLayout(agent_folder(folder, name)).launches_dir
             started = [path.stat().st_mtime for path in launches.glob("*.md")]
             if not started:

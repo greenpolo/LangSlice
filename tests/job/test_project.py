@@ -298,12 +298,16 @@ def test_an_agents_time_is_its_own_setting_and_status_counts_from_its_latest_lau
     project = assign(add_images(Project(name="p"), files), "A", "agent-1")
     with pytest.raises(ValueError):
         set_agent(project, "agent-1", time_minutes=0)
+    with pytest.raises(ValueError, match="needs time_minutes"):
+        set_agent(project, "agent-1", pace="quick")
     folder = tmp_path / "experiment"
     folder.mkdir()
     write_project(folder, project)
     job = brain_folder(folder, "A")
     assert time_spent(job, 0.0) is None
     write_project(folder, set_agent(read_project(folder), "agent-1", time_minutes=90))
+    assert read_project(folder).agents["agent-1"].pace == "balanced"
+    write_project(folder, set_agent(read_project(folder), "agent-1", pace="long"))
     assert read_project(folder).agents["agent-1"].time_minutes == 90
     assert time_spent(job, 0.0) is None
     launches = agent_folder(folder, "agent-1") / "logs" / "launches"

@@ -140,10 +140,14 @@ set its own), `tasks`, `instructions`, `exports`, `programs`, `brains`,
   the brain's job's `inputs.cells`
   ([settings](settings.md#cell-maps)).
 - `agents`: agent name to `brains` (the brains it registers, each on at most
-  one agent), `model` and `effort` (empty: the main session's own) and
-  `time_minutes`, the time the person set aside for the agent's work (null:
-  none). The launch prompt states it, and `status` gives the time spent
-  since the agent's latest launch prompt against it.
+  one agent), `model` and `effort` (empty: the main session's own), `pace`
+  and `time_minutes`. `pace` is `balanced` (the default: the launch prompt
+  says nothing about time), `quick` (work efficiently and submit in about
+  `time_minutes`), `long` (no hurry; about `time_minutes` is expected, and
+  time left goes to checking closer) or `custom` (submit around
+  `time_minutes`, a time the person chose); every pace but `balanced` needs
+  `time_minutes`. For those, `status` gives the time spent since the
+  agent's latest launch prompt against `time_minutes`.
 - `unsorted`: absolute paths of image files added to the project but in no
   brain yet (the window's **Add images**); no agent registers them until they
   are moved into a brain (`langslice project FOLDER move`).
