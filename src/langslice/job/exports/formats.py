@@ -9,6 +9,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.exports.abba import Abba
 from langslice.job.exports.dmc_brainmap import DmcBrainmap
 from langslice.job.exports.exporter import Exporter, ExportGroup
+from langslice.job.exports.fiji import Fiji
 from langslice.job.exports.public_files import Maps, Registration
 from langslice.job.exports.quint import Quint
 from langslice.job.exports.qupath import QuPath
@@ -31,6 +32,7 @@ EXPORTERS: tuple[Exporter, ...] = (
         "Opens in VisuAlign with each section's placement, its warp as markers to move.",
     ),
     QuPath(),
+    Fiji(),
     Quint(
         "pynutil",
         "PyNutil (visualign.json)",
