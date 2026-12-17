@@ -34,8 +34,8 @@ def add_gui_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParse
         "--tab",
         choices=TABS,
         default=None,
-        help="The tab the window opens on (default: the first project's Start "
-        "page, else the first job's viewer, else the Projects page)",
+        help="The tab the window opens on: projects, start (Setup) or viewer (Run); "
+        "default: the first project's Setup, else the first job's Run, else Projects",
     )
 
 

@@ -185,7 +185,7 @@ def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict
     A brain whose job was made from other settings (a pixel size set after an earlier
     ``prepare``) is remade from the project's when its job holds no registration yet;
     with one, the refusal stands, since remaking it would set the work aside."""
-    from langslice.job.host_inputs import InputsChanged
+    from langslice.job.supplied_inputs import InputsChanged
     from langslice.verbs.jobs import create, with_registration
 
     made: dict[str, Any] = {}

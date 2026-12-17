@@ -89,8 +89,6 @@ def _outlined(
     marked: list[Comment],
     long_edge: int | None,
 ) -> _Picture:
-    record = state.by_id(section)
-    assert record is not None
     request = Look(mode="overlay", sections=(section,), long_edge=long_edge)
     picture = looks.look(workspace, state, request, store=job.deformations)[0]
     width, height = cast("list[int]", (picture.recipe or {})["shown"])
