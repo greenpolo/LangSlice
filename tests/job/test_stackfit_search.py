@@ -542,6 +542,36 @@ def test_a_long_fit_tells_its_progress_on_standard_error(capsys: Any) -> None:
 
 
 @pytest.mark.slow
+def test_each_batch_takes_what_the_card_has_free_when_it_starts() -> None:
+    from unittest import mock
+
+    from langslice.engines.stackfit import search
+
+    with slab_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = job.sections
+        sampler = job.atlas.sampler(device="cpu", images=("template",))
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        pixels = int(images.stain.shape[-1]) * int(images.stain.shape[-2])
+        pair = pixels * SEARCH.bytes_per_pair_pixel
+        rooms = iter([4 * pair, 2 * pair, 2 * pair, 2 * pair])
+        with (
+            mock.patch.object(search, "fit_bytes", lambda device: next(rooms)),
+            mock.patch.object(search, "_descend", wraps=vars(search)["_descend"]) as descend,
+        ):
+            fits = stackfit.fit_at_planes(
+                sections,
+                images,
+                sampler,
+                positions_mm=[0.1, 0.15, 0.2],
+                settings=replace(SEARCH, iterations=5),
+            )
+        sizes = [int(call.args[0].held.shape[0]) for call in descend.call_args_list]
+        assert sizes == [9, 1, 4, 2, 2, 1]
+        assert np.isfinite(fits.loss).all()
+
+
+@pytest.mark.slow
 def test_one_depth_with_several_pitches_is_one_candidate_per_pitch() -> None:
     with slab_job(positions=POSITIONS) as job:
         sections = job.sections

@@ -310,7 +310,7 @@ settings.
 | Variable | Default | What it does |
 |---|---|---|
 | `LANGSLICE_SLOTS_FOLDER` | `~/.cache/langslice/slots` | The folder of the machine's slots: a lock file per core (`cpu.<n>.lock`) and per GPU slot (`gpu.<n>.lock`), which every LangSlice process takes while it works (`langslice.gpu_turn` takes a GPU slot). |
-| `LANGSLICE_GPU_SLOTS` | the first GPU's memory over 2 GB | How many fits run on the GPU at once. |
+| `LANGSLICE_GPU_SLOTS` | the first GPU's memory over 3.5 GB (a fit's 2 GB and its process's 1.5 GB) | How many fits run on the GPU at once. |
 | `LANGSLICE_CPU_CORES` | the cores the process may use | The core count; `1` runs every section in turn, in the calling process. |
 | `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. |
 | `LANGSLICE_SERVICE_FOLDER` | `~/.cache/langslice/service` | The engine service's address, start lock and log. |

@@ -897,8 +897,11 @@ job.write(model.proposals(), angles=model.angles)
   fit runs one step on 16 pairs and on the first alone: a loss whose value
   for a pair is not that pair's own (not `(m,)`, or changed by the rest of
   its batch, as an `(m, H, W)` sample channel times an `(m, 1, H, W)` image
-  is) is refused with `BAD_ARGUMENT`, and on a GPU the memory a pair adds
-  sizes the batches to one fit's share (2 GB). A fit or search that runs
+  is) is refused with `BAD_ARGUMENT`, and on a GPU the memory a pair adds,
+  its images among it, sizes each batch to one fit's share (2 GB), or to what
+  the card has free when the batch starts if that is less, so a search shares
+  the card with other processes instead of spilling into system memory (which
+  Windows does in place of an out-of-memory error). A fit or search that runs
   more than one batch or more than 20 s writes its progress to standard
   error (`[stackfit] <what>: batch 2/5, step 60/120, 41 s so far, about 63 s
   left`, at most every 20 s, and a `done` line), so a slow search can be
@@ -917,7 +920,10 @@ job.write(model.proposals(), angles=model.angles)
   inverse distance to that power.
 
 Run the loop inside `with langslice.gpu_turn(device):` to take a
-slot of the machine's GPU queue. On the lab PC the loop above takes about 9 s
+slot of the machine's GPU queue. A slot is one fit's 2 GB and the 1.5 GB a
+fitting process holds besides (CUDA and the atlas on the GPU), so a 16 GB card
+has four; while another process holds a slot, a turn waits until the card has
+that much free. On the lab PC the loop above takes about 9 s
 for 47 mouse sections at 50 um.
 
 ### Registration, stage by stage
