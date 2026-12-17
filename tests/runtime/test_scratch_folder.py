@@ -27,12 +27,14 @@ def test_a_scratch_folder_is_new_writable_and_gone_after_even_on_an_error(tmp_pa
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows access lists")
-def test_a_scratch_folder_inherits_its_parent_s_access_list(tmp_path: Path) -> None:
-    def explicit_entries(path: Path) -> list[str]:
-        shown = subprocess.run(
-            ["icacls", str(path)], capture_output=True, text=True, check=True
-        ).stdout
-        return [line for line in shown.splitlines()[:-2] if line.strip() and "(I)" not in line]
+def test_a_scratch_folder_inherits_its_parent_s_access_list_where_mkdtemp_does_not() -> None:
+    import tempfile
 
-    with scratch_folder("langslice-test-", tmp_path) as made:
-        assert explicit_entries(made) == []
+    def inherits(path: Path) -> bool:
+        shown = subprocess.run(["icacls", str(path)], capture_output=True, text=True, check=True)
+        return "(I)" in shown.stdout
+
+    with scratch_folder("langslice-test-") as made:
+        assert inherits(made)
+    with tempfile.TemporaryDirectory(prefix="langslice-test-") as owner_only:
+        assert not inherits(Path(owner_only))
