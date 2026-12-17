@@ -20,7 +20,7 @@ from langslice.core.geometry.registration import (
     resampled,
 )
 from langslice.core.geometry.transforms import AffineTransform, CompositeTransform, Transform
-from langslice.engines.devices import on_gpu, resolve_device
+from langslice.engines.devices import on_gpu, parallel_fits, resolve_device
 from langslice.engines.lddmm.steps import (
     STEPS,
     VOLUME,
@@ -165,7 +165,12 @@ class LDDMMRegistration:
     landmark_sd_um: float = 20.0
     device: str = "auto"
 
-    parallel_fits = 1
+    @property
+    def parallel_fits(self) -> int:
+        """Sections fitted together (:func:`~langslice.engines.devices.parallel_fits`): a fit
+        spends a third of its time on the CPU, around its steps, and its steps launch small
+        kernels, so on an RTX 5070 Ti four together took 6.0 s a section where one took 10.3."""
+        return parallel_fits(self.device)
 
     def register(
         self,
