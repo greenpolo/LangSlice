@@ -14,7 +14,7 @@ agents**: [subagents](https://code.claude.com/docs/en/sub-agents) the main agent
 own folder, several at once.
 
 <figure class="ls-diagram">
-<svg viewBox="0 0 640 220" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
+<svg class="ls-diagram-wide" viewBox="0 0 640 220" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
 <g fill="none" stroke="currentColor" stroke-width="1.5">
 <rect class="ls-diagram-main" x="92" y="70" width="240" height="80" rx="10"/>
 <rect x="410" y="20" width="210" height="70" rx="10" opacity="0.6"/>
@@ -31,6 +31,25 @@ own folder, several at once.
 <text x="515" y="71" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
 <text x="515" y="160" font-size="15" font-weight="600" text-anchor="middle">LangSlice agent 2</text>
 <text x="515" y="181" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
+</g>
+</svg>
+<svg class="ls-diagram-tall" viewBox="0 0 340 276" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect class="ls-diagram-main" x="50" y="56" width="240" height="80" rx="10"/>
+<rect x="5" y="198" width="160" height="72" rx="10" opacity="0.6"/>
+<rect x="175" y="198" width="160" height="72" rx="10" opacity="0.6"/>
+<path d="M170 28 V50 M164 44 L170 50 L176 44"/>
+<path d="M170 136 C170 168 85 160 85 192 M80 185 L85 192 L90 185"/>
+<path d="M170 136 C170 168 255 160 255 192 M250 185 L255 192 L260 185"/>
+</g>
+<g fill="currentColor" font-family="inherit">
+<text x="170" y="20" font-size="15" text-anchor="middle">You</text>
+<text x="170" y="90" font-size="16" font-weight="600" text-anchor="middle">Main agent</text>
+<text x="170" y="112" font-size="13" text-anchor="middle" opacity="0.75">sets up, launches, exports</text>
+<text x="85" y="229" font-size="14" font-weight="600" text-anchor="middle">LangSlice agent 1</text>
+<text x="85" y="251" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
+<text x="255" y="229" font-size="14" font-weight="600" text-anchor="middle">LangSlice agent 2</text>
+<text x="255" y="251" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
 </g>
 </svg>
 </figure>
@@ -84,7 +103,7 @@ name. Or choose **New brain** and drag images into it.
 ```{image} img/window/make-brains.webp
 :alt: The Make brains sheet set to Group by filename, listing four new brains, M12_cFos, M14_cFos, M17_cFos and M20_cFos, with their image counts.
 :class: ls-shot
-:width: 420px
+:width: 360px
 ```
 
 Drag images to reorder them or move them between brains. Right-click an image
