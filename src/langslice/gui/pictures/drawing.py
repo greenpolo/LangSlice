@@ -9,6 +9,7 @@ from PIL import Image
 
 from langslice.core.pictures.look import atlas_image
 from langslice.core.pictures.options import MAX_OVERLAY_CHANNELS
+from langslice.core.sections.channels import colour_page
 from langslice.core.sections.images import raw_names
 from langslice.core.sections.renders import render_slice
 
@@ -76,10 +77,13 @@ def raw_channels(opened: Opened, section: SectionRecord) -> tuple[str, ...]:
 def render_channels(
     opened: Opened, section: SectionRecord, edge: int, channels: tuple[str, ...]
 ) -> Image.Image:
-    """The section alone, oriented, at *edge*: raw channels in their colours, one in grey."""
+    """The section alone, oriented, at *edge*: raw channels in their colours, one in grey, a
+    colour file's red, green and blue as the file's own colours."""
     look: dict[str, object] = {"overlay": list(channels)}
     if len(channels) == 1:
         look = {"image": channels[0]}
+    elif colour_page(opened.workspace, section.id, channels):
+        look = {"file": True}
     return render_slice(opened.workspace, section, long_edge=edge, look=look)
 
 
