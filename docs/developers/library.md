@@ -126,9 +126,9 @@ displacement field from SimpleITK, an outside engine's answer) goes into the
 job from the job's own things. It reads through `job.atlas` (`planes`,
 `regions`, `find`, `partition`, `volume`), `job.sections`
 and `job.section(name)` (a section's facts, `fixed_size`, `spacing_um`,
-`frame`, `raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
+`raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
 a `Proposal` the section makes (`placed_at`, `transform_from`,
-`deformation_from`, `fit`), which `proposal.picture()` draws and
+`deformation_from`, `proposal_from`), which `proposal.picture()` draws and
 `job.write([proposal, ...])` writes; `job.pictures` tiles and saves pictures
 (`sheet`, `show`). `help(job)` indexes all of them with their arguments. The
 rest is on `job.context`, a script's context, which holds the same things (`c.atlas`, `c.section(name)`,
@@ -425,7 +425,7 @@ the planes the sections are placed on now. They are `AtlasPlanes`
   each fixed image grid pixel for a candidate map `M`, or the current registration, its
   deformation included, with `warp="applied"`, or the linear placement alone with
   `warp="linear"`, optionally subsampled by `stride`), so
-  `planes.sample("annotation", xy=f.native_xy(M))` is the atlas on the
+  `planes.sample("annotation", xy=section.native_xy(M))` is the atlas on the
   section's grid at any candidate plane.
 
 `job.atlas.regions(["<acronym>:left", "<acronym2>"])` resolves region entries
@@ -929,7 +929,7 @@ Run the loop inside `with langslice.gpu_turn(device):` to take a
 slot of the machine's GPU queue. A slot is one fit's 2 GB and the 1.5 GB a
 fitting process holds besides (CUDA and the atlas on the GPU), so a 16 GB card
 has four; while another process holds a slot, a turn waits until the card has
-that much free. On the lab PC the loop above takes about 9 s
+that much free. On a desktop GPU the loop above takes about 9 s
 for 47 mouse sections at 50 um.
 
 ### Registration, stage by stage
@@ -1208,6 +1208,9 @@ and `facts`, the format's own. The formats:
   `exports/dmc_brainmap/<animal>/`, linear placements only (`channel="dapi"`,
   `section_image="preprocessed"`); `facts["warps_left_out"]` names each
   section whose applied deformation was left out.
+- `"qupath"`: each placed section's atlas regions as QuPath annotations, written
+  back into the QuPath project a section came from, else into
+  `exports/qupath/project.qpproj` (`sections=[...]`).
 - `"maps"`: each section's maps in `sections/<name>/` (`sections=[...]`,
   `full_resolution=False`), what `export_maps` writes before the stack's
   files.
