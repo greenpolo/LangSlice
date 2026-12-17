@@ -112,7 +112,7 @@ def test_the_job_folder_gets_the_engine_notes_and_the_launch_paragraph_points_at
 
 def test_every_name_the_engine_notes_give_exists() -> None:
     import langslice
-    from langslice.verbs.library_reference import engines_text
+    from langslice.verbs.library_reference import VERBS, engines_text
 
     named = re.findall(r"`((?:langslice\.engines\.)?[A-Za-z_]+)`", engines_text())
     missing = [
@@ -121,6 +121,7 @@ def test_every_name_the_engine_notes_give_exists() -> None:
         if not (
             hasattr(langslice.engines, name.removeprefix("langslice.engines."))
             or hasattr(langslice, name)
+            or name in VERBS
         )
     ]
     assert named and not missing, f"ENGINES.md names {missing}, which the library does not have"
