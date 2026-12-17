@@ -40,8 +40,8 @@ helps the local fits (Elastix, FireANTs, STalign) more than SPOmiAlign.
 
 ## What each engine needs from the computer
 
-Measured on 2026-12-17 on dev b1e27149 (Intel Core Ultra 9 285K, 24 cores, 127 GB RAM, RTX 5090
-32 GB). The fits ran in the calling process on the rat sections of Kondo F23, one at a time, with
+Measured on 2026-12-17 on dev b1e27149, the Elastix affine and STalign's CPU rows again on dev
+1100c4aa (Intel Core Ultra 9 285K, 24 cores, 127 GB RAM, RTX 5090 32 GB). The fits ran in the calling process on the rat sections of Kondo F23, one at a time, with
 no other job on the machine. The library is still being optimized, so check `machine` and time a
 section yourself when it matters.
 
@@ -54,13 +54,13 @@ How the columns were measured:
 
 | engine | GPU: s per section, GPU memory | CPU, 24 cores: s per section | CPU, 4 threads: s per section | peak RAM | download |
 |---|---|---|---|---|---|
-| Elastix affine | CPU only | 7 | 1.2 | 1 GB | none |
+| Elastix affine | CPU only | 1.2 | 5.3 | 1 GB | none |
 | Elastix B-spline | CPU only | 5 | 6 | 2 GB | none |
 | FireANTs affine | 0.4, 0.6 GB | 2.4 | 2.8 | 2.4 GB | none |
 | FireANTs SyN | 2, 0.8 GB | 14 | 17 | 3 GB | none |
 | SPOmiAlign affine | 0.7, 5.8 GB | 30 | 50 | 10 GB on the CPU, 3.3 GB with a GPU | 1.6 GB of weights on first use |
 | SPOmiAlign warp | 2.3, 5.8 GB | 33 | 52 | 10 GB on the CPU, 3.6 GB with a GPU | the same weights |
-| STalign warp | 7, 1.3 GB | 1230 | 1330 | 3 GB | none |
+| STalign warp | 7, 1.3 GB | 550 | 800 | 3 GB | none |
 | emlddmm warp (10-section stack) | 1.7, 3.3 GB | 6 | 5 | 6.4 GB | none |
 | DeepSlice | CPU only (TensorFlow) | 3 | | 2.4 GB | 250 MB of weights on first use |
 
@@ -68,14 +68,14 @@ Reading it:
 - **Without a GPU:**
   - Elastix, FireANTs, emlddmm and DeepSlice run at seconds a section.
   - SPOmiAlign at half a minute to a minute; it needs about 10 GB of RAM.
-  - STalign at about 20 minutes a section: on a computer without a GPU, leave it out unless one
+  - STalign at 9 to 13 minutes a section: on a computer without a GPU, leave it out unless one
     section needs it.
 - **On a small GPU:** SPOmiAlign needs about 6 GB of GPU memory and emlddmm about 3 GB for a
   10-section stack, more for a longer one. FireANTs and STalign fit in 1 to 2 GB.
 - **On a large GPU:** the engine service runs several fits at once (`machine` shows the GPU
   slots), so one call over many sections costs less than many calls.
-- **Threads:** Elastix's affine ran six times faster on 4 threads than on 24, and emlddmm was no
-  slower: more threads did not help them here.
+- **Threads:** emlddmm was no slower on 4 threads than on 24; the Elastix affine, FireANTs and
+  SPOmiAlign were 1.2 to 4.4 times slower on 4.
 - **DeepSlice** runs only on the Allen mouse atlas cut coronally; LangSlice refuses it on any
   other job.
 
@@ -153,7 +153,7 @@ Reading it:
   - The STalign warp after Elastix was level with FireANTs.
   - STalign's own affine plus warp ("both") was the furthest of the warps.
   - It refused sections missing most of their plane.
-  - About 7 s a section on a GPU and 20 minutes on a CPU (see the table above).
+  - About 7 s a section on a GPU and 9 to 13 minutes on a CPU (see the table above).
 
 ## emlddmm (`langslice.engines.emlddmm`, `emlddmm_plane`)
 
