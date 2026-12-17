@@ -308,6 +308,10 @@ region maps):
   section with its registration.
 - **Region maps (.tif)**: each section's `labels.tif` and `coords.tif` in the
   job's `sections/<section>/` folder.
+- **Run viewer (.zip)**: `exports/viewer/<job name>.zip`, every section's
+  image at full resolution with its atlas borders, and the viewer page
+  beside it as `exports/viewer/index.html`
+  ([the viewer zip](../reference/file_formats.md#viewer-the-run-viewer-zip)).
 
 The panel lists the formats of LangSlice's export registry
 (`job/exports/formats.py`, those whose `group` is set, `GET exports`) under

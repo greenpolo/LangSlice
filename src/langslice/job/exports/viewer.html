@@ -1,0 +1,2750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LangSlice run viewer</title>
+<meta name="claude:search" content="A deep-zoom slide viewer for LangSlice registration runs: brain section images shown down to the microscope's own pixels under their atlas region borders. Drop one or more run zips, flip through sections, hover regions for names, search the atlas, and toggle or flicker between registrations (a model's, a human's, the warp and the linear fit) drawn in their own colours to judge them. Calm dark stage with small floating panels. Also called a histology slide viewer, deep zoom viewer, or atlas overlay viewer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root {
+  --stage: #0b0b0d;
+  --bg: #0b0b0d;
+  --panel: rgba(28, 28, 31, 0.72);
+  --panel-strong: rgba(30, 30, 33, 0.9);
+  --text: rgba(255, 255, 255, 0.92);
+  --muted: rgba(235, 235, 245, 0.58);
+  --faint: rgba(235, 235, 245, 0.3);
+  --hair: rgba(255, 255, 255, 0.08);
+  --ctl: rgba(255, 255, 255, 0.07);
+  --ctl-hover: rgba(255, 255, 255, 0.13);
+  --ctl-active: rgba(255, 255, 255, 0.2);
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.22);
+  --on-accent: #fff;
+  --warn: #ffb340;
+  --ring: 0 0 0 0.5px rgba(255, 255, 255, 0.1) inset;
+  --shadow: 0 10px 34px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.25);
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]), :root[data-theme=""] {
+    --bg: #f5f5f7;
+    --panel: rgba(250, 250, 252, 0.84);
+    --panel-strong: rgba(252, 252, 254, 0.94);
+    --text: rgba(0, 0, 0, 0.86);
+    --muted: rgba(60, 60, 67, 0.62);
+    --faint: rgba(60, 60, 67, 0.3);
+    --hair: rgba(0, 0, 0, 0.07);
+    --ctl: rgba(0, 0, 0, 0.045);
+    --ctl-hover: rgba(0, 0, 0, 0.08);
+    --ctl-active: rgba(0, 0, 0, 0.13);
+    --accent: #007aff;
+    --accent-soft: rgba(0, 122, 255, 0.16);
+    --ring: 0 0 0 0.5px rgba(0, 0, 0, 0.1) inset;
+    --shadow: 0 10px 34px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
+    --warn: #c76a00;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f5f5f7;
+  --panel: rgba(250, 250, 252, 0.84);
+  --panel-strong: rgba(252, 252, 254, 0.94);
+  --text: rgba(0, 0, 0, 0.86);
+  --muted: rgba(60, 60, 67, 0.62);
+  --faint: rgba(60, 60, 67, 0.3);
+  --hair: rgba(0, 0, 0, 0.07);
+  --ctl: rgba(0, 0, 0, 0.045);
+  --ctl-hover: rgba(0, 0, 0, 0.08);
+  --ctl-active: rgba(0, 0, 0, 0.13);
+  --accent: #007aff;
+  --accent-soft: rgba(0, 122, 255, 0.16);
+  --ring: 0 0 0 0.5px rgba(0, 0, 0, 0.1) inset;
+  --shadow: 0 10px 34px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
+  --warn: #c76a00;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--stage); }
+body {
+  font: 13px/1.38 var(--font);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+body.empty { background: var(--bg); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.num { font-variant-numeric: tabular-nums; }
+#stage { position: fixed; inset: 0; overflow: hidden; background: var(--stage); cursor: grab; }
+body.empty #stage { visibility: hidden; }
+#stage.dragging { cursor: grabbing; }
+#stage canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+#lines { opacity: 0.85; }
+#fill { opacity: 0.32; }
+.panel {
+  background: var(--panel);
+  -webkit-backdrop-filter: saturate(170%) blur(22px);
+  backdrop-filter: saturate(170%) blur(22px);
+  border-radius: 12px;
+  box-shadow: var(--shadow), var(--ring);
+}
+.chrome { position: fixed; z-index: 10; transition: opacity 0.2s ease; }
+body.empty .chrome, body.hide-ui .chrome { opacity: 0; pointer-events: none; }
+body.empty .chrome *, body.hide-ui .chrome * { pointer-events: none !important; }
+
+#info { top: 12px; left: 12px; width: max-content; min-width: 210px; max-width: min(380px, calc(100vw - 300px)); padding: 8px 12px 9px; cursor: default; }
+#brainBtn { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; max-width: 100%; border-radius: 6px; margin: -1px -4px 1px; padding: 1px 4px; }
+#brainBtn.multi:hover { background: var(--ctl-hover); color: var(--text); }
+#brainBtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#brainBtn svg { flex: none; display: none; }
+#brainBtn.multi svg { display: block; }
+#secLine { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+#secName { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; }
+#secPos { color: var(--muted); font-size: 13px; }
+#secStage { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; margin-left: auto; padding-left: 6px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+.st-warped { background: #32d74b; }
+.st-linear { background: #64d2ff; }
+.st-positioned { background: #ffd60a; }
+.st-unplaced { background: #8e8e93; }
+#details { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 12px; color: var(--muted); margin-top: 6px; padding-top: 6px; border-top: 0.5px solid var(--hair); }
+#details[hidden] { display: none; }
+#details b { font-weight: 400; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#damage { margin-top: 4px; font-size: 12px; color: var(--warn); }
+#damage:empty { display: none; }
+
+#toolbar { top: 12px; right: 12px; display: flex; padding: 3px; gap: 1px; }
+.tb { width: 34px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); transition: background 0.12s, color 0.12s; position: relative; }
+.tb:hover { background: var(--ctl-hover); color: var(--text); }
+.tb.on { color: var(--text); }
+.tb.open { background: var(--ctl-active); color: var(--text); }
+.tb.off { color: var(--faint); }
+.tb[hidden] { display: none; }
+.tb svg { width: 18px; height: 18px; }
+.tb .badge { position: absolute; right: 6px; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); display: none; }
+.tb.mod .badge { display: block; }
+
+#pop { position: fixed; z-index: 30; width: 304px; padding: 12px 14px 14px; display: none; max-height: calc(100vh - 70px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: var(--panel-strong); }
+#pop.show { display: block; animation: popin 0.14s ease-out; }
+@keyframes popin { from { opacity: 0; transform: translateY(-4px) scale(0.985); } to { opacity: 1; transform: none; } }
+.row { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.row + .row { margin-top: 2px; }
+.row > label, .row > .lab { flex: none; width: 66px; color: var(--muted); font-size: 12.5px; }
+.row > .grow { flex: 1; min-width: 0; }
+.row .val { width: 40px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
+.sep { height: 0.5px; background: var(--hair); margin: 9px -14px; }
+.head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; font-weight: 600; font-size: 13px; }
+.head .key, .key { font-weight: 400; font-size: 11px; color: var(--faint); border: 0.5px solid var(--faint); border-radius: 4px; padding: 0 4px; line-height: 15px; margin-left: 6px; }
+.sub { font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
+
+.switch { position: relative; width: 30px; height: 18px; border-radius: 9px; background: var(--ctl-active); flex: none; transition: background 0.15s; }
+.switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform 0.15s; }
+.switch.on { background: var(--accent); }
+.switch.on::after { transform: translateX(12px); }
+.trow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; cursor: pointer; }
+.trow > span { display: flex; align-items: center; }
+
+.seg { display: flex; background: var(--ctl); border-radius: 8px; padding: 2px; gap: 2px; flex: 1; }
+.seg button { flex: 1; height: 24px; border-radius: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; padding: 0 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--ctl-active); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; margin: 0; cursor: pointer; --p: 50%; }
+input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--p), var(--ctl-active) var(--p)); }
+input[type=range]::-moz-range-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--p), var(--ctl-active) var(--p)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: #fff; margin-top: -6px; box-shadow: 0 0.5px 3px rgba(0,0,0,.35), 0 0 0 0.5px rgba(0,0,0,.08); }
+input[type=range]::-moz-range-thumb { width: 15px; height: 15px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 0.5px 3px rgba(0,0,0,.35); }
+input[type=range].plain::-webkit-slider-runnable-track { background: var(--ctl-active); }
+input[type=range].plain::-moz-range-track { background: var(--ctl-active); }
+
+.chrow { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.chrow .sw { width: 16px; height: 16px; border-radius: 5px; flex: none; box-shadow: 0 0 0 0.5px rgba(255,255,255,.25) inset; }
+.chrow .nm { width: 92px; flex: none; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.chrow.off .nm { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--faint); }
+.chrow.off .sw { opacity: 0.3; }
+.chrow .dr { flex: 1; }
+.palette { display: flex; gap: 6px; padding: 4px 0 6px 24px; flex-wrap: wrap; }
+.palette button { width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 0.5px rgba(255,255,255,.3) inset; }
+.palette button.on { box-shadow: 0 0 0 2px var(--panel-strong), 0 0 0 3.5px var(--accent); }
+
+.dual { position: relative; height: 22px; touch-action: none; cursor: pointer; }
+.dual .tr { position: absolute; left: 0; right: 0; top: 9.5px; height: 3px; border-radius: 2px; background: var(--ctl-active); }
+.dual .fl { position: absolute; top: 9.5px; height: 3px; border-radius: 2px; }
+.dual .th { position: absolute; top: 3.5px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: #fff; box-shadow: 0 0.5px 3px rgba(0,0,0,.35), 0 0 0 0.5px rgba(0,0,0,.08); }
+.dual .tv { position: absolute; top: -13px; transform: translateX(-50%); font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 0.12s; pointer-events: none; }
+.dual:hover .tv, .dual.act .tv { opacity: 1; }
+
+.btn { height: 26px; padding: 0 10px; border-radius: 7px; background: var(--ctl); font-size: 12.5px; color: var(--text); }
+.btn:hover { background: var(--ctl-hover); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.held { background: var(--accent); color: var(--on-accent); }
+.lnk { color: var(--accent); font-size: 12.5px; }
+.lnk:hover { text-decoration: underline; }
+.layers { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px; }
+.lyr { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: 7px; text-align: left; }
+.lyr:hover { background: var(--ctl); }
+.lyr.on { background: var(--ctl-active); }
+.lyr .chip { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.lyr .lk, .lyr .num { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+.lyr.flick { box-shadow: 0 0 0 1.5px var(--accent) inset; }
+.lyr[disabled] { opacity: 0.4; cursor: default; }
+
+#legend { top: 12px; left: 50%; transform: translateX(-50%); padding: 4px; display: none; gap: 2px; font-size: 12.5px; align-items: center; white-space: nowrap; border-radius: 999px; max-width: calc(100vw - 420px); overflow-x: auto; scrollbar-width: none; }
+#legend.show { display: flex; }
+#legend .pill { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px 0 10px; border-radius: 999px; color: var(--faint); transition: background 0.12s, color 0.12s; }
+#legend .pill:hover { background: var(--ctl); color: var(--fg); }
+#legend .pill.on { color: var(--fg); background: var(--ctl-active); }
+#legend .pill.flick { box-shadow: 0 0 0 1.5px var(--accent) inset; }
+#legend .pill[disabled] { opacity: 0.35; cursor: default; }
+#legend .chip { width: 16px; height: 3px; border-radius: 2px; flex: none; background: currentColor; opacity: 0.35; }
+#legend .pill.on .chip { opacity: 1; }
+#legend .num { font-size: 10.5px; color: var(--faint); margin-left: 1px; }
+
+#bl { left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 3px; pointer-events: none; color: rgba(255,255,255,.94); background: rgba(20,20,22,.58); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); padding: 7px 10px 6px; border-radius: 10px; box-shadow: 0 0 0 0.5px rgba(255,255,255,.1) inset; min-width: 96px; }
+#scale { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+#scaleBar { height: 5px; border: 1.5px solid rgba(255,255,255,.92); border-top: 0; border-radius: 0 0 1px 1px; transition: width 0.12s; }
+#scaleLab { font-size: 12px; font-weight: 500; }
+#zoomRead { font-size: 11px; color: rgba(235,235,245,.6); }
+#minimap { right: 12px; bottom: 12px; border-radius: 10px; cursor: crosshair; opacity: 1; transition: opacity 0.25s; background: rgba(0,0,0,.35); box-shadow: var(--shadow), 0 0 0 0.5px rgba(255,255,255,.14) inset; touch-action: none; }
+#minimap.idle { opacity: 0; pointer-events: none; }
+
+#film { bottom: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 2 * 196px); padding: 5px; border-radius: 14px; display: flex; align-items: center; gap: 2px; }
+#film.single { display: none; }
+#filmTrack { display: flex; gap: 4px; overflow-x: auto; touch-action: pan-x; overscroll-behavior: contain; scrollbar-width: none; scroll-behavior: smooth; padding: 1px; }
+#filmTrack::-webkit-scrollbar { display: none; }
+.fs { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px; border-radius: 9px; position: relative; }
+.fs:hover { background: var(--ctl-hover); }
+.fs .im { height: 44px; border-radius: 5px; background: #000 center / contain no-repeat; box-shadow: 0 0 0 0.5px rgba(255,255,255,.1) inset; }
+.fs.cur .im { box-shadow: 0 0 0 2px var(--accent); }
+.fs .cap { display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fs.cur .cap { color: var(--text); }
+.fs .dot { width: 5px; height: 5px; }
+.fnav { width: 22px; height: 44px; border-radius: 7px; display: grid; place-items: center; color: var(--muted); flex: none; }
+.fnav:hover { background: var(--ctl-hover); color: var(--text); }
+#filmCount { display: none; font-size: 12px; color: var(--muted); padding: 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.tip { position: fixed; z-index: 20; pointer-events: none; max-width: 340px; padding: 6px 10px 7px; border-radius: 9px; background: rgba(22, 22, 24, 0.84); color: #fff; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 6px 20px rgba(0,0,0,.35), 0 0 0 0.5px rgba(255,255,255,.12) inset; display: none; left: 0; top: 0; will-change: transform; }
+.tip.show { display: block; }
+.tip .t1 { font-size: 13px; font-weight: 500; line-height: 1.3; }
+.tip .t2 { font-size: 12px; color: rgba(235,235,245,.66); margin-top: 1px; display: flex; gap: 6px; align-items: center; }
+.tip .t3 { font-size: 11px; color: rgba(235,235,245,.46); margin-top: 3px; line-height: 1.35; }
+.tip .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+#pin { pointer-events: auto; cursor: default; }
+#pinDot { position: fixed; z-index: 19; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px rgba(255,255,255,.92), 0 1px 4px rgba(0,0,0,.4); pointer-events: none; display: none; }
+#pinDot.show { display: block; }
+#pin .x { position: absolute; right: 4px; top: 4px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: rgba(255,255,255,.6); }
+#pin .x:hover { background: rgba(255,255,255,.14); color: #fff; }
+#pin .t1 { padding-right: 18px; }
+
+.overlay { position: fixed; inset: 0; z-index: 40; display: none; }
+.overlay.show { display: block; }
+#grid { background: rgba(8, 8, 10, 0.84); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); flex-direction: column; }
+#grid.show { display: flex; }
+#gridScroll { flex: 1; overflow-y: auto; padding: 4px 20px 40px; touch-action: pan-y; overscroll-behavior: contain; }
+#gridHead { flex: none; height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 26px; color: rgba(255,255,255,.9); }
+#gridHead .t { font-weight: 600; font-size: 14px; }
+#gridHead .t span { font-weight: 400; color: rgba(235,235,245,.5); margin-left: 8px; }
+#gridHead button { color: rgba(255,255,255,.7); width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; }
+#gridHead button:hover { background: rgba(255,255,255,.12); color: #fff; }
+#gridBody { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px 14px; max-width: 1500px; margin: 0 auto; }
+.gc { display: flex; flex-direction: column; gap: 6px; border-radius: 10px; padding: 6px; text-align: left; color: rgba(255,255,255,.9); }
+.gc:hover { background: rgba(255,255,255,.07); }
+.gc canvas { width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; background: rgba(255,255,255,.035); display: block; }
+.gc.cur canvas { box-shadow: 0 0 0 2px var(--accent); }
+.gc .cap { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 0 2px; }
+.gc .cap .p { color: rgba(235,235,245,.5); margin-left: auto; font-variant-numeric: tabular-nums; }
+
+#search { background: rgba(0,0,0,.18); }
+#searchBox { position: absolute; top: 12vh; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); padding: 0; overflow: hidden; background: var(--panel-strong); }
+#searchIn { width: 100%; height: 50px; border: 0; outline: 0; background: transparent; color: var(--text); font: 16px var(--font); padding: 0 16px 0 44px; user-select: text; -webkit-user-select: text; }
+#searchIn::placeholder { color: var(--faint); }
+#searchBox > svg { position: absolute; left: 15px; top: 16px; width: 18px; height: 18px; color: var(--muted); }
+#results { max-height: min(420px, 60vh); overflow-y: auto; touch-action: pan-y; border-top: 0.5px solid var(--hair); padding: 6px; }
+#results:empty { display: none; }
+.res { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+.res.sel { background: var(--accent); color: var(--on-accent); }
+.res.sel .ac, .res.sel .wh { color: rgba(255,255,255,.8); }
+.res .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.res .nmw { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; }
+.res .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res .ac { color: var(--muted); font-size: 12px; flex: none; }
+.res .wh { color: var(--muted); font-size: 12px; flex: none; font-variant-numeric: tabular-nums; }
+.res.none { color: var(--muted); cursor: default; }
+
+#help { background: rgba(0,0,0,.28); }
+#helpBox { touch-action: pan-y; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 18px 22px 20px; background: var(--panel-strong); }
+#helpBox h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
+#helpCols { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; }
+.hk { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 26px; font-size: 13px; }
+.hk span:first-child { color: var(--muted); }
+.hk kbd { font: 11.5px var(--font); color: var(--text); background: var(--ctl); border-radius: 5px; padding: 2px 6px; margin-left: 3px; box-shadow: 0 0 0 0.5px var(--hair) inset; white-space: nowrap; }
+
+#empty { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 5; padding: 24px; }
+body.empty #empty { display: flex; }
+#drop { width: min(460px, 100%); padding: 44px 28px 38px; border-radius: 22px; border: 1.5px dashed var(--faint); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; transition: border-color 0.15s, background 0.15s; }
+body.dragover #drop { border-color: var(--accent); background: var(--accent-soft); }
+body.loading #drop { opacity: 0; transition: opacity 0.2s; }
+#drop svg.big { width: 46px; height: 46px; color: var(--faint); margin-bottom: 2px; }
+#drop .l1 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+#drop .l2 { color: var(--muted); font-size: 13px; max-width: 320px; }
+#drop .acts { display: flex; gap: 14px; align-items: center; margin-top: 6px; }
+#drop .btn.primary { height: 32px; padding: 0 16px; font-size: 13.5px; border-radius: 9px; }
+#emptyMsg { color: var(--warn); font-size: 12.5px; min-height: 18px; max-width: 380px; }
+#dropVeil { position: fixed; inset: 0; z-index: 60; display: none; pointer-events: none; border: 2px solid var(--accent); background: rgba(10,132,255,.08); }
+body.dragover:not(.empty) #dropVeil { display: block; }
+
+#loading { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 50; width: 300px; white-space: nowrap; padding: 16px 18px; display: none; }
+#loading.show { display: block; }
+#loading .t { font-size: 13px; margin-bottom: 10px; display: flex; justify-content: space-between; gap: 10px; }
+#loading .t span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+#loading .bar { height: 4px; border-radius: 2px; background: var(--ctl-active); overflow: hidden; }
+#loading .bar div { height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width 0.15s linear; }
+#loading.indet .bar div { width: 30%; animation: indet 1.1s ease-in-out infinite; }
+@keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+
+#toast { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 45; padding: 7px 14px; border-radius: 999px; font-size: 12.5px; opacity: 0; transition: opacity 0.2s; pointer-events: none; white-space: nowrap; }
+#toast.show { opacity: 1; }
+
+@media (max-width: 760px) {
+  #film { max-width: calc(100vw - 24px); bottom: 10px; }
+  #minimap { display: none; }
+  #bl { bottom: 84px; }
+  #info { max-width: calc(100vw - 24px - 210px); }
+}
+@media (max-width: 560px) {
+  #info { top: auto; bottom: 74px; left: 10px; right: auto; max-width: calc(100vw - 20px); padding: 6px 10px 7px; }
+  #info #details { display: none; }
+  #toolbar { top: 10px; right: 10px; left: 10px; justify-content: space-between; }
+  .tb { width: 100%; height: 34px; }
+  #bl { left: auto; right: 12px; bottom: 80px; align-items: flex-end; }
+  #scale { align-items: flex-end; }
+  #legend { top: 58px; max-width: calc(100vw - 20px); }
+  #pop { left: 8px !important; right: 8px !important; width: auto !important; top: auto !important; bottom: 8px; max-height: 62vh; border-radius: 16px; }
+  #film { left: 10px; right: 10px; transform: none; max-width: none; justify-content: center; }
+  .fs .im { height: 34px; }
+  .fs .cap { display: none; }
+  .fnav { height: 34px; }
+  #helpCols { grid-template-columns: 1fr; }
+  #searchBox { top: 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body class="empty">
+<div id="stage">
+  <canvas id="gl"></canvas>
+  <canvas id="fill"></canvas>
+  <canvas id="lines"></canvas>
+  <canvas id="hl"></canvas>
+</div>
+<div id="hover" class="tip"></div>
+<div id="pin" class="tip"></div>
+<div id="pinDot"></div>
+
+<div id="empty">
+  <div id="drop">
+    <svg class="big" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="19" width="30" height="20" rx="3.5"/><path d="M12.5 14.5h23M16 10h16"/><path d="M24 24.5v9M20 29.5l4 4 4-4"/></svg>
+    <div class="l1">Drop a LangSlice run here</div>
+    <div class="l2">One zip per brain. Several can be dropped at once, or an unzipped run folder.</div>
+    <div class="acts">
+      <button class="btn primary" id="openBtn">Open run…</button>
+      <button class="lnk" id="folderBtn">Open folder…</button>
+    </div>
+    <div id="emptyMsg"></div>
+  </div>
+</div>
+<div id="dropVeil"></div>
+
+<div id="info" class="panel chrome">
+  <button id="brainBtn" title="Brains"><span id="brainName"></span><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4l2.5 2.5L7.5 4"/></svg></button>
+  <div id="secLine"><span id="secName"></span><span id="secPos" class="num"></span><span id="secStage"><span class="dot"></span><span></span></span></div>
+  <div id="damage"></div>
+  <div id="details" hidden></div>
+</div>
+
+<div id="toolbar" class="panel chrome">
+  <button class="tb" data-act="search" title="Search regions (/)"></button>
+  <button class="tb" data-act="borders" title="Borders (B)"><i class="badge"></i></button>
+  <button class="tb" data-act="layers" title="Registrations and flicker (1-9, L, Space)"><i class="badge"></i></button>
+  <button class="tb" data-act="image" title="Image (I)"><i class="badge"></i></button>
+  <button class="tb" data-act="grid" title="All sections (G)"></button>
+  <button class="tb" data-act="help" title="Shortcuts (?)"></button>
+</div>
+<div id="pop" class="panel"></div>
+<div id="legend" class="panel chrome"></div>
+
+<div id="bl" class="chrome">
+  <div id="scale"><div id="scaleBar"></div><div id="scaleLab" class="num"></div></div>
+  <div id="zoomRead" class="num"></div>
+</div>
+<canvas id="minimap" class="chrome idle"></canvas>
+<div id="film" class="panel chrome">
+  <button class="fnav" id="filmPrev" title="Previous section (←)"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 2.5L4 6l3.5 3.5"/></svg></button>
+  <div id="filmTrack"></div>
+  <span id="filmCount"></span>
+  <button class="fnav" id="filmNext" title="Next section (→)"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg></button>
+</div>
+
+<div id="grid" class="overlay"><div id="gridHead"><div class="t"></div><button id="gridClose" title="Close (G)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button></div><div id="gridScroll"><div id="gridBody"></div></div></div>
+<div id="search" class="overlay"><div id="searchBox" class="panel"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg><input id="searchIn" type="text" placeholder="Search regions by name or acronym" autocomplete="off" spellcheck="false"><div id="results"></div></div></div>
+<div id="help" class="overlay"><div id="helpBox" class="panel"></div></div>
+<div id="loading" class="panel"><div class="t"><span id="loadT">Loading</span><span id="loadN"></span></div><div class="bar"><div></div></div></div>
+<div id="toast" class="panel"></div>
+<input type="file" id="fileIn" accept=".zip,application/zip" multiple hidden>
+<input type="file" id="dirIn" webkitdirectory multiple hidden>
+
+<script type="module">
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const now = () => performance.now();
+
+const ICONS = {
+  search: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.25"/><path d="M12.6 12.6l4.2 4.2"/></svg>',
+  borders: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><rect x="3.5" y="3.5" width="13" height="13" rx="3"/><path d="M3.8 11.2c2.6-.2 4.3-1.7 4.9-4.3.3-1.4 1.1-2.6 2.5-3.2M8.9 8.9c1.9 1.3 4.4 1.7 7.4 1.1M10.6 16.3c-.4-2.1.2-4 1.9-5.8"/></svg>',
+  layers: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 3l7 3.6-7 3.6-7-3.6z"/><path d="M3 10.2l7 3.6 7-3.6M3 13.6l7 3.6 7-3.6"/></svg>',
+  image: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5v13" /><path d="M10 6.2a3.8 3.8 0 010 7.6z" fill="currentColor" stroke="none"/></svg>',
+  grid: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="3.5" y="3.5" width="5.2" height="5.2" rx="1.2"/><rect x="11.3" y="3.5" width="5.2" height="5.2" rx="1.2"/><rect x="3.5" y="11.3" width="5.2" height="5.2" rx="1.2"/><rect x="11.3" y="11.3" width="5.2" height="5.2" rx="1.2"/></svg>',
+  help: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M8 8.1a2.1 2.1 0 114 .9c-.6.8-1.9 1.2-1.9 2.5"/><circle cx="10.05" cy="13.9" r=".5" fill="currentColor"/></svg>',
+  close: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6"/></svg>',
+};
+for (const b of $$(".tb")) b.insertAdjacentHTML("afterbegin", ICONS[b.dataset.act]);
+
+const STAGES = { warped: "Warped", linear: "Linear", positioned: "Positioned", unplaced: "Unplaced" };
+const PALETTE = [[0, 255, 0], [255, 0, 255], [0, 255, 255], [255, 255, 0], [255, 40, 40], [0, 96, 255], [255, 140, 0], [255, 255, 255]];
+const LAYER_LIGHT = ["#0a5cff", "#ff7a00", "#00a36c", "#d0109b", "#6b3cff", "#8a6d00"];
+const LAYER_DARK = ["#ffffff", "#ff45f0", "#35d7ff", "#ffd60a", "#5cff7a", "#ff8c42"];
+const FLICK_MS = 520;
+
+const prefsKey = "langslice-viewer-prefs-v1";
+const DEFAULT_PREFS = { borders: true, color: "auto", width: 1.2, opacity: 0.85, fill: false, fillOpacity: 0.32, midline: true, names: true };
+let prefs = { ...DEFAULT_PREFS };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem(prefsKey) || "{}")); } catch (e) { prefs = { ...DEFAULT_PREFS }; }
+function savePrefs() { try { localStorage.setItem(prefsKey, JSON.stringify(prefs)); } catch (e) { return; } }
+
+class FileSource {
+  constructor(blob) { this.blob = blob; this.size = blob.size; this.remote = false; }
+  async read(off, len) {
+    const end = Math.min(this.size, off + len);
+    return new Uint8Array(await this.blob.slice(off, end).arrayBuffer());
+  }
+}
+class HttpSource {
+  constructor(url, size) { this.url = url; this.size = size; this.remote = true; }
+  async read(off, len, signal) {
+    const end = Math.min(this.size, off + len) - 1;
+    const r = await fetch(this.url, { headers: { Range: `bytes=${off}-${end}` }, signal });
+    if (r.status !== 206) throw new Error("range " + r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  }
+}
+
+async function inflateRaw(u8) {
+  const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+
+class ZipArchive {
+  constructor(src, name) { this.src = src; this.name = name; this.entries = new Map(); }
+  static async open(src, name) {
+    const z = new ZipArchive(src, name);
+    await z.index();
+    return z;
+  }
+  async index() {
+    const size = this.src.size;
+    const tailLen = Math.min(size, 65535 + 22 + 20);
+    const tail = await this.src.read(size - tailLen, tailLen);
+    const dv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+    let e = -1;
+    for (let i = tail.length - 22; i >= 0; i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    }
+    if (e < 0) throw new Error("This file is not a zip archive.");
+    let count = dv.getUint16(e + 10, true), cdSize = dv.getUint32(e + 12, true), cdOff = dv.getUint32(e + 16, true);
+    if (count === 0xffff || cdSize === 0xffffffff || cdOff === 0xffffffff) {
+      const L = e - 20;
+      if (L >= 0 && dv.getUint32(L, true) === 0x07064b50) {
+        const recOff = u64(dv, L + 8);
+        const rec = await this.src.read(recOff, 56);
+        const rv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+        if (rv.getUint32(0, true) !== 0x06064b50) throw new Error("Broken ZIP64 record.");
+        count = u64(rv, 32); cdSize = u64(rv, 40); cdOff = u64(rv, 48);
+      }
+    }
+    const cd = await this.src.read(cdOff, cdSize);
+    const cv = new DataView(cd.buffer, cd.byteOffset, cd.byteLength);
+    let p = 0;
+    for (let k = 0; k < count && p + 46 <= cd.length; k++) {
+      if (cv.getUint32(p, true) !== 0x02014b50) break;
+      const method = cv.getUint16(p + 10, true);
+      let csize = cv.getUint32(p + 20, true), usize = cv.getUint32(p + 24, true);
+      const nl = cv.getUint16(p + 28, true), xl = cv.getUint16(p + 30, true), cl = cv.getUint16(p + 32, true);
+      let lho = cv.getUint32(p + 42, true);
+      let name = "";
+      const nb = cd.subarray(p + 46, p + 46 + nl);
+      for (let i = 0; i < nb.length; i += 4096) name += String.fromCharCode.apply(null, nb.subarray(i, i + 4096));
+      if (usize === 0xffffffff || csize === 0xffffffff || lho === 0xffffffff) {
+        let q = p + 46 + nl;
+        const qe = q + xl;
+        while (q + 4 <= qe) {
+          const id = cv.getUint16(q, true), sz = cv.getUint16(q + 2, true);
+          if (id === 1) {
+            let r = q + 4;
+            if (usize === 0xffffffff) { usize = u64(cv, r); r += 8; }
+            if (csize === 0xffffffff) { csize = u64(cv, r); r += 8; }
+            if (lho === 0xffffffff) { lho = u64(cv, r); r += 8; }
+            break;
+          }
+          q += 4 + sz;
+        }
+      }
+      this.entries.set(name, { name, method, csize, usize, lho, nl, xl });
+      p += 46 + nl + xl + cl;
+    }
+    if (!this.entries.size) throw new Error("The zip is empty.");
+  }
+  has(name) { return this.entries.has(name); }
+  get(name) { return this.entries.get(name); }
+  async read(entry, signal) {
+    const m = await this.readMany([entry], signal);
+    return m.get(entry);
+  }
+  async readMany(list, signal) {
+    const out = new Map();
+    const items = [...list].sort((a, b) => a.lho - b.lho);
+    const span = (e) => [e.lho, e.lho + 30 + e.nl + e.xl + 64 + e.csize];
+    const groups = [];
+    for (const e of items) {
+      const [a, b] = span(e);
+      const g = groups[groups.length - 1];
+      if (g && a - g.end <= 65536 && b - g.start <= 4 << 20) { g.end = Math.max(g.end, b); g.items.push(e); }
+      else groups.push({ start: a, end: b, items: [e] });
+    }
+    await Promise.all(groups.map(async (g) => {
+      const buf = await this.src.read(g.start, g.end - g.start, signal);
+      for (const e of g.items) {
+        const o = e.lho - g.start;
+        const dv = new DataView(buf.buffer, buf.byteOffset + o, 30);
+        if (dv.getUint32(0, true) !== 0x04034b50) throw new Error("Bad local header in " + e.name);
+        const start = o + 30 + dv.getUint16(26, true) + dv.getUint16(28, true);
+        let data;
+        if (start + e.csize <= buf.length) data = buf.subarray(start, start + e.csize);
+        else data = await this.src.read(g.start + start, e.csize, signal);
+        if (e.method === 8) data = await inflateRaw(data);
+        else if (e.method !== 0) throw new Error("Unsupported compression in " + e.name);
+        out.set(e, data);
+      }
+    }));
+    return out;
+  }
+}
+function u64(dv, o) { return dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 4294967296; }
+
+class FolderArchive {
+  constructor(files, name) { this.name = name; this.entries = new Map(); for (const [k, f] of files) this.entries.set(k, { name: k, file: f, csize: f.size }); }
+  has(name) { return this.entries.has(name); }
+  get(name) { return this.entries.get(name); }
+  async read(entry) { return new Uint8Array(await entry.file.arrayBuffer()); }
+  async readMany(list) {
+    const out = new Map();
+    await Promise.all([...list].map(async (e) => out.set(e, await this.read(e))));
+    return out;
+  }
+}
+
+const WORKER_SRC = `
+function smooth(g, times) {
+  for (let t = 0; t < times; t++) {
+    const n = g.length >> 1;
+    if (n < 3) return g;
+    const o = new Float64Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, ax = g[i * 2], ay = g[i * 2 + 1], bx = g[j * 2], by = g[j * 2 + 1];
+      o[i * 4] = 0.75 * ax + 0.25 * bx; o[i * 4 + 1] = 0.75 * ay + 0.25 * by;
+      o[i * 4 + 2] = 0.25 * ax + 0.75 * bx; o[i * 4 + 3] = 0.25 * ay + 0.75 * by;
+    }
+    g = o;
+  }
+  return g;
+}
+function points(g, unit) {
+  if (!unit) return g;
+  const o = new Float64Array(g.length);
+  let x = 0, y = 0;
+  for (let k = 0; k < g.length; k += 2) { x += g[k]; y += g[k + 1]; o[k] = x * unit; o[k + 1] = y * unit; }
+  return o;
+}
+function pack(regs, unit) {
+  regs = regs.map((r) => [r[0], r[1].map((g) => smooth(points(g, unit), 2))]);
+  let nR = regs.length, nRings = 0, nPts = 0;
+  for (const r of regs) { nRings += r[1].length; for (const g of r[1]) nPts += g.length >> 1; }
+  const ids = new Int32Array(nR), regRing = new Uint32Array(nR + 1), ringPt = new Uint32Array(nRings + 1);
+  const xy = new Float32Array(nPts * 2), bb = new Float32Array(nR * 4), rbb = new Float32Array(nRings * 4);
+  let ri = 0, pi = 0;
+  for (let i = 0; i < nR; i++) {
+    ids[i] = regs[i][0]; regRing[i] = ri;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const g of regs[i][1]) {
+      ringPt[ri] = pi;
+      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+      for (let k = 0; k < g.length; k += 2) {
+        const x = g[k], y = g[k + 1];
+        xy[pi * 2] = x; xy[pi * 2 + 1] = y; pi++;
+        if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y;
+      }
+      rbb[ri * 4] = a0; rbb[ri * 4 + 1] = b0; rbb[ri * 4 + 2] = a1; rbb[ri * 4 + 3] = b1;
+      if (a0 < x0) x0 = a0; if (b0 < y0) y0 = b0; if (a1 > x1) x1 = a1; if (b1 > y1) y1 = b1;
+      ri++;
+    }
+    bb[i * 4] = x0; bb[i * 4 + 1] = y0; bb[i * 4 + 2] = x1; bb[i * 4 + 3] = y1;
+  }
+  ringPt[ri] = pi; regRing[nR] = ri;
+  return { ids, regRing, ringPt, xy, bb, rbb, n: nR, pts: nPts };
+}
+function bufs(p, t) { t.push(p.ids.buffer, p.regRing.buffer, p.ringPt.buffer, p.xy.buffer, p.bb.buffer, p.rbb.buffer); }
+onmessage = async (ev) => {
+  const { id, buf, deflated } = ev.data;
+  try {
+    let bytes = new Uint8Array(buf);
+    if (deflated) {
+      const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      bytes = new Uint8Array(await new Response(s).arrayBuffer());
+    }
+    const j = JSON.parse(new TextDecoder().decode(bytes));
+    const out = { layers: {}, left: {} }, t = [];
+    const unit = j.unit || 0;
+    for (const [k, levels] of Object.entries(j.layers || {})) { out.layers[k] = levels.map((lv) => pack(lv, unit)); out.layers[k].forEach((p) => bufs(p, t)); }
+    for (const [k, rings] of Object.entries(j.left || {})) { out.left[k] = pack([[0, rings]], unit); bufs(out.left[k], t); }
+    postMessage({ id, data: out }, t);
+  } catch (e) { postMessage({ id, error: String(e && e.message || e) }); }
+};`;
+let worker = null, workerSeq = 0;
+const workerWait = new Map();
+function parseBorders(bytes, deflated) {
+  if (!worker) {
+    worker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" })));
+    worker.onmessage = (ev) => {
+      const w = workerWait.get(ev.data.id);
+      workerWait.delete(ev.data.id);
+      if (ev.data.error) w.reject(new Error(ev.data.error)); else w.resolve(ev.data.data);
+    };
+  }
+  const id = ++workerSeq;
+  const copy = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
+  return new Promise((resolve, reject) => { workerWait.set(id, { resolve, reject }); worker.postMessage({ id, buf: copy, deflated }, [copy]); });
+}
+
+const brains = [];
+const S = { b: -1, s: -1, view: null, flicker: false, flickStep: 0, hover: null, pin: null, select: null, detail: null };
+
+async function loadRunJson(arch) {
+  const e = arch.get("run.json");
+  if (!e) throw new Error("No run.json in " + arch.name + ". Is this a LangSlice run viewer zip?");
+  const txt = new TextDecoder().decode(await arch.read(e));
+  const run = JSON.parse(txt);
+  if (run.format !== "langslice-viewer") throw new Error(arch.name + " is not a LangSlice run viewer export.");
+  return run;
+}
+
+function makeBrain(arch, run) {
+  const regions = new Map();
+  for (const [id, v] of Object.entries(run.regions || {})) {
+    const [acr, name, rgb, parent, depth] = v;
+    regions.set(+id, { id: +id, acr, name, rgb, css: `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`, parent: +parent || 0, depth });
+  }
+  const mode = run.image && run.image.mode === "channels" ? "channels" : "rgb";
+  const chans = (run.image && run.image.channels || []).map((c, i) => ({
+    name: c.name || "Channel " + (i + 1), color: (c.color || PALETTE[i % PALETTE.length]).slice(), lo: c.limits ? c.limits[0] : 0, hi: c.limits ? c.limits[1] : 255, on: true,
+    def: { color: (c.color || PALETTE[i % PALETTE.length]).slice(), lo: c.limits ? c.limits[0] : 0, hi: c.limits ? c.limits[1] : 255 },
+  }));
+  const T = run.tile && run.tile.size || 512, OV = run.tile && run.tile.overlap != null ? run.tile.overlap : 1;
+  const ext = run.tile && run.tile.format || "jpg";
+  const layers = (run.layers || []).map((l) => ({ key: l.key, label: l.label || l.key }));
+  const levels = (run.levels && run.levels.length ? run.levels : [{ key: "leaf", label: "All regions", depth: null }]).map((l) => ({ key: l.key, label: l.label || l.key, depth: l.depth }));
+  const b = {
+    idx: brains.length, arch, run, title: run.title || arch.name, regions, mode, chans, T, OV, ext, layers, levels,
+    img: { bright: 0, contrast: 1, gamma: 1, invert: false, perSection: false },
+    shown: [], secondary: null, detail: levels.length - 1, sections: [], uid: Math.random().toString(36).slice(2),
+  };
+  const jobs = layers.filter((l) => l.key !== "linear");
+  b.shown = (jobs.length ? jobs : layers).map((l) => l.key);
+  if (b.shown.length < 2) b.shown = b.shown.slice(0, 1);
+  const other = layers.find((l) => !b.shown.includes(l.key));
+  b.secondary = other ? other.key : null;
+  b.sections = (run.sections || []).map((m, i) => {
+    const [W, H] = m.size;
+    const n = m.levels || 1;
+    const dims = [];
+    for (let L = 0; L < n; L++) dims.push([Math.ceil(W / 2 ** L), Math.ceil(H / 2 ** L)]);
+    return { idx: i, brain: b, m, key: m.key, W, H, n, dims, um: m.um_per_px || null, thumb: null, borders: null, bordersP: null, present: null, paths: new Map(), name: m.id || m.file || m.key };
+  });
+  return b;
+}
+
+function layerLabel(b, key) { const l = b.layers.find((x) => x.key === key); return l ? l.label : key; }
+function layerColor(b, key) {
+  const pal = b.light ? LAYER_LIGHT : LAYER_DARK;
+  const order = b.layers.filter((l) => l.key !== "linear").concat(b.layers.filter((l) => l.key === "linear"));
+  const i = order.findIndex((l) => l.key === key);
+  return pal[Math.max(0, i) % pal.length];
+}
+function setShown(b, keys) {
+  const valid = b.layers.map((l) => l.key).filter((k) => keys.includes(k));
+  if (!valid.length) return;
+  const dropped = b.shown.find((k) => !valid.includes(k));
+  if (dropped) b.secondary = dropped;
+  b.shown = valid;
+  if (b.secondary && b.shown.length === 1 && b.secondary === b.shown[0]) b.secondary = null;
+  S.flickStep = 0;
+  layersChanged();
+}
+function toggleShown(b, key) {
+  if (b.shown.includes(key)) {
+    if (b.shown.length === 1) return false;
+    setShown(b, b.shown.filter((k) => k !== key));
+  } else setShown(b, b.shown.concat([key]));
+  return true;
+}
+
+async function loadThumb(sec) {
+  if (sec.thumbP) return sec.thumbP;
+  sec.thumbP = (async () => {
+    const e = sec.brain.arch.get(`sections/${sec.key}/thumb.jpg`);
+    if (!e) return null;
+    const bytes = await sec.brain.arch.read(e);
+    const blob = new Blob([bytes], { type: "image/jpeg" });
+    const bmp = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    sec.thumb = { bmp, url: URL.createObjectURL(blob), w: bmp.width, h: bmp.height, tex: null };
+    return sec.thumb;
+  })().catch(() => null);
+  return sec.thumbP;
+}
+
+function loadBorders(sec) {
+  if (sec.bordersP) return sec.bordersP;
+  const e = sec.brain.arch.get(`sections/${sec.key}/borders.json`);
+  if (!e) { sec.borders = { layers: {}, left: {}, none: true }; sec.present = new Set(); sec.bordersP = Promise.resolve(sec.borders); return sec.bordersP; }
+  sec.bordersP = (async () => {
+    let raw;
+    if (sec.brain.arch instanceof ZipArchive && e.method === 8) {
+      const m = await readRawEntry(sec.brain.arch, e);
+      raw = await parseBorders(m, true);
+    } else {
+      raw = await parseBorders(await sec.brain.arch.read(e), false);
+    }
+    sec.borders = raw;
+    const present = new Set();
+    const regs = sec.brain.regions;
+    for (const lv of Object.values(raw.layers)) {
+      const leaf = lv[lv.length - 1];
+      if (!leaf) continue;
+      for (const id of leaf.ids) {
+        let r = id;
+        while (r && !present.has(r)) { present.add(r); r = regs.get(r) ? regs.get(r).parent : 0; }
+      }
+    }
+    sec.present = present;
+    onBordersLoaded(sec);
+    return raw;
+  })().catch((err) => { console.warn("borders", sec.key, err); sec.borders = { layers: {}, left: {}, none: true }; sec.present = new Set(); return sec.borders; });
+  return sec.bordersP;
+}
+async function readRawEntry(z, e) {
+  const buf = await z.src.read(e.lho, 30 + e.nl + e.xl + 64 + e.csize);
+  const dv = new DataView(buf.buffer, buf.byteOffset, 30);
+  const start = 30 + dv.getUint16(26, true) + dv.getUint16(28, true);
+  if (start + e.csize <= buf.length) return buf.subarray(start, start + e.csize);
+  return z.src.read(e.lho + start, e.csize);
+}
+
+const glc = $("#gl");
+const gl = glc.getContext("webgl2", { alpha: false, antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: "high-performance" });
+const NCH = 6;
+let prog = null, uni = {}, quadVao = null;
+function initGL() {
+  if (!gl) return false;
+  const vs = `#version 300 es
+in vec2 a;
+uniform vec4 u_rect; uniform vec4 u_uv; uniform vec4 u_cam; uniform vec2 u_vp;
+out vec2 v_uv;
+void main() {
+  vec2 w = mix(u_rect.xy, u_rect.zw, a);
+  v_uv = mix(u_uv.xy, u_uv.zw, a);
+  vec2 sp = (w - u_cam.xy) * u_cam.z + 0.5 * u_vp;
+  gl_Position = vec4(sp.x / u_vp.x * 2.0 - 1.0, 1.0 - sp.y / u_vp.y * 2.0, 0.0, 1.0);
+}`;
+  let decl = "", body = "";
+  for (let i = 0; i < NCH; i++) {
+    decl += `uniform sampler2D t${i}; uniform vec3 c${i}; uniform vec2 l${i}; uniform float o${i};\n`;
+    body += `if (o${i} > 0.5) { float v = texture(t${i}, suv(t${i})).r * 255.0; float x = clamp((v - l${i}.x) / max(l${i}.y - l${i}.x, 0.001), 0.0, 1.0); acc += c${i} * pow(x, u_adj.z); }\n`;
+  }
+  const fs = `#version 300 es
+precision highp float;
+in vec2 v_uv; out vec4 o;
+${decl}
+uniform int u_mode; uniform float u_alpha; uniform float u_sharp; uniform vec4 u_adj;
+vec2 suv(sampler2D t) {
+  if (u_sharp <= 1.5) return v_uv;
+  vec2 sz = vec2(textureSize(t, 0));
+  vec2 p = v_uv * sz;
+  vec2 i = floor(p);
+  vec2 d = clamp((p - i - 0.5) * u_sharp, -0.5, 0.5);
+  return (i + 0.5 + d) / sz;
+}
+void main() {
+  vec3 c;
+  if (u_mode == 1) {
+    vec3 acc = vec3(0.0);
+${body}
+    c = clamp(acc, 0.0, 1.0);
+  } else {
+    c = texture(t0, suv(t0)).rgb;
+    if (u_mode == 0) {
+      c = (c - 0.5) * u_adj.y + 0.5 + u_adj.x;
+      c = pow(clamp(c, 0.0, 1.0), vec3(u_adj.z));
+    }
+  }
+  if (u_adj.w > 0.5) c = 1.0 - c;
+  o = vec4(c, u_alpha);
+}`;
+  const sh = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(prog, 0, "a");
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  const names = ["u_rect", "u_uv", "u_cam", "u_vp", "u_mode", "u_alpha", "u_sharp", "u_adj"];
+  for (let i = 0; i < NCH; i++) names.push("t" + i, "c" + i, "l" + i, "o" + i);
+  for (const n of names) uni[n] = gl.getUniformLocation(prog, n);
+  for (let i = 0; i < NCH; i++) gl.uniform1i(uni["t" + i], i);
+  quadVao = gl.createVertexArray();
+  gl.bindVertexArray(quadVao);
+  const vb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  return true;
+}
+let glOk = false;
+try { glOk = initGL(); } catch (e) { console.error(e); glOk = false; }
+let blankTex = null;
+function makeTex(src, single) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  if (single) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, src);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+if (glOk) {
+  blankTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, blankTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+}
+
+const MEM_CAP = Math.min(1024, Math.max(256, ((navigator.deviceMemory || 4) * 96))) * 1048576;
+const tiles = new Map();
+let memUsed = 0, frameNo = 0;
+const inflight = new Map();
+const uploadQ = [];
+let wantList = [];
+const FADE_MS = 160;
+
+function tileKey(sec, L, c, r, ch) { return `${sec.brain.uid}/${sec.key}/${L}/${c}_${r}${ch == null ? "" : "_" + ch}`; }
+function tileEntry(sec, L, c, r, ch) {
+  const ext = sec.brain.ext;
+  return sec.brain.arch.get(`sections/${sec.key}/tiles/${L}/${c}_${r}${ch == null ? "" : "_" + ch}.${ext}`);
+}
+function tileChans(b) {
+  if (b.mode !== "channels") return [null];
+  const on = [];
+  b.chans.forEach((c, i) => { if (c.on && i < NCH) on.push(i); });
+  return on;
+}
+
+const view = { x: 0, y: 0, s: 1, vw: 1, vh: 1, dpr: 1 };
+function curSec() { const b = brains[S.b]; return b ? b.sections[S.s] : null; }
+
+function targetLevel(sec, s) {
+  const dev = s * view.dpr;
+  const L = Math.floor(Math.log2(1 / dev) + 0.0001);
+  return clamp(L, 0, sec.n - 1);
+}
+
+function visibleRange(sec, L, cam, margin) {
+  const [wL, hL] = sec.dims[L];
+  const sx = wL / sec.W, sy = hL / sec.H;
+  const hw = view.vw / 2 / cam.s, hh = view.vh / 2 / cam.s;
+  const T = sec.brain.T;
+  const m = margin || 0;
+  const c0 = clamp(Math.floor(((cam.x - hw) * sx) / T) - m, 0, Math.ceil(wL / T) - 1);
+  const c1 = clamp(Math.floor(((cam.x + hw) * sx) / T) + m, 0, Math.ceil(wL / T) - 1);
+  const r0 = clamp(Math.floor(((cam.y - hh) * sy) / T) - m, 0, Math.ceil(hL / T) - 1);
+  const r1 = clamp(Math.floor(((cam.y + hh) * sy) / T) + m, 0, Math.ceil(hL / T) - 1);
+  if ((cam.x + hw) < 0 || (cam.x - hw) > sec.W || (cam.y + hh) < 0 || (cam.y - hh) > sec.H) return null;
+  return [c0, c1, r0, r1];
+}
+
+function schedule() {
+  const sec = curSec();
+  if (!sec) return;
+  const want = new Map();
+  const chans = tileChans(sec.brain);
+  const add = (s, L, c, r, prio) => {
+    for (const ch of chans) {
+      const k = tileKey(s, L, c, r, ch);
+      const t = tiles.get(k);
+      if (t) { t.used = frameNo; continue; }
+      if (!want.has(k) || want.get(k).prio > prio) want.set(k, { k, sec: s, L, c, r, ch, prio });
+    }
+  };
+  const addView = (s, cam, base) => {
+    const L = targetLevel(s, cam.s);
+    add(s, s.n - 1, 0, 0, base);
+    const Lc = Math.min(s.n - 1, L + 2);
+    for (const [lev, off] of [[Lc, 1], [L, 2]]) {
+      const rg = visibleRange(s, lev, cam, lev === L ? 0 : 0);
+      if (!rg) continue;
+      const [wL, hL] = s.dims[lev];
+      const T = s.brain.T;
+      const cx = cam.x * wL / s.W / T, cy = cam.y * hL / s.H / T;
+      for (let r = rg[2]; r <= rg[3]; r++) for (let c = rg[0]; c <= rg[1]; c++) {
+        const d = Math.hypot(c + 0.5 - cx, r + 0.5 - cy);
+        add(s, lev, c, r, base + off * 1000 + d);
+      }
+    }
+  };
+  const cam = animTarget() || view;
+  addView(sec, cam, 0);
+  if (cam !== view) addView(sec, view, 0);
+  const b = sec.brain;
+  for (const d of [1, -1]) {
+    const o = b.sections[sec.idx + d];
+    if (!o) continue;
+    add(o, o.n - 1, 0, 0, 5000);
+    addView(o, relCam(sec, o, view), 10000);
+  }
+  wantList = [...want.values()].sort((a, b2) => a.prio - b2.prio);
+  for (const [k, f] of inflight) {
+    if (!want.has(k) && f.abort) { f.abort.abort(); inflight.delete(k); }
+  }
+  pump();
+}
+
+function pump() {
+  const sec = curSec();
+  if (!sec) return;
+  const remote = sec.brain.arch.src && sec.brain.arch.src.remote;
+  const maxReq = remote ? 6 : 10;
+  let groups = new Set([...inflight.values()].map((f) => f.group)).size;
+  let i = 0;
+  while (groups < maxReq && i < wantList.length) {
+    const w = wantList[i++];
+    if (inflight.has(w.k) || tiles.has(w.k)) continue;
+    if (w.prio >= 5000 && groups >= maxReq - 2) break;
+    const e = tileEntry(w.sec, w.L, w.c, w.r, w.ch);
+    if (!e) { tiles.set(w.k, { k: w.k, missing: true, bytes: 0, used: frameNo }); continue; }
+    const batch = [w];
+    const ents = [e];
+    if (remote) {
+      for (let j = i; j < wantList.length && batch.length < 24; j++) {
+        const x = wantList[j];
+        if (x.sec !== w.sec || x.L !== w.L || inflight.has(x.k) || tiles.has(x.k)) continue;
+        const ex = tileEntry(x.sec, x.L, x.c, x.r, x.ch);
+        if (!ex) continue;
+        const lo = Math.min(...ents.map((q) => q.lho)), hi = Math.max(...ents.map((q) => q.lho + q.csize + 200));
+        if (ex.lho > hi + 32768 || ex.lho + ex.csize < lo - 32768) continue;
+        if (Math.max(hi, ex.lho + ex.csize) - Math.min(lo, ex.lho) > (2 << 20)) continue;
+        batch.push(x); ents.push(ex);
+      }
+    }
+    const ac = remote ? new AbortController() : null;
+    const group = {};
+    for (const x of batch) inflight.set(x.k, { abort: ac, group });
+    groups++;
+    fetchTiles(w.sec.brain.arch, batch, ents, ac);
+  }
+}
+
+async function fetchTiles(arch, batch, ents, ac) {
+  let datas;
+  try {
+    datas = await arch.readMany(ents, ac ? ac.signal : undefined);
+  } catch (err) {
+    for (const x of batch) inflight.delete(x.k);
+    if (!(err && err.name === "AbortError")) console.warn("tile read", err);
+    pump();
+    return;
+  }
+  for (let i = 0; i < batch.length; i++) {
+    const x = batch[i];
+    if (!inflight.has(x.k)) continue;
+    const bytes = datas.get(ents[i]);
+    createImageBitmap(new Blob([bytes], { type: "image/jpeg" }), { premultiplyAlpha: "none", colorSpaceConversion: "none" })
+      .then((bmp) => { if (inflight.has(x.k)) uploadQ.push({ x, bmp }); else bmp.close(); requestRender(); })
+      .catch((e) => { tiles.set(x.k, { k: x.k, missing: true, bytes: 0, used: frameNo }); console.warn("decode", x.k, e); })
+      .finally(() => { inflight.delete(x.k); pump(); });
+  }
+}
+
+function processUploads(budget) {
+  const t0 = now();
+  let n = 0;
+  while (uploadQ.length && (n < 1 || now() - t0 < budget)) {
+    const { x, bmp } = uploadQ.shift();
+    if (tiles.has(x.k)) { bmp.close(); continue; }
+    const tex = makeTex(bmp, x.ch != null);
+    const bytes = bmp.width * bmp.height * (x.ch != null ? 1 : 4) * 1.34;
+    tiles.set(x.k, { k: x.k, tex, w: bmp.width, h: bmp.height, bytes, t: now(), used: frameNo, sec: x.sec, L: x.L });
+    memUsed += bytes;
+    bmp.close();
+    n++;
+  }
+  if (memUsed > MEM_CAP) evict();
+  return uploadQ.length > 0;
+}
+
+function evict() {
+  const arr = [...tiles.values()].filter((t) => t.tex && t.used < frameNo - 1 && !(t.L === t.sec.n - 1));
+  arr.sort((a, b) => a.used - b.used);
+  for (const t of arr) {
+    if (memUsed <= MEM_CAP * 0.85) break;
+    gl.deleteTexture(t.tex);
+    memUsed -= t.bytes;
+    tiles.delete(t.k);
+  }
+}
+
+function dropBrainTiles(b) {
+  for (const [k, t] of tiles) if (k.startsWith(b.uid + "/")) { if (t.tex) gl.deleteTexture(t.tex); memUsed -= t.bytes || 0; tiles.delete(k); }
+}
+
+function setImageUniforms(b, sec) {
+  if (b.mode === "channels") {
+    const lims = b.img.perSection && sec.m.channel_limits ? sec.m.channel_limits : null;
+    for (let i = 0; i < NCH; i++) {
+      const c = b.chans[i];
+      gl.uniform1f(uni["o" + i], c && c.on ? 1 : 0);
+      if (c) {
+        gl.uniform3f(uni["c" + i], c.color[0] / 255, c.color[1] / 255, c.color[2] / 255);
+        const lo = lims && lims[i] ? lims[i][0] : c.lo, hi = lims && lims[i] ? lims[i][1] : c.hi;
+        gl.uniform2f(uni["l" + i], lo, hi);
+      }
+    }
+    gl.uniform4f(uni.u_adj, 0, 1, 1 / b.img.gamma, b.img.invert ? 1 : 0);
+  } else {
+    gl.uniform4f(uni.u_adj, b.img.bright, b.img.contrast, 1 / b.img.gamma, b.img.invert ? 1 : 0);
+  }
+}
+
+let fading = false;
+function drawGL() {
+  const sec = curSec();
+  gl.viewport(0, 0, glc.width, glc.height);
+  gl.clearColor(0.043, 0.043, 0.051, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  fading = false;
+  if (!sec) return;
+  const b = sec.brain;
+  gl.useProgram(prog);
+  gl.bindVertexArray(quadVao);
+  gl.uniform4f(uni.u_cam, view.x, view.y, view.s, 0);
+  gl.uniform2f(uni.u_vp, view.vw, view.vh);
+  setImageUniforms(b, sec);
+  const tnow = now();
+  const L = targetLevel(sec, view.s);
+  const chans = tileChans(b);
+  const T = b.T, OV = b.OV;
+  const ready = (lev, c, r) => {
+    let tm = 0;
+    for (const ch of chans) {
+      const t = tiles.get(tileKey(sec, lev, c, r, ch));
+      if (!t || !t.tex) return false;
+      tm = Math.max(tm, t.t);
+    }
+    return chans.length > 0 && (tnow - tm >= FADE_MS || reduceMotion.matches);
+  };
+  const rgL = visibleRange(sec, L, view, 0);
+  const covered = (x0, y0, x1, y1) => {
+    if (!rgL) return true;
+    const [wL, hL] = sec.dims[L];
+    const kx = wL / sec.W / T, ky = hL / sec.H / T;
+    const c0 = Math.max(rgL[0], Math.floor(x0 * kx)), c1 = Math.min(rgL[1], Math.floor((x1 - 1e-6) * kx));
+    const r0 = Math.max(rgL[2], Math.floor(y0 * ky)), r1 = Math.min(rgL[3], Math.floor((y1 - 1e-6) * ky));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (!ready(L, c, r)) return false;
+    return true;
+  };
+  if (sec.thumb && chans.length && !covered(0, 0, sec.W, sec.H)) {
+    if (!sec.thumb.tex) sec.thumb.tex = makeTex(sec.thumb.bmp, false);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, sec.thumb.tex);
+    for (let i = 1; i < NCH; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, blankTex); }
+    gl.uniform1i(uni.u_mode, b.mode === "channels" ? 2 : 0);
+    gl.uniform1f(uni.u_alpha, 1);
+    gl.uniform1f(uni.u_sharp, 0);
+    gl.uniform4f(uni.u_rect, 0, 0, sec.W, sec.H);
+    gl.uniform4f(uni.u_uv, 0, 0, 1, 1);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  gl.uniform1i(uni.u_mode, b.mode === "channels" ? 1 : 0);
+  const order = [];
+  for (let l = sec.n - 1; l > L; l--) order.push(l);
+  if (L > 0) order.push(L - 1);
+  order.push(L);
+  for (const lev of order) {
+    const rg = visibleRange(sec, lev, view, 0);
+    if (!rg) continue;
+    const [wL, hL] = sec.dims[lev];
+    const fx = sec.W / wL, fy = sec.H / hL;
+    const texelPerDev = 1 / (view.s * view.dpr * fx);
+    gl.uniform1f(uni.u_sharp, lev === 0 && texelPerDev < 0.5 ? 1 / texelPerDev : 0);
+    for (let r = rg[2]; r <= rg[3]; r++) for (let c = rg[0]; c <= rg[1]; c++) {
+      if (lev !== L && covered(c * T * fx, r * T * fy, Math.min((c + 1) * T, wL) * fx, Math.min((r + 1) * T, hL) * fy)) continue;
+      let ok = true, tmax = 0, tw = 0, th = 0;
+      const ts = [];
+      for (const ch of chans) {
+        const t = tiles.get(tileKey(sec, lev, c, r, ch));
+        if (!t || !t.tex) { ok = false; break; }
+        t.used = frameNo;
+        ts.push([ch, t]);
+        tmax = Math.max(tmax, t.t);
+        tw = t.w; th = t.h;
+      }
+      if (!ok || !ts.length) continue;
+      let alpha = 1;
+      if (lev === L || lev === L - 1) {
+        const age = tnow - tmax;
+        if (age < FADE_MS && !reduceMotion.matches) { alpha = age / FADE_MS; fading = true; }
+      }
+      if (b.mode === "channels") {
+        for (let i = 0; i < NCH; i++) {
+          gl.activeTexture(gl.TEXTURE0 + i);
+          const f = ts.find((q) => q[0] === i);
+          gl.bindTexture(gl.TEXTURE_2D, f ? f[1].tex : blankTex);
+        }
+      } else {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, ts[0][1].tex);
+      }
+      const x0 = c * T, x1 = Math.min((c + 1) * T, wL), y0 = r * T, y1 = Math.min((r + 1) * T, hL);
+      const x0e = x0 > 0 ? x0 - OV : 0, y0e = y0 > 0 ? y0 - OV : 0;
+      gl.uniform4f(uni.u_rect, x0 * fx, y0 * fy, x1 * fx, y1 * fy);
+      gl.uniform4f(uni.u_uv, (x0 - x0e) / tw, (y0 - y0e) / th, (x1 - x0e) / tw, (y1 - y0e) / th);
+      gl.uniform1f(uni.u_alpha, alpha);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  }
+}
+
+const cvFill = $("#fill"), cvLines = $("#lines"), cvHl = $("#hl");
+const ctxFill = cvFill.getContext("2d"), ctxLines = cvLines.getContext("2d"), ctxHl = cvHl.getContext("2d");
+
+function pathsFor(sec, layer, lvl) {
+  const key = layer + "/" + lvl;
+  let p = sec.paths.get(key);
+  if (p) return p;
+  const lv = sec.borders && sec.borders.layers[layer] && sec.borders.layers[layer][lvl];
+  if (!lv) return null;
+  const all = new Path2D();
+  const regs = new Array(lv.n);
+  for (let i = 0; i < lv.n; i++) {
+    const pp = new Path2D();
+    for (let r = lv.regRing[i]; r < lv.regRing[i + 1]; r++) {
+      const a = lv.ringPt[r], z = lv.ringPt[r + 1];
+      pp.moveTo(lv.xy[a * 2], lv.xy[a * 2 + 1]);
+      for (let k = a + 1; k < z; k++) pp.lineTo(lv.xy[k * 2], lv.xy[k * 2 + 1]);
+      pp.closePath();
+    }
+    regs[i] = pp;
+    all.addPath(pp);
+  }
+  p = { all, regs, lv };
+  sec.paths.set(key, p);
+  return p;
+}
+function leftPath(sec, layer) {
+  const key = "left/" + layer;
+  let p = sec.paths.get(key);
+  if (p) return p;
+  const lv = sec.borders && sec.borders.left && sec.borders.left[layer];
+  if (!lv) return null;
+  p = new Path2D();
+  for (let r = 0; r < lv.ringPt.length - 1; r++) {
+    const a = lv.ringPt[r], z = lv.ringPt[r + 1];
+    p.moveTo(lv.xy[a * 2], lv.xy[a * 2 + 1]);
+    for (let k = a + 1; k < z; k++) p.lineTo(lv.xy[k * 2], lv.xy[k * 2 + 1]);
+    p.closePath();
+  }
+  sec.paths.set(key, p);
+  return p;
+}
+
+function secLayers(sec) {
+  const b = sec.brain;
+  const have = sec.borders && !sec.borders.none ? Object.keys(sec.borders.layers) : (sec.m.layers || []);
+  return b.layers.map((l) => l.key).filter((k) => have.includes(k)).concat(have.filter((k) => !b.layers.some((l) => l.key === k)));
+}
+function shownLayers(sec) {
+  const have = secLayers(sec);
+  const on = sec.brain.shown.filter((k) => have.includes(k));
+  return on.length ? on : have.slice(0, 1);
+}
+function flickKey(sec) {
+  const on = shownLayers(sec);
+  if (on.length > 1) return on[S.flickStep % on.length];
+  const q = sec.brain.secondary;
+  return q && q !== on[0] && secLayers(sec).includes(q) ? q : null;
+}
+function activeLayers(sec) {
+  const b = sec.brain;
+  if (!secLayers(sec).length) return [];
+  const on = shownLayers(sec);
+  const fk = S.flicker ? flickKey(sec) : null;
+  if (fk) return [{ key: fk, color: on.length > 1 ? layerColor(b, fk) : null, flick: true }];
+  if (on.length < 2) return [{ key: on[0], color: null }];
+  return on.map((k) => ({ key: k, color: layerColor(b, k) }));
+}
+function lineColor(sec) {
+  if (prefs.color === "auto") return sec.brain.light ? "#000000" : "#ffffff";
+  if (prefs.color === "black") return "#000000";
+  if (prefs.color === "white") return "#ffffff";
+  return null;
+}
+
+function setCtx(ctx, cv) {
+  const k = view.dpr * view.s;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(k, 0, 0, k, view.dpr * (view.vw / 2 - view.x * view.s), view.dpr * (view.vh / 2 - view.y * view.s));
+}
+function viewBox(margin) {
+  const hw = view.vw / 2 / view.s + margin, hh = view.vh / 2 / view.s + margin;
+  return [view.x - hw, view.y - hh, view.x + hw, view.y + hh];
+}
+function drawRegions(ctx, sec, P, mode, color, vb, cull) {
+  const lv = P.lv;
+  if (!cull && mode !== "atlas") {
+    if (mode === "fill") ctx.fill(P.all, "evenodd"); else ctx.stroke(P.all);
+    return;
+  }
+  const regs = sec.brain.regions;
+  for (let i = 0; i < lv.n; i++) {
+    const x0 = lv.bb[i * 4], y0 = lv.bb[i * 4 + 1], x1 = lv.bb[i * 4 + 2], y1 = lv.bb[i * 4 + 3];
+    if (x1 < vb[0] || x0 > vb[2] || y1 < vb[1] || y0 > vb[3]) continue;
+    if (mode === "fill" || mode === "atlas") {
+      const r = regs.get(lv.ids[i]);
+      const css = r ? r.css : "#888";
+      if (mode === "fill") { ctx.fillStyle = css; ctx.fill(P.regs[i], "evenodd"); continue; }
+      ctx.strokeStyle = color || css;
+    }
+    ctx.stroke(P.regs[i]);
+  }
+}
+
+function drawOverlay() {
+  setCtx(ctxLines, cvLines);
+  setCtx(ctxFill, cvFill);
+  const sec = curSec();
+  if (!sec || !sec.borders || sec.borders.none || !prefs.borders) return;
+  const b = sec.brain;
+  const lvl = b.detail;
+  const vb = viewBox(0);
+  const imgArea = sec.W * sec.H;
+  const vArea = (vb[2] - vb[0]) * (vb[3] - vb[1]);
+  const cull = vArea < imgArea * 0.35;
+  const lw = prefs.width / view.s;
+  const act = activeLayers(sec);
+  ctxLines.lineJoin = "round";
+  ctxLines.lineCap = "round";
+  ctxLines.lineWidth = lw;
+  if (prefs.fill) {
+    const P = pathsFor(sec, act[0].key, lvl);
+    if (P) drawRegions(ctxFill, sec, P, "fill", null, vb, true);
+  }
+  for (const a of act) {
+    const P = pathsFor(sec, a.key, lvl);
+    if (!P) continue;
+    const base = a.color || lineColor(sec);
+    ctxLines.strokeStyle = base || "#fff";
+    drawRegions(ctxLines, sec, P, base ? "stroke" : "atlas", base, vb, cull);
+    if (prefs.midline) {
+      const lp = leftPath(sec, a.key);
+      if (lp) { ctxLines.strokeStyle = base || (sec.brain.light ? "#000" : "#fff"); ctxLines.stroke(lp); }
+    }
+  }
+  const b2 = sec.brain;
+  const others = secLayers(sec).filter((k) => !sec.paths.has(k + "/" + lvl));
+  if (others.length) setTimeout(() => { if (curSec() === sec && b2.detail === lvl) for (const k of others) { pathsFor(sec, k, lvl); leftPath(sec, k); } }, 60);
+}
+
+function drawHighlight() {
+  setCtx(ctxHl, cvHl);
+  const sec = curSec();
+  if (!sec || !sec.borders || sec.borders.none) return;
+  const act = activeLayers(sec);
+  if (!act.length) return;
+  const layer = act[0].key;
+  const lw = prefs.width / view.s;
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#0a84ff";
+  const drawSet = (ids, lvl, strong) => {
+    const P = pathsFor(sec, layer, lvl);
+    if (!P) return;
+    const path = new Path2D();
+    let n = 0;
+    for (let i = 0; i < P.lv.n; i++) if (ids.has(P.lv.ids[i])) { path.addPath(P.regs[i]); n++; }
+    if (!n) return;
+    ctxHl.lineJoin = "round";
+    if (strong) {
+      ctxHl.fillStyle = accent;
+      ctxHl.globalAlpha = 0.2;
+      ctxHl.fill(path, "evenodd");
+      ctxHl.globalAlpha = 1;
+      ctxHl.strokeStyle = accent;
+      ctxHl.lineWidth = (prefs.width + 1.2) / view.s;
+      ctxHl.stroke(path);
+    } else {
+      const col = lineColor(sec) || (sec.brain.light ? "#000" : "#fff");
+      ctxHl.fillStyle = col;
+      ctxHl.globalAlpha = 0.16;
+      ctxHl.fill(path, "evenodd");
+      ctxHl.globalAlpha = 0.95;
+      ctxHl.strokeStyle = col;
+      ctxHl.lineWidth = (prefs.width + 0.9) / view.s;
+      ctxHl.stroke(path);
+      ctxHl.globalAlpha = 1;
+    }
+  };
+  if (S.select && S.select.brain === sec.brain) {
+    const levs = sec.borders.layers[layer] || [];
+    let lvl = levs.findIndex((lv) => lv.ids.includes(S.select.id));
+    let ids = new Set([S.select.id]);
+    if (lvl < 0) {
+      lvl = levs.length - 1;
+      ids = new Set();
+      if (levs[lvl]) for (const id of levs[lvl].ids) if (isWithin(sec.brain, id, S.select.id)) ids.add(id);
+    }
+    if (lvl >= 0) drawSet(ids, lvl, true);
+  }
+  if (S.hover && S.hover.sec === sec && prefs.borders && S.hover.cur != null && !(S.select && S.select.id === S.hover.cur)) {
+    drawSet(new Set([S.hover.cur]), sec.brain.detail, false);
+  }
+}
+function isWithin(b, id, anc) {
+  let r = id;
+  while (r) { if (r === anc) return true; const x = b.regions.get(r); r = x ? x.parent : 0; }
+  return false;
+}
+
+function hitLevel(lv, x, y) {
+  if (!lv) return -1;
+  for (let i = 0; i < lv.n; i++) {
+    if (x < lv.bb[i * 4] || x > lv.bb[i * 4 + 2] || y < lv.bb[i * 4 + 1] || y > lv.bb[i * 4 + 3]) continue;
+    let inside = false;
+    for (let r = lv.regRing[i]; r < lv.regRing[i + 1]; r++) {
+      if (x < lv.rbb[r * 4] || x > lv.rbb[r * 4 + 2] || y < lv.rbb[r * 4 + 1] || y > lv.rbb[r * 4 + 3]) continue;
+      const a = lv.ringPt[r], z = lv.ringPt[r + 1];
+      let j = z - 1;
+      for (let k = a; k < z; k++) {
+        const xi = lv.xy[k * 2], yi = lv.xy[k * 2 + 1], xj = lv.xy[j * 2], yj = lv.xy[j * 2 + 1];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+        j = k;
+      }
+    }
+    if (inside) return i;
+  }
+  return -1;
+}
+
+function regionAt(sec, x, y) {
+  if (!sec.borders || sec.borders.none) return null;
+  const act = activeLayers(sec);
+  if (!act.length) return null;
+  const layer = act[0].key;
+  const levs = sec.borders.layers[layer];
+  if (!levs) return null;
+  const leafLv = levs[levs.length - 1];
+  const i = hitLevel(leafLv, x, y);
+  if (i < 0) return null;
+  const leaf = leafLv.ids[i];
+  const curLv = levs[sec.brain.detail];
+  const j = hitLevel(curLv, x, y);
+  const cur = j >= 0 ? curLv.ids[j] : null;
+  const left = sec.borders.left && sec.borders.left[layer];
+  const side = left ? (hitLevel(left, x, y) >= 0 ? "Left" : "Right") : "";
+  return { sec, leaf, cur, side, layer };
+}
+
+function ancestry(b, id) {
+  const out = [];
+  let r = b.regions.get(id);
+  r = r ? b.regions.get(r.parent) : null;
+  while (r && r.parent) { out.unshift(r); r = b.regions.get(r.parent); }
+  return out.filter((x) => x.depth >= 2);
+}
+function tipHTML(b, h) {
+  const r = b.regions.get(h.leaf);
+  if (!r) return "";
+  const anc = ancestry(b, h.leaf);
+  const cur = h.cur != null && h.cur !== h.leaf ? b.regions.get(h.cur) : null;
+  const path = anc.map((a) => (cur && a.id === cur.id ? `<span style="color:rgba(255,255,255,.85)">${esc(a.acr)}</span>` : esc(a.acr))).join(" › ");
+  const bits = [];
+  if (r.acr && r.acr.toLowerCase() !== r.name.toLowerCase()) bits.push(esc(r.acr));
+  if (h.side) bits.push(h.side);
+  return `<div class="t1">${esc(r.name)}</div><div class="t2"><span class="sw" style="background:${r.css}"></span><span>${bits.join(" · ")}</span></div>${path ? `<div class="t3">${path}</div>` : ""}`;
+}
+
+const hoverEl = $("#hover"), pinEl = $("#pin");
+let pointer = null;
+function updateHover() {
+  const sec = curSec();
+  if (!pointer || !sec || pointer.type !== "mouse" || dragging || !prefs.borders) { setHover(null); return; }
+  const [x, y] = toWorld(pointer.x, pointer.y);
+  const h = regionAt(sec, x, y);
+  setHover(h);
+}
+function setHover(h) {
+  const prev = S.hover;
+  const same = prev && h && prev.leaf === h.leaf && prev.cur === h.cur && prev.side === h.side && prev.sec === h.sec;
+  S.hover = h;
+  if (!same) {
+    if (h && prefs.names) { hoverEl.innerHTML = tipHTML(h.sec.brain, h); hoverEl.classList.add("show"); }
+    else hoverEl.classList.remove("show");
+    hlDirty = true;
+    requestRender();
+  }
+  if (h && prefs.names && pointer) placeTip(hoverEl, pointer.x, pointer.y, 14, 18);
+}
+function placeTip(el, x, y, dx, dy) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  let px = x + dx, py = y + dy;
+  if (px + w > innerWidth - 8) px = x - dx - w;
+  if (py + h > innerHeight - 8) py = y - dy - h;
+  el.style.transform = `translate(${Math.round(Math.max(8, px))}px, ${Math.round(Math.max(8, py))}px)`;
+}
+const pinDot = $("#pinDot");
+function updatePin() {
+  const sec = curSec();
+  if (!S.pin || !sec || S.pin.sec !== sec) { pinEl.classList.remove("show"); pinDot.classList.remove("show"); return; }
+  const [sx, sy] = toScreen(S.pin.x, S.pin.y);
+  if (sx < -20 || sy < -20 || sx > view.vw + 20 || sy > view.vh + 20) { pinEl.style.visibility = "hidden"; pinDot.style.visibility = "hidden"; return; }
+  pinEl.style.visibility = ""; pinDot.style.visibility = "";
+  pinDot.classList.add("show");
+  pinDot.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px)`;
+  pinEl.classList.add("show");
+  const w = pinEl.offsetWidth, h = pinEl.offsetHeight;
+  let px = sx + 10, py = sy + 10;
+  if (px + w > view.vw - 8) px = Math.max(8, sx - 10 - w);
+  if (py + h > view.vh - 8) py = Math.max(8, sy - 10 - h);
+  pinEl.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px)`;
+}
+function setPin(h, x, y) {
+  if (!h) { S.pin = null; S.select = null; pinEl.classList.remove("show"); pinDot.classList.remove("show"); hlDirty = true; requestRender(); return; }
+  const id = h.cur != null ? h.cur : h.leaf;
+  S.pin = { sec: h.sec, x, y, id };
+  S.select = { brain: h.sec.brain, id };
+  const b = h.sec.brain;
+  const r = b.regions.get(id);
+  const leaf = b.regions.get(h.leaf);
+  pinEl.innerHTML = `<button class="x" title="Clear (Esc)">${ICONS.close}</button>` + tipHTML(b, { leaf: id, cur: null, side: h.side }) + (leaf && leaf.id !== id ? `<div class="t3">Under the pointer: ${esc(leaf.name)}</div>` : "");
+  $(".x", pinEl).onclick = (e) => { e.stopPropagation(); setPin(null); };
+  void r;
+  hlDirty = true;
+  updatePin();
+  requestRender();
+}
+
+function toWorld(sx, sy) { return [view.x + (sx - view.vw / 2) / view.s, view.y + (sy - view.vh / 2) / view.s]; }
+function toScreen(x, y) { return [(x - view.x) * view.s + view.vw / 2, (y - view.y) * view.s + view.vh / 2]; }
+
+let renderQueued = false, overlayDirty = true, hlDirty = true, lastCam = "";
+const stats = { frames: 0, glMs: 0, ovMs: 0, last: [] };
+function requestRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(frame);
+}
+let lastT = now();
+function frame(t) {
+  renderQueued = false;
+  const dt = Math.min(64, t - lastT);
+  lastT = t;
+  frameNo++;
+  const moving = stepCamera(dt);
+  const camKey = `${view.x},${view.y},${view.s},${view.vw},${view.vh},${S.b},${S.s}`;
+  const camChanged = camKey !== lastCam;
+  lastCam = camKey;
+  const t0 = now();
+  const more = glOk ? processUploads(6) : false;
+  if (glOk) drawGL();
+  const t1 = now();
+  if (camChanged || overlayDirty) { drawOverlay(); overlayDirty = false; hlDirty = true; }
+  if (hlDirty) { drawHighlight(); hlDirty = false; }
+  const t2 = now();
+  stats.frames++;
+  stats.glMs = t1 - t0;
+  stats.ovMs = t2 - t1;
+  stats.last.push(t2 - t0);
+  if (stats.last.length > 240) stats.last.shift();
+  if (camChanged) { schedule(); updateHud(); updatePin(); if (pointer && pointer.type === "mouse" && !moving) updateHover(); }
+  if (moving || fading || more || uploadQ.length) requestRender();
+}
+
+const cam = { zt: null, ax: 0, ay: 0, vx: 0, vy: 0, fly: null };
+function animTarget() {
+  if (cam.fly) return cam.fly.to;
+  if (cam.zt != null) {
+    const s = Math.exp(cam.zt);
+    const [wx, wy] = toWorld(cam.ax, cam.ay);
+    return { x: wx - (cam.ax - view.vw / 2) / s, y: wy - (cam.ay - view.vh / 2) / s, s };
+  }
+  return null;
+}
+function limits(sec) {
+  const fit = fitScale(sec);
+  return [fit * 0.25, Math.max(fit * 2, 40 / view.dpr)];
+}
+function stepCamera(dt) {
+  const sec = curSec();
+  if (!sec) return false;
+  let moving = false;
+  if (cam.fly) {
+    const f = cam.fly;
+    const p = clamp((now() - f.t0) / f.dur, 0, 1);
+    const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    const ls = Math.log(f.from.s) + (Math.log(f.to.s) - Math.log(f.from.s)) * e;
+    const s = Math.exp(ls);
+    const k = f.from.s === f.to.s ? e : (1 / f.from.s - 1 / s) / (1 / f.from.s - 1 / f.to.s);
+    view.s = s;
+    view.x = f.from.x + (f.to.x - f.from.x) * k;
+    view.y = f.from.y + (f.to.y - f.from.y) * k;
+    if (p >= 1) cam.fly = null; else moving = true;
+  }
+  if (cam.zt != null) {
+    const [wx, wy] = toWorld(cam.ax, cam.ay);
+    const z = Math.log(view.s);
+    const k = reduceMotion.matches ? 1 : 1 - Math.exp(-dt / 70);
+    let nz = z + (cam.zt - z) * k;
+    if (Math.abs(cam.zt - nz) < 0.002) { nz = cam.zt; cam.zt = null; } else moving = true;
+    view.s = Math.exp(nz);
+    view.x = wx - (cam.ax - view.vw / 2) / view.s;
+    view.y = wy - (cam.ay - view.vh / 2) / view.s;
+  }
+  if (!dragging && (Math.abs(cam.vx) > 0.01 || Math.abs(cam.vy) > 0.01)) {
+    view.x -= (cam.vx * dt) / view.s;
+    view.y -= (cam.vy * dt) / view.s;
+    const d = Math.exp(-dt / 280);
+    cam.vx *= d; cam.vy *= d;
+    moving = true;
+  } else if (!dragging) { cam.vx = 0; cam.vy = 0; }
+  const m = 0.5;
+  view.x = clamp(view.x, -sec.W * m + sec.W * 0.0, sec.W * (1 + m));
+  view.y = clamp(view.y, -sec.H * m, sec.H * (1 + m));
+  return moving;
+}
+function bottomReserve() {
+  const f = $("#film");
+  if (!f || f.classList.contains("single") || document.body.classList.contains("hide-ui")) return 0;
+  return innerWidth <= 560 ? 120 : f.offsetHeight + 16;
+}
+function fitScale(sec) {
+  const pad = innerWidth <= 560 ? 12 : 40;
+  const top = innerWidth <= 560 ? 56 : 56;
+  return Math.min((view.vw - pad * 2) / sec.W, (view.vh - top - bottomReserve() - pad) / sec.H);
+}
+function fitCam(sec) {
+  const s = fitScale(sec);
+  const top = 56;
+  const cyScreen = top + (view.vh - top - bottomReserve()) / 2;
+  return { x: sec.W / 2, y: sec.H / 2 - (cyScreen - view.vh / 2) / s, s };
+}
+function flyTo(to, dur) {
+  cam.zt = null; cam.vx = cam.vy = 0;
+  if (reduceMotion.matches || !dur) { Object.assign(view, { x: to.x, y: to.y, s: to.s }); cam.fly = null; }
+  else cam.fly = { from: { x: view.x, y: view.y, s: view.s }, to, t0: now(), dur };
+  requestRender();
+}
+function zoomAt(factor, sx, sy, smooth) {
+  const sec = curSec();
+  if (!sec) return;
+  cam.fly = null;
+  const [lo, hi] = limits(sec);
+  const base = cam.zt != null ? cam.zt : Math.log(view.s);
+  const nz = clamp(base + Math.log(factor), Math.log(lo), Math.log(hi));
+  if (!smooth || reduceMotion.matches) {
+    const [wx, wy] = toWorld(sx, sy);
+    view.s = Math.exp(nz);
+    view.x = wx - (sx - view.vw / 2) / view.s;
+    view.y = wy - (sy - view.vh / 2) / view.s;
+    cam.zt = null;
+  } else {
+    cam.zt = nz; cam.ax = sx; cam.ay = sy;
+  }
+  requestRender();
+}
+function relCam(from, to, v) {
+  const fx = v.x / from.W, fy = v.y / from.H;
+  let s;
+  if (from.um && to.um) s = (v.s / from.um) * to.um;
+  else s = v.s * from.W / to.W;
+  return { x: fx * to.W, y: fy * to.H, s };
+}
+
+const stage = $("#stage");
+let dragging = false;
+const ptrs = new Map();
+let gesture = null, lastTap = 0, downInfo = null, tapTimer = 0;
+let lastPtrType = "mouse";
+stage.addEventListener("pointerdown", (e) => {
+  lastPtrType = e.pointerType;
+  if (!curSec()) return;
+  closePop();
+  stage.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  cam.fly = null; cam.vx = 0; cam.vy = 0;
+  if (cam.zt != null) { const t = animTarget(); cam.zt = null; if (t) Object.assign(view, t); }
+  if (ptrs.size === 1) {
+    downInfo = { x: e.clientX, y: e.clientY, t: now(), type: e.pointerType, moved: false };
+    gesture = { kind: "pan", lx: e.clientX, ly: e.clientY, hist: [[now(), e.clientX, e.clientY]] };
+  } else if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    gesture = { kind: "pinch", d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+    if (downInfo) downInfo.moved = true;
+  }
+});
+stage.addEventListener("pointermove", (e) => {
+  pointer = { x: e.clientX, y: e.clientY, type: e.pointerType };
+  if (!ptrs.has(e.pointerId)) {
+    if (e.pointerType === "mouse") { updateHover(); }
+    return;
+  }
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!gesture) return;
+  if (gesture.kind === "pan" && ptrs.size === 1) {
+    const dx = e.clientX - gesture.lx, dy = e.clientY - gesture.ly;
+    if (downInfo && !downInfo.moved && Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) < 4) return;
+    if (downInfo) downInfo.moved = true;
+    if (!dragging) { dragging = true; stage.classList.add("dragging"); setHover(null); }
+    view.x -= dx / view.s;
+    view.y -= dy / view.s;
+    gesture.lx = e.clientX; gesture.ly = e.clientY;
+    gesture.hist.push([now(), e.clientX, e.clientY]);
+    while (gesture.hist.length > 2 && now() - gesture.hist[0][0] > 90) gesture.hist.shift();
+    requestRender();
+  } else if (gesture.kind === "pinch" && ptrs.size >= 2) {
+    const [a, b] = [...ptrs.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    const sec = curSec();
+    const [lo, hi] = limits(sec);
+    const [wx, wy] = toWorld(gesture.cx, gesture.cy);
+    view.s = clamp(view.s * d / Math.max(1, gesture.d), lo, hi);
+    view.x = wx - (cx - view.vw / 2) / view.s;
+    view.y = wy - (cy - view.vh / 2) / view.s;
+    Object.assign(gesture, { d, cx, cy });
+    dragging = true;
+    requestRender();
+  }
+});
+function endPtr(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  if (gesture && gesture.kind === "pan" && ptrs.size === 0) {
+    const h = gesture.hist;
+    if (dragging && h.length >= 2 && !reduceMotion.matches) {
+      const a = h[0], b = h[h.length - 1];
+      const dt = Math.max(16, b[0] - a[0]);
+      if (now() - b[0] < 60) { cam.vx = (b[1] - a[1]) / dt; cam.vy = (b[2] - a[2]) / dt; }
+    }
+  }
+  if (ptrs.size === 1 && gesture && gesture.kind === "pinch") {
+    const [p] = [...ptrs.values()];
+    gesture = { kind: "pan", lx: p.x, ly: p.y, hist: [[now(), p.x, p.y]] };
+    return;
+  }
+  if (ptrs.size === 0) {
+    const wasDrag = dragging;
+    dragging = false;
+    stage.classList.remove("dragging");
+    gesture = null;
+    if (e.type === "pointerup" && downInfo && !downInfo.moved && !wasDrag && now() - downInfo.t < 600) {
+      const t = now();
+      if (downInfo.type !== "mouse" && t - lastTap < 300) {
+        clearTimeout(tapTimer);
+        zoomAt(2, e.clientX, e.clientY, true);
+        lastTap = 0;
+      } else if (downInfo.type !== "mouse") {
+        lastTap = t;
+        const x = e.clientX, y = e.clientY;
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(() => clickAt(x, y), 300);
+      } else clickAt(e.clientX, e.clientY);
+    }
+    downInfo = null;
+    requestRender();
+  }
+}
+stage.addEventListener("pointerup", endPtr);
+stage.addEventListener("pointercancel", endPtr);
+stage.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !ptrs.size) { pointer = null; setHover(null); } });
+stage.addEventListener("dblclick", (e) => { if (lastPtrType !== "mouse") return; zoomAt(e.shiftKey ? 0.5 : 2, e.clientX, e.clientY, true); });
+stage.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (!curSec()) return;
+  let dy = e.deltaY;
+  if (e.deltaMode === 1) dy *= 33;
+  else if (e.deltaMode === 2) dy *= view.vh;
+  if (e.ctrlKey) { zoomAt(Math.exp(-dy * 0.012), e.clientX, e.clientY, false); return; }
+  const discrete = e.deltaMode !== 0 || (Math.abs(dy) >= 50 && Number.isInteger(dy) && e.deltaX === 0);
+  zoomAt(Math.exp(-clamp(dy, -300, 300) * (discrete ? 0.0028 : 0.0055)), e.clientX, e.clientY, discrete);
+}, { passive: false });
+function clickAt(x, y) {
+  const sec = curSec();
+  if (!sec) return;
+  const [wx, wy] = toWorld(x, y);
+  const h = regionAt(sec, wx, wy);
+  if (!h) { setPin(null); return; }
+  const id = h.cur != null ? h.cur : h.leaf;
+  if (S.pin && S.pin.id === id && S.pin.sec === sec) { setPin(null); return; }
+  setPin(h, wx, wy);
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const w = innerWidth, h = innerHeight;
+  const old = { vw: view.vw, vh: view.vh };
+  view.dpr = dpr; view.vw = w; view.vh = h;
+  for (const c of [glc, cvFill, cvLines, cvHl]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  overlayDirty = true; hlDirty = true;
+  void old;
+  updateMinimapSize();
+  requestRender();
+}
+addEventListener("resize", resize);
+matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener?.("change", resize);
+
+const scaleBar = $("#scaleBar"), scaleLab = $("#scaleLab"), zoomRead = $("#zoomRead");
+let hudKey = "";
+function niceLen(v) {
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [5, 2, 1]) if (m * p <= v) return m * p;
+  return p;
+}
+function fmtUm(u) {
+  if (u >= 1000) { const mm = u / 1000; return (mm >= 10 ? mm.toFixed(0) : String(+mm.toFixed(2))) + " mm"; }
+  if (u >= 1) return String(+u.toFixed(u < 10 ? 1 : 0)) + " µm";
+  return String(+u.toFixed(2)) + " µm";
+}
+function sig(v) { return v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(3); }
+function updateHud() {
+  const sec = curSec();
+  if (!sec) return;
+  const um = sec.um;
+  const per = um ? um / view.s : 1 / view.s;
+  const target = 110 * per;
+  const len = niceLen(target);
+  const px = len / per;
+  const key = `${len}|${Math.round(px)}|${per.toPrecision(3)}`;
+  if (key !== hudKey) {
+    hudKey = key;
+    scaleBar.style.width = Math.round(px) + "px";
+    scaleLab.textContent = um ? fmtUm(len) : `${len} px`;
+    zoomRead.textContent = um ? `${sig(per)} µm per pixel` : `${sig(view.s)}× zoom`;
+  }
+  drawMinimap();
+}
+
+const mm = $("#minimap");
+const mmCtx = mm.getContext("2d");
+let mmW = 150, mmH = 110;
+function updateMinimapSize() {
+  const sec = curSec();
+  if (!sec) return;
+  const max = 160;
+  const r = sec.W / sec.H;
+  mmW = r >= 1 ? max : Math.round(max * r);
+  mmH = r >= 1 ? Math.round(max / r) : max;
+  const dpr = view.dpr;
+  mm.width = mmW * dpr; mm.height = mmH * dpr;
+  mm.style.width = mmW + "px"; mm.style.height = mmH + "px";
+}
+function drawMinimap() {
+  const sec = curSec();
+  if (!sec) return;
+  const vb = viewBox(0);
+  const covers = vb[0] <= 0 && vb[1] <= 0 && vb[2] >= sec.W && vb[3] >= sec.H;
+  mm.classList.toggle("idle", covers && !mmDrag);
+  if (covers && !mmDrag) return;
+  const dpr = view.dpr;
+  mmCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  mmCtx.clearRect(0, 0, mmW, mmH);
+  if (sec.thumb) {
+    mmCtx.save();
+    if (sec.brain.img.invert) mmCtx.filter = "invert(1)";
+    mmCtx.drawImage(sec.thumb.bmp, 0, 0, mmW, mmH);
+    mmCtx.restore();
+  }
+  const k = mmW / sec.W;
+  const x0 = clamp(vb[0] * k, 0, mmW), y0 = clamp(vb[1] * k, 0, mmH), x1 = clamp(vb[2] * k, 0, mmW), y1 = clamp(vb[3] * k, 0, mmH);
+  mmCtx.fillStyle = "rgba(0,0,0,.45)";
+  mmCtx.beginPath();
+  mmCtx.rect(0, 0, mmW, mmH);
+  mmCtx.rect(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
+  mmCtx.fill("evenodd");
+  mmCtx.strokeStyle = "#fff";
+  mmCtx.lineWidth = 1.25;
+  mmCtx.strokeRect(x0 + 0.5, y0 + 0.5, Math.max(2, x1 - x0) - 1, Math.max(2, y1 - y0) - 1);
+}
+let mmDrag = false;
+function mmMove(e) {
+  const sec = curSec();
+  if (!sec) return;
+  const r = mm.getBoundingClientRect();
+  const k = sec.W / mmW;
+  view.x = clamp((e.clientX - r.left) * k, 0, sec.W);
+  view.y = clamp((e.clientY - r.top) * k, 0, sec.H);
+  cam.fly = null; cam.zt = null; cam.vx = cam.vy = 0;
+  requestRender();
+}
+mm.addEventListener("pointerdown", (e) => { mmDrag = true; mm.setPointerCapture(e.pointerId); mmMove(e); });
+mm.addEventListener("pointermove", (e) => { if (mmDrag) mmMove(e); });
+mm.addEventListener("pointerup", () => { mmDrag = false; requestRender(); });
+
+const filmTrack = $("#filmTrack");
+function buildFilm() {
+  const b = brains[S.b];
+  filmTrack.innerHTML = "";
+  $("#film").classList.toggle("single", b.sections.length < 2);
+  b.sections.forEach((sec, i) => {
+    const el = document.createElement("button");
+    el.className = "fs";
+    el.title = `${sec.name}${sec.m.position_mm != null ? " · " + sec.m.position_mm.toFixed(2) + " mm" : ""} · ${STAGES[sec.m.stage] || sec.m.stage}`;
+    const ar = sec.W / sec.H;
+    el.innerHTML = `<div class="im" style="width:${Math.round(44 * ar)}px"></div><div class="cap"><span class="dot st-${esc(sec.m.stage)}"></span>${sec.m.position_mm != null ? sec.m.position_mm.toFixed(2) : "–"}</div>`;
+    el.onclick = () => { goSection(S.b, i); el.blur(); };
+    filmTrack.appendChild(el);
+    sec.filmEl = el;
+    loadThumb(sec).then((t) => {
+      if (t) { const im = $(".im", el); im.style.backgroundImage = `url(${t.url})`; if (innerWidth <= 560) im.style.width = Math.round(34 * ar) + "px"; }
+    });
+  });
+}
+function markFilm() {
+  const b = brains[S.b];
+  b.sections.forEach((s, i) => s.filmEl && s.filmEl.classList.toggle("cur", i === S.s));
+  const el = b.sections[S.s].filmEl;
+  if (el) {
+    const tr = filmTrack;
+    const target = el.offsetLeft - tr.clientWidth / 2 + el.offsetWidth / 2;
+    tr.scrollTo({ left: target, behavior: reduceMotion.matches ? "auto" : "smooth" });
+  }
+  $("#filmCount").textContent = `${S.s + 1} / ${b.sections.length}`;
+}
+$("#filmPrev").onclick = () => stepSection(-1);
+filmTrack.addEventListener("wheel", (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); filmTrack.scrollBy({ left: e.deltaY, behavior: "auto" }); } }, { passive: false });
+$("#filmNext").onclick = () => stepSection(1);
+
+function fmtDeg(v) { return v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "°"; }
+function updateInfo() {
+  const sec = curSec();
+  if (!sec) return;
+  const b = sec.brain;
+  const m = sec.m;
+  $("#brainName").textContent = b.title;
+  $("#brainBtn").classList.toggle("multi", brains.length > 1);
+  $("#brainBtn").title = brains.length > 1 ? "Switch brain (Shift ← →)" : b.title;
+  $("#secName").textContent = sec.name;
+  $("#secPos").textContent = m.position_mm != null ? m.position_mm.toFixed(2) + " mm" : "";
+  $("#secStage .dot").className = "dot st-" + m.stage;
+  $("#secStage span:last-child").textContent = STAGES[m.stage] || m.stage || "";
+  $("#damage").textContent = m.damage || "";
+  const rows = [
+    ["Cut", m.pitch_deg != null || m.yaw_deg != null ? `pitch ${fmtDeg(m.pitch_deg)}  yaw ${fmtDeg(m.yaw_deg)}` : "–"],
+    ["Pixel", sec.um ? `${+sec.um.toFixed(3)} µm` : "unknown"],
+    ["Image", `${sec.W.toLocaleString("en-US")} × ${sec.H.toLocaleString("en-US")} px`],
+    ["File", m.file || "–"],
+    ["Rotation", `${m.rotation_deg || 0}°${m.flip ? ", flipped" : ""}`],
+    ["Section", `${sec.idx + 1} of ${b.sections.length}`],
+  ];
+  $("#details").innerHTML = rows.map(([k, v]) => `<span>${k}</span><b class="num" title="${esc(v)}">${esc(v)}</b>`).join("");
+  $("#info").title = "Click for details";
+}
+$("#info").addEventListener("click", (e) => {
+  if (e.target.closest("#brainBtn")) return;
+  const d = $("#details");
+  d.hidden = !d.hidden;
+});
+$("#brainBtn").addEventListener("click", (e) => {
+  if (brains.length < 2) return;
+  e.stopPropagation();
+  openPop("brains", $("#brainBtn"));
+});
+
+const legend = $("#legend");
+function layerPills(sec, cls) {
+  const b = sec.brain;
+  const have = secLayers(sec);
+  const on = shownLayers(sec);
+  const fk = S.flicker ? flickKey(sec) : null;
+  const multi = on.length > 1;
+  return b.layers.map((l, i) => {
+    const ok = have.includes(l.key);
+    if (!ok && cls === "pill") return "";
+    const isOn = on.includes(l.key);
+    const chip = multi || !isOn ? layerColor(b, l.key) : "currentColor";
+    const num = i < 9 ? `<span class="num">${i + 1}</span>` : "";
+    const tip = ok ? `Show or hide ${l.label} (${i + 1})` : "Not in this section";
+    return `<button class="${cls} ${isOn ? "on" : ""} ${fk === l.key ? "flick" : ""}" data-l="${esc(l.key)}" title="${esc(tip)}" ${ok ? "" : "disabled"}><i class="chip" style="background:${chip}"></i><span>${esc(l.label)}</span>${num}</button>`;
+  }).join("");
+}
+function updateLegend() {
+  const sec = curSec();
+  const lb = $('.tb[data-act="layers"]');
+  if (!sec) { legend.classList.remove("show"); return; }
+  const b = sec.brain;
+  const have = secLayers(sec);
+  if (prefs.borders && b.layers.length > 1) {
+    legend.innerHTML = layerPills(sec, "pill");
+    legend.classList.add("show");
+  } else legend.classList.remove("show");
+  lb.hidden = !(b.layers.length > 1 || have.length > 1);
+  lb.classList.toggle("mod", shownLayers(sec).length > 1);
+}
+legend.addEventListener("click", (e) => {
+  const p = e.target.closest(".pill[data-l]");
+  const sec = curSec();
+  if (!p || !sec || p.disabled) return;
+  if (e.detail > 0) p.blur();
+  if (e.shiftKey || e.altKey) setShown(sec.brain, [p.dataset.l]);
+  else if (!toggleShown(sec.brain, p.dataset.l)) toast("One registration stays on");
+});
+function updateToolbar() {
+  const sec = curSec();
+  const tb = (a) => $(`.tb[data-act="${a}"]`);
+  tb("borders").classList.toggle("off", !prefs.borders);
+  if (sec) {
+    const b = sec.brain;
+    const mod = b.mode === "channels" ? b.chans.some((c) => !c.on || c.lo !== c.def.lo || c.hi !== c.def.hi || String(c.color) !== String(c.def.color)) || b.img.gamma !== 1 || b.img.invert || b.img.perSection
+      : b.img.bright !== 0 || b.img.contrast !== 1 || b.img.gamma !== 1 || b.img.invert;
+    tb("image").classList.toggle("mod", mod);
+    tb("borders").classList.toggle("mod", prefs.fill || b.detail !== b.levels.length - 1);
+  }
+  updateLegend();
+}
+
+let toastT = 0;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove("show"), 1300);
+}
+
+function goSection(bi, si, keep = true) {
+  const b = brains[bi];
+  if (!b || !b.sections[si]) return;
+  const prev = curSec();
+  const next = b.sections[si];
+  if (prev === next) return;
+  let camN;
+  if (keep && prev && S.view !== "fresh") camN = relCam(prev, next, animTarget() || view);
+  cam.fly = null; cam.zt = null; cam.vx = cam.vy = 0;
+  const brainChanged = bi !== S.b;
+  S.b = bi; S.s = si;
+  if (brainChanged) { buildFilm(); closePop(); }
+  updateMinimapSize();
+  if (camN) {
+    const [lo, hi] = limits(next);
+    camN.s = clamp(camN.s, lo, hi);
+    Object.assign(view, camN);
+  } else Object.assign(view, fitCam(next));
+  S.view = null;
+  for (const x of brains) for (const s2 of x.sections) if (s2.paths.size && (x !== b || Math.abs(s2.idx - si) > 3)) s2.paths.clear();
+  if (S.pin && S.pin.sec !== next) { pinEl.classList.remove("show"); pinDot.classList.remove("show"); }
+  S.hover = null; hoverEl.classList.remove("show");
+  overlayDirty = true; hlDirty = true;
+  loadThumb(next).then(() => { if (curSec() === next) { hudKey = ""; updateHud(); } requestRender(); });
+  loadBorders(next).then(() => { if (curSec() === next) { overlayDirty = true; updateLegend(); requestRender(); } });
+  for (const d of [1, -1, 2, -2]) { const o = b.sections[si + d]; if (o) { loadThumb(o); loadBorders(o); } }
+  updateInfo();
+  markFilm();
+  updateToolbar();
+  if (popKind && popKind !== "brains") renderPop();
+  if (gridOpen) markGrid();
+  requestRender();
+}
+function stepSection(d) {
+  const b = brains[S.b];
+  if (!b) return;
+  const i = clamp(S.s + d, 0, b.sections.length - 1);
+  if (i !== S.s) goSection(S.b, i);
+}
+function stepBrain(d) {
+  if (brains.length < 2) return;
+  goBrain((S.b + d + brains.length) % brains.length);
+}
+function goBrain(bi) {
+  const b = brains[bi];
+  if (!b || bi === S.b) return;
+  const cur = curSec();
+  let si = 0;
+  if (cur && cur.m.position_mm != null) {
+    let best = Infinity;
+    b.sections.forEach((s, i) => { if (s.m.position_mm != null && Math.abs(s.m.position_mm - cur.m.position_mm) < best) { best = Math.abs(s.m.position_mm - cur.m.position_mm); si = i; } });
+  } else si = Math.min(S.s, b.sections.length - 1);
+  goSection(bi, si);
+  toast(b.title);
+}
+
+function onBordersLoaded(sec) {
+  if (curSec() === sec) { overlayDirty = true; updateLegend(); requestRender(); }
+  if (gridOpen) drawGridCard(sec);
+  if (searchOpen) runSearch();
+}
+async function loadAllBorders(b) {
+  for (let i = 0; i < b.sections.length; i += 2) {
+    await Promise.all([b.sections[i], b.sections[i + 1]].filter(Boolean).map((s) => Promise.all([loadBorders(s), loadThumb(s)])));
+  }
+}
+
+const pop = $("#pop");
+let popKind = null, popAnchor = null;
+function openPop(kind, anchor) {
+  if (popKind === kind) { closePop(); return; }
+  popKind = kind; popAnchor = anchor;
+  $$(".tb").forEach((b) => b.classList.toggle("open", b === anchor));
+  renderPop();
+  pop.classList.add("show");
+  placePop();
+}
+function placePop() {
+  if (!popAnchor) return;
+  const r = popAnchor.getBoundingClientRect();
+  if (innerWidth <= 560) { pop.style.left = ""; pop.style.top = ""; return; }
+  const w = pop.offsetWidth || 286;
+  if (popKind === "brains") { const ir = $("#info").getBoundingClientRect(); pop.style.left = Math.round(ir.left) + "px"; pop.style.top = Math.round(ir.bottom + 8) + "px"; return; }
+  const tbr = $("#toolbar").getBoundingClientRect();
+  const left = tbr.right - w;
+  pop.style.left = Math.round(clamp(left, 8, innerWidth - w - 8)) + "px";
+  pop.style.top = Math.round(tbr.bottom + 8) + "px";
+}
+function closePop() {
+  popKind = null; popAnchor = null;
+  pop.classList.remove("show");
+  $$(".tb").forEach((b) => b.classList.remove("open"));
+}
+document.addEventListener("pointerdown", (e) => {
+  if (!popKind) return;
+  if (e.target.closest("#pop") || e.target.closest(".tb") || e.target.closest("#brainBtn")) return;
+  closePop();
+}, true);
+
+function sw(on) { return `<span class="switch ${on ? "on" : ""}"></span>`; }
+function rangeHTML(id, min, max, step, val) { return `<input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}" style="--p:${((val - min) / (max - min)) * 100}%">`; }
+function bindRange(id, fn, fmt) {
+  const el = $("#" + id, pop);
+  if (!el) return;
+  const upd = () => {
+    const v = +el.value;
+    el.style.setProperty("--p", ((v - +el.min) / (+el.max - +el.min)) * 100 + "%");
+    const out = el.closest(".row") && $(".val", el.closest(".row"));
+    if (out && fmt) out.textContent = fmt(v);
+    fn(v);
+  };
+  el.addEventListener("input", upd);
+}
+function renderPop() {
+  const sec = curSec();
+  if (!sec || !popKind) return;
+  const b = sec.brain;
+  let h = "";
+  if (popKind === "borders") {
+    const lv = b.levels[b.detail];
+    h += `<div class="trow" data-t="borders"><span>Borders<span class="key">B</span></span>${sw(prefs.borders)}</div>`;
+    h += `<div class="sep"></div>`;
+    h += `<div class="row"><span class="lab">Colour</span><div class="seg grow" id="colSeg">${["auto", "white", "black", "atlas"].map((c) => `<button data-c="${c}" class="${prefs.color === c ? "on" : ""}">${c === "auto" ? "Auto" : c === "atlas" ? "Atlas" : c[0].toUpperCase() + c.slice(1)}</button>`).join("")}</div></div>`;
+    h += `<div class="row"><span class="lab">Width</span><div class="grow">${rangeHTML("bw", 0.5, 4, 0.1, prefs.width)}</div><span class="val">${prefs.width.toFixed(1)} px</span></div>`;
+    h += `<div class="row"><span class="lab">Opacity</span><div class="grow">${rangeHTML("bo", 0.1, 1, 0.01, prefs.opacity)}</div><span class="val">${Math.round(prefs.opacity * 100)}%</span></div>`;
+    if (b.levels.length > 1) h += `<div class="row"><span class="lab">Detail</span><div class="grow">${rangeHTML("bd", 0, b.levels.length - 1, 1, b.detail)}</div></div><div class="sub" id="bdl" style="margin:-4px 0 2px 84px">${esc(lv.label)}</div>`;
+    h += `<div class="sep"></div>`;
+    h += `<div class="trow" data-t="fill"><span>Fill with atlas colours<span class="key">F</span></span>${sw(prefs.fill)}</div>`;
+    h += `<div class="trow" data-t="midline"><span>Midline<span class="key">M</span></span>${sw(prefs.midline)}</div>`;
+    h += `<div class="trow" data-t="names"><span>Region names on hover<span class="key">N</span></span>${sw(prefs.names)}</div>`;
+  } else if (popKind === "layers") {
+    h += `<div class="head"><span>Registrations</span><button class="lnk" id="allLayers">Show all</button></div><div class="layers">${layerPills(sec, "lyr")}</div>`;
+    h += `<div class="sub" style="margin:2px 8px 6px">Click to show or hide. ⇧-click shows one alone.</div>`;
+    if (b.layers.length > 1) h += `<div class="row" style="margin-top:2px"><button class="btn grow" id="flickBtn" style="height:30px">Hold to flicker<span class="key">Space</span></button></div>`;
+  } else if (popKind === "image") {
+    if (b.mode === "channels") {
+      h += `<div class="head"><span>Channels</span><button class="lnk" id="imgReset">Reset</button></div>`;
+      const lims = b.img.perSection && sec.m.channel_limits ? sec.m.channel_limits : null;
+      b.chans.forEach((c, i) => {
+        if (i >= NCH) return;
+        const lo = lims && lims[i] ? lims[i][0] : c.lo, hi = lims && lims[i] ? lims[i][1] : c.hi;
+        h += `<div class="chrow ${c.on ? "" : "off"}" data-ch="${i}"><button class="sw" style="background:rgb(${c.color})" title="Colour"></button><button class="nm" title="Show or hide ${esc(c.name)}">${esc(c.name)}</button><div class="dr dual" data-ch="${i}"></div></div>`;
+        if (palOpen === i) h += `<div class="palette" data-ch="${i}">${PALETTE.map((p, k) => `<button data-k="${k}" class="${String(p) === String(c.color) ? "on" : ""}" style="background:rgb(${p})"></button>`).join("")}</div>`;
+        void lo; void hi;
+      });
+      if (b.sections.some((s) => s.m.channel_limits)) h += `<div class="trow" data-t="perSection"><span>Per-section limits</span>${sw(b.img.perSection)}</div>`;
+      h += `<div class="sep"></div>`;
+    } else {
+      h += `<div class="head"><span>Image</span><button class="lnk" id="imgReset">Reset</button></div>`;
+      h += `<div class="row"><span class="lab">Brightness</span><div class="grow">${rangeHTML("ib", -0.5, 0.5, 0.01, b.img.bright)}</div><span class="val">${(b.img.bright * 100).toFixed(0)}</span></div>`;
+      h += `<div class="row"><span class="lab">Contrast</span><div class="grow">${rangeHTML("ic", -2, 2, 0.01, Math.log2(b.img.contrast))}</div><span class="val">${b.img.contrast.toFixed(2)}</span></div>`;
+    }
+    h += `<div class="row"><span class="lab">Gamma</span><div class="grow">${rangeHTML("ig", -1.5, 1.5, 0.01, Math.log2(b.img.gamma))}</div><span class="val">${b.img.gamma.toFixed(2)}</span></div>`;
+    h += `<div class="trow" data-t="invert"><span>Invert</span>${sw(b.img.invert)}</div>`;
+  } else if (popKind === "brains") {
+    h += `<div class="layers">` + brains.map((x, i) => `<button class="lyr ${i === S.b ? "on" : ""}" data-b="${i}"><span>${esc(x.title)}</span><span class="lk">${x.sections.length} sections</span></button>`).join("") + `</div><div class="sub" style="margin:6px 8px 0">Shift ← → switches brains at the same place.</div>`;
+  }
+  pop.innerHTML = h;
+  bindPop(sec, b);
+  placePop();
+}
+let palOpen = -1;
+function bindPop(sec, b) {
+  for (const t of $$(".trow", pop)) {
+    t.onclick = () => {
+      const k = t.dataset.t;
+      if (k === "invert") b.img.invert = !b.img.invert;
+      else if (k === "perSection") b.img.perSection = !b.img.perSection;
+      else togglePref(k);
+      $(".switch", t).classList.toggle("on");
+      if (k === "invert" || k === "perSection") { renderPop(); requestRender(); updateToolbar(); }
+    };
+  }
+  const seg = $("#colSeg", pop);
+  if (seg) seg.onclick = (e) => { const c = e.target.closest("button"); if (!c) return; prefs.color = c.dataset.c; savePrefs(); $$("button", seg).forEach((x) => x.classList.toggle("on", x === c)); overlayDirty = true; requestRender(); };
+  bindRange("bw", (v) => { prefs.width = v; savePrefs(); overlayDirty = true; requestRender(); }, (v) => v.toFixed(1) + " px");
+  bindRange("bo", (v) => { prefs.opacity = v; savePrefs(); applyOpacity(); }, (v) => Math.round(v * 100) + "%");
+  bindRange("bd", (v) => { setDetail(v); const l = $("#bdl", pop); if (l) l.textContent = b.levels[v].label; });
+  bindRange("ib", (v) => { b.img.bright = v; requestRender(); updateToolbar(); }, (v) => (v * 100).toFixed(0));
+  bindRange("ic", (v) => { b.img.contrast = Math.pow(2, v); requestRender(); updateToolbar(); }, (v) => Math.pow(2, v).toFixed(2));
+  bindRange("ig", (v) => { b.img.gamma = Math.pow(2, v); requestRender(); updateToolbar(); }, (v) => Math.pow(2, v).toFixed(2));
+  const rs = $("#imgReset", pop);
+  if (rs) rs.onclick = () => {
+    Object.assign(b.img, { bright: 0, contrast: 1, gamma: 1, invert: false, perSection: false });
+    for (const c of b.chans) Object.assign(c, { on: true, color: c.def.color.slice(), lo: c.def.lo, hi: c.def.hi });
+    palOpen = -1; renderPop(); requestRender(); updateToolbar(); schedule();
+  };
+  for (const l of $$(".lyr[data-l]", pop)) l.onclick = (e) => {
+    if (e.shiftKey || e.altKey) setShown(b, [l.dataset.l]);
+    else if (!toggleShown(b, l.dataset.l)) toast("One registration stays on");
+  };
+  const al = $("#allLayers", pop);
+  if (al) al.onclick = () => setShown(b, secLayers(sec));
+  for (const l of $$(".lyr[data-b]", pop)) l.onclick = () => { closePop(); goBrain(+l.dataset.b); };
+  const fb = $("#flickBtn", pop);
+  if (fb) {
+    const on = (e) => { e.preventDefault(); fb.setPointerCapture?.(e.pointerId); fb.classList.add("held"); setFlicker(true); };
+    const off = () => { fb.classList.remove("held"); setFlicker(false); };
+    fb.addEventListener("pointerdown", on);
+    fb.addEventListener("pointerup", off);
+    fb.addEventListener("pointercancel", off);
+    fb.addEventListener("lostpointercapture", off);
+  }
+  for (const row of $$(".chrow", pop)) {
+    const i = +row.dataset.ch;
+    const c = b.chans[i];
+    $(".nm", row).onclick = () => { c.on = !c.on; row.classList.toggle("off", !c.on); schedule(); requestRender(); updateToolbar(); };
+    $(".sw", row).onclick = () => { palOpen = palOpen === i ? -1 : i; renderPop(); };
+    dualRange($(".dual", row), c, b, sec, i);
+  }
+  for (const p of $$(".palette", pop)) {
+    const i = +p.dataset.ch;
+    p.onclick = (e) => { const x = e.target.closest("button"); if (!x) return; b.chans[i].color = PALETTE[+x.dataset.k].slice(); palOpen = -1; renderPop(); requestRender(); updateToolbar(); };
+  }
+}
+function dualRange(el, c, b, sec, i) {
+  el.innerHTML = `<div class="tr"></div><div class="fl"></div><div class="th" data-w="lo"></div><div class="th" data-w="hi"></div><div class="tv" data-w="lo"></div><div class="tv" data-w="hi"></div>`;
+  const get = () => {
+    const lims = b.img.perSection && sec.m.channel_limits && sec.m.channel_limits[i];
+    return lims ? [lims[0], lims[1]] : [c.lo, c.hi];
+  };
+  const set = (lo, hi) => {
+    if (b.img.perSection && sec.m.channel_limits && sec.m.channel_limits[i]) { sec.m.channel_limits[i] = [lo, hi]; } else { c.lo = lo; c.hi = hi; }
+  };
+  const paint = () => {
+    const [lo, hi] = get();
+    const a = (lo / 255) * 100, z = (hi / 255) * 100;
+    const fl = $(".fl", el);
+    fl.style.left = a + "%"; fl.style.width = Math.max(0, z - a) + "%";
+    fl.style.background = `linear-gradient(to right, rgb(0,0,0), rgb(${c.color}))`;
+    $('.th[data-w="lo"]', el).style.left = a + "%";
+    $('.th[data-w="hi"]', el).style.left = z + "%";
+    const tl = $('.tv[data-w="lo"]', el), th = $('.tv[data-w="hi"]', el);
+    tl.style.left = a + "%"; th.style.left = z + "%";
+    tl.textContent = Math.round(lo); th.textContent = Math.round(hi);
+  };
+  paint();
+  let which = null;
+  const val = (e) => { const r = el.getBoundingClientRect(); return clamp(((e.clientX - r.left) / r.width) * 255, 0, 255); };
+  el.addEventListener("pointerdown", (e) => {
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("act");
+    const v = val(e);
+    const [lo, hi] = get();
+    which = Math.abs(v - lo) <= Math.abs(v - hi) ? (v > hi ? "hi" : "lo") : "hi";
+    if (lo === hi) which = v < lo ? "lo" : "hi";
+    move(e);
+  });
+  const move = (e) => {
+    if (!which) return;
+    let [lo, hi] = get();
+    const v = Math.round(val(e));
+    if (which === "lo") lo = Math.min(v, hi - 1); else hi = Math.max(v, lo + 1);
+    set(lo, hi);
+    paint();
+    requestRender();
+    updateToolbar();
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", () => { which = null; el.classList.remove("act"); });
+  el.addEventListener("dblclick", () => { const d = c.def; set(d.lo, d.hi); paint(); requestRender(); updateToolbar(); });
+}
+function applyOpacity() {
+  cvLines.style.opacity = prefs.opacity;
+  cvFill.style.opacity = prefs.fillOpacity;
+}
+function togglePref(k) {
+  prefs[k] = !prefs[k];
+  savePrefs();
+  overlayDirty = true; hlDirty = true;
+  if (k === "names" && !prefs.names) hoverEl.classList.remove("show");
+  if (k === "borders" && !prefs.borders) setHover(null);
+  updateToolbar();
+  requestRender();
+}
+function setDetail(v) {
+  const b = brains[S.b];
+  if (!b) return;
+  b.detail = clamp(v, 0, b.levels.length - 1);
+  overlayDirty = true; hlDirty = true;
+  S.hover = null;
+  updateToolbar();
+  if (pointer) updateHover();
+  requestRender();
+}
+function layersChanged() {
+  overlayDirty = true; hlDirty = true;
+  renderPop();
+  updateToolbar();
+  if (gridOpen) $$(".gc").forEach((_, i) => drawGridCard(brains[S.b].sections[i]));
+  requestRender();
+}
+let flickTimer = 0;
+function flickRedraw() {
+  overlayDirty = true; hlDirty = true;
+  updateLegend();
+  if (popKind === "layers") renderPop();
+  requestRender();
+}
+function setFlicker(on) {
+  if (S.flicker === on) return;
+  S.flicker = on;
+  S.flickStep = 0;
+  clearInterval(flickTimer);
+  const sec = curSec();
+  if (on && sec && shownLayers(sec).length > 1) flickTimer = setInterval(() => { S.flickStep++; flickRedraw(); }, FLICK_MS);
+  flickRedraw();
+}
+
+for (const b of $$(".tb")) b.addEventListener("click", (e) => {
+  const a = b.dataset.act;
+  if (e.detail > 0) b.blur();
+  if (a === "search") openSearch();
+  else if (a === "grid") toggleGrid();
+  else if (a === "help") toggleHelp();
+  else openPop(a, b);
+});
+
+let gridOpen = false;
+const gridEl = $("#grid"), gridBody = $("#gridBody");
+let gridIO = null;
+function toggleGrid(force) {
+  const open = force != null ? force : !gridOpen;
+  if (open === gridOpen) return;
+  gridOpen = open;
+  gridEl.classList.toggle("show", open);
+  if (!open) { if (gridIO) gridIO.disconnect(); return; }
+  closePop();
+  const b = brains[S.b];
+  $("#gridHead .t").innerHTML = `${esc(b.title)}<span>${b.sections.length} sections</span>`;
+  gridBody.innerHTML = "";
+  gridIO = new IntersectionObserver((ents) => { for (const e of ents) if (e.isIntersecting) { const sec = b.sections[+e.target.dataset.i]; Promise.all([loadThumb(sec), loadBorders(sec)]).then(() => drawGridCard(sec)); } }, { root: $("#gridScroll"), rootMargin: "300px" });
+  b.sections.forEach((sec, i) => {
+    const el = document.createElement("button");
+    el.className = "gc" + (i === S.s ? " cur" : "");
+    el.dataset.i = i;
+    el.innerHTML = `<canvas></canvas><div class="cap"><span class="dot st-${esc(sec.m.stage)}" title="${esc(STAGES[sec.m.stage] || "")}"></span><span>${esc(sec.name)}</span><span class="p">${sec.m.position_mm != null ? sec.m.position_mm.toFixed(2) + " mm" : STAGES[sec.m.stage] || ""}</span></div>`;
+    el.onclick = () => { toggleGrid(false); goSection(S.b, i); };
+    gridBody.appendChild(el);
+    sec.gridEl = el;
+    gridIO.observe(el);
+  });
+  requestAnimationFrame(() => { const c = b.sections[S.s].gridEl; if (c) c.scrollIntoView({ block: "center" }); });
+}
+function markGrid() { const b = brains[S.b]; b.sections.forEach((s, i) => s.gridEl && s.gridEl.classList.toggle("cur", i === S.s)); }
+function drawGridCard(sec) {
+  if (!gridOpen || !sec.gridEl || !sec.thumb) return;
+  const cv = $("canvas", sec.gridEl);
+  const r = cv.getBoundingClientRect();
+  const dpr = view.dpr;
+  const w = Math.max(10, Math.round(r.width * dpr)), h = Math.max(10, Math.round(r.height * dpr));
+  if (cv.width !== w) cv.width = w;
+  if (cv.height !== h) cv.height = h;
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const k = Math.min(w / sec.W, h / sec.H) * 0.96;
+  const ox = (w - sec.W * k) / 2, oy = (h - sec.H * k) / 2;
+  if (sec.brain.img.invert) ctx.filter = "invert(1)";
+  ctx.drawImage(sec.thumb.bmp, ox, oy, sec.W * k, sec.H * k);
+  ctx.filter = "none";
+  if (sec.borders && !sec.borders.none && prefs.borders) {
+    const act = activeLayers(sec);
+    const b = sec.brain;
+    const lvl = Math.min(b.detail, Math.max(0, Math.floor((b.levels.length - 1) / 2)));
+    ctx.setTransform(k, 0, 0, k, ox, oy);
+    ctx.lineWidth = (0.75 * dpr) / k;
+    ctx.lineJoin = "round";
+    for (const a of act) {
+      const P = pathsFor(sec, a.key, lvl);
+      if (!P) continue;
+      const col = a.color || lineColor(sec);
+      if (col) { ctx.strokeStyle = col; ctx.globalAlpha = 0.8; ctx.stroke(P.all); }
+      else { ctx.globalAlpha = 0.9; for (let i = 0; i < P.lv.n; i++) { const rr = b.regions.get(P.lv.ids[i]); ctx.strokeStyle = rr ? rr.css : "#888"; ctx.stroke(P.regs[i]); } }
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+$("#gridClose").onclick = () => toggleGrid(false);
+
+let searchOpen = false, resSel = 0, resList = [];
+const searchEl = $("#search"), searchIn = $("#searchIn"), resultsEl = $("#results");
+function openSearch() {
+  if (!curSec()) return;
+  closePop();
+  searchOpen = true;
+  searchEl.classList.add("show");
+  searchIn.value = "";
+  runSearch();
+  setTimeout(() => searchIn.focus(), 0);
+  loadAllBorders(brains[S.b]);
+}
+function closeSearch() { searchOpen = false; searchEl.classList.remove("show"); searchIn.blur(); }
+searchEl.addEventListener("pointerdown", (e) => { if (e.target === searchEl) closeSearch(); });
+searchIn.addEventListener("input", () => { resSel = 0; runSearch(); });
+searchIn.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { e.preventDefault(); resSel = Math.min(resSel + 1, resList.length - 1); paintResults(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); resSel = Math.max(resSel - 1, 0); paintResults(); }
+  else if (e.key === "Enter") { e.preventDefault(); if (resList[resSel]) pickResult(resList[resSel]); }
+  else if (e.key === "Escape") { e.preventDefault(); closeSearch(); }
+});
+function runSearch() {
+  if (!searchOpen) return;
+  const b = brains[S.b];
+  const sec = curSec();
+  const q = searchIn.value.trim().toLowerCase();
+  const out = [];
+  if (!q) {
+    if (sec.present) {
+      const lv = sec.borders.layers[activeLayers(sec)[0]?.key]?.[b.detail];
+      if (lv) for (const id of lv.ids) { const r = b.regions.get(id); if (r) out.push({ r, score: 0 }); }
+    }
+    out.sort((a, z) => a.r.name.localeCompare(z.r.name));
+  } else {
+    for (const r of b.regions.values()) {
+      const a = r.acr.toLowerCase(), n = r.name.toLowerCase();
+      let s = -1;
+      if (a === q) s = 100;
+      else if (n === q) s = 95;
+      else if (a.startsWith(q)) s = 80 - (a.length - q.length) * 0.5;
+      else if (n.startsWith(q)) s = 70 - n.length * 0.05;
+      else if (n.split(/[\s,\-/]+/).some((w) => w.startsWith(q))) s = 55 - n.length * 0.05;
+      else if (n.includes(q)) s = 40 - n.length * 0.05;
+      else if (a.includes(q)) s = 30;
+      if (s < 0) continue;
+      if (sec.present && sec.present.has(r.id)) s += 8;
+      out.push({ r, score: s });
+    }
+    out.sort((a, z) => z.score - a.score || a.r.depth - z.r.depth);
+  }
+  resList = out.slice(0, 60);
+  resSel = clamp(resSel, 0, Math.max(0, resList.length - 1));
+  paintResults();
+}
+function where(b, id) {
+  const here = [];
+  let known = 0;
+  b.sections.forEach((s) => { if (s.present) { known++; if (s.present.has(id)) here.push(s); } });
+  return { here, known };
+}
+function paintResults() {
+  const b = brains[S.b];
+  const sec = curSec();
+  if (!resList.length) { resultsEl.innerHTML = searchIn.value.trim() ? `<div class="res none">No region matches “${esc(searchIn.value.trim())}”.</div>` : ""; return; }
+  resultsEl.innerHTML = resList.map((x, i) => {
+    const w = where(b, x.r.id);
+    const inHere = sec.present && sec.present.has(x.r.id);
+    const others = w.here.filter((s) => s !== sec).length;
+    let txt;
+    if (inHere) txt = others ? `here and ${others} more` : "this section only";
+    else if (w.here.length) txt = `${w.here.length} section${w.here.length > 1 ? "s" : ""}`;
+    else txt = w.known < b.sections.length ? "…" : "not drawn";
+    return `<div class="res ${i === resSel ? "sel" : ""}" data-i="${i}"><span class="sw" style="background:${x.r.css}"></span><span class="nmw"><span class="nm">${esc(x.r.name)}</span><span class="ac">${esc(x.r.acr)}</span></span><span class="wh">${txt}</span></div>`;
+  }).join("");
+  const sel = $(".res.sel", resultsEl);
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+  for (const el of $$(".res[data-i]", resultsEl)) {
+    el.onclick = () => pickResult(resList[+el.dataset.i]);
+    el.onpointermove = () => { if (resSel !== +el.dataset.i) { resSel = +el.dataset.i; $$(".res", resultsEl).forEach((q, j) => q.classList.toggle("sel", j === resSel)); } };
+  }
+}
+async function pickResult(x) {
+  const b = brains[S.b];
+  let sec = curSec();
+  closeSearch();
+  if (!(sec.present && sec.present.has(x.r.id))) {
+    await loadAllBorders(b);
+    let best = null, bd = Infinity;
+    for (const s of b.sections) if (s.present && s.present.has(x.r.id) && Math.abs(s.idx - sec.idx) < bd) { bd = Math.abs(s.idx - sec.idx); best = s; }
+    if (!best) { toast(`${x.r.acr} is not drawn in this brain`); return; }
+    S.view = "fresh";
+    goSection(S.b, best.idx, false);
+    sec = best;
+    await loadBorders(sec);
+  }
+  S.select = { brain: b, id: x.r.id };
+  S.pin = null; pinEl.classList.remove("show"); pinDot.classList.remove("show");
+  const act = activeLayers(sec);
+  const levs = sec.borders.layers[act[0].key];
+  const lv = levs[levs.length - 1];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < lv.n; i++) if (isWithin(b, lv.ids[i], x.r.id)) {
+    x0 = Math.min(x0, lv.bb[i * 4]); y0 = Math.min(y0, lv.bb[i * 4 + 1]); x1 = Math.max(x1, lv.bb[i * 4 + 2]); y1 = Math.max(y1, lv.bb[i * 4 + 3]);
+  }
+  if (x0 < Infinity) {
+    const w = Math.max(x1 - x0, 50), h = Math.max(y1 - y0, 50);
+    const [lo, hi] = limits(sec);
+    const s = clamp(Math.min((view.vw - 160) / w, (view.vh - 200) / h), lo, hi);
+    flyTo({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, s }, 450);
+  }
+  toast(x.r.name);
+  hlDirty = true;
+  requestRender();
+}
+
+let helpOpen = false;
+function toggleHelp(force) {
+  helpOpen = force != null ? force : !helpOpen;
+  $("#help").classList.toggle("show", helpOpen);
+  if (helpOpen) {
+    closePop();
+    const k = (...x) => x.map((y) => `<kbd>${y}</kbd>`).join("");
+    const rows = [
+      ["Previous / next section", k("←", "→")], ["Previous / next brain", k("⇧←", "⇧→")],
+      ["Zoom in / out", k("+", "−")], ["Fit section", k("0")],
+      ["Zoom in at a point", "double-click"], ["Zoom out at a point", k("⇧") + " double-click"],
+      ["Borders on / off", k("B")], ["Region names on hover", k("N")],
+      ["Fill with atlas colours", k("F")], ["Midline", k("M")],
+      ["Coarser / finer detail", k("[", "]")], ["Show or hide registration 1-9", k("1", "9")],
+      ["One registration at a time, next", k("L")], ["All registrations", k("A")],
+      ["Flicker between registrations", k("Space") + " hold"],
+      ["Search regions", k("/") + k("⌘K")], ["All sections", k("G")],
+      ["Image adjustments", k("I")], ["Hide the interface", k("H")],
+      ["Pin a region", "click"], ["Clear, close", k("Esc")],
+    ];
+    $("#helpBox").innerHTML = `<h2>Keyboard and mouse</h2><div id="helpCols">${rows.map(([a, b]) => `<div class="hk"><span>${a}</span><span>${b}</span></div>`).join("")}</div>`;
+  }
+}
+$("#help").addEventListener("pointerdown", (e) => { if (e.target.id === "help") toggleHelp(false); });
+
+addEventListener("keydown", (e) => {
+  const tag = e.target && e.target.tagName;
+  if ((tag === "INPUT" && e.target.type === "text") || tag === "TEXTAREA") return;
+  if (!curSec()) {
+    if ((e.key === "o" && (e.metaKey || e.ctrlKey))) { e.preventDefault(); $("#fileIn").click(); }
+    return;
+  }
+  const k = e.key;
+  if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === "k") { e.preventDefault(); searchOpen ? closeSearch() : openSearch(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (k === "Escape") {
+    if (searchOpen) closeSearch(); else if (helpOpen) toggleHelp(false); else if (gridOpen) toggleGrid(false); else if (popKind) closePop(); else if (S.pin || S.select) setPin(null); else if (document.body.classList.contains("hide-ui")) document.body.classList.remove("hide-ui");
+    return;
+  }
+  if (searchOpen) return;
+  if (k === " ") { e.preventDefault(); if (!e.repeat) setFlicker(true); return; }
+  if (gridOpen && k !== "g" && k !== "G") return;
+  const sec = curSec();
+  switch (k) {
+    case "ArrowRight": e.preventDefault(); e.shiftKey ? stepBrain(1) : stepSection(1); break;
+    case "ArrowLeft": e.preventDefault(); e.shiftKey ? stepBrain(-1) : stepSection(-1); break;
+    case "ArrowDown": e.preventDefault(); stepSection(1); break;
+    case "ArrowUp": e.preventDefault(); stepSection(-1); break;
+    case "+": case "=": zoomAt(1.6, view.vw / 2, view.vh / 2, true); break;
+    case "-": case "_": zoomAt(1 / 1.6, view.vw / 2, view.vh / 2, true); break;
+    case "0": flyTo(fitCam(sec), 380); break;
+    case "b": case "B": togglePref("borders"); toast(prefs.borders ? "Borders on" : "Borders off"); if (popKind === "borders") renderPop(); break;
+    case "n": case "N": togglePref("names"); toast(prefs.names ? "Names on hover" : "Names off"); if (popKind === "borders") renderPop(); break;
+    case "f": case "F": togglePref("fill"); if (popKind === "borders") renderPop(); break;
+    case "m": case "M": togglePref("midline"); if (popKind === "borders") renderPop(); break;
+    case "a": case "A": { const all = secLayers(sec); if (all.length > 1) { setShown(sec.brain, all); toast("All registrations"); } break; }
+    case "1": case "2": case "3": case "4": case "5": case "6": case "7": case "8": case "9": {
+      const l = sec.brain.layers[+k - 1];
+      if (l && secLayers(sec).includes(l.key)) { if (toggleShown(sec.brain, l.key)) toast((sec.brain.shown.includes(l.key) ? "Showing " : "Hiding ") + l.label); else toast("One registration stays on"); }
+      break;
+    }
+    case "[": setDetail(sec.brain.detail - 1); toast(sec.brain.levels[sec.brain.detail].label); if (popKind === "borders") renderPop(); break;
+    case "]": setDetail(sec.brain.detail + 1); toast(sec.brain.levels[sec.brain.detail].label); if (popKind === "borders") renderPop(); break;
+    case "l": case "L": {
+      const have = secLayers(sec);
+      if (have.length > 1) {
+        const b = sec.brain;
+        const on = shownLayers(sec);
+        const nk = on.length > 1 ? on[0] : have[(have.indexOf(on[0]) + 1) % have.length];
+        setShown(b, [nk]);
+        toast(layerLabel(b, nk));
+      }
+      break;
+    }
+    case "g": case "G": toggleGrid(); break;
+    case "/": e.preventDefault(); openSearch(); break;
+    case "i": case "I": openPop("image", $('.tb[data-act="image"]')); break;
+    case "?": toggleHelp(); break;
+    case "h": case "H": document.body.classList.toggle("hide-ui"); closePop(); requestRender(); break;
+  }
+});
+addEventListener("keyup", (e) => { if (e.key === " ") setFlicker(false); });
+addEventListener("blur", () => setFlicker(false));
+
+const loadingEl = $("#loading");
+function showLoading(text, frac) {
+  loadingEl.classList.add("show");
+  document.body.classList.add("loading");
+  $("#loadT").textContent = text;
+  if (frac == null) { loadingEl.classList.add("indet"); $("#loadN").textContent = ""; }
+  else { loadingEl.classList.remove("indet"); $(".bar div", loadingEl).style.width = (frac * 100).toFixed(1) + "%"; }
+}
+function hideLoading() { loadingEl.classList.remove("show"); document.body.classList.remove("loading"); }
+function fmtBytes(n) { return n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " kB"; }
+
+async function guessLight(b) {
+  const sec = b.sections[0];
+  const t = await loadThumb(sec);
+  if (!t) return false;
+  const c = document.createElement("canvas");
+  c.width = 32; c.height = 32;
+  const x = c.getContext("2d");
+  x.drawImage(t.bmp, 0, 0, 32, 32);
+  const d = x.getImageData(0, 0, 32, 32).data;
+  let edge = 0, n = 0;
+  for (let i = 0; i < 32; i++) for (const [px, py] of [[i, 0], [i, 31], [0, i], [31, i]]) { const o = (py * 32 + px) * 4; edge += (d[o] + d[o + 1] + d[o + 2]) / 3; n++; }
+  return edge / n > 140;
+}
+
+async function addArchives(archs) {
+  const added = [];
+  const errs = [];
+  for (const a of archs) {
+    try {
+      const run = await loadRunJson(a);
+      const b = makeBrain(a, run);
+      if (!b.sections.length) throw new Error(`${a.name} has no sections.`);
+      brains.push(b);
+      b.light = await guessLight(b);
+      added.push(b);
+    } catch (err) { errs.push(err.message || String(err)); }
+  }
+  hideLoading();
+  if (!added.length) {
+    if (!brains.length) { $("#emptyMsg").textContent = errs.join(" "); document.body.classList.add("empty"); }
+    else toast(errs[0] || "Nothing to open");
+    return;
+  }
+  if (errs.length) toast(errs[0]);
+  document.body.classList.remove("empty");
+  const first = added[0];
+  const start = first.sections.findIndex((s) => s.m.stage !== "unplaced");
+  S.view = "fresh";
+  if (S.b === -1) { S.b = -2; }
+  goSection(first.idx, Math.max(0, start), false);
+  buildFilm();
+  markFilm();
+  updateInfo();
+  applyOpacity();
+  setTimeout(() => loadAllBorders(first), 400);
+}
+
+async function openFiles(files) {
+  const zips = [], loose = [];
+  for (const f of files) {
+    const path = f._path || f.webkitRelativePath || f.name;
+    if (/\.zip$/i.test(f.name)) zips.push(f);
+    else loose.push([path, f]);
+  }
+  const archs = [];
+  const errs = [];
+  showLoading("Opening", null);
+  for (const f of zips) {
+    try { archs.push(await ZipArchive.open(new FileSource(f), f.name.replace(/\.zip$/i, ""))); }
+    catch (e) { errs.push(`${f.name}: ${e.message}`); }
+  }
+  const roots = loose.filter(([p]) => /(^|\/)run\.json$/.test(p)).map(([p]) => p.slice(0, p.length - "run.json".length));
+  for (const root of roots) {
+    const m = new Map();
+    for (const [p, f] of loose) if (p.startsWith(root)) m.set(p.slice(root.length), f);
+    archs.push(new FolderArchive(m, root.replace(/\/$/, "").split("/").pop() || "run"));
+  }
+  if (!archs.length) {
+    hideLoading();
+    const msg = errs.length ? errs.join(" ") : "No LangSlice run found. Open the run's .zip, or a folder holding run.json.";
+    if (!brains.length) $("#emptyMsg").textContent = msg; else toast(msg);
+    return;
+  }
+  await addArchives(archs);
+}
+
+$("#openBtn").onclick = () => $("#fileIn").click();
+$("#folderBtn").onclick = () => $("#dirIn").click();
+$("#fileIn").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) openFiles(f); };
+$("#dirIn").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) openFiles(f); };
+
+let dragDepth = 0;
+addEventListener("dragenter", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); dragDepth++; document.body.classList.add("dragover"); } });
+addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove("dragover"); });
+addEventListener("dragover", (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; });
+addEventListener("drop", async (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove("dragover");
+  const items = e.dataTransfer && e.dataTransfer.items ? [...e.dataTransfer.items] : [];
+  const entries = items.map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (entries.some((x) => x.isDirectory)) {
+    const files = [];
+    const walk = async (ent, path) => {
+      if (ent.isFile) { const f = await new Promise((res, rej) => ent.file(res, rej)); f._path = path + ent.name; files.push(f); }
+      else if (ent.isDirectory) {
+        const rd = ent.createReader();
+        let batch;
+        do { batch = await new Promise((res, rej) => rd.readEntries(res, rej)); for (const x of batch) await walk(x, path + ent.name + "/"); } while (batch.length);
+      }
+    };
+    showLoading("Reading folder", null);
+    for (const x of entries) await walk(x, "");
+    openFiles(files);
+  } else if (e.dataTransfer && e.dataTransfer.files.length) openFiles([...e.dataTransfer.files]);
+});
+
+async function tryHosted() {
+  let listed = null;
+  try {
+    const r = await fetch("runs.json", { cache: "no-store" });
+    if (r.ok) listed = await r.json();
+  } catch (e) { listed = null; }
+  if (Array.isArray(listed) && listed.length) {
+    const found = [];
+    for (const run of listed) {
+      const z = run && typeof run.url === "string" ? await openUrl(run.url, String(run.name || "run")) : null;
+      if (z) found.push(z);
+    }
+    if (found.length) await addArchives(found);
+    else hideLoading();
+    return;
+  }
+  const z = await openUrl("run.zip", "run");
+  if (z) await addArchives([z]);
+}
+
+async function openUrl(url, name) {
+  const href = new URL(url, location.href).href;
+  let r;
+  try { r = await fetch(href, { headers: { Range: "bytes=0-3" }, cache: "no-store" }); } catch (e) { return null; }
+  if (!(r.ok || r.status === 206)) return null;
+  try {
+    let src;
+    if (r.status === 206) {
+      const head = new Uint8Array(await r.arrayBuffer());
+      if (head[0] !== 0x50 || head[1] !== 0x4b) return null;
+      const cr = r.headers.get("Content-Range") || "";
+      const total = +cr.split("/")[1];
+      if (!total) return null;
+      src = new HttpSource(href, total);
+    } else {
+      const total = +r.headers.get("Content-Length") || 0;
+      const reader = r.body.getReader();
+      const chunks = [];
+      let got = 0, first = true;
+      showLoading("Downloading run", 0);
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (first) { first = false; if (value[0] !== 0x50 || value[1] !== 0x4b) { reader.cancel(); hideLoading(); return null; } }
+        chunks.push(value);
+        got += value.length;
+        if (total) showLoading("Downloading run", got / total);
+        $("#loadN").textContent = total ? `${fmtBytes(got)} of ${fmtBytes(total)}` : fmtBytes(got);
+      }
+      src = new FileSource(new Blob(chunks));
+    }
+    showLoading("Opening", null);
+    return await ZipArchive.open(src, name);
+  } catch (e) {
+    hideLoading();
+    console.warn("hosted run", e);
+    return null;
+  }
+}
+
+if (glOk) {
+  glc.addEventListener("webglcontextlost", (e) => { e.preventDefault(); glOk = false; });
+  glc.addEventListener("webglcontextrestored", () => {
+    tiles.clear(); memUsed = 0; uploadQ.length = 0; inflight.clear();
+    for (const b of brains) for (const s of b.sections) if (s.thumb) s.thumb.tex = null;
+    try { glOk = initGL(); } catch (e) { glOk = false; }
+    blankTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, blankTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+    schedule(); requestRender();
+  });
+} else {
+  $("#emptyMsg").textContent = "This browser has no WebGL 2, which the viewer needs.";
+}
+
+applyOpacity();
+resize();
+tryHosted();
+window.LangSliceViewer = { brains, view, S, stats, prefs, goSection, flyTo, zoomAt, requestRender, setFlicker, setShown, toWorld, toScreen, tiles, inflight };
+</script>
+</body>
+</html>
