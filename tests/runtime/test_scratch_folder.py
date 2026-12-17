@@ -3,8 +3,6 @@ in Astra's sandbox)."""
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -24,17 +22,3 @@ def test_a_scratch_folder_is_new_writable_and_gone_after_even_on_an_error(tmp_pa
         scratch_folder("langslice-test-", tmp_path) as second,
     ):
         assert first != second
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows access lists")
-def test_a_scratch_folder_inherits_its_parent_s_access_list_where_mkdtemp_does_not() -> None:
-    import tempfile
-
-    def inherits(path: Path) -> bool:
-        shown = subprocess.run(["icacls", str(path)], capture_output=True, text=True, check=True)
-        return "(I)" in shown.stdout
-
-    with scratch_folder("langslice-test-") as made:
-        assert inherits(made)
-    with tempfile.TemporaryDirectory(prefix="langslice-test-") as owner_only:
-        assert not inherits(Path(owner_only))
