@@ -6,8 +6,7 @@ the image file's own pixels, so a slide is never read whole: each tile's pixels 
 the overlay's :class:`~langslice.core.pictures.frame.Frame` (the deformation included), read from
 the overlay itself while the tile is no finer than it, from the working copy while that is fine
 enough, and from the image file's own pyramid level beyond
-(:func:`~langslice.core.sections.native.section_pixels`). The atlas borders are the overlay's own
-outlines drawn again at each tile's resolution, so they stay sharp at any zoom.
+(:func:`~langslice.core.sections.native.section_pixels`).
 """
 
 from __future__ import annotations
@@ -20,9 +19,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from langslice.core.atlas.tree import structure_table
 from langslice.core.geometry.affine import pixel_center_map
-from langslice.core.pictures.lines import line_coverage
 from langslice.core.sections.native import (
     file_size,
     section_look_gain,
@@ -37,18 +34,17 @@ if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
 
-__all__ = ["REACH", "Pyramid", "Region", "SectionTiles", "Tile", "TileBox", "TileReach"]
+__all__ = ["REACH", "Pyramid", "SectionTiles", "Tile", "TileBox", "TileReach"]
 
 
 @dataclass(frozen=True)
 class TileReach:
     """Where a tile's pixels come from: the overlay itself while a tile pixel spans at least
     *overlay_px* of its pixels, the working copy while it spans at least *working_px* of those,
-    the image file below that. *border_px* is the borders' width on a tile, in tile pixels."""
+    and the image file below that."""
 
     overlay_px: float = 1.0
     working_px: float = 0.85
-    border_px: float = 1.25
 
 
 REACH = TileReach()
@@ -91,15 +87,6 @@ class Tile:
 
     rgb: np.ndarray
     inside: np.ndarray
-
-
-@dataclass(frozen=True)
-class Region:
-    """The atlas structure at a place on the overlay."""
-
-    id: int
-    name: str
-    acronym: str
 
 
 class SectionTiles:
@@ -158,37 +145,6 @@ class SectionTiles:
         out[...] = self.fill
         out[inside] = rgb[inside]
         return Tile(out, inside)
-
-    def borders(self, tile: TileBox) -> np.ndarray:
-        """The overlay's atlas outlines on *tile* at its resolution: float32 coverage in [0, 1]."""
-        frame = tile.frame(self.layers.frame)
-        width, height = tile.size
-        margin = self.reach.border_px + 2.0
-        polys: list[np.ndarray] = []
-        for poly in self.layers.lines:
-            placed = frame.from_native(np.asarray(poly, dtype=np.float64).reshape(-1, 2))
-            low, high = placed.min(axis=0), placed.max(axis=0)
-            if high[0] < -margin or high[1] < -margin:
-                continue
-            if low[0] > width + margin or low[1] > height + margin:
-                continue
-            polys.append(placed)
-        if not polys:
-            return np.zeros((height, width), dtype=np.float32)
-        return line_coverage((height, width), polys, thickness=self.reach.border_px)
-
-    def region_at(self, point: tuple[float, float]) -> Region | None:
-        """The atlas structure under content pixel *point*; None off the atlas."""
-        native = self.layers.frame.to_native(np.array([point], dtype=np.float64))[0]
-        annotation = self.layers.geometry.annotation
-        col, row = round(float(native[0])), round(float(native[1]))
-        if not (0 <= row < annotation.shape[0] and 0 <= col < annotation.shape[1]):
-            return None
-        sid = int(annotation[row, col])
-        record = structure_table(self.ws.atlas).get(sid) if sid else None
-        if record is None:
-            return None
-        return Region(sid, str(record["name"]), str(record["acronym"]))
 
     def _working_look(self) -> np.ndarray:
         """The working copy in the tiles' look, unturned, 8-bit RGB, read once."""
