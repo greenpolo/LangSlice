@@ -32,9 +32,15 @@ export type Call = {
   seenAt?: number;           // when it began on the window's clock: Date.now() when seen live, else its `at`
   activity?: string;         // what kind of work it is (watch/doing.py): script, waiting, looking, fit, warp, search...
   background?: boolean;      // a command the agent left running in the background
-  done?: number | null;      // an engine's or a search's candidates done so far, of `total`
+  done?: number | null;      // an engine's or a search's candidates done so far, of `total`; a script's sections written
   total?: number | null;
+  code?: string;             // the script it runs, the file it writes, or a change as - and + lines (`diff`)
+  file?: string;             // that file's name
+  diff?: boolean;
 };
+// A picture the agent saw (its transcript's), served at jobs/<n>/seen/<number>, and the
+// call whose result gave it back.
+export type Seen = { number: number; call: string; at: string; seenAt: number };
 // What the agent's words point at, as the server reads them against the job (watch/
 // pointing.py): sections, atlas regions, places on the axis, the cutting angles.
 export type Pointed = { sections: string[]; regions: string[]; positions_mm: number[]; pitch: number | null; yaw: number | null; angled?: boolean };
@@ -48,7 +54,8 @@ export type Strip = {
   sections: { id: string; order: number; position_mm: number; position_source: string; thumb_key: string }[];
   ground: [number, number, number];   // the slides' own glass, which the window takes for its ground
 };
-export type Job = { index: number; name: string; path: string; changed_at?: number; status?: string; review?: string };
+export type Progress = { sections: number; placed: number; aligned: number; warped: number; checked: number };
+export type Job = { index: number; name: string; path: string; changed_at?: number; status?: string; given?: boolean; review?: string; progress?: Progress };
 // A review comment: its box as [x0, y0, x1, y1] fractions of the section's picture as
 // the window draws it (the overlay's content, oriented as the section is kept).
 export type Comment = { id: string; section: string; box: number[]; text: string; revised: boolean };
@@ -56,6 +63,7 @@ export type Entry =
   | { kind: 'words'; n: number; words: Words; full: string }
   | { kind: 'call'; key: string }
   | { kind: 'picture'; number: number; call?: string; caption?: string; sections?: string[]; tool?: string; title?: string }
+  | { kind: 'seen'; numbers: number[]; call: string }
   | { kind: 'note'; text: string; error?: boolean };
 
 export type RunState = {
@@ -70,12 +78,15 @@ export type RunState = {
   loaded: boolean;
   focus: string[] | null;    // the agent's focus: its latest followed call's sections
   focusCall: string | null;
+  focusAt: number;           // when the focus last changed, on the window's clock
   calls: Call[];             // in order
   words: Words | null;       // the agent's latest words
   axis: Axis | null;
   strip: Strip | null;
+  unreadable: string | null; // why the job's folder cannot be read (the strip's refusal), else null
   comments: Comment[];
   log: Entry[];              // the run so far, in order (at most LOG_MAX entries)
+  seen: Seen[];              // the pictures the agent saw, in order
   header: Record<string, unknown>;
 };
 
@@ -88,6 +99,7 @@ type Item = {
   args?: unknown; step?: number | null; door?: string | null; status?: string | null;
   views?: string[]; path?: string; zoom?: number[] | null; pointed?: Pointed;
   activity?: string; background?: boolean; done?: number | null; total?: number | null;
+  code?: string; file?: string; diff?: boolean;
 };
 
 // What a picture adds to the call that drew it: its number, its sections when the call
@@ -100,8 +112,8 @@ function seen(call: Call, shown: { number: number; sections: string[]; zoom: num
 
 let state: RunState = {
   connected: false, jobs: null, home: '', job: null, status: '', sentence: '', model: '',
-  rows: [], loaded: false, focus: null, focusCall: null, calls: [], words: null, axis: null, strip: null, comments: [],
-  log: [], header: {},
+  rows: [], loaded: false, focus: null, focusCall: null, focusAt: 0, calls: [], words: null, axis: null, strip: null, unreadable: null, comments: [],
+  log: [], seen: [], header: {},
 };
 const listeners = new Set<() => void>();
 function set(patch: Partial<RunState>) {
@@ -128,26 +140,40 @@ let named: number | null = (() => {
   return Number.isInteger(n) && location.hash.includes('job=') ? n : null;
 })();
 let chosen = false;
+// The jobs the window may show by itself: an open project's brains, so another project's
+// job (the newest on the computer) is neither polled nor gives the window its look; null
+// without a project.
+let allowed: Set<number> | null = null;
+
+export function onlyJobs(indices: number[] | null) {
+  const next = indices ? new Set(indices) : null;
+  if (JSON.stringify(next && [...next]) === JSON.stringify(allowed && [...allowed])) return;
+  allowed = next;
+  if (state.jobs) pickJob(state.jobs);
+}
 
 export function chooseJob(index: number) {
   chosen = true;
   select(index);
 }
-function select(index: number) {
+function select(index: number | null) {
   if (state.job === index) return;
   watch = { cursor: 0, gen: 0, sv: -1 };
   claims = new Map(); loose = new Map();
   set({
     job: index, status: '', sentence: '', model: '', rows: [], loaded: false, focus: null,
-    focusCall: null, calls: [], words: null, axis: null, strip: null, comments: [], log: [], header: {},
+    focusCall: null, focusAt: 0, calls: [], words: null, axis: null, strip: null, unreadable: null, comments: [], log: [], seen: [], header: {},
   });
+  if (index === null) return;
   const params = new URLSearchParams(location.hash.slice(1));
   params.set('job', String(index));
   history.replaceState(null, '', '#' + params.toString());
   lastStrip = 0;
   fetchStrip();
 }
-function pickJob(jobs: Job[]) {
+function pickJob(all: Job[]) {
+  const jobs = allowed ? all.filter(j => allowed!.has(j.index)) : all;
+  if (allowed && state.job !== null && !allowed.has(state.job)) select(null);
   if (!jobs.length) return;
   const known = (i: number) => jobs.some(j => j.index === i);
   if (state.job === null && named !== null && known(named)) { chosen = true; select(named); return; }
@@ -193,7 +219,8 @@ function take(snap: any) {
   const patch: Partial<RunState> = {};
   let calls = state.calls;
   let log = state.log;
-  if (snap.reset && watch.gen !== 0) { calls = []; log = []; patch.words = null; }
+  let seenList = state.seen;
+  if (snap.reset && watch.gen !== 0) { calls = []; log = []; seenList = []; patch.words = null; }
   const added: Entry[] = [];
   const catchingUp = watch.cursor === 0;
   watch.gen = snap.generation;
@@ -217,7 +244,9 @@ function take(snap: any) {
         if (item.background !== undefined) call.background = item.background;
         if (typeof item.total === 'number') call.total = item.total;
         if (typeof item.done === 'number') call.done = item.done;
+        if (item.code) { call.code = item.code; call.file = item.file; call.diff = Boolean(item.diff); }
         if (item.phase === 'start' && item.at) call.at = item.at;
+        if (item.phase === 'end' && item.name === 'script' && item.title) call.title = item.title;
         if (item.phase === 'start') call.seenAt ??= catchingUp ? Date.parse(item.at ?? '') : Date.now();
         if (item.phase === 'end' && item.at) call.doneAt = item.at;
         // The pictures a call's end names are its own, whether they came before or after.
@@ -258,6 +287,12 @@ function take(snap: any) {
           calls = calls.map(c => (c.key === call.key ? call : c));
           changed = true;
         }
+      } else if (item.kind === 'seen' && typeof item.number === 'number') {
+        const one: Seen = { number: item.number, call: item.call || '', at: item.at || '', seenAt: catchingUp ? Date.parse(item.at || '') : Date.now() };
+        seenList = [...seenList, one];
+        const last = added.at(-1);
+        if (last?.kind === 'seen' && last.call === one.call) last.numbers.push(one.number);
+        else added.push({ kind: 'seen', numbers: [one.number], call: one.call });
       } else if (item.kind === 'note' && item.text) {
         added.push({ kind: 'note', text: item.text, error: item.error });
       }
@@ -265,6 +300,7 @@ function take(snap: any) {
     if (changed) patch.calls = calls.slice(-LOG_MAX);
   }
   if (added.length || log !== state.log) patch.log = [...log, ...added].slice(-LOG_MAX);
+  if (seenList !== state.seen) patch.seen = seenList.slice(-LOG_MAX);
   if (snap.sections !== undefined) {
     watch.sv = snap.state_version;
     patch.rows = Array.isArray(snap.sections) ? snap.sections : [];
@@ -275,6 +311,7 @@ function take(snap: any) {
   if (JSON.stringify(focus) !== JSON.stringify(state.focus) || (snap.focus?.call ?? null) !== state.focusCall) {
     patch.focus = focus;
     patch.focusCall = snap.focus?.call ?? null;
+    patch.focusAt = Date.now();
   }
   const word = snap.status?.word || '';
   if (word !== state.status) patch.status = word;
@@ -289,12 +326,19 @@ function take(snap: any) {
 }
 
 // The words the bubble says: an entry's first paragraph, without markdown marks.
+// The first paragraph of prose: markdown headings are left out, list markers and code and
+// bold marks taken off.
 function firstParagraph(text: string): string {
-  const block = text.split(/\n\s*\n/).find(b => b.trim()) || '';
+  const heading = /^\s*#{1,6}\s/;
+  const raw = text.split(/\n\s*\n/).filter(b => b.trim());
+  const prose = raw.map(b => b.split('\n').filter(l => !heading.test(l)).join('\n')).filter(b => b.trim());
+  const block = prose[0] ?? raw[0] ?? '';
   return block.split('\n').map(l => l.replace(/^#{1,6}\s+|^\s*([-*]|\d+\.)\s+/, '')).join(' ')
     .replace(/`([^`]+)`/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').trim();
 }
 
+// A job folder that could not be read is asked about again this often, so a fixed one comes back.
+const UNREADABLE_AGAIN_MS = 4000;
 let lastStrip = 0, stripTimer = 0, stripBusy = false;
 async function fetchStrip() {
   const job = state.job;
@@ -308,10 +352,17 @@ async function fetchStrip() {
   lastStrip = Date.now();
   try {
     const r = await fetch(`jobs/${job}/strip`, { cache: 'no-store' });
+    if (!r.ok && r.status !== 503 && job === state.job) {
+      const said = await r.json().catch(() => null);
+      const why = typeof said?.error === 'string' ? said.error : `the server answered ${r.status}`;
+      if (why !== state.unreadable) set({ unreadable: why });
+      if (!stripTimer) stripTimer = window.setTimeout(() => { stripTimer = 0; lastStrip = 0; fetchStrip(); }, UNREADABLE_AGAIN_MS);
+    }
     if (r.ok && job === state.job) {
       const info = await r.json();
       const a = info?.axis;
       const patch: Partial<RunState> = {};
+      if (state.unreadable) patch.unreadable = null;
       if (a && JSON.stringify(a) !== JSON.stringify(state.axis)) patch.axis = a;
       if (info && Array.isArray(info.atlas)) {
         const strip: Strip = { step_mm: info.step_mm, atlas: info.atlas, angles: info.angles || '', sections: info.sections || [], ground: info.ground || [0, 0, 0] };

@@ -331,3 +331,13 @@ def test_added_slides_are_converted_beside_the_project_then_wait_unsorted(
     conversion = view["conversion"]
     assert not conversion["active"] and conversion["done"] == 2 and not conversion["error"]
     assert "broken.czi" in conversion["left_out"]
+
+
+def test_a_second_window_cannot_take_a_port_already_served() -> None:
+    first = GuiServer(JobList([]), projects=ProjectList())
+    first.start()
+    try:
+        with pytest.raises(OSError):
+            GuiServer(JobList([]), projects=ProjectList(), port=first.port)
+    finally:
+        first.close()

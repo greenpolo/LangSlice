@@ -19,6 +19,7 @@ from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
 from langslice.job.proposal import Proposal
+from langslice.job.script_run import log_script_start
 from langslice.job.section import Section
 from langslice.job.settings.spec import JobSpec
 from langslice.job.writes import WriteResult, Writes
@@ -416,10 +417,12 @@ def open_job(
     *atlas_loader* replaces BrainGlobe's (tests, offline hosts)."""
     opened = open_folder(folder, atlas_loader=atlas_loader, emit=emit)
     try:
-        return job_handle(opened)
+        handle = job_handle(opened)
     except BaseException:
         opened.close()
         raise
+    log_script_start(opened.job.layout)
+    return handle
 
 
 def create_job(
@@ -526,7 +529,9 @@ def create_job(
         spec, imported = with_registration(spec, registration, atlas_loader=atlas_loader, emit=emit)
     opened = create(spec, atlas_loader=atlas_loader, emit=emit)
     try:
-        return job_handle(opened, imported)
+        handle = job_handle(opened, imported)
     except BaseException:
         opened.close()
         raise
+    log_script_start(opened.job.layout)
+    return handle

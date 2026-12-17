@@ -14,12 +14,14 @@ from pathlib import Path
 from typing import cast
 
 from langslice.core.jsonable import JsonObject, empty_object
+from langslice.gui.watch.seen import Seen, SeenPictures, from_base64
 from langslice.job.folder.layout import (
     EVENTS_FILE,
     JOB_DIRNAME,
     LOGS_DIR,
     held_image_folder,
 )
+from langslice.job.project import safe_name
 
 ENV = "LANGSLICE_CLAUDE_TRANSCRIPTS"
 OFF = "off"
@@ -32,6 +34,7 @@ ASSISTANT_LINE = b'"type":"assistant"'
 RESULT_LINE = b'"tool_result"'
 NOTICE_LINE = b"task-notification"
 NOTICE = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>.*?<status>([^<]+)</status>", re.DOTALL)
+OPENED = re.compile(r"Brain (.+?) opened: ")
 OWN_TOOLS = frozenset(
     {
         "Bash",
@@ -52,6 +55,8 @@ OWN_TOOLS = frozenset(
 )
 BACKGROUND_STARTED = ("running in background", "Command running in background")
 START_JOB = "start_job"
+WRITES = frozenset({"Write", "Edit", "MultiEdit"})
+CODE_MAX = 32_000
 AGENT = "Claude Code"
 VERSION_DIGITS = 2
 CLAUDE = "claude"
@@ -69,7 +74,8 @@ class Line(StrEnum):
 @dataclass(frozen=True)
 class Turn:
     """One assistant turn of a transcript: ``at`` when written, non-empty ``summaries``, the folders
-    its ``start_job`` calls name as ``opened``."""
+    its ``start_job`` calls name as ``opened``, the ``brain`` its other calls name, lower case, as
+    ``brains``, and the ids of all its calls as ``ids``, so their results go where they went."""
 
     at: str
     model: str
@@ -77,15 +83,19 @@ class Turn:
     messages: tuple[str, ...]
     opened: frozenset[str]
     calls: tuple[JsonObject, ...] = ()
+    brains: frozenset[str] = frozenset()
+    ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
 class Ended:
     """Results of the agent's own calls: each ended call holds ``id``, ``failed`` and
-    ``background``."""
+    ``background``, and a ``start_job``'s the name the server gave the brain as ``opened_as``
+    (a name two brains share gets a number there)."""
 
     at: str
     calls: tuple[JsonObject, ...]
+    seen: tuple[tuple[str, Seen], ...] = ()
 
 
 def projects_root() -> Path | None:
@@ -101,6 +111,13 @@ def projects_root() -> Path | None:
 def folder_key(path: str) -> str:
     """Write a folder path the way two spellings of it compare equal."""
     return path.replace("\\", "/").rstrip("/").lower()
+
+
+def brain_names(job_folder: Path) -> frozenset[str]:
+    """The names a LangSlice tool's ``brain`` may give the job: its folder's, or the images
+    folder's above a ``langslice`` folder, as written and as made safe."""
+    folder = job_folder.parent if job_folder.name == JOB_DIRNAME else job_folder
+    return frozenset({job_folder.name.lower(), folder.name.lower(), safe_name(folder.name).lower()})
 
 
 def job_folders(folder: Path, job_file: object) -> frozenset[str]:
@@ -161,6 +178,19 @@ def _opened(content: object) -> frozenset[str]:
     return frozenset(opened)
 
 
+def _brains(content: object) -> frozenset[str]:
+    """The brains the turn's calls name in their ``brain`` argument, lower case."""
+    named: set[str] = set()
+    for block in _objects(content):
+        if block.get("type") != Line.CALL:
+            continue
+        given = _objects([block.get("input")])
+        brain = given[0].get("brain") if given else None
+        if isinstance(brain, str) and brain:
+            named.add(brain.lower())
+    return frozenset(named)
+
+
 def _own_calls(content: object) -> tuple[JsonObject, ...]:
     """The agent's own tool calls in a turn (:data:`OWN_TOOLS`), as ``agent_call`` fields."""
     calls: list[JsonObject] = []
@@ -177,9 +207,25 @@ def _own_calls(content: object) -> tuple[JsonObject, ...]:
                 "background": bool(given.get("run_in_background")),
                 "path": str(given.get("file_path") or given.get("notebook_path") or ""),
                 "command": _ends(str(given.get("command") or "")),
+                **_written(name, given),
             }
         )
     return tuple(calls)
+
+
+def _written(tool: str, given: JsonObject) -> JsonObject:
+    """What a write of a file puts in it, for the window's editor: the file's ``code`` (a
+    ``Write``), or its change as ``-`` and ``+`` lines (an ``Edit``, ``diff`` true)."""
+    if tool not in WRITES:
+        return {}
+    if tool == "Write":
+        return {"code": str(given.get("content") or "")[:CODE_MAX], "diff": False}
+    edits = _objects(given.get("edits")) or [given]
+    lines: list[str] = []
+    for edit in edits:
+        lines += ["-" + line for line in str(edit.get("old_string") or "").splitlines()]
+        lines += ["+" + line for line in str(edit.get("new_string") or "").splitlines()]
+    return {"code": "\n".join(lines)[:CODE_MAX], "diff": True}
 
 
 def _ends(command: str, keep: int = 400) -> str:
@@ -187,22 +233,37 @@ def _ends(command: str, keep: int = 400) -> str:
     return command if len(command) <= 2 * keep else command[:keep] + "\n...\n" + command[-keep:]
 
 
-def _results(content: object) -> tuple[JsonObject, ...]:
-    """The results a user line carries: each call's id, whether it failed, or went to background."""
+def _pictures(said: object) -> list[Seen]:
+    """The pictures a call's result gave back to the model."""
+    found: list[Seen] = []
+    for part in _objects(said):
+        source = next(iter(_objects([part.get("source")])), empty_object())
+        if part.get("type") == "image" and source.get("type") == "base64":
+            picture = from_base64(str(source.get("data") or ""), str(source.get("media_type")))
+            if picture is not None:
+                found.append(picture)
+    return found
+
+
+def _results(content: object) -> tuple[tuple[JsonObject, ...], tuple[tuple[str, Seen], ...]]:
+    """The results a user line carries: each call's id, whether it failed, or went to
+    background; and the pictures each gave back, by call id."""
     ended: list[JsonObject] = []
+    seen: list[tuple[str, Seen]] = []
     for block in _objects(content):
         if block.get("type") != "tool_result":
             continue
         said = block.get("content")
+        seen += [(str(block.get("tool_use_id") or ""), one) for one in _pictures(said)]
         text = said if isinstance(said, str) else json.dumps(said)[:2000]
-        ended.append(
-            {
-                "id": str(block.get("tool_use_id") or ""),
-                "failed": bool(block.get("is_error")),
-                "background": any(phrase in text for phrase in BACKGROUND_STARTED),
-            }
-        )
-    return tuple(ended)
+        call: JsonObject = {
+            "id": str(block.get("tool_use_id") or ""),
+            "failed": bool(block.get("is_error")),
+            "background": any(phrase in text for phrase in BACKGROUND_STARTED),
+        }
+        opened = OPENED.search(text)
+        ended.append(call | {"opened_as": opened.group(1).lower()} if opened else call)
+    return tuple(ended), tuple(seen)
 
 
 def _ended(record: JsonObject) -> Ended | None:
@@ -210,8 +271,8 @@ def _ended(record: JsonObject) -> Ended | None:
     at = local_time(str(record.get("timestamp") or ""))
     if record.get("type") == "user":
         message = next(iter(_objects([record.get("message")])), empty_object())
-        calls = _results(message.get("content"))
-        return Ended(at, calls) if calls else None
+        calls, seen = _results(message.get("content"))
+        return Ended(at, calls, seen) if calls else None
     attachment = next(iter(_objects([record.get("attachment")])), empty_object())
     found = NOTICE.search(str(attachment.get("prompt") or ""))
     if found is None:
@@ -252,6 +313,12 @@ def _turn(line: bytes) -> Turn | Ended | None:
         messages=_said(content, Line.MESSAGE),
         opened=_opened(content),
         calls=_own_calls(content),
+        brains=_brains(content),
+        ids=frozenset(
+            str(block.get("id") or "")
+            for block in _objects(content)
+            if block.get("type") == Line.CALL
+        ),
     )
 
 
@@ -322,6 +389,16 @@ class TranscriptWords:
         self._since: float | None = None
         self._searched_at = float("-inf")
         self._readers: dict[Path, _Reader] = {}
+        self._folders: frozenset[str] = frozenset()
+        self._names: frozenset[str] = frozenset()
+        self._mine = True
+        self._own: set[str] = set()
+        self.seen = SeenPictures()
+
+    @property
+    def found(self) -> bool:
+        """Whether the job's transcript has been found."""
+        return self._job is not None
 
     def read(self, job_folder: Path, job_file: object, until: float) -> list[JsonObject]:
         """Read the records written since the last call, in order; empty until the job has made a
@@ -348,17 +425,26 @@ class TranscriptWords:
             ]
             if opening:
                 self._job, self._readers = reader, {}
+                self._folders, self._names = folders, brain_names(job_folder)
                 return self._records(turns[opening[0] :])
         return []
 
     def _records(self, turns: list[Turn | Ended]) -> list[JsonObject]:
+        """The job's records among *turns*: those from a turn that opens this job's folder or
+        names its brain, until a turn opens or names another brain; a result goes with its
+        call. The brain's name is the one the server gave it when it opened."""
         records: list[JsonObject] = []
         for turn in turns:
             if isinstance(turn, Ended):
-                records += [
-                    {"kind": "agent_call_end", **call, "at": turn.at} for call in turn.calls
-                ]
+                records += self._ended(turn)
                 continue
+            if turn.opened:
+                self._mine = bool(turn.opened & self._folders)
+            elif turn.brains:
+                self._mine = bool(turn.brains & self._names)
+            if not self._mine:
+                continue
+            self._own |= turn.ids
             if not self._started:
                 self._started = True
                 name = model_name(turn.model) or None
@@ -369,4 +455,20 @@ class TranscriptWords:
             ]
             records += [{"kind": "model", "text": text, "at": turn.at} for text in turn.messages]
             records += [{"kind": "agent_call", **call, "at": turn.at} for call in turn.calls]
+        return records
+
+    def _ended(self, turn: Ended) -> list[JsonObject]:
+        """The job's results among *turn*'s: those of calls its own turns made."""
+        records: list[JsonObject] = []
+        for call in dict.fromkeys(call for call, _ in turn.seen if call in self._own):
+            numbers = [self.seen.add(one) for named, one in turn.seen if named == call]
+            records.append({"kind": "agent_seen", "call": call, "numbers": numbers, "at": turn.at})
+        for call in turn.calls:
+            if str(call.get("id") or "") not in self._own:
+                continue
+            opened_as = call.get("opened_as")
+            if isinstance(opened_as, str):
+                self._names = frozenset({opened_as})
+            fields = {key: value for key, value in call.items() if key != "opened_as"}
+            records.append({"kind": "agent_call_end", **fields, "at": turn.at})
         return records

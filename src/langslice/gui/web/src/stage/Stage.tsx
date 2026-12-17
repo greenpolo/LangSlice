@@ -13,7 +13,7 @@ import { AnimatePresence, motion, useIsPresent } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DUR, EASE_IN_OUT, EASE_OUT, LAYOUT_SPRING } from '../ui/motion';
 import { useActs } from '../data/acts';
-import { partUrls, picture, regionUrl, snapEdge } from '../data/pictures';
+import { aspectOf, partUrls, picture, regionUrl, snapEdge } from '../data/pictures';
 import { short, useRun, type Row } from '../data/run';
 import { Act, actClass } from './Act';
 import { Picture } from './Picture';
@@ -23,9 +23,10 @@ const DWELL_MS = 2400;
 const DECK_DWELL_MS = 4000;
 const READY_WAIT_MS = 4000;
 const LARGE_MAX = 3;
-const STAGE_MAX_W = 1240;
+const STAGE_MAX_W = 2400;
 const GAP = 12;
 const NAME_H = 26;
+// A section's width over its height before any of its pictures is drawn (a coronal section).
 const ASPECT = 1.35;
 // From this many tiles an entrance is opacity and scale only (many blur filters cost).
 const MANY = 12;
@@ -38,7 +39,7 @@ type Geometry = { cols: number; width: number; height: number; edge: number; nam
 
 // Where n pictures go in the box: one row up to three (in a box wider than tall), else
 // the columns that make them largest; each row centred, the whole block centred.
-export function geometry(n: number, box: Box): Geometry {
+export function geometry(n: number, box: Box, aspect = ASPECT): Geometry {
   const width = Math.min(box.width, STAGE_MAX_W), height = box.height;
   const named = n <= 6;
   let best = { cols: 1, w: 0 };
@@ -47,12 +48,12 @@ export function geometry(n: number, box: Box): Geometry {
     const lines = Math.ceil(n / cols);
     const w = Math.min(
       (width - GAP * (cols - 1)) / cols,
-      ((height - GAP * (lines - 1)) / lines - (named ? NAME_H : 0)) * ASPECT,
+      ((height - GAP * (lines - 1)) / lines - (named ? NAME_H : 0)) * aspect,
     );
     if (w > best.w) best = { cols, w };
   }
   const w = Math.max(40, Math.floor(best.w));
-  const h = Math.floor(w / ASPECT);
+  const h = Math.floor(w / aspect);
   const tileH = h + (named ? NAME_H : 0);
   const lines = Math.ceil(n / best.cols);
   const top = (box.height - (lines * tileH + (lines - 1) * GAP)) / 2;
@@ -63,7 +64,7 @@ export function geometry(n: number, box: Box): Geometry {
     const left = (box.width - (inLine * w + (inLine - 1) * GAP)) / 2;
     places.push({ x: Math.round(left + (i % best.cols) * (w + GAP)), y: Math.round(top + line * (tileH + GAP)) });
   }
-  return { cols: best.cols, width: w, height: h, edge: snapEdge(w), named, places };
+  return { cols: best.cols, width: w, height: h, edge: snapEdge(Math.max(w, h)), named, places };
 }
 
 export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
@@ -73,7 +74,7 @@ export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
   const acts = useActs();
   const pointed = useRun(s => s.words?.pointed);
   if (!box) return null;
-  const g = geometry(shown.length, box);
+  const g = geometry(shown.length, box, aspectOf(job, shown, ASPECT));
   const prefix = commonPrefix(rows.map(row => short(row.id)));
   const many = shown.length > MANY;
   const named = new Set(pointed?.sections ?? []);
@@ -84,7 +85,7 @@ export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
         {shown.map((id, i) => {
           const row = byId.get(id);
           const at = g.places[i];
-          const pick = onPick && shown.length > 1 ? () => onPick(id) : undefined;
+          const pick = onPick ? () => onPick(id) : undefined;
           const act = acts.get(id);
           return (
             <motion.figure
@@ -110,7 +111,7 @@ export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
               }}
             >
               <div className="tile-picture" style={{ height: g.height }}>
-                <Picture id={id} urls={partUrls(job, id, g.edge, row?.render_key)} rank={i} label={short(id)}
+                <Picture job={job} id={id} urls={partUrls(job, id, g.edge, row?.render_key)} rank={i} label={short(id)}
                   reveal={act?.family === 'damage'} />
                 <AnimatePresence>
                   {regions.length > 0 && (
@@ -183,7 +184,7 @@ export function useDirector(job: number | null, wanted: string[], rows: Row[], b
     const go = () => {
       const { wanted: ids, box: b } = latest.current;
       if (!b || job === null || mine !== token.current) return;
-      const edge = geometry(ids.length, b).edge;
+      const edge = geometry(ids.length, b, aspectOf(job, ids, ASPECT)).edge;
       const urls = () => {
         const byId = new Map(latest.current.rows.map(r => [r.id, r]));
         return ids.flatMap(id => Object.values(partUrls(job, id, edge, byId.get(id)?.render_key)));

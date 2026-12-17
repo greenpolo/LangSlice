@@ -142,6 +142,9 @@ for: ask `job.section(name)` again after a write. For a script:
   step `method` and record engine, and the record's provenance `script`
   (`call`, `note`, `meta`, and `argv0`, the path of the running script); each
   write that lands is a `script_write` line in `logs/events.jsonl`;
+- a script file that opens a job (`open_job`, `create_job`) logs `script_start`
+  there with its source, and `script_end` when its process exits, so the
+  LangSlice window can show the script while it runs;
 - each outermost write is one write; `with job.writing():` makes several one.
 - each read first picks up what another writer saved (a running agent, a CLI
   call), so a section and a proposal's digest are taken from the job as it stands;
@@ -276,9 +279,10 @@ proposal is the section's result, not written: an affine alone its in-plane
 transform, with a displacement field the whole transform as its deformation,
 its inverse computed by LangSlice and its folding (the share of pixels with a
 Jacobian determinant of 0 or less) in the record's diagnostics.
-`unfold=True` smooths a folding displacement field with widening Gaussians
+`unfold=True` smooths a folding displacement field around its folds only, with widening Gaussians
 until every Jacobian determinant is at least 5% of the median. A space made
-before a write is stale after it (`STALE_INPUT` at `job.write`).
+before a write is stale after it (`STALE_INPUT` at `job.write`). `section.deformation_from(native_xy, unfold=True)` does the same for a
+full map of your own.
 
 ### A worked example
 
@@ -1031,6 +1035,9 @@ transform maps fixed points to moving points (ITK's convention):
      `metric(moving, fixed, weight)`, `regularizer` a callable of the
      velocity field. `refit_affine=True` and landmark pairs on an atlas plane
      fit in the plane's micrometres, the section taken at the atlas's scale.
+     On a GPU with the default metric and no regularizer each step after the
+     first three is one CUDA graph launch; the mixture weighting runs between
+     launches.
      `StalignMixture("classic" or "em", spreads=(1, 2, 5))` is STalign's
      EM mixture weighting as a `mixture`, one per fit (give `register` a method per section,
      `method=lambda section, plane: LDDMMRegistration(mixture=StalignMixture(...))`).

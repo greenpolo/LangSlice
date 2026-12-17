@@ -563,6 +563,7 @@ def _descend(
     import torch
     import torch.nn.functional as F
 
+    from langslice.engines.graphs import run_steps
     from langslice.engines.stackfit import losses
     from langslice.engines.stackfit.velocity import inverse_flow
 
@@ -606,77 +607,98 @@ def _descend(
     reach = reach.clamp_min(1e-12)
     pixel_weight = torch.full_like(observed, float(method.starting_weight))
     optimizer = torch.optim.SGD(velocity.parameters(), lr=step)
-    energies: dict[str, tuple[Any, Any]] = {}
+    field_points = None if pairs is None else tensor(pairs.field_points)[None]
+    fixed_points = None if pairs is None else tensor(pairs.fixed_points)
+    matched_held = torch.zeros_like(fixed_t)
+    energy_held = torch.zeros(2, dtype=dtype, device=device)
+
+    def iterate() -> None:
+        optimizer.zero_grad()
+        placed = points_t
+        if method.refit_affine:
+            assert moving_to_fixed is not None and from_moving is not None
+            into = from_moving @ torch.linalg.inv_ex(moving_to_fixed).inverse
+            placed = (lifted @ into[:dims, :dims].T + into[:dims, dims])[None]
+        moved = velocity.transform_points(placed)
+        unit = ((moved - origin) / reach * 2.0 - 1.0).reshape(sampled_shape)
+        read = F.grid_sample(
+            source, unit, mode="bilinear", padding_mode="border", align_corners=True
+        ).reshape(1, -1, height, width)
+        weight = observed * pixel_weight
+        if moving_held is not None:
+            landed = F.grid_sample(
+                moving_held, unit, mode="bilinear", padding_mode="border", align_corners=True
+            ).reshape(1, 1, height, width)
+            weight = weight * (landed.detach() >= 0.5).to(dtype)
+        matched = losses.intensity_matched(
+            read,
+            fixed_t,
+            weight,
+            order=method.contrast_order,
+            ridge=method.contrast_ridge,
+            hold_map=True,
+        )
+        total = weight.sum()
+        if metric is None:
+            compared = losses.mean_squares(matched * root, fixed_t * root, weight)
+        else:
+            compared = metric(matched * root, fixed_t * root, weight)
+        matching = compared.sum() * total / (2.0 * method.matching_sd**2)
+        smoothness = velocity.whitened_velocity.square().sum() * cell / (2.0 * sd_r**2)
+        energy = matching + smoothness
+        if field_points is not None and fixed_points is not None:
+            carried = inverse_flow(
+                field_points, velocity.velocity(), velocity.low_um, velocity.high_um
+            )[0]
+            landed = carried
+            if moving_to_fixed is not None and from_moving is not None:
+                into = moving_to_fixed @ torch.linalg.inv_ex(from_moving).inverse
+                landed = carried @ into[:2, :2].T + into[:2, 2]
+            miss = landed - fixed_points
+            energy = energy + miss.square().sum() / (2.0 * method.landmark_sd_um**2)
+        if regularizer is not None:
+            energy = energy + regularizer(velocity)
+        energy.backward()
+        optimizer.step()
+        if method.refit_affine:
+            assert moving_to_fixed is not None and moving_to_fixed.grad is not None
+            with torch.no_grad():
+                gradient = moving_to_fixed.grad[:dims]
+                if control is not None:
+                    gradient = gradient * control.multipliers(gradient)
+                moving_to_fixed[:dims, :dims] -= (
+                    affine_rates[0] / STEPS.affine_slowdown * gradient[:, :dims]
+                )
+                moving_to_fixed[:dims, dims] -= (
+                    affine_rates[1] / STEPS.affine_slowdown * gradient[:, dims]
+                )
+                moving_to_fixed.grad = None
+        with torch.no_grad():
+            matched_held.copy_(matched)
+            energy_held.copy_(torch.stack([matching, smoothness]))
+
+    energies: dict[str, Any] = {}
+
+    def after(iteration: int) -> None:
+        if iteration == 0:
+            energies["first"] = energy_held.clone()
+        due = iteration - method.mixture_start
+        if method.mixture is not None and due >= 0 and due % method.mixture_every == 0:
+            residual = matched_held - fixed_t
+            pixel_weight.copy_(method.mixture(residual, fixed_t, observed).matching.detach())
+
+    count = int(method.iterations)
     with gpu_turn(device) as turn:
-        for iteration in range(int(method.iterations)):
-            optimizer.zero_grad()
-            if method.refit_affine:
-                assert moving_to_fixed is not None and from_moving is not None
-                into = from_moving @ torch.linalg.inv(moving_to_fixed)
-                points_t = (lifted @ into[:dims, :dims].T + into[:dims, dims])[None]
-            moved = velocity.transform_points(points_t)
-            unit = ((moved - origin) / reach * 2.0 - 1.0).reshape(sampled_shape)
-            read = F.grid_sample(
-                source, unit, mode="bilinear", padding_mode="border", align_corners=True
-            ).reshape(1, -1, height, width)
-            weight = observed * pixel_weight
-            if moving_held is not None:
-                landed = F.grid_sample(
-                    moving_held, unit, mode="bilinear", padding_mode="border", align_corners=True
-                ).reshape(1, 1, height, width)
-                weight = weight * (landed.detach() >= 0.5).to(dtype)
-            matched = losses.intensity_matched(
-                read,
-                fixed_t,
-                weight,
-                order=method.contrast_order,
-                ridge=method.contrast_ridge,
-                hold_map=True,
-            )
-            total = weight.sum()
-            if metric is None:
-                compared = losses.mean_squares(matched * root, fixed_t * root, weight)
-            else:
-                compared = metric(matched * root, fixed_t * root, weight)
-            matching = compared.sum() * total / (2.0 * method.matching_sd**2)
-            smoothness = velocity.whitened_velocity.square().sum() * cell / (2.0 * sd_r**2)
-            energy = matching + smoothness
-            if pairs is not None:
-                carried = inverse_flow(
-                    tensor(pairs.field_points)[None],
-                    velocity.velocity(),
-                    velocity.low_um,
-                    velocity.high_um,
-                )[0]
-                landed = carried
-                if moving_to_fixed is not None and from_moving is not None:
-                    into = moving_to_fixed @ torch.linalg.inv(from_moving)
-                    landed = carried @ into[:2, :2].T + into[:2, 2]
-                miss = landed - tensor(pairs.fixed_points)
-                energy = energy + miss.square().sum() / (2.0 * method.landmark_sd_um**2)
-            if regularizer is not None:
-                energy = energy + regularizer(velocity)
-            energy.backward()
-            optimizer.step()
-            if method.refit_affine:
-                assert moving_to_fixed is not None and moving_to_fixed.grad is not None
-                with torch.no_grad():
-                    gradient = moving_to_fixed.grad[:dims]
-                    if control is not None:
-                        gradient = gradient * control.multipliers(gradient)
-                    moving_to_fixed[:dims, :dims] -= (
-                        affine_rates[0] / STEPS.affine_slowdown * gradient[:, :dims]
-                    )
-                    moving_to_fixed[:dims, dims] -= (
-                        affine_rates[1] / STEPS.affine_slowdown * gradient[:, dims]
-                    )
-                    moving_to_fixed.grad = None
-            energies.setdefault("first", (matching.detach(), smoothness.detach()))
-            energies["last"] = (matching.detach(), smoothness.detach())
-            due = iteration - method.mixture_start
-            if method.mixture is not None and due >= 0 and due % method.mixture_every == 0:
-                residual = (matched - fixed_t).detach()
-                pixel_weight = method.mixture(residual, fixed_t, observed).matching.detach()
+        run_steps(
+            iterate,
+            count,
+            torch.device(device),
+            metric is None and regularizer is None,
+            lambda k: after(k - 1) if k else None,
+        )
+        if count:
+            after(count - 1)
+            energies["last"] = energy_held
     record: dict[str, Any] = {
         "kernel_um": method.kernel_um,
         "displacement_um": method.displacement_um,
@@ -737,8 +759,10 @@ class _StepControl:
         turned = gradient * self.before
         shrunk = (self.scale * VOLUME.step_shrink).clamp_min(VOLUME.step_floor)
         grown = (self.scale * VOLUME.step_growth).clamp_max(1.0)
-        self.scale = torch.where(turned < 0, shrunk, torch.where(turned > 0, grown, self.scale))
-        self.before = gradient.clone()
+        self.scale.copy_(
+            torch.where(turned < 0, shrunk, torch.where(turned > 0, grown, self.scale))
+        )
+        self.before.copy_(gradient)
         return self.scale
 
 

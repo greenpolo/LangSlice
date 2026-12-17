@@ -25,6 +25,7 @@ from langslice.job.exports.formats import EXPORTERS, GROUPS
 
 MIN_LANDMARKS = 100
 MENU = frozenset(item.name for item in EXPORTERS if item.group is not None)
+STOPPED = "The export stopped on an unexpected error; the window's console has its report."
 
 
 class ExportError(ValueError):
@@ -115,7 +116,11 @@ class Exports:
         return heard
 
     def _work(self, folder: Path, kind: str, landmarks: int) -> None:
+        """Write one export and record how it ended. An error no exporter is known to raise
+        still ends it as failed (and goes on to the thread's report), so the brain is never
+        left "still being written"."""
         started = time.perf_counter()
+        done = ExportState(state=ExportStatus.FAILED, format=kind, message=STOPPED)
         try:
             written = self._run(folder, kind, landmarks, self._progress(folder))
             done = ExportState(
@@ -130,10 +135,11 @@ class Exports:
         except IMAGE_FAILURES as exc:
             message = str(exc) or type(exc).__name__
             done = ExportState(state=ExportStatus.FAILED, format=kind, message=message)
-        seconds = round(time.perf_counter() - started, 1)
-        with self._lock:
-            began = self._states[folder].started
-            self._states[folder] = replace(done, started=began, seconds=seconds)
+        finally:
+            seconds = round(time.perf_counter() - started, 1)
+            with self._lock:
+                began = self._states[folder].started
+                self._states[folder] = replace(done, started=began, seconds=seconds)
 
 
 def export_menu() -> list[dict[str, object]]:

@@ -157,18 +157,41 @@ def curvature_factor(
     """``1.1 / G``, ``G`` the matching term's curvature scale; 0 when ``G`` is not positive and
     finite. The caller multiplies it by the matching variance.
     """
-    scale = _matching_curvature(fixed, source, points, pixel_um)
+    return _factor(_matching_curvature(fixed, source, _sampled(source, points), pixel_um))
+
+
+def _factor(scale: float) -> float:
+    """:func:`curvature_factor` of the curvature scale *scale*."""
     return STEPS.curvature_reference / scale if np.isfinite(scale) and scale > 0 else 0.0
 
 
+def _matching_terms(
+    fixed: np.ndarray,
+    source: SourceGrid,
+    points: np.ndarray,
+    pixel_um: tuple[float, float],
+    matching_sd: float,
+) -> tuple[float, np.ndarray | None]:
+    """:func:`curvature_factor` and :func:`_matching_tensors` from one sampling of the source at
+    *points*, which is freed before the caller goes on.
+    """
+    sampled = _sampled(source, points)
+    factor = _factor(_matching_curvature(fixed, source, sampled, pixel_um))
+    return factor, _matching_tensors(fixed, source, sampled, matching_sd)
+
+
 def _matching_curvature(
-    fixed: np.ndarray, source: SourceGrid, points: np.ndarray, pixel_um: tuple[float, float]
+    fixed: np.ndarray,
+    source: SourceGrid,
+    sampled: tuple[np.ndarray, np.ndarray],
+    pixel_um: tuple[float, float],
 ) -> float:
     """STalign's curvature scale of the matching term: the fixed image's variance times the mean
-    over source channels of the moved source's gradient energy over its variance.
+    over source channels of the moved source's gradient energy over its variance. *sampled* is
+    :func:`_sampled` at the fixed pixels.
     """
     height, width = fixed.shape[1:]
-    values, _gradient = _sampled(source, points)
+    values = sampled[0]
     variance = float(sum(np.var(c) for c in fixed.reshape(fixed.shape[0], -1) if np.ptp(c) > 0))
     terms = [
         _gradient_energy(moved.reshape(height, width), pixel_um) / np.var(moved)
@@ -191,18 +214,22 @@ class Landmarks:
 
 
 def _matching_tensors(
-    fixed: np.ndarray, source: SourceGrid, points: np.ndarray, matching_sd: float
+    fixed: np.ndarray,
+    source: SourceGrid,
+    sampled: tuple[np.ndarray, np.ndarray],
+    matching_sd: float,
 ) -> np.ndarray | None:
     """``(n, 3)``: ``(S00, S01, S11)`` of the matching term's Gauss-Newton curvature at each point
-    (every matching weight 1, a perfectly correlated source); None without curvature.
+    (every matching weight 1, a perfectly correlated source), from :func:`_sampled` at the points;
+    None without curvature.
     """
-    values, gradient = _sampled(source, points)
+    values, gradient = sampled
     variance = float(sum(np.var(c) for c in fixed.reshape(fixed.shape[0], -1) if np.ptp(c) > 0))
     spread = values.var(axis=1)
     used = [k for k in range(values.shape[0]) if spread[k] > 0 and np.ptp(source.values[k]) > 0]
     if not used or variance <= 0:
         return None
-    tensor = np.zeros((len(points), 3))
+    tensor = np.zeros((values.shape[1], 3))
     for k in used:
         g = gradient[k]
         tensor += np.stack((g[:, 0] * g[:, 0], g[:, 0] * g[:, 1], g[:, 1] * g[:, 1]), 1) / spread[k]
@@ -233,14 +260,11 @@ class _Curvature:
 
     def __init__(
         self,
-        fixed: np.ndarray,
-        source: SourceGrid,
+        tensor: np.ndarray | None,
         points: np.ndarray,
         nodes: list[np.ndarray],
-        matching_sd: float,
-        landmarks: Landmarks | None = None,
+        landmarks: Landmarks | None,
     ) -> None:
-        tensor = _matching_tensors(fixed, source, points, matching_sd)
         self.nodes = nodes
         self.moments: np.ndarray | None = None
         self.box = (0, 0, 0, 0)
@@ -359,10 +383,10 @@ def stable_step(
     *pixel_um* the fixed pixel's sides (row, column) in the source's micrometres too, *nodes*
     the velocity grid's and *kernel* its smoothing kernel; *landmarks* add their curvature.
     """
-    factor = curvature_factor(fixed, source, points, pixel_um)
+    factor, tensor = _matching_terms(fixed, source, points, pixel_um, matching_sd)
     step = STEPS.velocity_step * (matching_sd**2 * factor if factor > 0 else 1.0)
     cell = float(np.prod([axis[1] - axis[0] for axis in nodes]))
-    curvature = _Curvature(fixed, source, points, nodes, matching_sd, landmarks)
+    curvature = _Curvature(tensor, points, nodes, landmarks)
     largest = _largest_eigenvalue(curvature, kernel, time_steps) + cell / regularizer_sd**2
     if largest > 0 and step * largest > STEPS.step_limit:
         step = STEPS.step_limit / largest
@@ -388,11 +412,10 @@ def affine_steps(
     column) order: *to_moving* takes *points* to the moving space, *linear* is ``L``, and
     *landmarks* are the moving points of landmark pairs.
     """
-    factor = curvature_factor(fixed, source, points, pixel_um)
+    factor, tensor = _matching_terms(fixed, source, points, pixel_um, matching_sd)
     scale = matching_sd**2 * factor if factor > 0 else 1.0
     steps = np.array([STEPS.linear_step * scale, STEPS.translation_step * scale])
     hessian = np.zeros((2, 3, 2, 3))
-    tensor = _matching_tensors(fixed, source, points, matching_sd)
     if tensor is not None:
         back = np.linalg.inv(to_moving[:2, :2])
         tensors = np.stack(

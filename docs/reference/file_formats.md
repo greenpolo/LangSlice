@@ -36,7 +36,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
   layers/               the layers a script left through job.context (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
                         door, every agent CLI command, the built-in agent's session and model
-                        turns, a script_write line per write a script's job.context landed),
+                        turns, a script_write line per write a script's job.context landed,
+                        a script's script_start and script_end),
                         replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
                         engine.log (what the registration engines printed while they fit),
@@ -483,6 +484,8 @@ follow the job through it.
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
 | `migrated` | a job folder of state format 5, 6, 7, 8 or 9 was written again at format 10 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`, `state_8_to_9`, `state_9_to_10`) |
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
+| `script_start` | a script file opened the job through `langslice.open_job` or `create_job` (once per process and job folder) | `script` (its absolute path), `pid`, `source` (the file's text, its first 32,000 characters), `cut` (whether it was longer) |
+| `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
 | `call` | an agent CLI command, a script run with `langslice job FOLDER python`, or a script the built-in agent runs, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |

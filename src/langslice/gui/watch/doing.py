@@ -82,7 +82,7 @@ def agent_doing(tool: str, words: str, path: str, command: str) -> Doing:
         if path.endswith(".py"):
             return Doing("writing", said or "Writing a script")
         return Doing("writing", said or "Writing a file")
-    if tool in ("TaskOutput", "BashOutput"):
+    if tool in ("TaskOutput", "BashOutput", "wait", "write_stdin"):
         return Doing("waiting", said or "Waiting for a script")
     if tool in ("TaskStop", "KillShell"):
         return Doing("stopping", said or "Stopping a script")
@@ -98,6 +98,8 @@ def agent_doing(tool: str, words: str, path: str, command: str) -> Doing:
         return Doing("writing", said or "Writing a script")
     if READING.search(command):
         return Doing("reading", said or "Reading files")
+    if tool == "exec":
+        return Doing("shell", said or "Running code")
     return Doing("shell", said or "Running a command")
 
 

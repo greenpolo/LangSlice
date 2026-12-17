@@ -170,24 +170,48 @@ project`; the window starts no run, and imports none.
 
 ## Run
 
-Until the first job appears, **Run** links to the setup step you need.
-Once a job exists, the cards across the top show each brain's agent,
-status and progress. **Check** counts sections the agent has viewed.
-Hover over a bar for the count. During a fit or search, the count beside
-the operation refers to its own candidates.
+Until the first job appears, **Run** links to the setup step you need. Once a
+job exists, **Run** is one stage that shows what the agent is working on, and
+little else.
 
-**Follow active agent** switches brains as the agents work. Choose an
-agent by name to follow just that agent. Click a brain's card to stay
-on it until you change this setting. While you're inspecting a section,
-a picture or a review, automatic switching pauses.
+- **The stage** shows the sections the agent works on, drawn under their
+  current registration and redrawn as it writes them: the sections its scripts
+  write (a script's writes within 6 s of each other join, keeping the latest
+  six), the ones an engine fits, the ones its tools name, and every section
+  before it names any and once it has submitted. Between calls, the sections
+  its words name. A set stays at least 2.4 s (a grid 4 s) before the next.
+- **What it looked at.** The pictures the agent looked at last, as it saw
+  them (what a LangSlice tool returned, what it drew and opened itself), wait
+  in a tray at the bottom right; click it to lay them out on the stage.
+- **The editor.** While the agent runs one of its own scripts, or writes or
+  changes a file, a glass editor opens on the left with the code (a change as
+  its removed and added lines) and moves the sections to the right. It closes
+  3.2 s after the script ends. A script the agent moved on from while it runs
+  (2.5 s after it began) leaves the editor for a pill.
+- **The bubble** at the bottom left holds the agent's latest words and how
+  long ago it said them. The line under it says what the agent is doing: the
+  script it runs and for how long, the pictures it is looking at, a tool's
+  title, or *Submitted*. A pill for each script, engine (a fit, a warp, a
+  search) or background command still running behind the agent shows its name,
+  its progress (*n of N*, or *n saved* for a script's writes) and its time.
+- **The foot** has each brain's progress: **Placed**, **Aligned** and
+  **Warped** count the sections that have reached each step the job asks for.
+  An *initial* position comes from the job's starting spacing and doesn't count
+  as placed. **Activity** opens the log as a sheet on the right.
+- **Agents.** With two agents or more, a row of pills at the top names them;
+  the stage follows the one chosen, else the first one working, and moves to
+  the brain that agent is on. Without a project, the stage moves to the next
+  listed job that runs once the shown one is submitted or fails.
 
-## The agent viewer
-
-The current operation and the **Activity log** share the left column.
-The operation shows elapsed time and, when available, a count. For
-uncounted operations the progress bar uses earlier durations of the same
-operation in this job as an estimate, or sweeps if there's no estimate.
-The latest message appears above the log when available.
+The person can take the view. A section clicked opens deep-zoomable under its
+current registration, with its atlas borders (`B`) and their opacity, the
+region names under the pointer (`N`) and a fit (`0`); it is redrawn as the
+agent writes it, and **Review** opens it in **Review & export**
+([below](#review-and-export)). A picture clicked in the tray's layout fills the
+stage (scroll to zoom, drag to pan); a brain clicked in the foot shows all its
+sections. **Return to agent view** or `Esc` gives the stage back. While the
+view is taken, or after the person chose a brain, the stage doesn't move to
+another brain until they return. The bubble is hidden while the view is taken.
 
 The log lists messages, reasoning summaries, tool calls and pictures.
 Expand a call to see its name and inputs. Repeated calls can share one
@@ -195,36 +219,21 @@ entry. Click a section name or choose from a call's section list to see
 it. Open a picture to see its caption. Scroll back through earlier entries
 without losing the current task. **Latest activity** resumes scrolling.
 
-**Agent focus** shows up to four sections per page. The agent's calls and
-references to sections determine which ones appear. **All sections**
-lets you page through the whole brain. The progress bars count the
-sections that have reached each requested registration step. An *initial*
-position comes from the job's starting spacing and doesn't count as placed.
-
-- **2D** shows atlas outlines over the sections and an atlas strip above
-  the cutting axis. A grid caption omits the shared filename prefix.
-  Hover for the full name. Click a picture or a section on the cutting
-  axis to inspect it. **Resume** or `f` returns to the agent's focus.
-- **3D** shows the atlas surface with the focused sections alongside it.
-  The window remembers your choice of 2D or 3D. The surface comes from
-  the atlas's BrainGlobe root mesh. It shows each placed section at its
-  current linear placement and section thickness (10 µm if unknown,
-  marked *assumed*). Sections with initial positions don't appear
-  inside the brain. Before alignment, each section is centred at its
-  pixel size. The server uses the same tissue mask as in 2D. Sections
-  are opaque, with focused sections highlighted. Drag to rotate, scroll
-  to zoom and click a section to inspect it.
-- **Review** or `r` opens the first section on the current page in
-  **Review & export** ([below](#review-and-export)).
-
 The agent's words come from LangSlice's own agent trace when the job folder
 holds one. For a run by Claude Code they come from Claude Code's transcript
 of the session, read while it is written: LangSlice looks under
 `~/.claude/projects` for the session (or subagent) whose `start_job` call
 names the job's folder, and shows its messages and reasoning summaries from
-that call on. It reads those files and writes nothing;
-`LANGSLICE_CLAUDE_TRANSCRIPTS` names another folder, or `off`. Other apps'
-runs show their tool calls only.
+that call on, and the pictures its tool results carry. For a run by Codex they
+come from Codex's session files (`$CODEX_HOME/sessions`, `~/.codex/sessions`,
+and a `codex_home/sessions` folder in the job folder's parents up to four
+levels): the session whose `start_job` call names the job's folder, its
+messages, the pictures its calls returned, its commands and its file changes,
+each kept with the brain the agent was working on (its last `start_job`, or a
+call's `brain` argument). It reads those files and writes nothing;
+`LANGSLICE_CLAUDE_TRANSCRIPTS` and `LANGSLICE_CODEX_SESSIONS` name another
+folder, or `off`. Other apps' runs show their tool calls only. The window keeps
+the newest 400 pictures of a job's agent in memory (`GET jobs/<n>/seen/<k>`).
 
 Most of an agent's work happens in its own scripts, so the window reads two
 more sources for what it is doing (`gui/watch/doing.py`). From the
@@ -239,7 +248,12 @@ done, a search's candidate depths and angles). Both become calls of the
 viewer's with an `activity` (`script`, `writing`, `waiting`, `looking`,
 `reading`, `stopping`, `web`, `shell`, `fit`, `warp`, `search`) and a plain
 title; an engine's progress comes as `progress` items with `done` and
-`total`.
+`total`. A script that opens a job with `langslice.open_job` or `create_job`
+writes a `script_start` line (its path, its process id and its source, up to
+32,000 characters) and, when it exits, a `script_end` line (whether an
+uncaught exception ended it); the window shows the script running from the
+one to the other, and ends it sooner if its process is gone. Its writes
+(`script_write`) count as its progress.
 
 The window is neutral around the pictures, with one accent colour for what
 is happening now; it is light or dark as the slides' glass is. The agent's own words are set in a serif face, the
@@ -254,7 +268,9 @@ comments, to their own file, and the exported files.
 registration, one at a time, with the atlas borders over them. The left
 column chooses the brain (the project's brains that have a job) and lists its
 sections in stack order, each with its position and a badge counting its open
-comments. Opened without a project, the tab shows the job open in the viewer.
+comments. Coming back from **Run**, which follows the agent, the tab returns to
+the brain and section you left, with the borders and names as you set them.
+Opened without a project, the tab shows the job open in the viewer.
 
 The section zooms from the whole section down to its image file's own pixels.
 Drag to pan; scroll, pinch or double-click to zoom (Shift+double-click zooms
@@ -340,10 +356,8 @@ address, reachable only from this computer. The agent viewer watches the job fol
 (`logs/events.jsonl`, `views.jsonl`, `state.json`,
 `job.json`, and a coding agent's live transcript; see
 [file formats](../reference/file_formats.md)) four times a second while a page looks at the
-job, and serves only the folders it lists. The sections' pictures, the cutting axis's
-thumbnails, and the 3D view's sections (their thumbnails' corners,
-`GET jobs/<n>/space`) and atlas brain (its BrainGlobe root mesh and its
-cross-sections, `GET jobs/<n>/shell`), all in the 3D view's frame, are made by the window itself, with LangSlice's own picture code,
+job, and serves only the folders it lists. The sections' pictures and their
+thumbnails are made by the window itself, with LangSlice's own picture code,
 from the job's settings, images, state and saved deformations, without
 opening the job: nothing is written to the folder. The pictures are kept in
 memory and drawn again only when a section's registration changes.

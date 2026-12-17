@@ -31,14 +31,14 @@ function ready(urls: PartUrls): Images | null {
   return images;
 }
 
-export function Picture({ id, urls, rank, label, reveal = false }: {
-  id: string; urls: PartUrls; rank: number; label: string; reveal?: boolean;
+export function Picture({ job, id, urls, rank, label, reveal = false }: {
+  job: number; id: string; urls: PartUrls; rank: number; label: string; reveal?: boolean;
 }) {
   // The exact parts if they are ready, else the section's newest tissue until they are.
   const [sets, setSets] = useState<Drawn[]>(() => {
     const exact = ready(urls);
     if (exact) return [{ key: urls.tissue, images: exact, n: 0 }];
-    const any = newestOf(id);
+    const any = newestOf(job, id);
     return any ? [{ key: '', images: { tissue: any }, n: 0 }] : [];
   });
   const count = useRef(1);

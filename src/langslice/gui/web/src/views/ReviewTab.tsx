@@ -20,6 +20,16 @@ import { DeepZoom } from './DeepZoom';
 import './review.css';
 
 const OPACITY = { initial: 0.85, min: 0.15 };
+// What the person last reviewed and how, kept while the window is open: Run follows the
+// agent from brain to brain, so coming back here returns to the brain and section left.
+const kept = { job: null as number | null, section: '', borders: true, names: true, opacity: OPACITY.initial };
+
+// Open this tab on a section of a job (the Run tab's Review): what the person asked for wins
+// over the brain reviewed last.
+export function openReview(job: number | null, section: string) {
+  if (job !== null) Object.assign(kept, { job, section });
+  go({ tab: 'review', section });
+}
 
 export function ReviewTab({ projectMode }: { projectMode: boolean }) {
   const nav = useNav();
@@ -35,18 +45,39 @@ export function ReviewTab({ projectMode }: { projectMode: boolean }) {
     : []), [projectMode, project, run]);
   const brain = brains.find(b => run?.brains[b]?.job === job) ?? '';
 
-  // The shown job is a brain of this project's, the first one when none of them is.
+  // Once the job named in the address is applied: the brain reviewed last, else the shown
+  // job if it is a brain of this project's, else the first one.
+  const jobsKnown = useRun(s => s.jobs !== null);
+  const arrived = useRef(false);
+  const returning = useRef<number | null>(null);
   useEffect(() => {
-    if (!projectMode || !run || !brains.length || brain) return;
+    if (!projectMode || !run || !brains.length || !jobsKnown || job === null) return;
+    if (!arrived.current) {
+      arrived.current = true;
+      const back = kept.job !== null && brains.some(b => run.brains[b]?.job === kept.job) ? kept.job : null;
+      if (back !== null && back !== job) {
+        returning.current = back;
+        chooseJob(back);
+        go({ section: kept.section });
+        return;
+      }
+    }
+    if (brain || returning.current !== null) return;
     const first = run.brains[brains[0]]?.job;
     if (first != null) chooseJob(first);
-  }, [projectMode, run, brains, brain]);
+  }, [projectMode, run, brains, brain, jobsKnown, job]);
+  useEffect(() => {
+    if (returning.current !== null && job !== returning.current) return;
+    returning.current = null;
+    if (brain) { kept.job = job; kept.section = nav.section; }
+  }, [brain, job, nav.section]);
 
   const index = Math.max(0, rows.findIndex(r => r.id === nav.section));
   const row = rows[Math.min(index, rows.length - 1)];
-  const [borders, setBorders] = useState(true);
-  const [opacity, setOpacity] = useState(OPACITY.initial);
-  const [names, setNames] = useState(true);
+  const [borders, setBorders] = useState(kept.borders);
+  const [opacity, setOpacity] = useState(kept.opacity);
+  const [names, setNames] = useState(kept.names);
+  useEffect(() => { Object.assign(kept, { borders, opacity, names }); }, [borders, opacity, names]);
   const [commenting, setCommenting] = useState(false);
   const [fit, setFit] = useState(0);
   const prefix = commonPrefix(rows.map(r => short(r.id)));

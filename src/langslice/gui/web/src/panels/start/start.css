@@ -275,7 +275,7 @@
 .pool-head { justify-content: start; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: var(--size-sm); }
 .pool-head h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--name); overflow-wrap: anywhere; }
 .pool-head button { display: flex; margin-left: auto; }
-.agent-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.agent-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .agent-settings label { min-width: 0; font-size: var(--size-xs); color: var(--muted); }
 .agent-settings select { margin-top: 4px; font-size: var(--size-sm); }
 .brain-chip {

@@ -26,6 +26,24 @@ class Batch:
 
 BATCH = Batch()
 
+SCRIPT_WRITE = "script_write"
+
+
+@dataclass(frozen=True)
+class Writes:
+    """How a script's writes move the focus.
+
+    A script that writes its sections one by one (a warp loop) writes them within *gap_s* of each
+    other: those writes join, and the focus keeps the latest *kept* of them (a single write keeps
+    every section it named).
+    """
+
+    gap_s: float = 6.0
+    kept: int = 6
+
+
+WRITES = Writes()
+
 
 @dataclass(frozen=True)
 class Focus:
@@ -111,3 +129,43 @@ def joined(before: Focus | None, new: Focus, gap_s: float | None) -> Focus:
     return Focus(
         tuple(dict.fromkeys(before.sections + new.sections)), new.tool, new.call, before.at
     )
+
+
+def written_focus(record: JsonObject, before: Focus | None, gap_s: float | None) -> Focus | None:
+    """The focus a ``script_write`` or ``work_start`` line sets: the sections it names; a script's
+    write within :attr:`Writes.gap_s` (*gap_s*) of the same process's previous write joins it.
+    None when it names no section."""
+    sections = tuple(dict.fromkeys(str(s) for s in _named(record.get("sections"))))
+    if not sections:
+        return None
+    kind = str(record.get("kind") or SCRIPT_WRITE)
+    call = record.get("call")
+    call_id = None if call is None else str(call)
+    at = record.get("at")
+    started = at if isinstance(at, str) else None
+    follows = (
+        kind == SCRIPT_WRITE
+        and before is not None
+        and before.tool == SCRIPT_WRITE
+        and _process(before.call) == _process(call_id)
+        and gap_s is not None
+        and gap_s <= WRITES.gap_s
+    )
+    if follows and before is not None:
+        sections = tuple(dict.fromkeys(before.sections + sections))[
+            -max(WRITES.kept, len(sections)) :
+        ]
+    return Focus(sections, kind, call_id, started)
+
+
+def _process(call: str | None) -> str | None:
+    """The process a script's write came from: its call id without the write's number
+    (``script-<pid>-<n>`` is ``script-<pid>``), since each outermost write is a call of its own."""
+    if call is None:
+        return None
+    head, _sep, tail = call.rpartition("-")
+    return head if head and tail.isdigit() else call
+
+
+def _named(value: object) -> list[object]:
+    return value if isinstance(value, list) else []

@@ -38,7 +38,7 @@ from langslice.engines.stain import (
     RANDOM_SEED,
 )
 from langslice.runtime import executor
-from langslice.runtime.slots import gpu_turn, on_gpu, retried_on_oom
+from langslice.runtime.slots import gpu_turn, on_gpu, release_cached_gpu_memory, retried_on_oom
 
 logger = logging.getLogger(__name__)
 
@@ -380,7 +380,7 @@ def _run_affine(
                 matrix = registration.get_affine_matrix()[0].detach().cpu().double().numpy()
             del registration, fixed, moving
             if on_gpu(device):
-                torch.cuda.empty_cache()
+                release_cached_gpu_memory()
             return matrix
 
     matrix, _retries = retried_on_oom(on_gpu(device), fit_once)
@@ -568,7 +568,7 @@ def _run_warp(
             inverse_mm = inverse[0].detach().cpu().double().numpy() * to_mm
             del registration, fixed, moving
             if on_gpu(device):
-                torch.cuda.empty_cache()
+                release_cached_gpu_memory()
             return forward_mm, inverse_mm
 
     (forward_mm, inverse_mm), retries = retried_on_oom(on_gpu(device), fit_once)

@@ -1,8 +1,11 @@
 # `gui/`: the LangSlice window
 
 A loopback page with Projects and a project's Setup, Run and Review & export
-tabs. Run shows the project's brains, the current work, an activity log and a
-2D or 3D viewer; Review & export shows one section at a time, deep-zoomable
+tabs. Run is one stage that shows what the agent is working on (the sections
+it writes, fits or names, drawn live and deep-zoomable when clicked; the code
+of the script it runs; the pictures it looked at, in a tray; its latest words
+in a bubble; what still runs behind it), each brain's progress under it and
+the activity log on demand; Review & export shows one section at a time, deep-zoomable
 with its atlas borders, takes review comments and writes the exports. The page is a React app in `web/`
 built into `static/` (fixed names, no inline script or style, so the content
 policy stays `'self'`); the build is committed, so installing LangSlice needs no
@@ -17,16 +20,18 @@ Node. The user's page is `docs/developers/gui.md`.
 - `watch/`: what the window learns from files: a project's file and the
   projects opened on this computer (`projects.py`, with what a chosen folder
   holds), and a job folder's (`jobs.py`, the
-  agent's focus, its words and its own calls from the transcript and what
-  they point at (`pointing.py`), what it is doing in plain words (`doing.py`),
-  the review comments).
+  agent's focus, its words, its own calls and the pictures it looked at, from
+  a Claude Code transcript (`transcripts.py`) or a Codex session
+  (`codex.py`), kept by `seen.py`, what they point at (`pointing.py`), what it
+  is doing in plain words (`doing.py`), the scripts it runs from their
+  `script_start` and `script_end` lines (`langslice.job.script_run`), the
+  review comments).
 - `pictures/`: the pictures the window shows, drawn from the core's layers
   (`render.py` queues and keeps them; the overlay as parts `parts.py`; the
-  thumbnails and the 3D view's cut-outs in the calm and paper tones
-  `drawing.py`), Review's deep-zoom tiles (`tiles.py`, over
-  `core/pictures/tiles.py`) and the atlas borders over them as vector rings
-  (`outlines.py`), the 3D view's numbers (`space.py`), and the
-  thumbnails of a project's image files (`files.py`).
+  thumbnails and the dark and paper looks `drawing.py`), Review's deep-zoom
+  tiles (`tiles.py`, over `core/pictures/tiles.py`) and the atlas borders over
+  them as vector rings (`outlines.py`), and the thumbnails of a project's
+  image files (`files.py`).
 - `forms/`: the Setup page's edits and choices (`projects.py`), the models
   of the agent programs the Agents step offers (`models.py`), what the
   person is looking at, written for the agent (`looking.py`), and the
@@ -34,15 +39,14 @@ Node. The user's page is `docs/developers/gui.md`.
 - `web/src/`: `data/` (the polled stores, `run.ts` for jobs and `projects.ts`
   for projects, and the picture loader), `ui/`
   (controls, motion, the sheet dialog, the window's CSS), `stage/` (what the views share: the
-  section pictures, the cutting axis, the speaker, the 3D stage, and `deepzoom/`, the
-  deep-zoom stage: a framework-free engine (WebGL2 tiles, camera, gestures, the border
-  rings packed in a worker and stroked as vectors, the region under the pointer) and its
-  React wrapper `DeepZoomStage`), `views/`
-  (Viewer, Workspace, Journal, the Run tab's brain strip, ReviewTab and its section
-  viewer DeepZoom, on the deep-zoom stage), `panels/` (Projects, Start, Export).
+  section pictures, the grid of a brain's sections, and `deepzoom/`, the deep-zoom stage: a
+  framework-free engine (WebGL2 tiles, camera, gestures, the border rings packed in a worker
+  and stroked as vectors, the region under the pointer) and its React wrapper
+  `DeepZoomStage`), `views/` (Viewer, the Run tab `RunView`, Journal, the lightbox, ReviewTab
+  and its section viewer DeepZoom, on the deep-zoom stage), `panels/` (Projects, Start, Export).
 - The page computes nothing the library knows: a project's problems,
-  section names and handoff line, the export formats, the 3D view's frame
-  and the atlas's cross-sections all come from the server.
+  section names and handoff line, the export formats and a brain's progress
+  all come from the server.
 
 ## Rules
 
@@ -88,11 +92,9 @@ Node. The user's page is `docs/developers/gui.md`.
 - Nothing in the window is model-facing. The line it gives to copy is the
   person's to send, and its labels (`gui/labels.py`) are for people. What the
   person writes in the instructions and a brain's notes is kept as written.
-- The viewer draws from the same layers and the one tissue mask as everything
-  else (`core.pictures`, `core.sections.tissue`); it adds no segmentation and no
-  registration arithmetic of its own.
-- A section is never drawn see-through in 3D, and a section still at the job's
-  initial spacing (`position_source` `initial`) is not drawn there.
+- The viewer draws from the same layers as everything else (`core.pictures`)
+  and shows each image file whole: it masks nothing out, and adds no
+  segmentation and no registration arithmetic of its own.
 - Look: neutral graphite around greyscale pictures with one accent colour; the
   agent's words in a serif face, the window's in a sans-serif face
   (`static/tokens.css`). Motion values live in `web/src/ui/motion.ts` and

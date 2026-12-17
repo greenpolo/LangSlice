@@ -7,6 +7,7 @@ import contextvars
 import logging
 import os
 import sys
+import threading
 import time
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
@@ -223,19 +224,35 @@ def fit_bytes(device: object = GPU_DEVICE) -> int:
     return budget if room is None else min(budget, room)
 
 
+_GRAPH_CAPTURE = threading.Lock()
+
+
+@contextlib.contextmanager
+def capturing_graph() -> Generator[None, None, None]:
+    """Hold while this thread captures a CUDA graph.
+
+    Freeing GPU memory waits on the whole GPU, and a stream another thread is capturing cannot be
+    waited on: the free fails and the capture is lost. :func:`release_cached_gpu_memory` waits
+    for a capture to end, and a capture for a release.
+    """
+    with _GRAPH_CAPTURE:
+        yield
+
+
 def release_cached_gpu_memory() -> None:
     """Hand this process's cached, unused GPU memory back to the driver.
 
     PyTorch keeps what a fit freed so the next one starts quickly, and keeps it while the process
     idles, so other processes see the GPU full at 0% use. Does nothing before torch or CUDA is in
-    use here.
+    use here, and waits for a graph another thread is capturing (:func:`capturing_graph`).
     """
     torch = sys.modules.get("torch")
     if torch is None:
         return
     with contextlib.suppress(Exception):
         if torch.cuda.is_available() and torch.cuda.is_initialized():
-            torch.cuda.empty_cache()
+            with _GRAPH_CAPTURE:
+                torch.cuda.empty_cache()
 
 
 def on_gpu(device: object) -> bool:
@@ -285,8 +302,6 @@ def retried_on_oom(gpu: bool, call: Callable[[], Result]) -> tuple[Result, int]:
         except Exception as exc:
             if not gpu or attempt == OOM_RETRIES or not out_of_memory(exc):
                 raise
-            import torch
-
-            torch.cuda.empty_cache()
+            release_cached_gpu_memory()
             attempt += 1
             time.sleep(OOM_WAIT_S * attempt)
