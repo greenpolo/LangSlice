@@ -14,6 +14,7 @@ import json
 import math
 import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -595,7 +596,7 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
         place(job, places, cut, turned)
         written = registration(job)
         order = [row["id"] for row in job.status()["rows"]]
-        exported = job.export("abba_linear")
+        exported = job.export("abba", warps=False)
         assert exported.sections == order and not exported.skipped
         angles, slices = abba_slices(exported.path)
         assert np.allclose(angles, [-math.radians(cut[0]), -math.radians(cut[1])])
@@ -629,18 +630,27 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             assert np.allclose(held.affine_mm[:2, :2], affine[:2, :2])
 
 
+def heard_by(heard: list[tuple[int, int]]) -> Callable[[int, int], None]:
+    """A progress that keeps each ``(done, total)`` it hears in *heard*."""
+    return lambda done, total: heard.append((done, total))
+
+
 def test_the_export_menu_writes_every_format_it_offers() -> None:
     """The window's Export menu writes each of its formats through the
     script's ``job.export``: every one names a file that is there, with
-    every placed section in it."""
+    every placed section in it, and the formats that write their sections one
+    by one count them from none to all."""
     from langslice.gui.forms.export import MENU, run_export
 
     with placed_job(tasks=["position", "transform"]) as job:
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
         for name in sorted(MENU):
-            written = run_export(Path(job.folder), name, 100)
+            heard: list[tuple[int, int]] = []
+            written = run_export(Path(job.folder), name, 100, heard_by(heard))
             assert Path(written.path).exists(), name
             assert written.sections == SECTIONS and not written.skipped, name
+            if name in {"qupath", "fiji", "napari"}:
+                assert heard == [(n, 3) for n in range(4)], name
 
 
 def test_one_format_written_alone_refreshes_the_registration_files_exports() -> None:
@@ -652,7 +662,7 @@ def test_one_format_written_alone_refreshes_the_registration_files_exports() -> 
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
         registration = Path(job.folder) / "registration.json"
         assert json.loads(registration.read_text(encoding="utf-8"))["exports"] == {}
-        written = run_export(Path(job.folder), "quicknii", 100)
+        written = run_export(Path(job.folder), "quicknii", 100, lambda _done, _total: None)
         assert str(registration) in {path for path, _kind in written.files}
         exports = json.loads(registration.read_text(encoding="utf-8"))["exports"]
         assert set(exports) == {"quicknii", "visualign"}
@@ -673,7 +683,7 @@ def test_a_mirrored_section_exports_as_mirrored(
         order = [row["id"] for row in job.status()["rows"]]
         flipped = {name: bool(turn["flip"]) for name, turn in zip(SECTIONS, turned, strict=True)}
         anchorings = quint_file(job, "quicknii.json")
-        _angles, slices = abba_slices(job.export("abba_linear").path)
+        _angles, slices = abba_slices(job.export("abba", warps=False).path)
         for name, (_location, affine) in zip(order, slices, strict=True):
             values = np.asarray(anchorings[name]["anchoring"])
             to_the_front = float(np.cross(values[3:6], values[6:])[1])
@@ -864,15 +874,8 @@ def test_an_itk_displacement_field_and_its_inverse_undo_each_other(
     assert np.nanmax(np.abs(returned - grid)[inner]) < 0.1
 
 
-def test_the_linear_abba_project_takes_no_option_and_writes_no_warp() -> None:
-    import pytest
-
-    from langslice.core.refusal import RefusalCode, RefusedError
-
+def test_an_abba_project_without_warps_writes_no_warp() -> None:
     with placed_job(tasks=["position", "transform"]) as job:
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
-        with pytest.raises(RefusedError, match="takes no options") as refused:
-            job.export("abba_linear", warps=True)
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
-        written = job.export("abba_linear")
+        written = job.export("abba", warps=False)
         assert written.facts["warped"] == []

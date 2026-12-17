@@ -1,18 +1,21 @@
 import { MotionConfig, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { Reporter } from './data/looking';
-import { Export } from './panels/export/Export';
 import { Icon } from './ui/Icon';
 import { DUR, EASE_IN_OUT } from './ui/motion';
 import { go, useNav } from './data/nav';
-import { chooseJob, start, useRun } from './data/run';
+import { chooseJob, onlyJobs, start, useRun } from './data/run';
 import { Viewer } from './views/Viewer';
+import { ReviewTab } from './views/ReviewTab';
 import { groundOf } from './data/ground';
 import { chooseProject, displayPath, startProjects, useProjects } from './data/projects';
 import { Projects } from './panels/projects/Projects';
 import { Start } from './panels/start/Start';
-import { BrainStrip, WatchNone } from './views/BrainStrip';
+import { WatchNone } from './views/WatchNone';
+import { FollowBrain, FollowJobs } from './views/RunView';
 
+const TAB_NAMES = { start: 'Setup', viewer: 'Run', review: 'Review & export' } as const;
+const TAB_ICONS = { start: 'settings', viewer: 'pulse', review: 'search' } as const;
 
 export function App() {
   const nav = useNav();
@@ -42,10 +45,15 @@ export function App() {
   const projectIndex = useProjects(s => s.index);
   const run = useProjects(s => s.run);
   const home = useRun(s => s.home);
-  const projectMode = projectIndex !== null && (page === 'viewer' || page === 'start');
-  const standalone = page === 'viewer' && !projectMode;
+  const projectMode = projectIndex !== null && page !== 'projects';
+  const standalone = (page === 'viewer' || page === 'review') && !projectMode;
+  const tabs = projectMode ? (['start', 'viewer', 'review'] as const) : standalone ? (['viewer', 'review'] as const) : [];
   const started = run && Object.values(run.brains).some(b => b.job !== null);
-  const showViewer = standalone || (page === 'viewer' && run && Object.values(run.brains).some(b => b.job !== null && b.job === job));
+  const projectJobs = projectIndex === null ? null : run
+    ? Object.values(run.brains).flatMap(b => (b.job == null ? [] : [b.job])).sort((a, b) => a - b).join(',')
+    : '';
+  useEffect(() => { onlyJobs(projectJobs === null ? null : projectJobs.split(',').filter(Boolean).map(Number)); }, [projectJobs]);
+  const showViewer = page === 'viewer' && (standalone || (run && Object.values(run.brains).some(b => b.job !== null && b.job === job)));
   const [inspecting, setInspecting] = useState(false);
   useEffect(() => { start(); startProjects(); }, []);
   useEffect(() => { document.documentElement.classList.toggle('run-done', done); }, [done]);
@@ -71,15 +79,15 @@ export function App() {
                 </span>}
             </>}
           </div>
-          {projectMode && <nav className="segments project-modes" aria-label="Project">
-            {(['start', 'viewer'] as const).map(tab => (
+          {tabs.length > 0 && <nav className="segments project-modes" aria-label={projectMode ? 'Project' : 'Job'}>
+            {tabs.map(tab => (
               <button type="button" key={tab} aria-current={nav.tab === tab ? 'page' : undefined}
                 className={'segment' + (nav.tab === tab ? ' on' : '')} onClick={() => go({ tab })}>
                 {nav.tab === tab && <motion.span layoutId="project-mode" className="segment-ground"
                   transition={{ duration: DUR.indicator, ease: EASE_IN_OUT }} />}
                 <span className="segment-text">
-                  <Icon name={tab === 'start' ? 'settings' : 'pulse'} size={16} />
-                  {tab === 'start' ? 'Setup' : 'Run'}
+                  <Icon name={TAB_ICONS[tab]} size={16} />
+                  {TAB_NAMES[tab]}
                 </span>
               </button>
             ))}
@@ -90,14 +98,15 @@ export function App() {
               <button className="crumb" type="button" onClick={() => { chooseProject(null); go({ tab: 'viewer' }); }}>
                 <Icon name="pulse" />Recent jobs
               </button>}
-            {showViewer && job !== null && <Export />}
           </div>
         </header>
         {page === 'projects' && <div className="pane"><Projects /></div>}
         {page === 'start' && <div className="pane"><Start key={projectIndex} /></div>}
-        {page === 'viewer' && projectIndex !== null && <BrainStrip key={`project-${projectIndex}`} inspecting={inspecting} />}
+        {page === 'viewer' && projectIndex !== null && <FollowBrain key={`project-${projectIndex}`} taken={inspecting} />}
+        {page === 'viewer' && projectIndex === null && <FollowJobs taken={inspecting} />}
         {page === 'viewer' && projectMode && started === false && <WatchNone />}
         {showViewer && <Viewer key={`job-${job}`} onInspect={setInspecting} />}
+        {page === 'review' && (projectMode || standalone) && <ReviewTab key={`review-${projectIndex}`} projectMode={projectMode} />}
       </div>
     </MotionConfig>
   );

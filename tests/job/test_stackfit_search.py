@@ -402,6 +402,85 @@ def test_correlation_and_its_gradient_are_the_masked_ncc_of_the_bands() -> None:
     assert torch.allclose(reference.correlation(atlas), expected.detach(), atol=1e-10)
 
 
+def _weight_of(kind: str, generator: torch.Generator) -> torch.Tensor:
+    weight = torch.zeros(6, 1, 29, 35, dtype=torch.float64)
+    if kind == "inner rectangle":
+        weight[:, :, 3:-4, 2:-5] = 1.0
+    elif kind == "rectangle on the edge":
+        weight[:, :, :-3, 2:] = 1.0
+    else:
+        weight = torch.rand(6, 1, 29, 35, generator=generator, dtype=torch.float64)
+    return weight
+
+
+@pytest.mark.parametrize("masked", [False, True])
+@pytest.mark.parametrize("kind", ["inner rectangle", "rectangle on the edge", "soft"])
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [2] * 70,
+        [0, 0, 1, 1, 4, 4, 5, 5],
+        [1] * 66 + [3] * 2 + [5] * 4,
+        [3, 0, 5, 1, 1, 2, 0, 4],
+        [0, 0] + [k % 6 for k in range(1, 40)],
+    ],
+)
+def test_the_default_reference_is_the_default_metric_and_its_gradient(
+    masked: bool, kind: str, rows: list[int]
+) -> None:
+    generator = torch.Generator().manual_seed(7)
+    stain = torch.rand(6, 1, 29, 35, generator=generator, dtype=torch.float64)
+    valid = _weight_of(kind, generator)
+    tissue = (
+        (torch.rand(6, 1, 29, 35, generator=generator, dtype=torch.float64) > 0.3).double()
+        if masked
+        else torch.ones_like(stain)
+    )
+    background = 1.0 - tissue
+    index = torch.as_tensor(rows)
+    starts = [k for k in range(len(rows)) if k == 0 or rows[k] != rows[k - 1]]
+    runs = tuple(
+        (rows[low], low, high) for low, high in zip(starts, [*starts[1:], len(rows)], strict=True)
+    )
+    template = torch.rand(len(rows), 1, 29, 35, generator=generator, dtype=torch.float64)
+    inside = torch.rand(len(rows), 1, 29, 35, generator=generator, dtype=torch.float64)
+    spread = torch.linspace(1.0, 2.0, len(rows), dtype=torch.float64)
+
+    def metric(atlas: torch.Tensor, atlas_inside: torch.Tensor) -> torch.Tensor:
+        compared = (tissue * valid)[index]
+        contrast = stackfit.losses.CorrelationReference(
+            stain[index], compared, blurs=(1, 3), high_pass=9
+        )
+        inner = 0.3 * (1.0 - contrast.correlation(atlas))
+        if masked:
+            return stackfit.losses.outline(atlas_inside, tissue[index], background[index]) + inner
+        whole = stackfit.losses.CorrelationReference(stain[index], compared, blurs=(1, 3, 9))
+        return 1.0 - whole.correlation(atlas) + inner
+
+    reference = stackfit.losses.DefaultReference(stain, tissue, background, valid, masked=masked)
+    view = reference.for_batch(index, runs)
+    expected_atlas = template.clone().requires_grad_(True)
+    expected_inside = inside.clone().requires_grad_(True)
+    expected = metric(expected_atlas, expected_inside)
+    expected_grads = torch.autograd.grad(
+        (expected * spread).sum(), [expected_atlas, expected_inside], allow_unused=True
+    )
+    found_atlas = template.clone().requires_grad_(True)
+    found_inside = inside.clone().requires_grad_(True)
+    found = (
+        reference.masked_loss(found_inside, found_atlas, view, 0.3)
+        if masked
+        else reference.unmasked_loss(found_atlas, view, 0.3)
+    )
+    found_grads = torch.autograd.grad(
+        (found * spread).sum(), [found_atlas, found_inside], allow_unused=True
+    )
+    assert torch.allclose(found, expected, atol=1e-10)
+    assert torch.allclose(found_grads[0], expected_grads[0], atol=1e-10)
+    if masked:
+        assert torch.allclose(found_grads[1], expected_grads[1], atol=1e-10)
+
+
 def test_ordered_slack_is_zero_on_the_best_path_and_the_extra_cost_elsewhere() -> None:
     generator = np.random.default_rng(4)
     cost = generator.random((5, 6))

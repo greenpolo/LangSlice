@@ -116,7 +116,7 @@ class SearchSettings:
     turns_deg: tuple[float, ...] = (0.0,)
     centre_step_px: int = 4
     template_weight: float = 0.3
-    bytes_per_pair_pixel: int = 130
+    bytes_per_pair_pixel: int = 170
     max_pairs_per_batch: int = 4096
     smooth_share: float = 0.0
     smooth_um: float = 100.0
@@ -433,21 +433,71 @@ def _fit(
         plane_of[rows_t, cols_t] = plane_index
         moved = _held_offsets(sections, frame, sampler, own, centres, settings)
 
+        default_ref = (
+            losses.DefaultReference(
+                stack.stain,
+                stack.tissue,
+                stack.background,
+                stack.valid,
+                masked=stack.masked,
+                whole_weight=WHOLE.weight,
+                whole_blurs=WHOLE.blurs,
+            )
+            if metric is default_metric
+            else None
+        )
+        sep_xy = _separable_xy(fit_xy, centres)
+        factor = int(settings.smooth_um // images.um_per_px) if images.um_per_px > 0 else 1
+        smooth_steps = int(round(settings.iterations * settings.smooth_share)) if factor > 1 else 0
+        smooth_stack: PairImages | None = None
+        smooth_fit_xy: torch.Tensor | None = None
+        smooth_sep_xy: tuple[torch.Tensor, torch.Tensor] | None = None
+        smooth_ref: losses.DefaultReference | None = None
+        if smooth_steps:
+            smooth_stack, smooth_fit_xy = _smoothed_stack(stack, fit_xy, factor)
+            smooth_sep_xy = _separable_xy(smooth_fit_xy, centres)
+            if metric is default_metric:
+                smooth_ref = losses.DefaultReference(
+                    smooth_stack.stain,
+                    smooth_stack.tissue,
+                    smooth_stack.background,
+                    smooth_stack.valid,
+                    masked=smooth_stack.masked,
+                    whole_weight=WHOLE.weight,
+                    whole_blurs=WHOLE.blurs,
+                )
+
         def batch(low: int, high: int) -> _Pairs:
-            rows = torch.as_tensor(rows_all[low:high], device=device)
+            rows_slice = rows_all[low:high]
+            rows = torch.as_tensor(rows_slice, device=device)
             cols = torch.as_tensor(cols_all[low:high], device=device)
-            return _Pairs(
-                frame=frame,
-                sampler=sampler,
-                images=PairImages(
+            runs = _section_runs(rows_slice)
+            pair_images = (
+                PairImages(
+                    stain=stack.stain[:0],
+                    tissue=stack.tissue[:0],
+                    background=stack.background[:0],
+                    valid=stack.valid[:0],
+                    masked=stack.masked,
+                    settings=settings,
+                )
+                if default_ref is not None
+                else PairImages(
                     stain=stack.stain[rows],
                     tissue=stack.tissue[rows],
                     background=stack.background[rows],
                     valid=stack.valid[rows],
                     masked=stack.masked,
                     settings=settings,
-                ),
-                fit_xy=fit_xy[rows],
+                )
+            )
+            pair_sep = _slice_sep_xy(sep_xy, rows, runs)
+            pair_smooth_sep = _slice_sep_xy(smooth_sep_xy, rows, runs)
+            return _Pairs(
+                frame=frame,
+                sampler=sampler,
+                images=pair_images,
+                fit_xy=fit_xy[:0] if pair_sep is not None else fit_xy[rows],
                 held=held[rows, cols],
                 centre=centres[rows],
                 brain=brain[plane_of[rows, cols]] + moved[rows],
@@ -458,6 +508,29 @@ def _fit(
                     turns[turns_all[low:high]], dtype=torch.float32, device=device
                 ),
                 um_per_px=float(images.um_per_px),
+                rows=rows,
+                runs=runs,
+                sep_xy=pair_sep,
+                default_ref=default_ref,
+                smooth_images=(
+                    None
+                    if smooth_stack is None or default_ref is not None
+                    else PairImages(
+                        stain=smooth_stack.stain[rows],
+                        tissue=smooth_stack.tissue[rows],
+                        background=smooth_stack.background[rows],
+                        valid=smooth_stack.valid[rows],
+                        masked=smooth_stack.masked,
+                        settings=settings,
+                    )
+                ),
+                smooth_fit_xy=(
+                    None
+                    if smooth_fit_xy is None
+                    else (smooth_fit_xy[:0] if pair_smooth_sep is not None else smooth_fit_xy[rows])
+                ),
+                smooth_sep_xy=pair_smooth_sep,
+                smooth_ref=smooth_ref,
             )
 
         probed = min(PROBE.pairs, len(rows_all))
@@ -711,6 +784,96 @@ def grid_maps(
     return fit_grid, offset + to_grid[:, 3]
 
 
+class _SeparableAtlasGrid(torch.autograd.Function):
+    """Exact :func:`atlas_grid` for separable ``fit_xy`` without storing ``(m, H, W, 2)``."""
+
+    @staticmethod
+    def forward(
+        ctx: Any,
+        moved: torch.Tensor,
+        pixel: torch.Tensor,
+        rel_x: torch.Tensor,
+        rel_y: torch.Tensor,
+    ) -> torch.Tensor:
+        ctx.save_for_backward(rel_x, rel_y)
+        row = torch.addcmul(moved[:, None, None, :], rel_y, pixel[:, None, None, :, 1])
+        col = rel_x * pixel[:, None, None, :, 0]
+        return row + col
+
+    @staticmethod
+    def backward(ctx: Any, *grads: torch.Tensor) -> tuple[torch.Tensor | None, ...]:
+        rel_x, rel_y = ctx.saved_tensors
+        grad_grid = grads[0]
+        g_w = grad_grid.sum(dim=1)
+        g_h = grad_grid.sum(dim=2)
+        grad_moved = g_w.sum(dim=1)
+        grad_p0 = (g_w * rel_x[:, 0]).sum(dim=1)
+        grad_p1 = (g_h * rel_y[:, :, 0]).sum(dim=1)
+        grad_pixel = torch.stack([grad_p0, grad_p1], dim=-1)
+        return grad_moved, grad_pixel, None, None
+
+
+def _separable_xy(
+    fit_xy: torch.Tensor, centres: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """``(rel_x, rel_y)`` ``(n, 1, W, 1)`` and ``(n, H, 1, 1)`` when every section's *fit_xy*
+    has constant columns in x and constant rows in y; None otherwise."""
+    if fit_xy.ndim != 4 or fit_xy.shape[1] < 1 or fit_xy.shape[2] < 1:
+        return None
+    x_line = fit_xy[:, :1, :, :1]
+    y_line = fit_xy[:, :, :1, 1:]
+    if not bool((fit_xy[..., :1] == x_line).all() and (fit_xy[..., 1:] == y_line).all()):
+        return None
+    rel_x = (x_line - centres[:, None, None, :1]).contiguous()
+    rel_y = (y_line - centres[:, None, None, 1:]).contiguous()
+    return rel_x, rel_y
+
+
+def _slice_sep_xy(
+    sep_xy: tuple[torch.Tensor, torch.Tensor] | None,
+    rows: torch.Tensor,
+    runs: tuple[tuple[int, int, int], ...],
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    if sep_xy is None:
+        return None
+    rel_x, rel_y = sep_xy
+    if len(runs) == 1:
+        sec = runs[0][0]
+        return rel_x[sec : sec + 1], rel_y[sec : sec + 1]
+    return rel_x[rows], rel_y[rows]
+
+
+def _section_runs(rows: np.ndarray) -> tuple[tuple[int, int, int], ...]:
+    """Contiguous ``(section_index, low, high)`` runs of *rows*."""
+    if rows.size == 0:
+        return ()
+    changes = np.flatnonzero(rows[1:] != rows[:-1]) + 1
+    starts = np.concatenate(([0], changes))
+    stops = np.concatenate((changes, [len(rows)]))
+    return tuple(
+        (int(rows[int(low)]), int(low), int(high)) for low, high in zip(starts, stops, strict=True)
+    )
+
+
+def _smoothed_stack(
+    stack: PairImages, fit_xy: torch.Tensor, factor: int
+) -> tuple[PairImages, torch.Tensor]:
+    def pooled(image: torch.Tensor) -> torch.Tensor:
+        return torch.nn.functional.avg_pool2d(image, factor)
+
+    return (
+        PairImages(
+            stain=pooled(stack.stain),
+            tissue=pooled(stack.tissue),
+            background=pooled(stack.background),
+            valid=pooled(stack.valid),
+            masked=stack.masked,
+            settings=stack.settings,
+        ),
+        pooled(fit_xy.permute(0, 3, 1, 2)).permute(0, 2, 3, 1).contiguous(),
+    )
+
+
 def atlas_grid(
     fit_grid: torch.Tensor,
     offset: torch.Tensor,
@@ -763,6 +926,14 @@ class _Pairs:
     size_start: torch.Tensor
     turn_start: torch.Tensor
     um_per_px: float
+    rows: torch.Tensor | None = None
+    runs: tuple[tuple[int, int, int], ...] = ()
+    sep_xy: tuple[torch.Tensor, torch.Tensor] | None = None
+    default_ref: losses.DefaultReference | None = None
+    smooth_images: PairImages | None = None
+    smooth_fit_xy: torch.Tensor | None = None
+    smooth_sep_xy: tuple[torch.Tensor, torch.Tensor] | None = None
+    smooth_ref: losses.DefaultReference | None = None
 
 
 def _smoothed(batch: _Pairs, factor: int) -> tuple[PairImages, torch.Tensor]:
@@ -782,6 +953,30 @@ def _smoothed(batch: _Pairs, factor: int) -> tuple[PairImages, torch.Tensor]:
             settings=images.settings,
         ),
         fit_xy,
+    )
+
+
+def _grid_from(
+    fit_grid: torch.Tensor,
+    grid_offset: torch.Tensor,
+    centre: torch.Tensor,
+    shift: torch.Tensor,
+    move: torch.Tensor,
+    sep_xy: tuple[torch.Tensor, torch.Tensor] | None,
+    relative: torch.Tensor | None,
+) -> torch.Tensor:
+    pixel = fit_grid @ move
+    moved = (fit_grid @ (centre + shift)[..., None])[..., 0] + grid_offset
+    if sep_xy is not None:
+        rel_x, rel_y = sep_xy
+        grid = _SeparableAtlasGrid.apply(moved, pixel, rel_x, rel_y)
+        assert isinstance(grid, torch.Tensor)
+        return grid
+    assert relative is not None
+    return torch.addcmul(
+        torch.addcmul(moved[:, None, None, :], relative[..., :1], pixel[:, None, None, :, 0]),
+        relative[..., 1:],
+        pixel[:, None, None, :, 1],
     )
 
 
@@ -822,14 +1017,44 @@ def _descend(
     best_parts = [part.detach().clone() for part in parts]
     best = torch.full((m,), float("inf"), device=device)
 
-    def evaluate(images: PairImages, fit_xy: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        move = _move(turn, scale, stretch, skew)
-        grid = atlas_grid(fit_grid, grid_offset, centre, shift, move, fit_xy)
-        sample = sampler.at_grid(grid)
-        bent = (turn - batch.turn_start).square() + stretch.square() + skew.square()
-        sized = (scale - batch.size_start).square()
-        keep = settings.keep_shape * bent + settings.keep_scale * sized
-        return metric(sample, images) + keep, move
+    def make_evaluator(
+        images: PairImages,
+        fit_xy: torch.Tensor,
+        sep_xy: tuple[torch.Tensor, torch.Tensor] | None,
+        default_ref: losses.DefaultReference | None,
+    ) -> Callable[[], tuple[torch.Tensor, torch.Tensor]]:
+        relative = None if sep_xy is not None else (fit_xy - centre[:, None, None, :])
+        rows = batch.rows
+        runs = batch.runs
+        view = (
+            default_ref.for_batch(rows, runs)
+            if (default_ref is not None and rows is not None)
+            else None
+        )
+
+        def evaluate() -> tuple[torch.Tensor, torch.Tensor]:
+            move = _move(turn, scale, stretch, skew)
+            grid = _grid_from(fit_grid, grid_offset, centre, shift, move, sep_xy, relative)
+            bent = (turn - batch.turn_start).square() + stretch.square() + skew.square()
+            sized = (scale - batch.size_start).square()
+            keep = settings.keep_shape * bent + settings.keep_scale * sized
+            if default_ref is not None and view is not None:
+                if default_ref.fast_unmasked:
+                    template = sampler.image_at_grid(grid, "template")[:, None]
+                    loss = default_ref.unmasked_loss(template, view, settings.template_weight)
+                else:
+                    sample = sampler.at_grid(grid)
+                    loss = default_ref.masked_loss(
+                        sample.inside[:, None],
+                        sample["template"][:, None],
+                        view,
+                        settings.template_weight,
+                    )
+                return loss + keep, move
+            sample = sampler.at_grid(grid)
+            return metric(sample, images) + keep, move
+
+        return evaluate
 
     def keep_best(value: torch.Tensor) -> None:
         better = value < best
@@ -838,10 +1063,12 @@ def _descend(
             chosen = better.reshape(-1, *([1] * (part.dim() - 1)))
             kept.copy_(torch.where(chosen, part.detach(), kept))
 
-    def stepper(images: PairImages, fit_xy: torch.Tensor, tracked: bool) -> Callable[[], None]:
+    def stepper(
+        evaluate: Callable[[], tuple[torch.Tensor, torch.Tensor]], tracked: bool
+    ) -> Callable[[], None]:
         def step() -> None:
             optimizer.zero_grad(set_to_none=True)
-            value = evaluate(images, fit_xy)[0]
+            value = evaluate()[0]
             if tracked:
                 with torch.no_grad():
                     keep_best(value.detach())
@@ -864,20 +1091,34 @@ def _descend(
     smooth_steps = int(round(settings.iterations * settings.smooth_share)) if factor > 1 else 0
     graphed = metric is default_metric
     if smooth_steps:
-        smooth_images, smooth_xy = _smoothed(batch, factor)
-        _run_steps(stepper(smooth_images, smooth_xy, False), smooth_steps, device, graphed, at_step)
+        if batch.smooth_ref is not None:
+            smooth_eval = make_evaluator(
+                batch.images,
+                batch.smooth_fit_xy if batch.smooth_fit_xy is not None else batch.fit_xy,
+                batch.smooth_sep_xy,
+                batch.smooth_ref,
+            )
+        elif batch.smooth_images is not None and batch.smooth_fit_xy is not None:
+            smooth_eval = make_evaluator(
+                batch.smooth_images, batch.smooth_fit_xy, batch.smooth_sep_xy, None
+            )
+        else:
+            smooth_images, smooth_xy = _smoothed(batch, factor)
+            smooth_eval = make_evaluator(smooth_images, smooth_xy, None, None)
+        _run_steps(stepper(smooth_eval, False), smooth_steps, device, graphed, at_step)
+    main_eval = make_evaluator(batch.images, batch.fit_xy, batch.sep_xy, batch.default_ref)
     _run_steps(
-        stepper(batch.images, batch.fit_xy, True),
+        stepper(main_eval, True),
         settings.iterations - smooth_steps,
         device,
         graphed,
         lambda k: at_step(smooth_steps + k),
     )
     with torch.no_grad():
-        keep_best(evaluate(batch.images, batch.fit_xy)[0])
+        keep_best(main_eval()[0])
         for part, kept in zip(parts, best_parts, strict=True):
             part.copy_(kept)
-        value, move = evaluate(batch.images, batch.fit_xy)
+        value, move = main_eval()
     with torch.no_grad():
         fitted = placed_linear(held, move, centre, shift)
     return fitted.cpu().numpy().astype(np.float64), value.detach().cpu().numpy()

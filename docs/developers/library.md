@@ -142,6 +142,9 @@ for: ask `job.section(name)` again after a write. For a script:
   step `method` and record engine, and the record's provenance `script`
   (`call`, `note`, `meta`, and `argv0`, the path of the running script); each
   write that lands is a `script_write` line in `logs/events.jsonl`;
+- a script file that opens a job (`open_job`, `create_job`) logs `script_start`
+  there with its source, and `script_end` when its process exits, so the
+  LangSlice window can show the script while it runs;
 - each outermost write is one write; `with job.writing():` makes several one.
 - each read first picks up what another writer saved (a running agent, a CLI
   call), so a section and a proposal's digest are taken from the job as it stands;
@@ -276,9 +279,10 @@ proposal is the section's result, not written: an affine alone its in-plane
 transform, with a displacement field the whole transform as its deformation,
 its inverse computed by LangSlice and its folding (the share of pixels with a
 Jacobian determinant of 0 or less) in the record's diagnostics.
-`unfold=True` smooths a folding displacement field with widening Gaussians
+`unfold=True` smooths a folding displacement field around its folds only, with widening Gaussians
 until every Jacobian determinant is at least 5% of the median. A space made
-before a write is stale after it (`STALE_INPUT` at `job.write`).
+before a write is stale after it (`STALE_INPUT` at `job.write`). `section.deformation_from(native_xy, unfold=True)` does the same for a
+full map of your own.
 
 ### A worked example
 
@@ -1209,7 +1213,9 @@ why.
 returns a `langslice.job.exports.exporter.Written`: `path` (the file or
 folder to open), `message`, `files` (`(path, kind)`), `sections` (written),
 `skipped` (`{"id", "reason"}` per section left out), `written`, `seconds`
-and `facts`, the format's own. The formats:
+and `facts`, the format's own. `progress=`, a function of `(done, total)`,
+is called as the QuPath, Fiji and napari exports write their sections, from
+`(0, total)` to `(total, total)`. The formats:
 
 - `"abba"`: an ABBA 0.25 project, `exports/<image folder>.abba` (File ‣ Load
   State in ABBA, on its Allen CCFv3 atlas), each section with its affine
@@ -1218,13 +1224,28 @@ and `facts`, the format's own. The formats:
   warp: 1089 for about 2.5 um from the deformation, 100 for about 45 um.
   `facts`: `warped`, `landmarks` and `warp_error_um`. The warps are converted
   in LangSlice's worker processes, which never run the calling script
-  again. `"abba_linear"`: the same, linear only, with no option.
-- `"quicknii"`, `"visualign"`: both QUINT files and the PNG copies they
-  name, in `exports/`.
+  again. `warps=False` writes the affines only.
+- `"quicknii"`, `"visualign"`, `"pynutil"`: both QUINT files and the PNG
+  copies they name, in `exports/`; `path` is the file that program opens
+  (`"pynutil"`: `visualign.json`).
+- `"qupath"`: each section's atlas regions as QuPath annotations
+  (`sections=[...]`), in the QuPath project the section came from or in
+  `exports/qupath/project.qpproj`.
+- `"fiji"`: an ImageJ ROI set per section, `exports/fiji/<name>.zip`, on the
+  image file's full-resolution pixels (`sections=[...]`);
+  `facts["images"]` maps each set to its image file.
+- `"napari"`: an OME-Zarr image per section with its atlas label image,
+  `exports/napari/<name>.ome.zarr` (`sections=[...]`);
+  `facts["downsample"]` names each section written below full resolution.
 - `"dmc_brainmap"`: a DMC-BrainMap animal folder,
   `exports/dmc_brainmap/<animal>/`, linear placements only (`channel="dapi"`,
   `section_image="preprocessed"`); `facts["warps_left_out"]` names each
   section whose applied deformation was left out.
+- `"viewer"`: the job as one ZIP for the run viewer page,
+  `exports/viewer/<job name>.zip`, with the page beside it as
+  `exports/viewer/index.html` (`sections=[...]`, `compare=[other job folders]`,
+  `finest_um=None`, `quality=88`); `facts`: `tiles`, `layers` and `unplaced`
+  ([the viewer zip](../reference/file_formats.md#viewer-the-run-viewer-zip)).
 - `"maps"`: each section's maps in `sections/<name>/` (`sections=[...]`,
   `full_resolution=False`), what `export_maps` writes before the stack's
   files.

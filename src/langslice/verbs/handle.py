@@ -19,6 +19,7 @@ from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
 from langslice.job.proposal import Proposal
+from langslice.job.script_run import log_script_start
 from langslice.job.section import Section
 from langslice.job.settings.spec import JobSpec
 from langslice.job.writes import WriteResult, Writes
@@ -28,7 +29,7 @@ from langslice.verbs.script_context import ScriptContext
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
-    from langslice.job.exports.exporter import Written
+    from langslice.job.exports.exporter import Progress, Written
 
 
 logger = logging.getLogger(__name__)
@@ -217,7 +218,7 @@ class JobHandle:
             self._opened.job, self._opened.ctx, section, full_resolution=full_resolution
         )
 
-    def export(self, format: str, **options: Any) -> Written:
+    def export(self, format: str, *, progress: Progress | None = None, **options: Any) -> Written:
         """Write the job in *format*, under ``exports/`` (the per-section
         maps and ``registration.json`` in the job folder), from the stack as
         it stands; nothing in the state changes.
@@ -225,15 +226,15 @@ class JobHandle:
         The formats (:data:`langslice.job.exports.formats.EXPORTERS`) and
         their options:
 
-        - ``abba``, ``abba_linear`` (no warps, no option):
-          ``exports/<image folder>.abba``, which ABBA
+        - ``abba``: ``exports/<image folder>.abba``, which ABBA
           0.25 opens with File > Load State on its Allen CCFv3 atlas, each
           placed section's in-plane placement as an affine registration and
-          (``abba``) an applied deformation as a BigWarp landmark registration.
-          ``landmarks``: the most landmark pairs per warp, 16 to 1089 (the
+          an applied deformation as a BigWarp landmark registration (``warps``
+          False: the affines only). ``landmarks``: the most landmark pairs per warp, 16 to 1089 (the
           default: about 2.5 um from the deformation; 100 about 45 um).
-        - ``quicknii``, ``visualign``: both QUINT files and the section images
-          they name (what ``submit`` writes, with ``registration``).
+        - ``quicknii``, ``visualign``, ``pynutil``: both QUINT files and the
+          section images they name (what ``submit`` writes, with
+          ``registration``); PyNutil reads ``visualign.json``.
         - ``dmc_brainmap``: ``exports/dmc_brainmap/<animal>/``, linear only
           (each deformation is named in ``facts["warps_left_out"]``).
           ``channel`` (``dapi``, ``green``, ``n3``, ``cy3``, ``cy5``) and
@@ -241,10 +242,24 @@ class JobHandle:
         - ``qupath``: each section's atlas regions as QuPath annotations, in the
           QuPath project its image came from or in ``exports/qupath/project.qpproj``.
           ``sections`` (ids; every placed section when empty).
+        - ``fiji``: each section's atlas regions as an ImageJ ROI set,
+          ``exports/fiji/<name>.zip``. ``sections``.
+        - ``napari``: each section's image with its atlas regions as a label
+          image, ``exports/napari/<name>.ome.zarr``. ``sections``.
+        - ``viewer``: ``exports/viewer/<job name>.zip`` for the run viewer page
+          (copied beside it as ``index.html``): each section's image at full
+          resolution as JPEG tiles and its atlas borders as rings, in display pixels.
+          ``sections`` (ids; every section when empty), ``compare`` (other job
+          folders of the same images, each a layer of borders), ``finest_um`` (the
+          level-0 pixel size asked for; None for the file's own) and ``quality``
+          (JPEG, 88).
         - ``maps``: each section's maps in ``sections/<name>/``.
           ``sections`` (filenames; every section when empty) and
           ``full_resolution``.
         - ``registration``: ``registration.json`` and the layers' copy.
+
+        *progress*, when given, is called ``(done, total)`` as the QuPath, Fiji
+        and napari exports write their sections.
 
         Returns the :class:`~langslice.job.exports.exporter.Written`: the file
         to open (``path``), every file, the sections written and skipped with
@@ -253,8 +268,10 @@ class JobHandle:
         ``BAD_ARGUMENT`` (:class:`langslice.core.refusal.RefusedError`).
         """
         from langslice.job.exports.export import export
+        from langslice.job.exports.exporter import quiet
 
-        return export(format, self._opened.job, self._opened.ctx, **options)
+        heard = quiet if progress is None else progress
+        return export(format, self._opened.job, self._opened.ctx, progress=heard, **options)
 
     def close(self) -> None:
         """Finish writing the job's pictures. The job stays usable; a script that exits without
@@ -400,10 +417,12 @@ def open_job(
     *atlas_loader* replaces BrainGlobe's (tests, offline hosts)."""
     opened = open_folder(folder, atlas_loader=atlas_loader, emit=emit)
     try:
-        return job_handle(opened)
+        handle = job_handle(opened)
     except BaseException:
         opened.close()
         raise
+    log_script_start(opened.job.layout)
+    return handle
 
 
 def create_job(
@@ -510,7 +529,9 @@ def create_job(
         spec, imported = with_registration(spec, registration, atlas_loader=atlas_loader, emit=emit)
     opened = create(spec, atlas_loader=atlas_loader, emit=emit)
     try:
-        return job_handle(opened, imported)
+        handle = job_handle(opened, imported)
     except BaseException:
         opened.close()
         raise
+    log_script_start(opened.job.layout)
+    return handle

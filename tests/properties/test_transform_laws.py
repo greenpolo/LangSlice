@@ -177,3 +177,18 @@ def test_the_one_orientation_moves_pixels_where_the_renders_turn_them(
     assert np.allclose(
         on_fractions, orientation_fractions(rotation, flip) @ pixel_fraction_map(size)
     )
+
+
+def test_a_grid_pickles_as_its_shape_and_comes_back_the_same() -> None:
+    """A worker process gets an atlas volume's grid as its shape, not as every voxel."""
+    import pickle
+
+    affine = np.diag([25.0, 25.0, 25.0, 1.0])
+    grid = Image.grid((528, 320, 456), affine)
+    sent = pickle.dumps(grid)
+    back = pickle.loads(sent)
+    assert len(sent) < 10_000
+    assert back.shape == grid.shape and np.array_equal(back.affine, grid.affine)
+    assert not any(back.array.strides)
+    pixels = Image(np.arange(12.0).reshape(3, 4), np.eye(3))
+    assert np.array_equal(pickle.loads(pickle.dumps(pixels)).array, pixels.array)

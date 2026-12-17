@@ -31,12 +31,13 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, history step, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request)
+  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
   layers/               the layers a script left through job.context (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
                         door, every agent CLI command, the built-in agent's session and model
-                        turns, a script_write line per write a script's job.context landed),
+                        turns, a script_write line per write a script's job.context landed,
+                        a script's script_start and script_end),
                         replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
                         engine.log (what the registration engines printed while they fit),
@@ -117,8 +118,8 @@ they are asked, in a folder the person chose (`langslice.job.project`):
 
 The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
 `thickness_um`, `interval_um` and `pixel_size_um` (the project's; a brain may
-set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
-`unsorted`.
+set its own), `tasks`, `instructions`, `exports`, `programs`, `brains`,
+`agents` and `unsorted`.
 
 - `revision` counts the writes. The LangSlice window and `langslice project`
   both write the file, whole and in one step, and a write made from an older
@@ -146,8 +147,11 @@ set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
 - `tasks`: the steps asked for, of `position`, `transform`, `nonlinear`.
   `instructions`: the person's own text to the agents. `exports`: the
   programs the person will open the results in, of `quint` (the QUINT tools
-  and VERSO), `dmc-brainmap`, `abba` and `qupath`; the main agent prepares
-  their files once a brain is checked.
+  and VERSO), `dmc-brainmap`, `abba`, `qupath`, `fiji` and `napari`; the main
+  agent prepares their files once a brain is checked. `programs`: the programs
+  the person runs agents in, of `claude-code`, `codex` and `antigravity`, whose
+  models the window offers for each agent; the main agent sets its own, and
+  with none set the window offers those it finds installed.
 
 Each launch gives each agent it starts its own copy of LangSlice's library,
 made anew from the LangSlice that runs, in `<agent folder>/library/langslice/`
@@ -480,6 +484,8 @@ follow the job through it.
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
 | `migrated` | a job folder of state format 5, 6, 7, 8 or 9 was written again at format 10 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`, `state_8_to_9`, `state_9_to_10`) |
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
+| `script_start` | a script file opened the job through `langslice.open_job` or `create_job` (once per process and job folder) | `script` (its absolute path), `pid`, `source` (the file's text, its first 32,000 characters), `cut` (whether it was longer) |
+| `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
 | `call` | an agent CLI command, a script run with `langslice job FOLDER python`, or a script the built-in agent runs, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
@@ -672,8 +678,7 @@ the image file's pixels.
 
 ### `<image folder>.abba` and `abba_export.json`
 
-Written only on request, by the window's **Export ‣ ABBA project** (or
-**ABBA project, linear only**, without warps) or the library's `job.export("abba", landmarks=)` (`job/exports/abba.py`): an ABBA 0.25
+Written only on request, by the window's **Export ‣ ABBA project** or the library's `job.export("abba", landmarks=, warps=)` (`job/exports/abba.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
 a zip of the three files ABBA's own save writes:
@@ -785,6 +790,131 @@ pixels left out, and scaled to the file's full-resolution pixels: a pixel
 corner of the working grid at `(x, y)` is written at `((x + 0.5) * fx, (y +
 0.5) * fy)`, `fx` and `fy` the file's width and height over the grid's. Rings
 are closed; holes follow their outer ring.
+
+### `fiji/`
+
+Written only on request, by the window's **Export ‣ Fiji ROI sets (.zip)** or
+the library's `job.export("fiji")` (`sections`: the section ids to write;
+every placed section when empty), `job/exports/fiji.py`.
+`fiji/<name>.zip` (`<name>` as for `sections/<name>/`) is an ImageJ ROI set
+of the section's regions, traced as for `qupath/`, on the pixels of its image
+file at full resolution. Each region of each hemisphere is one ROI, its zip
+entry `<label>.roi` and its name `Left: <acronym>` or `Right: <acronym>`,
+outlined in the atlas colour and listed after the region above it (`root`
+first). A region in one piece without holes is a polygon ROI with subpixel
+coordinates; any other is a composite ROI of its pieces and holes (filled
+even-odd). Each ROI carries the properties `id`, `parent_id`, `acronym`,
+`name` and `hemisphere`. `facts["images"]` names each set's image file.
+
+### `napari/`
+
+Written only on request, by the window's **Export ‣ napari OME-Zarr
+(.ome.zarr)** or the library's `job.export("napari")` (`sections` as above),
+`job/exports/napari.py`. `napari/<name>.ome.zarr` is one OME-Zarr 0.4 image
+(Zarr v2, Blosc zstd, `/` chunk keys, chunks of 1,024 pixels a side): the
+section's image file as stored (its channels and sample type; `omero` gives
+the channel colours and, for samples wider than 8 bits, a display range from
+the 0.5 and 99.5 percentiles), with
+one label image, `labels/regions` (axes `c`, `y`, `x`, one channel). Each
+atlas region on each hemisphere (the animal's) is one value, 1 up in the
+order of the atlas ids, left before right (uint16, uint32 past 65,535 values;
+0 outside the atlas). Its `image-label` metadata gives each value its atlas
+colour and the properties `index` (the value), `id` (the atlas id),
+`acronym`, `name` and `hemisphere`.
+
+The image and the label image share one grid: the file's own pixels while
+its long edge is at most 8,192 pixels, else the file halved until it is
+(`facts["downsample"]` names each such section). Below it, levels each half
+the size of the one above, until the long edge is at most 512 pixels: image levels
+by 2x2 means, label levels by taking every second pixel. `scale` is in
+micrometres; `translation` places each level's pixel centres.
+
+### `viewer/`: the run viewer zip
+
+Written only on request, by the window's **Export ‣ Run viewer (.zip)** or
+the library's `job.export("viewer")`: `viewer/<job name>.zip` (the job's
+name is its image folder's, or its own folder's for a job elsewhere) and,
+when the package holds the page, `viewer/index.html`, the page that opens
+it. Options: `sections` (ids; every section when empty), `compare` (other
+job folders of the same images), `finest_um` (the level-0 pixel size asked
+for: the file is reduced by the power of two that brings its pixel nearest
+to it, never enlarged; None keeps the file's own) and `quality` (JPEG, 88).
+
+A plain ZIP (ZIP64 when large) whose JPEG entries are stored and JSON
+entries deflated, every name ASCII:
+
+```text
+run.json                                    the job, the levels, the layers, the regions, the sections
+sections/<k>/thumb.jpg                      k: 000, 001 ... in stack order
+sections/<k>/borders.json                   a placed section's borders
+sections/<k>/tiles/<level>/<col>_<row>.jpg  image mode rgb
+sections/<k>/tiles/<level>/<col>_<row>_<c>.jpg  image mode channels, c the channel
+```
+
+Everything of a section is in its display pixels: the image file turned by
+`rotation_deg`, then flipped (`flip`), as LangSlice shows it, x right and y
+down, pixel `(i, j)` covering `[i, i + 1) x [j, j + 1)`. Level 0 is the
+file's own pixels (`size` `[W, H]`); level `L` is level 0 reduced `2^L` times
+by area averaging, `ceil(W / 2^L)` by `ceil(H / 2^L)`, down to the first
+level that fits in one tile. Tile `(col, row)` of a level covers level
+pixels `[col * 512, (col + 1) * 512)` by `[row * 512, (row + 1) * 512)`,
+cut at the level's edge and extended by one pixel on every side that is not
+the edge (`run.json` `tile`: `size` 512, `overlap` 1). Image mode `rgb`
+(every section an 8-bit colour file) writes colour tiles; mode `channels`
+(anything else, a single grey channel included) writes one greyscale tile
+per channel, the file's intensities stretched to 0 to 255 as its working
+planes are, with no colour or contrast in them. A TIFF LangSlice can cut
+is read a window at a time; any other file is decoded once. The thumbnail
+is the section at a long edge of 384 pixels, its channels drawn in their
+colours between `image.channels`' limits.
+
+`run.json`: `format` (`langslice-viewer`), `version` (2), `title` (the
+job's name), `created`, `langslice` (the version), `atlas` (`name`,
+`resolution_um`), `plane`, `tile`, `image` (`mode`, and per channel `name`,
+`color` as LangSlice's overlay draws it and `limits`, the median over the
+sections of LangSlice's automatic limits, in tile values), `levels` (the
+detail levels, coarse to fine: `key`, `label`, `depth`; at depth `d` each
+region is drawn as its ancestor at depth `d`, and the last level, `leaf`,
+`depth` null, draws the regions themselves; a depth is kept when it draws
+the atlas's annotated regions differently from the next finer level kept,
+at most six levels, the root's depth left out), `layers` (`key`, `label`),
+`regions` (`{"<id>": [acronym, name, [r, g, b], parent id or 0, depth]}`:
+every region drawn and every region above it) and `sections`, each with
+`key`, `id`, `file` (the image file's name), `size`, `levels`, `um_per_px`
+(level 0's, null when the pixel size is unknown), `position_mm` (null when
+not finite), `pitch_deg`, `yaw_deg`, `rotation_deg`, `flip`, `stage`
+(`warped`, `linear`, `positioned` or `unplaced`), `layers` (the layers it
+has borders in), `damage` (its damage note) and, in mode `channels`,
+`channel_limits` (its own automatic limits).
+
+The layers: `final` (Registration, or the job's name when `compare` is
+given), the job's registration as it stands, its applied warp included;
+`linear` (Before warp, or `<name>, before warp`), the same without the warp,
+for a section with one; and `j1`, `j2` ... for the jobs in `compare`,
+labelled with their names, each section matched by image file name and
+placed as that job places it. The page shows each layer as a button: any
+number can be on at once, each drawn in its own colour when more than one
+is, and holding Space flickers through them one at a time. A section with no placement (`unplaced`) has
+tiles and a thumbnail but no `borders.json`; `facts["unplaced"]` says why.
+
+`borders.json`: `{"unit": 0.25, "layers": {"<layer>": [<level>, ...]},
+"left": {"<layer>": [ring, ...]}}`, one `<level>` per `run.json` level in its
+order, each `[[id, [ring, ...]], ...]`; `left` outlines the animal's left
+hemisphere. A ring is a flat list of integers in `unit`s of level-0 display
+pixels: the first point, then each point's step from the one before
+(`[x0, y0, x1 - x0, y1 - y0, ...]`), closed without repeating its first
+point; a region's rings are filled even-odd. (Version 1 zips stored the
+points themselves, rounded to 0.1 pixel, with no `unit`; the page reads
+both.) The labels are LangSlice's maps of the section
+(its frame and its warp, as `export_maps` places them) on a grid of the
+image file of a third of an atlas voxel a pixel (never finer than the
+file's pixels, at most 4096 on the long edge). Each region's pixels are
+contoured with marching squares at 0.5 on the mask padded by one empty
+pixel, so two neighbouring regions run through the same points; only
+exactly collinear points are dropped, and rings of fewer than three points
+or under two grid pixels of area are left out. A grid pixel centre `(c, r)`
+lies at file coordinate `((c + 0.5) * file_w / grid_w, (r + 0.5) * file_h /
+grid_h)`, then turned and flipped into the display.
 
 ### `spend.json`
 

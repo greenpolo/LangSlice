@@ -109,6 +109,35 @@ def _stride(pixels: int, step: int) -> int:
     return stride
 
 
+def _paged(handle: Any) -> bool | None:
+    """How :func:`read_region` cuts an open TIFF's first series: True for one plane per page,
+    False for one page (grey or colour), None when it cannot cut it and decodes it whole."""
+    if not handle.series:
+        return None
+    series = handle.series[0]
+    axes = series.axes
+    count = len(handle.pages)
+    if axes in ("YX", "YXS"):
+        return False
+    if len(axes) == 3 and axes.endswith("YX") and count > 1 and series.shape[0] == count:
+        return True
+    return None
+
+
+def windowed(path: str | Path) -> bool:
+    """Whether :func:`read_region` reads *path* a window at a time (a TIFF whose first series
+    it can cut, strips or tiles, at any pyramid level) rather than decoding it whole."""
+    if Path(path).suffix.lower() not in (".tif", ".tiff"):
+        return False
+    import tifffile
+
+    try:
+        with tifffile.TiffFile(path) as handle:
+            return _paged(handle) is not None
+    except IMAGE_FAILURES:
+        return False
+
+
 def _read_tiff_region(
     path: str | Path,
     box: tuple[int, int, int, int],
@@ -118,17 +147,12 @@ def _read_tiff_region(
     import zarr
 
     with tifffile.TiffFile(path) as handle:
-        if not handle.series:
+        many = _paged(handle)
+        if many is None:
             return None
         series = handle.series[0]
         axes = series.axes
         count = len(handle.pages)
-        if axes in ("YX", "YXS"):
-            many = False
-        elif len(axes) == 3 and axes.endswith("YX") and count > 1 and series.shape[0] == count:
-            many = True
-        else:
-            return None
         levels = list(series.levels)
         full = (int(series.shape[axes.index("X")]), int(series.shape[axes.index("Y")]))
         chosen, downsample = 0, 1.0
@@ -205,22 +229,35 @@ def _box(image: np.ndarray, radius: int) -> np.ndarray:
     )
 
 
+def look_gain(target: np.ndarray, guide: np.ndarray) -> np.ndarray:
+    """``(k, 3)``: the one gain on *guide* (the k raw channels) that best gives *target*."""
+    k = guide.shape[-1]
+    g = guide.reshape(-1, k).astype(np.float64)
+    t = target.reshape(-1, target.shape[-1]).astype(np.float64)
+    g_mean, t_mean = g.mean(axis=0), t.mean(axis=0)
+    cov_all = np.cov(g, rowvar=False).reshape(k, k) + 1e-6 * np.eye(k)
+    cross_all = ((g - g_mean).T @ (t - t_mean)) / max(len(g) - 1, 1)
+    return np.linalg.solve(cov_all, cross_all)
+
+
 def fit_look(
-    target: np.ndarray, guide: np.ndarray, *, radius: int = FIT_RADIUS, eps: float = FIT_EPS
+    target: np.ndarray,
+    guide: np.ndarray,
+    *,
+    radius: int = FIT_RADIUS,
+    eps: float = FIT_EPS,
+    prior: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """``(offset (rows, cols, 3), gain (rows, cols, k, 3))`` of a colour guided filter.
 
     *target* (the look, ``0..1``) is fitted as an offset plus a gain on *guide*
-    (the k raw channels), regularized towards the gain fitted over the whole
-    region, so a flat window keeps the region's contrast.
+    (the k raw channels), regularized towards *prior*, by default the gain fitted
+    over the whole region (:func:`look_gain`), so a flat window keeps the
+    region's contrast.
     """
     rows, cols, k = guide.shape
-    g = guide.reshape(-1, k).astype(np.float64)
-    t = target.reshape(-1, target.shape[2]).astype(np.float64)
-    g_mean, t_mean = g.mean(axis=0), t.mean(axis=0)
-    cov_all = np.cov(g, rowvar=False).reshape(k, k) + 1e-6 * np.eye(k)
-    cross_all = ((g - g_mean).T @ (t - t_mean)) / max(len(g) - 1, 1)
-    prior = np.linalg.solve(cov_all, cross_all)
+    if prior is None:
+        prior = look_gain(target, guide)
 
     mean_g = np.stack([_box(guide[..., i], radius) for i in range(k)], axis=-1)
     mean_t = np.stack([_box(target[..., c], radius) for c in range(target.shape[2])], axis=-1)
@@ -262,6 +299,17 @@ def working_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> np.
     return np.asarray(flat, dtype=np.float32) / 255.0
 
 
+def section_look_gain(ws: Workspace, record: SectionRecord, drawn: np.ndarray) -> np.ndarray:
+    """:func:`look_gain` over the whole working copy, *drawn* its :func:`working_look`."""
+    source, _factor = ws.working_source(record.id)
+    _names, planes = ws.section_channels(record.id)
+    guide = np.stack([_at_size(np.asarray(plane), source.size) for plane in planes], axis=-1)
+    target = np.asarray(drawn, dtype=np.float32)
+    if drawn.dtype == np.uint8:
+        target = target / 255.0
+    return look_gain(target, guide.astype(np.float32) / 255.0)
+
+
 @dataclass(frozen=True)
 class NativePixels:
     """The RGB pixels asked for, those on the image, and the picture pixels one file pixel spans."""
@@ -277,12 +325,17 @@ def section_pixels(
     look: SectionLook,
     x: np.ndarray,
     y: np.ndarray,
+    *,
+    drawn: np.ndarray | None = None,
+    prior: np.ndarray | None = None,
 ) -> NativePixels:
     """The section's pixels at working-copy points ``(x, y)`` (arrays of the picture's shape).
 
     Points are on the working copy before turn and flip, pixel centres at
     integers; the pixels are read from the file at its own resolution, shown
-    in *look*.
+    in *look*. *drawn* is :func:`working_look` of the same look when the caller
+    holds it already; *prior* is the look's gain (:func:`section_look_gain`)
+    when windows read apart must meet without a seam.
     """
     from langslice.core.sections.channels import intensity_ranges
 
@@ -306,11 +359,14 @@ def section_pixels(
         ).astype(np.float32)
         / 255.0
     )
-    target = working_look(ws, record, look)[by0:by1, bx0:bx1]
-    offset, gain = fit_look(target, guide)
+    whole = working_look(ws, record, look) if drawn is None else drawn
+    target = np.asarray(whole[by0:by1, bx0:bx1], dtype=np.float32)
+    if whole.dtype == np.uint8:
+        target = target / 255.0
+    offset, gain = fit_look(target, guide, prior=prior)
 
     path = ws.image_path(record.id)
-    file_w, file_h = _file_size(path)
+    file_w, file_h = file_size(path)
     fx, fy = file_w / float(width), file_h / float(height)
     px, py = (x + 0.5) * fx - 0.5, (y + 0.5) * fy - 0.5
     spacing = _spacing(px, py, inside)
@@ -386,7 +442,7 @@ def framed_window(
     )
     corners = to_file.transform_points([[x0, y0], [x1, y1]])
     corners_x, corners_y = corners[:, 0], corners[:, 1]
-    file_w, file_h = _file_size(ws.image_path(record.id))
+    file_w, file_h = file_size(ws.image_path(record.id))
     native_w = abs(corners_x[1] - corners_x[0]) * file_w
     native_h = abs(corners_y[1] - corners_y[0]) * file_h
     if int(record.rotation_deg) % 180:
@@ -421,7 +477,7 @@ def _at_size(plane: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     return np.asarray(Image.fromarray(plane).resize(size, Image.Resampling.LANCZOS))
 
 
-def _file_size(path: str) -> tuple[int, int]:
+def file_size(path: str) -> tuple[int, int]:
     """The image file's full-resolution ``(width, height)``, from its header."""
     if Path(path).suffix.lower() in (".tif", ".tiff"):
         import tifffile
@@ -455,11 +511,15 @@ __all__ = [
     "FIT_RADIUS",
     "NativePixels",
     "Region",
+    "file_size",
     "fit_look",
     "framed_window",
+    "look_gain",
     "read_region",
+    "section_look_gain",
     "section_pixels",
     "unorient",
     "window_planes",
+    "windowed",
     "working_look",
 ]

@@ -16,3 +16,7 @@ export const DUR = {
 // The stage's rearrangement: a spring that settles without a bounce, so pictures read as
 // moved rather than thrown.
 export const LAYOUT_SPRING = { type: 'spring', duration: DUR.layout, bounce: 0.08 } as const;
+// The deep-zoom stage's camera (stage/deepzoom): a flight to a view (Fit, a double-click) on
+// the ease-in-out curve, the lag of a wheel notch's eased zoom, the time constant of a
+// fling's glide and a tile's fade as it arrives, in seconds.
+export const DEEP_ZOOM = { fly: 0.42, zoomLag: 0.07, glide: 0.28, tileFade: 0.16, ease: EASE_IN_OUT } as const;

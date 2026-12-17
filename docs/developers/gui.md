@@ -19,7 +19,7 @@ langslice gui ~/data/exp12             # a project folder (it holds langslice-pr
 langslice gui ~/data/brain1            # an image folder (its langslice/ job folder) ...
 langslice gui ~/data/brain1/langslice  # ... or the job folder itself, in the viewer
 langslice linear run ~/data/brain1 --gui   # start a run and open the window on it
-langslice gui ~/data/exp12 --tab viewer    # open on another tab: projects, start or viewer
+langslice gui ~/data/exp12 --tab review    # open on another tab: projects, start, viewer or review
 ```
 
 LangSlice serves the window from this computer only. It opens as
@@ -39,7 +39,8 @@ until the window has been closed for five seconds.
 ## What it shows
 
 **Projects** takes you back to the project list. Inside a project, switch
-between **Setup** to edit the experiment and **Run** to monitor registration.
+between **Setup** to edit the experiment, **Run** to monitor registration and
+**Review & export** to check the registered brains and write them out.
 **Recent jobs** on the Projects page opens the viewer independently of
 a project. Paths under your home folder are shortened to `~`.
 
@@ -140,7 +141,13 @@ Changes made by an agent are highlighted briefly.
    one, or drag it to another agent or back to **Unassigned**, which leaves it
    out. **Add agent** creates another session. The default model and effort
    are the current session’s. Removing an agent leaves its brains
-   unassigned.
+   unassigned. The models offered are those of the project's agent programs
+   (Claude Code, Codex, Antigravity), which the main agent sets to its own;
+   with none set, those of the programs found installed (`claude`, `codex`,
+   `agy`). An installed Codex or Antigravity is asked for its models
+   (`codex debug models`, `agy models`); otherwise the window offers the ones
+   it knew at release. With no program set or found, the step asks which
+   agent the user uses; **Models from** changes the choice.
 4. **Review run.** Check the atlas, steps and assignments, the brains no
    agent has and the unsorted images, which the run leaves out. **Copy prompt**
    copies the instruction to send in Claude Code, Codex or Antigravity.
@@ -151,7 +158,7 @@ Changes made by an agent are highlighted briefly.
 
 The window writes what you are looking at to `~/.langslice/window.json`
 (`LANGSLICE_WINDOW` names another file, or `off`): when you last moved, the
-page (`projects`, `setup`, `run` or `jobs`), the Setup step
+page (`projects`, `setup`, `run`, `review` or `jobs`), the Setup step
 (`images`, `registration`, `agents` or `launch`), the project's folder, the
 shown job's folder, the brain and section open, the sections on screen, and
 all of it as one sentence in `says`. It is rewritten shortly after you go
@@ -163,24 +170,48 @@ project`; the window starts no run, and imports none.
 
 ## Run
 
-Until the first job appears, **Run** links to the setup step you need.
-Once a job exists, the cards across the top show each brain's agent,
-status and progress. **Check** counts sections the agent has viewed.
-Hover over a bar for the count. During a fit or search, the count beside
-the operation refers to its own candidates.
+Until the first job appears, **Run** links to the setup step you need. Once a
+job exists, **Run** is one stage that shows what the agent is working on, and
+little else.
 
-**Follow active agent** switches brains as the agents work. Choose an
-agent by name to follow just that agent. Click a brain's card to stay
-on it until you change this setting. While you're inspecting a section,
-a picture or a review, automatic switching pauses.
+- **The stage** shows the sections the agent works on, drawn under their
+  current registration and redrawn as it writes them: the sections its scripts
+  write (a script's writes within 6 s of each other join, keeping the latest
+  six), the ones an engine fits, the ones its tools name, and every section
+  before it names any and once it has submitted. Between calls, the sections
+  its words name. A set stays at least 2.4 s (a grid 4 s) before the next.
+- **What it looked at.** The pictures the agent looked at last, as it saw
+  them (what a LangSlice tool returned, what it drew and opened itself), wait
+  in a tray at the bottom right; click it to lay them out on the stage.
+- **The editor.** While the agent runs one of its own scripts, or writes or
+  changes a file, a glass editor opens on the left with the code (a change as
+  its removed and added lines) and moves the sections to the right. It closes
+  3.2 s after the script ends. A script the agent moved on from while it runs
+  (2.5 s after it began) leaves the editor for a pill.
+- **The bubble** at the bottom left holds the agent's latest words and how
+  long ago it said them. The line under it says what the agent is doing: the
+  script it runs and for how long, the pictures it is looking at, a tool's
+  title, or *Submitted*. A pill for each script, engine (a fit, a warp, a
+  search) or background command still running behind the agent shows its name,
+  its progress (*n of N*, or *n saved* for a script's writes) and its time.
+- **The foot** has each brain's progress: **Placed**, **Aligned** and
+  **Warped** count the sections that have reached each step the job asks for.
+  An *initial* position comes from the job's starting spacing and doesn't count
+  as placed. **Activity** opens the log as a sheet on the right.
+- **Agents.** With two agents or more, a row of pills at the top names them;
+  the stage follows the one chosen, else the first one working, and moves to
+  the brain that agent is on. Without a project, the stage moves to the next
+  listed job that runs once the shown one is submitted or fails.
 
-## The agent viewer
-
-The current operation and the **Activity log** share the left column.
-The operation shows elapsed time and, when available, a count. For
-uncounted operations the progress bar uses earlier durations of the same
-operation in this job as an estimate, or sweeps if there's no estimate.
-The latest message appears above the log when available.
+The person can take the view. A section clicked opens deep-zoomable under its
+current registration, with its atlas borders (`B`) and their opacity, the
+region names under the pointer (`N`) and a fit (`0`); it is redrawn as the
+agent writes it, and **Review** opens it in **Review & export**
+([below](#review-and-export)). A picture clicked in the tray's layout fills the
+stage (scroll to zoom, drag to pan); a brain clicked in the foot shows all its
+sections. **Return to agent view** or `Esc` gives the stage back. While the
+view is taken, or after the person chose a brain, the stage doesn't move to
+another brain until they return. The bubble is hidden while the view is taken.
 
 The log lists messages, reasoning summaries, tool calls and pictures.
 Expand a call to see its name and inputs. Repeated calls can share one
@@ -188,43 +219,21 @@ entry. Click a section name or choose from a call's section list to see
 it. Open a picture to see its caption. Scroll back through earlier entries
 without losing the current task. **Latest activity** resumes scrolling.
 
-**Agent focus** shows up to four sections per page. The agent's calls and
-references to sections determine which ones appear. **All sections**
-lets you page through the whole brain. The progress bars count the
-sections that have reached each requested registration step. An *initial*
-position comes from the job's starting spacing and doesn't count as placed.
-
-- **2D** shows atlas outlines over the sections and an atlas strip above
-  the cutting axis. A grid caption omits the shared filename prefix.
-  Hover for the full name. Click a picture or a section on the cutting
-  axis to inspect it. **Resume** or `f` returns to the agent's focus.
-- **3D** shows the atlas surface with the focused sections alongside it.
-  The window remembers your choice of 2D or 3D. The surface comes from
-  the atlas's BrainGlobe root mesh. It shows each placed section at its
-  current linear placement and section thickness (10 µm if unknown,
-  marked *assumed*). Sections with initial positions don't appear
-  inside the brain. Before alignment, each section is centred at its
-  pixel size. The server uses the same tissue mask as in 2D. Sections
-  are opaque, with focused sections highlighted. Drag to rotate, scroll
-  to zoom and click a section to inspect it.
-- **Review** or `r` opens the first section on the current page. Use
-  the arrow keys to change sections. Drag a box on the image and type
-  a comment. `Enter` saves it in `review.json`. `Esc` cancels the draft
-  or closes review. The badge counts open comments. After the section
-  changes, earlier comments fade and are marked *revised*. Use × to
-  remove a comment. **Copy review prompt** copies
-  `Address my review comments in "<job folder>".` for your agent.
-  The agent can use `langslice job FOLDER review-comments` to see the
-  annotated images.
-
 The agent's words come from LangSlice's own agent trace when the job folder
 holds one. For a run by Claude Code they come from Claude Code's transcript
 of the session, read while it is written: LangSlice looks under
 `~/.claude/projects` for the session (or subagent) whose `start_job` call
 names the job's folder, and shows its messages and reasoning summaries from
-that call on. It reads those files and writes nothing;
-`LANGSLICE_CLAUDE_TRANSCRIPTS` names another folder, or `off`. Other apps'
-runs show their tool calls only.
+that call on, and the pictures its tool results carry. For a run by Codex they
+come from Codex's session files (`$CODEX_HOME/sessions`, `~/.codex/sessions`,
+and a `codex_home/sessions` folder in the job folder's parents up to four
+levels): the session whose `start_job` call names the job's folder, its
+messages, the pictures its calls returned, its commands and its file changes,
+each kept with the brain the agent was working on (its last `start_job`, or a
+call's `brain` argument). It reads those files and writes nothing;
+`LANGSLICE_CLAUDE_TRANSCRIPTS` and `LANGSLICE_CODEX_SESSIONS` name another
+folder, or `off`. Other apps' runs show their tool calls only. The window keeps
+the newest 400 pictures of a job's agent in memory (`GET jobs/<n>/seen/<k>`).
 
 Most of an agent's work happens in its own scripts, so the window reads two
 more sources for what it is doing (`gui/watch/doing.py`). From the
@@ -239,19 +248,52 @@ done, a search's candidate depths and angles). Both become calls of the
 viewer's with an `activity` (`script`, `writing`, `waiting`, `looking`,
 `reading`, `stopping`, `web`, `shell`, `fit`, `warp`, `search`) and a plain
 title; an engine's progress comes as `progress` items with `done` and
-`total`.
+`total`. A script that opens a job with `langslice.open_job` or `create_job`
+writes a `script_start` line (its path, its process id and its source, up to
+32,000 characters) and, when it exits, a `script_end` line (whether an
+uncaught exception ended it); the window shows the script running from the
+one to the other, and ends it sooner if its process is gone. Its writes
+(`script_write`) count as its progress.
 
 The window is neutral around the pictures, with one accent colour for what
 is happening now; it is light or dark as the slides' glass is. The agent's own words are set in a serif face, the
 window's own in a sans-serif face.
 
 The viewer changes nothing of the registration: it writes only the review
-comments, to their own file, and the Export menu's files.
+comments, to their own file, and the exported files.
 
-## Export
+## Review and export
 
-**Export** in the top bar writes the shown job's registration as a file for
-another program, under the job's `exports/` folder:
+**Review & export** shows one brain's sections under their current
+registration, one at a time, with the atlas borders over them. The left
+column chooses the brain (the project's brains that have a job) and lists its
+sections in stack order, each with its position and a badge counting its open
+comments. Coming back from **Run**, which follows the agent, the tab returns to
+the brain and section you left, with the borders and names as you set them.
+Opened without a project, the tab shows the job open in the viewer.
+
+The section zooms from the whole section down to its image file's own pixels.
+Drag to pan; scroll, pinch or double-click to zoom (Shift+double-click zooms
+out; with the picture focused, `+` and `-` zoom too). `←` and `→` (or `↑` and
+`↓`) step through the sections, with Shift through the brains; a section opens
+at the place you were zoomed into, so one place can be compared across
+sections. **Borders** (`B`) shows or hides the atlas borders and the slider
+sets their opacity; **Names** (`N`) names the atlas region under the pointer,
+with the regions it lies in, and outlines it;
+**Fit** (`0`) shows the whole section. The scale bar is in micrometres.
+
+Shift+drag a box, or press **Comment** (`C`) and drag one, then type a comment.
+`Enter` saves it in the job's `review.json`; `Esc` cancels the draft. After the
+section's registration changes, earlier comments fade and are marked
+*revised*. Use × to remove a comment. **Copy review prompt** copies
+`Address my review comments in "<job folder>".` for your agent. The agent can
+use `langslice job FOLDER review-comments` to see the annotated images.
+
+The **Export** panel on the right writes the shown brain's registration as a
+file for another program, under the job's `exports/` folder. It lists the
+formats in two groups, **Adjust the registration by hand** (ABBA, QuickNII,
+VisuAlign) and **Analyse** (QuPath, Fiji, napari, PyNutil, DMC-BrainMap,
+region maps):
 
 - **ABBA project (.abba)**: `exports/<image folder>.abba`, which ABBA 0.25
   opens with **File ‣ Load State** on its Allen CCFv3 atlas, started
@@ -264,45 +306,80 @@ another program, under the job's `exports/` folder:
   `exports/abba_export.json` lists the sections left out and why, the
   landmark count, and how far each warp's landmarks are from LangSlice's
   deformation; the finished note gives the median.
-- **ABBA project, linear only (.abba)**: the same project without the warp
-  steps, for placing your own control points in ABBA.
 - **QuickNII (.json)** and **VisuAlign (.json)**: `exports/quicknii.json`
   and `exports/visualign.json` with the section images they name, the files
   `submit` writes (both are written together).
-- **DMC-BrainMap (folder)**: an animal folder DMC-BrainMap reads, each
-  section with its registration.
 - **QuPath project (.qpproj)**: each section's atlas regions as QuPath
   annotations, written back into the QuPath project the section came from,
   or into `exports/qupath/project.qpproj`, with the script that loads them
   ([QuPath](../qupath.md)).
+- **Fiji ROI sets (.zip)**: `exports/fiji/<section>.zip`, each section's
+  atlas regions as ImageJ ROIs on its own image file's pixels
+  ([Fiji](../fiji.md)).
+- **napari OME-Zarr (.ome.zarr)**: `exports/napari/<section>.ome.zarr`, each
+  section's image with its atlas regions as a label image
+  ([napari](../napari.md)).
+- **PyNutil (visualign.json)**: the QuickNII and VisuAlign files again;
+  PyNutil reads `exports/visualign.json` with the cell segmentations
+  ([PyNutil](../quint.md#count-cells-with-pynutil)).
+- **DMC-BrainMap (folder)**: an animal folder DMC-BrainMap reads, each
+  section with its registration.
+- **Region maps (.tif)**: each section's `labels.tif` and `coords.tif` in the
+  job's `sections/<section>/` folder.
+- **Run viewer (.zip)**: `exports/viewer/<job name>.zip`, every section's
+  image at full resolution with its atlas borders, and the viewer page
+  beside it as `exports/viewer/index.html`
+  ([the viewer zip](../reference/file_formats.md#viewer-the-run-viewer-zip)).
 
-The menu lists the formats of LangSlice's export registry
-(`job/exports/formats.py`, those with `menu` set, `GET exports`), so a
-format added there appears in the menu.
+The panel lists the formats of LangSlice's export registry
+(`job/exports/formats.py`, those whose `group` is set, `GET exports`) under
+the headings of `GROUPS`, each with its one-line description, so a format
+added there appears in its group.
 
-While a file is written the menu says so; then it gives the file's path,
-**Open folder** and **Copy path**, or why nothing was written. An ABBA
+While a file is written the panel says so, with the seconds it has taken;
+the QuPath, Fiji and napari exports, written a section at a time, show which
+section they are on of how many, on a bar. Then it gives the file's path,
+**Open folder** (the folder the last export wrote) and **Copy path**, or why
+nothing was written. An ABBA
 project needs the Allen mouse atlas, coronal sections and one pair of
 cutting angles for the whole stack.
 
 ## How it works
 
 The page is built from `src/langslice/gui/web/` (React, TypeScript,
-Motion) by `npx vite build` into `static/index.html`, `ui.js` and `ui.css`,
-which are committed, so installing LangSlice needs no Node.
+Motion) by `npx vite build` into `static/index.html`, `ui.js`, `ui.css` and
+`ui-outlines.js` (the worker that reads Review's border rings), which are committed, so installing LangSlice needs no Node.
 
 The window is a page served by `langslice gui` on `127.0.0.1` under a random
 address, reachable only from this computer. The agent viewer watches the job folder's files
 (`logs/events.jsonl`, `views.jsonl`, `state.json`,
 `job.json`, and a coding agent's live transcript; see
 [file formats](../reference/file_formats.md)) four times a second while a page looks at the
-job, and serves only the folders it lists. The sections' pictures, the cutting axis's
-thumbnails, and the 3D view's sections (their thumbnails' corners,
-`GET jobs/<n>/space`) and atlas brain (its BrainGlobe root mesh and its
-cross-sections, `GET jobs/<n>/shell`), all in the 3D view's frame, are made by the window itself, with LangSlice's own picture code,
+job, and serves only the folders it lists. The sections' pictures and their
+thumbnails are made by the window itself, with LangSlice's own picture code,
 from the job's settings, images, state and saved deformations, without
 opening the job: nothing is written to the folder. The pictures are kept in
 memory and drawn again only when a section's registration changes.
+
+Review's pictures are tiles (`gui/pictures/tiles.py`, drawn by
+`core/pictures/tiles.py`). `GET jobs/<n>/tiles/<section>` gives a section's
+pyramid: its overlay's content at the overlay's 1,024-pixel scale, enlarged by
+powers of two until a pixel is no larger than an image file pixel, cut into
+512-pixel tiles at every level as OpenSeadragon counts them.
+`GET jobs/<n>/tiles/<section>/<level>/<col>_<row>.jpg` is a tile's pixels.
+Each tile is placed through the overlay's `Frame`,
+deformation included: from the overlay itself while the tile is no finer than
+it, from the section's working copy while that is fine enough, and beyond that
+from the image file, a window at a time from the coarsest pyramid level of a
+TIFF that is fine enough (another file type is decoded whole for each such
+tile). `GET jobs/<n>/tiles/<section>/outlines` gives the atlas borders as
+vector rings on the pyramid's full-size pixels (`gui/pictures/outlines.py`):
+the atlas plane's region outlines, traced as every other LangSlice picture
+traces them, at each of the run viewer's detail levels, with the regions they
+name, in the run viewer zip's `borders.json` encoding. The page strokes them
+at the screen's resolution, so they stay sharp at any zoom, and finds the
+region under the pointer in them. The routes serve only the sections of the jobs the window lists,
+and keep the most recent tiles in memory.
 
 The project pages read the project file whenever it changes and write it
 only through `langslice.job.project`, the same functions `langslice
@@ -315,8 +392,9 @@ window lists no folder of its own: the dialogs that choose a folder, images or
 a cell table are the system's, and the server reads only the folder you have
 just chosen for a project, to say whether it is empty, a project or taken. The
 viewer only reads; the project pages' edits,
-the review comments (`review.json` in the job folder), the Export menu
+the review comments (`review.json` in the job folder), the Export panel
 and the view file are the only requests that write (Export only under the
-job's `exports/` folder and `registration.json`, never the job's state);
+job's `exports/` and `sections/` folders and `registration.json`, never the
+job's state);
 `dialogs/pick`, which opens the system's dialog for a page in a browser,
 changes nothing. The window accepts them only from its own page.

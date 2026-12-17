@@ -187,7 +187,8 @@ registration's own refusals apply (`NOT_FOUND`,
 `images` with several raw channels draws each in its own colour with automatic
 contrast per section: black at the background and full colour at the tissue's
 95th percentile on a dark background, the 1st and 99.5th percentiles on a
-light one. There are no display settings: a stretched, inverted or
+light one. A colour file's `red`, `green` and `blue` drawn together are the
+file in its own colours, unstretched. There are no display settings: a stretched, inverted or
 gamma-corrected view is a made image, which a fit can read too. Every caption
 names the image drawn and what it is (its recipe, a script's note, or how the
 opening image was made).

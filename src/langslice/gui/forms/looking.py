@@ -18,7 +18,7 @@ from langslice.gui.watch.jobs import JobList
 from langslice.gui.watch.projects import ProjectList
 from langslice.job.folder.window import WindowView, read_view, window_file, write_view
 
-PAGES = ("projects", "setup", "run", "jobs")
+PAGES = ("projects", "setup", "run", "review", "jobs")
 MAX_SHOWN = 12
 MAX_TEXT = 260
 
@@ -54,6 +54,10 @@ def says(view: WindowView) -> str:
         words = [f"On the {step} step{of}."]
         if view.brain:
             words.append(f"Brain {view.brain} is open.")
+    elif view.page == "review":
+        words = [f"Reviewing the registration{of}."]
+        if view.brain:
+            words.append(f"Brain {view.brain} is shown.")
     else:
         words = [f"Watching the run{of}." if view.page == "run" else "Watching a job."]
         if view.brain:
@@ -83,10 +87,13 @@ class Looking:
             raise ViewError(f"The window has no page {page!r}.")
         project_index = _index(fields, "project")
         watch = projects.get(project_index) if project_index is not None else None
-        held_project = watch.read() if watch is not None and page in ("setup", "run") else None
+        held_project = (
+            watch.read() if watch is not None and page in ("setup", "run", "review") else None
+        )
         job_index = _index(fields, "job")
-        watcher = jobs.get(job_index) if job_index is not None and page in ("run", "jobs") else None
-        looking = page in ("setup", "run", "jobs")
+        shows_job = job_index is not None and page in ("run", "review", "jobs")
+        watcher = jobs.get(job_index) if shows_job and job_index is not None else None
+        looking = page in ("setup", "run", "review", "jobs")
         step = _text(fields, "step") if page == "setup" else ""
         made = WindowView(
             open=True,
@@ -99,7 +106,7 @@ class Looking:
             job=str(watcher.folder) if watcher is not None else "",
             brain=_text(fields, "brain") if looking else "",
             section=_text(fields, "section") if looking else "",
-            shown=_texts(fields, "shown")[:MAX_SHOWN] if page in ("run", "jobs") else [],
+            shown=_texts(fields, "shown")[:MAX_SHOWN] if page in ("run", "review", "jobs") else [],
         )
         made = made.model_copy(update={"says": says(made)})
         with self.lock:

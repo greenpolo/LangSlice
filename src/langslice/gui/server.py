@@ -13,7 +13,7 @@ import secrets
 import sys
 import threading
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, is_dataclass
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from langslice.gui.dialogs import PICKS, DialogError, choose
 from langslice.gui.forms.export import ExportError, Exports, export_menu, reveal
 from langslice.gui.forms.looking import Looking, ViewError
+from langslice.gui.forms.models import model_menu
 from langslice.gui.forms.projects import EditError, choices, edit, preview_add
 from langslice.gui.pictures.files import FileThumbs, ThumbError, edge_of
 from langslice.gui.pictures.parts import Part
@@ -36,6 +37,7 @@ from langslice.gui.pictures.render import (
     UnknownSection,
     edge_px,
 )
+from langslice.gui.pictures.tiles import NoTile
 from langslice.gui.watch.comments import CommentRow, CommentWatch
 from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.pointing import first_paragraph, pointed
@@ -65,12 +67,14 @@ NO_SECTIONS = "This job has no sections to comment on yet."
 NOT_SAVED = "The comment could not be saved in the job folder."
 PARTS_ONLY = "A section's overlay is served in parts: part= tissue, borders, marks or regions."
 _PICTURE = re.compile(r"jobs/(\d+)/picture/(\d+)")
+_SEEN = re.compile(r"jobs/(\d+)/seen/(\d+)")
 _STRIP = re.compile(r"jobs/(\d+)/strip")
-_SPACE = re.compile(r"jobs/(\d+)/space")
-_SHELL = re.compile(r"jobs/(\d+)/shell")
-_RENDER = re.compile(r"jobs/(\d+)/render/(overlay|thumb|cutout)/([^/]+)")
+_RENDER = re.compile(r"jobs/(\d+)/render/(overlay|thumb)/([^/]+)")
 _ATLAS = re.compile(r"jobs/(\d+)/render/atlas/(\d+)")
 _EXPORT = re.compile(r"jobs/(\d+)/export(/reveal)?")
+_TILED = re.compile(r"jobs/(\d+)/tiles/([^/]+)")
+_TILE = re.compile(r"jobs/(\d+)/tiles/([^/]+)/(\d+)/(\d+)_(\d+)\.jpg")
+_OUTLINES = re.compile(r"jobs/(\d+)/tiles/([^/]+)/outlines")
 _PROJECT = re.compile(r"projects/(\d+)(/run|/thumb)?")
 _PROJECT_EDIT = re.compile(r"projects/(\d+)/edit")
 PROJECT_POSTS = frozenset({"projects/new"})
@@ -107,6 +111,14 @@ def port_in_use(exc: OSError) -> bool:
     return exc.errno == errno.EADDRINUSE
 
 
+class _LoopbackServer(ThreadingHTTPServer):
+    """The window's HTTP server. Windows lets a second server bind a port another one holds when
+    the address is reused (``SO_REUSEADDR`` there means sharing it), so there a taken port is
+    refused instead of shared with another window."""
+
+    allow_reuse_address = sys.platform != "win32"
+
+
 class GuiServer:
     """The server of one ``langslice gui`` process; *renders* draws the viewer's pictures."""
 
@@ -134,12 +146,14 @@ class GuiServer:
         self._routes: tuple[tuple[re.Pattern[str], _Route], ...] = (
             (_SNAPSHOT, self._snapshot),
             (_PICTURE, self._picture),
+            (_SEEN, self._seen),
             (_STRIP, self._strip),
-            (_SPACE, self._space),
-            (_SHELL, self._shell),
             (_RENDER, self._render),
             (_ATLAS, self._atlas),
             (_EXPORT, self._export_state),
+            (_TILE, self._tile),
+            (_OUTLINES, self._outlines),
+            (_TILED, self._tiled),
         )
         owner = self
 
@@ -184,7 +198,7 @@ class GuiServer:
                 except ConnectionError:
                     pass
 
-        self.http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.http = _LoopbackServer(("127.0.0.1", port), Handler)
         self.http.daemon_threads = True
         self.port = int(self.http.server_port)
         self.url = f"http://127.0.0.1:{self.port}/{self.token}/"
@@ -206,12 +220,14 @@ class GuiServer:
             if resource == "jobs":
                 return self._json({"jobs": self.jobs.listing(), "home": str(Path.home())})
             if resource == "exports":
-                return self._json({"formats": export_menu()})
+                return self._json({"groups": export_menu()})
             if resource == "projects":
                 listed = self.projects.listing(self.jobs)
                 return self._json({"projects": listed, "home": str(Path.home())})
             if resource == "projects/choices":
                 return self._json(choices())
+            if resource == "projects/models":
+                return self._json(model_menu())
             if resource == "projects/folder":
                 return self._folder(query)
             project = _PROJECT.fullmatch(resource)
@@ -359,6 +375,15 @@ class GuiServer:
             return 404
         return path.read_bytes(), "image/jpeg"
 
+    def _seen(
+        self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
+    ) -> Answer:
+        """A picture the agent saw, as its transcript holds it."""
+        seen = watcher.seen_picture(int(match[2]))
+        if seen is None:
+            return 404
+        return seen.data, seen.media_type
+
     def _strip(
         self, watcher: JobWatcher, _match: re.Match[str], _query: dict[str, list[str]]
     ) -> Answer:
@@ -367,34 +392,15 @@ class GuiServer:
         except RenderError as exc:
             return self._error(exc, 409)
 
-    def _space(
-        self, watcher: JobWatcher, _match: re.Match[str], _query: dict[str, list[str]]
-    ) -> Answer:
-        try:
-            return self._json(asdict(self._renderer(watcher).space()))
-        except RenderError as exc:
-            return self._error(exc, 409)
-
-    def _shell(
-        self, watcher: JobWatcher, _match: re.Match[str], _query: dict[str, list[str]]
-    ) -> Answer:
-        try:
-            return self._json(asdict(self._renderer(watcher).shell()))
-        except RenderError as exc:
-            return self._error(exc, 409)
-
     def _render(
         self, watcher: JobWatcher, match: re.Match[str], query: dict[str, list[str]]
     ) -> Answer:
-        """Draw a section's overlay part, thumbnail or cut-out, named by its filename."""
+        """Draw a section's overlay part or thumbnail, named by its filename."""
         renderer = self._renderer(watcher)
         section = unquote(match[3])
         edge = edge_px(_int(query, "edge", DEFAULT_EDGE_PX))
         if match[2] == "thumb":
             return self._drawn(partial(renderer.thumb, section, edge))
-        if match[2] == "cutout":
-            paper = query.get("style", [""])[0] == "paper"
-            return self._drawn(partial(renderer.cutout, section, edge, paper=paper), CUTOUT_TYPE)
         asked = query.get("part", [""])[0]
         if asked not in set(Part):
             return self._error(RenderError(PARTS_ONLY), 409)
@@ -415,6 +421,45 @@ class GuiServer:
         edge = edge_px(_int(query, "edge", DEFAULT_EDGE_PX))
         return self._drawn(partial(renderer.atlas_thumb, int(match[2]), edge))
 
+    def _tiled(
+        self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
+    ) -> Answer:
+        """A section's deep-zoom pyramid for the Review tab."""
+        renderer = self._renderer(watcher)
+        section = unquote(match[2])
+        return self._drawn_json(partial(renderer.tiled, section))
+
+    def _tile(
+        self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
+    ) -> Answer:
+        """One tile of a section's pyramid, its pixels as a JPEG."""
+        renderer = self._renderer(watcher)
+        draw = partial(
+            renderer.tile, unquote(match[2]), int(match[3]), int(match[4]), int(match[5])
+        )
+        return self._drawn(draw)
+
+    def _outlines(
+        self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
+    ) -> Answer:
+        """A section's atlas borders as vector rings over its pyramid, for the Review tab."""
+        renderer = self._renderer(watcher)
+        return self._drawn_json(partial(renderer.outlines, unquote(match[2])))
+
+    def _drawn_json(self, made: Callable[[], object]) -> Answer:
+        """Answer with what *made* returns as JSON, or why it could not be made."""
+        try:
+            value = made()
+        except (UnknownSection, NoTile):
+            return 404
+        except RenderError as exc:
+            return self._error(exc, 409)
+        except RenderBusy as exc:
+            return self._error(exc, 503)
+        return self._json(
+            asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
+        )
+
     def _export_state(
         self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
     ) -> Answer:
@@ -423,14 +468,14 @@ class GuiServer:
         return self._json(asdict(self.exports.state(watcher.folder)))
 
     def _export_post(self, resource: str, request: object) -> Answer:
-        """Start a listed job's export, or open its exports folder."""
+        """Start a listed job's export, or open the folder its last export wrote."""
         match = _EXPORT.fullmatch(resource)
         watcher = None if match is None else self.jobs.get(int(match[1]))
         if match is None or watcher is None:
             return 404
         try:
             if match[2]:
-                reveal(watcher.folder)
+                reveal(watcher.folder, self.exports.state(watcher.folder).path)
                 return self._json({"opened": True})
             fields = cast("dict[str, object]", request)
             kind = fields.get("format") if isinstance(request, dict) else None
@@ -448,7 +493,7 @@ class GuiServer:
         """Answer with a drawn picture of content type *kind*, or why there is none."""
         try:
             return draw(), kind
-        except UnknownSection:
+        except (UnknownSection, NoTile):
             return 404
         except RenderError as exc:
             return self._error(exc, 409)

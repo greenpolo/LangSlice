@@ -24,22 +24,32 @@ from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.look import (
     snapshot,
 )
+from langslice.core.pictures.options import Look
+from langslice.core.pictures.tiles import SectionTiles, TileBox
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.record_store import RecordStore
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
-from langslice.gui.pictures.drawing import draw_atlas, draw_cutout, draw_thumb
-from langslice.gui.pictures.parts import Part, draw_parts, draw_regions, slide_ground
-from langslice.gui.pictures.space import (
-    AtlasShell,
-    ShellError,
-    Space,
-    atlas_shell,
-    job_space,
+from langslice.gui.pictures.drawing import draw_atlas, draw_thumb, raw_channels
+from langslice.gui.pictures.outlines import overlay_outlines
+from langslice.gui.pictures.parts import (
+    Part,
+    draw_parts,
+    draw_regions,
+    placed_layers,
+    slide_ground,
+)
+from langslice.gui.pictures.tiles import (
+    BASE_EDGE_PX,
+    TiledSection,
+    is_bright,
+    tile_box,
+    tiled_section,
 )
 from langslice.job.folder.layout import JOB_FILE
-from langslice.verbs.jobs import NoJob, open_folder
+from langslice.job.folder.opening import NoJob
+from langslice.verbs.jobs import open_folder
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +75,8 @@ KEPT_RENDERS = 64
 KEPT_JOBS = 3
 KEPT_PARTS = 24
 GROUND_EDGE_PX = 256
+KEPT_TILED = 4
+KEPT_TILES = 480
 NO_STATE = "This brain has nothing to draw yet."
 ATLAS_FAILED = "The atlas {atlas} could not be loaded: {reason}"
 DRAWING_FAILED = "The picture could not be drawn: {reason}"
@@ -229,9 +241,12 @@ class JobRenderer:
         self._lock = threading.Lock()
         self._pictures: OrderedDict[_Key, bytes] = OrderedDict()
         self._flying: dict[_Key, Future[bytes]] = {}
-        self._shell: tuple[_Opened, AtlasShell] | None = None
         self._parts: OrderedDict[_Key, dict[Part, Image.Image]] = OrderedDict()
         self._slide: tuple[_Opened, tuple[int, int, int]] | None = None
+        self._tiled: OrderedDict[tuple[str, str], tuple[_Opened, SectionTiles]] = OrderedDict()
+        self._tiles: OrderedDict[_Key, bytes] = OrderedDict()
+        self._tiling = threading.Lock()
+        self._outlines: OrderedDict[tuple[str, str], dict[str, object]] = OrderedDict()
 
     def opened_atlas(self) -> object | None:
         """The job's atlas when the job has been read for drawing already; None before."""
@@ -336,16 +351,6 @@ class JobRenderer:
         draw = partial(draw_thumb, opened, section, edge)
         return self._picture(key, opened, draw, current=self._still(thumb_key, section_id, key[3]))
 
-    def cutout(self, section_id: str, edge: int, *, paper: bool = False) -> bytes:
-        """The 3D view's thumbnail in the calm or *paper* tone cut to its tissue (WebP, alpha)."""
-        state = self._state()
-        section = _section(state, section_id)
-        opened = self._open()
-        key = (f"cutout-{paper}", section_id, edge, thumb_key(state, section_id))
-        draw = partial(draw_cutout, opened, section, edge, paper=paper)
-        still = self._still(thumb_key, section_id, key[3])
-        return self._picture(key, opened, draw, current=still, encode=encode_cutout)
-
     def atlas_thumb(self, k: int, edge: int) -> bytes:
         """A JPEG of the strip's *k*-th atlas thumbnail, framed to its anatomy, no borders."""
         state = self._state()
@@ -358,34 +363,71 @@ class JobRenderer:
         draw = partial(draw_atlas, opened, state, position_mm, edge)
         return self._picture(key, opened, draw)
 
-    def shell(self) -> AtlasShell:
-        """The atlas's root mesh for the 3D view, read once per atlas."""
-        opened = self._open()
-        kept = self._shell
-        if kept is not None and kept[0] is opened:
-            return kept[1]
-        with self._drawing:
-            try:
-                shell = atlas_shell(opened.workspace)
-            except ShellError as exc:
-                raise RenderError(str(exc)) from exc
-        self._shell = (opened, shell)
-        return shell
-
-    def space(self) -> Space:
-        """Each section's thumbnail corners in atlas micrometres (None while unplaced)."""
-        opened = self._open()
+    def tiled(self, section_id: str) -> TiledSection:
+        """A section's deep-zoom pyramid as the Review tab reads it."""
         state = self._state()
-        with self._drawing:
-            return job_space(opened.workspace, state, thickness_um=opened.thickness_um)
+        key = render_key(state, section_id)
+        held = self._section_tiles(state, section_id, key)
+        um_per_px = held.layers.um_per_px
+        return tiled_section(section_id, key, held.pyramid, um_per_px, is_bright(held.fill))
+
+    def tile(self, section_id: str, level: int, col: int, row: int) -> bytes:
+        """One tile of a section's pyramid (:mod:`.tiles`): its pixels as a JPEG."""
+        state = self._state()
+        key = render_key(state, section_id)
+        held = self._section_tiles(state, section_id, key)
+        box = tile_box(held.pyramid, level, col, row)
+        name = (f"tile-{level}-{col}-{row}", section_id, 0, key)
+        still = self._still(render_key, section_id, key)
+        pixels = partial(_pixels_of, held, box)
+        return self._picture(name, self._open(), pixels, current=still, kept=self._tiles)
+
+    def outlines(self, section_id: str) -> dict[str, object]:
+        """A section's atlas borders as vector rings over its pyramid (:mod:`.outlines`), with
+        its registration's render ``key``."""
+        state = self._state()
+        key = render_key(state, section_id)
+        held = self._section_tiles(state, section_id, key)
+        with self._tiling:
+            found = self._outlines.get((section_id, key))
+            if found is not None:
+                self._outlines.move_to_end((section_id, key))
+                return found
+        made: dict[str, object] = {"section": section_id, "key": key}
+        made.update(overlay_outlines(self._open().workspace.atlas, held))
+        with self._tiling:
+            self._outlines[(section_id, key)] = made
+            while len(self._outlines) > KEPT_TILED:
+                self._outlines.popitem(last=False)
+        return made
+
+    def _section_tiles(self, state: Stack, section_id: str, key: str) -> SectionTiles:
+        """The tiles of a section under its registration *key*, its layers drawn on first use."""
+        section = _section(state, section_id)
+        opened = self._open()
+        with self._tiling:
+            found = self._tiled.get((section_id, key))
+            if found is not None and found[0] is opened:
+                self._tiled.move_to_end((section_id, key))
+                return found[1]
+            with self._drawing:
+                try:
+                    made = _drawn_tiles(opened, state, section)
+                finally:
+                    _trim(opened.workspace)
+            self._tiled[(section_id, key)] = (opened, made)
+            while len(self._tiled) > KEPT_TILED:
+                self._tiled.popitem(last=False)
+        return made
 
     def release(self) -> None:
         """Let go of the workspace and pictures until the next drawing."""
         with self._opening:
             self._opened = None
-            self._shell = None
         with self._lock:
             self._pictures.clear()
+            self._tiles.clear()
+        self._tiled.clear()
 
     def _state(self) -> Stack:
         state = self._stack()
@@ -403,6 +445,8 @@ class JobRenderer:
                 self._opened = opened
                 with self._lock:
                     self._pictures.clear()
+                    self._tiles.clear()
+                self._tiled.clear()
             return opened
 
     def _still(
@@ -419,16 +463,20 @@ class JobRenderer:
         *,
         current: Callable[[], bool] | None = None,
         encode: Callable[[Image.Image], bytes] = encode_jpeg,
+        kept: OrderedDict[_Key, bytes] | None = None,
     ) -> bytes:
-        """Return the picture *key* from the cache, else drawn."""
+        """Return the picture *key* from the cache (*kept*, else the pictures'), else drawn."""
+        cache = self._pictures if kept is None else kept
         with self._lock:
-            ready = self._pictures.get(key)
+            ready = cache.get(key)
             if ready is not None:
-                self._pictures.move_to_end(key)
+                cache.move_to_end(key)
                 return ready
             future = self._flying.get(key)
             if future is None:
-                make = partial(self._make, key, opened, draw, current=current, encode=encode)
+                make = partial(
+                    self._make, key, opened, draw, current=current, encode=encode, kept=cache
+                )
                 future = self._executor.submit(make)
                 self._flying[key] = future
         try:
@@ -444,8 +492,11 @@ class JobRenderer:
         *,
         current: Callable[[], bool] | None = None,
         encode: Callable[[Image.Image], bytes] = encode_jpeg,
+        kept: OrderedDict[_Key, bytes] | None = None,
     ) -> bytes:
-        """Draw and encode one picture on the pool, then keep it."""
+        """Draw and encode one picture on the pool, then keep it in *kept*."""
+        cache = self._pictures if kept is None else kept
+        limit = KEPT_TILES if kept is self._tiles else CACHE_ENTRIES
         data: bytes | None = None
         try:
             with self._drawing:
@@ -461,9 +512,9 @@ class JobRenderer:
             with self._lock:
                 self._flying.pop(key, None)
                 if data is not None and self._opened is opened:
-                    self._pictures[key] = data
-                while len(self._pictures) > CACHE_ENTRIES:
-                    self._pictures.popitem(last=False)
+                    cache[key] = data
+                while len(cache) > limit:
+                    cache.popitem(last=False)
 
 
 class RenderPool:
@@ -528,6 +579,24 @@ def _open_job(
     positions = atlas_positions(min_mm, max_mm, step_mm)
     thickness_um = spec.position.thickness_um
     return _Opened(workspace, thickness_um, store, axis, step_mm, positions, stamp)
+
+
+def _drawn_tiles(opened: _Opened, state: Stack, section: SectionRecord) -> SectionTiles:
+    """A section's tiles: its overlay's layers from its raw channels, as the viewer draws them."""
+    channels = raw_channels(opened, section)
+    try:
+        layers = placed_layers(opened, state, section, BASE_EDGE_PX, channels)
+    except RefusedError as refusal:
+        raise RenderError(str(refusal)) from refusal
+    look = Look(mode="overlay", sections=(section.id,), images=channels, long_edge=BASE_EDGE_PX)
+    fill = slide_ground(np.asarray(layers.section.convert("RGB")))
+    return SectionTiles(
+        opened.workspace, section, layers, look.section_look(opened.workspace, section), fill
+    )
+
+
+def _pixels_of(tiles: SectionTiles, box: TileBox) -> Image.Image:
+    return Image.fromarray(tiles.pixels(box).rgb, "RGB")
 
 
 def _drawn_safely(draw: Callable[[], Image.Image], key: _Key) -> Image.Image:
