@@ -1024,12 +1024,28 @@ class _Warped:
     errors: dict[str, dict[str, float]]
 
 
+def _lean(record: DeformableRecord) -> DeformableRecord:
+    """The part of a record a fit reads, which is what travels to a worker process: its forward
+    field, footprint and placement, without the inverse field, the labels or the parent record,
+    more than half of what the record holds."""
+    return replace(
+        record,
+        inverse_field_mm=None,
+        labels=record.labels[:0],
+        parent=None,
+        left_out=None,
+        weights=None,
+    )
+
+
 def _with_warps(prepared: list[_Section], landmarks: int, workers: _FitWorkers) -> _Warped:
     """Add each deformation's warp step, placed by *workers*."""
     skipped: list[dict[str, str]] = []
     errors: dict[str, dict[str, float]] = {}
     warped = [(entry, entry.record) for entry in prepared if entry.record is not None]
-    fits = [_Fit(entry.frame, record, entry.placement, landmarks) for entry, record in warped]
+    fits = [
+        _Fit(entry.frame, _lean(record), entry.placement, landmarks) for entry, record in warped
+    ]
     placed = dict(zip([entry.section.id for entry, _ in warped], workers.fit(fits), strict=True))
     slices: list[AbbaSlice] = []
     for entry in prepared:
