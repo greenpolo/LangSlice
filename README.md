@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="LangSlice" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/logo/banner_black.svg" width="780">
+  <img alt="LangSlice. Agentic registration of brain slices. A coronal mouse section: the left half is the DAPI image with its atlas region borders in pink, the right half is drawn in text characters with region names such as CA1, TH and STR" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/banner.png" width="820">
 </p>
 
 <p align="center">
@@ -10,129 +10,115 @@
   <a href="https://doi.org/10.5281/zenodo.23900540"><img alt="DOI 10.5281/zenodo.23900540" src="https://zenodo.org/badge/DOI/10.5281/zenodo.23900540.svg"></a>
 </p>
 
-<p align="center">
-  <em>Agent-driven registration of histological brain sections to BrainGlobe atlases.</em>
-</p>
+LangSlice is a set of tools that lets a coding agent register histological
+brain sections to a [BrainGlobe](https://brainglobe.info) atlas. You describe
+the experiment to Claude Code, Codex or Antigravity. Its LangSlice agents order
+the sections, place each at its atlas depth and cutting angles, align it in
+plane and, if asked, warp it, using DeepSlice, elastix, FireANTs, LDDMM and the
+other engines below. They look at every overlay before they move on. You watch
+in the LangSlice window and box what is wrong.
 
 <p align="center">
-  <img alt="Two brain sections go to the LangSlice Agent, which runs on Claude, GPT or Gemini and drives DeepSlice, STalign, emlddmm, FireANTs, elastix and SPOmiAlign; out come the same sections with atlas region outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/readme_figure.png" width="780">
+  <img alt="Section images go to LangSlice agents running in Claude Code, Codex or Antigravity, which drive DeepSlice, STalign, emlddmm, FireANTs, elastix and SPOmiAlign; out come the same sections with atlas region outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/readme_figure.png" width="780">
   <br>
   <sub>Sections: Allen Mouse Brain Connectivity Atlas, Allen Institute for Brain Science (<a href="https://connectivity.brain-map.org">connectivity.brain-map.org</a>).</sub>
 </p>
 
-LangSlice registers a stack of histology sections to a
-[BrainGlobe](https://brainglobe.info) atlas, inside the AI app you already use:
-
-| You use | LangSlice runs in | Plan |
-|---|---|---|
-| Claude | [Claude desktop app](https://claude.com/download) or Claude Code | A paid Claude plan |
-| Gemini | [Antigravity desktop app](https://antigravity.google) or Antigravity CLI | The free tier works |
-| ChatGPT | [ChatGPT desktop app](https://chatgpt.com/download) or Codex CLI | The free plan works |
-
-Coronal sections of the Allen mouse atlas are the most tested case.
+2D sections only. Coronal sections of the Allen mouse atlas are the most
+tested case. The agent can be wrong: check every section.
 
 ## Install
 
-### Option 1: Tell your agent to install it (recommended)
+Windows, macOS or Linux, about 15 GB of disk. An NVIDIA GPU is optional.
+Claude Code needs a paid Claude plan; Codex and Antigravity work on their free
+plans.
 
-Open your app (the **Code** tab in the Claude desktop app, **Codex** in the
-ChatGPT desktop app, or a new conversation in Antigravity) and send:
+Send this to your agent:
 
 ```text
 I want to install LangSlice. Read this and follow the steps: https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/agents/install.md
 ```
 
-On Windows, the Claude desktop app's **Code** tab needs
-[Git for Windows](https://git-scm.com/downloads/win) first.
-
-### Option 2: Install it yourself
-
-**1. Install LangSlice.** With
-[Miniforge](https://conda-forge.org/download/), in a terminal (on Windows,
-**Miniforge Prompt**):
+Or by hand, with [Miniforge](https://conda-forge.org/download/):
 
 ```bash
 conda create -n langslice python=3.11 -y
 conda activate langslice
 pip install langslice
+
+claude plugin marketplace add greenpolo/LangSlice && claude plugin install langslice@langslice
+# or: codex plugin marketplace add greenpolo/LangSlice && codex plugin add langslice@langslice
+# or: agy plugin install https://github.com/greenpolo/LangSlice/tree/main/connectors/antigravity
 ```
 
 On Windows with an NVIDIA GPU, run
 `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130`
-before `pip install langslice`.
+before `pip install langslice`. Then send **Set up LangSlice.** in a new conversation and restart the app.
+The [installation page](https://langslice.readthedocs.io/en/latest/getting-started/install.html)
+covers the desktop apps, with screenshots.
 
-**2. Add the LangSlice plugin to your app.** The
-[installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html#connect-your-ai-app)
-shows where to click in each desktop app, with screenshots. If you also
-installed your app's command-line tool (`claude`, `agy` or `codex`), run:
+## Register
 
-```bash
-# Claude Code
-claude plugin marketplace add greenpolo/LangSlice
-claude plugin install langslice@langslice
+Tell your agent where the images are and what you know:
 
-# Antigravity CLI
-agy plugin install https://github.com/greenpolo/LangSlice/tree/main/connectors/antigravity
-
-# Codex CLI
-codex plugin marketplace add greenpolo/LangSlice
-codex plugin add langslice@langslice
+```text
+Set up a LangSlice project for my experiment. The images are in
+~/exp12/images, one folder per mouse. Coronal sections, Allen mouse atlas,
+40 µm thick, every sixth one imaged. DAPI and cFos. M14 has torn sections
+near the end.
 ```
 
-**3. Finish in the app.** In a new conversation, send **Set up LangSlice.**,
-allow the changes it asks for, then quit the app and open it again.
-
-## Register brains
-
-Run `langslice gui` to open the LangSlice window. Make a project for the
-experiment, add the section images, sort them into brains, say what you know
-(atlas, section thickness and interval, anything wrong with a brain) and give
-the brains to agents. **Copy prompt** gives one line to send in Claude Code,
-Codex or Antigravity, and the agents start. The window shows what they do,
-and its **Review** lets you box what is wrong on a section and hand the
-comments to the agent.
+It makes the project and asks for what is missing. Check the brains in the
+window (`langslice gui`), then ask it to register them.
 
 <p align="center">
   <img alt="The LangSlice window's Run page: four brains across the top, an agent warping five sections with FireANTs on the left above its activity log, and the sections it works on with their atlas outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/img/window/run.webp" width="780">
 </p>
 
-You can also skip the window and tell your agent what to register:
+Results open in [ABBA](https://langslice.readthedocs.io/en/latest/abba.html),
+[QuPath](https://langslice.readthedocs.io/en/latest/qupath.html),
+[QUINT](https://langslice.readthedocs.io/en/latest/quint.html) (QuickNII,
+VisuAlign, PyNutil) and
+[DMC-BrainMap](https://langslice.readthedocs.io/en/latest/dmc-brainmap.html).
+Given cell tables, every cell gets an atlas position. The
+[Tutorial](https://langslice.readthedocs.io/en/latest/register.html) walks
+through a project.
 
-```text
-Register the brains in /data/exp12. Coronal sections, Allen mouse atlas. The sections are 40 µm thick and every sixth one was kept.
-```
+Agents can also script LangSlice directly from Python:
+[library](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/library.md) ·
+[job commands and MCP](https://github.com/greenpolo/LangSlice/blob/main/docs/agents/index.md) ·
+[architecture](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/architecture.md).
 
-Then check every section's overlay: the agent can be wrong.
-The [Tutorial](https://langslice.readthedocs.io/en/latest/register.html)
-walks through the window.
+## Cite
 
-## More
+Baughman, N. (2026). *LangSlice: agent-driven registration of histological
+brain sections to BrainGlobe atlases* [Computer software]. Zenodo.
+[doi:10.5281/zenodo.23900540](https://doi.org/10.5281/zenodo.23900540)
+(all versions; **Cite this repository** on GitHub gives BibTeX).
 
-- **[ABBA](https://github.com/greenpolo/LangSlice/blob/main/docs/abba.md):** export a registration as an ABBA project
-  and open it with ABBA's Load State.
-- **[For agents](https://github.com/greenpolo/LangSlice/blob/main/docs/agents/index.md):** the job commands and the MCP
-  server an agent in Claude Code, Antigravity or Codex drives.
-- **[Python](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/library.md):** coding agents can open a job and write their
-  own workflows using the same tools.
+If your agent used these tools, cite them too:
 
-[Tools](https://github.com/greenpolo/LangSlice/blob/main/docs/tools.md) ·
-[File formats](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/file_formats.md) ·
-[Architecture](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/architecture.md) ·
-[Full documentation](https://langslice.readthedocs.io)
+- BrainGlobe Atlas API: Claudi F, et al. *J Open Source Softw* 5, 2668 (2020).
+  [doi:10.21105/joss.02668](https://doi.org/10.21105/joss.02668)
+- DeepSlice: Carey H, et al. *Nat Commun* 14, 5884 (2023).
+  [doi:10.1038/s41467-023-41645-4](https://doi.org/10.1038/s41467-023-41645-4)
+- elastix: Klein S, et al. *IEEE Trans Med Imaging* 29, 196–205 (2010).
+  [doi:10.1109/TMI.2009.2035616](https://doi.org/10.1109/TMI.2009.2035616);
+  Shamonin DP, et al. *Front Neuroinform* 7, 50 (2014).
+  [doi:10.3389/fninf.2013.00050](https://doi.org/10.3389/fninf.2013.00050)
+- FireANTs: Jena R, et al. *Nat Commun* 17, 4774 (2026).
+  [doi:10.1038/s41467-026-72508-3](https://doi.org/10.1038/s41467-026-72508-3)
+- SPOmiAlign: Wang Y, et al. *Brief Bioinform* 27, bbag331 (2026).
+  [doi:10.1093/bib/bbag331](https://doi.org/10.1093/bib/bbag331)
+- STalign (LangSlice's LDDMM follows its method): Clifton K, et al. *Nat Commun* 14, 8123 (2023).
+  [doi:10.1038/s41467-023-43915-7](https://doi.org/10.1038/s41467-023-43915-7)
+- emlddmm (LangSlice's stack fit follows its method): Tward D, et al. *Nat Commun* 16, 10398 (2025).
+  [doi:10.1038/s41467-025-65317-7](https://doi.org/10.1038/s41467-025-65317-7)
 
-## Citation and license
+And the atlas you registered to; for the Allen mouse atlas, Wang Q, et al.
+*Cell* 181, 936–953 (2020).
+[doi:10.1016/j.cell.2020.04.007](https://doi.org/10.1016/j.cell.2020.04.007)
 
-Cite LangSlice with its DOI, [10.5281/zenodo.23900540](https://doi.org/10.5281/zenodo.23900540)
-(all versions; Zenodo lists a DOI for each release), or the metadata in [`CITATION.cff`](https://github.com/greenpolo/LangSlice/blob/main/CITATION.cff) (GitHub's "Cite this
-repository" button). BSD-3-Clause; see [`LICENSE`](https://github.com/greenpolo/LangSlice/blob/main/LICENSE).
-
-LangSlice's LDDMM uses STalign's method (LDDMM with an EM weighting of each section pixel as
-tissue, background or artifact), written anew in LangSlice, not STalign's code: cite
-Clifton K, Anant M, Aihara G, et al. STalign: Alignment of spatial transcriptomics data using
-diffeomorphic metric mapping. *Nat Commun* 14, 8123 (2023),
-[doi:10.1038/s41467-023-43915-7](https://doi.org/10.1038/s41467-023-43915-7). Its stack fit uses
-emlddmm's method (its slice-matching fit of serial sections), written anew in LangSlice, not
-emlddmm's code: cite Tward D, et al. Diffeomorphic
-registration with intensity transformation and missing data: application to 3D digital
-pathology of Alzheimer's disease. *Front Neurosci* 14, 52 (2020),
-[doi:10.3389/fnins.2020.00052](https://doi.org/10.3389/fnins.2020.00052).
+BSD-3-Clause. Bugs and questions:
+[GitHub issues](https://github.com/greenpolo/LangSlice/issues) or the
+[image.sc forum](https://forum.image.sc/).

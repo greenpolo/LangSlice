@@ -1,6 +1,6 @@
 # emlddmm in LangSlice
 
-emlddmm's slice-matching method (Tward et al. 2020, Front Neurosci 14:52; twardlab/emlddmm @
+emlddmm's slice-matching method (Tward et al. 2025, Nat Commun 16:10398; twardlab/emlddmm @
 9c4dc80 with our fork's `out_of_plane` repair and `lock_slice_axis`), on LangSlice's own code, as a
 script calls it: `langslice.engines.emlddmm(sections, slot_um, ...)` returns one deformation
 proposal per section, and `langslice.engines.emlddmm_plane(sections, slot_um, ...)` the stack's
