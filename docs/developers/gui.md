@@ -266,7 +266,10 @@ section's registration changes, earlier comments fade and are marked
 use `langslice job FOLDER review-comments` to see the annotated images.
 
 The **Export** panel on the right writes the shown brain's registration as a
-file for another program, under the job's `exports/` folder:
+file for another program, under the job's `exports/` folder. It lists the
+formats in two groups, **Adjust the registration by hand** (ABBA, QuickNII,
+VisuAlign) and **Analyse** (QuPath, Fiji, napari, PyNutil, DMC-BrainMap,
+region maps):
 
 - **ABBA project (.abba)**: `exports/<image folder>.abba`, which ABBA 0.25
   opens with **File ‣ Load State** on its Allen CCFv3 atlas, started
@@ -282,19 +285,32 @@ file for another program, under the job's `exports/` folder:
 - **QuickNII (.json)** and **VisuAlign (.json)**: `exports/quicknii.json`
   and `exports/visualign.json` with the section images they name, the files
   `submit` writes (both are written together).
-- **DMC-BrainMap (folder)**: an animal folder DMC-BrainMap reads, each
-  section with its registration.
 - **QuPath project (.qpproj)**: each section's atlas regions as QuPath
   annotations, written back into the QuPath project the section came from,
   or into `exports/qupath/project.qpproj`, with the script that loads them
   ([QuPath](../qupath.md)).
+- **Fiji ROI sets (.zip)**: `exports/fiji/<section>.zip`, each section's
+  atlas regions as ImageJ ROIs on its own image file's pixels
+  ([Fiji](../fiji.md)).
+- **napari OME-Zarr (.ome.zarr)**: `exports/napari/<section>.ome.zarr`, each
+  section's image with its atlas regions as a label image
+  ([napari](../napari.md)).
+- **PyNutil (visualign.json)**: the QuickNII and VisuAlign files again;
+  PyNutil reads `exports/visualign.json` with the cell segmentations
+  ([PyNutil](../quint.md#count-cells-with-pynutil)).
+- **DMC-BrainMap (folder)**: an animal folder DMC-BrainMap reads, each
+  section with its registration.
+- **Region maps (.tif)**: each section's `labels.tif` and `coords.tif` in the
+  job's `sections/<section>/` folder.
 
 The panel lists the formats of LangSlice's export registry
-(`job/exports/formats.py`, those with `menu` set, `GET exports`), each with
-its one-line description, so a format added there appears in the panel.
+(`job/exports/formats.py`, those whose `group` is set, `GET exports`) under
+the headings of `GROUPS`, each with its one-line description, so a format
+added there appears in its group.
 
 While a file is written the panel says so; then it gives the file's path,
-**Open folder** and **Copy path**, or why nothing was written. An ABBA
+**Open folder** (the folder the last export wrote) and **Copy path**, or why
+nothing was written. An ABBA
 project needs the Allen mouse atlas, coronal sections and one pair of
 cutting angles for the whole stack.
 
@@ -346,6 +362,7 @@ just chosen for a project, to say whether it is empty, a project or taken. The
 viewer only reads; the project pages' edits,
 the review comments (`review.json` in the job folder), the Export panel
 and the view file are the only requests that write (Export only under the
-job's `exports/` folder and `registration.json`, never the job's state);
+job's `exports/` and `sections/` folders and `registration.json`, never the
+job's state);
 `dialogs/pick`, which opens the system's dialog for a page in a browser,
 changes nothing. The window accepts them only from its own page.

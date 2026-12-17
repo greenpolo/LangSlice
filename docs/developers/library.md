@@ -1202,8 +1202,18 @@ and `facts`, the format's own. The formats:
   `facts`: `warped`, `landmarks` and `warp_error_um`. The warps are converted
   in LangSlice's worker processes, which never run the calling script
   again. `warps=False` writes the affines only.
-- `"quicknii"`, `"visualign"`: both QUINT files and the PNG copies they
-  name, in `exports/`.
+- `"quicknii"`, `"visualign"`, `"pynutil"`: both QUINT files and the PNG
+  copies they name, in `exports/`; `path` is the file that program opens
+  (`"pynutil"`: `visualign.json`).
+- `"qupath"`: each section's atlas regions as QuPath annotations
+  (`sections=[...]`), in the QuPath project the section came from or in
+  `exports/qupath/project.qpproj`.
+- `"fiji"`: an ImageJ ROI set per section, `exports/fiji/<name>.zip`, on the
+  image file's full-resolution pixels (`sections=[...]`);
+  `facts["images"]` maps each set to its image file.
+- `"napari"`: an OME-Zarr image per section with its atlas label image,
+  `exports/napari/<name>.ome.zarr` (`sections=[...]`);
+  `facts["downsample"]` names each section written below full resolution.
 - `"dmc_brainmap"`: a DMC-BrainMap animal folder,
   `exports/dmc_brainmap/<animal>/`, linear placements only (`channel="dapi"`,
   `section_image="preprocessed"`); `facts["warps_left_out"]` names each
