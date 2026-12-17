@@ -232,18 +232,7 @@ def _inverse_pixels(record: DeformableRecord, size: tuple[int, int]) -> tuple[np
         raise ValueError("A record resampled for drawing has no inverse field")
     width, _height = size
     mm = record.mm_per_px * record.section_size[0] / float(width)
-    resized = np.stack(
-        [
-            cv2.resize(
-                np.ascontiguousarray(record.inverse_field_mm[..., k], dtype=np.float32),
-                size,
-                interpolation=cv2.INTER_LINEAR,
-            )
-            for k in range(2)
-        ],
-        axis=-1,
-    )
-    return resized, mm
+    return _resized(record.inverse_field_mm, size), mm
 
 
 def _pixel_centres(size: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:

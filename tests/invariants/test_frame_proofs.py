@@ -46,8 +46,7 @@ def test_the_way_back_is_the_inverse() -> None:
 def test_the_centre_and_fraction_conventions_agree() -> None:
     """Invariant: a pixel keeps its fraction of the frame when the frame is
     resized, so pixels counted from centres and positions counted as
-    fractions name one place (the law the fixed image grid offset broke). Proof
-    level: symbolic."""
+    fractions name one place. Proof level: symbolic."""
     resized = exact(pixel_fraction_map(SECOND)) * exact(pixel_center_map(FIRST, SECOND))
     assert is_zero(resized - exact(pixel_fraction_map(FIRST)))
 

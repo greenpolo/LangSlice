@@ -59,10 +59,7 @@ def brain_scale(atlas: Any) -> float:
         tuple(getattr(atlas, "shape", ()) or ()),
     )
     if key not in _scales:
-        measured = cached_volume(
-            atlas, "brain_volume_mm3", lambda: np.array([brain_volume_mm3(atlas)])
-        )
-        _scales[key] = scale_for_volume(float(measured[0]))
+        _scales[key] = scale_for_volume(brain_volume_mm3(atlas))
     return _scales[key]
 
 

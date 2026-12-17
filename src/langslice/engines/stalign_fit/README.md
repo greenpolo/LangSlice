@@ -2,7 +2,7 @@
 
 STalign 2.0's method (Clifton et al. 2023, Nat Commun), on LangSlice's own LDDMM, as a
 script calls it: `langslice.engines.stalign(sections, ...)` returns deformation proposals and
-`langslice.engines.stalign_plane(sections, ...)` transform proposals at each section's searched
+`langslice.engines.stalign_plane(sections, ...)` position proposals at each section's searched
 plane and `langslice.engines.stalign_3d(sections, ...)` deformation proposals held at the plane
 its 3-D fit finds, nothing written; `job.write` writes the ones the script keeps.
 
@@ -59,7 +59,7 @@ after another, on the GPU when there is one; a section whose surface leaves the 
 kernel_um=500.0, displacement_um=94.0, mixture="classic", artifact=False, match_sd=None,
 background_sd=None, artifact_sd=None, background_mean=None, artifact_mean=None,
 iterations=2000, fit="warp", landmarks=False, landmark_sd_um=20.0)`: STalign's 2-D `LDDMM`
-per section at its written placement, as many sections at once as the GPU slots take, as LangSlice's
+per section at its written placement, one section after another, as LangSlice's
 `LDDMMRegistration` with STalign's EM mixture weighting as its mixture (`mixture.py`, rounds of
 `stackfit.mixture_weights`), in this process. It runs on the GPU at float32 when there is one,
 else on the CPU at float64 (device `auto`). `kernel_um` is STalign's `a`, the width of the kernel that smooths the velocity,
@@ -78,7 +78,7 @@ the answer's `.failed`.
 
 Inputs: the section image named by `section_image` (`section.image`), grey, scaled slide 0 / tissue 1 at 10 um,
 with each `extra_images` image as one more channel, the atlas image (`atlas.reslice` at the section's plane) at 50 um with the published
-two-channel recipe, marked damage (with the native margin) painted as atlas background. Sorting
+two-channel recipe, marked damage (with the native margin) painted as atlas background. Mixture
 defaults are STalign's own (`classic`, sigmaM 1, sigmaB 2, sigmaA 5); on the sections tried so
 far they set nothing aside.
 

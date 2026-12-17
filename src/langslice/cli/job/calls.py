@@ -81,8 +81,7 @@ def add_job_parser(
         "job",
         help="One command on a job folder, JSON on stdout (for a coding agent)",
         description="One command on a LangSlice job folder, JSON on stdout. COMMAND is "
-        "status, machine, review-comments, export-maps [--sections NAME ...] "
-        "[--full-resolution] "
+        "status, review-comments, export-maps [--sections NAME ...] [--full-resolution] "
         "(each with --dry-run, --verbose), or one of:\n\n" + commands,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

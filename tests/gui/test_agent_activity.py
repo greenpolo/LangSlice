@@ -20,6 +20,9 @@ def test_a_command_description_reads_as_what_is_going_on() -> None:
     assert gerund("Rerun depth search") == "Rerunning depth search"
     assert gerund("Wait for Elastix pictures") == "Waiting for Elastix pictures"
     assert gerund("Per-hemisphere fits") == "Per-hemisphere fits"
+    assert gerund("Open the job") == "Opening the job"
+    assert gerund("Edit the script") == "Editing the script"
+    assert gerund("Stop the search") == "Stopping the search"
 
 
 def test_calls_are_sorted_into_what_the_window_animates() -> None:
@@ -153,10 +156,10 @@ def test_the_built_in_agents_session_is_read_from_the_one_event_log(tmp_path: Pa
     watcher = JobWatcher(job)
     watcher.poll(force=True)
     texts = [item.get("text") for item in watcher.items]
-    assert "Agent session started (m)" in texts
+    assert "Registration started (m)" in texts
     assert "Looking first." in texts
     assert "Passed $5." in texts
-    assert "Agent session ended without a submission" in texts
+    assert "The agent stopped before submitting" in texts
     assert [item["phase"] for item in watcher.items if item["kind"] == "tool"] == ["start", "end"]
     assert watcher.status()["word"] == "Failed"
     last = json.loads((job / "logs" / "events.jsonl").read_text(encoding="utf-8").splitlines()[-1])

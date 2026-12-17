@@ -1,7 +1,7 @@
 # emlddmm in LangSlice
 
 emlddmm's slice-matching method (Tward et al. 2020, Front Neurosci 14:52; twardlab/emlddmm @
-9c4dc80, plus an `out_of_plane` repair and `lock_slice_axis`), on LangSlice's own code, as a
+9c4dc80 with our fork's `out_of_plane` repair and `lock_slice_axis`), on LangSlice's own code, as a
 script calls it: `langslice.engines.emlddmm(sections, slot_um, ...)` returns one deformation
 proposal per section, and `langslice.engines.emlddmm_plane(sections, slot_um, ...)` the stack's
 cutting angles and each section's position on them, nothing written; `job.write` writes the
@@ -10,7 +10,7 @@ ones the script keeps.
 - `api.py`: the calls. Each builds the stack, one `StackLDDMMRegistration` (`engines/lddmm/stack.py`:
   emlddmm's energy, its stack affine and per-slice rigid motions with their metric-raised steps,
   `lock_slice_axis`, `out_of_plane` and `up_vector`, its step reduction, block contrast and
-  three-class sorting, over a pyramid, on `stackfit.VelocityField` flowed on its grid) set as the
+  three-class mixture, over a pyramid, on `stackfit.VelocityField` flowed on its grid) set as the
   published example (`stack_method`), runs its `register` in LangSlice's process or its engine
   service, and reads each section's map back as a proposal. The tests hold the registration to
   emlddmm's own outputs recorded in `tests/data/vendored`.
@@ -55,7 +55,7 @@ the 200 um scale's steps (the 100 and 50 um scales take half and a quarter, the 
 dependencies. `Options` (its defaults): `device` `auto` (the GPU when torch sees one, else the
 CPU), `dtype` `float32` (a GeForce GPU runs `float64` many times slower), `section_um` 58.88 (the example's pixel), `section_weight` `gap`,
 `memory_limit_gb` 24. A fit runs on torch's own thread count; on the GPU it takes a slot of the
-machine's GPU queue (`LANGSLICE_GPU_SLOTS` fits at once, else the GPU's memory over 3.5 GB: 2 GB per fit and 1.5 GB per process).
+machine's GPU queue (`LANGSLICE_GPU_SLOTS` fits at once, else the GPU's memory over 2 GB).
 
 `slot_um` has no default: the section thickness, or about half the interval between
 neighbours, once the order and rough positions are right. The call is refused `BAD_ARGUMENT`
@@ -76,7 +76,7 @@ Inputs: the section image named by `section_image`, grey, as it is in [0, 1], wi
 `extra_images` image as one more channel (background 1 on a white slide, 0 on a black one) at
 58.88 um, resampled through the section's current registration; the atlas image at 50 um over
 its mean; marked damage (with the native margin) and everything outside the image get weight 0;
-each section weighs as the gap it stands for (`section_weight`).
+each section weighs as the gap it stands for.
 
 ## Checked (2026-10-19)
 
@@ -88,6 +88,6 @@ after); without it the fit takes the same points from 229 to 113 um. The whole 2
 
 ## Limits (the engine's own)
 
-Takes a section mask as soft weights (`mask=`, multiplied into `W0`). Estimates its own three-class sorting,
+Takes a section mask as soft weights (`mask=`, multiplied into `W0`). Estimates its own three-class mixture,
 saved with each deformation. One smooth 3-D warp for the stack, no per-section bends; needs
 dense, evenly spaced sections. Brightness: the channel as it is, 0-1.

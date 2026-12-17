@@ -130,8 +130,8 @@ class LDDMMRegistration:
     fixed_points, moving_points
         Landmark pairs, physical points of the fixed and the moving image (``(n, 2)``, ``(n, 3)``
         for an atlas plane), the same pair on each row; None without landmarks. They add STalign's
-        point term (each moving point flowed forward and taken by the affine, near its fixed
-        point); needs an affine initial transform.
+        point term (each moving point flowed forward and taken by the initial transform, near its
+        fixed point); 2-D moving images only.
     landmark_sd_um
         How far a landmark pair may stay apart (``sigmaP``), in the fixed image's units (um of the
         atlas plane for a moving atlas plane: see :meth:`register`; the moving image's units at
@@ -168,8 +168,8 @@ class LDDMMRegistration:
     @property
     def parallel_fits(self) -> int:
         """Sections fitted together (:func:`~langslice.engines.devices.parallel_fits`): a fit
-        spends a third of its time on the CPU, around its steps, and its steps launch small
-        kernels, so on an RTX 5070 Ti four together took 6.0 s a section where one took 10.3."""
+        spends a third of its time on the CPU and launches small kernels, so four together take
+        about 40% less time a section than one alone."""
         return parallel_fits(self.device)
 
     def register(
@@ -439,7 +439,6 @@ def _fit(
     device = resolve_device(method.device)
     dtype = torch.float32 if on_gpu(device) else torch.float64
     dims = frame.dimension
-    height, width = values.shape[1:]
     pixels = fixed.index_to_physical(fixed.index_grid()).reshape(-1, 2)
     points = frame.to_field.transform_points(pixels)
     embedding = frame.to_field.matrix[:dims, :2]

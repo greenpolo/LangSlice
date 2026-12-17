@@ -71,7 +71,7 @@ def _tupled(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class Look:
-    """One picture request (module text)."""
+    """One picture request."""
 
     mode: str
     sections: tuple[str, ...] = ()

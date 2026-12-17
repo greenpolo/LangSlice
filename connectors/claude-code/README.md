@@ -13,8 +13,8 @@ its own.
 
 ## Install
 
-LangSlice itself must be installed first
-(see the [install guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)). Claude Code must then find `langslice` on PATH: the MCP server runs `langslice mcp`, the hook runs
+LangSlice itself must be installed first (the conda environment of
+`environment.yml`). Claude Code must then find `langslice` on PATH: the MCP server runs `langslice mcp`, the hook runs
 `langslice`, and the skills run `langslice job`.
 The Claude desktop app reads PATH from the login shell (`$SHELL -ilc`) on macOS and
 Linux, and from the user and system environment variables on Windows.
@@ -67,7 +67,7 @@ user's reaches it (below): the launch message is all it is told.
 It starts with `start_job(image_folder=<folder>)`, named in the launch
 message, which also holds LangSlice's job statement for the job (the one its
 own agent gets) and the user's notes; it reads the opening pictures with
-`show_stack`. The launch message adds a paragraph on scripts: the job's own Python (made by `launch`), its own copy of the library
+`show_stack`. The launch message adds a paragraph on scripts: the job's own Python (made by `launch`), how to install a package
 into it, and how a script opens the job. Each launch
 message is also saved in the job's `logs/launches/`, and the hook checks the
 subagent's first message against those files

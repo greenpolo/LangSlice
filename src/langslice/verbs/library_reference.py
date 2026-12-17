@@ -293,7 +293,11 @@ def library_text(folder: str) -> str:
         *group("langslice.AtlasMask (a mask on the atlas plane)", AtlasMask, ATLAS_MASK),
         *group("langslice.engines", engines, ENGINES),
         *group("langslice.engines.stackfit (searches over a whole stack)", stackfit, STACKFIT),
-        *group("langslice.Image (`array`, `affine`)", Image, IMAGE),
+        *group(
+            "langslice.Image (pixels and `affine`; use it as an array: `image < 5`, `image[y, x]`)",
+            Image,
+            IMAGE,
+        ),
         *group("Transforms (RegistrationResult.transform)", transforms, TRANSFORMS),
         "Other names (loss terms, preparation steps, settings): `help(langslice.engines)`, "
         "`help(langslice.engines.stackfit)`.",

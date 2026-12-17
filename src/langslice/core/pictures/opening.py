@@ -72,7 +72,7 @@ def pair_tiles(
 
 
 def _cell(image: Image.Image | None, label: str, width: int) -> Image.Image:
-    """*image* centred in a *width*-wide cell, *label* burned above it."""
+    """*image* centred in a *width*-wide cell, *label* burned below it."""
     height = image.height if image is not None else 1
     body = Image.new("RGB", (width, height), (0, 0, 0))
     if image is not None:
@@ -199,7 +199,7 @@ def opening_items(
             f"The {len(ordered)} sections of the stack follow in {len(strips)} "
             f"strip{'s' if len(strips) != 1 else ''}, in their current order, "
             "left to right and strip after strip. Each section is labelled "
-            "by its filename above it and drawn with any rotation and flip "
+            "by its filename below it and drawn with any rotation and flip "
             f"already applied.{beneath}"
         )
     ]

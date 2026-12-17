@@ -375,8 +375,8 @@ and never applied, is deleted after the section's next write. It holds:
 | `coordinateTransformations/step_field/s0`, `.../step_inverse_field/s0` | `fields` `engine_grid` only. float32 `(2, rows, cols)`: the engine's own forward and inverse fields of this step, `(dy, dx)` in mm on its working grid (`engine.working_grid`), as it produced them |
 | `warped_labels/s0` | uint32 `(rows, cols)`: the leaf atlas ids under the composed warp |
 | `footprint/s0` | bool `(rows, cols)`: the placed atlas footprint |
-| `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own sorting left out; absent otherwise |
-| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own tissue sorting (P(match)) on the fixed image grid; absent when the engine estimated none |
+| `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own mixture weights left out; absent otherwise |
+| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own mixture weights (P(match)) on the fixed image grid; absent when the engine estimated none |
 
 The record's fields (forward and inverse, `(rows, cols)` on the fixed image grid)
 are what `fields` says:
@@ -791,7 +791,7 @@ are closed; holes follow their outer ring.
 Written by `langslice linear run` after every model
 call, so it holds the account so far while the run goes, and once more when
 the session ends (also when it fails), for the person or agent monitoring the
-run: `lane` and `model`; `tokens`
+run: `provider` and `model`; `tokens`
 (`input_uncached`, `input_cached`, `output`, `reasoning`, the model's reported
 counts summed over the run); `usd_estimate` (list prices times tokens,
 null for a model without a known price); `note`.
@@ -814,7 +814,8 @@ Matching tries the basename first, then the stem ignoring case, then the
 stem without a final `_sNNN` (the image copies a LangSlice export names),
 then a unique QuickNII `_sNNN` section number. Ambiguous matches are refused.
 The import report names placed sections, unmatched entries, missing sections,
-refused placements and warnings. A file that places no section is refused.
+refused placements and warnings. Missing placements must be resolved before
+submission. A file that places no section is refused.
 
 A registration on resized copies transfers by image fractions. Calibration
 comes from the caller, then file metadata; otherwise the imported mapping
@@ -925,7 +926,8 @@ the state reference, and a name made again with other pixels gets a new file
 `images`, absent while empty: `source` (`{"recipe": {...}}` with the recipe's
 `weights` (`"auto"` or `{image name: weight}`), `clahe_clip`, `clahe_tiles`,
 `n4`, `contrast` (`[low, high]` or null), `gamma` (or null),
-`invert`; `{"script": note}`; or `{"opening": "adaptive" | "plain"}`), `file`, `digest` (8 hex digits of the
+`invert`; `{"script": note}`; or `{"opening": "adaptive" | "host" | "plain"}`,
+with the host's `settings` for `host`), `file`, `digest` (8 hex digits of the
 pixels and their shape), `made` (ISO time) and, for a recipe with automatic
 weights and no `cells`, `weights_used` (the weights it resolved to, by raw
 channel). An image made from cell maps has `cells` (`{channel: weight}`) and

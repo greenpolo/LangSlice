@@ -57,18 +57,17 @@ def test_every_run_has_every_tool() -> None:
 
 
 def test_no_tool_text_names_a_tool_its_door_lacks() -> None:
-    """Invariant: no declaration a model reads names a tool its door does
-    not build (a tool whose name is an everyday word, such as ``note``, is
-    left out: the word alone names no tool)."""
+    """Invariant: no declaration a model door serves names a tool only
+    scripts have."""
+    built = enabled()
+    lacking = [name for name in TOOLS if name not in built]
+    assert lacking
     for spec in every_job():
-        for door in ("mcp", "cli"):
-            facts = DescriptionFacts.from_spec(spec, auto=True, door=door)
-            built = enabled(scripting=door == "cli")
-            lacking = [name for name in TOOLS if name not in built and "_" in name]
-            for name in built:
-                text = declaration(name, facts).doc
-                named = [other for other in lacking if re.search(rf"\b{other}\b", text)]
-                assert not named, (spec.tasks, name, named)
+        facts = DescriptionFacts.from_spec(spec, auto=True)
+        for name in built:
+            text = declaration(name, facts).doc
+            named = [other for other in lacking if re.search(rf"\b{other}\b", text)]
+            assert not named, (spec.tasks, name, named)
 
 
 def test_every_tool_is_declared_everywhere_once() -> None:

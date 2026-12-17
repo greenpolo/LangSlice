@@ -9,7 +9,6 @@ from typing import Any
 from langslice.providers.table import Provider, find
 
 FIRST_DOLLAR_WARNING = 5.0
-CACHED_TOKEN_WEIGHT = 0.13
 _OPENAI_LITELLM_PREFIX = "openai/"
 
 
@@ -82,13 +81,6 @@ class UsageMeter:
         """Cumulative input tokens over every call, cached ones included."""
         return self.uncached + self.cached
 
-    @property
-    def paid(self) -> int:
-        """An input-only proxy: uncached input plus cached input at :data:`CACHED_TOKEN_WEIGHT`.
-
-        It excludes output and is not an all-token API-equivalent cost (that is ``usd``)."""
-        return int(self.uncached + CACHED_TOKEN_WEIGHT * self.cached)
-
     def add(self, usage: Any) -> Counted:
         """Count one model call: its one-line report and the warnings it triggers."""
         prompt = _int(getattr(usage, "prompt_token_count", None))
@@ -115,7 +107,7 @@ class UsageMeter:
             )
         line = (
             f"call {self.calls}: request_input={prompt} (cached {cached}) out={candidates}; "
-            f"cumulative_input={self.input} peak_input={self.peak_input} paid~{self.paid}"
+            f"cumulative_input={self.input} peak_input={self.peak_input}"
         )
         return Counted(line, warnings)
 
@@ -163,20 +155,19 @@ class UsageMeter:
             "cached": self.cached,
             "output": self.output,
             "reasoning": self.reasoning,
-            "paid": self.paid,
         }
 
     def totals(self) -> str:
         """The run's token total line for the operator's log."""
         return (
-            f"{self.calls} calls, cumulative_input={self.input} (cached {self.cached}, "
-            f"paid~{self.paid}), out={self.output}, peak_input={self.peak_input}"
+            f"{self.calls} calls, cumulative_input={self.input} (cached {self.cached}), "
+            f"out={self.output}, peak_input={self.peak_input}"
         )
 
     def summary(self) -> dict[str, Any]:
         """The run's final account: tokens by kind, the dollar estimate when the model is priced."""
         return {
-            "lane": self.provider.name if self.provider else None,
+            "provider": self.provider.name if self.provider else None,
             "model": self.model,
             "tokens": {
                 "input_uncached": self.uncached,
@@ -187,15 +178,13 @@ class UsageMeter:
             "usd_estimate": round(self.usd, 4) if self.priced else None,
             "note": (
                 "usd_estimate is list prices times the reported tokens (output = "
-                "candidates, plus thinking tokens where the lane reports them apart)"
+                "candidates, plus thinking tokens where the provider reports them apart)"
             ),
         }
 
     def line(self) -> str:
         """The run-total line for the operator's log."""
-        parts = []
-        if self.priced:
-            parts.append(f"~${self.usd:.2f} at list prices")
-        if not parts:
-            parts.append("no cost meter for this model")
-        return "[spend] run total: " + ", ".join(parts)
+        detail = (
+            f"~${self.usd:.2f} at list prices" if self.priced else "no cost meter for this model"
+        )
+        return "[spend] run total: " + detail

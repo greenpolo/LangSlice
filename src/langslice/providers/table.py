@@ -40,14 +40,16 @@ class ModelPrice:
 
 @dataclass(frozen=True)
 class Provider:
-    """One access method and everything the program says about it.
+    """One way the built-in agent reaches a model.
 
-    ``name`` is the canonical name; ``key_env`` the
-    environment variables that hold its API key, the first being the one saved keys are loaded
-    into; ``key_file`` a file under ``~/.langslice`` that also holds it; ``model_prefix`` what its
-    ``--model`` strings start with; ``thoughts_separate`` whether its usage reports thinking
-    tokens apart from the answer's, so they are billed as output on top of it; ``prices`` the list
-    price of each priced model, empty when it is not billed per token here.
+    - ``name``: the canonical name.
+    - ``key_env``: the environment variables that hold its API key; saved keys load into the
+      first.
+    - ``key_file``: a file under ``~/.langslice`` that also holds the key.
+    - ``model_prefix``: what its ``--model`` strings start with.
+    - ``thoughts_separate``: whether its usage reports thinking tokens apart from the answer's,
+      so they are billed as output on top of it.
+    - ``prices``: each priced model's list price; empty when it is not billed per token here.
     """
 
     name: str
@@ -163,7 +165,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
 )
 
-KEY_PROVIDERS: tuple[Provider, ...] = tuple(p for p in PROVIDERS if p.key_env)
+REASONING_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 
 def canonical_provider(name: str) -> str:
@@ -187,7 +189,7 @@ def provider(name: str) -> Provider:
 
 __all__ = [
     "DEFAULT_MODEL",
-    "KEY_PROVIDERS",
+    "REASONING_EFFORTS",
     "PROVIDERS",
     "ModelPrice",
     "Provider",

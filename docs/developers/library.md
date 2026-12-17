@@ -126,9 +126,9 @@ displacement field from SimpleITK, an outside engine's answer) goes into the
 job from the job's own things. It reads through `job.atlas` (`planes`,
 `regions`, `find`, `partition`, `volume`), `job.sections`
 and `job.section(name)` (a section's facts, `fixed_size`, `spacing_um`,
-`raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
+`frame`, `raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
 a `Proposal` the section makes (`placed_at`, `transform_from`,
-`deformation_from`, `proposal_from`), which `proposal.picture()` draws and
+`deformation_from`, `fit`), which `proposal.picture()` draws and
 `job.write([proposal, ...])` writes; `job.pictures` tiles and saves pictures
 (`sheet`, `show`). `help(job)` indexes all of them with their arguments. The
 rest is on `job.context`, a script's context, which holds the same things (`c.atlas`, `c.section(name)`,
@@ -290,11 +290,11 @@ section = job.section(sid)
 read = section.digest                                # marks this read of the section
 w, h = section.fixed_size
 to_native = section.fixed_to_moving                    # 2x3: fixed image grid px -> native atlas px (current placement)
-template = job.atlas.reslice(section.slice_plane, "template").array     # the atlas plane, native px
+template = np.asarray(job.atlas.reslice(section.slice_plane, "template"))     # the atlas plane, native px
 atlas_on_grid = cv2.warpAffine(template.astype(np.float32), to_native, (w, h),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
 
-fixed = sitk.GetImageFromArray(section.image("preprocessed").array)     # the section, fixed image grid
+fixed = sitk.GetImageFromArray(np.asarray(section.image("preprocessed")))     # the section, fixed image grid
 moving = sitk.GetImageFromArray(atlas_on_grid.astype(np.float32))       # the atlas, same grid
 reg = sitk.ImageRegistrationMethod()
 reg.SetMetricAsMattesMutualInformation(32)           # stain and template differ in brightness
@@ -425,7 +425,7 @@ the planes the sections are placed on now. They are `AtlasPlanes`
   each fixed image grid pixel for a candidate map `M`, or the current registration, its
   deformation included, with `warp="applied"`, or the linear placement alone with
   `warp="linear"`, optionally subsampled by `stride`), so
-  `planes.sample("annotation", xy=section.native_xy(M))` is the atlas on the
+  `planes.sample("annotation", xy=f.native_xy(M))` is the atlas on the
   section's grid at any candidate plane.
 
 `job.atlas.regions(["<acronym>:left", "<acronym2>"])` resolves region entries
@@ -929,7 +929,7 @@ Run the loop inside `with langslice.gpu_turn(device):` to take a
 slot of the machine's GPU queue. A slot is one fit's 2 GB and the 1.5 GB a
 fitting process holds besides (CUDA and the atlas on the GPU), so a 16 GB card
 has four; while another process holds a slot, a turn waits until the card has
-that much free. On a desktop GPU the loop above takes about 9 s
+that much free. On the lab PC the loop above takes about 9 s
 for 47 mouse sections at 50 um.
 
 ### Registration, stage by stage
@@ -1099,7 +1099,7 @@ one whose step, method or proposal fails, with `FIT_FAILED`.
 `job.section(id).image(name)` gives one of them on the fixed image grid, grey, placed in
 the section's millimetres; `job.atlas.reslice(section.slice_plane, "nissl")` gives
 the atlas's Nissl plane on its native pixels.
-`section.deformation_from(..., weights=)` stores an engine's own sorting (float
+`section.deformation_from(..., weights=)` stores an engine's own mixture weights (float
 `(H, W)` on the fixed image grid) with the record;
 `initial_transform="current"` marks a map made on top of the held deformation (read
 through `section.native_xy()`), so the written step keeps the section's chain;
@@ -1113,8 +1113,8 @@ deconvolution of a brightfield stain, a cell-density map, an edge map) with
 `c.writes.add_image(id, name, array, note="")`: `array` is `(H, W)` on the
 section's working grid in the image file's orientation, before the section's
 quarter turn and flip. Compute it from
-`job.section(id).raster(name, oriented=False).array[..., 0]` (one channel) or
-`job.section(id).raster(raw=True, oriented=False).array` (the working copy as
+`job.section(id).raster(name, oriented=False)[..., 0]` (one channel) or
+`job.section(id).raster(raw=True, oriented=False)` (the working copy as
 read, `(H, W, 3)`), which are in that frame; never from an oriented `raster()`,
 which is turned and flipped as the section is (a flipped section's oriented
 raster handed back would be a mirror image). It is `uint8`, or floats from 0
@@ -1127,7 +1127,7 @@ haematoxylin channel, for example:
 ```python
 from skimage.color import rgb2hed
 
-rgb = job.section(sid).raster(raw=True, oriented=False).array  # file orientation, working size
+rgb = np.asarray(job.section(sid).raster(raw=True, oriented=False))  # file orientation, working size
 hema = rgb2hed(rgb)[..., 0]
 hema = (hema - hema.min()) / (hema.max() - hema.min())
 c.writes.add_image(sid, "hema", hema, note="haematoxylin, skimage rgb2hed")
@@ -1208,9 +1208,6 @@ and `facts`, the format's own. The formats:
   `exports/dmc_brainmap/<animal>/`, linear placements only (`channel="dapi"`,
   `section_image="preprocessed"`); `facts["warps_left_out"]` names each
   section whose applied deformation was left out.
-- `"qupath"`: each placed section's atlas regions as QuPath annotations, written
-  back into the QuPath project a section came from, else into
-  `exports/qupath/project.qpproj` (`sections=[...]`).
 - `"maps"`: each section's maps in `sections/<name>/` (`sections=[...]`,
   `full_resolution=False`), what `export_maps` writes before the stack's
   files.

@@ -6,15 +6,14 @@ from __future__ import annotations
 import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job
 
 SECTION, OTHER = "s0.png", "s1.png"
 
 
-@pytest.mark.slow
 def test_writing_a_history_entry_puts_that_registration_back() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         first = job.section(SECTION).affine
         moved = job.section(SECTION).adjusted(shift_mm=(0.2, 0.0))
         assert job.write([moved]).ok
@@ -26,10 +25,9 @@ def test_writing_a_history_entry_puts_that_registration_back() -> None:
         assert job.section(SECTION).affine == first
 
 
-@pytest.mark.slow
 def test_undoing_one_section_leaves_the_others() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION, OTHER])
+        place_affine(job, [SECTION, OTHER])
         before = job.section(SECTION).affine
         assert job.write([job.section(SECTION).adjusted(shift_mm=(0.2, 0.0))]).ok
         assert job.write([job.section(OTHER).adjusted(shift_mm=(0.1, 0.0))]).ok
@@ -62,10 +60,9 @@ def test_a_refused_write_leaves_the_history_entry_it_came_with_unwritten() -> No
         assert len(job.section(SECTION).history) == steps
 
 
-@pytest.mark.slow
 def test_the_held_entry_with_every_position_and_angles_writes_the_positions() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         held = next(e for e in job.section(SECTION).history if e.held)
         placed = [s.placed_at(s.position_mm + 0.05) for s in job.sections]
         result = job.write([held, *placed], angles=(1.0, 0.0))

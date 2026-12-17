@@ -599,11 +599,11 @@ def placed_cells(
 ) -> tuple[list[PlacedCells], list[dict[str, str]]]:
     """Each cell channel's cells placed in the atlas, and each channel left unread."""
     from langslice.core.geometry.transforms import AffineTransform
-    from langslice.core.sections.cells import fitting_channels, section_cells, section_ids_of
+    from langslice.core.sections.cells import fitting_channels, section_cells
 
     channels = workspace.settings.cell_channels
     fitted = set(fitting_channels(record, channels))
-    ids = section_ids_of(state)
+    ids = [section.id for section in state.slices]
     out: list[PlacedCells] = []
     unread: list[dict[str, str]] = []
     for channel in channels:

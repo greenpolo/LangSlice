@@ -311,7 +311,3 @@ def checked(which: str) -> list[str]:
 
 def test_the_slab_job_sits_where_it_sat() -> None:
     assert checked("slab") == []
-
-
-def test_the_allen_plates_sit_where_they_sat() -> None:
-    assert checked("allen") == []

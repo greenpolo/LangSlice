@@ -42,7 +42,7 @@ def labels_at(labels: np.ndarray, atlas: Any, depth: int) -> np.ndarray:
     Same shape and dtype as *labels*.
     """
     if isinstance(depth, bool) or int(depth) != depth or depth < 0:
-        raise ValueError(f"depth is a whole number, 0 or more; got {depth!r}")
+        raise ValueError(f"depth must be a whole number, 0 or more; got {depth!r}")
     labels = np.asarray(labels)
     ids, ancestors = _lookup(atlas, int(depth))
     if ids.size == 0:

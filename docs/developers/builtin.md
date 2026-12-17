@@ -20,7 +20,7 @@ status table are its first message.
 All three tasks are on by default, except those the supplied inputs settle
 (`--positions`, `--transforms`); `--registration` imports a linear
 placement and leaves `nonlinear` alone. The agent chooses its sequence of
-tools, regions and fit settings.
+tools, regions and fit settings. Nonlinear registration fits to the stain.
 
 The agent has the job's tools and a `python` tool, its way into the
 [library](library.md) as a coding agent's shell is: the code is saved as

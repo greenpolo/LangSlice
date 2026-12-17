@@ -151,7 +151,7 @@ class Conversion:
 
 
 class ProjectWatch:
-    """One project folder's file, reread when it changes (see the module text)."""
+    """One project folder's file, reread when it changes."""
 
     def __init__(self, folder: Path, clock: Callable[[], float] = time.time) -> None:
         self.folder = folder
@@ -456,7 +456,7 @@ class ProjectList:
         return rows
 
     def run(self, index: int, jobs: JobList) -> dict[str, Any] | None:
-        """The Watch tab's view of a project's run: each brain's job (status, progress, what its
+        """The Run tab's view of a project's run: each brain's job (status, progress, what its
         agent is doing) and each agent's state, brain and activity; None for an unknown index."""
         watch = self.get(index)
         project = None if watch is None else watch.read()

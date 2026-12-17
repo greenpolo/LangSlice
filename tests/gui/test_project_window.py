@@ -48,7 +48,7 @@ def _project(tmp_path: Path) -> tuple[Path, list[str]]:
 def test_an_edit_applies_to_the_file_as_it_stands(tmp_path: Path) -> None:
     where, files = _project(tmp_path)
     watch = ProjectWatch(where)
-    watch.write(edit({"op": "split", "brain": "A", "from": files[1], "to": "A2"}))
+    watch.write(edit({"op": "move", "images": files[1:3], "to": "A2"}))
     held = read_project(where)
     assert held.brains["A"].images == files[:1] and held.brains["A2"].images == files[1:3]
     watch.write(edit({"op": "merge", "brains": ["A2"], "into": "A"}))

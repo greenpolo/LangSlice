@@ -78,28 +78,26 @@ _IMPORTING = threading.Lock()
 def import_fireants() -> Any:
     """Import torch and FireANTs' registrations (``RuntimeError`` with the install hint)."""
     os.environ.setdefault(*_CUBLAS_ENV)
-    _IMPORTING.acquire()
-    try:
-        import torch
+    with _IMPORTING:
+        try:
+            import torch
 
-        for name in (
-            "fireants",
-            "fireants.registration.optimizers.adam",
-            "fireants.interpolator",
-            "fireants.registration.abstract",
-            "fireants.io.image",
-        ):
-            logging.getLogger(name).setLevel(logging.ERROR)
-        with contextlib.redirect_stdout(io.StringIO()), _windows_fcntl():
-            for module in ("syn", "greedy", "affine"):
-                importlib.import_module(f"fireants.registration.{module}")
-    except ImportError as exc:
-        raise RuntimeError(
-            "The deformable engine needs FireANTs and torch, LangSlice dependencies "
-            "(reinstall LangSlice)"
-        ) from exc
-    finally:
-        _IMPORTING.release()
+            for name in (
+                "fireants",
+                "fireants.registration.optimizers.adam",
+                "fireants.interpolator",
+                "fireants.registration.abstract",
+                "fireants.io.image",
+            ):
+                logging.getLogger(name).setLevel(logging.ERROR)
+            with contextlib.redirect_stdout(io.StringIO()), _windows_fcntl():
+                for module in ("syn", "greedy", "affine"):
+                    importlib.import_module(f"fireants.registration.{module}")
+        except ImportError as exc:
+            raise RuntimeError(
+                "The deformable engine needs FireANTs and torch, LangSlice dependencies "
+                "(reinstall LangSlice)"
+            ) from exc
     return torch
 
 
@@ -381,11 +379,11 @@ def _run_affine(
             with torch.no_grad():
                 matrix = registration.get_affine_matrix()[0].detach().cpu().double().numpy()
             del registration, fixed, moving
-            if device == "cuda":
+            if on_gpu(device):
                 torch.cuda.empty_cache()
             return matrix
 
-    matrix, _retries = retried_on_oom(device == "cuda", fit_once)
+    matrix, _retries = retried_on_oom(on_gpu(device), fit_once)
     if not np.isfinite(matrix).all() or abs(np.linalg.det(matrix[:2, :2])) < 1e-6:
         raise RuntimeError("FireANTs returned a non-finite or singular affine")
     parameters = {
@@ -569,11 +567,11 @@ def _run_warp(
             forward_mm = forward[0].detach().cpu().double().numpy() * to_mm
             inverse_mm = inverse[0].detach().cpu().double().numpy() * to_mm
             del registration, fixed, moving
-            if device == "cuda":
+            if on_gpu(device):
                 torch.cuda.empty_cache()
             return forward_mm, inverse_mm
 
-    (forward_mm, inverse_mm), retries = retried_on_oom(device == "cuda", fit_once)
+    (forward_mm, inverse_mm), retries = retried_on_oom(on_gpu(device), fit_once)
     options: dict[str, Any] = {
         "loss_terms": [[_named(one), weight] for one, weight in terms],
         "scales": scales,

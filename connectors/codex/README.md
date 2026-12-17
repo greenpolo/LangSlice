@@ -76,7 +76,7 @@ plugin cannot set.
 | `skills/setup` (`langslice:setup`) | main session, once | finds `langslice`, puts its folder on PATH, copies the agents and the rules into `~/.codex/`, adds the MCP server to `config.toml` |
 | `skills/register-brain` (`langslice:register-brain`) | main session | prepares the job from the user's choices, launches one registration agent, checks results and exports; never registers itself |
 | `agents/register.toml` | registers its brains of a project | LangSlice's MCP tools, plus Python-library scripts of its own in the job folder, workspace-write sandbox |
-| `rules/langslice.rules` | sandboxing | allows `langslice job`, `project` and `window` commands outside the sandbox |
+| `rules/langslice.rules` | sandboxing | allows `langslice job`, `project` and `window` commands outside the sandbox, forbids `curl` |
 
 The role split is the same as in Claude Code: the main session owns setup,
 checking and import/export; the agent file has fixed
@@ -89,7 +89,7 @@ register the job in /data/M04".
   launch message (which holds LangSlice's job statement), reads every
   `show_stack` page (the opening pictures, carried in the tool replies) and
   finishes with `submit`.
-- Its launch message has a paragraph on scripts: the job's own Python (made by `launch`), its own copy of the library
+- Its launch message has a paragraph on scripts: the job's own Python (made by `launch`), how to install a package
   into it and how a script opens the job
   ([`docs/agents/cli.md`](../../docs/agents/cli.md)). `AGENTS.md` in the job folder
   is its reference card.

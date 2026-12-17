@@ -355,8 +355,8 @@ def test_a_triangulation_and_its_inverse_undo_each_other(
     source: list[tuple[float, float]], data: st.DataObject
 ) -> None:
     """783ea702: every landmark lands on its target and the inverse uses the
-    same triangles as the forward map. It found section points a hair apart
-    of which the triangulation silently left one out; those are now refused."""
+    same triangles as the forward map, and section points a hair apart, which
+    the triangulation would leave one of out, are refused."""
     from scipy.spatial import QhullError
 
     from langslice.core.geometry.triangulation import DegenerateMesh

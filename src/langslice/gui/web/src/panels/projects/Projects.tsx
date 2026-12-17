@@ -37,7 +37,7 @@ export function Projects() {
         <section className="projects-empty">
           <SlideStack />
           <h1 className="hero-title">Register brain sections</h1>
-          <p className="lead">Go to your experiment or image folder and create a new folder in it (e.g. my_experiment/langslice-registrations).</p>
+          <p className="lead">A project keeps one experiment’s brains, their registrations and exports in a folder you choose.</p>
           <div className="projects-actions">{create}</div>
         </section>
       ) : (
@@ -120,7 +120,7 @@ function NewProject({ home, onDone }: { home: string; onDone: () => void }) {
       <form onSubmit={e => { e.preventDefault(); make(); }}>
         <div className="new-project-inner">
           <h2 className="sheet-title">New project</h2>
-          <p className="lead">Go to your experiment or image folder, create a new folder in it (e.g. my_experiment/langslice-registrations) and choose it.</p>
+          <p className="lead">Choose an empty folder for the project, for example a new folder beside your images.</p>
           <div className="where-row">
             <input className="input path" value={chosen ? displayPath(chosen.folder, home) : ''} readOnly
               placeholder="No folder chosen" aria-label="Project folder" title={chosen?.folder} tabIndex={-1} />
@@ -134,7 +134,7 @@ function NewProject({ home, onDone }: { home: string; onDone: () => void }) {
                 onChange={e => { setName(e.target.value); setError(''); }} />
             </div>
           )}
-          {opens && <p className="said">This folder already holds the project “{chosen.name}”. Opening it keeps it as it is.</p>}
+          {opens && <p className="said">This folder holds the project “{chosen.name}”. Open it to carry on where you left off.</p>}
           {chosen?.state === 'occupied' && <p className="said bad" role="alert">
             This folder already has files in it. Create a new folder and choose that.
           </p>}

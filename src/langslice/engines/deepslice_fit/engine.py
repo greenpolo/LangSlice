@@ -100,7 +100,7 @@ def _pipeline(
     interval_um: float | None,
     ensemble: bool,
 ) -> list[Anchored]:
-    """Run DeepSlice's steps in its own pipeline's order (module text)."""
+    """Run DeepSlice's steps in its own pipeline's order."""
     hidden_gpus()
     fresh_keras_session()
     prediction = network.predict([path for _, path in images], weights, ensemble=ensemble)

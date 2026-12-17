@@ -191,8 +191,8 @@ def refine(
     except ValueError:
         return None
     checked = _refined(exact, search, spacing.step_px)
-    jacobian = _jacobians(kernel, checked.target_mm)
-    if np.any(_folds(jacobian)):
+    jacobian = determinants(kernel.jacobian(checked.target_mm))
+    if np.any(~np.isfinite(jacobian) | (jacobian <= MIN_JACOBIAN)):
         return None
     watched = _watched(jacobian)
     history = [(start, kernel)]
@@ -225,7 +225,6 @@ def refine(
     final = _whole(history, checked)
     if final is not history[-1]:
         current, kernel = final
-        error = _atlas_error(kernel, search)
     return Placed(
         pairs=current,
         rounds=rounds,
@@ -288,16 +287,6 @@ def _around(points_px: FloatArray, stretch: FloatArray, gap_px: float) -> FloatA
     return np.vstack(lattices)
 
 
-def _jacobians(kernel: ThinPlateKernel, target_mm: FloatArray) -> FloatArray:
-    """Take the pull-back's Jacobian determinant at atlas-side points."""
-    return determinants(kernel.jacobian(target_mm))
-
-
-def _folds(jacobian: FloatArray) -> BoolArray:
-    """Mark the determinants of a fold or collapse."""
-    return ~np.isfinite(jacobian) | (jacobian <= MIN_JACOBIAN)
-
-
 def _watched(jacobian: FloatArray) -> BoolArray:
     """Mark the points whose Jacobian is low enough to watch for folds."""
     median = float(np.median(jacobian))
@@ -309,7 +298,7 @@ def _whole(
 ) -> tuple[Pairs, ThinPlateKernel]:
     """Return the newest round whose spline folds nowhere on the grid."""
     for entry in reversed(history[1:]):
-        if not np.any(_folds(_jacobians(entry[1], checked.target_mm))):
+        if not np.any(folded_at(entry[1], checked.target_mm)):
             return entry
     return history[0]
 

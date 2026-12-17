@@ -20,6 +20,7 @@ from langslice.core.atlas.borders import (
 )
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import (
     denormalized_affine,
     orientation_matrix,
@@ -46,6 +47,7 @@ from langslice.core.pictures.lines import (
 from langslice.core.pictures.options import Look, zoom_fractions
 from langslice.core.pictures.panels import atlas_image_picture
 from langslice.core.pictures.picture import Picture
+from langslice.core.refusal import RefusedError
 from langslice.core.sections.images import SectionLook
 from langslice.core.sections.renders import (
     PREVIEW_LONG_EDGE,
@@ -259,8 +261,9 @@ class PlacementLayers:
     atlas borders are float32 [0, 1] coverage arrays on that grid: *borders* the context lines and
     *highlighted* the highlighted outlines, at *line_width* (highlighted ones
     :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick); *borders_casing* and
-    *highlighted_casing* the same lines :data:`CASING_PX` wider each side. :func:`compose_view` lays
-    them cased in *border_color* (None when no line is drawn), the context ones at *context_alpha*.
+    *highlighted_casing* the same lines :data:`~langslice.core.pictures.lines.CASING_PX` wider
+    each side. :func:`compose_view` lays them cased in *border_color* (None when no line is
+    drawn), the context ones at *context_alpha*.
     *frame* is where the content's pixels are, *geometry* the canvas it was cut from, *lines* and
     *highlighted_lines* the atlas outlines drawn. *from_file* is how many content pixels one file
     pixel spans (a zoom read from the image file); *warp* the deformation drawn and *deformation*
@@ -416,7 +419,6 @@ def canvas_label(label: str, look: Look, ws: Workspace, record: SectionRecord) -
 
 def _shown_render(
     ws: Workspace,
-    state: Stack,
     record: SectionRecord,
     section: Any,
     um_per_px: float,
@@ -480,7 +482,7 @@ def canvas_layers(
     edge = look.edge(ws)
     window: list[float] = []
     if zoom_px:
-        whole, whole_um, _ = _shown_render(ws, state, record, section, um_per_px, look, edge, 1.0)
+        whole, whole_um, _ = _shown_render(ws, record, section, um_per_px, look, edge, 1.0)
         unzoomed = canvas_geometry(
             whole.size,
             whole_um,
@@ -496,9 +498,7 @@ def canvas_layers(
         if window
         else 1.0
     )
-    shown, shown_um, (fx, fy) = _shown_render(
-        ws, state, record, section, um_per_px, look, edge, span
-    )
+    shown, shown_um, (fx, fy) = _shown_render(ws, record, section, um_per_px, look, edge, span)
     if shown is not section and isinstance(params, np.ndarray):
         params = rescale_section_matrix(params, fx, fy)
     detail = (
@@ -525,7 +525,6 @@ def canvas_layers(
     )
     regions = look.regions(ws)
     template_lines = look.borders(ws)
-    oriented = (record.id, record.rotation_deg, record.flip)
     geometry = canvas_geometry(
         shown.size,
         shown_um,
@@ -698,23 +697,19 @@ def canvas_layers(
         SlicePlane(position_mm, pitch_deg, yaw_deg),
         Grid.grid((height, width), to_native),
         (int(cols), int(rows)),
-        None if oriented is None else oriented[0],
+        record.id,
     )
     canvas_to_content = np.array(
         [[factor, 0.0, -bx * factor], [0.0, factor, -by * factor], [0.0, 0.0, 1.0]]
     )
     placed = canvas_to_content @ (_shift(geometry.section_offset) @ _as_3x3(section_matrix))
-    section_part = (
-        None
-        if oriented is None
-        else section_view(
-            oriented[0],
-            oriented[1],
-            oriented[2],
-            (width, height),
-            np.linalg.inv(placed),
-            shown.size,
-        )
+    section_part = section_view(
+        record.id,
+        record.rotation_deg,
+        record.flip,
+        (width, height),
+        np.linalg.inv(placed),
+        shown.size,
     )
     layers = PlacementLayers(
         section=Image.fromarray(screen, mode="RGB"),
@@ -789,7 +784,7 @@ def _file_detail(
             wx = (ux + 0.5) * source.size[0] / float(width) - 0.5
             wy = (uy + 0.5) * source.size[1] / float(height) - 0.5
             found = native.section_pixels(ws, record, look, wx, wy)
-        except Exception:
+        except IMAGE_FAILURES:
             logger.warning(
                 "zoom of %s: the image file could not be read; drawn from its working copy",
                 record.id,
@@ -848,7 +843,7 @@ def current_warp(
         return None
     try:
         return store.current(state, section)
-    except Exception:
+    except (RefusedError, *IMAGE_FAILURES):
         logger.warning("Deformation record unreadable for %s", section.id, exc_info=True)
         return None
 

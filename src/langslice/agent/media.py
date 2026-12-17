@@ -64,5 +64,5 @@ def packaged_tools(tools: Sequence[Callable[..., Any]]) -> list[Callable[..., An
 
 
 def opening_parts(state: Stack, ctx: Workspace, model: str) -> list[types.Part]:
-    """The opening strips as message parts, sized for *model*'s lane (:func:`image_limit`)."""
+    """The opening strips as message parts, sized for *model* (:func:`image_limit`)."""
     return items_to_parts(opening_items(state, ctx, limit=image_limit(model)))

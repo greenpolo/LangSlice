@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Annotated, Any, Self
 
-import numpy as np
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -19,15 +18,11 @@ from pydantic import (
 )
 
 from langslice.core.jsonable import JsonValue, to_jsonable
+from langslice.core.plain import plain
 
-
-def _plain(value: object) -> object:
-    return value.item() if isinstance(value, np.generic) else value
-
-
-Flag = Annotated[StrictBool, BeforeValidator(_plain)]
-Whole = Annotated[StrictInt, BeforeValidator(_plain)]
-Number = Annotated[StrictInt | StrictFloat, BeforeValidator(_plain)]
+Flag = Annotated[StrictBool, BeforeValidator(plain)]
+Whole = Annotated[StrictInt, BeforeValidator(plain)]
+Number = Annotated[StrictInt | StrictFloat, BeforeValidator(plain)]
 Point = tuple[Number, Number]
 Object = Mapping[str, Any]
 Written = dict[str, JsonValue]
