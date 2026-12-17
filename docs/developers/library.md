@@ -60,7 +60,7 @@ Registration requirements still apply. See [tools](../reference/tools.md).
 Leaving the `with` block or calling `close()` waits for the picture writes.
 `submit(summary=..., notes=[...], interval_breaks=[...])` takes the submit
 tool's three arguments, all three required (`notes` and `interval_breaks` may
-be empty lists); it checks the job and writes the QuickNII and VisuAlign
+be empty lists); it ends the run and writes the QuickNII and VisuAlign
 exports, not the per-section maps.
 `export_maps(full_resolution=False)` writes the maps of placed sections at
 any point, submitted or not; `True` uses the source pixels.
