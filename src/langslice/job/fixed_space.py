@@ -12,19 +12,14 @@ import numpy as np
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial, resampled
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
+from langslice.core.geometry.unfolding import folds
+from langslice.core.geometry.unfolding import unfold as unfold_points
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.core.stack.deformable_record import map_folds
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import SlicePlane
     from langslice.job.proposal import Proposal
     from langslice.job.section import Section
-
-UNFOLD_SIGMAS_PX = (1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0)
-"""The Gaussian widths, in pixels of the space, that ``proposal(unfold=True)`` smooths a folding
-displacement field with in turn."""
-UNFOLD_MIN_JACOBIAN = 0.05
-"""The least Jacobian determinant, against the field's median, an unfolded field keeps."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -145,24 +140,20 @@ class FixedSpace:
         in-plane transform; with a displacement field the whole transform is its deformation
         over its linear placement.
 
-        *unfold* smooths a folding displacement field (a Jacobian determinant of 0 or less)
-        with widening Gaussians until every pixel's Jacobian determinant is at least 5% of the
-        median; without it a folding field is kept as it is. *taper* weighs the registration
-        against the initial transform as ``register(taper=)`` does. *method*, *note* and
-        *settings* (JSON values: what your registration ran with) are kept in the record.
-        ``BAD_ARGUMENT`` for neither argument or arrays of another shape; ``STALE_INPUT`` at
-        write when the section changed since the space was made.
+        *unfold* smooths a folding displacement field (a Jacobian determinant of 0 or less) around
+        its folds only, with widening Gaussians until every pixel's Jacobian determinant is at least
+        5% of the median; without it a folding field is kept as it is. *taper* weighs the
+        registration against the initial transform as ``register(taper=)`` does. *method*, *note*
+        and *settings* (JSON values: what your registration ran with) are kept in the record.
+        ``BAD_ARGUMENT`` for neither argument or arrays of another shape; ``STALE_INPUT`` at write
+        when the section changed since the space was made.
         """
         if affine is None and displacement_field is None:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "give affine, displacement_field or both")
         points = self.transformed_points(affine, displacement_field)
         unfolded_sigma = None
-        if (
-            unfold
-            and displacement_field is not None
-            and map_folds(points)["min_area_ratio"] < UNFOLD_MIN_JACOBIAN
-        ):
-            points, unfolded_sigma = _unfolded(self, affine, displacement_field)
+        if unfold and displacement_field is not None and folds(points):
+            points, unfolded_sigma = unfold_points(points, self.transformed_points(affine))
         spacing = self.spacing_mm
         if displacement_field is None:
             to_mm = self.reference.affine
@@ -198,25 +189,6 @@ class FixedSpace:
             digest=self.digest,
             taper=taper,
         )
-
-
-def _unfolded(space: FixedSpace, affine: Any, displacement_field: Any) -> tuple[np.ndarray, float]:
-    """The transformed points with *displacement_field* smoothed by the narrowest Gaussian that
-    leaves every Jacobian determinant at :data:`UNFOLD_MIN_JACOBIAN` or more; the widest when
-    none does."""
-    import cv2
-
-    field = np.asarray(displacement_field, dtype=np.float32)
-    points = space.transformed_points(affine, field)
-    sigma = 0.0
-    for sigma in UNFOLD_SIGMAS_PX:
-        smooth = np.stack(
-            [cv2.GaussianBlur(field[..., k], (0, 0), sigma) for k in range(2)], axis=-1
-        )
-        points = space.transformed_points(affine, smooth)
-        if map_folds(points)["min_area_ratio"] >= UNFOLD_MIN_JACOBIAN:
-            break
-    return points, float(sigma)
 
 
 def _resliced(section: Section, plane: SlicePlane, name: str) -> Image:
