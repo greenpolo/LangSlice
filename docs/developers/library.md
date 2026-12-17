@@ -1099,7 +1099,7 @@ one whose step, method or proposal fails, with `FIT_FAILED`.
 `job.section(id).image(name)` gives one of them on the fixed image grid, grey, placed in
 the section's millimetres; `job.atlas.reslice(section.slice_plane, "nissl")` gives
 the atlas's Nissl plane on its native pixels.
-`section.deformation_from(..., weights=)` stores an engine's own sorting (float
+`section.deformation_from(..., weights=)` stores an engine's own mixture weights (float
 `(H, W)` on the fixed image grid) with the record;
 `initial_transform="current"` marks a map made on top of the held deformation (read
 through `section.native_xy()`), so the written step keeps the section's chain;

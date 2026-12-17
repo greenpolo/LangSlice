@@ -96,19 +96,17 @@ GEOMETRY = Geometry()
 
 @dataclass(frozen=True)
 class Options:
-    """How the engine runs on this machine (:data:`OPTIONS`).
+    """How the engine runs (:data:`OPTIONS`).
 
     ``device`` is ``auto``, ``cpu``, ``cuda`` or a numbered GPU such as ``cuda:1``; ``dtype``
     ``float32`` (the default: a GeForce GPU runs double precision at a small fraction of its speed,
     with positions within 0.02 mm) or ``float64``; ``section_um`` the stack grid's pixel;
-    ``section_weight`` the thickness one section stands for, um (None: the gap between neighbouring
-    slots); ``memory_limit_gb`` the most memory a stack may need.
+    ``memory_limit_gb`` the most memory a stack may need.
     """
 
     device: str = "auto"
     dtype: str = "float32"
     section_um: float = 58.88
-    section_weight: float | None = None
     memory_limit_gb: float = 24.0
 
 

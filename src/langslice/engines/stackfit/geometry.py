@@ -13,7 +13,6 @@ import functools
 from dataclasses import dataclass
 from typing import Any
 
-import numpy as np
 import torch
 
 from langslice.core.atlas.planes import plane_axes
@@ -96,7 +95,3 @@ def plane_to_um(
     down, across = (step_col, step_row) if frame.transposed else (step_row, step_col)
     to_index = torch.stack([across, down, origin], dim=-1)
     return resolution[:, None] * to_index
-
-
-def as_tensor(values: Any, device: Any, dtype: torch.dtype = torch.float32) -> torch.Tensor:
-    return torch.as_tensor(np.asarray(values), dtype=dtype, device=device)

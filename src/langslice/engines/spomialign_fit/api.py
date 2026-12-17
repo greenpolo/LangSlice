@@ -133,13 +133,13 @@ def _ready(
     atlas_window: tuple[float, float],
 ) -> _Ready | RefusedError:
     """The section's pair, or why it cannot start."""
+    refused = _refusal(section, mode)
+    if refused is not None:
+        return refused
     digest = digest_now(section.reach, section.reach.records.get(section.id))
     plane_image = blocks.moving_image(section, atlas_image).array
     resolved = blocks.resolved_name(section, atlas_image)
     stain = blocks.section_rgb(section, section_image)
-    refused = _refusal(section, mode)
-    if refused is not None:
-        return refused
     label, weights = section_mask(mask, section)
     labels = np.asarray(blocks.moving_image(section, "annotation").array)
     applied = blocks.applied_map(section) if mode == engine.WARP else None
@@ -177,15 +177,19 @@ def spomialign(
     atlas_window: tuple[float, float] = (0.5, 99.5),
     device: str = AUTO,
 ) -> Proposals:
-    """SPOmiAlign (feature matching with RoMa) on each section at its written placement, every
-    section in one model load, as proposals not written: *fit* ``transform`` (an affine, or a rigid
-    one with *rigid*) or ``warp`` (a deformation on the section's linear placement, or on the
-    deformation it holds). *mask* is a ``SectionMask`` or a fixed image grid array (1 compared), or
-    a dict of them by section id; matches outside it are dropped. *matches* is how many of the most
-    confident matches are fitted; *smoothness_um* the warp's Gaussian sigma; *atlas_window* the
-    percentiles of the atlas image inside the brain that map to black ink and to white; *device*
-    ``auto`` (the first GPU when torch sees one, else the CPU), ``cpu``, ``cuda`` or a numbered
-    GPU.
+    """SPOmiAlign (feature matching with RoMa) on each section at its written placement, in one
+    model load, as proposals not written.
+
+    - *fit*: ``transform`` (an affine, or rigid with *rigid*) or ``warp`` (a deformation on the
+      linear placement, or on the deformation the section holds).
+    - *mask*: a ``SectionMask``, a fixed image grid array or a dict of them by section id; matches
+      outside it are dropped.
+    - *matches*: how many of the most confident matches are fitted.
+    - *smoothness_um*: the warp's Gaussian sigma.
+    - *atlas_window*: the percentiles of the atlas image inside the brain that map to black and
+      to white.
+    - *device*: ``auto`` (the first GPU torch sees, else the CPU), ``cpu``, ``cuda`` or a numbered
+      GPU.
     """
     held = sections_of(sections)
     if fit not in FITS:

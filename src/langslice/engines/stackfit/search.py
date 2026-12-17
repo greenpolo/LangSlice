@@ -91,11 +91,10 @@ class SearchSettings:
     slides across a millimetre or a few degrees of misfit without catching on
     pixel-scale ripples; the rest read the images as given, and each pair's best
     step is taken from those alone. Images already that coarse, or a
-    *smooth_share* of 0 (the default), are read as given throughout. On four
-    truth brains (50 um images) 0.4 ran a depth search a quarter to a half
-    faster, as good or better around an eye-like placement; over the whole axis
-    one brain's near-tie between two sizes went the other way (0.14 to 0.46 mm),
-    so it is off unless asked for.
+    *smooth_share* of 0 (the default), are read as given throughout. Smoothing
+    ran depth searches a quarter to a half faster on four test brains, but over
+    the whole axis it tipped one brain's near-tie between two stack sizes, so it
+    is off unless asked for.
 
     *start_from* is where each pair's tissue starts: ``"brain"`` puts the
     tissue's centre on the centre of the brain's cut at the pair's plane;
@@ -309,7 +308,7 @@ def fit_at_planes(
     initial_transform: Any = None,
 ) -> CandidateFits:
     """Fit every section of *sections* (read as *images*, in the same order) at
-    every candidate plane, on *sampler*'s device (module text).
+    every candidate plane, on *sampler*'s device.
 
     Parameters
     ----------
@@ -1333,12 +1332,12 @@ def search_depths(
     choice costs least kept (:class:`DepthSearchSettings`). *sections* are in
     cutting order (rising positions, falling with *descending*). The angles
     are the caller's; to compare several pitch and yaw pairs,
-    :func:`search_angles` runs them all in one batched search. On four thesis
-    brains (three rats and a P21 mouse, coronal, candidates over the whole
-    atlas) it put the median section 0.11 to 0.54 mm from the curators' depth,
-    where one free size per section put it 0.7 to 2 mm off. *positions_mm* may
-    be each section's own, ``(n, D)``: candidates around a placement read from
-    the anatomy took a minute or two, over the whole axis half an hour or more.
+    :func:`search_angles` runs them all in one batched search. One stack size
+    beats a free size per section: on four test brains the median section
+    landed 0.11 to 0.54 mm from the human depth against 0.7 to 2 mm.
+    *positions_mm* may be each section's own, ``(n, D)``: candidates around a
+    placement read by eye take a minute or two, the whole axis half an hour or
+    more.
     """
     return _depth_search_at(
         sections,

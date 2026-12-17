@@ -1,8 +1,5 @@
-"""Where the engines keep the weights they download, and the one fetch that fills it.
-
-Every engine keeps its weights in a folder of its own under :data:`CACHE_ROOT`
-(``~/.cache/langslice/<engine>``), or in the folder a job's ``cache_folder`` option names.
-"""
+"""Where DeepSlice's downloaded weights are kept (``~/.cache/langslice/deepslice`` unless a
+call names a folder), and the one fetch that fills it."""
 
 from __future__ import annotations
 
@@ -20,9 +17,8 @@ CACHE_ROOT = Path("~/.cache/langslice")
 
 
 def weights_folder(engine: str, given: str = "") -> Path:
-    """The folder that keeps an engine's weights: *given* (a job's ``cache_folder``, ``~``
-    expanded), else the engine's own under :data:`CACHE_ROOT`.
-    """
+    """The folder that keeps an engine's weights: *given* (``~`` expanded), else the engine's own
+    under :data:`CACHE_ROOT`."""
     return Path(given).expanduser() if given else CACHE_ROOT.expanduser() / engine
 
 

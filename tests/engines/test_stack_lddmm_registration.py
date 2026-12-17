@@ -33,7 +33,7 @@ def _image(values: np.ndarray, axes: list[np.ndarray]) -> Image:
 
 
 def _method(case: dict[str, np.ndarray]) -> StackLDDMMRegistration:
-    """The method with the recorded case's schedule and sorting."""
+    """The method with the recorded case's schedule and mixture."""
 
     def spread(key: str, default: float) -> float:
         return float(np.ravel(case[key])[0]) if key in case else default

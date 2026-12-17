@@ -39,7 +39,7 @@ def slide_colour(stain: np.ndarray) -> tuple[float, ...]:
     return tuple(float(v) for v in np.median(border_pixels(stain), axis=0))
 
 
-def placed_outline(labels: np.ndarray, placed: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+def atlas_footprint(labels: np.ndarray, placed: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """True where the atlas's annotated plane (*labels* on its native pixels), moved by *placed*
     (3 x 3, native pixels to fixed image grid pixels), covers a fixed image grid pixel (*size* is
     ``(width, height)``).
