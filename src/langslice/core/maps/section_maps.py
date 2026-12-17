@@ -481,7 +481,8 @@ MAP_TILES = MapTiles()
 
 def tile_boxes(width: int, height: int) -> list[tuple[int, int, int, int]]:
     """The ``(row start, row stop, column start, column stop)`` of each tile of a *width* by
-    *height* grid, whole rows where a row fits in a tile."""
+    *height* grid, whole rows where a row fits in a tile. Together they cover every pixel once,
+    so the arrays they fill start unwritten."""
     columns = max(1, min(width, MAP_TILES.columns, MAP_TILES.pixels))
     rows = max(1, MAP_TILES.pixels // columns)
     return [
@@ -526,9 +527,9 @@ def section_maps(
     grid = frame.grid((width, height))
     to_native = frame.to_native(warp) @ AffineTransform(grid.affine)
     back = (frame.to_native() @ AffineTransform(grid.affine)).inverse()
-    coords = np.full((height, width, 3), np.nan, dtype=np.float32)
-    labels = np.zeros((height, width), dtype=np.uint32)
-    residual = np.zeros((height, width, 2), dtype=np.float32) if warp is not None else None
+    coords = np.empty((height, width, 3), dtype=np.float32)
+    labels = np.empty((height, width), dtype=np.uint32)
+    residual = np.empty((height, width, 2), dtype=np.float32) if warp is not None else None
 
     def fill(box: tuple[int, int, int, int]) -> None:
         r0, r1, c0, c1 = box
