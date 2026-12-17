@@ -3,6 +3,36 @@
 Pictured sections: Allen Mouse Brain Connectivity Atlas, Allen Institute for
 Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org)).
 
+## Before you start
+
+You talk to one agent, the **main agent**, in Claude Code, Antigravity or
+Codex. It sets the project up with you, starts the registration, checks the
+results and exports them. The registration itself is done by **LangSlice
+agents**: subagents the main agent launches, each registering its brains in its
+own folder, several at once.
+
+<figure class="ls-diagram">
+<svg viewBox="0 0 640 220" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect class="ls-diagram-main" x="92" y="70" width="240" height="80" rx="10"/>
+<rect x="410" y="20" width="210" height="70" rx="10" opacity="0.6"/>
+<rect x="410" y="130" width="210" height="70" rx="10" opacity="0.6"/>
+<path d="M58 110 H86 M80 104 L86 110 L80 116"/>
+<path d="M332 110 C370 110 368 55 404 55 M397 50 L404 55 L397 61"/>
+<path d="M332 110 C370 110 368 165 404 165 M397 159 L404 165 L397 170"/>
+</g>
+<g fill="currentColor" font-family="inherit">
+<text x="12" y="115" font-size="15">You</text>
+<text x="212" y="104" font-size="16" font-weight="600" text-anchor="middle">Main agent</text>
+<text x="212" y="126" font-size="13" text-anchor="middle" opacity="0.75">sets up, launches, exports</text>
+<text x="515" y="50" font-size="15" font-weight="600" text-anchor="middle">LangSlice agent 1</text>
+<text x="515" y="71" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
+<text x="515" y="160" font-size="15" font-weight="600" text-anchor="middle">LangSlice agent 2</text>
+<text x="515" y="181" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
+</g>
+</svg>
+</figure>
+
 ## Prepare the images
 
 - One TIFF, PNG or JPEG per section, or slides (`.czi`, `.nd2`, `.lif`,
@@ -16,14 +46,34 @@ Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org))
 
 ## Set up a project
 
+Tell your agent where the images are and what it needs to know, for example:
+
+```text
+Set up a LangSlice project for my experiment. The images are in
+~/exp12/images, one folder per mouse. Put the project in
+~/exp12/langslice-registrations. Coronal sections of adult C57BL/6
+mice, Allen mouse atlas. Sections are 40 µm thick and every sixth
+one was imaged. DAPI and cFos; only the left hemisphere was scored.
+M14 has torn sections near the end.
+```
+
+Tell it:
+
+- where the images are, and where the project goes;
+- the species and atlas, and the cutting plane;
+- the section thickness, and the interval or which sections were imaged;
+- the stain, and which hemisphere is marked or was scored;
+- anything wrong with a brain: torn, lost or out-of-order sections;
+- the pixel size, if the files don't record it (PNG and JPEG never do).
+
+It makes the project and asks for anything missing. Check the brains in the
+window (`langslice gui`), then ask it to register them.
+
+### Or set it up in the window
+
 Run `langslice gui` and choose **New project**. In your experiment or image
 folder, create a new folder (e.g. `my_experiment/langslice-registrations`) and
 choose it.
-
-```{image} img/window/projects.webp
-:alt: The Projects page, with New project at the top right and one project, Exp12 cFos, listed with its 4 brains, 48 images, atlas and the state Setting up.
-:class: ls-shot
-```
 
 **1. Brains and images.** **Add images** or **Add a folder**, chosen in your
 system's own dialog, then **Make brains…** to group them by folder or file
@@ -64,12 +114,6 @@ your agent.
 ```{image} img/window/review-run.webp
 :alt: The Review run step, with the atlas, steps and each agent's brains listed, and the project prompt with a Copy prompt button.
 :class: ls-shot
-```
-
-Or skip the window and tell your agent:
-
-```text
-Register the brains in /data/exp12. Coronal sections, Allen mouse atlas, 40 µm thick, every sixth kept.
 ```
 
 ## Watch and check
