@@ -579,8 +579,15 @@ function smooth(g, times) {
   }
   return g;
 }
-function pack(regs) {
-  regs = regs.map((r) => [r[0], r[1].map((g) => smooth(g, 2))]);
+function points(g, unit) {
+  if (!unit) return g;
+  const o = new Float64Array(g.length);
+  let x = 0, y = 0;
+  for (let k = 0; k < g.length; k += 2) { x += g[k]; y += g[k + 1]; o[k] = x * unit; o[k + 1] = y * unit; }
+  return o;
+}
+function pack(regs, unit) {
+  regs = regs.map((r) => [r[0], r[1].map((g) => smooth(points(g, unit), 2))]);
   let nR = regs.length, nRings = 0, nPts = 0;
   for (const r of regs) { nRings += r[1].length; for (const g of r[1]) nPts += g.length >> 1; }
   const ids = new Int32Array(nR), regRing = new Uint32Array(nR + 1), ringPt = new Uint32Array(nRings + 1);
@@ -617,8 +624,9 @@ onmessage = async (ev) => {
     }
     const j = JSON.parse(new TextDecoder().decode(bytes));
     const out = { layers: {}, left: {} }, t = [];
-    for (const [k, levels] of Object.entries(j.layers || {})) { out.layers[k] = levels.map(pack); out.layers[k].forEach((p) => bufs(p, t)); }
-    for (const [k, rings] of Object.entries(j.left || {})) { out.left[k] = pack([[0, rings]]); bufs(out.left[k], t); }
+    const unit = j.unit || 0;
+    for (const [k, levels] of Object.entries(j.layers || {})) { out.layers[k] = levels.map((lv) => pack(lv, unit)); out.layers[k].forEach((p) => bufs(p, t)); }
+    for (const [k, rings] of Object.entries(j.left || {})) { out.left[k] = pack([[0, rings]], unit); bufs(out.left[k], t); }
     postMessage({ id, data: out }, t);
   } catch (e) { postMessage({ id, error: String(e && e.message || e) }); }
 };`;

@@ -43,6 +43,7 @@ from langslice.core.sections.reading import RGB_CHANNEL_NAMES
 from langslice.core.stack.section import SectionRecord
 from langslice.job.exports.exporter import ExportGroup, Placed, Written
 from langslice.job.exports.viewer_borders import (
+    OUTLINES,
     DetailLevel,
     Traced,
     detail_levels,
@@ -76,7 +77,7 @@ class ViewerZip:
     megabytes)."""
 
     format_name: str = "langslice-viewer"
-    version: int = 1
+    version: int = 2
     folder: str = "viewer"
     page_source: str = "viewer.html"
     page_file: str = "index.html"
@@ -575,7 +576,7 @@ class Viewer:
             layers[key] = traced.levels
             left[key] = traced.left
             drawn |= traced.drawn
-        return {"layers": layers, "left": left}, drawn
+        return {"unit": OUTLINES.unit, "layers": layers, "left": left}, drawn
 
 
 def _regions(ontology: Ontology, drawn: Iterable[int]) -> dict[str, list[Any]]:

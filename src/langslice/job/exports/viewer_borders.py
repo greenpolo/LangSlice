@@ -36,7 +36,9 @@ class Outlines:
     """How rings are traced: the label grid holds ``grid_px_per_voxel`` pixels per atlas
     voxel along each axis, never finer than the file and at most ``max_grid_px`` on its long
     edge; rings of fewer than ``min_points`` points or smaller than ``min_area_px`` grid pixels
-    are left out; coordinates are rounded to ``decimals`` places. ``smooth_voxels`` is the
+    are left out; coordinates are whole multiples of ``unit`` display pixels, each point
+    stored as its step from the one before (a ring of small integers deflates to about a
+    quarter of its decimal coordinates). ``smooth_voxels`` is the
     Gaussian's width in atlas voxels that weighs the voxels around a grid point (small enough
     that a region one voxel wide keeps its voxels); ``chunk_points`` how many grid points are
     weighed at once."""
@@ -47,7 +49,7 @@ class Outlines:
     max_grid_px: int = 4096
     min_points: int = 3
     min_area_px: float = 2.0
-    decimals: int = 1
+    unit: float = 0.25
 
 
 OUTLINES = Outlines()
@@ -228,12 +230,13 @@ def _area(ring: np.ndarray) -> float:
 
 def mask_rings(
     mask: np.ndarray, offset: tuple[int, int], to_display: np.ndarray
-) -> list[list[float]]:
+) -> list[list[int]]:
     """The rings of *mask* (a crop of the grid whose top-left pixel is grid ``offset`` ``(row,
-    col)``), as flat ``[x0, y0, x1, y1, ...]`` lists in display coordinates (*to_display*, 3x3
-    from a grid pixel centre ``[col, row, 1]``)."""
+    col)``), in display coordinates (*to_display*, 3x3 from a grid pixel centre ``[col, row,
+    1]``), each a flat ``[x0, y0, x1 - x0, y1 - y0, ...]`` list in ``OUTLINES.unit`` pixels
+    (:func:`ring_points` reads one back)."""
     padded = np.pad(mask.astype(np.float32), 1)
-    rings: list[list[float]] = []
+    rings: list[list[int]] = []
     for contour in measure.find_contours(padded, 0.5):
         points = contour[:-1] if np.array_equal(contour[0], contour[-1]) else contour
         if len(points) < OUTLINES.min_points:
@@ -244,9 +247,15 @@ def mask_rings(
         cols = points[:, 1] + (offset[1] - 1)
         rows = points[:, 0] + (offset[0] - 1)
         shown = to_display @ np.vstack([cols, rows, np.ones_like(cols)])
-        flat = np.round(shown[:2].T, OUTLINES.decimals).ravel()
-        rings.append([float(value) for value in flat])
+        steps = np.round(shown[:2].T / OUTLINES.unit).astype(np.int64)
+        steps[1:] = np.diff(steps, axis=0)
+        rings.append([int(value) for value in steps.ravel()])
     return rings
+
+
+def ring_points(ring: list[int], unit: float) -> np.ndarray:
+    """A stored ring's points, ``(n, 2)`` display pixels: the running sum of its steps."""
+    return np.cumsum(np.asarray(ring, dtype=np.int64).reshape(-1, 2), axis=0) * unit
 
 
 @dataclass
@@ -255,7 +264,7 @@ class Traced:
     hemisphere's rings, and every id drawn."""
 
     levels: list[list[list[object]]] = field(default_factory=list[list[list[object]]])
-    left: list[list[float]] = field(default_factory=list[list[float]])
+    left: list[list[int]] = field(default_factory=list[list[int]])
     drawn: set[int] = field(default_factory=set[int])
 
 

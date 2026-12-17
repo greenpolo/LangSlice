@@ -865,7 +865,7 @@ is read a window at a time; any other file is decoded once. The thumbnail
 is the section at a long edge of 384 pixels, its channels drawn in their
 colours between `image.channels`' limits.
 
-`run.json`: `format` (`langslice-viewer`), `version` (1), `title` (the
+`run.json`: `format` (`langslice-viewer`), `version` (2), `title` (the
 job's name), `created`, `langslice` (the version), `atlas` (`name`,
 `resolution_um`), `plane`, `tile`, `image` (`mode`, and per channel `name`,
 `color` as LangSlice's overlay draws it and `limits`, the median over the
@@ -894,12 +894,15 @@ number can be on at once, each drawn in its own colour when more than one
 is, and holding Space flickers through them one at a time. A section with no placement (`unplaced`) has
 tiles and a thumbnail but no `borders.json`; `facts["unplaced"]` says why.
 
-`borders.json`: `{"layers": {"<layer>": [<level>, ...]}, "left":
-{"<layer>": [ring, ...]}}`, one `<level>` per `run.json` level in its order,
-each `[[id, [ring, ...]], ...]`; `left` outlines the animal's left
-hemisphere. A ring is a flat `[x0, y0, x1, y1, ...]` in level-0 display
-pixels, rounded to 0.1, closed without repeating its first point; a region's
-rings are filled even-odd. The labels are LangSlice's maps of the section
+`borders.json`: `{"unit": 0.25, "layers": {"<layer>": [<level>, ...]},
+"left": {"<layer>": [ring, ...]}}`, one `<level>` per `run.json` level in its
+order, each `[[id, [ring, ...]], ...]`; `left` outlines the animal's left
+hemisphere. A ring is a flat list of integers in `unit`s of level-0 display
+pixels: the first point, then each point's step from the one before
+(`[x0, y0, x1 - x0, y1 - y0, ...]`), closed without repeating its first
+point; a region's rings are filled even-odd. (Version 1 zips stored the
+points themselves, rounded to 0.1 pixel, with no `unit`; the page reads
+both.) The labels are LangSlice's maps of the section
 (its frame and its warp, as `export_maps` places them) on a grid of the
 image file of a third of an atlas voxel a pixel (never finer than the
 file's pixels, at most 4096 on the long edge). Each region's pixels are

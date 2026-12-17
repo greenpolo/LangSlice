@@ -21,7 +21,7 @@ from PIL import Image
 
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.sections.native import windowed
-from langslice.job.exports.viewer_borders import detail_levels
+from langslice.job.exports.viewer_borders import detail_levels, ring_points
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job, write_sections
 
@@ -175,7 +175,7 @@ def test_the_zip_holds_each_section_s_pyramid_and_borders_in_display_pixels() ->
             jpeg = info.filename.endswith(".jpg")
             assert info.compress_type == (zipfile.ZIP_STORED if jpeg else zipfile.ZIP_DEFLATED)
         assert set(run) == RUN_KEYS
-        assert run["format"] == "langslice-viewer" and run["version"] == 1
+        assert run["format"] == "langslice-viewer" and run["version"] == 2
         assert run["tile"] == {"size": TILE, "overlap": OVERLAP, "format": "jpg"}
         assert run["image"]["mode"] == "channels"
         assert [channel["name"] for channel in run["image"]["channels"]] == ["gray"]
@@ -216,15 +216,20 @@ def test_the_zip_holds_each_section_s_pyramid_and_borders_in_display_pixels() ->
             borders = json.loads(archive.read(f"sections/{key}/borders.json"))
             assert list(borders["layers"]) == ["final"] and borders["left"]["final"]
             assert len(borders["layers"]["final"]) == len(run["levels"])
+            unit = borders["unit"]
             for level_regions in borders["layers"]["final"]:
-                for sid, rings in level_regions:
+                for sid, stored in level_regions:
                     assert str(sid) in run["regions"]
-                    for ring in rings:
-                        points = np.asarray(ring).reshape(-1, 2)
+                    for ring in stored:
+                        assert all(isinstance(step, int) for step in ring)
+                        points = ring_points(ring, unit)
                         assert len(ring) % 2 == 0 and len(points) >= 3
                         assert points.min() >= 0
                         assert (points[:, 0] <= size[0]).all() and (points[:, 1] <= size[1]).all()
-            leaf = borders["layers"]["final"][-1]
+            leaf = [
+                (sid, [ring_points(ring, unit).ravel().tolist() for ring in stored])
+                for sid, stored in borders["layers"]["final"][-1]
+            ]
             points = {
                 sid: {tuple(p) for ring in rings for p in np.asarray(ring).reshape(-1, 2).tolist()}
                 for sid, rings in leaf
