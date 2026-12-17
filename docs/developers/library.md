@@ -794,6 +794,18 @@ job.write(model.proposals(), angles=model.angles)
   mirrored placement and, with `weight=images.valid`, leaves a stack's
   padding out. Each gives one value per section but
   `intensity_matched`, which gives the images.
+- The stack searches below (`search_depths`, `search_angles`,
+  `refine_stack`) score how much each section looks like the atlas image,
+  so they place sections imaged like it and not stained histology. December
+  2026, at the true angles over the whole axis: on four Allen two-photon
+  brains against the Allen two-photon template the median section landed
+  19 to 51 um from Allen's placement and 86 to 97% of sections scored best
+  within 0.3 mm of their own depth; on ten stained series (DAB, DAPI) the
+  median section landed 68 to 320 um from the curators', with whole-stack
+  shifts up to 0.27 mm, and 9 to 79% of sections scored best within 0.3 mm.
+  A 3-degree tilt raised the loss a median 0.029 per section on the
+  two-photon brains and 0.0038 on the stained series. On histology the
+  agent places by eye; `fit_at_planes` makes pictures to compare.
 - `search_depths(sections, images, sampler, positions_mm=, pitch_deg=,
   yaw_deg=, spacing_mm=)` finds where each section of a stack lies: every
   section is fitted at every candidate position at a few stack sizes (the

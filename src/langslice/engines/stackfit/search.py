@@ -1323,7 +1323,8 @@ def search_depths(
     settings: SearchSettings = SEARCH,
     search: DepthSearchSettings = DEPTH_SEARCH,
 ) -> DepthSearch:
-    """Where each section of a stack lies along the slicing axis: every
+    """For sections imaged like the atlas image, not stained histology:
+    where each section of a stack lies along the slicing axis, every
     section fitted at every candidate position (:func:`fit_at_planes`) at a
     few stack sizes on coarse images, one candidate per section kept in
     cutting order (:func:`ordered_choice`, with *spacing_mm* the expected
@@ -1332,12 +1333,19 @@ def search_depths(
     choice costs least kept (:class:`DepthSearchSettings`). *sections* are in
     cutting order (rising positions, falling with *descending*). The angles
     are the caller's; to compare several pitch and yaw pairs,
-    :func:`search_angles` runs them all in one batched search. One stack size
-    beats a free size per section: on four test brains the median section
-    landed 0.11 to 0.54 mm from the human depth against 0.7 to 2 mm.
-    *positions_mm* may be each section's own, ``(n, D)``: candidates around a
-    placement read by eye take a minute or two, the whole axis half an hour or
-    more.
+    :func:`search_angles` runs them all in one batched search. The loss
+    scores how much each section looks like the atlas image, so it finds
+    depths only where the sections are imaged like it. December 2026, at the
+    true cutting angles, candidates over the whole axis: on four Allen
+    two-photon brains against the Allen two-photon template it put the median
+    section 19 to 51 um from Allen's placement, and 86 to 97% of sections
+    scored best within 0.3 mm of their own depth; on ten stained series (DAB,
+    DAPI) against their curators it put the median section 68 to 320 um off,
+    shifted six of the stacks by 80 to 270 um, and only 9 to 79% of sections
+    scored best within 0.3 mm, so the cutting order and the spacing carried
+    the answer. *positions_mm* may be each section's own, ``(n, D)``:
+    candidates around a placement read from the anatomy take a minute or two,
+    over the whole axis ten minutes or more on a shared GPU.
     """
     return _depth_search_at(
         sections,
@@ -1405,9 +1413,13 @@ def search_angles(
     settings: SearchSettings = SEARCH,
     search: DepthSearchSettings = DEPTH_SEARCH,
 ) -> AngleSearch:
-    """The stack's depths at many ``(pitch, yaw)`` pairs (each a number, or
+    """For sections imaged like the atlas image, not stained histology:
+    the stack's depths at many ``(pitch, yaw)`` pairs (each a number, or
     per candidate as :func:`fit_at_planes` takes them), the pairs compared
-    by the cost of their ordered choice (:func:`ordered_cost`).
+    by the cost of their ordered choice (:func:`ordered_cost`). December
+    2026, every section at its true depth: a 3-degree tilt raised the loss a
+    median 0.029 per section on four Allen two-photon brains and 0.0038 on ten
+    stained series, three of which scored a tilt below the true angles.
     :func:`search_depths` runs once, at the pair nearest the middle of
     *angles* (:attr:`AngleSearch.reference`); then every pair, that one too,
     is fitted in one batched pass at the images' own pixel size, only at the
