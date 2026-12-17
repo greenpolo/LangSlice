@@ -240,8 +240,9 @@ class JobHandle:
           an applied deformation as a BigWarp landmark registration (``warps``
           False: the affines only). ``landmarks``: the most landmark pairs per warp, 16 to 1089 (the
           default: about 2.5 um from the deformation; 100 about 45 um).
-        - ``quicknii``, ``visualign``: both QUINT files and the section images
-          they name (what ``submit`` writes, with ``registration``).
+        - ``quicknii``, ``visualign``, ``pynutil``: both QUINT files and the
+          section images they name (what ``submit`` writes, with
+          ``registration``); PyNutil reads ``visualign.json``.
         - ``dmc_brainmap``: ``exports/dmc_brainmap/<animal>/``, linear only
           (each deformation is named in ``facts["warps_left_out"]``).
           ``channel`` (``dapi``, ``green``, ``n3``, ``cy3``, ``cy5``) and
@@ -249,6 +250,10 @@ class JobHandle:
         - ``qupath``: each section's atlas regions as QuPath annotations, in the
           QuPath project its image came from or in ``exports/qupath/project.qpproj``.
           ``sections`` (ids; every placed section when empty).
+        - ``fiji``: each section's atlas regions as an ImageJ ROI set,
+          ``exports/fiji/<name>.zip``. ``sections``.
+        - ``napari``: each section's image with its atlas regions as a label
+          image, ``exports/napari/<name>.ome.zarr``. ``sections``.
         - ``maps``: each section's maps in ``sections/<name>/``.
           ``sections`` (filenames; every section when empty) and
           ``full_resolution``.

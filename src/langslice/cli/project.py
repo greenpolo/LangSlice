@@ -35,7 +35,7 @@ COMMANDS = {
     "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N or JSON] "
     "[--stain TEXT] [--registration FILE] [--notes TEXT] [--cells JSON] (the last four per "
     "brain) [--tasks position,transform,nonlinear] [--instructions TEXT] "
-    "[--exports quint,dmc-brainmap,abba,qupath]",
+    "[--exports quint,dmc-brainmap,abba,qupath,fiji,napari]",
     "assign": "give a brain to an agent (made when new): assign BRAIN --agent NAME "
     "[--model M] [--effort E]",
     "prepare": "make or continue each brain's job folder from the project",
