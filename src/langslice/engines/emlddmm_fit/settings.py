@@ -61,7 +61,7 @@ class Memory:
 @dataclass(frozen=True)
 class Geometry:
     """The numbers of the stack grid and of reading a section onto it: ``edge_samples`` per side of
-    a fit grid to find the footprint, ``fixed_point_steps`` that invert a deformation's map,
+    a fixed image grid to find the footprint, ``fixed_point_steps`` that invert a deformation's map,
     ``margin_pixels`` around the footprints, ``byte_range`` (an image whose maximum is above it is
     read as 0-255, else 0-1) and ``white_slide`` (the slide's level over its range above which it is
     white).

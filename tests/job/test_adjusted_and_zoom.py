@@ -1,4 +1,4 @@
-"""A section's transform moved by knobs as a proposal, and a box of a
+"""A section's transform moved by affine parameters as a proposal, and a box of a
 picture drawn again (``zoom``)."""
 
 from __future__ import annotations
@@ -18,14 +18,14 @@ OTHER_BOX = (150, 100, 260, 210)
 
 
 def pixel_matrix(params: tuple[float, ...], size: tuple[int, int]) -> np.ndarray:
-    """The 2x3 map in fit-grid pixels of a stored six-number transform, whose x
+    """The 2x3 map in fixed image grid pixels of a stored six-number transform, whose x
     and y are fractions of the width and height."""
     a, b, tx, c, d, ty = params
     width, height = size
     return np.array([[a, b * width / height, tx * width], [c * height / width, d, ty * height]])
 
 
-def knobs_matrix(
+def parameters_matrix(
     size: tuple[int, int],
     um_per_px: float,
     *,
@@ -34,7 +34,7 @@ def knobs_matrix(
     scale: tuple[float, float] = (1.0, 1.0),
     shear: float = 0.0,
 ) -> np.ndarray:
-    """The 3x3 map of the knobs in fit-grid pixels as the documentation reads
+    """The 3x3 map of the affine parameters in fixed image grid pixels as the documentation reads
     them: scale (with its shear) then a counter-clockwise turn about the
     centre, then the shift in millimetres of tissue."""
     width, height = size
@@ -55,14 +55,16 @@ def correlation(first: np.ndarray, second: np.ndarray) -> float:
     return float(a @ b / np.sqrt((a @ a) * (b @ b)))
 
 
-def test_knobs_from_the_identity_are_the_documented_transform_and_what_is_written() -> None:
+def test_affine_parameters_from_the_identity_are_the_documented_transform_and_what_is_written() -> (
+    None
+):
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        size, um_per_px = section.fit_size, section.fit_um_per_px
-        knobs = {"shift_mm": (0.3, -0.2), "rotate_deg": 4.0, "scale": (1.05, 1.0)}
-        proposed = section.adjusted(**knobs, start="identity")
+        size, um_per_px = section.fixed_size, section.spacing_um
+        parameters = {"shift_mm": (0.3, -0.2), "rotate_deg": 4.0, "scale": (1.05, 1.0)}
+        proposed = section.adjusted(**parameters, initial_transform="identity")
         assert proposed.transform is not None and proposed.transform.params is not None
-        expected = knobs_matrix(size, um_per_px, **knobs)
+        expected = parameters_matrix(size, um_per_px, **parameters)
         stored = np.vstack([pixel_matrix(proposed.transform.params, size), [0.0, 0.0, 1.0]])
         assert np.allclose(stored, expected, atol=1e-6)
         centre = np.array([size[0] / 2.0, size[1] / 2.0, 1.0])
@@ -80,14 +82,16 @@ def test_knobs_from_the_identity_are_the_documented_transform_and_what_is_writte
 def test_scalar_and_pair_scales_and_a_shear_are_the_documented_transform() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        size, um_per_px = section.fit_size, section.fit_um_per_px
-        scalar = section.adjusted(scale=1.1, start="identity")
-        pair = section.adjusted(scale=(1.1, 1.1), start="identity")
+        size, um_per_px = section.fixed_size, section.spacing_um
+        scalar = section.adjusted(scale=1.1, initial_transform="identity")
+        pair = section.adjusted(scale=(1.1, 1.1), initial_transform="identity")
         assert scalar.transform is not None and pair.transform is not None
         assert np.allclose(scalar.transform.params, pair.transform.params, atol=1e-12)
-        slanted = section.adjusted(shear=0.1, rotate_deg=3.0, scale=(1.2, 0.9), start="identity")
+        slanted = section.adjusted(
+            shear=0.1, rotate_deg=3.0, scale=(1.2, 0.9), initial_transform="identity"
+        )
         assert slanted.transform is not None and slanted.transform.params is not None
-        expected = knobs_matrix(size, um_per_px, shear=0.1, rotate_deg=3.0, scale=(1.2, 0.9))
+        expected = parameters_matrix(size, um_per_px, shear=0.1, rotate_deg=3.0, scale=(1.2, 0.9))
         stored = np.vstack([pixel_matrix(slanted.transform.params, size), [0.0, 0.0, 1.0]])
         assert np.allclose(stored, expected, atol=1e-6)
 
@@ -95,10 +99,10 @@ def test_scalar_and_pair_scales_and_a_shear_are_the_documented_transform() -> No
 def test_adjustments_chain_after_a_turn_on_a_proposal_and_on_the_written_transform() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        size, um_per_px = section.fit_size, section.fit_um_per_px
+        size, um_per_px = section.fixed_size, section.spacing_um
         turned = section.adjusted(rotate_deg=10.0)
-        shifted = section.adjusted(shift_mm=(0.2, 0.1), start=turned)
-        expected = knobs_matrix(size, um_per_px, shift_mm=(0.2, 0.1)) @ knobs_matrix(
+        shifted = section.adjusted(shift_mm=(0.2, 0.1), initial_transform=turned)
+        expected = parameters_matrix(size, um_per_px, shift_mm=(0.2, 0.1)) @ parameters_matrix(
             size, um_per_px, rotate_deg=10.0
         )
         assert shifted.transform is not None and shifted.transform.params is not None
@@ -117,7 +121,7 @@ def test_an_adjustment_with_a_bad_start_or_bad_numbers_is_refused() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         with pytest.raises(RefusedError) as unknown_start:
-            section.adjusted(start="somewhere")
+            section.adjusted(initial_transform="somewhere")
         assert unknown_start.value.code == RefusalCode.BAD_ARGUMENT
         with pytest.raises(RefusedError) as not_finite:
             section.adjusted(shift_mm=(float("nan"), 0.0))
@@ -130,7 +134,7 @@ def test_an_adjustment_with_a_bad_start_or_bad_numbers_is_refused() -> None:
         frame = placed
         bent = placed.deformation_from(frame.native_xy(), digest=frame.digest)
         with pytest.raises(RefusedError) as warp_start:
-            placed.adjusted(start=bent)
+            placed.adjusted(initial_transform=bent)
         assert warp_start.value.code == RefusalCode.BAD_ARGUMENT
 
 

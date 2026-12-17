@@ -1,7 +1,7 @@
 """``LDDMMRegistration``: STalign's 2-D LDDMM on LangSlice's pieces. Its map,
 its regularizer's weight and its steps are STalign's recorded on the same
 images (``tests/vendored.py``), with every pixel weighed alike and with
-STalign's two sortings, with the affine refitted and with landmark pairs,
+STalign's two mixture weightings, with the affine refitted and with landmark pairs,
 on synthetic blobs and on a real Nissl plate, and its 3-D-to-slice fit
 of a volume; STalign's plane search grid is ``planes_near``'s; its
 transform is a ``VelocityTransform`` whose inverse undoes it."""
@@ -20,7 +20,7 @@ from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.registration import explained_variance, planes_near
 from langslice.engines.stackfit import VelocityField
 from langslice.engines.stackfit.velocity import VelocityTransform
-from langslice.engines.stalign_fit.sorting import StalignSorting
+from langslice.engines.stalign_fit.mixture import StalignMixture
 from tests.vendored import recorded
 
 SPREADS = (1.0, 2.0, 5.0)
@@ -45,7 +45,7 @@ def _pixels(case: dict[str, np.ndarray]) -> np.ndarray:
 
 
 @pytest.mark.parametrize(
-    ("name", "sorting"),
+    ("name", "mixture"),
     [
         ("blobs_warp_none", "none"),
         ("blobs_warp_classic", "classic"),
@@ -58,10 +58,10 @@ def _pixels(case: dict[str, np.ndarray]) -> np.ndarray:
         ("plate_both_classic", "classic"),
     ],
 )
-def test_the_fit_is_stalign_s(name: str, sorting: str) -> None:
+def test_the_fit_is_stalign_s(name: str, mixture: str) -> None:
     case = recorded(f"stalign_lddmm_{name}")
     fixed = case["fixed"]
-    sorter = None if sorting == "none" else StalignSorting(sorting, spreads=SPREADS)
+    sorter = None if mixture == "none" else StalignMixture(mixture, spreads=SPREADS)
     pairs = "points_moving_row_col" in case
     method = LDDMMRegistration(
         kernel_um=float(case["kernel_um"]),
@@ -150,7 +150,7 @@ def test_a_volume_fitted_to_a_slice_is_stalign_s_3d_to_slice_fit() -> None:
     fixed = _image(case["target"], rows, cols)
     plane = np.linalg.inv(case["start"])
     spread = float(case["matching_sd"])
-    sorter = StalignSorting(
+    sorter = StalignMixture(
         "classic",
         spreads=(spread, spread, spread),
         background_mean=0.0,

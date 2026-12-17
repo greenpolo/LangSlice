@@ -254,8 +254,8 @@ def test_a_placement_is_stored_and_put_back_on_the_atlas() -> None:
         "pitch_deg": 7.0,
         "yaw_deg": -4.0,
     }
-    back, mm_per_px = placement_from_json(stored)
-    assert mm_per_px == 0.05 and back.plane == plane and back.slicing_plane == "horizontal"
+    back, spacing_mm = placement_from_json(stored)
+    assert spacing_mm == 0.05 and back.plane == plane and back.slicing_plane == "horizontal"
     assert np.allclose(back.section_to_plane.matrix, placement.section_to_plane.matrix)
     with pytest.raises(ValueError, match="plane"):
         placement_from_json({**stored, "plane": "oblique"})

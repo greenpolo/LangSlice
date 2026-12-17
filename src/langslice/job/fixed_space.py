@@ -224,10 +224,10 @@ def _resliced(section: Section, plane: SlicePlane, name: str) -> Image:
 
 
 def _reference(section: Section, size: int | None, square: bool) -> Image:
-    """The reference image of the space: the section's fit grid, or *size* pixels on its long
-    edge (on both edges with *square*), covering the whole section."""
-    width, height = section.fit_size
-    step = section.mm_per_px
+    """The reference image of the space: the section's fixed image grid, or *size* pixels on its
+    long edge (on both edges with *square*), covering the whole section."""
+    width, height = section.fixed_size
+    step = section.spacing_mm
     if size is None:
         if square:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "square needs a size")

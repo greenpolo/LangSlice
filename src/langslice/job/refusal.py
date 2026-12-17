@@ -15,7 +15,7 @@ from langslice.core.stack.stack import (
 )
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
 
 
 PUT_BACK = (
@@ -30,7 +30,7 @@ def unknown_sections(state: Stack, refs: object) -> RefusedError:
     return RefusedError(RefusalCode.NOT_FOUND, **state_unknown_sections(state, refs))
 
 
-def named_section(state: Stack, ref: object) -> Section:
+def named_section(state: Stack, ref: object) -> SectionRecord:
     """The section *ref* names, else ``NOT_FOUND`` (:func:`unknown_sections`)."""
     record = state.resolve(ref)
     if record is None:
@@ -38,9 +38,11 @@ def named_section(state: Stack, ref: object) -> Section:
     return record
 
 
-def named_sections(state: Stack, refs: Iterable[object], *, unique: bool = True) -> list[Section]:
+def named_sections(
+    state: Stack, refs: Iterable[object], *, unique: bool = True
+) -> list[SectionRecord]:
     """The sections *refs* name, in order; ``NOT_FOUND`` naming every unknown ref."""
-    found: list[Section] = []
+    found: list[SectionRecord] = []
     unknown: list[str] = []
     for ref in refs:
         record = state.resolve(ref)

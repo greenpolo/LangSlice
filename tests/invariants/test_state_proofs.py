@@ -146,7 +146,9 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
                 assert job.write([job.section(name).placed_at(PLACES[name][which])]).ok
             elif kind == "turn":
                 model.turn(name, TURNS[which])
-                moved = job.section(name).adjusted(rotate_deg=TURNS[which], start="identity")
+                moved = job.section(name).adjusted(
+                    rotate_deg=TURNS[which], initial_transform="identity"
+                )
                 assert job.write([moved]).ok
             elif kind == "damage":
                 accepted = bool(which) != model.damaged[name]

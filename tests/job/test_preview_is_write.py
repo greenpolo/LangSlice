@@ -27,7 +27,7 @@ def test_a_candidate_writes_its_plane_its_section_alone_taking_its_angles() -> N
         candidate = elastix(section, at=[0.12])[0]
         assert job.write([candidate]).ok
         assert job.section(SECTION).position_mm == pytest.approx(0.12)
-        tilted = job.section(SECTION).transform_from(job.section(SECTION).fit_to_native)
+        tilted = job.section(SECTION).transform_from(job.section(SECTION).fixed_to_moving)
         assert job.write([tilted.at(angles=(4.0, 0.0))]).ok
         assert job.section(SECTION).angles == (4.0, 0.0)
         assert job.section("s1.png").angles == (0.0, 0.0)
@@ -43,7 +43,7 @@ def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:
         sections = job.sections
         sampler = job.atlas.sampler(device="cpu", images=("template",))
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        moved = sections[0].fit_to_native.copy()
+        moved = sections[0].fixed_to_moving.copy()
         moved[:, 2] += [4.0, 0.0]
         assert job.write([sections[0].transform_from(moved)]).ok
         fits = stackfit.fit_at_planes(sections, images, sampler, positions_mm=[0.15])

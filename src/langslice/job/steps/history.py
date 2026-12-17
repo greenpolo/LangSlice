@@ -22,7 +22,7 @@ from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.part import Shape, Whole
 from langslice.core.stack.record_store import folder_name, linear_key
-from langslice.core.stack.section import FLAT, Angles, Section
+from langslice.core.stack.section import FLAT, Angles, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import JobLayout
 from langslice.job.state_file import STATE_FORMAT_VERSION, json_object
@@ -108,7 +108,7 @@ class Row(Shape):
         return (angles.get("pitch", 0.0), angles.get("yaw", 0.0))
 
 
-def registration_value(state: Stack, section: Section) -> dict[str, JsonValue] | None:
+def registration_value(state: Stack, section: SectionRecord) -> dict[str, JsonValue] | None:
     """Return the section's registration in its JSON form.
 
     Its orientation, transform and deformation (null when the deformation was fitted on another
@@ -129,7 +129,7 @@ def registration_value(state: Stack, section: Section) -> dict[str, JsonValue] |
     }
 
 
-def registration_key(state: Stack, section: Section) -> str | None:
+def registration_key(state: Stack, section: SectionRecord) -> str | None:
     """Return the section's registration identity (:func:`registration_digest`); None while none."""
     value = registration_value(state, section)
     if value is None:
@@ -168,14 +168,14 @@ def guessed_maker(row: Row) -> str:
     }.get(str(kind), "supplied")
 
 
-def set_head(section: Section, fields: JsonObject) -> None:
+def set_head(section: SectionRecord, fields: JsonObject) -> None:
     """Put some row fields of a line back on the live *section*, in place."""
     restored = section.with_fields(fields)
-    for name in Section.model_fields:
+    for name in SectionRecord.model_fields:
         setattr(section, name, getattr(restored, name))
 
 
-def section_row(section: Section) -> JsonObject:
+def section_row(section: SectionRecord) -> JsonObject:
     """Return a section's row as a line holds it (JSON values only), with its cutting angles."""
     return section.to_json()
 
@@ -222,14 +222,14 @@ class SectionHistories:
                 first.setdefault(row.registration, row)
         return [first[number] for number in sorted(first)]
 
-    def registration_number(self, state: Stack, section: Section) -> int | None:
+    def registration_number(self, state: Stack, section: SectionRecord) -> int | None:
         """Return the number of the registration a section holds; None while none or unnumbered."""
         return self.number(section.id, registration_key(state, section))
 
     def append(
         self,
         state: Stack,
-        section: Section,
+        section: SectionRecord,
         *,
         step: int,
         by: str,
@@ -266,7 +266,7 @@ class SectionHistories:
             stream.write(json.dumps(row.to_json()) + "\n")
         return row
 
-    def collect_records(self, section: Section) -> list[str]:
+    def collect_records(self, section: SectionRecord) -> list[str]:
         """Delete the section's record folders nothing names; return their names.
 
         A folder of ``deformable/`` stays while the section or a line of its history names it,

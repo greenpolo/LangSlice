@@ -32,15 +32,15 @@ SECTION = (
     "image_names",
     "image",
     "raster",
-    "mm_per_px",
-    "fit_to_native",
+    "spacing_mm",
+    "fixed_to_moving",
     "slice_plane",
     "plane_of",
     "native_xy",
     "to_atlas_um",
     "from_atlas_um",
     "region_at",
-    "map_points",
+    "transform_points",
     "coverage",
     "tissue_mask",
     "fixed_space",
@@ -93,8 +93,8 @@ SECTION_MASK = (
     "from_brush",
     "full",
     "empty",
-    "grow",
-    "shrink",
+    "dilate",
+    "erode",
     "seen_background",
     "on",
 )
@@ -106,8 +106,8 @@ ATLAS_MASK = (
     "from_array",
     "full",
     "empty",
-    "grow",
-    "shrink",
+    "dilate",
+    "erode",
     "on",
 )
 ENGINES = (
@@ -117,7 +117,7 @@ ENGINES = (
     "FireantsAffineRegistration",
     "FireantsSyNRegistration",
     "LDDMMRegistration",
-    "StainPreparation",
+    "StainPreprocessing",
     "RegistrationResult",
     "stalign",
     "stalign_plane",
@@ -221,13 +221,13 @@ section = job.section("s017")
 body, loose = SectionMask.pieces(section, split_um=150)[:2]
 regions = job.atlas.regions(["CB"])
 start = section.initial_transform(regions, tissue=loose)
-prepared = (langslice.StainPreparation(),)
+prepared = (langslice.StainPreprocessing(),)
 fitted = langslice.register(
     [section],
     langslice.ElastixAffineRegistration(transform="similarity"),
     preprocess=prepared,
     fixed_mask=loose,
-    moving_mask=AtlasMask.from_regions(regions).grow(300),
+    moving_mask=AtlasMask.from_regions(regions).dilate(300),
     initial_transform=start,
 )
 warped = langslice.register(
@@ -284,7 +284,11 @@ def library_text(folder: str) -> str:
             FixedSpace,
             FIXED_SPACE,
         ),
-        *group("langslice.SectionMask (a mask on a section's fit grid)", SectionMask, SECTION_MASK),
+        *group(
+            "langslice.SectionMask (a mask on a section's fixed image grid)",
+            SectionMask,
+            SECTION_MASK,
+        ),
         *group("langslice.AtlasMask (a mask on the atlas plane)", AtlasMask, ATLAS_MASK),
         *group("langslice.engines", engines, ENGINES),
         *group("langslice.engines.stackfit (searches over a whole stack)", stackfit, STACKFIT),

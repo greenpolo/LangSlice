@@ -24,7 +24,7 @@ from langslice.job.section import Section, linear_frame, section_of
 from langslice.job.stale import section_inputs
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section as SectionRecord
+    from langslice.core.stack.section import SectionRecord
     from langslice.job.changing.warps import MappedWarp
     from langslice.job.picture import Picture
     from langslice.job.section import Reach
@@ -99,7 +99,8 @@ class Proposal:
     @property
     def transform(self) -> StoredAffine | None:
         """The in-plane transform proposed, as ``section.affine`` gives a section's:
-        ``params`` (the six normalized numbers), ``physical`` (knobs), ``mirrored``, ``note``
+        ``params`` (the six normalized numbers), ``physical`` (affine parameters), ``mirrored``,
+        ``note``
         and, from a native fit, the ``fit`` it ran at; None without one.
         """
         return self.stored.transform
@@ -178,7 +179,7 @@ class Proposal:
 
     @property
     def matrix(self) -> np.ndarray:
-        """The section's linear placement under the proposal, as the 2x3 map from fit-grid
+        """The section's linear placement under the proposal, as the 2x3 map from fixed image grid
         pixels (``section.image()``) to native atlas pixels: the form
         ``section.transform_from`` takes, and what ``section.native_xy(matrix)`` takes to
         put the atlas on the section's grid. It holds at the candidate plane (:meth:`at`),
@@ -195,15 +196,15 @@ class Proposal:
 
     @property
     def map(self) -> np.ndarray:
-        """``(H, W, 2)`` float: the native atlas pixel ``[x, y]`` under each fit-grid pixel
+        """``(H, W, 2)`` float: the native atlas pixel ``[x, y]`` under each fixed image grid pixel
         centre with the proposal applied. A deformation's whole map (placement and
         deformation composed, the array ``section.deformation_from`` took); otherwise
-        :attr:`matrix` over the fit grid.
+        :attr:`matrix` over the fixed image grid.
         """
         if self._native_xy is not None:
             return np.asarray(self._native_xy, dtype=np.float64)
         reach = self._at
-        width, height = linear_frame(reach, reach.records.get(self.id), IDENTITY_PARAMS).fit_size
+        width, height = linear_frame(reach, reach.records.get(self.id), IDENTITY_PARAMS).fixed_size
         to_native = self.matrix
         y, x = np.mgrid[0:height, 0:width].astype(np.float64)
         return np.stack(
@@ -267,9 +268,10 @@ def placement_matrix(
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
 ) -> np.ndarray:
-    """The 2x3 map from *record*'s fit-grid pixels to native pixels for the numbers *params*."""
+    """The 2x3 map from *record*'s fixed image grid pixels to native pixels for the numbers
+    *params*."""
     frame = linear_frame(reach, record, params, position_mm=position_mm, angles=angles)
-    return frame.placement.pixels_to_plane(frame.fit_mm_per_px)[:2]
+    return frame.placement.pixels_to_plane(frame.spacing_mm)[:2]
 
 
 def matrix_proposal(
@@ -284,8 +286,8 @@ def matrix_proposal(
     angles: Sequence[float] | None = None,
     fit: Mapping[str, Any] | None = None,
 ) -> Proposal:
-    """The 2x3 map *matrix* (fit-grid to native atlas pixels) as the transform LangSlice stores:
-    a refinement of the section's current placement, held at the candidate plane when
+    """The 2x3 map *matrix* (fixed image grid to native atlas pixels) as the transform LangSlice
+    stores: a refinement of the section's current placement, held at the candidate plane when
     *position_mm* and/or *angles* are given; ``BAD_ARGUMENT`` for a degenerate map.
     """
     from langslice.core.geometry.affine import pixel_center_map
@@ -305,15 +307,15 @@ def matrix_proposal(
     else:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            "matrix is the 2x3 or 3x3 map from fit-grid pixels to native atlas pixels",
+            "matrix is the 2x3 or 3x3 map from fixed image grid pixels to native atlas pixels",
         )
     if not is_invertible(m):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
-    step = frame.placement.plane_to_pixels(frame.fit_mm_per_px) @ m
+    step = frame.placement.plane_to_pixels(frame.spacing_mm) @ m
     params = params_after_grid_step(
         IDENTITY_PARAMS,
         frame.render_size,
-        pixel_center_map(frame.render_size, frame.fit_size),
+        pixel_center_map(frame.render_size, frame.fixed_size),
         step,
     )
     made = params_proposal(reach, record, params, note=note, images=images, digest=digest, fit=fit)
@@ -332,8 +334,9 @@ def params_proposal(
     digest: str | None = None,
     fit: Mapping[str, Any] | None = None,
 ) -> Proposal:
-    """The six normalized numbers *params* as the transform LangSlice stores, with the knobs
-    about the section's pivot, its calibration, mirroring and the *images* the method read.
+    """The six normalized numbers *params* as the transform LangSlice stores, with the affine
+    parameters about the section's pivot, its calibration, mirroring and the *images* the method
+    read.
     """
     from langslice.core.geometry.affine import decompose_affine, denormalized_affine
     from langslice.core.geometry.calibration import calibrate, physical_params
@@ -366,10 +369,10 @@ def params_proposal(
     back = np.array([[1.0, 0.0, -ox], [0.0, 1.0, -oy], [0.0, 0.0, 1.0]])
     on_canvas = (shift @ np.vstack([in_section, [0.0, 0.0, 1.0]]) @ back)[:2]
     canvas_w, canvas_h = geometry.size
-    knobs_now = None if record.transform is None else record.transform.physical
-    held_pivot = None if knobs_now is None else knobs_now.pivot
+    parameters_now = None if record.transform is None else record.transform.physical
+    held_pivot = None if parameters_now is None else parameters_now.pivot
     pivot = (float(held_pivot[0]), float(held_pivot[1])) if held_pivot else (0.5, 0.5)
-    knobs = physical_params(
+    parameters = physical_params(
         on_canvas, pivot=(canvas_w * pivot[0], canvas_h * pivot[1]), um_per_px=um_per_px
     )
     scale = round(float(um_per_px), 4)
@@ -377,12 +380,12 @@ def params_proposal(
         kind=SCRIPT_CALLER,
         params=tuple(values),
         physical=PhysicalAffine(
-            rotation_deg=knobs["rotation_deg"],
-            scale_x=knobs["scale_x"],
-            scale_y=knobs["scale_y"],
-            translate_x_mm=knobs["translate_x_mm"],
-            translate_y_mm=knobs["translate_y_mm"],
-            shear=knobs["shear"],
+            rotation_deg=parameters["rotation_deg"],
+            scale_x=parameters["scale_x"],
+            scale_y=parameters["scale_y"],
+            translate_x_mm=parameters["translate_x_mm"],
+            translate_y_mm=parameters["translate_y_mm"],
+            shear=parameters["shear"],
             pivot=pivot,
         ),
         calibration=Calibration(section_um_per_px=scale, source=source),

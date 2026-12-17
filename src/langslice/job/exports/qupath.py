@@ -42,7 +42,7 @@ from langslice.job.imports.qupath import QUPATH_PROJECT_FILE, uri_path
 from langslice.runtime.files import atomic_file, write_json_atomic
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
 
 REGIONS_FILE = "langslice-regions.geojson"
 SCRIPT_FILE = "LangSlice regions.groovy"
@@ -158,7 +158,9 @@ def _left_of(placed: Placed, maps: SectionMaps) -> np.ndarray:
     return left
 
 
-def section_regions(placed: Placed, record: Section, atlas_name: str) -> tuple[dict[str, Any], int]:
+def section_regions(
+    placed: Placed, record: SectionRecord, atlas_name: str
+) -> tuple[dict[str, Any], int]:
     """One section's regions as a GeoJSON FeatureCollection, with how many regions it holds."""
     frame = section_frame(placed.state, placed.workspace, record)
     warp, _stored = placed.warp(record)

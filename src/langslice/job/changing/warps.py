@@ -18,7 +18,7 @@ from langslice.job.refusal import PUT_BACK, named_section, unknown_sections
 from langslice.job.stale import stale_refusal
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
@@ -26,10 +26,10 @@ if TYPE_CHECKING:
 
 def trial_placement(
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     position_mm: float | None,
     angles: tuple[float, float] | None,
-) -> tuple[Stack, Section]:
+) -> tuple[Stack, SectionRecord]:
     """Copies of *state* and *record* with the section at a candidate plane, deformation dropped."""
     moved = record.model_copy(
         update={
@@ -76,8 +76,8 @@ def warp_from_map(
 ) -> MappedWarp:
     """The section's deformation from a full map made elsewhere, not written.
 
-    *native_xy* is a float ``(H, W, 2)`` array: for each pixel centre of the section's fit grid
-    (:class:`~langslice.core.maps.section_maps.SectionFrame`; ``(W, H)`` its size), the native
+    *native_xy* is a float ``(H, W, 2)`` array: for each pixel centre of the section's fixed image
+    grid (:class:`~langslice.core.maps.section_maps.SectionFrame`; ``(W, H)`` its size), the native
     atlas-plane pixel ``(x, y)`` it corresponds to, linear placement and deformation together.
     It becomes a record as every applied deformation is stored: the residual over the section's
     current linear placement. *start* ``linear``: built on nothing the section held before;
@@ -87,8 +87,8 @@ def warp_from_map(
     *engine_settings* (in the engine's own units) and *engine_version* are the record's
     ``engine.native_parameters`` and ``engine.version``; *step* adds fields to the step,
     *provenance* to the record's. *weights* is the weighting the engine estimated, a float
-    ``(H, W)`` array on the fit grid in [0, 1]; None when it estimated none. With *position_mm*
-    and/or *angles* ``(pitch_deg, yaw_deg)`` the map is on that candidate plane
+    ``(H, W)`` array on the fixed image grid in [0, 1]; None when it estimated none. With
+    *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the map is on that candidate plane
     (:func:`trial_placement`, *start* ``linear`` only) and is written only once the section is
     at that plane.
 
@@ -132,8 +132,8 @@ def warp_from_map(
     parent_key = None
     if previous is not None:
         parent_key = record.deformation_key
-    array = _checked_map(record.id, native_xy, frame.fit_size)
-    stored_weights = _stored_weights(record.id, weights, frame.fit_size)
+    array = _checked_map(record.id, native_xy, frame.fixed_size)
+    stored_weights = _stored_weights(record.id, weights, frame.fixed_size)
     linear = record_store.linear_key(state, record)
     array = np.ascontiguousarray(array, dtype=np.float64)
     key = digest(
@@ -197,7 +197,7 @@ def _checked_map(section_id: str, native_xy: object, size: tuple[int, int]) -> n
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: the map is (H, W, 2) = "
-            f"({height}, {width}, 2) on the fit grid; got {array.shape}.",
+            f"({height}, {width}, 2) on the fixed image grid; got {array.shape}.",
             expected_shape=[height, width, 2],
         )
     if not np.isfinite(array).all():
@@ -218,7 +218,7 @@ def _stored_weights(section_id: str, weights: object, size: tuple[int, int]) -> 
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: weights are a finite (H, W) = "
-            f"({height}, {width}) array on the fit grid; got {given.shape}.",
+            f"({height}, {width}) array on the fixed image grid; got {given.shape}.",
             expected_shape=[height, width],
         )
     return np.clip(given.astype(np.float32), 0.0, 1.0).astype(np.float16)

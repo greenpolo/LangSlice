@@ -27,7 +27,7 @@ def stalign(
     atlas_image: str = "nissl",
     kernel_um: float = 500.0,
     displacement_um: float = 94.0,
-    sorting: str = "classic",
+    mixture: str = "classic",
     artifact: bool = False,
     match_sd: float | None = None,
     background_sd: float | None = None,
@@ -43,11 +43,12 @@ def stalign(
     written. It is ``register(sections, method, fixed=section_image, moving=atlas_image,
     moving_mask=<the
     section's damage left out>, initial_transform=<"current" on a bent section>,
-    preprocess=StalignPreparation().steps)`` with a ``LDDMMRegistration`` per section; call that
-    with your own fixed image, levels (``StalignPreparation(slide=, tissue=)``) or steps to change a
-    stage. *extra_images* are further section images stacked on the fixed image as channels.
-    *sorting* ``classic`` is STalign's own, ``em`` estimates the match spread (*artifact* adds the
-    artifact class), ``none`` sorts nothing, plain LDDMM (``StalignSorting``); *match_sd*,
+    preprocess=StalignPreprocessing().steps)`` with a ``LDDMMRegistration`` per section; call that
+    with your own fixed image, levels (``StalignPreprocessing(slide=, tissue=)``) or steps to change
+    a stage. *extra_images* are further section images stacked on the fixed image as channels.
+    *mixture* is STalign's EM mixture weighting of the section's pixels: ``classic`` is STalign's
+    own, ``em`` estimates the match spread (*artifact* adds the artifact class), ``none`` weighs
+    nothing, plain LDDMM (``StalignMixture``); *match_sd*,
     *background_sd* and *artifact_sd* are the classes' spreads (``sigmaM``, ``sigmaB``, ``sigmaA``;
     None is STalign's 1, 2 and 5), *background_mean* and *artifact_mean* fix a class's brightness
     (None estimates it). *fit* ``warp`` bends the atlas on the section's placement (and on the
@@ -62,18 +63,18 @@ def stalign(
     from langslice.engines.devices import AUTO, parallel_fits
     from langslice.engines.lddmm.engine import LDDMMRegistration
     from langslice.engines.registration import register
-    from langslice.engines.stain import StalignPreparation
-    from langslice.engines.stalign_fit.settings import FITS, SORTING_METHODS
-    from langslice.engines.stalign_fit.sorting import StalignSorting
+    from langslice.engines.stain import StalignPreprocessing
+    from langslice.engines.stalign_fit.mixture import StalignMixture
+    from langslice.engines.stalign_fit.settings import FITS, MIXTURE_METHODS
 
     if fit not in FITS:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}"
         )
-    if sorting not in SORTING_METHODS:
+    if mixture not in MIXTURE_METHODS:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            f"sorting is one of {', '.join(SORTING_METHODS)}; got {sorting!r}",
+            f"mixture is one of {', '.join(MIXTURE_METHODS)}; got {mixture!r}",
         )
     extra = extra_tuple(section_image, extra_images)
     spreads = (
@@ -90,11 +91,11 @@ def stalign(
     ]
 
     def stalign_lddmm(section: Section, plane: SlicePlane) -> LDDMMRegistration:
-        mixture = (
+        weighting = (
             None
-            if sorting == "none"
-            else StalignSorting(
-                sorting,
+            if mixture == "none"
+            else StalignMixture(
+                mixture,
                 spreads=spreads,
                 artifact=bool(artifact),
                 background_mean=background_mean,
@@ -109,8 +110,8 @@ def stalign(
             displacement_um=float(displacement_um),
             iterations=int(iterations),
             matching_sd=spreads[0],
-            mixture=mixture,
-            starting_weight=1.0 if mixture is None else mixture.starting_weight,
+            mixture=weighting,
+            starting_weight=1.0 if weighting is None else weighting.starting_weight,
             refit_affine=fit == "both",
             fixed_points=fixed_points,
             moving_points=moving_points,
@@ -126,7 +127,7 @@ def stalign(
             moving=atlas_image,
             moving_mask=_undamaged,
             initial_transform=lambda section, _plane: "current" if section.deformation else None,
-            preprocess=StalignPreparation().steps,
+            preprocess=StalignPreprocessing().steps,
             at_once=parallel_fits(AUTO),
         )
         if ready
@@ -170,7 +171,7 @@ def _landmark_points(section: Section, plane: SlicePlane) -> tuple[np.ndarray, n
 
     record = section.reach.records.get(section.id)
     pairs = [pair for pair in section_pairs(record) if not pair.stale]
-    width, height = section.fit_size
+    width, height = section.fixed_size
     fractions = [pair.section_fraction_xy for pair in pairs]
     grid_px = (
         transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
@@ -179,7 +180,7 @@ def _landmark_points(section: Section, plane: SlicePlane) -> tuple[np.ndarray, n
     )
     native = np.array([pair.atlas_native_xy for pair in pairs], np.float64)
     plane_image = Atlas(section.reach.run, section.reach.records).reslice(plane, "annotation")
-    return grid_px * section.mm_per_px, plane_image.index_to_physical(native)
+    return grid_px * section.spacing_mm, plane_image.index_to_physical(native)
 
 
 @plain_numbers

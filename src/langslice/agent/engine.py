@@ -16,7 +16,7 @@ from langslice.agent.spend import UsageMeter
 from langslice.core.pictures.picture import Picture
 from langslice.core.stack.stack import Stack
 from langslice.job.settings.spec import JobSpec
-from langslice.providers.table import DEFAULT_REVIEW_MODEL
+from langslice.providers.table import DEFAULT_MODEL
 from langslice.runtime.files import write_json_atomic
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
@@ -168,7 +168,7 @@ async def run(
 ) -> Stack:
     """Run one linear job and return the final stack state; *prepare* gets the job folder once
     open."""
-    model = spec.model or DEFAULT_REVIEW_MODEL
+    model = spec.model or DEFAULT_MODEL
     opened = create(spec, atlas_loader=atlas_loader, emit=emit)
     job = opened.job
     if prepare is not None:

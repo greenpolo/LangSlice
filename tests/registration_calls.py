@@ -13,7 +13,7 @@ from langslice.engines import (
     FireantsAffineRegistration,
     FireantsGreedyRegistration,
     FireantsSyNRegistration,
-    StainPreparation,
+    StainPreprocessing,
 )
 
 COARSE_UM = 40.0
@@ -25,9 +25,9 @@ def _scale(sections: Any) -> float:
     return float(first.reach.run.workspace.brain_scale)
 
 
-def stain(sections: Any, *, edges: bool = True, spacing_um: float = 20.0) -> StainPreparation:
+def stain(sections: Any, *, edges: bool = True, spacing_um: float = 20.0) -> StainPreprocessing:
     """The stain-fit preparation at the sections' brain size."""
-    return StainPreparation(spacing_um=spacing_um, edges=edges).scaled(_scale(sections))
+    return StainPreprocessing(spacing_um=spacing_um, edges=edges).scaled(_scale(sections))
 
 
 def elastix(

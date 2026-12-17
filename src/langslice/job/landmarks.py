@@ -20,7 +20,7 @@ from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.job.refusal import named_section
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
 
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 DELETE_ALL = "all"
 
 
-def landmark_section(job: Job, section: str) -> Section:
+def landmark_section(job: Job, section: str) -> SectionRecord:
     """The section a landmark call names (a filename or its stem); ``NOT_FOUND`` if none."""
     return named_section(job.state, section)
 
@@ -72,7 +72,7 @@ def _plane_words(plane: dict[str, Any]) -> str:
 
 
 def _endpoint(
-    job: Job, record: Section, point: dict[str, Any], role: str, label: str = "the pair"
+    job: Job, record: SectionRecord, point: dict[str, Any], role: str, label: str = "the pair"
 ) -> Endpoint:
     """The saved endpoint of *point* in *role*; *label* names its pair for refusals."""
     here = f"{label}, {role} endpoint"
@@ -295,7 +295,7 @@ def _refuse_outside(
     )
 
 
-def _listing(job: Job, record: Section) -> list[dict[str, Any]]:
+def _listing(job: Job, record: SectionRecord) -> list[dict[str, Any]]:
     states = geometry.pair_states(job.state, record)
     rows: list[dict[str, Any]] = []
     for pair in geometry.section_pairs(record):
@@ -310,7 +310,7 @@ def _listing(job: Job, record: Section) -> list[dict[str, Any]]:
 
 def _edited_pair(
     job: Job,
-    section: Section,
+    section: SectionRecord,
     previous: Pair | None,
     pair_id: str,
     edit: JsonObject,

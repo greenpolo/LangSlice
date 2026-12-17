@@ -134,7 +134,7 @@ class RecoveredPlacement:
         }
 
     def physical(self) -> dict[str, Any]:
-        """The six numbers as the knobs every stored transform carries
+        """The six numbers as the affine parameters every stored transform carries
         (:func:`langslice.core.geometry.calibration.physical_params`, rounded
         as it rounds), on the oriented render at ``render_um_per_px``.
         """

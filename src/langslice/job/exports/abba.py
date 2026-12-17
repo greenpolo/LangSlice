@@ -46,7 +46,7 @@ from langslice.runtime.files import atomic_file, write_json_atomic
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.deformable_record import DeformableRecord
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
@@ -117,10 +117,10 @@ class _WorldMap:
     def in_overlap(self, points_px: FloatArray) -> BoolArray:
         """Mark the points inside the record's footprint or carried into the atlas brain."""
         footprint = np.asarray(self.record.footprint, dtype=bool)
-        fit_size = (footprint.shape[1], footprint.shape[0])
-        to_px = 1.0 / self.frame.fit_mm_per_px
+        fixed_size = (footprint.shape[1], footprint.shape[0])
+        to_px = 1.0 / self.frame.spacing_mm
         to_footprint = (
-            pixel_center_map(self.frame.fit_size, fit_size)
+            pixel_center_map(self.frame.fixed_size, fixed_size)
             @ np.diag([to_px, to_px, 1.0])
             @ self.frame.grid().affine
         )
@@ -129,9 +129,9 @@ class _WorldMap:
         column, row = pixel[:, 0], pixel[:, 1]
         inside = cast(
             "BoolArray",
-            (column >= 0) & (column < fit_size[0]) & (row >= 0),
+            (column >= 0) & (column < fixed_size[0]) & (row >= 0),
         )
-        inside &= cast("BoolArray", row < fit_size[1])
+        inside &= cast("BoolArray", row < fixed_size[1])
         on_footprint = np.zeros(len(points_px), dtype=bool)
         on_footprint[inside] = footprint[row[inside], column[inside]]
 
@@ -377,7 +377,7 @@ def _exact_jacobian(exact: _WorldMap) -> float:
 
 
 def _half_cell_px(frame: SectionFrame, record: DeformableRecord) -> float:
-    """Give a finite-difference step: a quarter of a fit-grid pixel."""
+    """Give a finite-difference step: a quarter of a fixed image grid pixel."""
     fit_px = frame.file_size[0] / max(1, record.section_size[0])
     return 0.25 * max(float(fit_px), 1e-3)
 
@@ -889,7 +889,7 @@ OPENING_NOTE = (
 class _Section:
     """One section on its way into the file."""
 
-    section: Section
+    section: SectionRecord
     frame: SectionFrame
     placement: AbbaPlacement
     item: AbbaSlice
@@ -918,7 +918,9 @@ def warp_pairs(
     )
 
 
-def _warp_step(section: Section, landmarks: WarpLandmarks) -> tuple[AbbaWarp, dict[str, float]]:
+def _warp_step(
+    section: SectionRecord, landmarks: WarpLandmarks
+) -> tuple[AbbaWarp, dict[str, float]]:
     """Make the landmarks a warp step, with its error in micrometres."""
     atlas = landmarks.accuracy.atlas
     error = {
@@ -954,10 +956,10 @@ def _check_stack(workspace: Workspace, state: Stack) -> None:
 
 def _frames(
     workspace: Workspace, state: Stack
-) -> tuple[list[tuple[Section, SectionFrame]], list[dict[str, str]]]:
+) -> tuple[list[tuple[SectionRecord, SectionFrame]], list[dict[str, str]]]:
     """Return each section with a placement and its frame, and the rest."""
     skipped: list[dict[str, str]] = []
-    framed: list[tuple[Section, SectionFrame]] = []
+    framed: list[tuple[SectionRecord, SectionFrame]] = []
     for section in state.in_order():
         problem = placement_problem(state, section)
         if problem is not None:
@@ -972,7 +974,7 @@ def _frames(
 
 def _prepare(
     placed: Placed,
-    framed: tuple[Section, SectionFrame],
+    framed: tuple[SectionRecord, SectionFrame],
     angles: tuple[float, float],
     warps: bool,
 ) -> _Section:

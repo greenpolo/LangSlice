@@ -686,7 +686,7 @@ def section_overlay(
     )
     height, width = raster.array.shape[:2]
     rows, cols = np.mgrid[0:height, 0:width].astype(np.float64)
-    native = section.map_points(
+    native = section.transform_points(
         np.stack([cols, rows], axis=-1), src=raster, dst="native", proposal=proposal
     )
     plane = section.plane_of(proposal)

@@ -32,7 +32,7 @@ from langslice.core.stack.record_store import FIT_LONG_EDGE
 
 if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
@@ -52,27 +52,27 @@ def rowcol(matrix: np.ndarray) -> np.ndarray:
 
 def section_grid(
     size: tuple[int, int],
-    fit_size: tuple[int, int],
+    fixed_size: tuple[int, int],
     rotation_deg: int,
     flip: bool,
     *,
     oriented: bool,
-    mm_per_px: float,
+    spacing_mm: float,
 ) -> Image:
     """A grid of a section's pixels, *size* ``(width, height)``, placed in the
-    section's millimetres: the fit grid of *fit_size*'s pixel ``i`` at ``i *
-    mm_per_px``. The section as stored (*oriented* False) or turned and flipped
+    section's millimetres: the fixed image grid of *fixed_size*'s pixel ``i`` at ``i *
+    spacing_mm``. The section as stored (*oriented* False) or turned and flipped
     as the renders are (True), resized either way to the whole section.
     """
     width, height = int(size[0]), int(size[1])
     if oriented:
-        to_fit = pixel_center_map((width, height), fit_size)
+        to_fit = pixel_center_map((width, height), fixed_size)
     else:
         on_turned = turned((width, height), rotation_deg)
-        to_fit = pixel_center_map(on_turned, fit_size) @ orientation_matrix(
+        to_fit = pixel_center_map(on_turned, fixed_size) @ orientation_matrix(
             (width, height), rotation_deg, flip
         )
-    return Image.grid((height, width), np.diag([mm_per_px, mm_per_px, 1.0]) @ to_fit)
+    return Image.grid((height, width), np.diag([spacing_mm, spacing_mm, 1.0]) @ to_fit)
 
 
 def plane_image(to_um_xy: np.ndarray, labels: np.ndarray) -> Image:
@@ -95,8 +95,8 @@ def volume_grid(shape: Any, resolution_um: Any) -> Image:
     return Image.grid(tuple(int(n) for n in shape), homogeneous(linear, np.zeros(dims)))
 
 
-def warp_transform(warp: DeformableRecord, fit_size: tuple[int, int]) -> Transform:
-    """A deformation record as the transform from fit-grid pixels to native atlas pixels."""
+def warp_transform(warp: DeformableRecord, fixed_size: tuple[int, int]) -> Transform:
+    """A deformation record as the transform from fixed image grid pixels to native atlas pixels."""
     size = (int(warp.section_size[0]), int(warp.section_size[1]))
     to_px = 1.0 / warp.mm_per_px
     grid = Image.grid((size[1], size[0]), np.eye(3))
@@ -107,7 +107,7 @@ def warp_transform(warp: DeformableRecord, fit_size: tuple[int, int]) -> Transfo
     )
     return CompositeTransform(
         (
-            AffineTransform(pixel_center_map(fit_size, size)),
+            AffineTransform(pixel_center_map(fixed_size, size)),
             field,
             AffineTransform(warp.placement.pixels_to_plane(warp.mm_per_px)),
         )
@@ -119,9 +119,9 @@ class SectionFrame:
     """One placed section's geometry, from its image file to the atlas.
 
     Its grids (:meth:`grid`: the file, its working copy, any resize) lie in the
-    section's millimetres, the fit grid's pixel ``i`` (``fit_size``, the
+    section's millimetres, the fixed image grid's pixel ``i`` (``fixed_size``, the
     oriented grid the fits and the written transforms work on) at ``i *
-    fit_mm_per_px``; ``placement`` is the section's linear placement on those
+    spacing_mm``; ``placement`` is the section's linear placement on those
     millimetres (normalized on the oriented ``render_size`` render at
     ``render_um_per_px``); ``plane`` is the native plane, its ids in atlas
     micrometres (:func:`plane_image`), and ``volume`` the atlas volume's grid.
@@ -131,8 +131,8 @@ class SectionFrame:
     file_size: tuple[int, int]
     working_size: tuple[int, int]
     working_factor: float
-    fit_size: tuple[int, int]
-    fit_mm_per_px: float
+    fixed_size: tuple[int, int]
+    spacing_mm: float
     render_size: tuple[int, int]
     render_um_per_px: float
     file_um_per_px: float
@@ -146,16 +146,16 @@ class SectionFrame:
 
     def grid(self, size: tuple[int, int] | None = None, *, oriented: bool = False) -> Image:
         """The section's pixels at *size* (the file's own by default), as stored
-        or *oriented*, on the fit grid (:func:`section_grid`).
+        or *oriented*, on the fixed image grid (:func:`section_grid`).
         """
         held = self.file_size if size is None else size
         return section_grid(
             held,
-            self.fit_size,
+            self.fixed_size,
             self.rotation_deg,
             self.flip,
             oriented=oriented,
-            mm_per_px=self.fit_mm_per_px,
+            spacing_mm=self.spacing_mm,
         )
 
     def to_native(self, warp: DeformableRecord | None = None) -> Transform:
@@ -163,8 +163,8 @@ class SectionFrame:
         placement, or through *warp*, the applied deformation."""
         if warp is None:
             return self.placement.section_to_plane
-        to_fit = AffineTransform(np.linalg.inv(millimetres(self.fit_mm_per_px)))
-        return warp_transform(warp, self.fit_size) @ to_fit
+        to_fit = AffineTransform(np.linalg.inv(millimetres(self.spacing_mm)))
+        return warp_transform(warp, self.fixed_size) @ to_fit
 
     def file_to_native(self) -> np.ndarray:
         """3x3 on ``[x, y, 1]``: file pixel centres to native plane pixel centres,
@@ -211,14 +211,14 @@ def _file_stamp(path: str) -> tuple[int, int] | None:
     return (info.st_size, info.st_mtime_ns)
 
 
-def stored_params(section: Section) -> tuple[float, ...]:
+def stored_params(section: SectionRecord) -> tuple[float, ...]:
     """The section's six stored numbers (the identity without a transform)."""
     transform = section.transform
     params = IDENTITY_PARAMS if transform is None else transform.params
     return tuple(float(v) for v in params)
 
 
-def placement_problem(state: Stack, section: Section) -> str | None:
+def placement_problem(state: Stack, section: SectionRecord) -> str | None:
     """Why *section* has no linear map yet (None: it has one). A section without a
     transform is placed by the identity.
     """
@@ -239,7 +239,7 @@ def placement_problem(state: Stack, section: Section) -> str | None:
     return None
 
 
-def placed_sections(state: Stack) -> list[Section]:
+def placed_sections(state: Stack) -> list[SectionRecord]:
     """The sections that have a linear map (:func:`placement_problem`), in the
     stack's order.
     """
@@ -261,7 +261,7 @@ def scale_problem(frame: SectionFrame) -> str | None:
 FRAME_CACHE_SECTIONS = 512
 
 
-def _frame_key(state: Stack, workspace: Workspace, record: Section) -> tuple[Any, ...]:
+def _frame_key(state: Stack, workspace: Workspace, record: SectionRecord) -> tuple[Any, ...]:
     """Everything a section's frame depends on within one workspace."""
     path = workspace.image_path(record.id)
     settings = workspace.settings
@@ -284,7 +284,7 @@ def _frame_key(state: Stack, workspace: Workspace, record: Section) -> tuple[Any
 _FRAME_LOCK = threading.Lock()
 
 
-def section_frame(state: Stack, workspace: Workspace, record: Section) -> SectionFrame:
+def section_frame(state: Stack, workspace: Workspace, record: SectionRecord) -> SectionFrame:
     """The section's linear frame (``ValueError`` when it has none:
     :func:`placement_problem`). Memoized on the workspace by the key of
     everything it depends on, so a section's frames at candidate planes or
@@ -358,7 +358,7 @@ def render_sizes(workspace: Workspace, section_id: str) -> RenderSizes:
     )
 
 
-def _section_frame(state: Stack, workspace: Workspace, record: Section) -> SectionFrame:
+def _section_frame(state: Stack, workspace: Workspace, record: SectionRecord) -> SectionFrame:
     from langslice.core.pictures.layers import atlas_facts
 
     sizes = render_sizes(workspace, record.id)
@@ -378,11 +378,11 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
     rotation = int(record.rotation_deg)
     render_size = turned(unturned_render, rotation)
     unturned_fit = prepared_size(working, max_long_edge=FIT_LONG_EDGE)
-    fit_size = turned(unturned_fit, rotation)
+    fixed_size = turned(unturned_fit, rotation)
     plane = state.plane
     position = record.position_mm
     atlas = workspace.atlas
-    fit_mm_per_px = float(render_um) * unturned_render[0] / unturned_fit[0] / 1000.0
+    spacing_mm = float(render_um) * unturned_render[0] / unturned_fit[0] / 1000.0
     plane_to_render, geometry = linear_placement_matrix(
         render_size,
         render_um,
@@ -400,8 +400,8 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         file_size=file_size,
         working_size=working,
         working_factor=float(factor),
-        fit_size=fit_size,
-        fit_mm_per_px=fit_mm_per_px,
+        fixed_size=fixed_size,
+        spacing_mm=spacing_mm,
         render_size=render_size,
         render_um_per_px=float(render_um),
         file_um_per_px=float(file_um),
@@ -409,8 +409,8 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         placement=Placement.from_plane_to_pixels(
             plane,
             SlicePlane(position, record.pitch_deg, record.yaw_deg),
-            pixel_center_map(render_size, fit_size) @ plane_to_render,
-            fit_mm_per_px,
+            pixel_center_map(render_size, fixed_size) @ plane_to_render,
+            spacing_mm,
         ),
         rotation_deg=rotation,
         flip=bool(record.flip),

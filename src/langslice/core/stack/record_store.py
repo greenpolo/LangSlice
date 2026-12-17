@@ -1,7 +1,7 @@
 """A section's deformation as the job keeps it: saved records and their summary.
 
 What every deformable fit and the job share, whichever engine made the field:
-the image a fit reads on the fit grid, a store of records cached in memory and
+the image a fit reads on the fixed image grid, a store of records cached in memory and
 saved under the section's folder, and the linear key that drops a deformation
 when its placement changes.
 """
@@ -29,7 +29,7 @@ from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.flags import SECTION_FLAGS, FitFlag
 from langslice.core.stack.record_build import record_from_native_map
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.runtime.machine import memory_scaled
@@ -43,7 +43,7 @@ MAX_FLAGS = 12
 _STORE_LOCK = threading.Lock()
 
 
-def linear_key(state: Stack, section: Section) -> str:
+def linear_key(state: Stack, section: SectionRecord) -> str:
     """Identity of the section's linear placement, which a warp is fitted on."""
     return digest(
         {
@@ -78,11 +78,11 @@ class FitStart(StrEnum):
 
 def section_image(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     name: str,
     size: tuple[int, int],
 ) -> tuple[Image.Image, Any]:
-    """``(image, identity)`` of section image *name* on the fit grid of *size*.
+    """``(image, identity)`` of section image *name* on the fixed image grid of *size*.
 
     *identity* is ``{name, kind, digest}``, naming it for the record cache so a
     fit is not reused after the image is made again. ``ValueError`` for a name
@@ -171,13 +171,13 @@ class RecordStore:
         record.saved_as = folder.name
         return folder
 
-    def current(self, state: Stack, section: Section) -> DeformableRecord | None:
+    def current(self, state: Stack, section: SectionRecord) -> DeformableRecord | None:
         """The section's applied record, when it still sits on its placement (:func:`applied`)
         and is saved; ``IO_ERROR`` for one saved that cannot be read."""
         held = applied(state, section)
         return None if held is None else self.get(section.id, held.key)
 
-    def applied_record(self, state: Stack, section: Section) -> DeformableRecord | None:
+    def applied_record(self, state: Stack, section: SectionRecord) -> DeformableRecord | None:
         """:meth:`current`, but ``IO_ERROR`` when the section names a record that is not saved
         either: what an export or a point carried through the registration must not skip."""
         record = self.current(state, section)
@@ -190,7 +190,7 @@ class RecordStore:
         return record
 
 
-def applied(state: Stack, section: Section) -> DeformationRef | None:
+def applied(state: Stack, section: SectionRecord) -> DeformationRef | None:
     """The section's deformation while it still sits on the placement it was fitted on."""
     held = section.deformation
     if held is None or held.linear_key != linear_key(state, section):
@@ -277,7 +277,7 @@ def reference(
     previous: DeformationRef | None,
     numbers: JsonObject,
 ) -> DeformationRef:
-    """What ``Section.deformation`` holds for an applied record.
+    """What ``SectionRecord.deformation`` holds for an applied record.
 
     *folder* is the record's folder relative to the job folder. *step*
     describes this step (its ``start`` is ``current`` when it builds on
@@ -306,10 +306,10 @@ def record_from_map(
     native_parameters: dict[str, Any] | None = None,
     engine_version: str = "",
 ) -> DeformableRecord:
-    """A deformation made elsewhere as an applied record on the fit grid of *frame*.
+    """A deformation made elsewhere as an applied record on the fixed image grid of *frame*.
 
-    *native_xy* ``(H, W, 2)`` is the full map from the fit grid's pixel
-    centres to native atlas-plane pixels (``(W, H)`` is ``frame.fit_size``),
+    *native_xy* ``(H, W, 2)`` is the full map from the fixed image grid's pixel
+    centres to native atlas-plane pixels (``(W, H)`` is ``frame.fixed_size``),
     stored as the residual over the frame's linear placement. The record's
     engine is *method*, with *native_parameters* (what the engine ran at, in
     its own units) and *engine_version*; its provenance is *provenance* with
@@ -318,7 +318,7 @@ def record_from_map(
     outcome = record_from_native_map(
         ctx.atlas,
         frame.placement,
-        frame.fit_mm_per_px,
+        frame.spacing_mm,
         native_xy,
         engine=method,
         native_parameters=native_parameters,
@@ -329,8 +329,8 @@ def record_from_map(
         "section_id": frame.section_id,
         "linear_frame": {
             "file_size": list(frame.file_size),
-            "fit_size": list(frame.fit_size),
-            "fit_mm_per_px": frame.fit_mm_per_px,
+            "fit_size": list(frame.fixed_size),
+            "fit_mm_per_px": frame.spacing_mm,
             "file_um_per_px": frame.file_um_per_px,
             "calibration_source": frame.calibration_source,
             "rotation_deg": frame.rotation_deg,

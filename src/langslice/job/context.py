@@ -41,7 +41,7 @@ class ToolContext:
 
     def section(self, name: object) -> Section:
         """One section as it stands now, by filename (the extension may be left off): its
-        facts, and what reads its images, its fit grid, its atlas plane and its points
+        facts, and what reads its images, its fixed image grid, its atlas plane and its points
         (:class:`~langslice.job.section.Section`). ``NOT_FOUND`` for a name the job does not
         hold.
         """

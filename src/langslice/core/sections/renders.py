@@ -17,7 +17,7 @@ from langslice.core.sections.reading import (
     prepare_image_for_vlm,
     read_working_image,
 )
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace, write_whole
 
 PREVIEW_LONG_EDGE = 512
@@ -29,7 +29,7 @@ _ROTATE_OPS = {
 }
 
 
-def drawn_look(record: Section, look: SectionLook) -> dict[str, Any]:
+def drawn_look(record: SectionRecord, look: SectionLook) -> dict[str, Any]:
     """*look* resolved on *record*: None is ``preprocessed``, made images add their ``digest``."""
     if look is not None and "image" not in look:
         return look
@@ -40,14 +40,14 @@ def drawn_look(record: Section, look: SectionLook) -> dict[str, Any]:
     return {"image": name, "digest": entry.digest}
 
 
-def look_token(ctx: Workspace, record: Section, look: SectionLook) -> str:
+def look_token(ctx: Workspace, record: SectionRecord, look: SectionLook) -> str:
     """The render-cache slot of a look on *record*."""
     return json.dumps(drawn_look(record, look), sort_keys=True)
 
 
 def render_cache_key(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     *,
     long_edge: int,
     look: SectionLook = None,
@@ -58,7 +58,7 @@ def render_cache_key(
 
 def render_slice(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     *,
     long_edge: int = PREVIEW_LONG_EDGE,
     look: SectionLook = None,
@@ -148,7 +148,7 @@ def _gray(plane: Any) -> Image.Image:
 
 def _look_image(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     look: dict[str, Any],
     size: tuple[int, int],
 ) -> Image.Image:
@@ -172,7 +172,7 @@ def _look_image(
 
 def canvas_um_per_px(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     *,
     long_edge: int = PREVIEW_LONG_EDGE,
 ) -> tuple[float | None, str]:
@@ -192,7 +192,7 @@ def canvas_um_per_px(
 
 def shown_section(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     section: Image.Image,
     um_per_px: float,
     look: SectionLook = None,

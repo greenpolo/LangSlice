@@ -128,8 +128,8 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        width, height = section.fit_size
-        stored = np.vstack([section.fit_to_native, [0.0, 0.0, 1.0]])
+        width, height = section.fixed_size
+        stored = np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
         here = section.native_xy()
         assert here.shape == (height, width, 2)
         corner = stored @ np.array([width - 1.0, height - 1.0, 1.0])
@@ -244,9 +244,9 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         assert job.write([turned]).ok
         section = job.section(SECTION)
         frame = section
-        fit_w, fit_h = section.fit_size
-        assert section.fit_um_per_px == pytest.approx(section.mm_per_px * 1000.0)
-        assert section.fit_um_per_px > 0.0
+        fit_w, fit_h = section.fixed_size
+        assert section.spacing_um == pytest.approx(section.spacing_mm * 1000.0)
+        assert section.spacing_um > 0.0
         assert section.affine is not None
 
         strided = frame.native_xy(stride=2)
@@ -257,21 +257,23 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             frame.native_xy(stride=0)
 
         r_small = section.raster(long_edge=40)
-        r_um = section.raster(um_per_px=frame.fit_um_per_px * 2.0)
+        r_um = section.raster(um_per_px=frame.spacing_um * 2.0)
         r_raw = section.raster(raw=True, oriented=False)
         r_chan = section.raster(section.channels[0], oriented=False)
         assert max(r_small.array.shape[:2]) == 40
-        assert r_um.spacing[0] * 1000.0 == pytest.approx(frame.fit_um_per_px * 2.0, rel=0.02)
+        assert r_um.spacing[0] * 1000.0 == pytest.approx(frame.spacing_um * 2.0, rel=0.02)
         assert r_raw.array.shape[:2] == (section.file_size[1], section.file_size[0])
         assert r_chan.array.shape[:2] == r_raw.array.shape[:2]
         corners = np.array([[0.0, 0.0], [10.0, 5.0], [3.0, 30.0]])
         for held in (r_small, r_um, r_raw, r_chan):
-            there = section.map_points(corners, src=held, dst="fit")
-            assert np.allclose(section.map_points(there, src="fit", dst=held), corners, atol=1e-9)
+            there = section.transform_points(corners, src=held, dst="fixed")
+            assert np.allclose(
+                section.transform_points(there, src="fixed", dst=held), corners, atol=1e-9
+            )
         assert np.allclose(
-            section.map_points(corners, src="fit", dst="file"),
-            section.map_points(
-                section.map_points(corners, src="fit", dst=r_raw), src=r_raw, dst="file"
+            section.transform_points(corners, src="fixed", dst="file"),
+            section.transform_points(
+                section.transform_points(corners, src="fixed", dst=r_raw), src=r_raw, dst="file"
             ),
             atol=1e-9,
         )
@@ -302,7 +304,7 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             section.tissue_mask(grid="invalid")
         assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
 
-        moved = section.fit_to_native.copy()
+        moved = section.fixed_to_moving.copy()
         moved[0, 2] += 2.5
         moved_3 = np.vstack([moved, [0.0, 0.0, 1.0]])
         for raster in (r_small, r_raw):
@@ -357,6 +359,6 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
 
 
 def fit_of(section: Any, image: Any) -> np.ndarray:
-    """3x3: pixel centres of *image*, an image of *section*'s, to fit-grid pixel centres."""
-    to_px = 1.0 / section.mm_per_px
+    """3x3: pixel centres of *image*, an image of *section*'s, to fixed image grid pixel centres."""
+    to_px = 1.0 / section.spacing_mm
     return np.diag([to_px, to_px, 1.0]) @ image.affine

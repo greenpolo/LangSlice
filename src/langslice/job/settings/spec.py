@@ -179,7 +179,7 @@ class Strict(BaseModel):
 
 
 class PositionSpec(Strict):
-    """Knobs of the ``position`` task; the cutting protocol rides along."""
+    """Settings of the ``position`` task; the cutting protocol rides along."""
 
     thickness_um: Annotated[
         int | None,
@@ -230,7 +230,7 @@ class PositionSpec(Strict):
 
 
 class TransformSpec(Strict):
-    """Knobs of the ``transform`` task."""
+    """Settings of the ``transform`` task."""
 
     hemisphere_cue: Annotated[
         str,
@@ -253,7 +253,7 @@ class TransformSpec(Strict):
 
 
 class NonlinearSpec(Strict):
-    """Knobs of the ``nonlinear`` task: a deformation per section on top of
+    """Settings of the ``nonlinear`` task: a deformation per section on top of
     its linear placement, fitted to the stain."""
 
     notes: Annotated[

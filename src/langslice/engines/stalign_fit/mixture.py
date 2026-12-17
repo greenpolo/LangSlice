@@ -1,4 +1,4 @@
-"""STalign's two pixel sortings as an LDDMM mixture: :class:`StalignSorting`."""
+"""STalign's two EM mixture weightings as an LDDMM mixture: :class:`StalignMixture`."""
 
 from __future__ import annotations
 
@@ -36,9 +36,9 @@ class _Classic:
 CLASSIC = _Classic()
 
 
-class StalignSorting:
-    """STalign's ``classic`` or ``em`` sorting of the fixed image, called as an LDDMM mixture
-    (``mixture(residual, fixed, observed)``); one per fit, as it keeps the fit's weights.
+class StalignMixture:
+    """STalign's ``classic`` or ``em`` mixture weighting of the fixed image, called as an LDDMM
+    mixture (``mixture(residual, fixed, observed)``); one per fit, as it keeps the fit's weights.
 
     *spreads* are the classes' standard deviations (matching, background, artifact); *artifact* adds
     the artifact class to ``em`` (``classic`` always has it); *background_mean* and *artifact_mean*
@@ -57,7 +57,7 @@ class StalignSorting:
         artifact_mean: float | None = None,
     ) -> None:
         if method not in ("classic", "em"):
-            raise ValueError("STalign's sortings are classic and em")
+            raise ValueError("STalign's mixture weightings are classic and em")
         self.method = method
         self.spreads = spreads
         self.artifact = artifact or method == "classic"

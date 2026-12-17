@@ -15,7 +15,7 @@ import numpy as np
 from langslice.core.geometry.image import Image
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
@@ -560,7 +560,9 @@ def _string_values(value: object) -> list[str]:
     return []
 
 
-def image_channels(section: Section, name: str, seen: frozenset[str] = frozenset()) -> set[str]:
+def image_channels(
+    section: SectionRecord, name: str, seen: frozenset[str] = frozenset()
+) -> set[str]:
     """The cell channels image *name* was made from, through its recipe and blended images."""
     entry = section.images.get(name)
     if entry is None or name in seen:
@@ -583,7 +585,7 @@ def image_channels(section: Section, name: str, seen: frozenset[str] = frozenset
     return found
 
 
-def fitting_channels(section: Section, channels: Sequence[CellChannel]) -> list[str]:
+def fitting_channels(section: SectionRecord, channels: Sequence[CellChannel]) -> list[str]:
     """The cell channels the section's current registration was fitted on."""
     held: list[str] = []
     if section.transform is not None:
