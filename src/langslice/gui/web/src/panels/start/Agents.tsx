@@ -1,15 +1,15 @@
 import { motion } from 'motion/react';
 import { useState } from 'react';
-import { edit, isMarked, naturalCompare, thumbUrl, useProjects, type EditOp, type ProjectView } from '../../data/projects';
-import { Select } from '../../ui/controls';
+import { edit, isMarked, naturalCompare, thumbUrl, useProjects, type AgentProgram, type EditOp, type Program, type ProjectView } from '../../data/projects';
+import { Select, Tick } from '../../ui/controls';
 import { LAYOUT_SPRING } from '../../ui/motion';
 import { useDrag } from '../../ui/drag';
 import { Icon } from '../../ui/Icon';
 import { go } from '../../data/nav';
 import { Dialog } from '../../ui/Dialog';
 
-const MODELS = ['opus', 'sonnet', 'fable', 'haiku'];
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const effortLabel = (x: string) => x === 'xhigh' ? 'XHigh' : x[0].toUpperCase() + x.slice(1);
+const unique = (items: string[]) => [...new Set(items)];
 
 export const agentLabel = (name: string) => {
   const m = /^agent-(\d+)$/.exec(name);
@@ -30,6 +30,19 @@ export function Agents({ view }: { view: ProjectView }) {
     (items, name) => drop(name, items));
   const [removing, setRemoving] = useState('');
   const [open, setOpen] = useState('');
+  const programs = useProjects(s => s.programs);
+  const [choosing, setChoosing] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const using = programs?.filter(p => project.programs.length ? project.programs.includes(p.name) : p.found) ?? [];
+  const asking = choosing || (programs !== null && using.length === 0 && !asked);
+  const models = using.flatMap(p => p.models);
+  const effortsFor = (model: string) => model
+    ? models.find(m => m.name === model)?.efforts ?? unique(using.flatMap(p => p.efforts))
+    : unique(using.flatMap(p => p.efforts));
+  function setModel(agent: string, model: string, effort: string) {
+    const kept = !effort || effortsFor(model).includes(effort);
+    edit({ op: 'agent', agent, settings: kept ? { model } : { model, effort: '' } });
+  }
   const real = Object.keys(project.agents).sort(naturalCompare);
   const agents = real.length ? real : ['agent-1'];
   const brains = Object.keys(project.brains);
@@ -103,7 +116,12 @@ export function Agents({ view }: { view: ProjectView }) {
       <div className="agents-bar">
         {picked.length ? <span role="status">{held.length} selected · <button className="link" onClick={cancel}>Clear selection</button></span>
           : <p className="lead">Drag brains onto an agent, or click several and assign them together.</p>}
-        <button className="button" type="button" disabled={busy} onClick={addAgent}><Icon name="plus" />Add agent</button>
+        <div className="agents-tools">
+          {programs !== null && <button className="button quiet" type="button" onClick={() => setChoosing(true)}>
+            Models from {using.length ? using.map(p => p.label).join(', ') : 'no agent yet'}
+          </button>}
+          <button className="button" type="button" disabled={busy} onClick={addAgent}><Icon name="plus" />Add agent</button>
+        </div>
       </div>
       <div className="agent-cards">
         {agents.map(name => {
@@ -131,17 +149,20 @@ export function Agents({ view }: { view: ProjectView }) {
               {shown && <ul className="agent-members">{[...agent.brains].sort(naturalCompare).map(member)}</ul>}
               <div className="agent-settings">
                 <label>Model
-                  <Select value={agent.model} aria-label={`${label} model`} onChange={e => edit({ op: 'agent', agent: name, settings: { model: e.target.value } })}>
+                  <Select value={agent.model} aria-label={`${label} model`} onChange={e => setModel(name, e.target.value, agent.effort)}>
                     <option value="">Session default</option>
-                    {MODELS.map(m => <option key={m} value={m}>{m[0].toUpperCase() + m.slice(1)}</option>)}
-                    {agent.model && !MODELS.includes(agent.model) && <option value={agent.model}>{agent.model}</option>}
+                    {using.length > 1 ? using.map(p => <optgroup key={p.name} label={p.label}>
+                      {p.models.map(m => <option key={m.name} value={m.name}>{m.label}</option>)}
+                    </optgroup>) : models.map(m => <option key={m.name} value={m.name}>{m.label}</option>)}
+                    {agent.model && !models.some(m => m.name === agent.model) && <option value={agent.model}>{agent.model}</option>}
                   </Select>
                 </label>
                 <label>Effort
-                  <Select value={agent.effort} aria-label={`${label} effort`} onChange={e => edit({ op: 'agent', agent: name, settings: { effort: e.target.value } })}>
-                    <option value="">Session default</option>
-                    {EFFORTS.map(x => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
-                    {agent.effort && !EFFORTS.includes(agent.effort) && <option value={agent.effort}>{agent.effort}</option>}
+                  <Select value={agent.effort} aria-label={`${label} effort`} disabled={!effortsFor(agent.model).length && !agent.effort}
+                    onChange={e => edit({ op: 'agent', agent: name, settings: { effort: e.target.value } })}>
+                    <option value="">{effortsFor(agent.model).length ? 'Session default' : 'Set by the model'}</option>
+                    {effortsFor(agent.model).map(x => <option key={x} value={x}>{effortLabel(x)}</option>)}
+                    {agent.effort && !effortsFor(agent.model).includes(agent.effort) && <option value={agent.effort}>{agent.effort}</option>}
                   </Select>
                 </label>
               </div>
@@ -155,6 +176,8 @@ export function Agents({ view }: { view: ProjectView }) {
         {leaveOut()}
         <div className="brain-cards">{unassigned.map(chip)}</div>
       </section>
+      {asking && programs && <ProgramsDialog programs={programs} using={using.map(p => p.name)}
+        onClose={() => { setChoosing(false); setAsked(true); }} />}
       {removing && <Dialog className="remove-agent" title="Remove agent" onClose={() => setRemoving('')}>
         <header className="sheet-head">
           <h2 className="sheet-title">Remove {agentLabel(removing)}?</h2>
@@ -167,4 +190,37 @@ export function Agents({ view }: { view: ProjectView }) {
       </Dialog>}
     </div>
   );
+}
+
+function ProgramsDialog({ programs, using, onClose }: {
+  programs: Program[]; using: AgentProgram[]; onClose: () => void;
+}) {
+  const [ticked, setTicked] = useState<AgentProgram[]>(using);
+  const none = !programs.some(p => p.found);
+  const toggle = (name: AgentProgram) =>
+    setTicked(list => list.includes(name) ? list.filter(n => n !== name) : [...list, name]);
+  function save() {
+    edit({ op: 'settings', settings: { programs: programs.map(p => p.name).filter(n => ticked.includes(n)) } });
+    onClose();
+  }
+  return <Dialog className="choose-programs" title="Which agent do you use?" onClose={onClose}>
+    <header className="sheet-head">
+      <h2 className="sheet-title">Which agent do you use?</h2>
+      <p className="lead">{none
+        ? 'LangSlice found no Claude Code, Codex or Antigravity on this computer. Pick the ones you use, and each agent offers their models.'
+        : 'Each agent offers the models of the programs you pick.'}</p>
+    </header>
+    <div className="program-ticks">
+      {programs.map(p => <label key={p.name} className="check">
+        <input type="checkbox" className="native" checked={ticked.includes(p.name)} onChange={() => toggle(p.name)} />
+        <Tick />
+        <span className="check-words"><span className="check-text">{p.label}</span>
+          <span className="help">{p.found ? `Installed (${p.command})` : 'Not found on this computer'}</span></span>
+      </label>)}
+    </div>
+    <footer className="sheet-foot">
+      <button className="button quiet" type="button" onClick={onClose}>Cancel</button>
+      <button className="button primary" type="button" disabled={!ticked.length} onClick={save}>Use these</button>
+    </footer>
+  </Dialog>;
 }

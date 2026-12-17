@@ -24,7 +24,8 @@ Node. The user's page is `docs/developers/gui.md`.
   thumbnails and the 3D view's cut-outs in the calm and paper tones
   `drawing.py`), the 3D view's numbers (`space.py`), and the
   thumbnails of a project's image files (`files.py`).
-- `forms/`: the Setup page's edits and choices (`projects.py`), what the
+- `forms/`: the Setup page's edits and choices (`projects.py`), the models
+  of the agent programs the Agents step offers (`models.py`), what the
   person is looking at, written for the agent (`looking.py`), and the
   Export menu.
 - `web/src/`: `data/` (the polled stores, `run.ts` for jobs and `projects.ts`

@@ -20,6 +20,7 @@ SOURCE = ROOT / "connectors" / "register-brain.SKILL.md.in"
 
 HOSTS: dict[str, dict[str, str]] = {
     "claude-code": {
+        "program": "claude-code",
         "setup_skill": "langslice:setup",
         "launch": (
             "Launch one `langslice:register` subagent per agent (`role` `register`). It has "
@@ -43,6 +44,7 @@ HOSTS: dict[str, dict[str, str]] = {
         "look_with": "with Read",
     },
     "antigravity": {
+        "program": "antigravity",
         "setup_skill": "setup",
         "launch": (
             "Use `invoke_subagent` once per agent with `TypeName` set to `register` (`role`) and "
@@ -62,6 +64,7 @@ HOSTS: dict[str, dict[str, str]] = {
         "look_with": "with read_file",
     },
     "codex": {
+        "program": "codex",
         "setup_skill": "setup",
         "launch": (
             "Ask Codex to spawn the custom agent `register` once per agent (`role` `register`), "

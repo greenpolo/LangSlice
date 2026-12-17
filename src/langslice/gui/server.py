@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from langslice.gui.dialogs import PICKS, DialogError, choose
 from langslice.gui.forms.export import ExportError, Exports, export_menu, reveal
 from langslice.gui.forms.looking import Looking, ViewError
+from langslice.gui.forms.models import model_menu
 from langslice.gui.forms.projects import EditError, choices, edit, preview_add
 from langslice.gui.pictures.files import FileThumbs, ThumbError, edge_of
 from langslice.gui.pictures.parts import Part
@@ -212,6 +213,8 @@ class GuiServer:
                 return self._json({"projects": listed, "home": str(Path.home())})
             if resource == "projects/choices":
                 return self._json(choices())
+            if resource == "projects/models":
+                return self._json(model_menu())
             if resource == "projects/folder":
                 return self._folder(query)
             project = _PROJECT.fullmatch(resource)
