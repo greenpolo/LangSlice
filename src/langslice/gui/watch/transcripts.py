@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from langslice.core.jsonable import JsonObject, empty_object
+from langslice.gui.watch.seen import Seen, SeenPictures, from_base64
 from langslice.job.folder.layout import (
     EVENTS_FILE,
     JOB_DIRNAME,
@@ -52,6 +53,8 @@ OWN_TOOLS = frozenset(
 )
 BACKGROUND_STARTED = ("running in background", "Command running in background")
 START_JOB = "start_job"
+WRITES = frozenset({"Write", "Edit", "MultiEdit"})
+CODE_MAX = 32_000
 AGENT = "Claude Code"
 VERSION_DIGITS = 2
 CLAUDE = "claude"
@@ -86,6 +89,7 @@ class Ended:
 
     at: str
     calls: tuple[JsonObject, ...]
+    seen: tuple[tuple[str, Seen], ...] = ()
 
 
 def projects_root() -> Path | None:
@@ -177,9 +181,25 @@ def _own_calls(content: object) -> tuple[JsonObject, ...]:
                 "background": bool(given.get("run_in_background")),
                 "path": str(given.get("file_path") or given.get("notebook_path") or ""),
                 "command": _ends(str(given.get("command") or "")),
+                **_written(name, given),
             }
         )
     return tuple(calls)
+
+
+def _written(tool: str, given: JsonObject) -> JsonObject:
+    """What a write of a file puts in it, for the window's editor: the file's ``code`` (a
+    ``Write``), or its change as ``-`` and ``+`` lines (an ``Edit``, ``diff`` true)."""
+    if tool not in WRITES:
+        return {}
+    if tool == "Write":
+        return {"code": str(given.get("content") or "")[:CODE_MAX], "diff": False}
+    edits = _objects(given.get("edits")) or [given]
+    lines: list[str] = []
+    for edit in edits:
+        lines += ["-" + line for line in str(edit.get("old_string") or "").splitlines()]
+        lines += ["+" + line for line in str(edit.get("new_string") or "").splitlines()]
+    return {"code": "\n".join(lines)[:CODE_MAX], "diff": True}
 
 
 def _ends(command: str, keep: int = 400) -> str:
@@ -187,13 +207,28 @@ def _ends(command: str, keep: int = 400) -> str:
     return command if len(command) <= 2 * keep else command[:keep] + "\n...\n" + command[-keep:]
 
 
-def _results(content: object) -> tuple[JsonObject, ...]:
-    """The results a user line carries: each call's id, whether it failed, or went to background."""
+def _pictures(said: object) -> list[Seen]:
+    """The pictures a call's result gave back to the model."""
+    found: list[Seen] = []
+    for part in _objects(said):
+        source = next(iter(_objects([part.get("source")])), empty_object())
+        if part.get("type") == "image" and source.get("type") == "base64":
+            picture = from_base64(str(source.get("data") or ""), str(source.get("media_type")))
+            if picture is not None:
+                found.append(picture)
+    return found
+
+
+def _results(content: object) -> tuple[tuple[JsonObject, ...], tuple[tuple[str, Seen], ...]]:
+    """The results a user line carries: each call's id, whether it failed, or went to
+    background; and the pictures each gave back, by call id."""
     ended: list[JsonObject] = []
+    seen: list[tuple[str, Seen]] = []
     for block in _objects(content):
         if block.get("type") != "tool_result":
             continue
         said = block.get("content")
+        seen += [(str(block.get("tool_use_id") or ""), one) for one in _pictures(said)]
         text = said if isinstance(said, str) else json.dumps(said)[:2000]
         ended.append(
             {
@@ -202,7 +237,7 @@ def _results(content: object) -> tuple[JsonObject, ...]:
                 "background": any(phrase in text for phrase in BACKGROUND_STARTED),
             }
         )
-    return tuple(ended)
+    return tuple(ended), tuple(seen)
 
 
 def _ended(record: JsonObject) -> Ended | None:
@@ -210,8 +245,8 @@ def _ended(record: JsonObject) -> Ended | None:
     at = local_time(str(record.get("timestamp") or ""))
     if record.get("type") == "user":
         message = next(iter(_objects([record.get("message")])), empty_object())
-        calls = _results(message.get("content"))
-        return Ended(at, calls) if calls else None
+        calls, seen = _results(message.get("content"))
+        return Ended(at, calls, seen) if calls else None
     attachment = next(iter(_objects([record.get("attachment")])), empty_object())
     found = NOTICE.search(str(attachment.get("prompt") or ""))
     if found is None:
@@ -322,6 +357,12 @@ class TranscriptWords:
         self._since: float | None = None
         self._searched_at = float("-inf")
         self._readers: dict[Path, _Reader] = {}
+        self.seen = SeenPictures()
+
+    @property
+    def found(self) -> bool:
+        """Whether the job's transcript has been found."""
+        return self._job is not None
 
     def read(self, job_folder: Path, job_file: object, until: float) -> list[JsonObject]:
         """Read the records written since the last call, in order; empty until the job has made a
@@ -355,6 +396,11 @@ class TranscriptWords:
         records: list[JsonObject] = []
         for turn in turns:
             if isinstance(turn, Ended):
+                for call in dict.fromkeys(call for call, _ in turn.seen):
+                    numbers = [self.seen.add(one) for named, one in turn.seen if named == call]
+                    records.append(
+                        {"kind": "agent_seen", "call": call, "numbers": numbers, "at": turn.at}
+                    )
                 records += [
                     {"kind": "agent_call_end", **call, "at": turn.at} for call in turn.calls
                 ]

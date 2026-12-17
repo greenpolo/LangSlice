@@ -67,10 +67,9 @@ NO_SECTIONS = "This job has no sections to comment on yet."
 NOT_SAVED = "The comment could not be saved in the job folder."
 PARTS_ONLY = "A section's overlay is served in parts: part= tissue, borders, marks or regions."
 _PICTURE = re.compile(r"jobs/(\d+)/picture/(\d+)")
+_SEEN = re.compile(r"jobs/(\d+)/seen/(\d+)")
 _STRIP = re.compile(r"jobs/(\d+)/strip")
-_SPACE = re.compile(r"jobs/(\d+)/space")
-_SHELL = re.compile(r"jobs/(\d+)/shell")
-_RENDER = re.compile(r"jobs/(\d+)/render/(overlay|thumb|cutout)/([^/]+)")
+_RENDER = re.compile(r"jobs/(\d+)/render/(overlay|thumb)/([^/]+)")
 _ATLAS = re.compile(r"jobs/(\d+)/render/atlas/(\d+)")
 _EXPORT = re.compile(r"jobs/(\d+)/export(/reveal)?")
 _TILED = re.compile(r"jobs/(\d+)/tiles/([^/]+)")
@@ -140,9 +139,8 @@ class GuiServer:
         self._routes: tuple[tuple[re.Pattern[str], _Route], ...] = (
             (_SNAPSHOT, self._snapshot),
             (_PICTURE, self._picture),
+            (_SEEN, self._seen),
             (_STRIP, self._strip),
-            (_SPACE, self._space),
-            (_SHELL, self._shell),
             (_RENDER, self._render),
             (_ATLAS, self._atlas),
             (_EXPORT, self._export_state),
@@ -370,6 +368,15 @@ class GuiServer:
             return 404
         return path.read_bytes(), "image/jpeg"
 
+    def _seen(
+        self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
+    ) -> Answer:
+        """A picture the agent saw, as its transcript holds it."""
+        seen = watcher.seen_picture(int(match[2]))
+        if seen is None:
+            return 404
+        return seen.data, seen.media_type
+
     def _strip(
         self, watcher: JobWatcher, _match: re.Match[str], _query: dict[str, list[str]]
     ) -> Answer:
@@ -378,34 +385,15 @@ class GuiServer:
         except RenderError as exc:
             return self._error(exc, 409)
 
-    def _space(
-        self, watcher: JobWatcher, _match: re.Match[str], _query: dict[str, list[str]]
-    ) -> Answer:
-        try:
-            return self._json(asdict(self._renderer(watcher).space()))
-        except RenderError as exc:
-            return self._error(exc, 409)
-
-    def _shell(
-        self, watcher: JobWatcher, _match: re.Match[str], _query: dict[str, list[str]]
-    ) -> Answer:
-        try:
-            return self._json(asdict(self._renderer(watcher).shell()))
-        except RenderError as exc:
-            return self._error(exc, 409)
-
     def _render(
         self, watcher: JobWatcher, match: re.Match[str], query: dict[str, list[str]]
     ) -> Answer:
-        """Draw a section's overlay part, thumbnail or cut-out, named by its filename."""
+        """Draw a section's overlay part or thumbnail, named by its filename."""
         renderer = self._renderer(watcher)
         section = unquote(match[3])
         edge = edge_px(_int(query, "edge", DEFAULT_EDGE_PX))
         if match[2] == "thumb":
             return self._drawn(partial(renderer.thumb, section, edge))
-        if match[2] == "cutout":
-            paper = query.get("style", [""])[0] == "paper"
-            return self._drawn(partial(renderer.cutout, section, edge, paper=paper), CUTOUT_TYPE)
         asked = query.get("part", [""])[0]
         if asked not in set(Part):
             return self._error(RenderError(PARTS_ONLY), 409)

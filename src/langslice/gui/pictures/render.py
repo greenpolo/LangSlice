@@ -31,20 +31,13 @@ from langslice.core.stack.record_store import RecordStore
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
-from langslice.gui.pictures.drawing import draw_atlas, draw_cutout, draw_thumb, raw_channels
+from langslice.gui.pictures.drawing import draw_atlas, draw_thumb, raw_channels
 from langslice.gui.pictures.parts import (
     Part,
     draw_parts,
     draw_regions,
     placed_layers,
     slide_ground,
-)
-from langslice.gui.pictures.space import (
-    AtlasShell,
-    ShellError,
-    Space,
-    atlas_shell,
-    job_space,
 )
 from langslice.gui.pictures.tiles import (
     BASE_EDGE_PX,
@@ -249,7 +242,6 @@ class JobRenderer:
         self._lock = threading.Lock()
         self._pictures: OrderedDict[_Key, bytes] = OrderedDict()
         self._flying: dict[_Key, Future[bytes]] = {}
-        self._shell: tuple[_Opened, AtlasShell] | None = None
         self._parts: OrderedDict[_Key, dict[Part, Image.Image]] = OrderedDict()
         self._slide: tuple[_Opened, tuple[int, int, int]] | None = None
         self._tiled: OrderedDict[tuple[str, str], tuple[_Opened, SectionTiles]] = OrderedDict()
@@ -359,16 +351,6 @@ class JobRenderer:
         draw = partial(draw_thumb, opened, section, edge)
         return self._picture(key, opened, draw, current=self._still(thumb_key, section_id, key[3]))
 
-    def cutout(self, section_id: str, edge: int, *, paper: bool = False) -> bytes:
-        """The 3D view's thumbnail in the calm or *paper* tone cut to its tissue (WebP, alpha)."""
-        state = self._state()
-        section = _section(state, section_id)
-        opened = self._open()
-        key = (f"cutout-{paper}", section_id, edge, thumb_key(state, section_id))
-        draw = partial(draw_cutout, opened, section, edge, paper=paper)
-        still = self._still(thumb_key, section_id, key[3])
-        return self._picture(key, opened, draw, current=still, encode=encode_cutout)
-
     def atlas_thumb(self, k: int, edge: int) -> bytes:
         """A JPEG of the strip's *k*-th atlas thumbnail, framed to its anatomy, no borders."""
         state = self._state()
@@ -434,32 +416,10 @@ class JobRenderer:
                 self._tiled.popitem(last=False)
         return made
 
-    def shell(self) -> AtlasShell:
-        """The atlas's root mesh for the 3D view, read once per atlas."""
-        opened = self._open()
-        kept = self._shell
-        if kept is not None and kept[0] is opened:
-            return kept[1]
-        with self._drawing:
-            try:
-                shell = atlas_shell(opened.workspace)
-            except ShellError as exc:
-                raise RenderError(str(exc)) from exc
-        self._shell = (opened, shell)
-        return shell
-
-    def space(self) -> Space:
-        """Each section's thumbnail corners in atlas micrometres (None while unplaced)."""
-        opened = self._open()
-        state = self._state()
-        with self._drawing:
-            return job_space(opened.workspace, state, thickness_um=opened.thickness_um)
-
     def release(self) -> None:
         """Let go of the workspace and pictures until the next drawing."""
         with self._opening:
             self._opened = None
-            self._shell = None
         with self._lock:
             self._pictures.clear()
             self._tiles.clear()

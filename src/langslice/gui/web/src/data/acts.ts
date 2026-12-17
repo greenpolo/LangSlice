@@ -49,13 +49,6 @@ const LINGER: Partial<Record<Family, number>> = { prep: 3600, damage: 2600, fit:
 const ZOOM_LINGER_MS = 3200;
 const lingerOf = (call: Call) => (call.name === 'zoom' ? ZOOM_LINGER_MS : LINGER[kindOf(call).family] ?? LINGER_MS);
 
-// The few words a call's own arguments add to its title (regions marked, a recipe), for the
-// line under the bubble.
-export function callDetail(call: Call): string {
-  const args = (call.args && typeof call.args === 'object' ? call.args : {}) as Record<string, unknown>;
-  return detail(call.name, args);
-}
-
 export type Act = {
   key: string;
   family: Family;
@@ -172,21 +165,4 @@ export function useActs(): Map<string, Act> {
   }, [wake]);
   useEffect(() => { setNow(Date.now()); }, [calls]);
   return acts;
-}
-
-// The newest act with no sections of its own (an atlas look, a lookup, bookkeeping),
-// while it runs or lingers: the stage as a whole shows it.
-export function useStageAct(): Act | null {
-  const calls = useRun(s => s.calls);
-  const [now, setNow] = useState(() => Date.now());
-  const call = calls.at(-1);
-  const until = (call?.endedAt ?? 0) + (call ? lingerOf(call) : 0);
-  const live = call && !targets(call).length && (call.running || until > now) ? call : null;
-  useEffect(() => {
-    if (!call || call.running || until <= Date.now()) return;
-    const t = window.setTimeout(() => setNow(Date.now()), until - Date.now());
-    return () => clearTimeout(t);
-  }, [call?.key, call?.running, until]);
-  useEffect(() => { setNow(Date.now()); }, [calls]);
-  return live ? actOf(live) : null;
 }

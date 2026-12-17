@@ -17,6 +17,7 @@ from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import stack_angles_entry, status_rows
 from langslice.gui.labels import label as tool_title
 from langslice.gui.pictures.render import render_key
+from langslice.gui.watch.codex import CodexWords, session_roots
 from langslice.gui.watch.doing import agent_doing, engine_doing
 from langslice.gui.watch.focus import (
     FOLLOWED_READS,
@@ -25,6 +26,7 @@ from langslice.gui.watch.focus import (
     shown_focus,
     started_focus,
 )
+from langslice.gui.watch.seen import Seen
 from langslice.gui.watch.transcripts import TranscriptWords, projects_root
 from langslice.job.folder.layout import (
     EVENTS_FILE,
@@ -39,6 +41,7 @@ from langslice.job.folder.layout import (
 )
 from langslice.job.state_file import viewer_stack
 from langslice.job.steps.history import SectionHistories
+from langslice.runtime.processes import process_alive
 
 POLL_S = 0.25
 RECENT_S = 30.0
@@ -48,8 +51,20 @@ PICTURE = "view.jpg"
 MAX_TEXT = 60_000
 MAX_ARGS = 2048
 HOST_DOORS = frozenset({"mcp", "cli"})
-_SAID_KINDS = {"session", "model", "summary", "error", "spend", "agent_call", "agent_call_end"}
+_SAID_KINDS = {
+    "session",
+    "model",
+    "summary",
+    "error",
+    "spend",
+    "agent_call",
+    "agent_call_end",
+    "agent_seen",
+    "agent_patch",
+}
 AGENT_DOOR = "agent_own"
+SCRIPT_KEY = "script:"
+ALIVE_CHECK_S = 2.0
 
 
 class _Tail:
@@ -192,6 +207,15 @@ class Picture:
     folder: Path
 
 
+def shown_model(model: object) -> object:
+    """A model id as people write it: ``gpt-6.3-astra`` as ``GPT-6.3 Astra``; another value
+    as it is."""
+    if not isinstance(model, str) or not model.lower().startswith("gpt-"):
+        return model
+    head, *rest = model.split("-")[1:]
+    return " ".join(["GPT-" + head, *(word.capitalize() for word in rest)])
+
+
 def _job_name(folder: Path) -> str:
     """Name a job by its images folder and the folder above it, ``M01/images``."""
     named = folder.parent if folder.name == JOB_DIRNAME else folder
@@ -236,6 +260,9 @@ class JobWatcher:
         self.events = _Tail(f / LOGS_DIR / EVENTS_FILE)
         self.views = _Tail(f / VIEWS_INDEX)
         self.words = TranscriptWords(projects_root())
+        self.codex = CodexWords(session_roots(f))
+        self.scripts: dict[str, dict[str, Any]] = {}
+        self.alive_checked = 0.0
         self.state = _Whole(f / STATE_FILE)
         self.job = _Whole(f / JOB_FILE)
         self.items: list[dict[str, Any]] = []
@@ -274,16 +301,14 @@ class JobWatcher:
         said = (
             []
             if self.builtin_agent or any(e.get("kind") == "session" for e in events)
-            else [
-                dict(record)
-                for record in self.words.read(self.folder, self.job.value, self.last_change())
-            ]
+            else self._said()
         )
         for _, _, source, record in _in_time_order(said, events):
             (self._add_said if source == "said" else self._add_event)(record)
         for record in views:
             self._add_view(record)
-        changed = bool(events or views or said)
+        ended = self._gone_scripts()
+        changed = bool(events or views or said or ended)
         if self.job.read():
             changed = True
         state_changed = self.state.read() or self.rows_stale
@@ -292,6 +317,84 @@ class JobWatcher:
             self._rows()
         if state_changed or changed:
             self.state_version += 1
+
+    def _said(self) -> list[dict[str, Any]]:
+        """New records of the agent's transcript: Claude Code's or Codex's, whichever names the
+        job first."""
+        until = self.last_change()
+        said: list[dict[str, Any]] = []
+        if not self.codex.found:
+            said += [dict(r) for r in self.words.read(self.folder, self.job.value, until)]
+        if not self.words.found:
+            said += [dict(r) for r in self.codex.read(self.folder, self.job.value, until)]
+        return said
+
+    def seen_picture(self, number: int) -> Seen | None:
+        """Picture *number* of those the agent saw, None when there is none."""
+        reader = self.codex if self.codex.found else self.words
+        return reader.seen.get(number)
+
+    def _gone_scripts(self) -> bool:
+        """End the scripts whose process is gone without logging its end; whether any ended."""
+        now = self.clock()
+        if not self.scripts or now - self.alive_checked < ALIVE_CHECK_S:
+            return False
+        self.alive_checked = now
+        gone = [key for key, item in self.scripts.items() if not process_alive(item.get("pid"))]
+        for key in gone:
+            self._end_script(key, failed=False, at=datetime.now().astimezone().isoformat())
+        return bool(gone)
+
+    def _start_script(self, record: dict[str, Any]) -> None:
+        """A script's run, from its ``script_start``: a call of the viewer's with its code."""
+        pid = record.get("pid")
+        key = f"{SCRIPT_KEY}{pid}"
+        name = PurePosixPath(str(record.get("script") or "").replace("\\", "/")).name or "a script"
+        item = {
+            "kind": "tool",
+            "phase": "start",
+            "key": key,
+            "name": "script",
+            "label": "script",
+            "title": f"Running {name}",
+            "activity": "script",
+            "sections": [],
+            "failed": False,
+            "door": "library",
+            "at": record.get("at"),
+            "file": name,
+            "code": _short(str(record.get("source") or "")),
+            "pid": pid,
+            "done": 0,
+            "views": [],
+            "args": {},
+        }
+        self.scripts[key] = item
+        self.open_tools[key] = item
+        self._append(item)
+
+    def _script_wrote(self, record: dict[str, Any]) -> None:
+        """A script's write: the sections it has written so far, as its progress."""
+        call = str(record.get("call") or "")
+        pid = call.split("-")[1] if call.startswith("script-") and call.count("-") >= 2 else ""
+        item = self.scripts.get(f"{SCRIPT_KEY}{pid}")
+        if item is None:
+            return
+        written = set(item.get("written") or ()) | {str(s) for s in _list(record.get("sections"))}
+        item["written"] = sorted(written)
+        item["done"] = len(written)
+        item["sections"] = item["written"]
+        self._append(
+            {"kind": "progress", "key": item["key"], "done": item["done"], "total": None}
+            | {"at": record.get("at")}
+        )
+
+    def _end_script(self, key: str, *, failed: bool, at: object) -> None:
+        item = self.scripts.pop(key, None)
+        if item is None:
+            return
+        self.open_tools.pop(key, None)
+        self._append({**item, "phase": "end", "failed": failed, "at": at})
 
     def _append(self, item: dict[str, Any]) -> None:
         item["seq"] = len(self.items) + 1
@@ -345,6 +448,7 @@ class JobWatcher:
                 }
             )
         elif kind == "script_write":
+            self._script_wrote(record)
             what = ", ".join(str(p) for p in _list(record.get("property")))
             words = _sections_words([str(s) for s in _list(record.get("sections"))])
             self._append(
@@ -358,6 +462,11 @@ class JobWatcher:
             )
         elif kind == "call":
             self._add_script_call(record)
+        elif kind == "script_start":
+            self._start_script(record)
+        elif kind == "script_end":
+            key = f"{SCRIPT_KEY}{record.get('pid')}"
+            self._end_script(key, failed=bool(record.get("failed")), at=at)
         elif kind in ("work_start", "work_end"):
             self._add_work(record)
         elif kind in _SAID_KINDS:
@@ -467,6 +576,12 @@ class JobWatcher:
             "views": [picture] if picture else [],
             "args": {},
         }
+        if record.get("code"):
+            item |= {
+                "code": _short(str(record["code"])),
+                "diff": bool(record.get("diff")),
+                "file": PurePosixPath(str(record.get("path") or "").replace("\\", "/")).name,
+            }
         self.open_tools[key] = item
         self._append(item)
         if sections:
@@ -487,6 +602,31 @@ class JobWatcher:
                 "at": record.get("at"),
             }
         )
+
+    def _add_patch(self, record: dict[str, Any]) -> None:
+        """A change the agent made to a file with a patch, as a call that starts and ends at
+        once, with the change as its code."""
+        name = PurePosixPath(str(record.get("path") or "").replace("\\", "/")).name
+        item = {
+            "kind": "tool",
+            "phase": "start",
+            "key": str(record.get("id") or len(self.items)),
+            "name": "writing",
+            "label": "writing",
+            "title": f"Changing {name}",
+            "activity": "writing",
+            "sections": [],
+            "failed": False,
+            "door": AGENT_DOOR,
+            "at": record.get("at"),
+            "file": name,
+            "code": _short(str(record.get("diff") or "")),
+            "diff": True,
+            "views": [],
+            "args": {},
+        }
+        self._append(item)
+        self._append({**item, "phase": "end"})
 
     def _own_picture(self, path: str) -> str | None:
         """*path* as a picture folder of this brain, relative, None when it is not one."""
@@ -525,12 +665,26 @@ class JobWatcher:
         if kind == "agent_call_end":
             self._end_agent_call(record)
             return
+        if kind == "agent_seen":
+            for number in _list(record.get("numbers")):
+                self._append(
+                    {
+                        "kind": "seen",
+                        "number": number,
+                        "call": str(record.get("call") or ""),
+                        "at": record.get("at"),
+                    }
+                )
+            return
+        if kind == "agent_patch":
+            self._add_patch(record)
+            return
         at = record.get("at")
         if kind == "session":
             self.builtin_agent = record.get("door") == "agent"
             self.session_failed = False
             self.summary = None
-            self.session = {"model": record.get("model"), "agent": record.get("agent")}
+            self.session = {"model": shown_model(record.get("model")), "agent": record.get("agent")}
             self._append(
                 {
                     "kind": "note",
@@ -957,6 +1111,7 @@ class JobList:
                     "status": watcher.status()["word"],
                     "given": watcher.folder in self.given,
                     "review": review_handoff(watcher.folder),
+                    "progress": watcher.progress(),
                 }
             )
         return out

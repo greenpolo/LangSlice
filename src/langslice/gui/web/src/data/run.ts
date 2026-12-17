@@ -32,9 +32,15 @@ export type Call = {
   seenAt?: number;           // when it began on the window's clock: Date.now() when seen live, else its `at`
   activity?: string;         // what kind of work it is (watch/doing.py): script, waiting, looking, fit, warp, search...
   background?: boolean;      // a command the agent left running in the background
-  done?: number | null;      // an engine's or a search's candidates done so far, of `total`
+  done?: number | null;      // an engine's or a search's candidates done so far, of `total`; a script's sections written
   total?: number | null;
+  code?: string;             // the script it runs, the file it writes, or a change as - and + lines (`diff`)
+  file?: string;             // that file's name
+  diff?: boolean;
 };
+// A picture the agent saw (its transcript's), served at jobs/<n>/seen/<number>, and the
+// call whose result gave it back.
+export type Seen = { number: number; call: string; at: string; seenAt: number };
 // What the agent's words point at, as the server reads them against the job (watch/
 // pointing.py): sections, atlas regions, places on the axis, the cutting angles.
 export type Pointed = { sections: string[]; regions: string[]; positions_mm: number[]; pitch: number | null; yaw: number | null; angled?: boolean };
@@ -48,7 +54,8 @@ export type Strip = {
   sections: { id: string; order: number; position_mm: number; position_source: string; thumb_key: string }[];
   ground: [number, number, number];   // the slides' own glass, which the window takes for its ground
 };
-export type Job = { index: number; name: string; path: string; changed_at?: number; status?: string; review?: string };
+export type Progress = { sections: number; placed: number; aligned: number; warped: number; checked: number };
+export type Job = { index: number; name: string; path: string; changed_at?: number; status?: string; given?: boolean; review?: string; progress?: Progress };
 // A review comment: its box as [x0, y0, x1, y1] fractions of the section's picture as
 // the window draws it (the overlay's content, oriented as the section is kept).
 export type Comment = { id: string; section: string; box: number[]; text: string; revised: boolean };
@@ -56,6 +63,7 @@ export type Entry =
   | { kind: 'words'; n: number; words: Words; full: string }
   | { kind: 'call'; key: string }
   | { kind: 'picture'; number: number; call?: string; caption?: string; sections?: string[]; tool?: string; title?: string }
+  | { kind: 'seen'; numbers: number[]; call: string }
   | { kind: 'note'; text: string; error?: boolean };
 
 export type RunState = {
@@ -76,6 +84,7 @@ export type RunState = {
   strip: Strip | null;
   comments: Comment[];
   log: Entry[];              // the run so far, in order (at most LOG_MAX entries)
+  seen: Seen[];              // the pictures the agent saw, in order
   header: Record<string, unknown>;
 };
 
@@ -88,6 +97,7 @@ type Item = {
   args?: unknown; step?: number | null; door?: string | null; status?: string | null;
   views?: string[]; path?: string; zoom?: number[] | null; pointed?: Pointed;
   activity?: string; background?: boolean; done?: number | null; total?: number | null;
+  code?: string; file?: string; diff?: boolean;
 };
 
 // What a picture adds to the call that drew it: its number, its sections when the call
@@ -101,7 +111,7 @@ function seen(call: Call, shown: { number: number; sections: string[]; zoom: num
 let state: RunState = {
   connected: false, jobs: null, home: '', job: null, status: '', sentence: '', model: '',
   rows: [], loaded: false, focus: null, focusCall: null, calls: [], words: null, axis: null, strip: null, comments: [],
-  log: [], header: {},
+  log: [], seen: [], header: {},
 };
 const listeners = new Set<() => void>();
 function set(patch: Partial<RunState>) {
@@ -139,7 +149,7 @@ function select(index: number) {
   claims = new Map(); loose = new Map();
   set({
     job: index, status: '', sentence: '', model: '', rows: [], loaded: false, focus: null,
-    focusCall: null, calls: [], words: null, axis: null, strip: null, comments: [], log: [], header: {},
+    focusCall: null, calls: [], words: null, axis: null, strip: null, comments: [], log: [], seen: [], header: {},
   });
   const params = new URLSearchParams(location.hash.slice(1));
   params.set('job', String(index));
@@ -193,7 +203,8 @@ function take(snap: any) {
   const patch: Partial<RunState> = {};
   let calls = state.calls;
   let log = state.log;
-  if (snap.reset && watch.gen !== 0) { calls = []; log = []; patch.words = null; }
+  let seenList = state.seen;
+  if (snap.reset && watch.gen !== 0) { calls = []; log = []; seenList = []; patch.words = null; }
   const added: Entry[] = [];
   const catchingUp = watch.cursor === 0;
   watch.gen = snap.generation;
@@ -217,6 +228,7 @@ function take(snap: any) {
         if (item.background !== undefined) call.background = item.background;
         if (typeof item.total === 'number') call.total = item.total;
         if (typeof item.done === 'number') call.done = item.done;
+        if (item.code) { call.code = item.code; call.file = item.file; call.diff = Boolean(item.diff); }
         if (item.phase === 'start' && item.at) call.at = item.at;
         if (item.phase === 'start') call.seenAt ??= catchingUp ? Date.parse(item.at ?? '') : Date.now();
         if (item.phase === 'end' && item.at) call.doneAt = item.at;
@@ -258,6 +270,12 @@ function take(snap: any) {
           calls = calls.map(c => (c.key === call.key ? call : c));
           changed = true;
         }
+      } else if (item.kind === 'seen' && typeof item.number === 'number') {
+        const one: Seen = { number: item.number, call: item.call || '', at: item.at || '', seenAt: catchingUp ? Date.parse(item.at || '') : Date.now() };
+        seenList = [...seenList, one];
+        const last = added.at(-1);
+        if (last?.kind === 'seen' && last.call === one.call) last.numbers.push(one.number);
+        else added.push({ kind: 'seen', numbers: [one.number], call: one.call });
       } else if (item.kind === 'note' && item.text) {
         added.push({ kind: 'note', text: item.text, error: item.error });
       }
@@ -265,6 +283,7 @@ function take(snap: any) {
     if (changed) patch.calls = calls.slice(-LOG_MAX);
   }
   if (added.length || log !== state.log) patch.log = [...log, ...added].slice(-LOG_MAX);
+  if (seenList !== state.seen) patch.seen = seenList.slice(-LOG_MAX);
   if (snap.sections !== undefined) {
     watch.sv = snap.state_version;
     patch.rows = Array.isArray(snap.sections) ? snap.sections : [];

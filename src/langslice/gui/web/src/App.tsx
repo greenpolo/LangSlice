@@ -11,7 +11,8 @@ import { groundOf } from './data/ground';
 import { chooseProject, displayPath, startProjects, useProjects } from './data/projects';
 import { Projects } from './panels/projects/Projects';
 import { Start } from './panels/start/Start';
-import { BrainStrip, WatchNone } from './views/BrainStrip';
+import { WatchNone } from './views/WatchNone';
+import { FollowBrain, FollowJobs } from './views/RunView';
 
 const TAB_NAMES = { start: 'Setup', viewer: 'Run', review: 'Review & export' } as const;
 const TAB_ICONS = { start: 'settings', viewer: 'pulse', review: 'search' } as const;
@@ -97,7 +98,8 @@ export function App() {
         </header>
         {page === 'projects' && <div className="pane"><Projects /></div>}
         {page === 'start' && <div className="pane"><Start key={projectIndex} /></div>}
-        {page === 'viewer' && projectIndex !== null && <BrainStrip key={`project-${projectIndex}`} inspecting={inspecting} />}
+        {page === 'viewer' && projectIndex !== null && <FollowBrain key={`project-${projectIndex}`} taken={inspecting} />}
+        {page === 'viewer' && projectIndex === null && <FollowJobs taken={inspecting} />}
         {page === 'viewer' && projectMode && started === false && <WatchNone />}
         {showViewer && <Viewer key={`job-${job}`} onInspect={setInspecting} />}
         {page === 'review' && (projectMode || standalone) && <ReviewTab key={`review-${projectIndex}`} projectMode={projectMode} />}

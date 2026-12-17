@@ -102,12 +102,6 @@ function sectionOf(url: string): string | null {
   return decodeURIComponent(m[1]);
 }
 
-// How the 3D cut-out of a section is drawn: quiet on the dark stage, or on paper in the
-// light look.
-export function pictureStyle(): 'calm' | 'paper' {
-  return document.documentElement.dataset.theme === 'light' ? 'paper' : 'calm';
-}
-
 // The address of a section's picture under its current registration.
 export function overlayUrl(job: number, id: string, edge: number, key: string | null | undefined) {
   return `jobs/${job}/render/overlay/${encodeURIComponent(id)}?edge=${edge}&key=${encodeURIComponent(String(key ?? ''))}`;
