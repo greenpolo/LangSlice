@@ -10,7 +10,7 @@ import { agentLabel } from '../panels/start/Agents';
 const STEPS: { key: keyof Progress; label: string; about: string }[] = [
   { key: 'placed', label: 'Place', about: 'Sections placed along the cutting axis' },
   { key: 'aligned', label: 'Align', about: 'Sections aligned to the atlas plane' },
-  { key: 'warped', label: 'Warp', about: 'Sections with nonlinear registration' },
+  { key: 'warped', label: 'Warp', about: 'Sections with a deformable registration' },
   { key: 'checked', label: 'Check', about: 'Sections the agent has viewed' },
 ];
 

@@ -7,6 +7,7 @@
 // item, the up arrow on its last; the arrows, Home and End move between the items; Esc
 // closes it and gives the focus back to the button; Tab or a click outside closes it.
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { displayPath } from '../../data/projects';
 import { useRun } from '../../data/run';
 import './export.css';
 
@@ -24,7 +25,7 @@ async function post(resource: string, body?: object) {
     body: JSON.stringify(body || {}), cache: 'no-store',
   });
   const answer = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(answer.error || `The server answered ${r.status}.`);
+  if (!r.ok) throw new Error(answer.error || 'The window lost the export. Try again.');
   return answer;
 }
 
@@ -50,8 +51,6 @@ export function Export() {
       .catch(() => setFormats([]));
   }, []);
   const count = formats.length;
-
-  const shown = (path: string) => (home && path.toLowerCase().startsWith(home.toLowerCase()) ? '~' + path.slice(home.length) : path);
 
   const poll = useCallback(async (index: number) => {
     clearTimeout(timer.current);
@@ -91,7 +90,7 @@ export function Export() {
       poll(index);
     } catch (error) {
       if (index !== currentJob.current) return;
-      setNote({ state: 'failed', format: '', message: (error as Error).message });
+      setNote({ state: 'failed', format: kind, message: (error as Error).message });
     }
   }
 
@@ -194,14 +193,14 @@ export function Export() {
             {note.state === 'done' && (
               <>
                 <p className="note-title">Saved {name}</p>
-                <p className="note-path">{breakable(shown(note.path || ''))}</p>
+                <p className="note-path">{breakable(displayPath(note.path || '', home))}</p>
                 <p className="note-message">
                   {note.message} · {note.seconds} s
-                  {!!note.skipped && <> · Skipped {note.skipped}.</>}
+                  {!!note.skipped && <> · {note.skipped} {note.skipped === 1 ? 'section' : 'sections'} skipped</>}
                 </p>
                 <div className="note-actions">
                   <button type="button" className="button" onClick={() => {
-                    if (job !== null) post(`jobs/${job}/export/reveal`).catch(e => setNote({ state: 'failed', format: '', message: e.message }));
+                    if (job !== null) post(`jobs/${job}/export/reveal`).catch(e => setNote({ state: 'failed', format: 'folder', message: e.message }));
                   }}>Open folder</button>
                   <button type="button" className="button" onClick={() => {
                     navigator.clipboard?.writeText(note.path || '').then(() => setCopied(true));
@@ -216,7 +215,7 @@ export function Export() {
             )}
             {note.state === 'failed' && (
               <>
-                <p className="note-title">Couldn’t export {name}</p>
+                <p className="note-title">{note.format === 'folder' ? 'Couldn’t open the exports folder' : `Couldn’t export ${name}`}</p>
                 <p className="note-message">{note.message}</p>
                 <div className="note-actions">
                   <button type="button" className="button quiet" onClick={() => setNote(null)}>Close</button>

@@ -12,12 +12,34 @@ type Kind = { family: Family; engine: string; what: string };
 
 // Each tool's family, the engine or tool named on the tile's chip, and what it does.
 const TOOLS: Record<string, Kind> = {
-  landmark_triangulation: { family: 'landmarks', engine: 'landmarks', what: 'triangulation warp' },
+  landmark_triangulation: { family: 'landmarks', engine: 'landmarks', what: 'warp' },
   set_landmarks: { family: 'landmarks', engine: 'landmarks', what: 'pairs set' },
-  look: { family: 'look', engine: 'look', what: 'looking' },
-  zoom: { family: 'look', engine: 'zoom', what: 'looking closer' },
+  look: { family: 'look', engine: 'looking', what: '' },
+  zoom: { family: 'look', engine: 'looking closer', what: '' },
   make_image: { family: 'prep', engine: 'image', what: 'preprocessing' },
   mark_damage: { family: 'damage', engine: 'damage', what: 'marked' },
+};
+
+// Each engine call's chip: the engine and the kind of fit, in words a person reads.
+const ENGINES: Record<string, [string, string]> = {
+  ElastixAffineRegistration: ['Elastix', 'affine'],
+  ElastixBSplineRegistration: ['Elastix', 'B-spline'],
+  FireantsAffineRegistration: ['FireANTs', 'affine'],
+  FireantsSyNRegistration: ['FireANTs', 'SyN'],
+  FireantsGreedyRegistration: ['FireANTs', 'greedy'],
+  LDDMMRegistration: ['LDDMM', 'warp'],
+  StackLDDMMRegistration: ['LDDMM', 'whole stack'],
+  stalign: ['STalign', 'warp'],
+  stalign_plane: ['STalign', 'plane search'],
+  stalign_3d: ['STalign', '3D fit'],
+  spomialign: ['SPOmiAlign', 'fit'],
+  emlddmm: ['emlddmm', 'whole stack'],
+  emlddmm_plane: ['emlddmm', 'plane search'],
+  deepslice: ['DeepSlice', 'placing'],
+  'stackfit.search_depths': ['depth search', ''],
+  'stackfit.search_angles': ['angle search', ''],
+  'stackfit.refine_stack': ['refining the stack', ''],
+  'stackfit.fit_at_planes': ['fits at planes', ''],
 };
 
 export const LINGER_MS = 1600;
@@ -55,7 +77,10 @@ const targets = (call: Call) => (call.sections.length ? call.sections : call.see
 const ENGINE_FAMILY: Record<string, Family> = { fit: 'fit', warp: 'fit', search: 'place' };
 
 function kindOf(call: Call): Kind {
-  return TOOLS[call.name] ?? { family: ENGINE_FAMILY[call.activity ?? ''] ?? 'books', engine: call.name.replace(/_/g, ' '), what: '' };
+  const tool = TOOLS[call.name];
+  if (tool) return tool;
+  const [engine, what] = ENGINES[call.name] ?? [call.name.replace(/_/g, ' '), ''];
+  return { family: ENGINE_FAMILY[call.activity ?? ''] ?? 'books', engine, what };
 }
 
 function actOf(call: Call, hold = false): Act {

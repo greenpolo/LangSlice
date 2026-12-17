@@ -410,7 +410,7 @@ export function Brains({ view }: { view: ProjectView }) {
         <div className="empty-images">
           <SlideStack />
           <h2>Add section images</h2>
-          <p>Choose image files, slides, QuPath projects or a folder. They stay where they are; slides are converted into the project folder.</p>
+          <p>Choose image files, slides, QuPath projects or a folder. Your files are not moved or changed; slides are converted into the project folder.</p>
           <div className="empty-actions">{adders('button primary')}</div>
         </div>
       ) : (
@@ -432,7 +432,7 @@ export function Brains({ view }: { view: ProjectView }) {
               <FitGrid paths={unsorted} room={TRAY_ROOM} view={view} rows={rows} selected={selected} marked={marked} drop={null} actions={actions} />
               <p className="tray-hint">{names.length
                 ? 'Drag images onto a brain. Right-click for more.'
-                : 'Choose New brain and drag images into it, or let Make brains group them by folder or file name.'}</p>
+                : 'Choose New brain and drag images into it, or choose Make brains to group them by folder or file name.'}</p>
             </motion.section>
           )}
         </AnimatePresence>
@@ -478,7 +478,7 @@ export function Brains({ view }: { view: ProjectView }) {
         <Dialog className="remove-brain" title="Remove brain" onClose={() => setRemovingBrain(null)}>
           <header className="sheet-head">
             <h2 className="sheet-title">Remove {removingBrain}?</h2>
-            <p className="lead">Its images can go back to Unsorted or leave the project. The files stay where they are.</p>
+            <p className="lead">Its images can go back to Unsorted or leave the project. Your files on disk are not deleted.</p>
           </header>
           <footer className="sheet-foot">
             <button className="button quiet" onClick={() => setRemovingBrain(null)}>Cancel</button>

@@ -103,7 +103,7 @@ def draw_parts(
     return {
         Part.TISSUE: tissue,
         Part.BORDERS: border_layer(lines, ink),
-        Part.MARKS: mark_layer(_marked(opened, state, section, layers), hatch),
+        Part.MARKS: mark_layer(_marked(opened, section, layers), hatch),
     }
 
 
@@ -167,7 +167,7 @@ def mark_layer(area: npt.NDArray[np.bool_], hatch: Hatch) -> Image.Image:
 
 
 def _marked(
-    opened: Opened, state: Stack, section: SectionRecord, layers: PlacementLayers
+    opened: Opened, section: SectionRecord, layers: PlacementLayers
 ) -> npt.NDArray[np.bool_]:
     """The section's damage marks on the layers' pixel grid."""
     height, width = layers.borders.shape[:2]

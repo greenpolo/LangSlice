@@ -5,8 +5,8 @@ import { DUR, EASE_OUT } from './motion';
 
 export type MenuItem = { label: string; onPick: () => void; disabled?: boolean } | 'line';
 
-export function Menu({ label, items, children, className = '', up = false }: {
-  label: string; items: MenuItem[]; children: ReactNode; className?: string; up?: boolean;
+export function Menu({ label, items, children, className = '' }: {
+  label: string; items: MenuItem[]; children: ReactNode; className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -33,8 +33,8 @@ export function Menu({ label, items, children, className = '', up = false }: {
       </button>
       <AnimatePresence>
         {open && (
-          <motion.div role="menu" className={'popover-list' + (up ? ' up' : '')}
-            initial={{ opacity: 0, scale: 0.96, y: up ? 6 : -6 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+          <motion.div role="menu" className="popover-list"
+            initial={{ opacity: 0, scale: 0.96, y: -6 }} animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12 } }}
             transition={{ duration: DUR.quick, ease: EASE_OUT }}>
             {items.map((item, i) => item === 'line'

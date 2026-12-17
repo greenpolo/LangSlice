@@ -792,7 +792,7 @@ are closed; holes follow their outer ring.
 Written by `langslice linear run` after every model
 call, so it holds the account so far while the run goes, and once more when
 the session ends (also when it fails), for the person or agent monitoring the
-run: `lane` and `model`; `tokens`
+run: `provider` and `model`; `tokens`
 (`input_uncached`, `input_cached`, `output`, `reasoning`, the model's reported
 counts summed over the run); `usd_estimate` (list prices times tokens,
 null for a model without a known price); `note`.

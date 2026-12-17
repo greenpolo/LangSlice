@@ -110,7 +110,7 @@ export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
               }}
             >
               <div className="tile-picture" style={{ height: g.height }}>
-                <Picture id={id} urls={partUrls(job, id, g.edge, row?.render_key)} rank={i} label={'The section ' + short(id)}
+                <Picture id={id} urls={partUrls(job, id, g.edge, row?.render_key)} rank={i} label={short(id)}
                   reveal={act?.family === 'damage'} />
                 <AnimatePresence>
                   {regions.length > 0 && (
@@ -152,12 +152,12 @@ function Caption({ children }: { children: ReactNode }) {
   );
 }
 
-const HOW: Record<string, string> = { elastix: 'Elastix', interactive: 'aligned by hand' };
+const HOW: Record<string, string> = { elastix: 'Elastix', interactive: 'aligned by hand', script: 'aligned', imported: 'imported' };
 function Tags({ row }: { row: Row }) {
   const tags = [
     row.transform ? HOW[row.transform] || row.transform : '',
     row.deformation ? 'warped' : '',
-    row.position_source === 'initial' ? 'initial' : '',
+    row.position_source === 'initial' ? 'not placed' : '',
   ].filter(Boolean);
   return (
     <>

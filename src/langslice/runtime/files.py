@@ -1,5 +1,4 @@
-"""Files another process may hold open: replaced, locked and removed again,
-and the records of work other processes read."""
+"""Files another process may hold open: replaced, locked and removed again."""
 
 from __future__ import annotations
 
@@ -11,8 +10,7 @@ import shutil
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any, TypeVar
 
@@ -101,41 +99,6 @@ def _remove_again(
     if not target.is_symlink():
         target.chmod(target.stat().st_mode | stat.S_IWRITE)
     retried(functools.partial(function, path))
-
-
-@dataclass(frozen=True)
-class Records:
-    """The records of one kind of work: one JSON file per piece in *folder*, written whole.
-
-    Each record names the process that does the work under ``pid``."""
-
-    folder: Path
-
-    def path(self, name: str) -> Path:
-        """The file of the record *name*."""
-        return self.folder / f"{name}.json"
-
-    def write(self, name: str, record: Mapping[str, Any]) -> None:
-        """Write the record *name* whole, making the folder when missing."""
-        write_json_atomic(self.path(name), dict(record))
-
-    def read(self, name: str) -> dict[str, Any] | None:
-        """The record *name*; None when there is none or it cannot be read."""
-        try:
-            held = json.loads(self.path(name).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return held if isinstance(held, dict) else None
-
-    def names(self) -> list[str]:
-        """The names of every record in the folder."""
-        if not self.folder.is_dir():
-            return []
-        return [path.stem for path in self.folder.glob("*.json")]
-
-    def all(self) -> list[dict[str, Any]]:
-        """Every record that can be read, in no order."""
-        return [held for name in self.names() if (held := self.read(name)) is not None]
 
 
 @contextlib.contextmanager
