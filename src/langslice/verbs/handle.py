@@ -234,12 +234,11 @@ class JobHandle:
         The formats (:data:`langslice.job.exports.formats.EXPORTERS`) and
         their options:
 
-        - ``abba``, ``abba_linear`` (no warps, no option):
-          ``exports/<image folder>.abba``, which ABBA
+        - ``abba``: ``exports/<image folder>.abba``, which ABBA
           0.25 opens with File > Load State on its Allen CCFv3 atlas, each
           placed section's in-plane placement as an affine registration and
-          (``abba``) an applied deformation as a BigWarp landmark registration.
-          ``landmarks``: the most landmark pairs per warp, 16 to 1089 (the
+          an applied deformation as a BigWarp landmark registration (``warps``
+          False: the affines only). ``landmarks``: the most landmark pairs per warp, 16 to 1089 (the
           default: about 2.5 um from the deformation; 100 about 45 um).
         - ``quicknii``, ``visualign``: both QUINT files and the section images
           they name (what ``submit`` writes, with ``registration``).

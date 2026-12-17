@@ -141,7 +141,7 @@ the outline. In **Review** (`r`), box what is wrong, type a comment, then
 `brains/<brain>/exports/`.
 
 ```{image} img/window/export.webp
-:alt: The Export menu open, listing ABBA project, ABBA project linear only, QuickNII, VisuAlign and DMC-BrainMap, each with a line on what it holds.
+:alt: The Export menu open, listing ABBA project, QuickNII, VisuAlign and DMC-BrainMap, each with a line on what it holds.
 :class: ls-shot
 ```
 

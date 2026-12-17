@@ -595,7 +595,7 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
         place(job, places, cut, turned)
         written = registration(job)
         order = [row["id"] for row in job.status()["rows"]]
-        exported = job.export("abba_linear")
+        exported = job.export("abba", warps=False)
         assert exported.sections == order and not exported.skipped
         angles, slices = abba_slices(exported.path)
         assert np.allclose(angles, [-math.radians(cut[0]), -math.radians(cut[1])])
@@ -673,7 +673,7 @@ def test_a_mirrored_section_exports_as_mirrored(
         order = [row["id"] for row in job.status()["rows"]]
         flipped = {name: bool(turn["flip"]) for name, turn in zip(SECTIONS, turned, strict=True)}
         anchorings = quint_file(job, "quicknii.json")
-        _angles, slices = abba_slices(job.export("abba_linear").path)
+        _angles, slices = abba_slices(job.export("abba", warps=False).path)
         for name, (_location, affine) in zip(order, slices, strict=True):
             values = np.asarray(anchorings[name]["anchoring"])
             to_the_front = float(np.cross(values[3:6], values[6:])[1])
@@ -864,15 +864,8 @@ def test_an_itk_displacement_field_and_its_inverse_undo_each_other(
     assert np.nanmax(np.abs(returned - grid)[inner]) < 0.1
 
 
-def test_the_linear_abba_project_takes_no_option_and_writes_no_warp() -> None:
-    import pytest
-
-    from langslice.core.refusal import RefusalCode, RefusedError
-
+def test_an_abba_project_without_warps_writes_no_warp() -> None:
     with placed_job(tasks=["position", "transform"]) as job:
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
-        with pytest.raises(RefusedError, match="takes no options") as refused:
-            job.export("abba_linear", warps=True)
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
-        written = job.export("abba_linear")
+        written = job.export("abba", warps=False)
         assert written.facts["warped"] == []

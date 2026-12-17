@@ -672,8 +672,7 @@ the image file's pixels.
 
 ### `<image folder>.abba` and `abba_export.json`
 
-Written only on request, by the window's **Export ‣ ABBA project** (or
-**ABBA project, linear only**, without warps) or the library's `job.export("abba", landmarks=)` (`job/exports/abba.py`): an ABBA 0.25
+Written only on request, by the window's **Export ‣ ABBA project** or the library's `job.export("abba", landmarks=, warps=)` (`job/exports/abba.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
 a zip of the three files ABBA's own save writes:

@@ -264,8 +264,6 @@ another program, under the job's `exports/` folder:
   `exports/abba_export.json` lists the sections left out and why, the
   landmark count, and how far each warp's landmarks are from LangSlice's
   deformation; the finished note gives the median.
-- **ABBA project, linear only (.abba)**: the same project without the warp
-  steps, for placing your own control points in ABBA.
 - **QuickNII (.json)** and **VisuAlign (.json)**: `exports/quicknii.json`
   and `exports/visualign.json` with the section images they name, the files
   `submit` writes (both are written together).
