@@ -143,7 +143,6 @@ def launch_prompt(
             library=library,
             brain=first.job.folder,
             python=environment.python_of(environment.env_dir(own)),
-            install=environment.install_command(own),
             machine=machine_words(),
             slots=gpu_slots(),
         )

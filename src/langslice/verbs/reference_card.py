@@ -21,7 +21,7 @@ def card_text(layout: JobLayout) -> str:
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
     served = ", ".join(f"`{name}`" for name in ("start_job", "show_stack", *SERVED))
     verbs = "\n".join(f"- `{name}`: {one_line(summary(name), 110)}" for name in VERBS)
-    example = "(`job.status()`)"
+    example = "(`job.export_maps()`)"
     histories = "`sections/<name>/history.jsonl`: every registration a section held."
     return f"""# LangSlice job folder
 
@@ -57,7 +57,7 @@ The MCP serves {served} and no other. Every verb below is also a method of `job`
 {verbs}
 
 ## Python
-`import langslice; job = langslice.open_job("{layout.folder}")`; the verbs are methods
+`import langslice; job = langslice.open_job(r"{layout.folder}")`; the verbs are methods
 with the tools' arguments and some only a script has {example}; `LIBRARY.md` lists every
 class and function a script uses with its signature; `help(job)` lists every
 one and the handle's own methods, `help(job.NAME)` one's arguments, `help(langslice)`
