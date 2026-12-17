@@ -13,7 +13,6 @@ centre on the centre of the brain's cut at that plane. Any function of
 
 from __future__ import annotations
 
-import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -25,6 +24,7 @@ import torch
 from langslice.core.atlas.sampler import AtlasSample, AtlasSampler
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.candidates import tell
+from langslice.engines.graphs import run_steps
 from langslice.engines.stackfit import losses
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
@@ -750,11 +750,12 @@ def _peak(
     its descent added (0 off a GPU)."""
     if device.type != "cuda":
         return _descend(make(), metric, shear, settings)[1], 0
-    torch.cuda.synchronize(device)
+    stream = torch.cuda.current_stream(device)
+    stream.synchronize()
     torch.cuda.reset_peak_memory_stats(device)
     before = torch.cuda.memory_allocated(device)
     reached = _descend(make(), metric, shear, settings)[1]
-    torch.cuda.synchronize(device)
+    stream.synchronize()
     return reached, int(torch.cuda.max_memory_allocated(device) - before)
 
 
@@ -1105,9 +1106,9 @@ def _descend(
         else:
             smooth_images, smooth_xy = _smoothed(batch, factor)
             smooth_eval = make_evaluator(smooth_images, smooth_xy, None, None)
-        _run_steps(stepper(smooth_eval, False), smooth_steps, device, graphed, at_step)
+        run_steps(stepper(smooth_eval, False), smooth_steps, device, graphed, at_step)
     main_eval = make_evaluator(batch.images, batch.fit_xy, batch.sep_xy, batch.default_ref)
-    _run_steps(
+    run_steps(
         stepper(main_eval, True),
         settings.iterations - smooth_steps,
         device,
@@ -1122,74 +1123,6 @@ def _descend(
     with torch.no_grad():
         fitted = placed_linear(held, move, centre, shift)
     return fitted.cpu().numpy().astype(np.float64), value.detach().cpu().numpy()
-
-
-@dataclass(frozen=True)
-class _Graphing:
-    """Default-loss descents on a GPU run *warmup_steps* eagerly, then one CUDA graph per step;
-    a script's own loss never graphs.
-    """
-
-    warmup_steps: int = 3
-
-
-GRAPHING = _Graphing()
-
-
-def _run_steps(
-    step: Callable[[], None],
-    count: int,
-    device: torch.device,
-    graphed: bool,
-    before: Callable[[int], None],
-) -> None:
-    """Run *step* *count* times, ``before(k)`` ahead of step ``k``, graphed when asked.
-
-    A graphed run first hands the last batch's graph memory back, so its warm-up does not stack
-    on it, and warms up on its thread's one side stream: cuBLAS keeps a workspace for every
-    stream it has run on, so a new stream per batch held 64 MB more each time, up to 2 GB.
-    """
-    if device.type != "cuda" or not graphed:
-        for k in range(count):
-            before(k)
-            step()
-        return
-    torch.cuda.empty_cache()
-    main = torch.cuda.current_stream(device)
-    side = _side_stream(device)
-    side.wait_stream(main)
-    warmup = min(count, GRAPHING.warmup_steps)
-    with torch.cuda.stream(side):
-        for k in range(warmup):
-            before(k)
-            step()
-    main.wait_stream(side)
-    if count <= warmup:
-        return
-    graph = torch.cuda.CUDAGraph()
-    with torch.cuda.graph(graph, capture_error_mode="thread_local"):
-        step()
-    for k in range(warmup, count):
-        before(k)
-        graph.replay()
-
-
-class _SideStreams(threading.local):
-    """Each thread's side stream per device."""
-
-    def __init__(self) -> None:
-        self.made: dict[torch.device, torch.cuda.Stream] = {}
-
-
-_SIDE_STREAMS = _SideStreams()
-
-
-def _side_stream(device: torch.device) -> torch.cuda.Stream:
-    """This thread's side stream on *device*, made once."""
-    made = _SIDE_STREAMS.made
-    if device not in made:
-        made[device] = torch.cuda.Stream(device)
-    return made[device]
 
 
 def _cosine(k: int, count: int, floor: float) -> float:

@@ -23,7 +23,7 @@ from langslice.engines.spomialign_fit.matching import (
     ranked_matches,
 )
 from langslice.runtime import executor
-from langslice.runtime.slots import gpu_turn, retried_on_oom
+from langslice.runtime.slots import gpu_turn, release_cached_gpu_memory, retried_on_oom
 
 if TYPE_CHECKING:
     import torch
@@ -75,7 +75,6 @@ def fit_pairs(
     kept loaded between calls. Returns one answer per pair; a section that failed carries its error
     and leaves the others.
     """
-    import torch
 
     device = torch_device(device_name)
 
@@ -87,7 +86,7 @@ def fit_pairs(
             answers = [_fit_one(model, device, pair, mode=mode, top_k=top_k) for pair in pairs]
         finally:
             if device.type == GPU_DEVICE:
-                torch.cuda.empty_cache()
+                release_cached_gpu_memory()
     return answers
 
 

@@ -43,6 +43,7 @@ from langslice.job.context import ToolContext
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Failed, Proposals
 from langslice.runtime import executor
+from langslice.runtime.slots import release_cached_gpu_memory
 
 MIXTURE_NAMES = ("match_sd", "background_sd", "artifact_sd", "background_mean", "artifact_mean")
 
@@ -322,9 +323,7 @@ def registered(
         return method.register(fixed, moving, initial_transform=start, fixed_mask=mask)
     finally:
         if on_gpu(resolve_device(method.device)):
-            import torch
-
-            torch.cuda.empty_cache()
+            release_cached_gpu_memory()
 
 
 def _register(
