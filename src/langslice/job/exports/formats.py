@@ -6,7 +6,7 @@ import dataclasses
 from typing import Any
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.exports.abba import Abba, AbbaLinear
+from langslice.job.exports.abba import Abba
 from langslice.job.exports.dmc_brainmap import DmcBrainmap
 from langslice.job.exports.exporter import Exporter
 from langslice.job.exports.public_files import Maps, Registration
@@ -18,12 +18,7 @@ EXPORTERS: tuple[Exporter, ...] = (
         "abba",
         "ABBA project (.abba)",
         "Opens in ABBA (Fiji) with File > Load State, each section with its affine and its warp.",
-        slow="Each warp becomes landmark pairs; this can take a few minutes.",
-    ),
-    AbbaLinear(
-        "abba_linear",
-        "ABBA project, linear only (.abba)",
-        "The same ABBA project without the warps, to place your own landmarks in ABBA.",
+        slow="Each warp becomes landmark pairs; a large brain can take a minute.",
     ),
     Quint(
         "quicknii",

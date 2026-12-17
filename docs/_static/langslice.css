@@ -1204,3 +1204,18 @@ section#langslice > .admonition {
     transition: none;
   }
 }
+
+.bd-content .bd-article figure.ls-diagram {
+  margin: 1.5rem 0;
+  max-width: 40rem;
+}
+
+.bd-content .bd-article figure.ls-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.bd-content .bd-article figure.ls-diagram .ls-diagram-main {
+  stroke: var(--pst-color-primary);
+}
