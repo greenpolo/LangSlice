@@ -109,7 +109,9 @@ class _WorldMap:
     def file_to_native(self) -> Transform:
         """File pixels to native atlas-plane pixels through the deformation, built once: building
         it converts the record's fields, which every one of a section's samples would repeat."""
-        return self.frame.to_native(self.record) @ AffineTransform(self.frame.grid().affine)
+        return self.frame.to_native(self.record, with_inverse=False) @ AffineTransform(
+            self.frame.grid().affine
+        )
 
     def warped_native(self, points_px: FloatArray) -> FloatArray:
         return self.file_to_native.transform_points(points_px)

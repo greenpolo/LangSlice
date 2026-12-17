@@ -619,7 +619,7 @@ def residual_markers(
     """
     grid_x, grid_y = marker_grid(frame.file_size)
     to_file = AffineTransform(frame.grid().affine)
-    native = (frame.to_native(warp) @ to_file).transform_points(
+    native = (frame.to_native(warp, with_inverse=False) @ to_file).transform_points(
         np.column_stack([grid_x, grid_y]) - 0.5
     )
     linear = (frame.to_native() @ to_file).inverse().transform_points(native)
