@@ -174,13 +174,18 @@ Until the first job appears, **Run** links to the setup step you need. Once a
 job exists, **Run** is one stage that shows what the agent is working on, and
 little else.
 
-- **The stage** shows the pictures the agent looked at last, as it saw them:
-  the pictures a LangSlice tool returned and the ones it drew for itself and
-  opened, laid out by how many it opened at once. A group stays at least 2.2 s
-  before the next replaces it, so a burst reads as steps.
+- **The stage** shows the sections the agent works on, drawn under their
+  current registration and redrawn as it writes them: the sections its scripts
+  write (a script's writes within 6 s of each other join, keeping the latest
+  six), the ones an engine fits, the ones its tools name, and every section
+  before it names any and once it has submitted. Between calls, the sections
+  its words name. A set stays at least 2.4 s (a grid 4 s) before the next.
+- **What it looked at.** The pictures the agent looked at last, as it saw
+  them (what a LangSlice tool returned, what it drew and opened itself), wait
+  in a tray at the bottom right; click it to lay them out on the stage.
 - **The editor.** While the agent runs one of its own scripts, or writes or
   changes a file, a glass editor opens on the left with the code (a change as
-  its removed and added lines) and moves the pictures to the right. It closes
+  its removed and added lines) and moves the sections to the right. It closes
   3.2 s after the script ends. A script the agent moved on from while it runs
   (2.5 s after it began) leaves the editor for a pill.
 - **The bubble** at the bottom left holds the agent's latest words and how
@@ -198,11 +203,14 @@ little else.
   the brain that agent is on. Without a project, the stage moves to the next
   listed job that runs once the shown one stops.
 
-The person can take the view. A picture clicked fills the stage (scroll to
-zoom, drag to pan); a brain clicked in the foot shows its sections, and a
-section clicked there opens it in **Review & export**
-([below](#review-and-export)). **Return to agent view** or `Esc` gives the stage
-back. While the view is taken, the stage doesn't move to another brain.
+The person can take the view. A section clicked opens deep-zoomable under its
+current registration, with its atlas borders (`B`) and their opacity, the
+region names under the pointer (`N`) and a fit (`0`); it is redrawn as the
+agent writes it, and **Review** opens it in **Review & export**
+([below](#review-and-export)). A picture clicked in the tray's layout fills the
+stage (scroll to zoom, drag to pan); a brain clicked in the foot shows all its
+sections. **Return to agent view** or `Esc` gives the stage back. While the
+view is taken, the stage doesn't move to another brain.
 
 The log lists messages, reasoning summaries, tool calls and pictures.
 Expand a call to see its name and inputs. Repeated calls can share one

@@ -84,7 +84,7 @@ export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
         {shown.map((id, i) => {
           const row = byId.get(id);
           const at = g.places[i];
-          const pick = onPick && shown.length > 1 ? () => onPick(id) : undefined;
+          const pick = onPick ? () => onPick(id) : undefined;
           const act = acts.get(id);
           return (
             <motion.figure

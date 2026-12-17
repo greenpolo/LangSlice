@@ -25,6 +25,7 @@ from langslice.gui.watch.focus import (
     joined,
     shown_focus,
     started_focus,
+    written_focus,
 )
 from langslice.gui.watch.seen import Seen
 from langslice.gui.watch.transcripts import TranscriptWords, projects_root
@@ -279,6 +280,7 @@ class JobWatcher:
         self.stack: Stack | None = None
         self.followed: Focus | None = None
         self.read_ended: float | None = None
+        self.wrote_at: float | None = None
         self.polled_at = 0.0
         self._histories: SectionHistories | None = None
 
@@ -449,6 +451,7 @@ class JobWatcher:
             )
         elif kind == "script_write":
             self._script_wrote(record)
+            self._follow_write(record)
             what = ", ".join(str(p) for p in _list(record.get("property")))
             words = _sections_words([str(s) for s in _list(record.get("sections"))])
             self._append(
@@ -469,6 +472,8 @@ class JobWatcher:
             self._end_script(key, failed=bool(record.get("failed")), at=at)
         elif kind in ("work_start", "work_end"):
             self._add_work(record)
+            if kind == "work_start":
+                self._follow_write(record)
         elif kind in _SAID_KINDS:
             self._add_said(record)
         elif kind == "work_step":
@@ -737,6 +742,16 @@ class JobWatcher:
             return
         gap = None if started is None or self.read_ended is None else started - self.read_ended
         self.followed = joined(self.followed, focus, gap)
+
+    def _follow_write(self, record: dict[str, Any]) -> None:
+        """Take the sections a script wrote or an engine starts on as the agent's focus."""
+        at = _when(record)
+        gap = None if at is None or self.wrote_at is None else at - self.wrote_at
+        focus = written_focus(record, self.followed, gap)
+        if focus is None:
+            return
+        self.followed = focus
+        self.wrote_at = at
 
     def _shown_focus(self, record: dict[str, Any]) -> Focus | None:
         """The focus a followed read that named no section sets when it ends."""

@@ -1,10 +1,11 @@
 # `gui/`: the LangSlice window
 
 A loopback page with Projects and a project's Setup, Run and Review & export
-tabs. Run is one stage that shows what the agent is working on (the pictures
-it looked at last, the code of the script it runs, its latest words in a
-bubble, what still runs behind it), each brain's progress under it and the
-activity log on demand; Review & export shows one section at a time, deep-zoomable
+tabs. Run is one stage that shows what the agent is working on (the sections
+it writes, fits or names, drawn live and deep-zoomable when clicked; the code
+of the script it runs; the pictures it looked at, in a tray; its latest words
+in a bubble; what still runs behind it), each brain's progress under it and
+the activity log on demand; Review & export shows one section at a time, deep-zoomable
 with its atlas borders, takes review comments and writes the exports. The page is a React app in `web/`
 built into `static/` (fixed names, no inline script or style, so the content
 policy stays `'self'`); the build is committed, so installing LangSlice needs no

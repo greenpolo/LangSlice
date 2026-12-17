@@ -1,26 +1,29 @@
 // The Run tab: one stage that shows what the agent is working on, and little else.
 //
-// The stage shows the pictures the agent saw last, as they are (the ones it drew for
-// itself, the ones a LangSlice tool drew), laid out by how many it opened at once. While
-// it runs a script, or changes a file, a glass editor opens on the left with the code and
-// pushes the pictures to the right; when the script is done the pictures come back. Its
+// The stage shows the sections the agent works on (the ones its scripts write, its engines
+// fit, its tools name), drawn live under their current registration, so a write lands on
+// screen as it happens. While it runs a script, or changes a file, a glass editor opens on
+// the left with the code and pushes the sections to the right; when the script is done they
+// come back. The pictures it looked at itself wait in a small tray at the bottom right. Its
 // latest words are a bubble at the bottom left, with what it is doing under them and a
 // pill for each script or engine still running behind it. The foot has each brain's
 // progress (placed, aligned, warped) and the activity log, which opens as a sheet.
 //
-// The person can take the view: a picture clicked fills the stage and zooms; a brain
-// clicked shows its sections (a section clicked opens Review & export). "Return to agent
-// view" (or Esc) gives the stage back.
+// The person can take the view: a section clicked opens deep-zoomable with its atlas
+// borders and region names; the tray opens the agent's pictures, and a picture clicked
+// zooms; a brain clicked shows all its sections. "Return to agent view" (or Esc) gives the
+// stage back.
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { look, lookAway } from '../data/looking';
 import { go } from '../data/nav';
 import { naturalCompare, useProjects } from '../data/projects';
-import { chooseJob, useRun, type Call, type Job, type Progress, type Row } from '../data/run';
+import { chooseJob, short, useRun, type Call, type Job, type Progress, type Row } from '../data/run';
 import { agentLabel } from '../panels/start/Agents';
 import { Stage, useBox, useDirector, type Box } from '../stage/Stage';
 import { Icon } from '../ui/Icon';
 import { DUR, EASE_OUT, LAYOUT_SPRING } from '../ui/motion';
+import { DeepZoom } from './DeepZoom';
 import { Journal } from './Journal';
 import './run.css';
 
@@ -33,7 +36,9 @@ const GAP = 14;
 const PILLS = 3;
 
 export type Shown = { url: string; title: string; caption?: string };
-type Taken = { kind: 'picture'; url: string } | { kind: 'sections' } | null;
+type Taken = { kind: 'picture'; url: string } | { kind: 'seen' } | { kind: 'sections' } | { kind: 'section'; id: string } | null;
+const NONE: string[] = [];
+const OPACITY = { initial: 0.85, min: 0.15 };
 
 export function RunView({ taken, onTake, onPictures }: {
   taken: Taken; onTake: (taken: Taken) => void; onPictures: (items: Shown[], start: number) => void;
@@ -67,10 +72,15 @@ export function RunView({ taken, onTake, onPictures }: {
             </motion.button>
           )}
         </AnimatePresence>
-        {!taken && room && job !== null && <AgentStage scene={scene} room={room} onPicture={url => onTake({ kind: 'picture', url })} />}
+        {!taken && room && job !== null && <AgentStage job={job} scene={scene} room={room} onSection={id => onTake({ kind: 'section', id })} />}
+        <AnimatePresence>
+          {!taken && room && scene.pictures.length > 0 && <SeenTray key="tray" scene={scene} onOpen={() => onTake({ kind: 'seen' })} />}
+        </AnimatePresence>
+        {taken?.kind === 'seen' && room && <PictureGrid urls={scene.pictures} area={{ x: 32, y: 64, w: room.width - 64, h: room.height - room.voice - 88 }} onPicture={url => onTake({ kind: 'picture', url })} />}
         {taken?.kind === 'picture' && box && <TakenPicture url={taken.url} box={box} />}
-        {taken?.kind === 'sections' && job !== null && <Sections job={job} box={box} />}
-        <Voice voiceRef={voiceRef} scene={scene} />
+        {taken?.kind === 'sections' && job !== null && <Sections job={job} box={box} onSection={id => onTake({ kind: 'section', id })} />}
+        {taken?.kind === 'section' && job !== null && <TakenSection job={job} id={taken.id} />}
+        {taken?.kind !== 'section' && <Voice voiceRef={voiceRef} scene={scene} />}
       </section>
       <Foot sheet={sheet} onSheet={() => setSheet(s => !s)} onBrain={index => { chooseJob(index); onTake({ kind: 'sections' }); }} />
       <AnimatePresence>
@@ -169,36 +179,93 @@ function grid(n: number, area: Rect, aspect: number): Rect[] {
   });
 }
 
-function AgentStage({ scene, room, onPicture }: { scene: Scene; room: Room; onPicture: (url: string) => void }) {
-  const sizes = useSizes(scene.pictures);
-  const aspect = median(scene.pictures.map(u => sizes[u]).filter(Boolean)) ?? 4 / 3;
-  const top = 64, bottom = room.height - room.voice - 28, side = 32;
+// The sections the agent works on: the latest it wrote, fit or named, every section before
+// it names any, and every section once it submitted; between tool calls, the sections its
+// words name.
+function useWanted(): string[] {
+  const rows = useRun(s => s.rows);
+  const focus = useRun(s => s.focus);
+  const done = useRun(s => s.status === 'Submitted');
+  const named = useRun(s => s.words?.pointed?.sections ?? NONE);
+  const busy = useRun(s => s.calls.some(c => c.running));
+  return useMemo(() => {
+    const all = rows.map(r => r.id);
+    if (!all.length) return all;
+    if (done) return all;
+    const known = new Set(all);
+    const spoken = named.filter(id => known.has(id));
+    if (!busy && spoken.length) return spoken;
+    const working = [...new Set((focus ?? []).filter(id => known.has(id)))];
+    return working.length ? working : all;
+  }, [rows, focus, done, named, busy]);
+}
+
+function AgentStage({ job, scene, room, onSection }: { job: number; scene: Scene; room: Room; onSection: (id: string) => void }) {
+  const rows = useRun(s => s.rows);
+  const wanted = useWanted();
+  const top = 56, bottom = room.height - room.voice - 24, side = 32;
   const lines = scene.editor ? codeLines(scene.editor.code ?? '') : 0;
   const editorW = Math.min(620, room.width * 0.46);
-  const editor: Rect = { x: side + 34, y: top - 8, w: editorW, h: Math.max(160, Math.min(bottom - top + 8, 104 + 19 * lines)) };
+  const editor: Rect = { x: side + 34, y: top, w: editorW, h: Math.max(160, Math.min(bottom - top, 104 + 19 * lines)) };
   const area: Rect = scene.editor
-    ? { x: editor.x + editor.w + 40, y: top, w: room.width - (editor.x + editor.w + 40) - side, h: room.height - top - 40 }
+    ? { x: editor.x + editor.w + 32, y: top, w: room.width - (editor.x + editor.w + 32) - side, h: room.height - top - 32 }
     : { x: side, y: top, w: room.width - 2 * side, h: bottom - top };
-  const rects = grid(scene.pictures.length, area, aspect);
-  const many = scene.pictures.length > 12;
+  const box = useMemo(() => ({ width: Math.max(120, Math.round(area.w)), height: Math.max(120, Math.round(area.h)) }), [area.w, area.h]);
+  const shown = useDirector(job, wanted, rows, box, true);
+  useEffect(() => { look({ shown, section: '' }); }, [shown.join('\n')]);
   return (
     <>
-      <AnimatePresence>
-        {scene.pictures.map((url, i) => (
-          <motion.button key={url} type="button" className="seen-picture" aria-label="Look at this picture"
-            onClick={() => onPicture(url)}
-            initial={{ opacity: 0, scale: 0.96, left: rects[i].x, top: rects[i].y, width: rects[i].w, height: rects[i].h }}
-            animate={{ opacity: 1, scale: 1, left: rects[i].x, top: rects[i].y, width: rects[i].w, height: rects[i].h }}
-            exit={{ opacity: 0, scale: 0.97, transition: { duration: DUR.quick } }}
-            transition={{ default: LAYOUT_SPRING, opacity: { duration: DUR.enter, ease: EASE_OUT, delay: Math.min(i, 20) * (many ? 0.02 : 0.045) } }}>
-            <img src={url} alt="" draggable={false} />
-          </motion.button>
-        ))}
-      </AnimatePresence>
+      <motion.div className="agent-sections" initial={false}
+        animate={{ left: area.x, top: area.y, width: box.width, height: box.height }} transition={LAYOUT_SPRING}>
+        <Stage job={job} shown={shown} rows={rows} box={box} onPick={onSection} />
+      </motion.div>
       <AnimatePresence>
         {scene.editor && <Editor key={scene.editor.key} call={scene.editor} rect={editor} now={scene.now} />}
       </AnimatePresence>
     </>
+  );
+}
+
+// The pictures the agent looked at last, waiting at the bottom right: the first of them, and
+// how many there are.
+function SeenTray({ scene, onOpen }: { scene: Scene; onOpen: () => void }) {
+  const n = scene.pictures.length;
+  const first = scene.pictures[0];
+  return (
+    <motion.button type="button" className="seen-tray" onClick={onOpen}
+      aria-label={n === 1 ? 'Open the picture the agent looked at' : `Open the ${n} pictures the agent looked at`}
+      initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: DUR.enter, ease: EASE_OUT }}>
+      <span className="seen-tray-picture">
+        <AnimatePresence initial={false}>
+          <motion.img key={scene.group} src={first} alt="" draggable={false}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: DUR.enter, ease: EASE_OUT }} />
+        </AnimatePresence>
+        {n > 1 && <span className="seen-tray-count">{n}</span>}
+      </span>
+      <span className="seen-tray-label">{n === 1 ? 'What it looked at' : `What it looked at (${n})`}</span>
+    </motion.button>
+  );
+}
+
+// A group of pictures laid out by how many there are; a picture clicked zooms.
+function PictureGrid({ urls, area, onPicture }: { urls: string[]; area: Rect; onPicture: (url: string) => void }) {
+  const sizes = useSizes(urls);
+  const aspect = median(urls.map(u => sizes[u]).filter(Boolean)) ?? 4 / 3;
+  const rects = grid(urls.length, area, aspect);
+  const many = urls.length > 12;
+  return (
+    <AnimatePresence>
+      {urls.map((url, i) => (
+        <motion.button key={url} type="button" className="seen-picture" aria-label="Look at this picture"
+          onClick={() => onPicture(url)}
+          initial={{ opacity: 0, scale: 0.96, left: rects[i].x, top: rects[i].y, width: rects[i].w, height: rects[i].h }}
+          animate={{ opacity: 1, scale: 1, left: rects[i].x, top: rects[i].y, width: rects[i].w, height: rects[i].h }}
+          exit={{ opacity: 0, scale: 0.97, transition: { duration: DUR.quick } }}
+          transition={{ default: LAYOUT_SPRING, opacity: { duration: DUR.enter, ease: EASE_OUT, delay: Math.min(i, 20) * (many ? 0.02 : 0.045) } }}>
+          <img src={url} alt="" draggable={false} />
+        </motion.button>
+      ))}
+    </AnimatePresence>
   );
 }
 
@@ -358,7 +425,7 @@ function TakenPicture({ url, box }: { url: string; box: Box }) {
   );
 }
 
-function Sections({ job, box }: { job: number; box: Box | null }) {
+function Sections({ job, box, onSection }: { job: number; box: Box | null; onSection: (id: string) => void }) {
   const rows = useRun(s => s.rows);
   const ids = rows.map(r => r.id);
   const inner = box ? { width: box.width - 64, height: box.height - 110 } : null;
@@ -366,8 +433,55 @@ function Sections({ job, box }: { job: number; box: Box | null }) {
   useEffect(() => { look({ shown: ids, section: '' }); }, [ids.join('\n')]);
   return (
     <div className="taken-sections">
-      <Stage job={job} shown={shown} rows={rows} box={inner} onPick={id => go({ tab: 'review', section: id })} detailed />
+      <Stage job={job} shown={shown} rows={rows} box={inner} onPick={onSection} detailed />
     </div>
+  );
+}
+
+// One section taken: deep-zoomable under its current registration, redrawn as the agent
+// writes it, with its atlas borders (B), their opacity, the region names on hover (N) and
+// a fit (0). Review & export opens it with the review tools.
+function TakenSection({ job, id }: { job: number; id: string }) {
+  const rows = useRun(s => s.rows);
+  const comments = useRun(s => s.comments);
+  const row = rows.find(r => r.id === id);
+  const [borders, setBorders] = useState(true);
+  const [opacity, setOpacity] = useState(OPACITY.initial);
+  const [names, setNames] = useState(true);
+  const [fit, setFit] = useState(0);
+  useEffect(() => { look({ section: id, shown: [id] }); }, [id]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest('input, textarea, select, dialog')) return;
+      if (e.key === 'b' || e.key === 'B') setBorders(v => !v);
+      else if (e.key === 'n' || e.key === 'N') setNames(v => !v);
+      else if (e.key === '0') setFit(n => n + 1);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  return (
+    <motion.div className="taken-section" initial={{ opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: DUR.enter, ease: EASE_OUT }}>
+      <header className="taken-tools">
+        <span className="taken-name" title={id}>{short(id)}</span>
+        {typeof row?.position_mm === 'number' && <span className="taken-where">{row.position_source === 'initial' ? 'Initial ' : ''}{row.position_mm.toFixed(2)} mm</span>}
+        <span className="taken-toggles" role="group" aria-label="View">
+          <button type="button" className="ghost-button" aria-pressed={borders} onClick={() => setBorders(v => !v)} title="Atlas borders (B)">Borders</button>
+          <input type="range" className="opacity" min={OPACITY.min} max={1} step={0.05} value={opacity} disabled={!borders}
+            aria-label="Border opacity" onChange={e => setOpacity(Number(e.target.value))} />
+          <button type="button" className="ghost-button" aria-pressed={names} onClick={() => setNames(v => !v)} title="Region names on hover (N)">Names</button>
+          <button type="button" className="ghost-button" onClick={() => setFit(n => n + 1)} title="Fit the section (0)">Fit</button>
+          <button type="button" className="ghost-button" onClick={() => go({ tab: 'review', section: id })}>Review</button>
+        </span>
+      </header>
+      <div className="taken-zoom">
+        {row
+          ? <DeepZoom job={job} id={id} renderKey={row.render_key} comments={comments.filter(c => c.section === id)}
+            borders={borders} opacity={opacity} names={names} commenting={false} fit={fit} onCommented={() => undefined} />
+          : <p className="stage-loading" role="status">Loading the section…</p>}
+      </div>
+    </motion.div>
   );
 }
 

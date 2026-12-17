@@ -251,3 +251,24 @@ def test_the_pictures_a_claude_agent_saw_are_kept(tmp_path: Path) -> None:
 def test_a_gpt_model_id_reads_as_its_name() -> None:
     assert shown_model("gpt-6.3-astra") == "GPT-6.3 Astra"
     assert shown_model("Claude Opus 5.5") == "Claude Opus 5.5"
+
+
+def test_a_scripts_writes_move_the_focus_and_a_warp_loop_joins_its_latest() -> None:
+    from langslice.gui.watch.focus import WRITES, Focus, written_focus
+
+    first = {"kind": "script_write", "sections": ["a", "b", "c"], "call": "script-1-1"}
+    focus = written_focus(first, None, None)
+    assert focus == Focus(("a", "b", "c"), "script_write", "script-1-1", None)
+    loop = Focus(("s1",), "script_write", "script-2-1", None)
+    for n in range(2, WRITES.kept + 3):
+        record = {"kind": "script_write", "sections": [f"s{n}"], "call": "script-2-1"}
+        loop = written_focus(record, loop, 1.0) or loop
+    assert len(loop.sections) == WRITES.kept
+    assert loop.sections[-1] == f"s{WRITES.kept + 2}"
+    later = {"kind": "script_write", "sections": ["z"], "call": "script-2-1"}
+    assert written_focus(later, loop, WRITES.gap_s + 1) == Focus(
+        ("z",), "script_write", "script-2-1", None
+    )
+    engine = {"kind": "work_start", "sections": ["x", "y"], "call": "w1"}
+    assert written_focus(engine, loop, 0.5) == Focus(("x", "y"), "work_start", "w1", None)
+    assert written_focus({"kind": "script_write", "sections": []}, loop, 0.5) is None
