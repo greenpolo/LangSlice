@@ -16,7 +16,7 @@ its names listed in `langslice.LIBRARY`).
 
 | Package | Responsibility |
 |---|---|
-| `cli` | The `langslice` command: `linear run`, `mcp`, `gui`, `session-end`, and the `job` group for coding agents (`cli/job/`) |
+| `cli` | The `langslice` command: `linear run`, `mcp`, `gui`, `window`, `session-end`, and the `job` and `project` groups for coding agents (`cli/job/`, `cli/project.py`) |
 | `mcp` | The MCP server a coding agent's host runs |
 | `agent` | LangSlice's own ADK agent (`langslice linear run`), the fixed loop benchmarks compare models with |
 | `gui` | The LangSlice window (`langslice gui`) |
@@ -30,14 +30,14 @@ its names listed in `langslice.LIBRARY`).
 `runtime`, `core`, `job` and `engines` import no provider or model SDK.
 
 A call that cannot be done raises one exception, `RefusedError` (`core/refusal.py`),
-with a code from the eleven of the `RefusalCode` enum (each with its
+with a code from the ten of the `RefusalCode` enum (each with its
 meaning), a message that says the specific reason and what to do next, and the
 facts behind it; nothing is written for
 it. The core, the job, the engines and the verbs raise it, and each interface turns it into
 its own answer once: the tool reply `{"status": "error", "error": code, ...}`,
 the agent CLI's envelope with its exit code, the MCP text block, the
 library's reply. `connectors/` contains code installed in another
-program: the Claude Desktop, Claude Code, Antigravity and Codex setups.
+program: the Claude Code, Antigravity and Codex plugins.
 
 ## One job through every interface
 
@@ -64,11 +64,11 @@ refused. See [tools and options](../reference/tools.md).
 
 Registration is five public stages: the fixed image (`section.image`), the
 moving image (`job.atlas.reslice`), the caller's preprocessing (none by
-default; LangSlice's steps `Regrid`, `RescaleMovingIntensity`,
+default; LangSlice's steps `ResampleToSpacing`, `RescaleMovingIntensity`,
 `MaskMovingImage`, `FootprintMasks`, `WindowFixedIntensity` and
-`EdgeChannel` are in `engines/stain.py`, and `StainPreparation`
+`EdgeChannel` are in `engines/stain.py`, and `StainPreprocessing`
 is those six in order; STalign's `SlideTissueLevels`, `AreaAverage` and
-`SquaredDeviationChannel` are there too, and `StalignPreparation` orders them
+`SquaredDeviationChannel` are there too, and `StalignPreprocessing` orders them
 after `MaskMovingImage`), `method.register(...)` (a
 `RegistrationResult`, `core/geometry/registration.py`) and
 `section.proposal_from(result, plane)`; `engines/registration.py`
@@ -103,8 +103,7 @@ results are refused as `STALE_INPUT`. A write that waits five minutes for
 another process's writer is answered `BUSY` on every interface, with nothing
 written.
 
-`submit` validates the enabled tasks and writes the QuickNII and VisuAlign
-exports; the per-section maps are written only by `export_maps` (CLI and
+`submit` ends the run and writes the QuickNII and VisuAlign exports; the per-section maps are written only by `export_maps` (CLI and
 Python), with or without submission. The [file contract](../reference/file_formats.md)
 is independent of which interface produced the registration.
 

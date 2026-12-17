@@ -18,7 +18,7 @@ from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.frame import Frame, Rendered, section_view
 from langslice.core.sections.images import SectionLook
 from langslice.core.sections.reading import IntensityRange, read_pages
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
 
 logger = logging.getLogger(__name__)
@@ -250,7 +250,7 @@ def fit_look(
     return offset.astype(np.float32), gain.astype(np.float32)
 
 
-def working_look(ws: Workspace, record: Section, look: SectionLook) -> np.ndarray:
+def working_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> np.ndarray:
     """The section in *look* on its unturned working copy: ``(rows, cols, 3)``, 0..1."""
     from langslice.core.sections.renders import render_slice
 
@@ -273,7 +273,7 @@ class NativePixels:
 
 def section_pixels(
     ws: Workspace,
-    record: Section,
+    record: SectionRecord,
     look: SectionLook,
     x: np.ndarray,
     y: np.ndarray,
@@ -368,7 +368,7 @@ def section_pixels(
 
 def framed_window(
     ws: Workspace,
-    record: Section,
+    record: SectionRecord,
     look: SectionLook,
     window: tuple[float, ...],
     long_edge: int,

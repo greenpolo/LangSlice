@@ -15,7 +15,7 @@ from langslice.core.sections.damage import (
     side_pair_refusal,
 )
 from langslice.core.stack.affine import StoredAffine
-from langslice.core.stack.section import INPUT, ROTATIONS, Section
+from langslice.core.stack.section import INPUT, ROTATIONS, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.settings.spec import (
@@ -35,7 +35,7 @@ def host_damaged_ids(spec: JobSpec) -> set[str]:
     return _named(spec, "damaged")
 
 
-def _section(state: Stack, key: str, name: object) -> Section:
+def _section(state: Stack, key: str, name: object) -> SectionRecord:
     """The section *name* of ``inputs.<key>``; ``ValueError`` for one not here."""
     section = state.by_id(str(name))
     if section is None:

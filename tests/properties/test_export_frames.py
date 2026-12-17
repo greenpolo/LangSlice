@@ -105,7 +105,7 @@ fractions = st.floats(min_value=0.0, max_value=1.0)
 image_sizes = st.tuples(st.integers(16, 4000), st.integers(16, 4000))
 shapes = st.tuples(st.integers(8, 600), st.integers(8, 600), st.integers(8, 600))
 voxel_sizes = st.floats(min_value=4.0, max_value=200.0)
-knobs = st.fixed_dictionaries(
+affine_parameters = st.fixed_dictionaries(
     {
         "rotation_deg": st.floats(min_value=-35.0, max_value=35.0),
         "scale_x": st.floats(min_value=0.8, max_value=1.25),
@@ -116,7 +116,7 @@ knobs = st.fixed_dictionaries(
         "rotate_quarter": st.sampled_from((0, 90, 180, 270)),
     }
 )
-stack_knobs = st.lists(knobs, min_size=3, max_size=3)
+stack_affine_parameters = st.lists(affine_parameters, min_size=3, max_size=3)
 stack_places = st.lists(
     st.floats(min_value=2.0, max_value=11.0).map(lambda value: round(value, 3)),
     min_size=3,
@@ -183,7 +183,7 @@ def quint_file(job: Any, name: str) -> dict[str, Any]:
 
 
 def oriented(turned: list[Any]) -> dict[str, dict[str, Any]]:
-    """The orientation the knobs name, by section, as a host supplies it."""
+    """The orientation the affine parameters name, by section, as a host supplies it."""
     return {
         name: {"flip": bool(turn.get("flip")), "rotation_deg": int(turn.get("rotate_quarter", 0))}
         for name, turn in zip(SECTIONS, turned, strict=True)
@@ -191,7 +191,7 @@ def oriented(turned: list[Any]) -> dict[str, dict[str, Any]]:
 
 
 def place(job: Any, places: list[float], cut: tuple[float, float], turned: list[Any]) -> None:
-    """Write every section's position, the cutting angles and the in-plane knobs
+    """Write every section's position, the cutting angles and the in-plane affine parameters
     (the orientation is the job's, :func:`oriented`)."""
     positioned = job.write(
         [job.section(name).placed_at(mm) for name, mm in zip(SECTIONS, places, strict=True)],
@@ -205,7 +205,7 @@ def place(job: Any, places: list[float], cut: tuple[float, float], turned: list[
                 rotate_deg=turn.get("rotation_deg", 0.0),
                 scale=(turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
                 shear=turn.get("shear", 0.0),
-                start="identity",
+                initial_transform="identity",
             )
             for name, turn in zip(SECTIONS, turned, strict=True)
         ]
@@ -407,7 +407,7 @@ def placed_job(**kwargs: Any) -> Any:
 
 
 @FEW
-@given(stack_places, cuts, stack_knobs)
+@given(stack_places, cuts, stack_affine_parameters)
 def test_a_registration_read_back_places_every_section_where_it_was(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
 ) -> None:
@@ -448,7 +448,7 @@ def test_a_registration_read_back_places_every_section_where_it_was(
 
 
 @FEW
-@given(stack_places, cuts, stack_knobs, slants)
+@given(stack_places, cuts, stack_affine_parameters, slants)
 def test_the_exported_anchorings_name_the_atlas_points_of_the_maps(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]], slant: float
 ) -> None:
@@ -583,7 +583,7 @@ def test_the_cutting_angles_are_abbas_slicing_rotations_turned_the_other_way() -
 
 
 @FEW
-@given(stack_places, cuts, stack_knobs)
+@given(stack_places, cuts, stack_affine_parameters)
 def test_an_abba_project_places_every_pixel_where_the_maps_do(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
 ) -> None:
@@ -659,7 +659,7 @@ def test_one_format_written_alone_refreshes_the_registration_files_exports() -> 
 
 
 @FEW
-@given(stack_places, cuts, stack_knobs)
+@given(stack_places, cuts, stack_affine_parameters)
 def test_a_mirrored_section_exports_as_mirrored(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
 ) -> None:
@@ -683,7 +683,7 @@ def test_a_mirrored_section_exports_as_mirrored(
 
 @settings(max_examples=5, deadline=None, suppress_health_check=list(HealthCheck))
 @given(
-    knobs,
+    affine_parameters,
     cuts,
     st.sampled_from((64, 150, 300)),
     st.floats(min_value=-2.5, max_value=2.5),
@@ -704,10 +704,10 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     with placed_job(orientation=oriented([{}, turn, {}])) as job:
         place(job, [4.0, 6.0, 8.0], cut, [{}, turn, {}])
         fit = job.context.section(section)
-        width, height = fit.fit_size
+        width, height = fit.fixed_size
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
-        native = (points @ np.vstack([fit.fit_to_native, [0.0, 0.0, 1.0]]).T)[..., :2]
+        native = (points @ np.vstack([fit.fixed_to_moving, [0.0, 0.0, 1.0]]).T)[..., :2]
         away = (cols - where * width) ** 2 + (rows - where * height) ** 2
         native[..., 0] += push_px * np.exp(-away / (2.0 * (width / 6.0) ** 2))
         stored = job.write(

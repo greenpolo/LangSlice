@@ -1,8 +1,7 @@
-"""The job spec: one filled form per ``langslice linear`` run."""
+"""The job spec: one validated settings model for every LangSlice door."""
 
 from __future__ import annotations
 
-import json
 import math
 import os
 from collections.abc import Callable, Mapping, Sequence
@@ -157,14 +156,15 @@ def supplied_damaged_regions(value: object, plane: str) -> dict[str, list[str]]:
 
 
 RETIRED = {"position": ("strict_interval",), "nonlinear": ("require_deformation",)}
+RETIRED_TOP = ("host_preprocessing",)
 
 
 def without_retired(data: Any) -> Any:
-    """*data* without the settings of the retired submit gate, so jobs made before it was
-    removed still open."""
+    """*data* without the settings LangSlice no longer has (the submit gate's, a live host's),
+    so jobs made before they were removed still open."""
     if not isinstance(data, dict):
         return data
-    kept = dict(data)
+    kept = {key: value for key, value in data.items() if key not in RETIRED_TOP}
     for task, names in RETIRED.items():
         if isinstance(kept.get(task), dict):
             kept[task] = {k: v for k, v in kept[task].items() if k not in names}
@@ -179,7 +179,7 @@ class Strict(BaseModel):
 
 
 class PositionSpec(Strict):
-    """Knobs of the ``position`` task; the cutting protocol rides along."""
+    """Settings of the ``position`` task; the cutting protocol rides along."""
 
     thickness_um: Annotated[
         int | None,
@@ -230,7 +230,7 @@ class PositionSpec(Strict):
 
 
 class TransformSpec(Strict):
-    """Knobs of the ``transform`` task."""
+    """Settings of the ``transform`` task."""
 
     hemisphere_cue: Annotated[
         str,
@@ -253,7 +253,7 @@ class TransformSpec(Strict):
 
 
 class NonlinearSpec(Strict):
-    """Knobs of the ``nonlinear`` task: a deformation per section on top of
+    """Settings of the ``nonlinear`` task: a deformation per section on top of
     its linear placement, fitted to the stain."""
 
     notes: Annotated[
@@ -360,7 +360,7 @@ INPUT_KEYS: tuple[str, ...] = tuple(Inputs.model_fields)
 
 
 class JobSpec(Strict):
-    """One whole ``langslice linear`` run, host-agnostic."""
+    """The settings of one registration job, the same on every door."""
 
     image_folder: Annotated[
         str, Field(description="The folder of section images (the commands' positional argument)")
@@ -430,10 +430,6 @@ class JobSpec(Strict):
             "the job of another image folder is refused"
         ),
         Cli(metavar="PATH"),
-    ] = None
-    host_preprocessing: Annotated[
-        dict[str, Any] | None,
-        Field(description="A host's own preprocessing settings (the library's)"),
     ] = None
     position: PositionSpec = Field(default_factory=PositionSpec)
     transform: TransformSpec = Field(default_factory=TransformSpec)
@@ -519,18 +515,15 @@ class JobSpec(Strict):
         if isinstance(names, list):
             listed = cast("list[object]", names)
             channel_names = tuple(str(name) for name in listed)
-        form = self.to_dict()
         return ImageSettings(
             atlas=self.atlas,
             plane=as_plane(self.plane),
             preprocess=self.preprocess,
-            host_preprocessing=self.host_preprocessing,
             supplied_pixel_size=supplied,
             stack_pixel_size_um=stack_um,
             file_pixel_sizes_um=file_um,
             channel_names=channel_names,
             picture_level=self.image_resolution,
-            settings_text=json.dumps(form, sort_keys=True, default=str),
             missing_transform=self.missing_transform(),
             cell_channels=cell_channels(inputs.get("cells")),
         )

@@ -142,6 +142,8 @@ Read the file (it may be missing or empty) and keep everything in it as it is.
   ```text
   mcp(langslice_mcp/*)
   command(langslice job)
+  command(langslice project)
+  command(langslice window)
   read_url(*)
   read_file(FOLDER)      one rule for each folder from step 3
   ```
@@ -152,9 +154,10 @@ Read the file (it may be missing or empty) and keep everything in it as it is.
 - Write the file back and read it again: it must parse as JSON.
 
 What the rules do: `mcp(langslice_mcp/*)` lets an agent call LangSlice's tools
-without asking, all the `register` agent needs. `command(langslice job)` lets
-`langslice job` run outside the sandbox, where it can read the atlas and the
-images; the main session sets jobs up and checks them through it. `read_url(*)` gives
+without asking, all the `register` agent needs. The `command(langslice ...)`
+rules let `langslice job`, `project` and `window` run outside the sandbox,
+where they can read the atlas and the images; the main session sets projects
+and jobs up and checks them through them. `read_url(*)` gives
 commands in the sandbox the web. The `read_file` rules let a script in the
 sandbox import LangSlice and read the atlases.
 

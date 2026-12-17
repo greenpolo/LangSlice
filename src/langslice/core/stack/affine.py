@@ -11,12 +11,12 @@ from langslice.core.stack.part import Flag, Number, Object, Part, Point, omitted
 class PhysicalAffine(Part):
     """Hold an affine as rotation, two scales, shear and shift about a pivot.
 
-    The five knobs the alignment tools take, plus the shear they cannot set.
+    The five affine parameters the alignment tools take, plus the shear they cannot set.
     Every affine LangSlice makes gives all of them; a host's transform may
-    give some, and a knob it leaves out is None. Rotation is in degrees,
+    give some, and an affine parameter it leaves out is None. Rotation is in degrees,
     counter-clockwise on the picture; scales are 1 for none; shifts are in
     millimetres of the section; shear is 0 for none; *pivot* is the rotation
-    and scale centre as ``(x, y)`` canvas fractions. Other keys a host's knobs
+    and scale centre as ``(x, y)`` canvas fractions. Other keys a host's affine parameters
     carried are kept as they came.
     """
 
@@ -59,9 +59,10 @@ class StoredAffine(Part):
     params
         The six normalized numbers ``[a, b, tx, c, d, ty]``.
     physical
-        The same affine as knobs; None when supplied as numbers only.
+        The same affine as affine parameters; None when supplied as numbers only.
     calibration
-        The scale the knobs' millimetres are measured at; None without knobs.
+        The scale the affine parameters' millimetres are measured at; None without affine
+        parameters.
     mirrored
         Whether the 2 x 2 part has a negative determinant; None if not said.
     note

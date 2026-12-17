@@ -24,6 +24,11 @@ PAST_RUN_LESSONS = (
     "about half a minute",
     "usually takes half an hour or more",
     "Zoom in on those structures and align them",
+    "Rohlfing 2012",
+    "Registration matches images, so the atlas a fit compares should look like the section",
+    "leave them out only through `moving_mask=~AtlasMask.damage(section)`",
+    "joined back with `section.pieces_deformation`",
+    "take many times longer without a GPU",
 )
 """Each practice the launch prompt says exactly once, as a principle rather than a run anecdote."""
 

@@ -12,7 +12,7 @@ from typing import Any
 from langslice.core.jsonable import JsonObject
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.section import INITIAL, Section
+from langslice.core.stack.section import INITIAL, SectionRecord
 from langslice.core.stack.stack import Stack
 
 PER_SECTION = "per section"
@@ -65,7 +65,7 @@ def deformation_entry(deformation: DeformationRef | None) -> dict[str, Any] | No
 def transform_entry(transform: StoredAffine | None) -> dict[str, Any] | None:
     """What a status row says of a transform; None without one.
 
-    ``kind``, the knobs (``rotation_deg``, ``scale_x``, ``scale_y``, ``shear``,
+    ``kind``, the affine parameters (``rotation_deg``, ``scale_x``, ``scale_y``, ``shear``,
     ``translate_x_mm``, ``translate_y_mm``, ``pivot``) and ``mirrored``.
     """
     if transform is None:
@@ -78,7 +78,7 @@ def transform_entry(transform: StoredAffine | None) -> dict[str, Any] | None:
     return entry
 
 
-def angles_dict(section: Section) -> dict[str, float]:
+def angles_dict(section: SectionRecord) -> dict[str, float]:
     pitch, yaw = section.angles
     return {"pitch": pitch, "yaw": yaw}
 

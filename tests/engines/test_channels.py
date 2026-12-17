@@ -200,7 +200,7 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_pai
         fit_affine(job, [SECTION])
         _flat_pair(job)
         section = job.section(SECTION)
-        moved = section.fit_to_native.copy()
+        moved = section.fixed_to_moving.copy()
         moved[:, 2] += [3.0, 0.0]
         flat: dict[str, Any] = {
             "fixed": "flat",
@@ -213,7 +213,7 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_pai
         def shift(**options: Any) -> np.ndarray:
             made = elastix(section, **flat, **options)
             assert len(made) == 1 and not made.failed, made.failed
-            return made[0].matrix[:, 2] - section.fit_to_native[:, 2]
+            return made[0].matrix[:, 2] - section.fixed_to_moving[:, 2]
 
         assert shift() == pytest.approx([3.0, 0.0], abs=0.05)
         assert shift(channels=[pair]) == pytest.approx([0.0, 0.0], abs=0.3)
@@ -224,4 +224,6 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_pai
         assert fit is not None
         assert fit["channels"] == [{**pair, "metric": "mean_squares", "normalize": True}]
         assert fit["parameters"]["metrics"][1] == "AdvancedMeanSquares"
-        assert not np.allclose(squares[0].matrix[:, 2] - section.fit_to_native[:, 2], 0.0, atol=0.3)
+        assert not np.allclose(
+            squares[0].matrix[:, 2] - section.fixed_to_moving[:, 2], 0.0, atol=0.3
+        )

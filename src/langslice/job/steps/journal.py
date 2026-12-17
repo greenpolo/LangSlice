@@ -6,7 +6,7 @@ import threading
 from collections.abc import Iterable
 
 from langslice.core.jsonable import JsonObject
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.lock import FolderLock
 from langslice.job.state_file import stack_from_json
@@ -119,7 +119,7 @@ class Journal:
     def _record_section(
         self,
         then_state: Stack,
-        section: Section,
+        section: SectionRecord,
         *,
         step: int,
         by: str,
@@ -143,7 +143,7 @@ class Journal:
     def _line_before(
         self,
         then_state: Stack,
-        old_section: Section,
+        old_section: SectionRecord,
         step: int,
         replaced: bool,
     ) -> None:
@@ -160,13 +160,13 @@ class Journal:
             return
         self._histories.append(then_state, old_section, step=step, by=HOST, numbered=replaced)
 
-    def _line_after(self, section: Section, *, step: int, by: str, replaced: bool) -> None:
+    def _line_after(self, section: SectionRecord, *, step: int, by: str, replaced: bool) -> None:
         """Append the line a write left a section with."""
         line = self._histories.append(self._state, section, step=step, by=by, numbered=replaced)
         if replaced and line.registration is not None:
             self.registered.append((threading.get_ident(), section.id, line.registration))
 
-    def number_registration(self, section: Section) -> int | None:
+    def number_registration(self, section: SectionRecord) -> int | None:
         """Return the number of the registration a section holds; None while none.
 
         One never numbered is numbered now, by a ``host`` line, in the job's write lock.

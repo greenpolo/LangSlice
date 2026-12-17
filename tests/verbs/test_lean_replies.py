@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import JobLayout
 from langslice.verbs.call_log import save_reply
@@ -95,7 +95,7 @@ def test_submit_reply_leaves_out_the_status_table() -> None:
 
 def test_short_names_drop_the_shared_start_and_resolve() -> None:
     ids = ["hbp-00173_262_902_1322__s01.png", "hbp-00173_262_902_1322__s28.png"]
-    stack = Stack.model_construct(slices=[Section.model_construct(id=i) for i in ids])
+    stack = Stack.model_construct(slices=[SectionRecord.model_construct(id=i) for i in ids])
     assert stack.short_names() == {ids[0]: "s01", ids[1]: "s28"}
     found = stack.resolve("s28")
     assert found is not None and found.id == ids[1]
@@ -103,7 +103,7 @@ def test_short_names_drop_the_shared_start_and_resolve() -> None:
 
 def test_short_names_keep_stems_when_they_would_clash() -> None:
     ids = ["brain_1.png", "brain_1.tif"]
-    stack = Stack.model_construct(slices=[Section.model_construct(id=i) for i in ids])
+    stack = Stack.model_construct(slices=[SectionRecord.model_construct(id=i) for i in ids])
     assert stack.short_names() == {ids[0]: "brain_1", ids[1]: "brain_1"}
 
 

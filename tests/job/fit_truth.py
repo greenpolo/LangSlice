@@ -1,5 +1,5 @@
 """Where the slab job's sections really sit: the native atlas pixel under each
-pixel of a job section's fit grid, worked out from how ``render_section`` drew
+pixel of a job section's fixed image grid, worked out from how ``render_section`` drew
 it, so a fit can be scored against the truth with no engine in the oracle."""
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ from tests.allen_slab import (
 from tests.slab_job import SECTION_SHRINK
 
 
-def true_native_map(fit_size: tuple[int, int]) -> np.ndarray:
-    """``(H, W, 2)``: the native atlas pixel ``[x, y]`` each fit-grid pixel of a
+def true_native_map(fixed_size: tuple[int, int]) -> np.ndarray:
+    """``(H, W, 2)``: the native atlas pixel ``[x, y]`` each fixed image grid pixel of a
     slab job section shows, under ``SMOOTH_FIELD``."""
-    width, height = fit_size
+    width, height = fixed_size
     drawn_x = (np.arange(width) + 0.5) / SECTION_SHRINK - 0.5
     drawn_y = (np.arange(height) + 0.5) / SECTION_SHRINK - 0.5
     grid_x, grid_y = (a.astype(np.float32) for a in np.meshgrid(drawn_x, drawn_y))
@@ -37,7 +37,7 @@ def true_native_map(fit_size: tuple[int, int]) -> np.ndarray:
 
 
 def tissue_pixels(truth: np.ndarray, plane: int) -> np.ndarray:
-    """The fit-grid pixels well inside the tissue of atlas plane *plane*."""
+    """The fixed image grid pixels well inside the tissue of atlas plane *plane*."""
     labels = (AllenSlab().annotation[plane] > 0).astype(np.float32)
     seen = cv2.remap(
         labels,

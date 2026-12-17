@@ -105,7 +105,17 @@ def described(folder: Path, project: Project) -> dict[str, Any]:
         "project": project.model_dump(mode="json"),
         "problems": projects.problems(project),
         "unassigned": projects.unassigned(project),
+        "pixel_size_unknown": projects.unknown_pixel_sizes(project),
     }
+
+
+def pixel_size_warnings(project: Project) -> list[str]:
+    """One warning per brain whose files have no pixel size, saying what to ask."""
+    return [
+        f"brain {name}: {len(files)} of its files give no pixel size ({files[0]}, ...): ask the "
+        "person for the micrometres per pixel of the scans and set --pixel-size-um"
+        for name, files in projects.unknown_pixel_sizes(project).items()
+    ]
 
 
 SHARED = ("atlas", "plane", "thickness_um", "interval_um", "pixel_size_um")
@@ -170,19 +180,32 @@ def _assign(project: Project, args: argparse.Namespace) -> Project:
 
 
 def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict[str, Any]:
-    """Make or continue each brain's job folder from *project*; report each and the failures."""
+    """Make or continue each brain's job folder from *project*; report each and the failures.
+
+    A brain whose job was made from other settings (a pixel size set after an earlier
+    ``prepare``) is remade from the project's when its job holds no registration yet;
+    with one, the refusal stands, since remaking it would set the work aside."""
+    from langslice.job.host_inputs import InputsChanged
     from langslice.verbs.jobs import create, with_registration
 
     made: dict[str, Any] = {}
     failed: dict[str, str] = {}
     for name, brain in project.brains.items():
         spec = projects.brain_spec(folder, project, name)
+        remade = False
         try:
             if brain.registration:
                 spec, _imported = with_registration(
                     spec, brain.registration, atlas_loader=atlas_loader
                 )
-            opened = create(spec, atlas_loader=atlas_loader, door="cli")
+            try:
+                opened = create(spec, atlas_loader=atlas_loader, door="cli")
+            except InputsChanged:
+                if not projects.nothing_registered(folder, project, name):
+                    raise
+                fresh = spec.with_changes(resume=False)
+                opened = create(fresh, atlas_loader=atlas_loader, door="cli")
+                remade = True
         except (OSError, ValueError) as exc:
             failed[name] = str(exc)
             continue
@@ -190,6 +213,7 @@ def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict
             made[name] = {
                 "job_folder": str(opened.job.layout.folder),
                 "sections": len(opened.job.state.in_order()),
+                "remade": remade,
             }
         finally:
             opened.close()
@@ -273,7 +297,9 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
             "prompt_file": str(saved),
             "role": launches.ROLE,
         }
-    return Envelope(result={**described(folder, project), "agents": agents})
+    envelope = Envelope(result={**described(folder, project), "agents": agents})
+    envelope.warnings = pixel_size_warnings(project)
+    return envelope
 
 
 def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
@@ -312,7 +338,10 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
         with stdout_to_stderr():
             made = prepare(where, project, atlas_loader=atlas_loader)
         envelope = Envelope(result={**described(where, project), **made})
-        envelope.warnings = [f"brain {name}: {why}" for name, why in made["failed"].items()]
+        envelope.warnings = [
+            *(f"brain {name}: {why}" for name, why in made["failed"].items()),
+            *pixel_size_warnings(project),
+        ]
         return envelope
     warnings: list[str] = []
     if command == "add":

@@ -18,7 +18,7 @@ from langslice.core.sections.damage import (
 from langslice.job.refusal import named_section
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
 
@@ -41,7 +41,7 @@ class DamageRegions:
         return [self.id] if self.written else []
 
 
-def _user_note(job: Job, record: Section) -> str:
+def _user_note(job: Job, record: SectionRecord) -> str:
     """The note the host gave with its mark ("" for none, or no mark)."""
     marks = job.spec.inputs.get("damaged") or {}
     return str(marks.get(record.id) or "").strip() if record.id in job.host_damaged else ""

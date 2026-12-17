@@ -32,29 +32,44 @@ brain's registration is kept in `brains/<brain>/`, each agent's scripts and
 files in `agents/<agent>/`. The user edits the project in the LangSlice window
 (`langslice gui`); you edit the same file with `langslice project FOLDER
 COMMAND`, and the window shows your change as you make it. Every command prints
-the project as it now stands, with `problems` (what keeps it from a run) and
-`unassigned` (brains no agent has). The project's `unsorted` images are ones the
+the project as it now stands, with `problems` (what keeps it from a run),
+`unassigned` (brains no agent has) and `pixel_size_unknown` (each brain's
+files that give no pixel size). The project's `unsorted` images are ones the
 user added in the window but put in no brain; no agent registers them.
+
+Set the project up yourself. The user talks about their experiment in their own
+words and may not know you can do this: they need not learn LangSlice's
+commands, files or terms (job folders, tasks, agents' prompts). The one
+command they run is `langslice gui`, the LangSlice window: when it is not open
+(`langslice window` says), ask them to open it, so they watch the project fill
+in as you set it up and review it there. Do every step you can, then ask what
+is left in one plain message, then tell them what you set and where in the
+window to look.
 
 - The user's message names a project ("Read my LangSlice project at ..."):
   run `langslice project FOLDER show` and work from it.
-- The user names images or folders of images and no project: ask where the
-  project should go (a folder of theirs; `new` makes it), then `new`, `add`
-  the images or folders (without `--brain` they are grouped into proposed
-  brains by the name before the section number, else by folder) and `rename`
-  the brains to the names the user uses. Slide files that hold several
-  sections (`.czi`, `.nd2`, `.lif`, `.vsi`, `.svs`, `.ndpi`, OME-Zarr,
-  multi-image OME-TIFF) and QuPath projects (a folder with `project.qpproj`)
-  are added the same way: `add` converts each section into its own OME-TIFF
-  in the project's `converted/` folder first (about half a minute per large
-  scan; the first `.vsi` downloads Java and Bio-Formats once), uses the pixel
-  size set in QuPath for a QuPath image, and names each file it left out in
-  `warnings`. Never convert slides yourself. Tell the user to check the brains in
-  the LangSlice window before anything runs: they can drag images between
-  brains there.
+- The user talks about an experiment, or names images or folders of images,
+  and no project: find the images (look in the folders they name or
+  describe; ask where they are only when you cannot find them), make the
+  project in the experiment's own folder unless they name another (`new`),
+  `add` the images or folders (without `--brain` they
+  are grouped into proposed brains by the name before the section number,
+  else by folder). Slide files that hold several sections (`.czi`, `.nd2`,
+  `.lif`, `.vsi`, `.svs`, `.ndpi`, OME-Zarr, multi-image OME-TIFF) and QuPath
+  projects (a folder with `project.qpproj`) are added the same way: `add`
+  converts each section into its own OME-TIFF in the project's `converted/`
+  folder first (about half a minute per large scan; the first `.vsi` downloads
+  Java and Bio-Formats once), uses the pixel size set in QuPath for a QuPath
+  image, and names each file it left out in `warnings`. Never convert slides
+  yourself. Check that each proposed brain is one animal: `move`
+  and `rename` until the brains carry the names the user uses. Tell them the
+  brains are on the window's Brains & images step, where they can drag images
+  between brains.
 
-Fill what the project still lacks; ask, in one message, only what the user's
-message, the project and the files do not answer:
+Fill what the project still lacks from what you can read first: the user's
+messages, the files' tags and sizes, files beside the images (a metadata
+sheet, a microscope's export, a dataset's description) and, for public data,
+its source's records. Ask, in one message, only what that does not answer:
 
 1. **Section thickness**, in um (`set --thickness-um`).
 2. **Section interval**: the distance from one section to the next, in um, or
@@ -75,10 +90,15 @@ message, the project and the files do not answer:
    (`set --brain NAME --registration FILE`: QuickNII or VisuAlign JSON/XML,
    DeepSlice CSV/JSON/XML, or a LangSlice `registration.json`).
 
+5. **Pixel size**, the micrometres per pixel of the scans, for every file in
+   `pixel_size_unknown` (`set --pixel-size-um`; per file with `--brain` when
+   a brain's files differ). Files whose tags give it are not listed; PNG and
+   JPEG files never give it. An image saved smaller than the scan has the
+   scan's size times the shrink: say the number you will set and how you got
+   it. Launch nothing while a file is listed.
+
 A brain that differs from the rest (another thickness, atlas or cutting plane)
-takes `set --brain NAME` with that setting. The pixel size comes from the files'
-tags; ask for it (`set --pixel-size-um`) only when `prepare` or `launch` says a
-file has none.
+takes `set --brain NAME` with that setting.
 
 **Agents.** The user gives each agent its brains, in the window or by telling
 you (`assign BRAIN --agent NAME [--model M] [--effort E]`). A brain no agent has
@@ -128,6 +148,12 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 - Look at the pictures the brain saved (`views/`, paths in `artifacts`) with read_file,
   and tell the user in plain words what looks right and what does not. If a
   picture and a number disagree, say so.
+- Check that the subagent kept to what was asked. Nothing in LangSlice refuses
+  a write for a step left out of `tasks` or for the user's instructions: they
+  reach the subagent as sentences, and you hold it to them. Each section's
+  `BRAIN_FOLDER/sections/<name>/history.jsonl` lists every registration it
+  held, so a kept position or transform that changed shows there. If one did,
+  tell the user and relaunch with a brief to put it back.
 - Changes the user asks for go through another subagent run on the brain's
   agent (step 2), with your brief of what to change after the launch prompt.
 - Comments the user left in the LangSlice window (its Review: a box drawn on

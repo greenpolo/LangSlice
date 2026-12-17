@@ -15,7 +15,7 @@ from langslice.core.maps.section_maps import (
     placement_problem,
     section_frame,
 )
-from langslice.core.stack.section import INITIAL, Section
+from langslice.core.stack.section import INITIAL, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
@@ -232,7 +232,7 @@ def _in_view(frame: npt.NDArray[np.float64], corners: Corners | None) -> Corners
     return _as_corners(view, digits=5)
 
 
-def section_corners(workspace: Workspace, state: Stack, section: Section) -> Corners | None:
+def section_corners(workspace: Workspace, state: Stack, section: SectionRecord) -> Corners | None:
     """Find where the corners of a section's thumbnail sit in the atlas."""
     if section.position_source == INITIAL:
         return None

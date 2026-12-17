@@ -27,7 +27,7 @@ from langslice.core.pictures.scale import (
 )
 from langslice.core.sections.images import SectionLook
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
-from langslice.core.stack.section import Angles, Section
+from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, filename_stem
 from langslice.core.workspace import Workspace
 
@@ -575,7 +575,7 @@ class Positioned:
 def section_extent(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
 ) -> tuple[tuple[float, float], float, float]:
     """``((width, height) um, working um/px, finest um/px)`` of *record*'s whole picture."""
     working_um = section_um_per_px(ws, state, record)
@@ -600,7 +600,7 @@ def atlas_extent(
     return (picture.width * voxel, picture.height * voxel)
 
 
-def label_candidates(record: Section) -> tuple[str, ...]:
+def label_candidates(record: SectionRecord) -> tuple[str, ...]:
     """A section's first-line labels, longest first."""
     return tuple(dict.fromkeys((tile_label(record), record.id, filename_stem(record.id))))
 
@@ -608,10 +608,10 @@ def label_candidates(record: Section) -> tuple[str, ...]:
 def positioning_pictures(
     ws: Workspace,
     state: Stack,
-    records: Sequence[Section],
+    records: Sequence[SectionRecord],
     positions_mm: Sequence[float],
     *,
-    look_of: Callable[[Section], SectionLook],
+    look_of: Callable[[SectionRecord], SectionLook],
     atlas_look: Look,
     angles: Angles,
     tile_edge: int,

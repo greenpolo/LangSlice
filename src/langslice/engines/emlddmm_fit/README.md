@@ -48,8 +48,7 @@ in-plane part and `meta` records the largest bend off its plane (`off_plane_um`)
 `plane="free"` (with `fit="both"`) also frees the stack's plane (`lock_slice_axis` off): the
 plane is read as in the plane fit and each section's warped points are projected onto its plane
 there, a deformation held at the plane with the section's position; write them with
-`angles=proposals[0].at_angles`. A section left out of the stack or whose answer
-is frozen is in the answer's `.failed`. `kernel_um` is emlddmm's `a`; `iterations` are
+`angles=proposals[0].at_angles`. A section left out of the stack is in the answer's `.failed`. `kernel_um` is emlddmm's `a`; `iterations` are
 the 200 um scale's steps (the 100 and 50 um scales take half and a quarter, the published
 [100, 50, 25]); `match_sd`, `background_sd`, `artifact_sd`, `background_mean` and
 `artifact_mean` set the five classes' values (None: spreads 1, 2 and 5, the background 1 on a white slide or 0, the artifact 0 on a white slide or the stack's 99.9th percentile). It needs nothing beyond LangSlice's own

@@ -46,7 +46,7 @@ def outcome(result: Any) -> str:
 
 
 def turned(job: Any, section: str, turn: dict[str, Any]) -> Any:
-    """The section's whole in-plane transform set by *turn*'s knobs, as a
+    """The section's whole in-plane transform set by *turn*'s affine parameters, as a
     script writes it."""
     flip = -1.0 if turn.get("flip") else 1.0
     return job.write(
@@ -55,7 +55,7 @@ def turned(job: Any, section: str, turn: dict[str, Any]) -> Any:
                 rotate_deg=turn.get("rotation_deg", 0.0),
                 scale=(flip * turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
                 shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),
-                start="identity",
+                initial_transform="identity",
             )
         ]
     )
@@ -88,10 +88,10 @@ def test_an_identity_deformation_moves_no_point(turn: dict[str, Any]) -> None:
         assert outcome(moved) == OK, moved
         before = np.asarray(job.section_maps(section).coords, dtype=float)
         frame = job.context.section(section)
-        width, height = frame.fit_size
+        width, height = frame.fixed_size
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
-        still = (points @ np.vstack([frame.fit_to_native, [0.0, 0.0, 1.0]]).T)[..., :2].astype(
+        still = (points @ np.vstack([frame.fixed_to_moving, [0.0, 0.0, 1.0]]).T)[..., :2].astype(
             np.float32
         )
         written = job.write([job.section(section).deformation_from(still, note="identity")])

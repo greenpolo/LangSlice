@@ -85,8 +85,8 @@ def _to_native(pair: Pair, canvas_xy: np.ndarray) -> np.ndarray:
 
 
 def _full_map(section: Section, pair: Pair, matrix: np.ndarray, residual: np.ndarray) -> np.ndarray:
-    """Native atlas px of every fit-grid pixel under SPOmiAlign's full map."""
-    gw, gh = section.fit_size
+    """Native atlas px of every fixed image grid pixel under SPOmiAlign's full map."""
+    gw, gh = section.fixed_size
     ys, xs = np.mgrid[0:gh, 0:gw]
     u = np.stack([xs.ravel(), ys.ravel(), np.ones(xs.size)]).astype(np.float64)
     c = (pair.to_canvas @ u)[:2]
@@ -180,8 +180,8 @@ def spomialign(
     """SPOmiAlign (feature matching with RoMa) on each section at its written placement, every
     section in one model load, as proposals not written: *fit* ``transform`` (an affine, or a rigid
     one with *rigid*) or ``warp`` (a deformation on the section's linear placement, or on the
-    deformation it holds). *mask* is a ``SectionMask`` or a fit-grid array (1 compared), or a dict
-    of them by section id; matches outside it are dropped. *matches* is how many of the most
+    deformation it holds). *mask* is a ``SectionMask`` or a fixed image grid array (1 compared), or
+    a dict of them by section id; matches outside it are dropped. *matches* is how many of the most
     confident matches are fitted; *smoothness_um* the warp's Gaussian sigma; *atlas_window* the
     percentiles of the atlas image inside the brain that map to black ink and to white; *device*
     ``auto`` (the first GPU when torch sees one, else the CPU), ``cpu``, ``cuda`` or a numbered
@@ -273,7 +273,7 @@ def _warp_proposal(
         digest=ready.digest,
         note=note,
         meta={"inputs": ready.inputs, "estimated": None},
-        start="current" if ready.pair.on_grid else "linear",
+        initial_transform="current" if ready.pair.on_grid else "linear",
         settings=settings,
         engine_settings={"matcher": MATCHER, "mode": engine.WARP, "matches": matches},
         engine_version=ENGINE_VERSION,

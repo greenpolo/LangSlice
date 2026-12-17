@@ -106,9 +106,9 @@ class Picture:
             draw.text((2, y + 2), str(y), fill=(*GRID_INK, 255))
         return self.unsaved(image)
 
-    def to_section(self, xy: Any, section: Any, *, grid: str = "fit") -> np.ndarray:
+    def to_section(self, xy: Any, section: Any, *, grid: str = "fixed") -> np.ndarray:
         """Pixels *xy* (``(N, 2)`` ``[x, y]``) of this saved picture as pixels of *section*
-        (``grid`` ``fit`` or ``file``), through the atlas point under each and the section's
+        (``grid`` ``fixed`` or ``file``), through the atlas point under each and the section's
         registration. NaN for a pixel that shows no atlas plane.
         """
         held = self.atlas_um()

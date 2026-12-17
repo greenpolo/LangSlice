@@ -57,7 +57,7 @@ def params_after_grid_step(
 ) -> list[float]:
     """Store a placement found on a resized render as six numbers.
 
-    A fit on a fit grid made at another size than the working frame answers
+    A fit on a fixed image grid made at another size than the working frame answers
     with *step*; the numbers are normalized against the working frame through
     the pixel-centre map the render was placed by, so the placement is drawn
     exactly where the fit found it at every size.

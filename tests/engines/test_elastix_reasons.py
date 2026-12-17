@@ -70,7 +70,7 @@ def test_masks_that_do_not_meet_refuse_the_fit_with_elastixs_reason() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, ["s0.png"])
         section = job.section("s0.png")
-        width, height = section.fit_size
+        width, height = section.fixed_size
         left = np.zeros((height, width), bool)
         left[:, : width // 4] = True
         native = np.asarray(section.plane.sample("annotation"))

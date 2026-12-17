@@ -48,14 +48,14 @@ and discards its work.
 | [`plane`](#plane) | `coronal` | Cutting plane |
 | [`tasks`](#tasks) | all three, minus what `inputs` settles | What the agent does |
 | [`inputs`](#inputs) | none | What is already known per section |
-| [`position.*`](#position-settings) | | Section thickness and interval, spacing rule, guidance, notes |
+| [`position.*`](#position-settings) | | Section thickness, interval and start, guidance, notes |
 | [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, notes |
-| [`nonlinear.*`](#nonlinear-settings) | | Required deformation, notes |
+| [`nonlinear.*`](#nonlinear-settings) | | Notes |
 | [`facts`](#facts) | none | Free-text facts for the agent |
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
 | [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
 | [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
-| [`notes`, `viewer`](#notes-and-viewer) | none, `claude` | Saved in `job.json` beside the spec |
+| [`notes`](#notes) | none | Saved in `job.json` beside the spec |
 
 ## Atlas and plane
 
@@ -253,8 +253,6 @@ mark, a mirrored section can be told only from an oblique cutting angle.
 The agent gives a section a deformation where it improves on the linear
 placement.
 
-## Agent mode
-
 ## Pictures
 
 | Key | Default | Flag | What it does |
@@ -262,7 +260,6 @@ placement.
 | `image_resolution` | `auto` | `--image-resolution` | Long edge of the pictures the agent is shown: `low` 256 px opening tiles and 512 px later pictures; `medium` 384 and 768; `high` 512 and 1024; `auto` opens at 512 and draws later pictures at 1024 unless the agent chooses each picture's size (`resolution`), from 128 px up to its model's largest image. |
 | `preprocess` | `auto` | `--preprocess auto|none` | How each section's `preprocessed` image is made: `auto` blends the channels with local contrast enhancement; `none` takes the file as read, in gray. |
 | `force_view` | off | `--force-view` | The tools that change the registration always return their picture: their `view` argument is not offered. |
-| `host_preprocessing` | none | (hosts only) | `{"mode": "auto"}`: the automatic blend for snapshots sent one page per channel; none: the file through `preprocess`. |
 
 None of these changes your image files. Picture size changes only what the
 agent sees. `preprocessed` is the image the agent sees first
@@ -279,7 +276,7 @@ chooses the model.
 |---|---|---|---|
 | `model` | `gpt-6.1-sol`, or the model saved in `~/.langslice/settings.json` | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
 | `reasoning` | the provider's, or the effort saved with that model | `--reasoning low|medium|high|xhigh|max` | Reasoning effort, for models that expose one. |
-| `debrief` | on, on every door | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
+| `debrief` | on | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
 
 ## Folders
 
@@ -290,17 +287,11 @@ chooses the model.
 | `job_dir` | `<images>/langslice` | `--job-dir PATH` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
 | `resume` | on | `--no-resume` | Continue the job in the folder. Off: start over. |
 
-## Notes and viewer
+## Notes
 
-Two keys of `job.json` sit beside the spec rather than in it.
-
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `notes` | none | `--notes TEXT` (`init` only) | Your notes for the job, given to the registration agent by every door. |
-| `viewer` | `claude` | `--viewer claude|codex|openai` (`init` only) | Which model reads the agent CLI's pictures; it sets their largest size (2000 px for Claude, 2048 px for Codex and OpenAI). |
-
-Write your instructions for the agent in `notes`. Give `--viewer codex` when
-a Codex agent works through the command line.
+`notes` in `job.json` sits beside the spec rather than in it: your notes for
+the job, given to the registration agent by every door (`--notes TEXT`,
+`init` only).
 
 ## The machine
 
@@ -310,8 +301,8 @@ settings.
 | Variable | Default | What it does |
 |---|---|---|
 | `LANGSLICE_SLOTS_FOLDER` | `~/.cache/langslice/slots` | The folder of the machine's slots: a lock file per core (`cpu.<n>.lock`) and per GPU slot (`gpu.<n>.lock`), which every LangSlice process takes while it works (`langslice.gpu_turn` takes a GPU slot). |
-| `LANGSLICE_GPU_SLOTS` | the first GPU's memory over 2 GB | How many fits run on the GPU at once. |
+| `LANGSLICE_GPU_SLOTS` | the first GPU's memory over 3.5 GB (a fit's 2 GB and its process's 1.5 GB) | How many fits run on the GPU at once. |
 | `LANGSLICE_CPU_CORES` | the cores the process may use | The core count; `1` runs every section in turn, in the calling process. |
-| `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. |
+| `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. A fit that leaves CUDA unusable in the service (an illegal instruction or memory access, not running out of memory) ends that service, and the next fit starts a fresh one. |
 | `LANGSLICE_SERVICE_FOLDER` | `~/.cache/langslice/service` | The engine service's address, start lock and log. |
 | `LANGSLICE_LIBRARY` | unset | The folder holding a process's own copy of the library (its `langslice/`). The one engine service runs that process's fits in a worker process of the copy, which takes the fit's slots itself: one worker per copy content, shared by identical copies, a fresh one after an edit; at most four wait idle, each for up to five minutes. A copy that cannot load a fit fails it with the copy's file named. |

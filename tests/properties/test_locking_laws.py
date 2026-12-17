@@ -295,7 +295,9 @@ def answer(write: Callable[[], Any]) -> dict[str, Any]:
 def turn_to(job: Any, section: str, value: float) -> dict[str, Any]:
     """The section turned *value* degrees from the identity, as a script writes it."""
     return answer(
-        lambda: job.write([job.section(section).adjusted(rotate_deg=value, start="identity")])
+        lambda: job.write(
+            [job.section(section).adjusted(rotate_deg=value, initial_transform="identity")]
+        )
     )
 
 

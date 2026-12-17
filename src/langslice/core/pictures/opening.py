@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw
 from langslice.core.pictures.captions import angles_label, caption
 from langslice.core.pictures.scale import atlas_at, pair_scale, section_at
 from langslice.core.pictures.sizes import opening_edge
-from langslice.core.stack.section import INITIAL, Section
+from langslice.core.stack.section import INITIAL, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.runtime.machine import io_threads
@@ -29,13 +29,6 @@ IMAGE_LIMITS: dict[str, tuple[int, int]] = {
 }
 DEFAULT_IMAGE_LIMIT = (OPENAI_MAX_IMAGE_EDGE, OPENAI_MAX_IMAGE_PATCHES)
 VIEW_EDGES: dict[str, int] = {"anthropic-api": CLAUDE_MAX_VIEW_EDGE}
-
-VIEWER_LIMITS: dict[str, tuple[tuple[int, int], int]] = {
-    "claude": (CLAUDE_IMAGE_LIMIT, CLAUDE_MAX_VIEW_EDGE),
-    "codex": (DEFAULT_IMAGE_LIMIT, OPENAI_MAX_IMAGE_EDGE),
-    "openai": (DEFAULT_IMAGE_LIMIT, OPENAI_MAX_IMAGE_EDGE),
-}
-DEFAULT_VIEWER = "claude"
 
 COLUMN_GAP = 6
 SEPARATOR_PX = 2
@@ -55,7 +48,7 @@ def strip_layout(edge: int, tile_edge: int) -> tuple[int, int]:
     return count, max(16, tile)
 
 
-def tile_label(record: Section) -> str:
+def tile_label(record: SectionRecord) -> str:
     """The section's filename plus short correction flags (no damage note)."""
     flags = []
     if record.rotation_deg:
@@ -68,7 +61,7 @@ def tile_label(record: Section) -> str:
 
 
 def pair_tiles(
-    ctx: Workspace, state: Stack, record: Section, position_mm: float, tile: int
+    ctx: Workspace, state: Stack, record: SectionRecord, position_mm: float, tile: int
 ) -> tuple[Image.Image, Image.Image]:
     """``(section, atlas)`` tiles drawn at ONE micrometres per pixel, the larger at most *tile*."""
     shown, working = pair_scale(ctx, state, record, position_mm, tile)
@@ -173,7 +166,7 @@ def opening_items(
     count, tile = strip_layout(edge, opening_edge(ctx))
     ordered = list(state.in_order())
 
-    def column(record: Section) -> list[Image.Image]:
+    def column(record: SectionRecord) -> list[Image.Image]:
         position = record.position_mm
         section, atlas = pair_tiles(ctx, state, record, position, tile)
         return [

@@ -44,7 +44,7 @@ SLAB_ORIENTATION = {
     "s1.png": {"flip": False, "rotation_deg": 90},
     "s2.png": {"flip": True, "rotation_deg": 270},
 }
-SLAB_KNOBS = {
+SLAB_PARAMETERS = {
     "s0.png": {"shift_mm": (0.05, -0.03), "rotate_deg": 7.0, "scale": (1.05, 0.97), "shear": 0.04},
     "s1.png": {"shift_mm": (-0.02, 0.04), "rotate_deg": -11.0, "scale": 0.93, "shear": -0.06},
 }
@@ -54,7 +54,7 @@ ALLEN_ORIENTATION = {
     "s226.jpg": {"flip": False, "rotation_deg": 180},
     "s377.jpg": {"flip": False, "rotation_deg": 90},
 }
-ALLEN_KNOBS = {
+ALLEN_PARAMETERS = {
     "s077.jpg": {"shift_mm": (0.1, 0.0), "rotate_deg": 3.0, "scale": 1.02, "shear": 0.0},
     "s149.jpg": {"shift_mm": (-0.2, 0.1), "rotate_deg": -4.0, "scale": (0.98, 1.03), "shear": 0.03},
     "s226.jpg": {"shift_mm": (0.0, 0.15), "rotate_deg": 2.0, "scale": 1.0, "shear": -0.02},
@@ -75,15 +75,18 @@ def bent(section: Any) -> np.ndarray:
     return held
 
 
-def place(job: Any, knobs: dict[str, dict[str, Any]], angles: tuple[float, float]) -> None:
-    """Write the stack's angles and each section's in-plane knobs."""
+def place(job: Any, parameters: dict[str, dict[str, Any]], angles: tuple[float, float]) -> None:
+    """Write the stack's angles and each section's in-plane affine parameters."""
     names = [section.id for section in job.sections]
     assert job.write(
         [job.section(name).placed_at(job.section(name).position_mm) for name in names],
         angles=angles,
     ).ok
     moved = job.write(
-        [job.section(name).adjusted(start="identity", **held) for name, held in knobs.items()]
+        [
+            job.section(name).adjusted(initial_transform="identity", **held)
+            for name, held in parameters.items()
+        ]
     )
     assert moved.ok and all(row["status"] == "ok" for row in moved.rows), moved
 
@@ -97,7 +100,7 @@ def deform(job: Any, name: str) -> None:
 @contextmanager
 def slab() -> Iterator[Any]:
     with slab_job(positions=POSITIONS, orientation=SLAB_ORIENTATION) as job:
-        place(job, SLAB_KNOBS, SLAB_ANGLES)
+        place(job, SLAB_PARAMETERS, SLAB_ANGLES)
         deform(job, DEFORMED["slab"])
         yield job
 
@@ -105,7 +108,7 @@ def slab() -> Iterator[Any]:
 @contextmanager
 def allen() -> Iterator[Any]:
     with allen_job(positions=allen_positions(), orientation=ALLEN_ORIENTATION) as job:
-        place(job, ALLEN_KNOBS, ALLEN_ANGLES)
+        place(job, ALLEN_PARAMETERS, ALLEN_ANGLES)
         deform(job, DEFORMED["allen"])
         yield job
 
@@ -132,26 +135,26 @@ def matrices(job: Any, name: str) -> dict[str, Any]:
     record = state.by_id(name)
     frame = section_frame(state, workspace, record)
     return {
-        "section_frame.atlas_to_fit": frame.placement.plane_to_pixels(frame.fit_mm_per_px),
+        "section_frame.atlas_to_fit": frame.placement.plane_to_pixels(frame.spacing_mm),
         "section_frame.mm_to_native": frame.placement.section_to_plane.matrix,
-        "section_frame.fit_mm_per_px": frame.fit_mm_per_px,
+        "section_frame.fit_mm_per_px": frame.spacing_mm,
     }
 
 
 def points(job: Any, name: str) -> dict[str, Any]:
     """Where a few points of section *name* go, between its frames and the atlas."""
     section = job.section(name)
-    on_fit = sample_points(section.fit_size)
-    on_file = section.map_points(on_fit, src="fit", dst="file")
-    atlas_um = section.map_points(on_fit, src="fit", dst="atlas_um")
+    on_fit = sample_points(section.fixed_size)
+    on_file = section.transform_points(on_fit, src="fixed", dst="file")
+    atlas_um = section.transform_points(on_fit, src="fixed", dst="atlas_um")
     inside = np.isfinite(atlas_um).all(axis=1)
     return {
-        "fit_to_native": section.map_points(on_fit, src="fit", dst="native"),
+        "fit_to_native": section.transform_points(on_fit, src="fixed", dst="native"),
         "fit_to_file": on_file,
         "fit_to_atlas_um": atlas_um,
         "file_to_atlas_um": section.to_atlas_um(on_file, grid="file"),
-        "atlas_um_to_fit": section.map_points(atlas_um[inside], src="atlas_um", dst="fit"),
-        "fit_to_native_matrix": section.fit_to_native,
+        "atlas_um_to_fit": section.transform_points(atlas_um[inside], src="atlas_um", dst="fixed"),
+        "fit_to_native_matrix": section.fixed_to_moving,
     }
 
 
