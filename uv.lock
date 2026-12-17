@@ -2017,6 +2017,7 @@ dependencies = [
     { name = "simpleitk" },
     { name = "tensorflow", marker = "platform_machine == 'arm64' or sys_platform != 'darwin'" },
     { name = "tf-keras", marker = "platform_machine == 'arm64' or sys_platform != 'darwin'" },
+    { name = "threadpoolctl" },
     { name = "tifffile" },
     { name = "tiffslide" },
     { name = "torch" },
@@ -2086,6 +2087,7 @@ requires-dist = [
     { name = "sympy", marker = "extra == 'dev'", specifier = ">=1.12" },
     { name = "tensorflow", marker = "platform_machine == 'arm64' or sys_platform != 'darwin'", specifier = "==2.21.*" },
     { name = "tf-keras", marker = "platform_machine == 'arm64' or sys_platform != 'darwin'", specifier = "==2.21.*" },
+    { name = "threadpoolctl" },
     { name = "tifffile" },
     { name = "tiffslide", specifier = ">=3.0.1" },
     { name = "torch", specifier = ">=2.3" },
@@ -4111,6 +4113,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/76/80/b005b59f9ccdbabc1b6cd07ca1126cbd4d902288438f0c00072f91a43c6f/tf_keras-2.21.0.tar.gz", hash = "sha256:f9af0f2546cd5532de0fae7a481f34a1ca2253737d4cd1000f6b713dc733f770", size = 1255377, upload-time = "2026-03-18T22:12:02.103Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c5/d2/5220e3b93444f1c57c092ab5eb2c30cdc762a6e412234750f2d6a85b3769/tf_keras-2.21.0-py3-none-any.whl", hash = "sha256:f858bf3d97f892304e7fbcf5eb0942ed91674e27204f940a85de8c93cf07fe62", size = 1694939, upload-time = "2026-03-18T22:12:00.662Z" },
+]
+
+[[package]]
+name = "threadpoolctl"
+version = "3.8.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/56/97/b4748951a683e369513691c8eea33d100298d556308dcb0ab66b132a67f0/threadpoolctl-3.8.0.tar.gz", hash = "sha256:01080674ad7ac6182429c918a79de92da789bb448acc02fc0b620b1abd6b6137", size = 39424, upload-time = "2026-11-05T11:08:51.112Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/54/1b/831f2de4840a25db1dd7b1afea433ccafe6bb10aca07e13264f2079462d0/threadpoolctl-3.8.0-py3-none-any.whl", hash = "sha256:f1b49c82704d50f13ffae019c727b0fa4f6791a58f48f06a09c45face1be66da", size = 32091, upload-time = "2026-11-05T11:08:49.773Z" },
 ]
 
 [[package]]

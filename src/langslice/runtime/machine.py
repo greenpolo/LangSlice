@@ -18,6 +18,7 @@ from langslice.runtime.processes import process_alive
 
 CORES_VARIABLE = "LANGSLICE_CPU_CORES"
 SHARERS_FOLDER_VARIABLE = "LANGSLICE_SHARERS_FOLDER"
+OPENBLAS_VARIABLE = "OPENBLAS_NUM_THREADS"
 GIB = 2**30
 
 
@@ -248,3 +249,22 @@ def simpleitk_threader() -> Threader:
     import SimpleITK as sitk
 
     return sitk.ProcessObject
+
+
+def openblas_on_one_thread() -> None:
+    """Run OpenBLAS, numpy's and SciPy's BLAS, on one thread in this process and its children,
+    unless ``OPENBLAS_NUM_THREADS`` already says how many.
+
+    LangSlice fits sections on threads, and on Windows OpenBLAS (0.3.30 and 0.3.31) crashes the
+    process with an access violation when several Python threads run its threaded routines at
+    once. A library loaded later reads the variable; one already loaded is set from this
+    thread, the one importing LangSlice, where the setting holds for every thread (set from
+    another thread it does not).
+    """
+    if OPENBLAS_VARIABLE in os.environ:
+        return
+    os.environ[OPENBLAS_VARIABLE] = "1"
+    if "numpy" in sys.modules or "scipy" in sys.modules:
+        from threadpoolctl import ThreadpoolController
+
+        ThreadpoolController().select(internal_api="openblas").limit(limits=1)

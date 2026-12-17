@@ -41,6 +41,10 @@ dependencies = [
     "numpy",
     "opencv-python-headless",
     "scipy",
+    # Sets numpy's and SciPy's OpenBLAS, already loaded, to one thread when LangSlice is imported
+    # (langslice.runtime.machine.openblas_on_one_thread): several Python threads in its threaded
+    # routines at once crash the process on Windows.
+    "threadpoolctl",
     "Pillow",
     "tifffile",
     # Codecs for compressed TIFFs (LZW, Deflate, JPEG and others): tifffile
