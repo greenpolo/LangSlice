@@ -78,10 +78,12 @@ export type RunState = {
   loaded: boolean;
   focus: string[] | null;    // the agent's focus: its latest followed call's sections
   focusCall: string | null;
+  focusAt: number;           // when the focus last changed, on the window's clock
   calls: Call[];             // in order
   words: Words | null;       // the agent's latest words
   axis: Axis | null;
   strip: Strip | null;
+  unreadable: string | null; // why the job's folder cannot be read (the strip's refusal), else null
   comments: Comment[];
   log: Entry[];              // the run so far, in order (at most LOG_MAX entries)
   seen: Seen[];              // the pictures the agent saw, in order
@@ -110,7 +112,7 @@ function seen(call: Call, shown: { number: number; sections: string[]; zoom: num
 
 let state: RunState = {
   connected: false, jobs: null, home: '', job: null, status: '', sentence: '', model: '',
-  rows: [], loaded: false, focus: null, focusCall: null, calls: [], words: null, axis: null, strip: null, comments: [],
+  rows: [], loaded: false, focus: null, focusCall: null, focusAt: 0, calls: [], words: null, axis: null, strip: null, unreadable: null, comments: [],
   log: [], seen: [], header: {},
 };
 const listeners = new Set<() => void>();
@@ -149,7 +151,7 @@ function select(index: number) {
   claims = new Map(); loose = new Map();
   set({
     job: index, status: '', sentence: '', model: '', rows: [], loaded: false, focus: null,
-    focusCall: null, calls: [], words: null, axis: null, strip: null, comments: [], log: [], seen: [], header: {},
+    focusCall: null, focusAt: 0, calls: [], words: null, axis: null, strip: null, unreadable: null, comments: [], log: [], seen: [], header: {},
   });
   const params = new URLSearchParams(location.hash.slice(1));
   params.set('job', String(index));
@@ -230,6 +232,7 @@ function take(snap: any) {
         if (typeof item.done === 'number') call.done = item.done;
         if (item.code) { call.code = item.code; call.file = item.file; call.diff = Boolean(item.diff); }
         if (item.phase === 'start' && item.at) call.at = item.at;
+        if (item.phase === 'end' && item.name === 'script' && item.title) call.title = item.title;
         if (item.phase === 'start') call.seenAt ??= catchingUp ? Date.parse(item.at ?? '') : Date.now();
         if (item.phase === 'end' && item.at) call.doneAt = item.at;
         // The pictures a call's end names are its own, whether they came before or after.
@@ -294,6 +297,7 @@ function take(snap: any) {
   if (JSON.stringify(focus) !== JSON.stringify(state.focus) || (snap.focus?.call ?? null) !== state.focusCall) {
     patch.focus = focus;
     patch.focusCall = snap.focus?.call ?? null;
+    patch.focusAt = Date.now();
   }
   const word = snap.status?.word || '';
   if (word !== state.status) patch.status = word;
@@ -308,12 +312,19 @@ function take(snap: any) {
 }
 
 // The words the bubble says: an entry's first paragraph, without markdown marks.
+// The first paragraph of prose: markdown headings are left out, list markers and code and
+// bold marks taken off.
 function firstParagraph(text: string): string {
-  const block = text.split(/\n\s*\n/).find(b => b.trim()) || '';
+  const heading = /^\s*#{1,6}\s/;
+  const raw = text.split(/\n\s*\n/).filter(b => b.trim());
+  const prose = raw.map(b => b.split('\n').filter(l => !heading.test(l)).join('\n')).filter(b => b.trim());
+  const block = prose[0] ?? raw[0] ?? '';
   return block.split('\n').map(l => l.replace(/^#{1,6}\s+|^\s*([-*]|\d+\.)\s+/, '')).join(' ')
     .replace(/`([^`]+)`/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').trim();
 }
 
+// A job folder that could not be read is asked about again this often, so a fixed one comes back.
+const UNREADABLE_AGAIN_MS = 4000;
 let lastStrip = 0, stripTimer = 0, stripBusy = false;
 async function fetchStrip() {
   const job = state.job;
@@ -327,10 +338,17 @@ async function fetchStrip() {
   lastStrip = Date.now();
   try {
     const r = await fetch(`jobs/${job}/strip`, { cache: 'no-store' });
+    if (!r.ok && r.status !== 503 && job === state.job) {
+      const said = await r.json().catch(() => null);
+      const why = typeof said?.error === 'string' ? said.error : `the server answered ${r.status}`;
+      if (why !== state.unreadable) set({ unreadable: why });
+      if (!stripTimer) stripTimer = window.setTimeout(() => { stripTimer = 0; lastStrip = 0; fetchStrip(); }, UNREADABLE_AGAIN_MS);
+    }
     if (r.ok && job === state.job) {
       const info = await r.json();
       const a = info?.axis;
       const patch: Partial<RunState> = {};
+      if (state.unreadable) patch.unreadable = null;
       if (a && JSON.stringify(a) !== JSON.stringify(state.axis)) patch.axis = a;
       if (info && Array.isArray(info.atlas)) {
         const strip: Strip = { step_mm: info.step_mm, atlas: info.atlas, angles: info.angles || '', sections: info.sections || [], ground: info.ground || [0, 0, 0] };

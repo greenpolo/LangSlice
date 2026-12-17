@@ -56,8 +56,8 @@ class Hatch:
     mark's edge at *edge_alpha*."""
 
     colour: Rgb
-    alpha: float = 0.3
-    edge_alpha: float = 0.55
+    alpha: float = 0.16
+    edge_alpha: float = 0.4
     spacing: float = 9.0
     width_share: float = 0.2
     min_spacing: int = 5

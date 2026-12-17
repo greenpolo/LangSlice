@@ -396,7 +396,8 @@ class JobWatcher:
         if item is None:
             return
         self.open_tools.pop(key, None)
-        self._append({**item, "phase": "end", "failed": failed, "at": at})
+        title = f"Ran {item['file']}"
+        self._append({**item, "phase": "end", "failed": failed, "at": at, "title": title})
 
     def _append(self, item: dict[str, Any]) -> None:
         item["seq"] = len(self.items) + 1

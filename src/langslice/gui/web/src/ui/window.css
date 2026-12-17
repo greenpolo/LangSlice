@@ -46,6 +46,7 @@ a { color: inherit; text-decoration: none; }
 .tile-name { overflow: hidden; }
 .tile-id { color: var(--name); font-weight: var(--weight-strong); }
 .stage-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+.stage-problem { padding: 0 15%; text-align: center; color: var(--name); }
 
 .ghost-button {
   display: inline-flex; align-items: center; gap: 6px; height: 31px; padding: 0 10px;

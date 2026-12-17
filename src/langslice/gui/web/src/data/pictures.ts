@@ -13,7 +13,8 @@ const AGAIN_MS = 700;
 type Waiting = { url: string; rank: number; tries: number; done: ((img: HTMLImageElement | null) => void)[] };
 
 const ready = new Map<string, HTMLImageElement>();
-// Each section's newest picture at any size: shown at once while the exact one comes.
+// Each section's newest picture at any size, by job and section (brains often share file
+// names): shown at once while the exact one comes.
 const newest = new Map<string, HTMLImageElement>();
 // The sizes pictures are drawn at, so a section shown a little smaller keeps its picture.
 const EDGES = [256, 512, 768, 1024, 1280];
@@ -25,8 +26,17 @@ export function snapEdge(width: number): number {
 }
 
 // A section's newest picture, whatever its size or registration; null before any.
-export function newestOf(id: string): HTMLImageElement | null {
-  return newest.get(id) ?? null;
+export function newestOf(job: number, id: string): HTMLImageElement | null {
+  return newest.get(`${job}/${id}`) ?? null;
+}
+
+// The width over the height of the pictures of these sections drawn so far (their median),
+// or *fallback* before any: a sagittal brain's sections are wider than a coronal one's.
+export function aspectOf(job: number, ids: string[], fallback: number): number {
+  const shapes = ids.map(id => newest.get(`${job}/${id}`)).filter((img): img is HTMLImageElement => Boolean(img?.naturalHeight))
+    .map(img => img.naturalWidth / img.naturalHeight).sort((a, b) => a - b);
+  if (!shapes.length) return fallback;
+  return Math.min(2.4, Math.max(0.6, shapes[Math.floor(shapes.length / 2)]));
 }
 const flying = new Map<string, Waiting>();
 let queue: Waiting[] = [];
@@ -94,12 +104,12 @@ function finish(item: Waiting, img: HTMLImageElement | null) {
   for (const done of item.done) done(img);
 }
 
-// The section a whole overlay or its tissue is of; null for a thumbnail or another part,
+// The job and section a whole overlay or its tissue is of; null for a thumbnail or another part,
 // which never stands in for a section's picture.
 function sectionOf(url: string): string | null {
-  const m = url.match(/render\/overlay\/([^?]+)/);
-  if (!m || /[?&]part=(borders|marks)/.test(url)) return null;
-  return decodeURIComponent(m[1]);
+  const m = url.match(/jobs\/(\d+)\/render\/overlay\/([^?]+)/);
+  if (!m || /[?&]part=(borders|marks|regions)/.test(url)) return null;
+  return `${m[1]}/${decodeURIComponent(m[2])}`;
 }
 
 // The address of a section's picture under its current registration.

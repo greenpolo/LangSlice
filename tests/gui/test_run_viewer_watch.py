@@ -204,7 +204,9 @@ def test_a_scripts_run_shows_its_code_and_the_sections_it_wrote(tmp_path: Path) 
         handle.write(_line({"kind": "script_end", "pid": pid, "failed": True, "at": "x"}))
     watcher.poll(force=True)
     ended = [i for i in watcher.items if i["kind"] == "tool" and i["phase"] == "end"]
-    assert [(i["key"], i["failed"]) for i in ended] == [(f"script:{pid}", True)]
+    assert [(i["key"], i["failed"], i["title"]) for i in ended] == [
+        (f"script:{pid}", True, "Ran warp.py")
+    ]
     assert watcher.doing() is None
 
 

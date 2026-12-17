@@ -111,6 +111,14 @@ def port_in_use(exc: OSError) -> bool:
     return exc.errno == errno.EADDRINUSE
 
 
+class _LoopbackServer(ThreadingHTTPServer):
+    """The window's HTTP server. Windows lets a second server bind a port another one holds when
+    the address is reused (``SO_REUSEADDR`` there means sharing it), so there a taken port is
+    refused instead of shared with another window."""
+
+    allow_reuse_address = sys.platform != "win32"
+
+
 class GuiServer:
     """The server of one ``langslice gui`` process; *renders* draws the viewer's pictures."""
 
@@ -190,7 +198,7 @@ class GuiServer:
                 except ConnectionError:
                     pass
 
-        self.http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.http = _LoopbackServer(("127.0.0.1", port), Handler)
         self.http.daemon_threads = True
         self.port = int(self.http.server_port)
         self.url = f"http://127.0.0.1:{self.port}/{self.token}/"

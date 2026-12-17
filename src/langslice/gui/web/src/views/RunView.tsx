@@ -29,8 +29,8 @@ import { Journal } from './Journal';
 import './run.css';
 
 const DWELL_MS = 2200;     // a group of pictures stays at least this long before the next
-const LINGER_MS = 3200;    // the editor stays open this long after its script ends
-const BEHIND_MS = 2500;    // a script the agent moved on from this long after it began is in the background
+const LINGER_MS = 12000;   // the editor stays open this long after its script ends, so a run of scripts keeps it docked
+const BEHIND_MS = 6000;    // a script the agent moved on from this long after it began is in the background
 const LOOKING_MS = 9000;   // "Looking at" says what the stage shows for this long after
 const GIVEN_UP_MS = 6 * 3600 * 1000;
 const GAP = 14;
@@ -78,6 +78,7 @@ export function RunView({ taken, onTake, onPictures }: {
   useEffect(() => lookAway, []);
   const band = useBand(voice?.height ?? 0);
   const room = box ? { width: box.width, height: box.height, voice: band } : null;
+  const unreadable = useRun(s => s.unreadable);
   const chooseBrain = (index: number) => {
     personChose = true;
     if (index === job) take({ kind: 'sections' });
@@ -96,7 +97,9 @@ export function RunView({ taken, onTake, onPictures }: {
             </motion.button>
           )}
         </AnimatePresence>
-        {!taken && room && job !== null && <AgentStage job={job} scene={scene} room={room} tray={scene.pictures.length > 0} onSection={id => take({ kind: 'section', id })} />}
+        {!taken && room && job !== null && (unreadable
+          ? <p className="stage-loading stage-problem" role="alert">This brain's folder can't be read: {unreadable}</p>
+          : <AgentStage job={job} scene={scene} room={room} tray={scene.pictures.length > 0} onSection={id => take({ kind: 'section', id })} />)}
         <AnimatePresence>
           {!taken && room && scene.pictures.length > 0 && <SeenTray key="tray" scene={scene} onOpen={() => take({ kind: 'seen', urls: scene.pictures })} />}
         </AnimatePresence>
@@ -165,8 +168,6 @@ function useScene(job: number | null): Scene {
   return { pictures: shown.urls, group: shown.group, groupAt: shown.at, editor, behind, running, now };
 }
 
-// The latest value, held: a new one replaces the shown one only once that has been up for
-// *ms*, so a burst of groups reads as steps.
 // The height kept for the voice: the tallest it has been on this job, so the sections do not
 // move each time the agent speaks and its bubble is briefly shorter or gone.
 function useBand(height: number): number {
@@ -175,6 +176,8 @@ function useBand(height: number): number {
   return most.current;
 }
 
+// The latest value, held: a new one replaces the shown one only once that has been up for
+// *ms*, so a burst of groups reads as steps.
 function useDwell<T extends { group: string }>(latest: T, ms: number): T {
   const [shown, setShown] = useState(latest);
   const since = useRef(0);
@@ -212,13 +215,15 @@ function grid(n: number, area: Rect, aspect: number): Rect[] {
 }
 
 // The sections the agent works on: the latest it wrote, fit or named, every section before
-// it names any, and every section once it submitted; between tool calls, the sections its
-// words name.
+// it names any, and every section once it submitted; the sections its words name between
+// tool calls, or when it spoke since the focus last moved (a script runs behind it for long).
 function useWanted(): string[] {
   const rows = useRun(s => s.rows);
   const focus = useRun(s => s.focus);
   const done = useRun(s => s.status === 'Submitted');
   const named = useRun(s => s.words?.pointed?.sections ?? NONE);
+  const saidAt = useRun(s => s.words?.seenAt ?? 0);
+  const focusAt = useRun(s => s.focusAt);
   const busy = useRun(s => s.calls.some(c => c.running));
   return useMemo(() => {
     const all = rows.map(r => r.id);
@@ -226,10 +231,10 @@ function useWanted(): string[] {
     if (done) return all;
     const known = new Set(all);
     const spoken = named.filter(id => known.has(id));
-    if (!busy && spoken.length) return spoken;
+    if (spoken.length && (!busy || saidAt > focusAt)) return spoken;
     const working = [...new Set((focus ?? []).filter(id => known.has(id)))];
     return working.length ? working : all;
-  }, [rows, focus, done, named, busy]);
+  }, [rows, focus, done, named, busy, saidAt, focusAt]);
 }
 
 function AgentStage({ job, scene, room, tray, onSection }: { job: number; scene: Scene; room: Room; tray: boolean; onSection: (id: string) => void }) {
@@ -409,16 +414,15 @@ function Voice({ voiceRef, scene }: { voiceRef: (el: HTMLDivElement | null) => v
 function doingLine(scene: Scene, done: boolean, sentence: string): { text: string; clock?: string; error?: string; busy: boolean } {
   if (done) return { text: 'Submitted', busy: false };
   const e = scene.editor;
-  if (e) {
-    if (e.diff) return { text: `Changing ${e.file || 'a file'}`, busy: true };
-    if (e.running) return { text: `Running ${e.file || 'a script'}`, clock: clock((scene.now - (e.seenAt ?? scene.now)) / 1000), busy: true };
-    return e.failed ? { text: `Ran ${e.file || 'a script'}`, error: 'it failed', busy: true } : { text: `Ran ${e.file || 'a script'}`, busy: true };
-  }
+  if (e?.diff) return { text: `Changing ${e.file || 'a file'}`, busy: true };
+  if (e?.running) return { text: `Running ${e.file || 'a script'}`, clock: clock((scene.now - (e.seenAt ?? scene.now)) / 1000), busy: true };
   const n = scene.pictures.length;
-  const lookedAt = scene.groupAt && scene.now - scene.groupAt < LOOKING_MS && (!scene.running || (scene.running.seenAt ?? 0) <= scene.groupAt);
+  const lookedAt = scene.groupAt && scene.now - scene.groupAt < LOOKING_MS && (!scene.running || (scene.running.seenAt ?? 0) <= scene.groupAt)
+    && (!e || scene.groupAt > (e.endedAt || 0));
   if (n && lookedAt) return { text: n === 1 ? 'Looking at a picture' : `Looking at ${n} pictures`, busy: true };
   const r = scene.running;
   if (r) return { text: r.title, clock: clock((scene.now - (r.seenAt ?? scene.now)) / 1000), busy: true };
+  if (e) return { text: `Ran ${e.file || 'a script'}`, error: e.failed ? 'it failed' : undefined, busy: false };
   return { text: sentence || 'Waiting for the agent', busy: false };
 }
 
