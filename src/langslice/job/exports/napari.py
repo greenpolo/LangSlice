@@ -366,16 +366,19 @@ class Napari:
         files: list[tuple[str, str]] = []
         written: list[str] = []
         downsample: dict[str, int] = {}
-        for record in records:
+        placed.progress(0, len(records))
+        for done, record in enumerate(records, 1):
             try:
                 image = write_section(placed, record, paths[record.id])
             except (OSError, ValueError) as exc:
                 skipped.append({"id": record.id, "reason": str(exc)})
+                placed.progress(done, len(records))
                 continue
             files.append((str(paths[record.id]), "napari_ome_zarr"))
             written.append(record.id)
             if image.downsample > 1:
                 downsample[record.id] = image.downsample
+            placed.progress(done, len(records))
         message = f"{len(written)} sections"
         if downsample:
             message += (

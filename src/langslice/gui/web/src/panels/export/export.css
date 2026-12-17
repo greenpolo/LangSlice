@@ -34,10 +34,13 @@
 .note-actions .button { padding: 4px 12px; font-size: var(--size-sm); }
 .note-progress { position: relative; display: block; height: 2px; overflow: hidden; border-radius: 1px; background: var(--line); }
 .note-progress > span { position: absolute; inset: 0 auto 0 0; width: 30%; border-radius: 1px; background: var(--lavender); animation: progress 1.4s linear infinite; }
+.note-progress.counted { height: 4px; border-radius: 2px; }
+.note-progress.counted > span { animation: none; border-radius: 2px; transition: width var(--dur-quick) ease-out; }
 @keyframes progress { from { translate: -100% 0; } to { translate: 340% 0; } }
 .busy-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lavender); animation: pulse 2.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   .note-progress > span { animation: pulse 2.4s ease-in-out infinite; width: 100%; }
   .busy-dot { animation: none; }
+  .note-progress.counted > span { animation: none; }
 }

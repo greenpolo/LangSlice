@@ -152,17 +152,20 @@ class Fiji:
         written: list[str] = []
         images: dict[str, str] = {}
         regions = 0
-        for record in records:
+        placed.progress(0, len(records))
+        for done, record in enumerate(records, 1):
             try:
                 outlines = section_outlines(placed, record)
             except (OSError, ValueError) as exc:
                 skipped.append({"id": record.id, "reason": str(exc)})
+                placed.progress(done, len(records))
                 continue
             path = folder / f"{layout.section_name(record.id)}.zip"
             regions += write_roi_set(path, outlines.walk())
             files.append((str(path), "fiji_rois"))
             images[str(path)] = str(Path(placed.workspace.image_path(record.id)))
             written.append(record.id)
+            placed.progress(done, len(records))
         return Written(
             path=str(folder),
             message=f"{len(written)} sections, {regions} regions",

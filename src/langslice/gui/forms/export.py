@@ -20,7 +20,7 @@ import langslice
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.refusal import RefusedError
 from langslice.job.exports.abba import MAX_POINTS
-from langslice.job.exports.exporter import Written
+from langslice.job.exports.exporter import Progress, Written
 from langslice.job.exports.formats import EXPORTERS, GROUPS
 
 MIN_LANDMARKS = 100
@@ -43,7 +43,8 @@ class ExportStatus(StrEnum):
 @dataclass(frozen=True)
 class ExportState:
     """One job's last export, as the page reads it: ``state`` (idle, running, done or failed),
-    ``message``, ``skipped`` sections and ``started`` (seconds since the epoch)."""
+    ``message``, ``skipped`` sections, ``started`` (seconds since the epoch), and while a
+    format that writes its sections one by one runs, ``done`` of ``total`` sections."""
 
     state: ExportStatus = ExportStatus.IDLE
     format: str = ""
@@ -52,17 +53,19 @@ class ExportState:
     skipped: int = 0
     started: float = 0.0
     seconds: float = 0.0
+    done: int = 0
+    total: int = 0
 
 
-Runner = Callable[[Path, str, int], Written]
+Runner = Callable[[Path, str, int, Progress], Written]
 
 
-def run_export(folder: Path, kind: str, landmarks: int) -> Written:
-    """Write one export of the job in *folder*."""
+def run_export(folder: Path, kind: str, landmarks: int, progress: Progress) -> Written:
+    """Write one export of the job in *folder*, telling *progress* of each section."""
     with langslice.open_job(folder) as handle:
         if kind == "abba":
-            return handle.export(kind, landmarks=landmarks)
-        return handle.export(kind)
+            return handle.export(kind, progress=progress, landmarks=landmarks)
+        return handle.export(kind, progress=progress)
 
 
 class Exports:
@@ -103,10 +106,18 @@ class Exports:
         ).start()
         return running
 
+    def _progress(self, folder: Path) -> Progress:
+        def heard(done: int, total: int) -> None:
+            with self._lock:
+                now = self._states[folder]
+                self._states[folder] = replace(now, done=done, total=total)
+
+        return heard
+
     def _work(self, folder: Path, kind: str, landmarks: int) -> None:
         started = time.perf_counter()
         try:
-            written = self._run(folder, kind, landmarks)
+            written = self._run(folder, kind, landmarks, self._progress(folder))
             done = ExportState(
                 state=ExportStatus.DONE,
                 format=kind,

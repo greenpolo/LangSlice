@@ -224,14 +224,18 @@ class QuPath:
         written: list[str] = []
         regions = 0
         by_id = {record.id: record for record in placed.state.in_order()}
+        done = 0
+        placed.progress(done, len(placed_ids))
         for project, entries in targets.items():
             files.append((str(project), "qupath_project"))
             files.append((str(_write_script(project.parent)), "qupath_script"))
             for section_id, entry in entries:
+                done += 1
                 try:
                     collection, count = section_regions(placed, by_id[section_id], atlas_name)
                 except (OSError, ValueError) as exc:
                     skipped.append({"id": section_id, "reason": str(exc)})
+                    placed.progress(done, len(placed_ids))
                     continue
                 path = project.parent / "data" / str(entry) / REGIONS_FILE
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -239,6 +243,7 @@ class QuPath:
                 files.append((str(path), "qupath_regions"))
                 written.append(section_id)
                 regions += count
+                placed.progress(done, len(placed_ids))
         return Written(
             path=str(projects[0]),
             message=f"{len(written)} sections, {regions} regions",

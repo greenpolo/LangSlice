@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -52,13 +53,23 @@ class Written:
     facts: dict[str, Any] = field(default_factory=dict)
 
 
+Progress = Callable[[int, int], None]
+
+
+def quiet(_done: int, _total: int) -> None:
+    """The progress of an export nobody follows."""
+
+
 @dataclass(frozen=True)
 class Placed:
-    """The stack one export reads: *state* a copy taken under the job lock."""
+    """The stack one export reads: *state* a copy taken under the job lock. A format that
+    writes its sections one by one calls ``progress(done, total)`` before the first and after
+    each."""
 
     job: Job
     workspace: Workspace
     state: Stack
+    progress: Progress = quiet
 
     @property
     def persist(self) -> bool:
@@ -114,11 +125,11 @@ class Exporter(Protocol):
     def write(self, placed: Placed, out: Path) -> Written: ...
 
 
-def placed(job: Job, workspace: Workspace) -> Placed:
+def placed(job: Job, workspace: Workspace, progress: Progress = quiet) -> Placed:
     """The job's stack as it stands, copied under the lock (after a sync)."""
     with job.writing():
         state = copy.deepcopy(job.state)
-    return Placed(job, workspace, state)
+    return Placed(job, workspace, state, progress)
 
 
 def nothing_placed(skipped: list[dict[str, str]] | None = None) -> RefusedError:

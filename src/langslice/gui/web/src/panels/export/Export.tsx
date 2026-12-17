@@ -16,7 +16,8 @@ const POLL_MS = 700;
 
 type State = {
   state: 'idle' | 'running' | 'done' | 'failed'; format?: string; path?: string;
-  message?: string; skipped?: number; seconds?: number;
+  message?: string; skipped?: number; seconds?: number; started?: number;
+  done?: number; total?: number;
 };
 
 async function post(resource: string, body?: object) {
@@ -116,8 +117,15 @@ export function Export({ brain }: { brain: string }) {
                     exit={{ opacity: 0, height: 0, transition: { duration: DUR.quick } }}
                     transition={{ duration: DUR.disclose, ease: EASE_OUT }}>
                     {mine.state === 'running' && <>
-                      <p className="note-message">Writing the file…{f.slow ? ' ' + f.slow : ''}</p>
-                      <span className="note-progress" aria-hidden="true"><span /></span>
+                      <p className="note-message">{mine.total
+                        ? `Writing section ${Math.min((mine.done ?? 0) + 1, mine.total)} of ${mine.total}…`
+                        : 'Writing the file…'}{f.slow ? ' ' + f.slow : ''}{elapsed(mine.started)}</p>
+                      {mine.total
+                        ? <span className="note-progress counted" role="progressbar" aria-valuemin={0}
+                            aria-valuemax={mine.total} aria-valuenow={mine.done ?? 0}>
+                            <span style={{ width: `${(100 * (mine.done ?? 0)) / mine.total}%` }} />
+                          </span>
+                        : <span className="note-progress" aria-hidden="true"><span /></span>}
                     </>}
                     {mine.state === 'done' && <>
                       <p className="note-path">{breakable(displayPath(mine.path || '', home))}</p>
@@ -150,6 +158,13 @@ export function Export({ brain }: { brain: string }) {
       ))}
     </section>
   );
+}
+
+// How long a running export has taken, once it is long enough to wonder about.
+function elapsed(started?: number) {
+  if (!started) return '';
+  const seconds = Math.floor(Date.now() / 1000 - started);
+  return seconds >= 3 ? ` ${seconds} s` : '';
 }
 
 // A path that may break only after a separator, never inside a name.

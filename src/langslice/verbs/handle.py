@@ -28,7 +28,7 @@ from langslice.verbs.script_context import ScriptContext
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
-    from langslice.job.exports.exporter import Written
+    from langslice.job.exports.exporter import Progress, Written
 
 
 logger = logging.getLogger(__name__)
@@ -226,7 +226,7 @@ class JobHandle:
             self._opened.job, self._opened.ctx, section, full_resolution=full_resolution
         )
 
-    def export(self, format: str, **options: Any) -> Written:
+    def export(self, format: str, *, progress: Progress | None = None, **options: Any) -> Written:
         """Write the job in *format*, under ``exports/`` (the per-section
         maps and ``registration.json`` in the job folder), from the stack as
         it stands; nothing in the state changes.
@@ -259,6 +259,9 @@ class JobHandle:
           ``full_resolution``.
         - ``registration``: ``registration.json`` and the layers' copy.
 
+        *progress*, when given, is called ``(done, total)`` as the QuPath, Fiji
+        and napari exports write their sections.
+
         Returns the :class:`~langslice.job.exports.exporter.Written`: the file
         to open (``path``), every file, the sections written and skipped with
         why, and the format's own ``facts`` (an ABBA warp's distance from the
@@ -266,8 +269,10 @@ class JobHandle:
         ``BAD_ARGUMENT`` (:class:`langslice.core.refusal.RefusedError`).
         """
         from langslice.job.exports.export import export
+        from langslice.job.exports.exporter import quiet
 
-        return export(format, self._opened.job, self._opened.ctx, **options)
+        heard = quiet if progress is None else progress
+        return export(format, self._opened.job, self._opened.ctx, progress=heard, **options)
 
     def close(self) -> None:
         """Finish writing the job's pictures. The job stays usable; a script that exits without
