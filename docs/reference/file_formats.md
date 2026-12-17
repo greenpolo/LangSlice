@@ -884,11 +884,14 @@ not finite), `pitch_deg`, `yaw_deg`, `rotation_deg`, `flip`, `stage`
 has borders in), `damage` (its damage note) and, in mode `channels`,
 `channel_limits` (its own automatic limits).
 
-The layers: `final` (Registration), the job's registration as it stands,
-its applied warp included; `linear` (Before warp), the same without the
-warp, for a section with one; and `j1`, `j2` ... for the jobs in `compare`,
+The layers: `final` (Registration, or the job's name when `compare` is
+given), the job's registration as it stands, its applied warp included;
+`linear` (Before warp, or `<name>, before warp`), the same without the warp,
+for a section with one; and `j1`, `j2` ... for the jobs in `compare`,
 labelled with their names, each section matched by image file name and
-placed as that job places it. A section with no placement (`unplaced`) has
+placed as that job places it. The page shows each layer as a button: any
+number can be on at once, each drawn in its own colour when more than one
+is, and holding Space flickers through them one at a time. A section with no placement (`unplaced`) has
 tiles and a thumbnail but no `borders.json`; `facts["unplaced"]` says why.
 
 `borders.json`: `{"layers": {"<layer>": [<level>, ...]}, "left":

@@ -280,7 +280,7 @@ class Viewer:
         path = folder / f"{safe_name(title)}.zip"
         if not placed.persist:
             return Written(path=str(path), sections=[r.id for r in records], written=False)
-        layers = [Layer("final", "Registration", placed)]
+        layers = [Layer("final", title if folders else "Registration", placed)]
         layers += [compared(placed, item, number) for number, item in enumerate(folders, 1)]
         skipped: list[dict[str, str]] = []
         sources: list[tuple[SectionRecord, Source]] = []
@@ -394,7 +394,8 @@ class Viewer:
     @staticmethod
     def _run_layers(layers: list[Layer], listed: set[str]) -> list[Layer]:
         final, *others = layers
-        linear = Layer("linear", "Before warp", final.placed)
+        label = "Before warp" if not others else f"{final.label}, before warp"
+        linear = Layer("linear", label, final.placed)
         return [final, *([linear] if "linear" in listed else []), *others]
 
     def _plan(

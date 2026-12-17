@@ -288,8 +288,8 @@ def test_a_warp_adds_the_linear_layer_and_another_job_a_layer_of_its_own() -> No
         written = job.export("viewer", compare=[str(other_folder)])
         archive, run = read_zip(written.path)
         assert run["layers"] == [
-            {"key": "final", "label": "Registration"},
-            {"key": "linear", "label": "Before warp"},
+            {"key": "final", "label": run["title"]},
+            {"key": "linear", "label": f"{run['title']}, before warp"},
             {"key": "j1", "label": "other"},
         ]
         stages = {entry["id"]: entry for entry in run["sections"]}

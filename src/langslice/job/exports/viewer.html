@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>LangSlice run viewer</title>
-<meta name="claude:search" content="A deep-zoom slide viewer for LangSlice registration runs: brain section images shown down to the microscope's own pixels under their atlas region borders. Drop one or more run zips, flip through sections, hover regions for names, search the atlas, and flicker between the warped and linear borders to judge a fit. Calm dark stage with small floating panels. Also called a histology slide viewer, deep zoom viewer, or atlas overlay viewer.">
+<meta name="claude:search" content="A deep-zoom slide viewer for LangSlice registration runs: brain section images shown down to the microscope's own pixels under their atlas region borders. Drop one or more run zips, flip through sections, hover regions for names, search the atlas, and toggle or flicker between registrations (a model's, a human's, the warp and the linear fit) drawn in their own colours to judge them. Calm dark stage with small floating panels. Also called a histology slide viewer, deep zoom viewer, or atlas overlay viewer.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root {
@@ -192,13 +192,20 @@ input[type=range].plain::-moz-range-track { background: var(--ctl-active); }
 .lyr:hover { background: var(--ctl); }
 .lyr.on { background: var(--ctl-active); }
 .lyr .chip { width: 14px; height: 3px; border-radius: 2px; flex: none; }
-.lyr .lk { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+.lyr .lk, .lyr .num { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+.lyr.flick { box-shadow: 0 0 0 1.5px var(--accent) inset; }
 .lyr[disabled] { opacity: 0.4; cursor: default; }
 
-#legend { top: 12px; left: 50%; transform: translateX(-50%); padding: 5px 12px; display: none; gap: 14px; font-size: 12px; align-items: center; white-space: nowrap; border-radius: 999px; }
+#legend { top: 12px; left: 50%; transform: translateX(-50%); padding: 4px; display: none; gap: 2px; font-size: 12.5px; align-items: center; white-space: nowrap; border-radius: 999px; max-width: calc(100vw - 420px); overflow-x: auto; scrollbar-width: none; }
 #legend.show { display: flex; }
-#legend .chip { width: 14px; height: 3px; border-radius: 2px; display: inline-block; margin-right: 6px; vertical-align: middle; }
-#legend .dim { opacity: 0.35; }
+#legend .pill { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px 0 10px; border-radius: 999px; color: var(--faint); transition: background 0.12s, color 0.12s; }
+#legend .pill:hover { background: var(--ctl); color: var(--fg); }
+#legend .pill.on { color: var(--fg); background: var(--ctl-active); }
+#legend .pill.flick { box-shadow: 0 0 0 1.5px var(--accent) inset; }
+#legend .pill[disabled] { opacity: 0.35; cursor: default; }
+#legend .chip { width: 16px; height: 3px; border-radius: 2px; flex: none; background: currentColor; opacity: 0.35; }
+#legend .pill.on .chip { opacity: 1; }
+#legend .num { font-size: 10.5px; color: var(--faint); margin-left: 1px; }
 
 #bl { left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 3px; pointer-events: none; color: rgba(255,255,255,.94); background: rgba(20,20,22,.58); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); padding: 7px 10px 6px; border-radius: 10px; box-shadow: 0 0 0 0.5px rgba(255,255,255,.1) inset; min-width: 96px; }
 #scale { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
@@ -318,7 +325,7 @@ body.dragover:not(.empty) #dropVeil { display: block; }
   .tb { width: 100%; height: 34px; }
   #bl { left: auto; right: 12px; bottom: 80px; align-items: flex-end; }
   #scale { align-items: flex-end; }
-  #legend { top: 58px; }
+  #legend { top: 58px; max-width: calc(100vw - 20px); }
   #pop { left: 8px !important; right: 8px !important; width: auto !important; top: auto !important; bottom: 8px; max-height: 62vh; border-radius: 16px; }
   #film { left: 10px; right: 10px; transform: none; max-width: none; justify-content: center; }
   .fs .im { height: 34px; }
@@ -367,7 +374,7 @@ body.dragover:not(.empty) #dropVeil { display: block; }
 <div id="toolbar" class="panel chrome">
   <button class="tb" data-act="search" title="Search regions (/)"></button>
   <button class="tb" data-act="borders" title="Borders (B)"><i class="badge"></i></button>
-  <button class="tb" data-act="layers" title="Layers and flicker (L, Space)"><i class="badge"></i></button>
+  <button class="tb" data-act="layers" title="Registrations and flicker (1-9, L, Space)"><i class="badge"></i></button>
   <button class="tb" data-act="image" title="Image (I)"><i class="badge"></i></button>
   <button class="tb" data-act="grid" title="All sections (G)"></button>
   <button class="tb" data-act="help" title="Shortcuts (?)"></button>
@@ -416,12 +423,12 @@ for (const b of $$(".tb")) b.insertAdjacentHTML("afterbegin", ICONS[b.dataset.ac
 
 const STAGES = { warped: "Warped", linear: "Linear", positioned: "Positioned", unplaced: "Unplaced" };
 const PALETTE = [[0, 255, 0], [255, 0, 255], [0, 255, 255], [255, 255, 0], [255, 40, 40], [0, 96, 255], [255, 140, 0], [255, 255, 255]];
-const COMPARE_LIGHT = ["#0a5cff", "#ff7a00"];
-const COMPARE_DARK = ["#ffffff", "#ff45f0"];
-let COMPARE = COMPARE_DARK;
+const LAYER_LIGHT = ["#0a5cff", "#ff7a00", "#00a36c", "#d0109b", "#6b3cff", "#8a6d00"];
+const LAYER_DARK = ["#ffffff", "#ff45f0", "#35d7ff", "#ffd60a", "#5cff7a", "#ff8c42"];
+const FLICK_MS = 520;
 
 const prefsKey = "langslice-viewer-prefs-v1";
-const DEFAULT_PREFS = { borders: true, color: "auto", width: 1.2, opacity: 0.85, fill: false, fillOpacity: 0.32, midline: true, names: true, compare: false };
+const DEFAULT_PREFS = { borders: true, color: "auto", width: 1.2, opacity: 0.85, fill: false, fillOpacity: 0.32, midline: true, names: true };
 let prefs = { ...DEFAULT_PREFS };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(prefsKey) || "{}")); } catch (e) { prefs = { ...DEFAULT_PREFS }; }
 function savePrefs() { try { localStorage.setItem(prefsKey, JSON.stringify(prefs)); } catch (e) { return; } }
@@ -632,7 +639,7 @@ function parseBorders(bytes, deflated) {
 }
 
 const brains = [];
-const S = { b: -1, s: -1, view: null, flicker: false, hover: null, pin: null, select: null, detail: null };
+const S = { b: -1, s: -1, view: null, flicker: false, flickStep: 0, hover: null, pin: null, select: null, detail: null };
 
 async function loadRunJson(arch) {
   const e = arch.get("run.json");
@@ -661,11 +668,13 @@ function makeBrain(arch, run) {
   const b = {
     idx: brains.length, arch, run, title: run.title || arch.name, regions, mode, chans, T, OV, ext, layers, levels,
     img: { bright: 0, contrast: 1, gamma: 1, invert: false, perSection: false },
-    primary: null, secondary: null, detail: levels.length - 1, sections: [], uid: Math.random().toString(36).slice(2),
+    shown: [], secondary: null, detail: levels.length - 1, sections: [], uid: Math.random().toString(36).slice(2),
   };
-  for (const l of layers) if (!b.primary) b.primary = l.key;
-  b.secondary = layers.find((l) => l.key !== b.primary) ? layers.find((l) => l.key !== b.primary).key : null;
-  if (layers.some((l) => l.key === "linear") && b.primary === "final") b.secondary = "linear";
+  const jobs = layers.filter((l) => l.key !== "linear");
+  b.shown = (jobs.length ? jobs : layers).map((l) => l.key);
+  if (b.shown.length < 2) b.shown = b.shown.slice(0, 1);
+  const other = layers.find((l) => !b.shown.includes(l.key));
+  b.secondary = other ? other.key : null;
   b.sections = (run.sections || []).map((m, i) => {
     const [W, H] = m.size;
     const n = m.levels || 1;
@@ -677,6 +686,29 @@ function makeBrain(arch, run) {
 }
 
 function layerLabel(b, key) { const l = b.layers.find((x) => x.key === key); return l ? l.label : key; }
+function layerColor(b, key) {
+  const pal = b.light ? LAYER_LIGHT : LAYER_DARK;
+  const order = b.layers.filter((l) => l.key !== "linear").concat(b.layers.filter((l) => l.key === "linear"));
+  const i = order.findIndex((l) => l.key === key);
+  return pal[Math.max(0, i) % pal.length];
+}
+function setShown(b, keys) {
+  const valid = b.layers.map((l) => l.key).filter((k) => keys.includes(k));
+  if (!valid.length) return;
+  const dropped = b.shown.find((k) => !valid.includes(k));
+  if (dropped) b.secondary = dropped;
+  b.shown = valid;
+  if (b.secondary && b.shown.length === 1 && b.secondary === b.shown[0]) b.secondary = null;
+  S.flickStep = 0;
+  layersChanged();
+}
+function toggleShown(b, key) {
+  if (b.shown.includes(key)) {
+    if (b.shown.length === 1) return false;
+    setShown(b, b.shown.filter((k) => k !== key));
+  } else setShown(b, b.shown.concat([key]));
+  return true;
+}
 
 async function loadThumb(sec) {
   if (sec.thumbP) return sec.thumbP;
@@ -1174,16 +1206,25 @@ function secLayers(sec) {
   const have = sec.borders && !sec.borders.none ? Object.keys(sec.borders.layers) : (sec.m.layers || []);
   return b.layers.map((l) => l.key).filter((k) => have.includes(k)).concat(have.filter((k) => !b.layers.some((l) => l.key === k)));
 }
+function shownLayers(sec) {
+  const have = secLayers(sec);
+  const on = sec.brain.shown.filter((k) => have.includes(k));
+  return on.length ? on : have.slice(0, 1);
+}
+function flickKey(sec) {
+  const on = shownLayers(sec);
+  if (on.length > 1) return on[S.flickStep % on.length];
+  const q = sec.brain.secondary;
+  return q && q !== on[0] && secLayers(sec).includes(q) ? q : null;
+}
 function activeLayers(sec) {
   const b = sec.brain;
-  COMPARE = b.light ? COMPARE_LIGHT : COMPARE_DARK;
-  const have = secLayers(sec);
-  if (!have.length) return [];
-  const P = have.includes(b.primary) ? b.primary : have[0];
-  const Q = b.secondary && have.includes(b.secondary) && b.secondary !== P ? b.secondary : null;
-  if (S.flicker && Q) return [{ key: Q, color: null, flick: true }];
-  if (prefs.compare && Q) return [{ key: P, color: COMPARE[0] }, { key: Q, color: COMPARE[1] }];
-  return [{ key: P, color: null }];
+  if (!secLayers(sec).length) return [];
+  const on = shownLayers(sec);
+  const fk = S.flicker ? flickKey(sec) : null;
+  if (fk) return [{ key: fk, color: on.length > 1 ? layerColor(b, fk) : null, flick: true }];
+  if (on.length < 2) return [{ key: on[0], color: null }];
+  return on.map((k) => ({ key: k, color: layerColor(b, k) }));
 }
 function lineColor(sec) {
   if (prefs.color === "auto") return sec.brain.light ? "#000000" : "#ffffff";
@@ -1860,27 +1901,43 @@ $("#brainBtn").addEventListener("click", (e) => {
 });
 
 const legend = $("#legend");
+function layerPills(sec, cls) {
+  const b = sec.brain;
+  const have = secLayers(sec);
+  const on = shownLayers(sec);
+  const fk = S.flicker ? flickKey(sec) : null;
+  const multi = on.length > 1;
+  return b.layers.map((l, i) => {
+    const ok = have.includes(l.key);
+    if (!ok && cls === "pill") return "";
+    const isOn = on.includes(l.key);
+    const chip = multi || !isOn ? layerColor(b, l.key) : "currentColor";
+    const num = i < 9 ? `<span class="num">${i + 1}</span>` : "";
+    const tip = ok ? `Show or hide ${l.label} (${i + 1})` : "Not in this section";
+    return `<button class="${cls} ${isOn ? "on" : ""} ${fk === l.key ? "flick" : ""}" data-l="${esc(l.key)}" title="${esc(tip)}" ${ok ? "" : "disabled"}><i class="chip" style="background:${chip}"></i><span>${esc(l.label)}</span>${num}</button>`;
+  }).join("");
+}
 function updateLegend() {
   const sec = curSec();
+  const lb = $('.tb[data-act="layers"]');
   if (!sec) { legend.classList.remove("show"); return; }
   const b = sec.brain;
-  COMPARE = b.light ? COMPARE_LIGHT : COMPARE_DARK;
   const have = secLayers(sec);
-  const P = have.includes(b.primary) ? b.primary : have[0];
-  const Q = b.secondary && have.includes(b.secondary) && b.secondary !== P ? b.secondary : null;
-  const showFlick = S.flicker && Q;
-  if (prefs.borders && Q && (prefs.compare || showFlick)) {
-    if (prefs.compare && !S.flicker) {
-      legend.innerHTML = `<span><i class="chip" style="background:${COMPARE[0]}"></i>${esc(layerLabel(b, P))}</span><span><i class="chip" style="background:${COMPARE[1]}"></i>${esc(layerLabel(b, Q))}</span>`;
-    } else {
-      legend.innerHTML = `<span class="dim">${esc(layerLabel(b, P))}</span><span>›</span><span>${esc(layerLabel(b, Q))}</span>`;
-    }
+  if (prefs.borders && b.layers.length > 1) {
+    legend.innerHTML = layerPills(sec, "pill");
     legend.classList.add("show");
   } else legend.classList.remove("show");
-  const lb = $('.tb[data-act="layers"]');
   lb.hidden = !(b.layers.length > 1 || have.length > 1);
-  lb.classList.toggle("mod", !!(prefs.compare && Q));
+  lb.classList.toggle("mod", shownLayers(sec).length > 1);
 }
+legend.addEventListener("click", (e) => {
+  const p = e.target.closest(".pill[data-l]");
+  const sec = curSec();
+  if (!p || !sec || p.disabled) return;
+  if (e.detail > 0) p.blur();
+  if (e.shiftKey || e.altKey) setShown(sec.brain, [p.dataset.l]);
+  else if (!toggleShown(sec.brain, p.dataset.l)) toast("One registration stays on");
+});
 function updateToolbar() {
   const sec = curSec();
   const tb = (a) => $(`.tb[data-act="${a}"]`);
@@ -2035,24 +2092,9 @@ function renderPop() {
     h += `<div class="trow" data-t="midline"><span>Midline<span class="key">M</span></span>${sw(prefs.midline)}</div>`;
     h += `<div class="trow" data-t="names"><span>Region names on hover<span class="key">N</span></span>${sw(prefs.names)}</div>`;
   } else if (popKind === "layers") {
-    COMPARE = b.light ? COMPARE_LIGHT : COMPARE_DARK;
-    const have = secLayers(sec);
-    const P = have.includes(b.primary) ? b.primary : have[0];
-    h += `<div class="head"><span>Show</span></div><div class="layers">`;
-    for (const l of b.layers) {
-      const ok = have.includes(l.key);
-      const isP = l.key === P, isQ = l.key === b.secondary && !isP;
-      const chip = prefs.compare && (isP || isQ) ? `<i class="chip" style="background:${isP ? COMPARE[0] : COMPARE[1]}"></i>` : `<i class="chip" style="background:${isP ? "currentColor" : "transparent"}"></i>`;
-      h += `<button class="lyr ${isP ? "on" : ""}" data-l="${esc(l.key)}" ${ok ? "" : "disabled title='Not in this section'"}>${chip}<span>${esc(l.label)}</span><span class="lk">${isQ && prefs.compare ? "compared" : ""}</span></button>`;
-    }
-    h += `</div>`;
-    const others = b.layers.filter((l) => l.key !== P);
-    if (others.length) {
-      h += `<div class="sep"></div>`;
-      h += `<div class="row"><span class="lab">Against</span><div class="seg grow" id="qSeg">${others.map((l) => `<button data-q="${esc(l.key)}" class="${b.secondary === l.key ? "on" : ""}" title="${esc(l.label)}">${esc(l.label)}</button>`).join("")}</div></div>`;
-      h += `<div class="trow" data-t="compare"><span>Compare in two colours<span class="key">C</span></span>${sw(prefs.compare)}</div>`;
-      h += `<div class="row" style="margin-top:6px"><button class="btn grow" id="flickBtn" style="height:30px">Hold to flicker<span class="key">Space</span></button></div>`;
-    }
+    h += `<div class="head"><span>Registrations</span><button class="lnk" id="allLayers">Show all</button></div><div class="layers">${layerPills(sec, "lyr")}</div>`;
+    h += `<div class="sub" style="margin:2px 8px 6px">Click to show or hide. ⇧-click shows one alone.</div>`;
+    if (b.layers.length > 1) h += `<div class="row" style="margin-top:2px"><button class="btn grow" id="flickBtn" style="height:30px">Hold to flicker<span class="key">Space</span></button></div>`;
   } else if (popKind === "image") {
     if (b.mode === "channels") {
       h += `<div class="head"><span>Channels</span><button class="lnk" id="imgReset">Reset</button></div>`;
@@ -2106,16 +2148,12 @@ function bindPop(sec, b) {
     for (const c of b.chans) Object.assign(c, { on: true, color: c.def.color.slice(), lo: c.def.lo, hi: c.def.hi });
     palOpen = -1; renderPop(); requestRender(); updateToolbar(); schedule();
   };
-  for (const l of $$(".lyr[data-l]", pop)) l.onclick = () => {
-    const k = l.dataset.l;
-    if (k === b.primary) return;
-    if (b.secondary === k) b.secondary = b.primary;
-    b.primary = k;
-    if (!b.secondary || b.secondary === k) { const o = b.layers.find((x) => x.key !== k); b.secondary = o ? o.key : null; }
-    layersChanged();
+  for (const l of $$(".lyr[data-l]", pop)) l.onclick = (e) => {
+    if (e.shiftKey || e.altKey) setShown(b, [l.dataset.l]);
+    else if (!toggleShown(b, l.dataset.l)) toast("One registration stays on");
   };
-  const q = $("#qSeg", pop);
-  if (q) q.onclick = (e) => { const c = e.target.closest("button"); if (!c) return; b.secondary = c.dataset.q; layersChanged(); };
+  const al = $("#allLayers", pop);
+  if (al) al.onclick = () => setShown(b, secLayers(sec));
   for (const l of $$(".lyr[data-b]", pop)) l.onclick = () => { closePop(); goBrain(+l.dataset.b); };
   const fb = $("#flickBtn", pop);
   if (fb) {
@@ -2215,12 +2253,21 @@ function layersChanged() {
   if (gridOpen) $$(".gc").forEach((_, i) => drawGridCard(brains[S.b].sections[i]));
   requestRender();
 }
+let flickTimer = 0;
+function flickRedraw() {
+  overlayDirty = true; hlDirty = true;
+  updateLegend();
+  if (popKind === "layers") renderPop();
+  requestRender();
+}
 function setFlicker(on) {
   if (S.flicker === on) return;
   S.flicker = on;
-  overlayDirty = true; hlDirty = true;
-  updateLegend();
-  requestRender();
+  S.flickStep = 0;
+  clearInterval(flickTimer);
+  const sec = curSec();
+  if (on && sec && shownLayers(sec).length > 1) flickTimer = setInterval(() => { S.flickStep++; flickRedraw(); }, FLICK_MS);
+  flickRedraw();
 }
 
 for (const b of $$(".tb")) b.addEventListener("click", (e) => {
@@ -2422,8 +2469,9 @@ function toggleHelp(force) {
       ["Zoom in at a point", "double-click"], ["Zoom out at a point", k("⇧") + " double-click"],
       ["Borders on / off", k("B")], ["Region names on hover", k("N")],
       ["Fill with atlas colours", k("F")], ["Midline", k("M")],
-      ["Coarser / finer detail", k("[", "]")], ["Next layer", k("L")],
-      ["Compare two layers", k("C")], ["Flicker to the other layer", k("Space") + " hold"],
+      ["Coarser / finer detail", k("[", "]")], ["Show or hide registration 1-9", k("1", "9")],
+      ["One registration at a time, next", k("L")], ["All registrations", k("A")],
+      ["Flicker between registrations", k("Space") + " hold"],
       ["Search regions", k("/") + k("⌘K")], ["All sections", k("G")],
       ["Image adjustments", k("I")], ["Hide the interface", k("H")],
       ["Pin a region", "click"], ["Clear, close", k("Esc")],
@@ -2463,17 +2511,21 @@ addEventListener("keydown", (e) => {
     case "n": case "N": togglePref("names"); toast(prefs.names ? "Names on hover" : "Names off"); if (popKind === "borders") renderPop(); break;
     case "f": case "F": togglePref("fill"); if (popKind === "borders") renderPop(); break;
     case "m": case "M": togglePref("midline"); if (popKind === "borders") renderPop(); break;
-    case "c": case "C": togglePref("compare"); if (popKind) renderPop(); toast(prefs.compare ? "Comparing layers" : "One layer"); break;
+    case "a": case "A": { const all = secLayers(sec); if (all.length > 1) { setShown(sec.brain, all); toast("All registrations"); } break; }
+    case "1": case "2": case "3": case "4": case "5": case "6": case "7": case "8": case "9": {
+      const l = sec.brain.layers[+k - 1];
+      if (l && secLayers(sec).includes(l.key)) { if (toggleShown(sec.brain, l.key)) toast((sec.brain.shown.includes(l.key) ? "Showing " : "Hiding ") + l.label); else toast("One registration stays on"); }
+      break;
+    }
     case "[": setDetail(sec.brain.detail - 1); toast(sec.brain.levels[sec.brain.detail].label); if (popKind === "borders") renderPop(); break;
     case "]": setDetail(sec.brain.detail + 1); toast(sec.brain.levels[sec.brain.detail].label); if (popKind === "borders") renderPop(); break;
     case "l": case "L": {
       const have = secLayers(sec);
       if (have.length > 1) {
         const b = sec.brain;
-        const i = have.indexOf(b.primary);
-        const nk = have[(i + 1) % have.length];
-        b.secondary = b.primary; b.primary = nk;
-        layersChanged();
+        const on = shownLayers(sec);
+        const nk = on.length > 1 ? on[0] : have[(have.indexOf(on[0]) + 1) % have.length];
+        setShown(b, [nk]);
         toast(layerLabel(b, nk));
       }
       break;
@@ -2684,7 +2736,7 @@ if (glOk) {
 applyOpacity();
 resize();
 tryHosted();
-window.LangSliceViewer = { brains, view, S, stats, prefs, goSection, flyTo, zoomAt, requestRender, setFlicker, toWorld, toScreen, tiles, inflight };
+window.LangSliceViewer = { brains, view, S, stats, prefs, goSection, flyTo, zoomAt, requestRender, setFlicker, setShown, toWorld, toScreen, tiles, inflight };
 </script>
 </body>
 </html>
