@@ -1,11 +1,16 @@
-/* The Export panel of the Review & export tab: one row per format, its sentence under its
-   name, and the row's note (writing, written, or why not) opening under it. */
+/* The Export panel of the Review & export tab: the formats in their groups (where the
+   registration goes), one row per format, its sentence under its name, and the row's note
+   (writing, written, or why not) opening under it. */
 
 .export-panel { display: flex; flex-direction: column; gap: var(--space-3); padding: 18px 18px 24px; }
 .export-head { display: flex; flex-direction: column; gap: 4px; }
 .export-title { margin: 0; color: var(--name); font-size: var(--size-xl); font-weight: var(--weight-strong); }
 .export-lead { margin: 0; color: var(--muted); font-size: var(--size-sm); line-height: var(--leading); }
 .export-lead b { color: var(--text); font-weight: var(--weight-strong); }
+
+.export-group { display: flex; flex-direction: column; gap: var(--space-2); }
+.export-group + .export-group { margin-top: var(--space-3); }
+.export-group-title { margin: 0; color: var(--muted); font-size: var(--size-sm); font-weight: var(--weight-strong); }
 
 .export-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .export-row {

@@ -1,7 +1,8 @@
-"""The window's Export menu: a job's registration as another program's file.
+"""The window's Export panel: a job's registration as another program's file.
 
-The formats are the registry's with ``menu`` set (:data:`langslice.job.exports.formats.EXPORTERS`);
-this module holds no format."""
+The formats are the registry's that have a ``group``
+(:data:`langslice.job.exports.formats.EXPORTERS`), under the registry's group headings
+(:data:`~langslice.job.exports.formats.GROUPS`); this module holds no format."""
 
 from __future__ import annotations
 
@@ -20,10 +21,10 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.refusal import RefusedError
 from langslice.job.exports.abba import MAX_POINTS
 from langslice.job.exports.exporter import Written
-from langslice.job.exports.formats import EXPORTERS
+from langslice.job.exports.formats import EXPORTERS, GROUPS
 
 MIN_LANDMARKS = 100
-MENU = frozenset(item.name for item in EXPORTERS if item.menu)
+MENU = frozenset(item.name for item in EXPORTERS if item.group is not None)
 
 
 class ExportError(ValueError):
@@ -124,19 +125,31 @@ class Exports:
             self._states[folder] = replace(done, started=began, seconds=seconds)
 
 
-def export_menu() -> list[dict[str, str]]:
-    """The Export menu's items (``GET exports``), in the registry's order."""
+def export_menu() -> list[dict[str, object]]:
+    """The Export panel's groups (``GET exports``), each with its heading and its formats, in
+    the registry's order."""
     return [
-        {"name": item.name, "label": item.label, "about": item.about, "slow": item.slow}
-        for item in EXPORTERS
-        if item.menu
+        {
+            "name": str(group),
+            "title": title,
+            "formats": [
+                {"name": item.name, "label": item.label, "about": item.about, "slow": item.slow}
+                for item in EXPORTERS
+                if item.group == group
+            ],
+        }
+        for group, title in GROUPS.items()
     ]
 
 
-def reveal(folder: Path) -> None:
-    """Open the job's ``exports/`` folder in the system's file browser (``ExportError`` if none
-    yet)."""
+def reveal(folder: Path, written: str = "") -> None:
+    """Open in the system's file browser the folder of *written* (the path the job's last
+    export answered: that folder, or the folder holding that file), else the job's
+    ``exports/`` folder (``ExportError`` if neither is there yet)."""
     target = Path(folder) / "exports"
+    if written:
+        held = Path(written)
+        target = held if held.is_dir() else held.parent
     if not target.is_dir():
         raise ExportError("Nothing has been exported from this job yet.")
     if sys.platform == "win32":

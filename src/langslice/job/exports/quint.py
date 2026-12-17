@@ -29,7 +29,7 @@ from langslice.core.maps.section_maps import (
     section_frame,
 )
 from langslice.core.sections.images import PREPROCESSED, image_plane
-from langslice.job.exports.exporter import Placed, Written, nothing_placed
+from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
 from langslice.runtime.files import atomic_file, write_json_atomic
 
 if TYPE_CHECKING:
@@ -528,18 +528,26 @@ def write_quint(placed: Placed, out: Path) -> tuple[list[tuple[str, str]], list[
 
 @dataclass(frozen=True)
 class Quint:
-    """QuickNII and VisuAlign: both files and their images, written together."""
+    """QuickNII and VisuAlign: both files and their images, written together.
+
+    Attributes
+    ----------
+    opens
+        The file the format's program opens, ``<opens>.json`` (the format's own name when
+        blank): PyNutil reads ``visualign.json``.
+    """
 
     name: str
     label: str
     about: str
-    menu: bool = True
+    group: ExportGroup | None = ExportGroup.ADJUST
     slow: str = ""
+    opens: str = ""
 
     def write(self, placed: Placed, out: Path) -> Written:
         """Write both QUINT files and the images (``PRECONDITION`` when no section is placed)."""
         started = time.perf_counter()
-        opens = out / f"{self.name}.json"
+        opens = out / f"{self.opens or self.name}.json"
         if not placed.persist:
             return Written(path=str(opens), files=quint_paths(placed.state, out), written=False)
         files, sections = write_quint(placed, out)

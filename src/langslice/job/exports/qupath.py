@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 from langslice.core.maps.section_maps import placement_problem
 from langslice.core.pictures.layers import atlas_facts
 from langslice.job.converting import converted_from
-from langslice.job.exports.exporter import Placed, Written, nothing_placed
+from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
 from langslice.job.exports.region_outlines import (
     Polygon,
     RegionOutline,
@@ -179,7 +179,7 @@ class QuPath:
         "Opens in QuPath with each section's atlas regions as annotations, via Automate > "
         "Project scripts > LangSlice regions."
     )
-    menu: bool = True
+    group: ExportGroup | None = ExportGroup.ANALYSE
     slow: str = ""
     sections: tuple[str, ...] = ()
 

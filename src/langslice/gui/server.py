@@ -214,7 +214,7 @@ class GuiServer:
             if resource == "jobs":
                 return self._json({"jobs": self.jobs.listing(), "home": str(Path.home())})
             if resource == "exports":
-                return self._json({"formats": export_menu()})
+                return self._json({"groups": export_menu()})
             if resource == "projects":
                 listed = self.projects.listing(self.jobs)
                 return self._json({"projects": listed, "home": str(Path.home())})
@@ -473,14 +473,14 @@ class GuiServer:
         return self._json(asdict(self.exports.state(watcher.folder)))
 
     def _export_post(self, resource: str, request: object) -> Answer:
-        """Start a listed job's export, or open its exports folder."""
+        """Start a listed job's export, or open the folder its last export wrote."""
         match = _EXPORT.fullmatch(resource)
         watcher = None if match is None else self.jobs.get(int(match[1]))
         if match is None or watcher is None:
             return 404
         try:
             if match[2]:
-                reveal(watcher.folder)
+                reveal(watcher.folder, self.exports.state(watcher.folder).path)
                 return self._json({"opened": True})
             fields = cast("dict[str, object]", request)
             kind = fields.get("format") if isinstance(request, dict) else None

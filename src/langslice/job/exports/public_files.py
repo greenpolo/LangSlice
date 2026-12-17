@@ -27,7 +27,7 @@ from langslice.core.maps.section_maps import placement_problem, section_frame
 from langslice.core.refusal import RefusalCode
 from langslice.core.stack.record_store import applied
 from langslice.job import library_copy
-from langslice.job.exports.exporter import Placed, Written
+from langslice.job.exports.exporter import ExportGroup, Placed, Written
 from langslice.job.exports.quint import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.job.folder.layout import (
     IMAGES_ARE_PARENT,
@@ -663,9 +663,12 @@ class Maps:
     """
 
     name: str = "maps"
-    label: str = "Section maps"
-    about: str = "Each section's atlas coordinates, region labels and residual as TIFF files."
-    menu: bool = False
+    label: str = "Region maps (.tif)"
+    about: str = (
+        "Each section's atlas region and atlas coordinates per pixel as TIFF files, for "
+        "Python or any other program."
+    )
+    group: ExportGroup | None = ExportGroup.ANALYSE
     slow: str = ""
     sections: tuple[str, ...] = ()
     full_resolution: bool = False
@@ -755,6 +758,7 @@ class Maps:
             files += [(str(path), kind) for path, kind in written]
             done.append(record.id)
         return Written(
+            path=str(layout.sections_dir),
             message=f"{len(done)} sections",
             files=files,
             sections=done,
@@ -776,7 +780,7 @@ class Registration:
     name: str = "registration"
     label: str = "registration.json"
     about: str = "Every section's registration in public units, and the layers' copy."
-    menu: bool = False
+    group: ExportGroup | None = None
     slow: str = ""
 
     def write(self, placed: Placed, out: Path) -> Written:

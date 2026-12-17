@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -24,7 +25,7 @@ class Written:
     Attributes
     ----------
     path
-        The file or folder another program opens; blank for the maps.
+        The file or folder another program opens (the maps: the job's sections folder).
     message
         What it holds, for people.
     files
@@ -77,13 +78,22 @@ class Placed:
         return loaded, None if loaded is None or held is None else held.record or None
 
 
+class ExportGroup(StrEnum):
+    """Where a format takes the registration, which groups it in the window's Export panel:
+    another registration program, to adjust it by hand, or a program the sections are
+    analysed in."""
+
+    ADJUST = "adjust"
+    ANALYSE = "analyse"
+
+
 class Exporter(Protocol):
     """One format: its name, what people read of it, and its writer.
 
-    ``menu`` says whether the window's Export menu offers it, ``slow`` what people are told
-    while a format that takes minutes is written. :meth:`write` writes the format from
-    *placed* under the exports folder *out* (the maps and ``registration.json`` belong to the
-    job folder).
+    ``group`` says where the window's Export panel lists it (None: not listed), ``slow`` what
+    people are told while a format that takes minutes is written. :meth:`write` writes the
+    format from *placed* under the exports folder *out* (the maps and ``registration.json``
+    belong to the job folder).
     """
 
     @property
@@ -96,7 +106,7 @@ class Exporter(Protocol):
     def about(self) -> str: ...
 
     @property
-    def menu(self) -> bool: ...
+    def group(self) -> ExportGroup | None: ...
 
     @property
     def slow(self) -> str: ...

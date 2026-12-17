@@ -49,9 +49,9 @@ Node. The user's page is `docs/developers/gui.md`.
   `cli/gui.py`.
 - It changes no registration. Its only writes: the review
   comments (`review.json`, through `job.review`) and the Export panel (a job's
-  `exports/` folder and its `registration.json`, never its state, and for
-  QuPath the QuPath projects its sections came from; `export/reveal` opens
-  that folder), a project's file, the project's `converted/` folder, where an
+  `exports/` folder, its `sections/` maps and its `registration.json`, never
+  its state, and for QuPath the QuPath projects its sections came from;
+  `export/reveal` opens the folder the last export wrote), a project's file, the project's `converted/` folder, where an
   add's slides and QuPath images are converted in the background
   (`ProjectWatch.convert`, through `langslice.job.converting`) before the add
   is written, and the view file (`job/folder/window.py`, written by
