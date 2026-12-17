@@ -24,7 +24,8 @@ UNFOLD_SIGMAS_PX = (1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0)
 """The Gaussian widths, in pixels of the space, that ``proposal(unfold=True)`` smooths a folding
 displacement field with in turn."""
 UNFOLD_MIN_JACOBIAN = 0.05
-"""The least Jacobian determinant, against the field's median, an unfolded field keeps."""
+"""The least Jacobian determinant, against the field's median, an unfolded field keeps; a
+pixel below it counts as folded."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -145,13 +146,13 @@ class FixedSpace:
         in-plane transform; with a displacement field the whole transform is its deformation
         over its linear placement.
 
-        *unfold* smooths a folding displacement field (a Jacobian determinant of 0 or less)
-        with widening Gaussians until every pixel's Jacobian determinant is at least 5% of the
-        median; without it a folding field is kept as it is. *taper* weighs the registration
-        against the initial transform as ``register(taper=)`` does. *method*, *note* and
-        *settings* (JSON values: what your registration ran with) are kept in the record.
-        ``BAD_ARGUMENT`` for neither argument or arrays of another shape; ``STALE_INPUT`` at
-        write when the section changed since the space was made.
+        *unfold* smooths a folding displacement field (a Jacobian determinant of 0 or less) around
+        its folds only, with widening Gaussians until every pixel's Jacobian determinant is at least
+        5% of the median; without it a folding field is kept as it is. *taper* weighs the
+        registration against the initial transform as ``register(taper=)`` does. *method*, *note*
+        and *settings* (JSON values: what your registration ran with) are kept in the record.
+        ``BAD_ARGUMENT`` for neither argument or arrays of another shape; ``STALE_INPUT`` at write
+        when the section changed since the space was made.
         """
         if affine is None and displacement_field is None:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "give affine, displacement_field or both")
@@ -200,22 +201,37 @@ class FixedSpace:
         )
 
 
+def _jacobian_ratio(points: np.ndarray) -> np.ndarray:
+    """Each pixel's Jacobian determinant of *points* ``(H, W, 2)``, against the median's size."""
+    dx_dy, dx_dx = np.gradient(points[..., 0])
+    dy_dy, dy_dx = np.gradient(points[..., 1])
+    determinant = dx_dx * dy_dy - dx_dy * dy_dx
+    return determinant / (float(np.median(np.abs(determinant))) or 1.0)
+
+
 def _unfolded(space: FixedSpace, affine: Any, displacement_field: Any) -> tuple[np.ndarray, float]:
-    """The transformed points with *displacement_field* smoothed by the narrowest Gaussian that
-    leaves every Jacobian determinant at :data:`UNFOLD_MIN_JACOBIAN` or more; the widest when
-    none does."""
+    """The transformed points with *displacement_field* smoothed only around its folds: at each
+    of the widening Gaussians in turn, the field near the pixels whose Jacobian determinant is
+    below :data:`UNFOLD_MIN_JACOBIAN` blends toward its smoothed self, the rest kept as it is,
+    until no pixel folds; the last width tried. (Made by an agent in its own library copy,
+    dogfood round 2026-12-17: a whole-field blur also flattened warps far from any fold.)"""
     import cv2
 
-    field = np.asarray(displacement_field, dtype=np.float32)
+    field = np.asarray(displacement_field, dtype=np.float32).copy()
     points = space.transformed_points(affine, field)
     sigma = 0.0
     for sigma in UNFOLD_SIGMAS_PX:
+        folded = (_jacobian_ratio(points) < UNFOLD_MIN_JACOBIAN).astype(np.float32)
+        if not folded.any():
+            break
+        reach = int(np.ceil(3 * sigma))
+        near = cv2.dilate(folded, np.ones((2 * reach + 1, 2 * reach + 1), np.uint8))
+        weight = cv2.GaussianBlur(near, (0, 0), sigma)[..., None]
         smooth = np.stack(
             [cv2.GaussianBlur(field[..., k], (0, 0), sigma) for k in range(2)], axis=-1
         )
-        points = space.transformed_points(affine, smooth)
-        if map_folds(points)["min_area_ratio"] >= UNFOLD_MIN_JACOBIAN:
-            break
+        field = field + (smooth - field) * weight
+        points = space.transformed_points(affine, field)
     return points, float(sigma)
 
 
