@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -29,6 +30,7 @@ from langslice.core.geometry.transforms import (
 from langslice.core.sections.reading import prepared_size, working_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.record_store import FIT_LONG_EDGE
+from langslice.runtime import executor, slots
 
 if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
@@ -37,7 +39,7 @@ if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
 
 SWAP = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-BLOCK_ROWS = 256
+BLOCK_PIXELS = 1 << 15
 MARKER_DIVISIONS = 36
 MARKER_MIN_SPACING_PX = 32
 MARKER_JITTER = 0.2
@@ -454,6 +456,19 @@ class SectionMaps:
     residual: np.ndarray | None
 
 
+def run_blocks(fill: Callable[[int], None], starts: Sequence[int]) -> None:
+    """Call *fill* on each of *starts*, on the machine's free cores at once. Its blocks write
+    their own rows, so their order does not matter. A caller that already holds a core's turn
+    (:mod:`langslice.runtime.slots`) shares the cores out itself, and its blocks run one by one.
+    """
+    if "cpu" in slots.held() or len(starts) <= 1:
+        for start in starts:
+            fill(start)
+        return
+    with executor.turns(executor.Cost(cpu=executor.workers_for(len(starts), executor.ONE_CORE))):
+        executor.map(fill, starts)
+
+
 def section_maps(
     workspace: Workspace,
     frame: SectionFrame,
@@ -477,14 +492,18 @@ def section_maps(
     coords = np.full((height, width, 3), np.nan, dtype=np.float32)
     labels = np.zeros((height, width), dtype=np.uint32)
     residual = np.zeros((height, width, 2), dtype=np.float32) if warp is not None else None
-    for r0 in range(0, height, BLOCK_ROWS):
-        r1 = min(height, r0 + BLOCK_ROWS)
+    rows = max(1, BLOCK_PIXELS // width)
+
+    def fill(r0: int) -> None:
+        r1 = min(height, r0 + rows)
         index = grid.index_grid(r0, r1)
         native = to_native.transform_points(index)
         coords[r0:r1], labels[r0:r1] = frame.place(native)
         if residual is not None:
             moved = back.transform_points(native) - index
             residual[r0:r1] = moved[..., ::-1].astype(np.float32)
+
+    run_blocks(fill, range(0, height, rows))
     return SectionMaps(
         section_id=frame.section_id,
         grid_size=(width, height),
