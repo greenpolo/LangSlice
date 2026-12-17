@@ -60,7 +60,7 @@ Registration requirements still apply. See [tools](../reference/tools.md).
 Leaving the `with` block or calling `close()` waits for the picture writes.
 `submit(summary=..., notes=[...], interval_breaks=[...])` takes the submit
 tool's three arguments, all three required (`notes` and `interval_breaks` may
-be empty lists); it checks the job and writes the QuickNII and VisuAlign
+be empty lists); it ends the run and writes the QuickNII and VisuAlign
 exports, not the per-section maps.
 `export_maps(full_resolution=False)` writes the maps of placed sections at
 any point, submitted or not; `True` uses the source pixels.
@@ -575,12 +575,14 @@ propose the warp.
 sorting="classic", artifact=False, match_sd=None, background_sd=None,
 artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,
 fit="warp", landmarks=False, landmark_sd_um=20, ...)` proposes STalign's LDDMM
-deformation of each section at its written placement, one section after
-another (`sorting` `classic`, `em` or `none`; the spreads and brightnesses of
-its classes, None for STalign's own). It only orders public stages:
+deformation of each section at its written placement, as many sections at
+once as the GPU has slots (one at a time without a GPU; `sorting` `classic`,
+`em` or `none`; the spreads and brightnesses of its classes, None for
+STalign's own). It only orders public stages:
 `register(sections, method, fixed=section_image, moving=atlas_image,
 moving_mask=<the section's damage left out>, initial_transform=<"current" on a
-bent section>, preprocess=StalignPreparation().steps)`, the method a
+bent section>, preprocess=StalignPreparation().steps,
+at_once=parallel_fits())`, the method a
 `LDDMMRegistration` per section with a `StalignSorting(sorting, spreads=...)`
 as its `mixture`. `StalignPreparation(slide=None, tissue=None,
 fixed_spacing_um=10, moving_spacing_um=50)` is `MaskMovingImage(keep_mask=False)`
@@ -1230,7 +1232,7 @@ What the pixels are depends on `image`, `images`, and `raw`:
 
 | Call | Pixels |
 |---|---|
-| no `image` / `images` | The section's `preprocessed` image (gray RGB), what the native fits read by default: its file, resized (the opening one is the automatic path run once on the working copy: CLAHE and coverage-weighted blend with `preprocess="auto"`, a host's own blend with `host_preprocessing`, the file in gray with `preprocess="none"`) |
+| no `image` / `images` | The section's `preprocessed` image (gray RGB), what the native fits read by default: its file, resized (the opening one is the automatic path run once on the working copy: CLAHE and coverage-weighted blend with `preprocess="auto"`, the file in gray with `preprocess="none"`) |
 | `image=name` or `images=[name]` | That section image alone, gray RGB (three equal planes): a raw channel as the file holds it, a made image from its file |
 | `images=[names]` | Those raw channels together, each in its own colour with automatic contrast; a made image among several is `BAD_ARGUMENT` |
 | `raw=True` | The file as an image viewer shows it, 8-bit RGB: no preprocessing, no contrast changes. For a PNG or JPEG this is the delivered image (in file orientation when `oriented=False`) |

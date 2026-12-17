@@ -55,10 +55,11 @@ def stalign(
     proposes the whole map as the deformation (a section holding a deformation is refused: fit
     ``warp`` on it). With *landmarks* the section's landmark pairs on its current plane pull the fit
     (STalign's point term, *landmark_sd_um* its ``sigmaP``), through the deformation a section
-    holds; a section without pairs is refused. One section after another, in this process; a
-    section that cannot be fitted is in ``.failed``.
+    holds; a section without pairs is refused. As many sections at once as the GPU has slots
+    (one at a time without a GPU), in this process; a section that cannot be fitted is in
+    ``.failed``.
     """
-    from langslice.engines.devices import AUTO
+    from langslice.engines.devices import AUTO, parallel_fits
     from langslice.engines.lddmm.engine import LDDMMRegistration
     from langslice.engines.registration import register
     from langslice.engines.stain import StalignPreparation
@@ -126,6 +127,7 @@ def stalign(
             moving_mask=_undamaged,
             initial_transform=lambda section, _plane: "current" if section.deformation else None,
             preprocess=StalignPreparation().steps,
+            at_once=parallel_fits(AUTO),
         )
         if ready
         else Proposals((), ())

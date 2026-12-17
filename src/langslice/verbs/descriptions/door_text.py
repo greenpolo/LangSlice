@@ -151,7 +151,7 @@ NOTES_KEY = "notes"
 def scripting(*, several: bool, library: bool = False) -> str:
     """Return the paragraph on scripts of a launch prompt, its slots open: ``folder`` the agent's
     own folder (its scripts, scratch and Python), ``brain`` a brain's job folder (the one brain's,
-    or the first of *several*), ``python``, ``install``, ``machine`` and ``slots``;
+    or the first of *several*), ``python``, ``machine`` and ``slots``;
     with *library*, the line on the agent's own copy adds the slot ``library``."""
     return "\n".join(
         (

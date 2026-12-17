@@ -32,5 +32,6 @@ def test_the_atlas_gives_its_tree_acronyms_and_coarser_volumes() -> None:
         assert atlas.find("Striatum").entries[0].root == STR
         assert atlas.find("lateral ventricle").roots == frozenset({VL})
         assert atlas.acronyms(np.array([[0, STR], [TH, 999]])).tolist() == [["", "STR"], ["TH", ""]]
+        assert str(atlas.acronyms(STR)) == "STR" and atlas.acronyms(np.int64(TH)).shape == ()
         with refused(RefusalCode.BAD_ARGUMENT):
             atlas.volume("annotation", um=100.0)

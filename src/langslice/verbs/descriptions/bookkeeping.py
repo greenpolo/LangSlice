@@ -1,4 +1,4 @@
-"""The bookkeeping tools' descriptions: notes, history, submit, exports.
+"""The submit and export_maps tools' descriptions.
 
 Each tool's description is data, read as
 :mod:`~langslice.verbs.descriptions.description` says.
@@ -13,11 +13,7 @@ from langslice.verbs.descriptions.description import (
 )
 
 SUBMIT = ToolDescription(
-    text=(
-        "End the run. Call once, last."
-        "\n\n"
-        "Refuses without changing state if required tasks are incomplete."
-    ),
+    text="End the run. Call once, last.",
     arguments={
         "summary": Argument(
             str,

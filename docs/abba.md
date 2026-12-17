@@ -6,5 +6,5 @@
 Sections open with their alignment and warp. **ABBA project, linear only**
 leaves out the warps.
 
-Needs ABBA 0.24.1 or later, the Allen mouse atlas and coronal sections. ABBA
+Needs ABBA 0.25 or later, the Allen mouse atlas and coronal sections. ABBA
 takes one cutting angle for the whole stack.

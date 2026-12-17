@@ -277,7 +277,6 @@ def _frame_key(state: Stack, workspace: Workspace, record: Section) -> tuple[Any
         record.yaw_deg,
         stored_params(record),
         json.dumps(settings.supplied_pixel_size, default=str),
-        json.dumps(settings.host_preprocessing, sort_keys=True, default=str),
     )
 
 
@@ -341,8 +340,7 @@ def render_sizes(workspace: Workspace, section_id: str) -> RenderSizes:
     if cached is not None:
         working, factor = (int(cached[0].size[0]), int(cached[0].size[1])), float(cached[1])
     else:
-        pages = workspace.settings.host_preprocessing is not None
-        found = working_size(path, pages=pages)
+        found = working_size(path)
         if found is None:
             source, factor = workspace.working_source(section_id)
             working = (int(source.size[0]), int(source.size[1]))
