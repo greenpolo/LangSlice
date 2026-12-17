@@ -116,7 +116,7 @@ class SearchSettings:
     turns_deg: tuple[float, ...] = (0.0,)
     centre_step_px: int = 4
     template_weight: float = 0.3
-    bytes_per_pair_pixel: int = 130
+    bytes_per_pair_pixel: int = 170
     max_pairs_per_batch: int = 4096
     smooth_share: float = 0.0
     smooth_um: float = 100.0
