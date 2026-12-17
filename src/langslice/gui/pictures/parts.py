@@ -56,10 +56,10 @@ class Hatch:
     mark's edge at *edge_alpha*."""
 
     colour: Rgb
-    alpha: float = 0.7
-    edge_alpha: float = 0.95
+    alpha: float = 0.3
+    edge_alpha: float = 0.55
     spacing: float = 9.0
-    width_share: float = 0.3
+    width_share: float = 0.2
     min_spacing: int = 5
     reference_px: float = 1024.0
 
@@ -91,13 +91,14 @@ def placed_layers(
 def draw_parts(
     opened: Opened, state: Stack, section: SectionRecord, edge: int, image: str = ""
 ) -> dict[Part, Image.Image]:
-    """The tissue, borders and marks of the section's overlay, RGBA on one grid."""
+    """The tissue, borders and marks of the section's overlay, RGBA on one grid.
+
+    The tissue part is the whole picture, opaque: nothing of it is cut away by a threshold, since
+    a dark stain reads as the scanner's black ground to any threshold that drops that ground."""
     channels = (image,) if image else raw_channels(opened, section)
     layers = placed_layers(opened, state, section, edge, channels)
-    rgb = np.asarray(layers.section.convert("RGB"))
-    bright = sum(slide_ground(rgb)) / 3 > SLIDE.bright_median
-    scanned = rgb.max(axis=2) > SLIDE.unscanned_level
-    tissue = Image.fromarray(np.dstack([rgb, np.where(scanned, 255, 0)]).astype(np.uint8), "RGBA")
+    bright = sum(slide_ground(np.asarray(layers.section.convert("RGB")))) / 3 > SLIDE.bright_median
+    tissue = layers.section.convert("RGBA")
     ink, hatch = (PAGE.lines, PAPER_HATCH) if bright else (STAGE.ink, DARK_HATCH)
     lines = np.maximum(layers.borders, layers.highlighted)
     return {
