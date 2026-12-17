@@ -121,6 +121,7 @@ ENGINES = (
     "RegistrationResult",
     "stalign",
     "stalign_plane",
+    "stalign_3d",
     "emlddmm",
     "emlddmm_plane",
     "spomialign",

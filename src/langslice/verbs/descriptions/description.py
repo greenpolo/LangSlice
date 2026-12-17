@@ -37,18 +37,11 @@ class Offered(Enum):
 
 @dataclass(frozen=True)
 class DescriptionFacts:
-    """What of a run changes its tools' descriptions and arguments.
-
-    ``door`` names the door the run is declared for and ``brain_scale`` the
-    job's atlas brain's size next to the adult mouse's; neither changes a
-    description's words.
-    """
+    """What of a run changes its tools' descriptions and arguments."""
 
     auto: bool = False
-    door: str = AGENT_DOOR
     forced_view: bool = False
     uncapped: bool = False
-    brain_scale: float = 1.0
 
     @classmethod
     def from_spec(
@@ -58,7 +51,6 @@ class DescriptionFacts:
         auto: bool,
         door: str = AGENT_DOOR,
         uncapped: bool | None = None,
-        brain_scale: float = 1.0,
     ) -> DescriptionFacts:
         """Return the facts of a run of ``spec``.
 
@@ -72,8 +64,6 @@ class DescriptionFacts:
             The door the run is declared for, ``agent``, ``mcp`` or ``cli``.
         uncapped
             Whether the door caps no call's pictures; None: only the CLI.
-        brain_scale
-            The job's atlas brain's size next to the adult mouse's.
 
         Returns
         -------
@@ -82,13 +72,7 @@ class DescriptionFacts:
         """
         if uncapped is None:
             uncapped = door == CLI_DOOR
-        return cls(
-            auto=auto,
-            door=door,
-            forced_view=spec.force_view,
-            uncapped=uncapped,
-            brain_scale=brain_scale,
-        )
+        return cls(auto=auto, forced_view=spec.force_view, uncapped=uncapped)
 
 
 @dataclass(frozen=True)

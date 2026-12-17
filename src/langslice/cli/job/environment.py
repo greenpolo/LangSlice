@@ -168,17 +168,6 @@ def describe(layout: JobLayout) -> dict[str, Any]:
     }
 
 
-def install_command(layout: JobLayout) -> str:
-    """The command an agent types in its shell to install packages into the job's environment.
-
-    uv's when uv is on the PATH (a uv environment has no pip of its own), else the environment's
-    pip."""
-    python = python_of(env_dir(layout))
-    if shutil.which("uv"):
-        return f'uv pip install --python "{python}"'
-    return f'"{python}" -m pip install'
-
-
 def _pip(folder: Path, arguments: list[str]) -> None:
     python = python_of(folder)
     uv = shutil.which("uv")

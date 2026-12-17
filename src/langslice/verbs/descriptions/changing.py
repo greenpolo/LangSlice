@@ -1,4 +1,4 @@
-"""The changing tools' descriptions: positions, transforms, damage and masks.
+"""The mark_damage tool's description.
 
 Each tool's description is data, read as
 :mod:`~langslice.verbs.descriptions.description` says.
