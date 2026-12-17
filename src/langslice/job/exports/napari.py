@@ -43,7 +43,7 @@ import numpy as np
 import langslice
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.maps.section_maps import placement_problem, section_frame, section_maps
+from langslice.core.maps.section_maps import placement_problem, section_frame, section_labels
 from langslice.core.sections.native import file_size as header_size
 from langslice.core.sections.native import read_region
 from langslice.job.exports.exporter import (
@@ -54,7 +54,7 @@ from langslice.job.exports.exporter import (
     nothing_placed,
     sections_cost,
 )
-from langslice.job.exports.region_outlines import SIDES, left_of
+from langslice.job.exports.region_outlines import SIDES
 from langslice.runtime import executor
 from langslice.runtime.files import remove_tree
 
@@ -378,8 +378,8 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> SectionI
     warp, _stored = placed.warp(record)
     image = section_image(placed, record, frame.file_size)
     size = (image.channels.shape[2], image.channels.shape[1])
-    maps = section_maps(placed.workspace, frame, warp, size=size, with_residual=False)
-    numbered = region_values(maps.labels, left_of(placed.workspace, maps))
+    labelled = section_labels(placed.workspace, frame, warp, size=size)
+    numbered = region_values(labelled.labels, labelled.left)
     if path.exists():
         remove_tree(path)
     image_levels = _levels(image.channels, _halved_image)
@@ -387,7 +387,7 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> SectionI
         path,
         {
             "multiscales": _multiscales(
-                record.id, len(image_levels), maps.um_per_px, centred_levels=True
+                record.id, len(image_levels), labelled.um_per_px, centred_levels=True
             ),
             "omero": _omero(image),
         },
@@ -400,7 +400,7 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> SectionI
         regions,
         {
             "multiscales": _multiscales(
-                REGIONS_LABEL, len(levels), maps.um_per_px, centred_levels=False
+                REGIONS_LABEL, len(levels), labelled.um_per_px, centred_levels=False
             ),
             "image-label": _image_label(placed, numbered),
         },

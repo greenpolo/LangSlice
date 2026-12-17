@@ -61,7 +61,7 @@ def intensity_ranges(ctx: Workspace, section_id: str) -> dict[str, IntensityRang
     """Each raw channel's map from file intensities to its working plane (cached)."""
     cached = ctx.intensity_cache.get(section_id)
     if cached is None:
-        names, _planes = ctx.section_channels(section_id)
+        names = ctx.channel_names(section_id)
         pages = working_intensity_ranges(ctx.image_path(section_id))
         ranges = pages * len(names) if len(pages) == 1 else pages
         cached = dict(zip(names, ranges, strict=False))

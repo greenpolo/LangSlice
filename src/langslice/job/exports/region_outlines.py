@@ -22,17 +22,14 @@ import numpy as np
 from scipy import ndimage
 
 from langslice.core.atlas.ontology import Ontology, ontology_of
-from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.maps.section_maps import SectionMaps, section_frame, section_maps
-from langslice.core.pictures.layers import atlas_facts
+from langslice.core.maps.section_maps import section_frame, section_labels
 from langslice.core.sections.reading import working_size
 from langslice.job.exports.exporter import sections_cost
 from langslice.runtime import executor
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
-    from langslice.core.workspace import Workspace
     from langslice.job.exports.exporter import Placed
 
 SIDES = ("Left", "Right")
@@ -163,19 +160,6 @@ def rings(
     return polygons
 
 
-def left_of(workspace: Workspace, maps: SectionMaps) -> np.ndarray:
-    """Which pixels of *maps*' grid lie in the animal's left hemisphere."""
-    atlas = workspace.atlas
-    resolution = np.asarray(atlas_facts(atlas)["resolution_um"], dtype=np.float64)
-    inside = maps.labels > 0
-    left = np.zeros(maps.labels.shape, dtype=bool)
-    if inside.any():
-        points = np.compress(inside.ravel(), maps.coords.reshape(-1, 3), axis=0)
-        voxels = np.divide(points, resolution, dtype=np.float64).T
-        left[inside] = AtlasPlanes.at(atlas, "coronal", 0.0).left_of_voxels(voxels)
-    return left
-
-
 def section_outlines(placed: Placed, record: SectionRecord) -> SectionOutlines:
     """One placed section's regions traced on its working copy, in its file's pixels.
 
@@ -183,13 +167,13 @@ def section_outlines(placed: Placed, record: SectionRecord) -> SectionOutlines:
     """
     frame = section_frame(placed.state, placed.workspace, record)
     warp, _stored = placed.warp(record)
-    maps = section_maps(placed.workspace, frame, warp)
+    labelled = section_labels(placed.workspace, frame, warp)
     scale = (
-        frame.file_size[0] / float(maps.grid_size[0]),
-        frame.file_size[1] / float(maps.grid_size[1]),
+        frame.file_size[0] / float(labelled.grid_size[0]),
+        frame.file_size[1] / float(labelled.grid_size[1]),
     )
     ontology = ontology_of(placed.workspace.atlas)
-    grid = _KeyedGrid.of(maps.labels, left_of(placed.workspace, maps))
+    grid = _KeyedGrid.of(labelled.labels, labelled.left)
     regions: list[RegionOutline] = []
     for side in SIDES:
         on_side = [int(sid) for sid in grid.ids_on(side) if int(sid) in ontology]
@@ -200,7 +184,7 @@ def section_outlines(placed: Placed, record: SectionRecord) -> SectionOutlines:
     return SectionOutlines(
         section_id=record.id,
         file_size=frame.file_size,
-        inside=rings(maps.labels > 0, scale),
+        inside=rings(labelled.labels > 0, scale),
         regions=regions,
     )
 

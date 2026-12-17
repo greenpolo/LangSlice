@@ -635,7 +635,7 @@ def placed_cells(
             continue
         if cells is None:
             continue
-        to_native = frame.to_native(warp) @ AffineTransform(frame.grid().affine)
+        to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(frame.grid().affine)
         um, regions = frame.place(to_native.transform_points(cells.xy_px[:, :2]))
         out.append(PlacedCells(cells, um, regions, fitted_on=channel.name in fitted))
     return out, unread
