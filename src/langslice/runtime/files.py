@@ -76,10 +76,14 @@ def write_json_atomic(
     allow_nan: bool = True,
     permissions: int = 0o644,
 ) -> None:
-    """Write *data* as JSON to *path* (:func:`atomic_file`); ``allow_nan=False`` refuses NaN."""
+    """Write *data* as JSON to *path* (:func:`atomic_file`); ``allow_nan=False`` refuses NaN.
+
+    Compact JSON is encoded whole with ``json.dumps``, which runs the C encoder (``json.dump``
+    streams through the pure-Python one, several times slower on a large document).
+    """
     with atomic_file(path, "w", permissions=permissions) as handle:
         if indent is None:
-            json.dump(data, handle, separators=(",", ":"), allow_nan=allow_nan)
+            handle.write(json.dumps(data, separators=(",", ":"), allow_nan=allow_nan))
         else:
             json.dump(data, handle, indent=indent, allow_nan=allow_nan)
 
