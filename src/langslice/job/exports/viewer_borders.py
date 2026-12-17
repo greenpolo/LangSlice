@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.geometry.transforms import AffineTransform
+from langslice.core.maps.section_maps import GridSampler
 
 if TYPE_CHECKING:
     from langslice.core.atlas.ontology import Ontology
@@ -358,8 +358,7 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
     frame and through *warp* when given, as :func:`~langslice.core.maps.section_maps.section_maps`
     places them."""
     width, height = grid_size(frame)
-    grid = frame.grid((width, height))
-    to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(grid.affine)
+    sampler = GridSampler(frame, warp, (width, height))
     resolution = np.asarray(frame.atlas["resolution_um"], dtype=np.float64)
     hemispheres = AtlasPlanes.at(atlas, "coronal", 0.0)
     prep = _SmoothPrep.of(frame.plane.array)
@@ -367,7 +366,7 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
     left = np.zeros((height, width), dtype=bool)
     for r0 in range(0, height, OUTLINES.block_rows):
         r1 = min(height, r0 + OUTLINES.block_rows)
-        native = to_native.transform_points(grid.index_grid(r0, r1))
+        native = sampler.native(r0, r1, 0, width)
         um, ids = frame.place(native)
         inside = ids > 0
         if inside.any():
@@ -378,14 +377,6 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
                 rows = left[r0:r1]
                 rows[inside] = hemispheres.left_of_voxels((um[inside] / resolution).T)
     return LabelGrid(labels, left, (width, height))
-
-
-def smooth_ids(annotation: np.ndarray, native: np.ndarray) -> np.ndarray:
-    """The region of each native plane point ``(..., 2)`` (``(col, row)`` on *annotation*): the
-    id with the most Gaussian weight among the 4 x 4 voxels around it (:class:`Outlines`)."""
-    shape = native.shape[:-1]
-    prep = _SmoothPrep.of(annotation)
-    return _smooth_points(prep, native.reshape(-1, 2)).reshape(shape)
 
 
 def _emit_segments(
