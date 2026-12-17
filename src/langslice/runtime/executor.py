@@ -100,6 +100,21 @@ def _outcome(
         return False, error
 
 
+def gpu_context_lost(error: BaseException) -> bool:
+    """Whether *error* is a CUDA failure that leaves this process's GPU context unusable: after an
+    illegal instruction, an illegal memory access or a failed kernel launch, CUDA reports the same
+    error on every later call in the process, so no later task there can use the GPU. Running out
+    of GPU memory is not one."""
+    text = f"{type(error).__name__}: {error}"
+    failed = "CUDA error" in text or type(error).__name__ == "AcceleratorError"
+    return failed and "out of memory" not in text
+
+
+def _lost_gpu(result: Outcome) -> bool:
+    ok, value = result
+    return not ok and isinstance(value, BaseException) and gpu_context_lost(value)
+
+
 def _send_outcome(connection: Any, result: Outcome) -> None:
     """Send a task's *result* back."""
     try:
@@ -279,6 +294,9 @@ def _serve_worker(address: str) -> None:
         with slots.inside(held):
             reply = _outcome(function, args, kwargs)
         _send_outcome(connection, reply)
+        if _lost_gpu(reply):
+            logger.error("worker %s lost its GPU context; it ends", os.getpid())
+            return
 
 
 def _started(workers: int, cost: Cost) -> WorkerPool | None:
@@ -449,6 +467,7 @@ class _Service:
     start_timeout_s: float = 120.0
     idle_exit_s: float = 1800.0
     keep_s: float = 600.0
+    lost_grace_s: float = 10.0
     retry_s: float = 600.0
     poll_s: float = 0.2
     connect_tries: int = 4
@@ -686,7 +705,13 @@ def _release_outcome(
     held: frozenset[slots.Resource],
 ) -> Outcome:
     with slots.inside(held), turns(cost):
-        return _outcome(function, args, kwargs)
+        result = _outcome(function, args, kwargs)
+    if _lost_gpu(result):
+        _GPU_LOST.set()
+    return result
+
+
+_GPU_LOST = threading.Event()
 
 
 def _receive(connection: Any, tasks: FairQueue) -> None:
@@ -820,6 +845,7 @@ class _CopyPool:
         with self._lock:
             self._latest[copy] = digest
             retired = self._stale()
+            self._idle = [w for w in self._idle if w.process.poll() is None]
             found = next((w for w in reversed(self._idle) if w.digest == digest), None)
             if found is not None:
                 self._idle.remove(found)
@@ -911,6 +937,10 @@ def _serve_copy_worker(address: str) -> None:
             continue
         with slots.inside(held), turns(Cost(*cost)):
             reply = _outcome(function, args, kwargs)
+        if _lost_gpu(reply):
+            _send_outcome(connection, reply)
+            logger.error("library copy worker %s lost its GPU context; it ends", os.getpid())
+            return
         slots.release_cached_gpu_memory()
         _send_outcome(connection, reply)
 
@@ -947,7 +977,9 @@ def serve() -> None:
 
     threading.Thread(target=accept, daemon=True).start()
     while True:
-        time.sleep(min(SERVICE.keep_s, 30.0))
+        if _GPU_LOST.wait(min(SERVICE.keep_s, 30.0)):
+            _end_after_lost_gpu(busy, lock)
+            break
         let_go_idle()
         _COPIES.let_go_idle()
         with lock:
@@ -962,6 +994,23 @@ def serve() -> None:
         if found.get("pid") == os.getpid():
             _address_file().unlink()
     listener.close()
+
+
+def _end_after_lost_gpu(busy: list[int], lock: threading.Lock) -> None:
+    """Stop taking tasks once a task lost the service's GPU context: the address goes first, so
+    the next caller starts a fresh service, then the tasks still running get *lost_grace_s* to
+    send their answers."""
+    logger.error("a task lost the engine service's GPU context; the service ends")
+    with contextlib.suppress(OSError):
+        found = json.loads(_address_file().read_text(encoding="utf-8"))
+        if found.get("pid") == os.getpid():
+            _address_file().unlink()
+    deadline = time.monotonic() + SERVICE.lost_grace_s
+    while time.monotonic() < deadline:
+        with lock:
+            if busy[0] == 0:
+                return
+        time.sleep(SERVICE.poll_s)
 
 
 def main(arguments: list[str]) -> None:
