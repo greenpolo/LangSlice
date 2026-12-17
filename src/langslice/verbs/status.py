@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 def status_tool(run: Run) -> dict[str, object]:
     """Describe the stack and the run: the status rows (one line while nothing is
     placed), the cutting angles and interval breaks, the raw channels, the section images and what
-    the run lets the agent change.
+    the run asks the agent to change.
     """
     job = run.job
     reply: dict[str, object] = {"status": "ok", **run.rows()}

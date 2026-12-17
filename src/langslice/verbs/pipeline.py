@@ -30,7 +30,7 @@ from langslice.verbs.arguments import argument_refusal
 from langslice.verbs.descriptions.description import PICTURE_SIZE_NAME, DescriptionFacts
 from langslice.verbs.descriptions.render import declare
 from langslice.verbs.events import (
-    LiveCallback,
+    EventLog,
     call_id,
     plain,
     reply_status,
@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class ToolBox:
     """The tools of one run over its job, and what only the tools keep: the submission, the
-    observers and the verbs.
+    event log and the verbs.
     """
 
     job: Job
@@ -58,7 +58,7 @@ class ToolBox:
     run: Run | None = None
     verbs: Mapping[str, ToolDef] = field(default_factory=dict[str, ToolDef])
     door: str = "agent"
-    observers: tuple[LiveCallback, ...] = ()
+    event_log: EventLog | None = None
     answers_crashes: bool = False
 
     @property
@@ -66,12 +66,13 @@ class ToolBox:
         return [tool.__name__ for tool in self.tools]
 
     def notify(self, event: dict[str, Any]) -> None:
-        """Send *event* to every observer, skipping one that fails."""
-        for observer in self.observers:
-            try:
-                observer(event)
-            except Exception:
-                logger.warning("Tool execution observer failed", exc_info=True)
+        """Write *event* to the job's event log; a failed write is logged, never raised."""
+        if self.event_log is None:
+            return
+        try:
+            self.event_log(event)
+        except Exception:
+            logger.warning("Could not log the tool event", exc_info=True)
 
 
 @dataclass(eq=False)

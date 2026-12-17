@@ -13,6 +13,7 @@ from langslice.agent.media import opening_parts, packaged_tools
 from langslice.agent.scripts import python_tool
 from langslice.agent.session import build_agent, run_agent_session
 from langslice.agent.spend import UsageMeter
+from langslice.agent.view_options import view_edge_limit
 from langslice.core.pictures.picture import Picture
 from langslice.core.stack.stack import Stack
 from langslice.job.settings.spec import JobSpec
@@ -23,6 +24,7 @@ from langslice.runtime.slots import gpu_slots
 from langslice.verbs.build import build_tools
 from langslice.verbs.descriptions.door_text import (
     AGENT_SCRIPTING,
+    folder_slots,
     read_notes,
     status_and_notes,
     user_notes_lines,
@@ -34,7 +36,6 @@ from langslice.verbs.descriptions.statement import (
 )
 from langslice.verbs.jobs import create
 from langslice.verbs.pipeline import ToolBox
-from langslice.verbs.view_options import view_edge_limit
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -102,12 +103,10 @@ async def run_session(box: ToolBox, model: str) -> tuple[int, int]:
     job = box.job
     state, spec, ctx = job.state, job.spec, job.workspace
     assert ctx is not None
-    facts = StatementFacts.from_run(
-        spec, state, ctx, tool_names=box.names, max_resolution=box.max_view_edge
-    )
+    facts = StatementFacts.from_run(spec, state, ctx, max_resolution=box.max_view_edge)
     layout = box.job.layout
     scripting = AGENT_SCRIPTING.format(
-        folder=layout.folder, brain=layout.folder, machine=machine_words(), slots=gpu_slots()
+        **folder_slots(layout.folder, layout.folder), machine=machine_words(), slots=gpu_slots()
     )
     job_text = "\n".join(
         [

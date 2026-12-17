@@ -248,7 +248,7 @@ MAKE_IMAGE = ToolDescription(
 STATUS = ToolDescription(
     text=(
         "Return stack state (sections, transforms, deformations, damage, images, "
-        "angles, writable tasks). Writes nothing."
+        "angles, what the run asks you to change). Writes nothing."
         "\n\n"
         "A section's id is its filename, the same in status, look, zoom and submit. While "
         "nothing is placed, the reply says so in one line instead of listing every row."
@@ -258,11 +258,12 @@ STATUS = ToolDescription(
 
 MACHINE = ToolDescription(
     text=(
-        "Return what the computer is doing now and per minute of the last 15: each GPU's use, "
-        "memory and power, the processors, memory and page file, each drive's free space, "
-        "and the processes using the most of them, each with the LangSlice job it works in "
-        "(this_job: this job's). A monitor samples every 5 s in the background, so one call "
-        "answers without a poll of your own. Writes nothing."
+        "Return what the computer is doing now and over the last 15 minutes. Writes nothing."
+        "\n\n"
+        "Per minute: each GPU's use, memory and power, the processors, memory and page file, "
+        "each drive's free space, and the processes using the most of them, each with the "
+        "LangSlice job it works in (this_job: this job's). A monitor samples every 5 s in the "
+        "background, so one call answers without a poll of your own."
     ),
 )
 

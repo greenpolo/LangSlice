@@ -35,8 +35,6 @@ def test_mcp_lists_only_the_looking_tools(images: Path) -> None:
         assert listed == {"start_job", "show_stack", *SERVED}
         session = next(iter(sessions.values()))
         assert set(session.box.names) == set(SERVED)
-        assert set(SERVED) < set(session.tools)
-        assert "mark_damage" in session.tools
     finally:
         for held in sessions.values():
             held.close()

@@ -41,6 +41,7 @@ from langslice.job.folder.lock import JobBusy
 from langslice.verbs.descriptions.door_text import NOTES_KEY
 from langslice.verbs.jobs import Opened
 from langslice.verbs.library_reference import write_library
+from langslice.verbs.reference_card import CARD_FILES
 from langslice.verbs.served import SERVED
 
 logger = logging.getLogger(__name__)
@@ -221,20 +222,7 @@ def call(
     job_folder = str(opened.job.folder)
     try:
         box = opened.tools()
-        tools = {tool.__name__: tool for tool in box.tools}
-        offered = opened.listed_verbs()
-        if verb not in tools:
-            spec = opened.spec
-            tasks = spec.tasks
-            raise Refusal(
-                Envelope.failure(
-                    RefusalCode.TOOL_OFF,
-                    f"This job (tasks {tasks}) has no {verb}. `langslice job {job_folder} "
-                    "status` lists the job's verbs under `verbs`.",
-                    result={"verbs": offered},
-                )
-            )
-        tool = tools[verb]
+        tool = next(tool for tool in box.tools if tool.__name__ == verb)
         envelope = _run(
             opened, verb, tool, arguments, dry_run=dry_run, verbose=bool(options.get("verbose"))
         )
@@ -464,14 +452,8 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
             result["registration"] = {
                 key: value for key, value in imported.items() if key != "warnings"
             }
-        artifacts = [
-            {"path": str(layout.folder / name), "kind": "card"}
-            for name in ("AGENTS.md", "CLAUDE.md")
-        ]
+        artifacts = [{"path": str(layout.folder / name), "kind": "card"} for name in CARD_FILES]
         artifacts.append({"path": str(layout.state_file), "kind": "state"})
-        tools = launches.write_tools(layout.folder, opened.tools())
-        if tools is not None:
-            artifacts.append({"path": str(tools), "kind": "tools"})
         library = write_library(layout.folder)
         if library is not None:
             artifacts.append({"path": str(library), "kind": "library"})

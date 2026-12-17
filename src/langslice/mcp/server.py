@@ -35,7 +35,7 @@ from langslice.job.folder.layout import JOB_DIRNAME
 from langslice.job.job import Job
 from langslice.job.project import safe_name
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import TOOLS, enabled
+from langslice.job.settings.tool_table import TOOLS
 from langslice.mcp.budget import ANTIGRAVITY_JPEG_QUALITY, PictureBudget, is_antigravity
 from langslice.mcp.pages import opening_pages, result_blocks, save_page
 from langslice.mcp.stdio import protocol_input
@@ -54,28 +54,27 @@ logger = logging.getLogger(__name__)
 SERVER_NAME = "langslice"
 
 START_JOB = (
-    "Open a brain named in the message that launched you (its folder) and get its "
-    "tools; call it once for each of your brains. Its show_stack pages show the "
-    "whole stack."
+    "Open a brain named in the message that launched you, by its folder; call it once for "
+    "each of your brains. Its show_stack pages show the whole stack."
 )
 
 BRAIN = (
-    "The brain this call acts on, by its name (as start_job's reply gives it); "
-    "needed once more than one brain is open."
+    "The brain this call acts on, by the name start_job's reply gives it; needed once more "
+    "than one brain is open."
 )
 
 READ_ONLY_TOOLS = frozenset(name for name, verb in TOOLS.items() if verb.kind == "read")
 
 INSTRUCTIONS = (
     "LangSlice places histology sections in a brain atlas. Your brains come in the message "
-    "that launched you; call `start_job` with each brain's folder first: it opens the brain "
-    "and gives you its tools. Finish each brain with `submit`."
+    "that launched you: call `start_job` with each brain's folder first, and finish each brain "
+    "with `submit`."
 )
 
 
 SHOW_STACK = (
-    "Read a brain's opening-picture page (1-based): the whole stack, a page at a time.\n"
-    "\nbrain: the brain, needed once more than one is open."
+    "Read a brain's opening-picture page (1-based): the whole stack, a page at a time.\n\n"
+    f"brain: {BRAIN}"
 )
 
 
@@ -91,12 +90,11 @@ def untitled(schema: object) -> Any:
 @dataclass
 class Session:
     """One open job as this door holds it: ``opened`` the job as every door opens it, ``box`` the
-    tools this door serves over it (:data:`SERVED`), ``tools`` every tool the job has (script
-    methods included), and the door's own user notes and opening pages."""
+    tools this door serves over it (:data:`SERVED`), and the door's own user notes and opening
+    pages."""
 
     opened: Opened
     box: ToolBox
-    tools: list[str] = field(default_factory=list)
     notes: str = ""
     pages: list[list[ContentBlock]] = field(default_factory=list)
 
@@ -141,7 +139,7 @@ def open_job(opened: Opened) -> Session:
         only=SERVED,
     )
     box.answers_crashes = True
-    return Session(opened, box, tools=enabled())
+    return Session(opened, box)
 
 
 def arm_opening(session: Session, quality: int = JPEG_QUALITY) -> int:

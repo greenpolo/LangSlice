@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING, Any
 from google.genai import types
 from PIL import Image
 
+from langslice.agent.view_options import image_limit
 from langslice.core.pictures.jpeg import JPEG_QUALITY, encode_jpeg
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import opening_items
 from langslice.core.pictures.picture import picture_of
 from langslice.core.stack.stack import Stack
-from langslice.verbs.view_options import image_limit
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace

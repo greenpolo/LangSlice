@@ -85,18 +85,6 @@ class Envelope:
             next=[],
         )
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any], exit: int) -> Envelope:
-        return cls(
-            ok=bool(data.get("ok")),
-            result=data.get("result"),
-            artifacts=list(data.get("artifacts") or []),
-            warnings=list(data.get("warnings") or []),
-            next=list(data.get("next") or []),
-            error=data.get("error"),
-            exit=exit,
-        )
-
 
 def dumps(envelope: Envelope) -> str:
     """The envelope as one line of JSON."""

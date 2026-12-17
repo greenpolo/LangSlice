@@ -19,10 +19,10 @@ langslice job sections/ export_maps
 ```
 
 `FOLDER` can be the image folder or its job folder. `init` runs no agent.
-The job contains identical `AGENTS.md` and `CLAUDE.md` reference cards;
-`init` writes `TOOLS.md` beside them: every tool of the job with its
-description and its arguments (type and default), the words `schema` gives
-as JSON. `langslice job FOLDER schema init` lists the initialization flags.
+The job folder holds the `AGENTS.md` reference card (`CLAUDE.md` imports it)
+and `LIBRARY.md`. `langslice job FOLDER schema TOOL` gives a tool's
+description and arguments as JSON; `langslice job FOLDER schema init` lists
+the initialization flags.
 
 | Command | What it does |
 |---|---|

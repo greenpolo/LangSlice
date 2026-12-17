@@ -252,9 +252,7 @@ def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
 
     looked = declaration("look")
     assert "pictures are numbered" in looked.doc
-    assert "<1 brightens" in str(
-        declaration("make_image").doc + str(declaration("make_image").arguments)
-    )
+    assert "<1 brightens" in declaration("make_image").doc
     assert "take effect on the next fit" in declaration("mark_damage").doc
 
 

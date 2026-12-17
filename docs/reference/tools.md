@@ -11,8 +11,7 @@ The Python library (`job.TOOL(...)`) has every tool, and the built-in agent
 `start_job` and `show_stack`. The agent CLI (`langslice job`) sets a job up
 and checks it: of the tools it runs `status`, `machine`, `export_maps` and
 `review_comments` only. The exact arguments of a tool in a
-given job are printed by `langslice job FOLDER schema TOOL`, and the job
-folder's `TOOLS.md` lists them all.
+given job are printed by `langslice job FOLDER schema TOOL`.
 
 ## Summary
 
