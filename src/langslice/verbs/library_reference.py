@@ -1,4 +1,5 @@
-"""``LIBRARY.md`` in a job folder: a cheat sheet of the names a script uses, one line each."""
+"""``LIBRARY.md`` in a job folder: a cheat sheet of the names a script uses, one line each; and
+``ENGINES.md`` beside it: what each engine is for, what its paper and LangSlice's tests found."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 LIBRARY_FILE = "LIBRARY.md"
+ENGINES_FILE = "ENGINES.md"
 LINE_CHARS = 78
 
 _ROLE = re.compile(r":\w+:`(?:~[^`]*\.)?~?([^`]*?)`")
@@ -309,14 +311,24 @@ def library_text(folder: str) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def engines_text() -> str:
+    """The text of ``ENGINES.md`` as the package ships it."""
+    from importlib.resources import files
+
+    return files("langslice.engines").joinpath(ENGINES_FILE).read_text(encoding="utf-8")
+
+
 def write_library(folder: Path) -> Path | None:
-    """Write ``LIBRARY.md`` into *folder*; its path, or None when it could not be written."""
+    """Write ``LIBRARY.md`` and ``ENGINES.md`` into *folder*; LIBRARY.md's path, or None when
+    they could not be written."""
     import logging
 
     path = Path(folder) / LIBRARY_FILE
     try:
         with path.open("w", encoding="utf-8", newline="\n") as output:
             output.write(library_text(str(folder)))
+        with (Path(folder) / ENGINES_FILE).open("w", encoding="utf-8", newline="\n") as output:
+            output.write(engines_text())
     except Exception:
         logging.getLogger(__name__).warning("Could not write %s", path, exc_info=True)
         return None

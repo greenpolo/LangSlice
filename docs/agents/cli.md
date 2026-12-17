@@ -20,7 +20,7 @@ langslice job sections/ export_maps
 
 `FOLDER` can be the image folder or its job folder. `init` runs no agent.
 The job folder holds the `AGENTS.md` reference card (`CLAUDE.md` imports it)
-and `LIBRARY.md`. `langslice job FOLDER schema TOOL` gives a tool's
+`LIBRARY.md` and `ENGINES.md`. `langslice job FOLDER schema TOOL` gives a tool's
 description and arguments as JSON; `langslice job FOLDER schema init` lists
 the initialization flags.
 
@@ -99,7 +99,9 @@ the job's own Python environment (`launch` makes `env/` when it is missing),
 the command that installs a package into it, how a script opens the job
 (`langslice.open_job`: every tool as a method), that the job folder's
 `LIBRARY.md` documents every class and function a script uses (the engines,
-searches, masks and pieces are named there, not in the prompt), the
+searches, masks and pieces are named there, not in the prompt), that its
+`ENGINES.md` says what each engine is for and what its paper and LangSlice's tests
+found, the
 proposals `job.section(name)` makes and `job.write` writes, that the tools and
 the scripts see each other's writes, that pictures are files, that a long
 script runs in the shell's background mode, the machine (cores, memory and the

@@ -28,7 +28,9 @@ SCRIPT_LIBRARY = (
     '- `langslice.open_job(r"{brain}")` opens a job in a script, every tool a method of '
     "it. `{library_doc}` documents every class and function a script uses (the fits, the "
     "other engines, the stack searches, masks and pieces), one line each: read it first, then "
-    "`help(name)` when you need a name's arguments."
+    "`help(name)` when you need a name's arguments. `{engines_doc}` says what each engine is "
+    "built for, what its paper and LangSlice's tests found it does well and badly, and how long "
+    "it takes: read it before you choose a fit for a section."
 )
 SCRIPT_OWN_LIBRARY = (
     "- The library in `{library}` was built and extended by agents doing this same task before "
@@ -47,28 +49,6 @@ SCRIPT_PICTURES = (
 SCRIPT_OPEN = (
     "- Nothing masks or preprocesses unless you ask, and each step is a call of its own: when "
     "one fails, change that step, not the pipeline."
-)
-SCRIPT_ENGINES = (
-    "- Which fit suits which section, from one test on five brains (one per dataset, one "
-    "curator each), each engine at its defaults from a start with the right turn and scale "
-    "but 0.3 to 1.8 mm off in place; differences under about 50 µm are within what one "
-    "curator can settle. On intact sections Elastix's B-spline (`ElastixBSplineRegistration`) "
-    "and `langslice.engines.spomialign` came about 20 µm closer than FireANTs' SyN in four of "
-    "five brains; neither the B-spline, STalign nor emlddmm folded. On sections in separate "
-    "pieces (a detached cerebellum or bulb, cortex apart from the brainstem) SPOmiAlign, "
-    "which matches features across the whole section, came 50 to 120 µm closer in three "
-    "brains and about 230 µm in a rat cut horizontally, mostly by repairing an Elastix affine "
-    "that had slipped; its warp folded on about half of them (over 1% of the area on one in "
-    "seven). On sections holding one hemisphere (one mouse brain), every engine but "
-    "SPOmiAlign stayed about 1.8 mm off from a whole-brain start, marks or not; SPOmiAlign "
-    "with the lost half marked came to 0.3 mm. Started from the half that is there, Elastix "
-    "with FireANTs, given the marks as its moving mask, came to 0.2 mm and beat SPOmiAlign on "
-    "three sections in four: fix the start first. Sections missing most of their plane "
-    "(cortex strips without the brainstem; 6 sections, 2 brains) stayed 1 to 10 mm off under "
-    "every engine, SPOmiAlign furthest, until they started from the regions they hold "
-    "(`section.initial_transform(regions=[...])`), which brought 5 of 6 to 0.5 to 1 mm; "
-    "fitting after that did not improve them. STalign and emlddmm took tens of seconds a "
-    "section, the others seconds."
 )
 SCRIPT_SEARCHES = (
     "- The stack searches (`stackfit.search_depths`, `search_angles`, `refine_stack`) are for "
@@ -140,7 +120,6 @@ AGENT_SCRIPTING = "\n".join(
         SCRIPT_LIBRARY,
         SCRIPT_WRITES,
         SCRIPT_OPEN,
-        SCRIPT_ENGINES,
         SCRIPT_SEARCHES,
         SCRIPT_MACHINE,
         SCRIPT_FILES,
@@ -167,12 +146,13 @@ NOTES_KEY = "notes"
 
 def folder_slots(own: str | Path, brain: str | Path) -> dict[str, str]:
     """The path slots of the paragraph on scripts, in this system's separators: ``brain`` a
-    brain's job folder, ``library_doc`` its LIBRARY.md, and the agent's own folder *own*'s
-    ``scripts``, ``scratch`` and ``card`` (AGENTS.md)."""
+    brain's job folder, ``library_doc`` its LIBRARY.md, ``engines_doc`` its ENGINES.md, and the
+    agent's own folder *own*'s ``scripts``, ``scratch`` and ``card`` (AGENTS.md)."""
     folder = Path(own)
     return {
         "brain": str(brain),
         "library_doc": str(Path(brain) / "LIBRARY.md"),
+        "engines_doc": str(Path(brain) / "ENGINES.md"),
         "scripts": str(folder / "scripts"),
         "scratch": str(folder / "scratch"),
         "card": str(folder / "AGENTS.md"),
@@ -193,7 +173,6 @@ def scripting(*, several: bool, library: bool = False) -> str:
             SCRIPT_WRITES,
             SCRIPT_PICTURES,
             SCRIPT_OPEN,
-            SCRIPT_ENGINES,
             SCRIPT_SEARCHES,
             SCRIPT_WAIT,
             SCRIPT_MACHINE,

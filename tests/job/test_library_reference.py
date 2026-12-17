@@ -95,3 +95,32 @@ def test_the_launch_paragraph_sends_pieces_to_the_library_and_leaves_no_blank() 
         assert f"`{Path('B') / 'LIBRARY.md'}` documents every class and function" in paragraph
         assert "pieces" in paragraph and "help(name)" in paragraph
         assert not re.search(r"\{[a-z_]+\}", paragraph)
+
+
+def test_the_job_folder_gets_the_engine_notes_and_the_launch_paragraph_points_at_them(
+    tmp_path: Path,
+) -> None:
+    from langslice.verbs.library_reference import ENGINES_FILE, engines_text, write_library
+
+    assert write_library(tmp_path) == tmp_path / "LIBRARY.md"
+    assert (tmp_path / ENGINES_FILE).read_text(encoding="utf-8") == engines_text()
+    paragraph = scripting(several=False).format(
+        **folder_slots("F", "B"), python="py", machine="a GPU", slots=2
+    )
+    assert f"`{Path('B') / ENGINES_FILE}` says what each engine is" in paragraph
+
+
+def test_every_name_the_engine_notes_give_exists() -> None:
+    import langslice
+    from langslice.verbs.library_reference import engines_text
+
+    named = re.findall(r"`((?:langslice\.engines\.)?[A-Za-z_]+)`", engines_text())
+    missing = [
+        name
+        for name in named
+        if not (
+            hasattr(langslice.engines, name.removeprefix("langslice.engines."))
+            or hasattr(langslice, name)
+        )
+    ]
+    assert named and not missing, f"ENGINES.md names {missing}, which the library does not have"
