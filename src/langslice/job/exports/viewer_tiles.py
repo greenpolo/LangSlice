@@ -13,6 +13,7 @@ file's samples become tile values as they become the working planes
 
 from __future__ import annotations
 
+import contextlib
 import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -24,7 +25,13 @@ import numpy as np
 from langslice.core.geometry.affine import turned
 from langslice.core.maps.section_maps import section_grid
 from langslice.core.sections.channels import intensity_ranges
-from langslice.core.sections.native import MAX_READ_PIXELS, read_region, window_planes, windowed
+from langslice.core.sections.native import (
+    MAX_READ_PIXELS,
+    read_region,
+    window_planes,
+    windowed,
+)
+from langslice.core.sections.native import file_size as header_size
 from langslice.core.sections.reading import IntensityRange, page_count, read_pages
 
 if TYPE_CHECKING:
@@ -109,7 +116,7 @@ class Orientation:
 @dataclass
 class Source:
     """One section file's pixels as working-plane values (float32, 0 to 255, one plane per
-    channel): a windowable TIFF read window by window, any other file decoded once."""
+    channel): a windowable TIFF read window by window, any other file decoded once per pass."""
 
     path: str
     names: tuple[str, ...]
@@ -117,30 +124,50 @@ class Source:
     pages: int
     file_size: tuple[int, int]
     decoded: list[np.ndarray] | None = field(default=None, repr=False)
+    is_windowed: bool = False
 
     @classmethod
     def open(cls, workspace: Workspace, section_id: str) -> Source:
         """The file of *section_id*, with its channels as the workspace reads them."""
         path = workspace.image_path(section_id)
-        names, _planes = workspace.section_channels(section_id)
+        names = workspace.channel_names(section_id)
         ranges = intensity_ranges(workspace, section_id)
         if windowed(path):
             size = read_region(path, (0, 0, 1, 1)).file_size
-            return cls(path, tuple(names), ranges, page_count(path), size)
-        decoded = read_pages(path)
-        rows, cols = decoded[0].shape[:2]
-        return cls(path, tuple(names), ranges, len(decoded), (int(cols), int(rows)), decoded)
+            return cls(path, tuple(names), ranges, page_count(path), size, is_windowed=True)
+        size = header_size(path)
+        return cls(path, tuple(names), ranges, page_count(path), size, is_windowed=False)
+
+    @contextlib.contextmanager
+    def loaded(self) -> Iterator[Source]:
+        """Decode a non-windowed file once for the duration of a tile pass, then release it."""
+        if self.is_windowed or self.decoded is not None:
+            yield self
+            return
+        self.decoded = read_pages(self.path)
+        try:
+            yield self
+        finally:
+            self.decoded = None
 
     def planes(self, box: tuple[int, int, int, int]) -> np.ndarray:
         """The file pixels in *box* ``(x0, y0, x1, y1)``, ``(channels, rows, cols)``."""
         x0, y0, x1, y1 = box
-        if self.decoded is None:
+        if self.is_windowed:
             region = read_region(self.path, box, 1)
             if region.stride != 1 or region.downsample != 1.0:
                 raise ValueError(f"{self.path}: a window of {box} was not read at full resolution")
             pages = region.pages
         else:
-            pages = [page[y0:y1, x0:x1] for page in self.decoded]
+            held = self.decoded if self.decoded is not None else read_pages(self.path)
+            pages = [page[y0:y1, x0:x1] for page in held]
+        if len(pages) == 1 and pages[0].dtype == np.uint8:
+            page = pages[0]
+            if page.ndim == 2:
+                return np.ascontiguousarray(page[None], dtype=np.float32)
+            if self.names == ("gray",):
+                return np.ascontiguousarray(page[None, ..., 0], dtype=np.float32)
+            return np.ascontiguousarray(page[..., :3].transpose(2, 0, 1), dtype=np.float32)
         planes = window_planes(pages, self.names, self.ranges)
         stacked = np.stack(planes).astype(np.float32, copy=False)
         stacked *= np.float32(255.0)
@@ -253,6 +280,11 @@ def read_display(source: Source, pyramid: Pyramid, box: tuple[int, int, int, int
     fx0, fy0 = x0 * unit, y0 * unit
     fx1, fy1 = min(x1 * unit, width), min(y1 * unit, height)
     step = source.chunk_px(skip)
+    if fx1 - fx0 <= step and fy1 - fy0 <= step:
+        shown = orientation.orient(source.planes(orientation.file_box((fx0, fy0, fx1, fy1))))
+        if shown.shape[1:] != (fy1 - fy0, fx1 - fx0):
+            raise ValueError(f"{source.path}: read {shown.shape[1:]} for {fy1 - fy0, fx1 - fx0}")
+        return reduced(shown, skip)
     out: np.ndarray | None = None
     for cy in range(fy0, fy1, step):
         for cx in range(fx0, fx1, step):
