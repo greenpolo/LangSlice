@@ -167,41 +167,6 @@ def physical_affine_matrix(
     )
 
 
-def normalized_physical_affine(
-    *,
-    rotation_deg: float,
-    scale_x: float,
-    scale_y: float,
-    translate_x_mm: float,
-    translate_y_mm: float,
-    size: tuple[int, int],
-    um_per_px: float,
-    pivot: tuple[float, float] | None = None,
-    shear: float = 0.0,
-) -> list[float]:
-    """Physical parameters as the six normalized numbers hosts consume.
-
-    *size* is the SECTION's own frame, not the padded canvas the parameters
-    were chosen on: the pad is symmetric, so both frames share a centre. A
-    *pivot* chosen on the canvas must be handed over in the SECTION's frame
-    (subtract the canvas's section offset).
-    """
-    return normalized_affine(
-        physical_affine_matrix(
-            rotation_deg=rotation_deg,
-            scale_x=scale_x,
-            scale_y=scale_y,
-            translate_x_mm=translate_x_mm,
-            translate_y_mm=translate_y_mm,
-            size=size,
-            um_per_px=um_per_px,
-            pivot=pivot,
-            shear=shear,
-        ),
-        size,
-    )
-
-
 def decompose_affine(params_or_matrix: Any, size: tuple[int, int] | None = None) -> dict[str, Any]:
     """A 2x3 affine as the numbers a human reads: rotation, scale, shear, shift.
 

@@ -13,6 +13,7 @@ centre on the centre of the brain's cut at that plane. Any function of
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -30,7 +31,7 @@ from langslice.engines.stackfit.images import StackImages
 from langslice.job.activity import reported
 from langslice.job.proposal import Proposal
 from langslice.job.section import Section
-from langslice.runtime.slots import GIB_PER_GPU_FIT, gpu_turn
+from langslice.runtime.slots import fit_bytes, gpu_turn, release_cached_gpu_memory
 
 Made = TypeVar("Made")
 
@@ -79,10 +80,11 @@ class SearchSettings:
     processing is below 1); *keep_scale* weighs the squared log of the fitted
     scale over it. *turns_deg* are the rotations each pair starts from, the
     lowest loss kept. *centre_step_px* is the native-pixel step of the grid the
-    brain's centre at a plane is measured on. A batch takes as many pairs as fit
-    in one GPU fit's share of memory (:data:`~langslice.runtime.slots.GIB_PER_GPU_FIT`)
-    at *bytes_per_pair_pixel* (the default loss peaks near 115), at most
-    *max_pairs_per_batch*.
+    brain's centre at a plane is measured on. Each batch takes as many pairs as fit
+    in one GPU fit's share of memory, or in what the card has free when it starts
+    if that is less (:func:`~langslice.runtime.slots.fit_bytes`), each pair at
+    what a measured step of a few pairs took (off a GPU, *bytes_per_pair_pixel*
+    per pixel), at most *max_pairs_per_batch*.
 
     The first *smooth_share* of the steps read every image averaged over pixel
     squares as near *smooth_um* across as whole pixels make them, so a pair
@@ -463,27 +465,36 @@ def _fit(
             )
 
         probed = min(PROBE.pairs, len(rows_all))
-        per_pair = _probe(batch(0, probed), batch(0, 1), loss, shear, settings) if probed else None
-        if pairs_per_batch is None:
-            pixels = int(images.stain.shape[-1]) * int(images.stain.shape[-2])
-            budget = GIB_PER_GPU_FIT * 2**30
-            bytes_each = per_pair or pixels * settings.bytes_per_pair_pixel
-            pairs_per_batch = int(budget // max(1, bytes_each))
-            pairs_per_batch = max(1, min(settings.max_pairs_per_batch, pairs_per_batch))
+        per_pair = _probe(batch, probed, device, loss, shear, settings) if probed else None
+        pixels = int(images.stain.shape[-1]) * int(images.stain.shape[-2])
+        bytes_each = max(1, per_pair or pixels * settings.bytes_per_pair_pixel)
+
+        def batch_size() -> int:
+            if pairs_per_batch is not None:
+                return max(1, pairs_per_batch)
+            fitting = int(fit_bytes(device) // bytes_each)
+            return max(1, min(settings.max_pairs_per_batch, fitting))
+
+        size = batch_size()
         teller = _Teller.start(
             label,
             len(rows_all),
             n,
             images.um_per_px,
-            -(-len(rows_all) // pairs_per_batch),
+            -(-len(rows_all) // size),
             settings.iterations,
         )
-        for start in range(0, len(rows_all), pairs_per_batch):
-            rows_np = rows_all[start : start + pairs_per_batch]
-            cols_np = cols_all[start : start + pairs_per_batch]
+        start = 0
+        while start < len(rows_all):
+            if start:
+                size = batch_size()
+                teller.batches = teller.done + -(-(len(rows_all) - start) // size)
+            rows_np = rows_all[start : start + size]
+            cols_np = cols_all[start : start + size]
             fitted, reached = _descend(
-                batch(start, start + pairs_per_batch), loss, shear, settings, teller.step
+                batch(start, start + size), loss, shear, settings, teller.step
             )
+            start += size
             teller.batch_done()
             order = np.lexsort((reached, cols_np, rows_np))
             first = np.ones(len(order), dtype=bool)
@@ -493,6 +504,7 @@ def _fit(
             out_loss[rows_np[won], cols_np[won]] = reached[won]
             out_linear[rows_np[won], cols_np[won]] = fitted[won]
         teller.end()
+        release_cached_gpu_memory()
     positions = position.cpu().numpy().astype(np.float64)
     pitches = pitch.cpu().numpy().astype(np.float64)
     yaws = yaw.cpu().numpy().astype(np.float64)
@@ -619,7 +631,8 @@ class _Teller:
 @dataclass(frozen=True)
 class _Probe:
     """One descent step on *pairs* pairs and on the first alone: a loss that is not per pair is
-    refused, and the step's peak memory (*margin* times) sizes the batches.
+    refused, and the step's peak memory, the pairs' own images among it (*margin* times), sizes
+    the batches.
     """
 
     pairs: int = 16
@@ -632,37 +645,46 @@ PROBE = _Probe()
 
 
 def _probe(
-    batch: _Pairs, alone: _Pairs, loss: Loss, shear: bool, settings: SearchSettings
+    batch: Callable[[int, int], _Pairs],
+    m: int,
+    device: torch.device,
+    loss: Loss,
+    shear: bool,
+    settings: SearchSettings,
 ) -> int | None:
-    """The bytes each pair beyond the first adds on the GPU (None off it); refuses a bad loss."""
-    m = int(batch.held.shape[0])
+    """The bytes each pair beyond the first adds on the GPU (None off it), measured on the first
+    *m* pairs of *batch* and on the first alone; refuses a bad loss."""
     one_step = replace(settings, iterations=1)
-    together, many = _peak(batch, loss, shear, one_step)
+    together, many = _peak(lambda: batch(0, m), device, loss, shear, one_step)
     if together.shape != (m,):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"the loss gave a value of shape {together.shape} for {m} pairs; it gives one "
             f"value per pair, ({m},){PROBE_HINT}",
         )
-    single, one = _peak(alone, loss, shear, one_step)
+    single, one = _peak(lambda: batch(0, 1), device, loss, shear, one_step)
     check_per_pair(float(together[0]), float(single[0]), m)
-    if batch.sampler.device.type != "cuda":
+    if device.type != "cuda":
         return None
     each = (many - one) / (m - 1) if m > 1 else many
     return int(PROBE.margin * max(each, 1))
 
 
 def _peak(
-    batch: _Pairs, loss: Loss, shear: bool, settings: SearchSettings
+    make: Callable[[], _Pairs],
+    device: torch.device,
+    loss: Loss,
+    shear: bool,
+    settings: SearchSettings,
 ) -> tuple[np.ndarray, int]:
-    """*batch*'s losses after its descent and the most memory the descent added (0 off a GPU)."""
-    device = batch.sampler.device
+    """The losses after the descent of the batch *make* gives, and the most memory making it and
+    its descent added (0 off a GPU)."""
     if device.type != "cuda":
-        return _descend(batch, loss, shear, settings)[1], 0
+        return _descend(make(), loss, shear, settings)[1], 0
     torch.cuda.synchronize(device)
     torch.cuda.reset_peak_memory_stats(device)
     before = torch.cuda.memory_allocated(device)
-    reached = _descend(batch, loss, shear, settings)[1]
+    reached = _descend(make(), loss, shear, settings)[1]
     torch.cuda.synchronize(device)
     return reached, int(torch.cuda.max_memory_allocated(device) - before)
 
@@ -883,14 +905,20 @@ def _run_steps(
     graphed: bool,
     before: Callable[[int], None],
 ) -> None:
-    """Run *step* *count* times, ``before(k)`` ahead of step ``k``, graphed when asked."""
+    """Run *step* *count* times, ``before(k)`` ahead of step ``k``, graphed when asked.
+
+    A graphed run first hands the last batch's graph memory back, so its warm-up does not stack
+    on it, and warms up on its thread's one side stream: cuBLAS keeps a workspace for every
+    stream it has run on, so a new stream per batch held 64 MB more each time, up to 2 GB.
+    """
     if device.type != "cuda" or not graphed:
         for k in range(count):
             before(k)
             step()
         return
+    torch.cuda.empty_cache()
     main = torch.cuda.current_stream(device)
-    side = torch.cuda.Stream(device)
+    side = _side_stream(device)
     side.wait_stream(main)
     warmup = min(count, GRAPHING.warmup_steps)
     with torch.cuda.stream(side):
@@ -906,6 +934,24 @@ def _run_steps(
     for k in range(warmup, count):
         before(k)
         graph.replay()
+
+
+class _SideStreams(threading.local):
+    """Each thread's side stream per device."""
+
+    def __init__(self) -> None:
+        self.made: dict[torch.device, torch.cuda.Stream] = {}
+
+
+_SIDE_STREAMS = _SideStreams()
+
+
+def _side_stream(device: torch.device) -> torch.cuda.Stream:
+    """This thread's side stream on *device*, made once."""
+    made = _SIDE_STREAMS.made
+    if device not in made:
+        made[device] = torch.cuda.Stream(device)
+    return made[device]
 
 
 def _cosine(k: int, count: int, floor: float) -> float:

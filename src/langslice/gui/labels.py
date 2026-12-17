@@ -1,4 +1,4 @@
-"""Short plain-language names of the tools and the tasks, for people."""
+"""Short plain-language names of the tools, the tasks and the Setup steps, for people."""
 
 from __future__ import annotations
 
@@ -26,6 +26,14 @@ TASK_ABOUT: dict[str, str] = {
     "position": "Order the sections and locate each cutting plane in the atlas.",
     "transform": "Rotate, shift and scale each section to match its atlas plane.",
     "nonlinear": "Adjust atlas boundaries to follow local differences in tissue shape.",
+}
+
+
+STEP_LABELS: dict[str, str] = {
+    "images": "Brains & images",
+    "registration": "Registration",
+    "agents": "Agents",
+    "launch": "Review run",
 }
 
 

@@ -26,7 +26,7 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 
 | Command | What it does |
 |---|---|
-| `init` | Create the job for a folder of section images, or continue the one there |
+| `init` | Create the job for a folder of section images or slides (each slide's sections converted into the job folder's `converted/` first), or continue the one there |
 | `launch` | The message that launches the registration agent |
 | `status` | The job's sections, their positions transforms and deformations |
 | `machine` | What the computer is busy with: GPU, processors, memory, disks and the processes using them, each with its job, now and per minute of the last 15 |
@@ -63,8 +63,8 @@ langslice project "D:/Exp12 cFos" prepare
 | Command | What it does |
 |---|---|
 | `new [--name NAME]` | Make the project in the folder (made when missing) |
-| `show` | Print the project |
-| `add PATH ... [--brain NAME]` | Add images or folders of images; without `--brain` they are grouped into proposed brains by the name before the section number, else by folder (also when a folder's names differ only in their digits, as in Allen's `s002_102127698`) |
+| `show` | Print the project, and in `window` what the LangSlice window shows now |
+| `add PATH ... [--brain NAME]` | Add images, slides (`.czi`, `.nd2`, `.lif`, `.vsi`, `.svs`, `.ndpi`, OME-Zarr, multi-image OME-TIFF), QuPath projects or folders of them; each slide's sections and each QuPath image are converted into the project's `converted/` first (progress on stderr, each file left out in `warnings`); without `--brain` they are grouped into proposed brains by the name before the section number (a slide's sections by the slide's name, a QuPath project's by its folder), else by folder (also when a folder's names differ only in their digits, as in Allen's `s002_102127698`) |
 | `move IMAGE ... --to BRAIN` | Move images to a brain (made when new); a brain left empty is dropped |
 | `order BRAIN IMAGE ...` | Put a brain's images in order |
 | `rename OLD NEW` | Rename a brain |
@@ -77,6 +77,13 @@ Images the user added in the window but put in no brain are the project's
 
 A write made after someone else changed the file is refused with
 `STALE_INPUT`: run the command again on the project as it now stands.
+
+`langslice window` prints what the user is looking at in the LangSlice window
+(its page and step, the project, the brain and section open, the sections on
+screen: [file formats](../reference/file_formats.md#what-the-window-shows-langslicewindowjson)),
+or `{"open": false}` when no window is open; `show` carries the same as
+`result.window`. The window and `langslice project` do the same things to a
+project, so anything the user can do there you can do here.
 
 ## Launch prompts
 

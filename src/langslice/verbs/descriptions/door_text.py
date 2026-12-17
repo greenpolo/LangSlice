@@ -65,7 +65,9 @@ SCRIPT_WAIT = (
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service the machine's "
     "agents share, up to {slots} fits on the GPU at once: one call over many sections costs "
-    "less than many calls. Wrap torch work of your own in `with langslice.gpu_turn(device):`."
+    "less than many calls. Wrap torch work of your own in `with langslice.gpu_turn(device):`. "
+    "Elastix runs on the CPU and is quick; FireANTs, STalign, emlddmm and SPOmiAlign run on "
+    "torch and take many times longer without a GPU."
 )
 SCRIPT_FILES = (
     "- Keep your scripts in `{folder}/scripts/` and your other files in "
@@ -149,7 +151,7 @@ NOTES_KEY = "notes"
 def scripting(*, several: bool, library: bool = False) -> str:
     """Return the paragraph on scripts of a launch prompt, its slots open: ``folder`` the agent's
     own folder (its scripts, scratch and Python), ``brain`` a brain's job folder (the one brain's,
-    or the first of *several*), ``python``, ``install``, ``machine`` and ``slots``;
+    or the first of *several*), ``python``, ``machine`` and ``slots``;
     with *library*, the line on the agent's own copy adds the slot ``library``."""
     return "\n".join(
         (

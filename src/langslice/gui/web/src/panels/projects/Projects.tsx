@@ -1,11 +1,10 @@
 import { useId, useState } from 'react';
 import { go } from '../../data/nav';
-import { chooseProject, displayPath, joinPath, newProject, openProject, useProjects, type ProjectRow } from '../../data/projects';
+import { pick } from '../../data/pick';
+import { chooseProject, chosenFolder, displayPath, fileName, newProject, useProjects, type Chosen, type ProjectRow } from '../../data/projects';
+import { Dialog } from '../../ui/Dialog';
 import { Icon, SlideStack } from '../../ui/Icon';
-import { Browser, Dialog } from '../browse/Browser';
 import './projects.css';
-
-const LOCATION_KEY = 'langslice.projects.location';
 
 function ago(seconds: number) {
   if (!seconds) return '';
@@ -23,8 +22,6 @@ export function Projects() {
   const list = useProjects(s => s.list);
   const home = useProjects(s => s.home);
   const [making, setMaking] = useState(false);
-  const [opening, setOpening] = useState(false);
-  const [said, setSaid] = useState('');
   const [search, setSearch] = useState('');
   const open = (row: ProjectRow) => {
     chooseProject(row.index);
@@ -33,26 +30,22 @@ export function Projects() {
   const matches = list?.filter(row => [row.name, row.folder, row.atlas].some(field =>
     field.toLowerCase().includes(search.trim().toLowerCase())));
   const empty = list?.length === 0;
-  const actions = <div className="projects-actions">
-    <button type="button" className="button primary" onClick={() => setMaking(true)}><Icon name="plus" />New project</button>
-    <button type="button" className="button" onClick={() => setOpening(true)}><Icon name="folder" />Open folder</button>
-  </div>;
+  const create = <button type="button" className="button primary" onClick={() => setMaking(true)}><Icon name="plus" />New project</button>;
   return (
     <main className={'page projects' + (empty ? ' welcome' : '')}>
       {empty ? (
         <section className="projects-empty">
           <SlideStack />
           <h1 className="hero-title">Register brain sections</h1>
-          <p className="lead">Create a project to group your images, choose an atlas and assign brains to agents.</p>
-          {actions}
+          <p className="lead">Go to your experiment or image folder and create a new folder in it (e.g. my_experiment/langslice-registrations).</p>
+          <div className="projects-actions">{create}</div>
         </section>
       ) : (
         <header className="projects-head">
           <h1 className="hero-title">Projects</h1>
-          {actions}
+          <div className="projects-actions">{create}</div>
         </header>
       )}
-      {said && <p className="said bad" role="alert">{said}</p>}
       {!list && <p role="status">Loading projects…</p>}
       {!!list?.length && <>
         <div className="project-search">
@@ -85,37 +78,40 @@ export function Projects() {
         </ul>
       </>}
       {making && <NewProject home={home} onDone={() => setMaking(false)} />}
-      {opening && <Browser mode="folder" title="Open project folder" action="Open project" start={home}
-        onClose={() => setOpening(false)}
-        onPick={async ([folder]) => {
-          setOpening(false);
-          const error = await openProject(folder);
-          setSaid(error);
-          if (!error) go({ tab: 'start', step: 'images' });
-        }} />}
     </main>
   );
 }
 
 function NewProject({ home, onDone }: { home: string; onDone: () => void }) {
   const ids = useId();
+  const [chosen, setChosen] = useState<Chosen | null>(null);
   const [name, setName] = useState('');
-  const [where, setWhere] = useState(() => {
-    try { return localStorage.getItem(LOCATION_KEY) || ''; } catch { return ''; }
-  });
-  const [browsing, setBrowsing] = useState(false);
   const [error, setError] = useState('');
+  const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const location = where || home;
-  const invalid = /[\\/]/.test(name) || ['.', '..'].includes(name.trim());
-  const folder = location && name.trim() && !invalid ? joinPath(location, name.trim()) : '';
+  const opens = chosen?.state === 'project';
+  const ready = chosen !== null && (opens || (chosen.state === 'new' && name.trim() !== ''));
+  async function choose() {
+    setChoosing(true);
+    setError('');
+    const picked = await pick('project-folder');
+    const folder = picked.paths[0];
+    if (picked.error) setError(picked.error);
+    else if (folder) {
+      try {
+        const found = await chosenFolder(folder);
+        setChosen(found);
+        setName(fileName(found.folder));
+      } catch (e) { setError((e as Error).message); }
+    }
+    setChoosing(false);
+  }
   async function make() {
-    if (!folder || busy) return;
+    if (!chosen || !ready || busy) return;
     setBusy(true);
-    const said = await newProject(folder, name.trim());
+    const made = await newProject(chosen.folder, name.trim());
     setBusy(false);
-    if (said) { setError(said); return; }
-    try { localStorage.setItem(LOCATION_KEY, location); } catch { /* not kept */ }
+    if (made.error) { setError(made.error); return; }
     onDone();
     go({ tab: 'start', step: 'images' });
   }
@@ -124,29 +120,34 @@ function NewProject({ home, onDone }: { home: string; onDone: () => void }) {
       <form onSubmit={e => { e.preventDefault(); make(); }}>
         <div className="new-project-inner">
           <h2 className="sheet-title">New project</h2>
-          <div className="field">
-            <label className="label" htmlFor={`${ids}-name`}>Project name</label>
-            <input id={`${ids}-name`} className="input big" value={name} placeholder="e.g. Myelin study" autoFocus
-              onChange={e => { setName(e.target.value); setError(''); }} autoComplete="off" spellCheck={false} />
+          <p className="lead">Go to your experiment or image folder, create a new folder in it (e.g. my_experiment/langslice-registrations) and choose it.</p>
+          <div className="where-row">
+            <input className="input path" value={chosen ? displayPath(chosen.folder, home) : ''} readOnly
+              placeholder="No folder chosen" aria-label="Project folder" title={chosen?.folder} tabIndex={-1} />
+            <button type="button" className={'button' + (chosen ? '' : ' primary')} disabled={choosing || busy}
+              onClick={choose}>{choosing ? 'Choosing…' : chosen ? 'Change…' : 'Choose folder…'}</button>
           </div>
-          <div className="field">
-            <label className="label" htmlFor={`${ids}-where`}>Save in</label>
-            <div className="where-row">
-              <input id={`${ids}-where`} className="input path" value={location} readOnly onFocus={e => e.target.select()} />
-              <button type="button" className="button" onClick={() => setBrowsing(true)}>Browse</button>
+          {chosen?.state === 'new' && (
+            <div className="field">
+              <label className="label" htmlFor={`${ids}-name`}>Project name</label>
+              <input id={`${ids}-name`} className="input big" value={name} autoComplete="off" spellCheck={false}
+                onChange={e => { setName(e.target.value); setError(''); }} />
             </div>
-            <p className="help">{folder ? <>New folder <span className="path">{displayPath(folder, home)}</span></>
-              : 'LangSlice creates a folder with the project name.'}</p>
-          </div>
-          {(invalid || error) && <p className="said bad" role="alert">{invalid ? 'Enter a name without a folder path.' : error}</p>}
+          )}
+          {opens && <p className="said">This folder already holds the project “{chosen.name}”. Opening it keeps it as it is.</p>}
+          {chosen?.state === 'occupied' && <p className="said bad" role="alert">
+            This folder already has files in it. Create a new folder and choose that.
+          </p>}
+          {chosen?.state === 'unreadable' && <p className="said bad" role="alert">{chosen.error}</p>}
+          {error && <p className="said bad" role="alert">{error}</p>}
         </div>
         <footer className="sheet-foot">
           <button type="button" className="button quiet" disabled={busy} onClick={onDone}>Cancel</button>
-          <button type="submit" className="button primary" disabled={!folder || busy}>{busy ? 'Creating…' : 'Create project'}</button>
+          <button type="submit" className="button primary" disabled={!ready || busy}>
+            {busy ? 'Working…' : opens ? 'Open project' : 'Create project'}
+          </button>
         </footer>
       </form>
-      {browsing && <Browser mode="folder" title="Choose a project location" action="Choose folder" start={location}
-        onClose={() => setBrowsing(false)} onPick={([path]) => { setWhere(path); setError(''); setBrowsing(false); }} />}
     </Dialog>
   );
 }

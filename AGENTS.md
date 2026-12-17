@@ -24,7 +24,7 @@ names).
 | Package | Role |
 |---|---|
 | `core/` | the science and the stack's shapes: `stack/` (the stack, its sections and the stored deformation records), `geometry/` (images, transforms, fields, the arithmetic of fits), `atlas/`, section files and renders, pictures, maps; `refusal.py` |
-| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `exchange`, `ToolContext` |
+| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `exchange`, `ToolContext` |
 | `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`lddmm/`, `stackfit/`, `deepslice_fit/`, `spomialign_fit/`, `stalign_fit/`, `emlddmm_fit/`, each named apart from its call); what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
 | `verbs/` | every agent tool, one module each (`<tool>_tool` over a `Run`); the run's tools built over its job (`build.py`, `jobs.py`), the call pipeline (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `open_job`, `create_job`) |
 | `mcp/`, `agent/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent and the LangSlice window |
@@ -67,14 +67,17 @@ installation.
 - Every write appends a line to the history of each section it changed
   and checkpoints `state.json`. `registration.json`,
   pictures and maps are derived from it and never read back.
-- A refusal is `RefusedError(code, message, **facts)` with one of the eleven
+- A refusal is `RefusedError(code, message, **facts)` with one of the ten
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
   says what to do next.
 - Positions are atlas millimetres from the anterior edge of the volume; axis
   conventions are in `core/space.py`; coordinate contracts are in
   `docs/reference/file_formats.md`.
-- ABBA, QuickNII, VisuAlign and DMC-BrainMap are file exports: LangSlice writes
-  the file and the program opens it. Nothing drives another program live.
+- ABBA, QuickNII, VisuAlign, DMC-BrainMap and QuPath are file exports:
+  LangSlice writes the file and the program opens it. Nothing drives another
+  program live. Slides and QuPath projects come in as files too: each section
+  is converted to an OME-TIFF in the project's (or job folder's) `converted/`
+  when it is added (`job/converting.py`), and everything after reads that file.
 - Pictures are drawn from layers (`core/pictures/canvas.py` `PlacementLayers`,
   `placement_layers`) and every picture's pixels are placed through one
   `Frame` (`core/pictures/frame.py`); `core/sections/tissue.py` is the one tissue
@@ -84,6 +87,12 @@ installation.
   and a metric as a finding. Metrics are secondary diagnostics.
 - The built-in agent's rules are in `src/langslice/agent/AGENTS.md`,
   the window's in `src/langslice/gui/AGENTS.md`.
+- Names use image registration's own terms, as ANTs, ITK and the
+  registration literature use them: fixed and moving image, fixed (reference)
+  image space, transform, affine, displacement field, initial transform,
+  resample, warp, metric, label image, Jacobian determinant, folding. A name
+  is never coined where the field has one; a LangSlice-only idea (a section's
+  placement, a proposal) gets a plain name that says what it is.
 - New code follows `STYLE.md`. ruff (100 columns), basedpyright (standard mode)
   and import-linter run with no baseline: a finding is fixed in the code, never
   waived and never answered with a new lint rule where the design is what is

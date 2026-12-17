@@ -43,6 +43,7 @@ SECTION = (
     "map_points",
     "coverage",
     "tissue_mask",
+    "fixed_space",
     "overlay",
     "initial_transform",
     "transform",
@@ -120,6 +121,7 @@ ENGINES = (
     "RegistrationResult",
     "stalign",
     "stalign_plane",
+    "stalign_3d",
     "emlddmm",
     "emlddmm_plane",
     "spomialign",
@@ -137,6 +139,7 @@ STACKFIT = (
     "CandidateFits",
     "StackImages",
 )
+FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "proposal")
 IMAGE = ("size", "spacing", "values_at", "with_array")
 TRANSFORMS = ("AffineTransform", "DisplacementField", "CompositeTransform", "resample")
 
@@ -167,6 +170,35 @@ def entry(owner: Any, name: str) -> str:
 
 def group(title: str, owner: Any, names: Iterable[str]) -> list[str]:
     return [f"## {title}", "", *(entry(owner, name) for name in names), ""]
+
+
+OWN_FIT_EXAMPLE = """## Worked example: a registration in your own code
+
+Every section's fixed image space at 256 pixels, the atlas resampled into it,
+registered together by an optimiser of your own: `A` holds each section's
+affine (2x3) and `u` its displacement field (256, 256, 2), both in pixels of
+the space, the moving image sampled at `A @ (x, y, 1) + u` (torch's
+`grid_sample` with `affine_grid` plus a displacement field). LangSlice
+composes the result with the section's placement, computes its inverse and
+unfolds it.
+
+```python
+import numpy as np
+import langslice
+
+job = langslice.open_job(r"{folder}")
+spaces = [section.fixed_space(size=256, square=True) for section in job.sections]
+fixed = np.stack([space.fixed["preprocessed"] for space in spaces])
+moving = np.stack([space.moving["nissl"] for space in spaces])
+A, u = my_registration(fixed, moving)
+proposals = [
+    space.proposal(affine=a, displacement_field=f, unfold=True)
+    for space, a, f in zip(spaces, A, u)
+]
+print(job.pictures.show(proposals[0].picture())[0].path)
+job.write(proposals)
+```
+"""
 
 
 PIECE_EXAMPLE = """## Worked example: a piece of tissue fitted on its own
@@ -216,6 +248,7 @@ def library_text(folder: str) -> str:
     from langslice.core.geometry.image import Image
     from langslice.engines import stackfit
     from langslice.job.atlas import Atlas
+    from langslice.job.fixed_space import FixedSpace
     from langslice.job.masks import AtlasMask, SectionMask
     from langslice.job.pictures import Pictures
     from langslice.job.proposal import Proposal
@@ -246,6 +279,11 @@ def library_text(folder: str) -> str:
             PROPOSAL,
         ),
         *group("langslice.Proposals (what the engines return)", Proposals, PROPOSALS),
+        *group(
+            "section.fixed_space(...): `fixed`, `moving` (dicts of arrays) and `labels`",
+            FixedSpace,
+            FIXED_SPACE,
+        ),
         *group("langslice.SectionMask (a mask on a section's fit grid)", SectionMask, SECTION_MASK),
         *group("langslice.AtlasMask (a mask on the atlas plane)", AtlasMask, ATLAS_MASK),
         *group("langslice.engines", engines, ENGINES),
@@ -256,6 +294,7 @@ def library_text(folder: str) -> str:
         "`help(langslice.engines.stackfit)`.",
         "",
     ]
+    lines.append(OWN_FIT_EXAMPLE.replace("{folder}", folder))
     lines.append(PIECE_EXAMPLE.replace("{folder}", folder))
     return "\n".join(lines).rstrip() + "\n"
 

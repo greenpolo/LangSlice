@@ -37,7 +37,7 @@ For model access, API providers use `OPENAI_API_KEY` or `GEMINI_API_KEY` /
 
 Claude models run in `langslice linear run` through the Anthropic API:
 `--model anthropic-api/<model id>`. The key is `ANTHROPIC_API_KEY` (a key
-saved in the LangSlice window's Settings is loaded as it), else the file
+saved in `~/.langslice/provider_credentials.json` is loaded as it), else the file
 `~/.langslice/anthropic_api_key`. `--reasoning` sets Claude's
 effort (`low`, `medium`, `high`, `xhigh`, `max`) with adaptive thinking whose
 summary is written to the run trace, and the system prompt and the newest
@@ -53,7 +53,7 @@ these of its own:
 
 | Flag | What it does |
 |---|---|
-| `--model` | The model that drives the run (default `gpt-6.1-sol`, the OpenAI API). Without `--model`, the model chosen in the LangSlice window's Settings (`~/.langslice/settings.json`) is used, with its reasoning effort unless `--reasoning` is given; the run prints the model it took from there. |
+| `--model` | The model that drives the run (default `gpt-6.1-sol`, the OpenAI API). Without `--model`, the model saved in `~/.langslice/settings.json` is used, with its reasoning effort unless `--reasoning` is given; the run prints the model it took from there. |
 | `--reasoning` | Reasoning effort. |
 | `--no-debrief` | No closing call asking what tools the agent missed. |
 | `--trace-dir` | A folder for the run's full trace (else `LANGSLICE_TRACE_DIR`; without either there is none). |
@@ -106,8 +106,7 @@ described by type, size and byte count rather than embedded. The Claude Code and
 Antigravity plugins copy a registration agent's own transcript into the
 job's `trace/` folder when its session ends ([transcripts](../agents/cli.md#transcripts)).
 
-The LangSlice window's Settings can save
-API keys, the Claude key among them, in
+API keys, the Claude key among them, can be saved in
 `~/.langslice/provider_credentials.json` (`%USERPROFILE%\.langslice\` on
 Windows); a saved Claude key is loaded as `ANTHROPIC_API_KEY`. Explicit
 environment variables take precedence.

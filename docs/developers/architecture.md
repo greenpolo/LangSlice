@@ -16,28 +16,28 @@ its names listed in `langslice.LIBRARY`).
 
 | Package | Responsibility |
 |---|---|
-| `cli` | The `langslice` command: `linear run`, `mcp`, `gui`, `session-end`, and the `job` group for coding agents (`cli/job/`) |
+| `cli` | The `langslice` command: `linear run`, `mcp`, `gui`, `window`, `session-end`, and the `job` and `project` groups for coding agents (`cli/job/`, `cli/project.py`) |
 | `mcp` | The MCP server a coding agent's host runs |
 | `agent` | LangSlice's own ADK agent (`langslice linear run`), the fixed loop benchmarks compare models with |
 | `gui` | The LangSlice window (`langslice gui`) |
 | `verbs` | Every agent tool, one module each (its body over a `Run`); a run's tools built over its job (`build.py`, `jobs.py`), the call pipeline every way in runs a tool through (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `langslice.open_job`, `create_job` and the job's tool methods; `library_reference.py`: the job folder's `LIBRARY.md`) |
 | `engines` | Every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`lddmm/`, `stackfit/`, `deepslice_fit/`, `spomialign_fit/`, `stalign_fit/`, `emlddmm_fit/`); what they share beside them, one module each (`candidates.py`, `stain.py`, `blocks.py`, `pixels.py`, ...) |
-| `job` | The `Job` and its folder: checkpoint, write journal, inputs, submit and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, exchange and the `ToolContext` |
-| `core` | The science and the stack's shapes: the stack and section state and the stored deformation records (`stack/`), geometry with the transform and field arithmetic (`geometry/`), atlas access (`atlas/`), the section files and images (`sections/`), pictures, maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
+| `job` | The `Job` and its folder: checkpoint, write journal, inputs, submit and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, QuPath, `registration.json`), imports (`imports/`: registrations made elsewhere, QuPath projects) and the slides converted when images are added (`converting.py`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, exchange and the `ToolContext` |
+| `core` | The science and the stack's shapes: the stack and section state and the stored deformation records (`stack/`), geometry with the transform and field arithmetic (`geometry/`), atlas access (`atlas/`), the section files and images (`sections/`, the slide readers and the OME-TIFF writer in `slides.py`), pictures, maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
 | `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts, the monitor and file writes; imports nothing of LangSlice's |
 | `providers` | Model access, keys and the user's settings file, beside the layers; receives no task logic |
 
 `runtime`, `core`, `job` and `engines` import no provider or model SDK.
 
 A call that cannot be done raises one exception, `RefusedError` (`core/refusal.py`),
-with a code from the eleven of the `RefusalCode` enum (each with its
+with a code from the ten of the `RefusalCode` enum (each with its
 meaning), a message that says the specific reason and what to do next, and the
 facts behind it; nothing is written for
 it. The core, the job, the engines and the verbs raise it, and each interface turns it into
 its own answer once: the tool reply `{"status": "error", "error": code, ...}`,
 the agent CLI's envelope with its exit code, the MCP text block, the
 library's reply. `connectors/` contains code installed in another
-program: the Claude Desktop, Claude Code, Antigravity and Codex setups.
+program: the Claude Code, Antigravity and Codex plugins.
 
 ## One job through every interface
 
@@ -103,8 +103,7 @@ results are refused as `STALE_INPUT`. A write that waits five minutes for
 another process's writer is answered `BUSY` on every interface, with nothing
 written.
 
-`submit` validates the enabled tasks and writes the QuickNII and VisuAlign
-exports; the per-section maps are written only by `export_maps` (CLI and
+`submit` ends the run and writes the QuickNII and VisuAlign exports; the per-section maps are written only by `export_maps` (CLI and
 Python), with or without submission. The [file contract](../reference/file_formats.md)
 is independent of which interface produced the registration.
 

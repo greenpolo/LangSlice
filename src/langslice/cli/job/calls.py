@@ -378,6 +378,7 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
     matched one to one, or places no section."""
     from langslice.cli.linear import spec_from_args
     from langslice.core.sections.discovery import discover_slices
+    from langslice.job.converting import has_slides
     from langslice.job.host_inputs import InputsChanged
     from langslice.verbs.jobs import (
         NoJob,
@@ -389,11 +390,11 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
 
     args = flag_parser("init").parse_args(rest)
     images = Path(folder).expanduser().resolve()
-    if not images.is_dir() or not discover_slices(str(images)):
+    if not images.is_dir() or not (discover_slices(str(images)) or has_slides([str(images)])):
         return Envelope.failure(
             RefusalCode.NOT_FOUND,
             f"No section images in {images}. Point init at a folder of section images "
-            "(TIFF, PNG or JPEG).",
+            "(TIFF, PNG or JPEG) or slides (CZI, ND2, LIF, VSI, SVS, NDPI, OME-TIFF, OME-Zarr).",
         )
     try:
         spec = spec_from_args(args, str(images))
@@ -446,17 +447,11 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
     try:
         from langslice.cli.job import launch as launches
         from langslice.job.folder.layout import write_job_file
-        from langslice.verbs.jobs import VIEWER_KEY, job_viewer
 
         layout = opened.job.layout
         state = opened.job.state
-        settings = {
-            **({NOTES_KEY: args.notes} if args.notes is not None else {}),
-            **({VIEWER_KEY: args.viewer} if args.viewer else {}),
-        }
-        if settings:
-            write_job_file(layout, **settings)
-            opened.viewer = job_viewer(layout)
+        if args.notes is not None:
+            write_job_file(layout, **{NOTES_KEY: args.notes})
         listed_verbs = opened.listed_verbs()
         result = {
             "job_folder": str(layout.folder),

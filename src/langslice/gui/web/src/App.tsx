@@ -1,11 +1,11 @@
 import { MotionConfig, motion } from 'motion/react';
-import { Activity, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Reporter } from './data/looking';
 import { Export } from './panels/export/Export';
 import { Icon } from './ui/Icon';
 import { DUR, EASE_IN_OUT } from './ui/motion';
-import { go, useNav, type Tab } from './data/nav';
+import { go, useNav } from './data/nav';
 import { chooseJob, start, useRun } from './data/run';
-import { Settings } from './panels/settings/Settings';
 import { Viewer } from './views/Viewer';
 import { groundOf } from './data/ground';
 import { chooseProject, displayPath, startProjects, useProjects } from './data/projects';
@@ -20,10 +20,7 @@ export function App() {
   const job = useRun(s => s.job);
   const connected = useRun(s => s.connected);
   const done = useRun(s => s.status === 'Submitted');
-  const [returnTab, setReturnTab] = useState<Tab>('projects');
-  const settings = nav.tab === 'settings';
-  const page = settings ? returnTab : nav.tab;
-  const [openedSettings, setOpenedSettings] = useState(settings);
+  const page = nav.tab;
   // The look follows the slides: a brightfield job's window is light, a darkfield job's
   // dark, and its ground is the slides' own glass (data/ground.ts).
   const [theme, setTheme] = useState(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
@@ -50,15 +47,12 @@ export function App() {
   const started = run && Object.values(run.brains).some(b => b.job !== null);
   const showViewer = standalone || (page === 'viewer' && run && Object.values(run.brains).some(b => b.job !== null && b.job === job));
   const [inspecting, setInspecting] = useState(false);
-  const switchSettings = () => {
-    if (nav.tab === 'settings') go({ tab: returnTab });
-    else { setOpenedSettings(true); setReturnTab(nav.tab); go({ tab: 'settings' }); }
-  };
   useEffect(() => { start(); startProjects(); }, []);
   useEffect(() => { document.documentElement.classList.toggle('run-done', done); }, [done]);
   return (
     <MotionConfig reducedMotion="user">
       <div className="window">
+        <Reporter />
         <header className="bar">
           <div className="crumbs">
             <button type="button" className="brand" aria-label="LangSlice projects" onClick={() => go({ tab: 'projects' })}>
@@ -67,17 +61,17 @@ export function App() {
             {nav.tab !== 'projects' && <>
               <button className="crumb" type="button" onClick={() => go({ tab: 'projects' })}>Projects</button>
               <Icon name="right" size={14} />
-              {!settings && standalone ? jobs && jobs.length > 1 ? (
+              {standalone ? jobs && jobs.length > 1 ? (
                 <select className="job" value={job ?? ''} onChange={e => chooseJob(Number(e.target.value))} aria-label="Registration job">
                   {jobs.map(j => <option key={j.index} value={j.index}>{j.name} · {displayPath(j.path, home)}</option>)}
                 </select>
               ) : <span className="crumb-name" title={shownJob?.path}>{shownJob?.name ?? 'Runs'}</span>
                 : <span className="crumb-name" title={projectMode ? project?.name : undefined}>
-                  {nav.tab === 'settings' ? 'Settings' : project?.name ?? 'Setup'}
+                  {project?.name ?? 'Setup'}
                 </span>}
             </>}
           </div>
-          {!settings && projectMode && <nav className="segments project-modes" aria-label="Project">
+          {projectMode && <nav className="segments project-modes" aria-label="Project">
             {(['start', 'viewer'] as const).map(tab => (
               <button type="button" key={tab} aria-current={nav.tab === tab ? 'page' : undefined}
                 className={'segment' + (nav.tab === tab ? ' on' : '')} onClick={() => go({ tab })}>
@@ -96,20 +90,14 @@ export function App() {
               <button className="crumb" type="button" onClick={() => { chooseProject(null); go({ tab: 'viewer' }); }}>
                 <Icon name="pulse" />Recent jobs
               </button>}
-            {!settings && showViewer && job !== null && <Export />}
-            <button type="button" className="crumb" onClick={switchSettings}>
-              {nav.tab === 'settings' ? <><Icon name="close" />Done</> : <><Icon name="settings" />Settings</>}
-            </button>
+            {showViewer && job !== null && <Export />}
           </div>
         </header>
-        <Activity mode={settings ? 'hidden' : 'visible'}>
-          {page === 'projects' && <div className="pane"><Projects /></div>}
-          {page === 'start' && <div className="pane"><Start key={projectIndex} /></div>}
-          {page === 'viewer' && projectIndex !== null && <BrainStrip key={`project-${projectIndex}`} inspecting={inspecting} />}
-          {page === 'viewer' && projectMode && started === false && <WatchNone />}
-          {showViewer && <Viewer key={`job-${job}`} onInspect={setInspecting} />}
-        </Activity>
-        {openedSettings && <div className="pane" hidden={!settings}><Settings shown={settings} /></div>}
+        {page === 'projects' && <div className="pane"><Projects /></div>}
+        {page === 'start' && <div className="pane"><Start key={projectIndex} /></div>}
+        {page === 'viewer' && projectIndex !== null && <BrainStrip key={`project-${projectIndex}`} inspecting={inspecting} />}
+        {page === 'viewer' && projectMode && started === false && <WatchNone />}
+        {showViewer && <Viewer key={`job-${job}`} onInspect={setInspecting} />}
       </div>
     </MotionConfig>
   );

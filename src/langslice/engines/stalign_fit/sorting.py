@@ -67,7 +67,7 @@ class StalignSorting:
         self.fixed_artifact = artifact_mean is not None
         self.background = np.zeros(0)
         self.artifact_level = np.zeros(0)
-        self.weights: tuple[np.ndarray, ...] = ()
+        self.weights: tuple[Any, ...] = ()
         self.priors = np.asarray(EM.priors) / sum(EM.priors)
         self.variance: float | None = None
 
@@ -79,10 +79,14 @@ class StalignSorting:
     @property
     def matching(self) -> np.ndarray | None:
         """Each pixel's matching weight as it stands, ``(H, W)``."""
-        return self.weights[0] if self.weights else None
+        return self.weights[0].detach().cpu().double().numpy() if self.weights else None
 
-    def _start(self, fixed: np.ndarray) -> None:
-        """The classes' levels and starting weights from the fixed image ``(C, H, W)``."""
+    def _start(self, values: Any) -> None:
+        """The classes' levels and starting weights from the fixed image ``(C, H, W)``, a tensor;
+        the weights stay on its device between weighings."""
+        import torch
+
+        fixed = values.cpu().double().numpy()
         channels = fixed.shape[0]
         artifact_level = fixed.reshape(channels, -1).mean(1)
         background_level = _border_median(fixed) if self.method == "em" else artifact_level
@@ -95,7 +99,10 @@ class StalignSorting:
             artifact_level if self.artifact_mean is None else np.full(channels, self.artifact_mean)
         )
         start = CLASSIC.weights if self.method == "classic" else (1.0, 0.0, 0.0)
-        self.weights = tuple(np.full(fixed.shape[1:], value) for value in start)
+        self.weights = tuple(
+            torch.full(fixed.shape[1:], value, dtype=values.dtype, device=values.device)
+            for value in start
+        )
 
     def __call__(self, residual: Any, fixed: Any, observed: Any) -> Any:
         """One weighing of the fit's *residual* ``(1, C, H, W)``."""
@@ -103,13 +110,13 @@ class StalignSorting:
 
         from langslice.engines.stackfit.mixture import mixture_weights
 
-        if not self.weights:
-            self._start(fixed[0].detach().cpu().double().numpy())
         miss = residual.detach().square().sum(dim=1)[0]
         values = fixed[0].detach()
+        if not self.weights:
+            self._start(values)
         channels = values.shape[0]
         if self.method == "classic":
-            matching, artifact, background = (torch.as_tensor(w).to(values) for w in self.weights)
+            matching, artifact, background = (w.to(values) for w in self.weights)
             if not self.fixed_artifact:
                 self.artifact_level = _mean_under(values, artifact)
             if not self.fixed_background:
@@ -139,7 +146,7 @@ class StalignSorting:
             found.artifact[0, 0],
             found.background[0, 0],
         )
-        self.weights = tuple(w.cpu().double().numpy() for w in (matching, artifact, background))
+        self.weights = (matching, artifact, background)
         if self.method == "em":
             self._em_update(values, miss, matching, artifact, background)
         return found

@@ -1,14 +1,16 @@
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { edit, fileName, isMarked, naturalCompare, thumbUrl, useProjects, type Brain, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
+import { look, lookAway } from '../../data/looking';
+import { pick as choose, type PickKind } from '../../data/pick';
+import { conversionLine, edit, fileName, isMarked, naturalCompare, thumbUrl, useProjects, type Brain, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
+import { Dialog } from '../../ui/Dialog';
 import { Icon, SlideStack } from '../../ui/Icon';
-import { Menu, type MenuItem } from '../../ui/Menu';
+import { ContextMenu, Menu, type MenuItem } from '../../ui/Menu';
 import { useDrag } from '../../ui/drag';
 import { DUR, EASE_OUT, LAYOUT_SPRING } from '../../ui/motion';
-import { Browser, Dialog, Sheet } from '../browse/Browser';
-import { GroupImages } from '../browse/Grouping';
 import { BrainDetails } from './BrainDetails';
+import { GroupImages } from './Grouping';
 
 const THUMB_EDGE = 220;
 const GAP = 8;
@@ -25,7 +27,9 @@ type ThumbActions = {
   onPick: (e: MouseEvent, path: string) => void;
   onGrab: (e: PointerEvent, path: string) => void;
   onLook: (path: string) => void;
+  onMenu: (e: MouseEvent, path: string) => void;
 };
+type Opened = { x: number; y: number; items: MenuItem[] };
 
 function freeName(taken: string[], base = 'Brain') {
   for (let n = 1; ; n++) if (!taken.includes(`${base} ${n}`)) return `${base} ${n}`;
@@ -79,7 +83,7 @@ function ownSettings(brain: Brain | undefined) {
   ].filter(Boolean).join(' · ');
 }
 
-export function Brains({ view, home }: { view: ProjectView; home: string }) {
+export function Brains({ view }: { view: ProjectView }) {
   const project = view.project!;
   const sections = view.sections ?? {};
   const marked = useProjects(s => s.marked);
@@ -90,10 +94,14 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
   const [details, setDetails] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [local, setLocal] = useState<Local | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [unreached, setUnreached] = useState('');
   const [grouping, setGrouping] = useState(false);
   const [inspect, setInspect] = useState<string | null>(null);
   const [box, setBox] = useState<Box | null>(null);
+  const [pending, setPending] = useState<string[]>([]);
+  const [menu, setMenu] = useState<Opened | null>(null);
+  const [removingBrain, setRemovingBrain] = useState<string | null>(null);
   const scope = useRef<HTMLDivElement>(null);
   const marquee = useRef<Marquee | null>(null);
   const draggedBrain = useRef<string | null>(null);
@@ -101,9 +109,12 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
   const current = local && local.version === view.version ? local : null;
   const order = useMemo(() => {
     const base: Record<string, string[]> = Object.fromEntries(Object.entries(project.brains).map(([name, b]) => [name, b.images]));
+    for (const name of pending) base[name] ??= [];
     return current ? { ...base, ...current.brains } : base;
-  }, [project, current]);
-  const names = Object.keys(order).filter(name => order[name].length);
+  }, [project, current, pending]);
+  const filled = Object.keys(order).filter(name => order[name].length);
+  const waiting = pending.filter(name => !filled.includes(name));
+  const names = [...filled, ...waiting];
   const inBrains = useMemo(() => new Set(Object.values(order).flat()), [order]);
   const unsorted = useMemo(
     () => (current ? current.unsorted : project.unsorted ?? []).filter(path => !inBrains.has(path)),
@@ -125,6 +136,9 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
   selectedNow.current = selected;
 
   useEffect(() => { setSelected(s => s.filter(p => all.includes(p))); }, [view.version]);
+  useEffect(() => { setPending(list => list.filter(n => !project.brains[n]?.images.length)); }, [view.version]);
+  useEffect(() => { look({ brain: open ?? '', section: inspect ? fileName(inspect) : '' }); }, [open, inspect]);
+  useEffect(() => lookAway, []);
   useEffect(() => {
     const pane = scope.current?.closest<HTMLElement>('.setup-scroll');
     if (!pane) return;
@@ -182,6 +196,11 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest('input, textarea, select, [role=menu]') || document.querySelector('dialog[open]')) return;
       if (e.key === 'Escape') setSelected([]);
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length) {
+        e.preventDefault();
+        run({ op: 'remove', images: all.filter(p => selected.includes(p)) });
+        setSelected([]);
+      }
       if (e.key === ' ' && selected.length === 1) {
         e.preventDefault();
         setInspect(selected[0]);
@@ -195,12 +214,39 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [selected, open, order, unsorted]);
+  }, [selected, open, order, unsorted, all]);
 
   async function run(...ops: EditOp[]) {
     const error = await edit(...ops);
     if (error) setLocal(null);
   }
+
+  async function addImages(kind: PickKind) {
+    setChoosing(true);
+    setUnreached('');
+    const picked = await choose(kind);
+    setUnreached(picked.error);
+    setChoosing(false);
+    if (picked.paths.length) await run({ op: 'add', paths: picked.paths, group: 'unsorted' });
+  }
+  async function addInto(brain: string) {
+    setChoosing(true);
+    setUnreached('');
+    const picked = await choose('image-files');
+    setUnreached(picked.error);
+    setChoosing(false);
+    if (picked.paths.length) await run({ op: 'add', paths: picked.paths, brain });
+  }
+  function newBrain() {
+    const name = freeName([...Object.keys(project.brains), ...pending]);
+    setPending(list => [...list, name]);
+    setOpen(name);
+  }
+  const adders = (first: string) => <>
+    <button type="button" className={first} disabled={choosing} onClick={() => addImages('image-files')}><Icon name="plus" />Add images</button>
+    <button type="button" className="button" disabled={choosing} onClick={() => addImages('image-folder')}><Icon name="folder" />Add a folder</button>
+    <button type="button" className="button" onClick={newBrain}><Icon name="plus" />New brain</button>
+  </>;
 
   function pick(e: MouseEvent, path: string) {
     if (e.shiftKey && anchor && all.includes(anchor)) {
@@ -284,10 +330,59 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
 
   function merge(from: string, into: string) {
     draggedBrain.current = null;
-    if (!order[from] || !order[into] || from === into) return;
+    if (!order[from]?.length || !order[into] || from === into) return;
     setLocal({ version: view.version, brains: { [from]: [], [into]: [...order[into], ...order[from]] }, unsorted });
     if (open === from) setOpen(into);
     run({ op: 'merge', brains: [from], into });
+  }
+
+  function imageItems(paths: string[]): MenuItem[] {
+    const elsewhere = names.filter(n => !paths.every(p => order[n].includes(p)));
+    const items: MenuItem[] = paths.length === 1 ? [{ label: 'Preview', onPick: () => setInspect(paths[0]) }, 'line'] : [];
+    items.push(...elsewhere.map(n => ({ label: `Move to ${n}`, onPick: () => dropOn(paths, { to: 'brain', brain: n, index: order[n].length, row: true }) })));
+    if (paths.some(p => inBrains.has(p))) items.push({ label: 'Move to Unsorted', onPick: () => dropOn(paths, { to: 'unsorted' }) });
+    items.push({ label: `New brain from ${paths.length === 1 ? 'this image' : `these ${paths.length}`}`, onPick: () => dropOn(paths, { to: 'new' }) });
+    items.push('line', {
+      label: paths.length === 1 ? 'Remove from project' : `Remove ${paths.length} from project`,
+      onPick: () => { run({ op: 'remove', images: paths }); setSelected([]); },
+    });
+    return items;
+  }
+  function brainItems(name: string): MenuItem[] {
+    const held = order[name] ?? [];
+    const sorted = [...held].sort((a, b) => naturalCompare(fileName(a), fileName(b)));
+    const real = name in project.brains;
+    return [
+      { label: 'Add images…', disabled: choosing, onPick: () => addInto(name) },
+      { label: 'Rename', onPick: () => setRenaming(name) },
+      { label: details === name ? 'Hide brain settings' : 'Brain settings', disabled: !real, onPick: () => { setOpen(name); setDetails(d => (d === name ? null : name)); } },
+      'line',
+      { label: 'Sort by file name', disabled: sorted.join('\n') === held.join('\n'), onPick: () => run({ op: 'order', brain: name, images: sorted }) },
+      { label: 'Reverse order', disabled: held.length < 2, onPick: () => run({ op: 'order', brain: name, images: [...held].reverse() }) },
+      'line',
+      { label: 'Move images to Unsorted', disabled: !held.length, onPick: () => run({ op: 'unsort', images: held }) },
+      { label: 'Remove brain', onPick: () => (real ? setRemovingBrain(name) : setPending(list => list.filter(n => n !== name))) },
+    ];
+  }
+  function openMenu(e: MouseEvent, items: MenuItem[]) {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  }
+  function imageMenu(e: MouseEvent, path: string) {
+    const paths = selected.includes(path) ? all.filter(p => selected.includes(p)) : [path];
+    if (!selected.includes(path)) setSelected([path]);
+    openMenu(e, imageItems(paths));
+  }
+  async function renamed(name: string, to: string) {
+    setRenaming(null);
+    if (!to || to === name) return;
+    if (open === name) setOpen(to);
+    if (!(name in project.brains)) {
+      setPending(list => list.map(n => (n === name ? to : n)));
+      return;
+    }
+    await run({ op: 'rename', brain: name, to });
   }
 
   function toggle(name: string) {
@@ -295,14 +390,10 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
     if (details !== name) setDetails(null);
   }
 
-  const chosen = all.filter(p => selected.includes(p));
-  const chosenBrains = names.filter(n => order[n].some(p => selected.includes(p)));
-  const moveItems: MenuItem[] = names
-    .filter(n => !(chosenBrains.length === 1 && chosen.every(p => order[n].includes(p))))
-    .map(n => ({ label: n, onPick: () => dropOn(chosen, { to: 'brain', brain: n, index: order[n].length, row: true }) }));
-  if (chosenBrains.length) moveItems.push(...(moveItems.length ? ['line' as const] : []), { label: 'Unsorted', onPick: () => dropOn(chosen, { to: 'unsorted' }) });
-  const actions: ThumbActions = { onPick: pick, onGrab: grabImages, onLook: setInspect };
+  const actions: ThumbActions = { onPick: pick, onGrab: grabImages, onLook: setInspect, onMenu: imageMenu };
   const empty = !names.length && !unsorted.length;
+  const converting = conversionLine(view.conversion);
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   return (
     <div className="brains" ref={scope}
@@ -319,14 +410,14 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
         <div className="empty-images">
           <SlideStack />
           <h2>Add section images</h2>
-          <p>Choose image files or folders. They stay where they are.</p>
-          <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" />Add images</button>
+          <p>Choose image files, slides, QuPath projects or a folder. They stay where they are; slides are converted into the project folder.</p>
+          <div className="empty-actions">{adders('button primary')}</div>
         </div>
       ) : (
-        <div className="brains-bar">
-          <button type="button" className="button" onClick={() => setAdding(true)}><Icon name="plus" />Add images</button>
-        </div>
+        <div className="brains-bar">{adders('button')}</div>
       )}
+      {converting && <p className={'said converting' + (converting.bad ? ' bad' : '')} aria-live="polite">{converting.text}</p>}
+      {unreached && <p className="said bad" role="alert">{unreached}</p>}
       <LayoutGroup>
         <AnimatePresence initial={false}>
           {unsorted.length > 0 && (
@@ -340,8 +431,8 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
               </header>
               <FitGrid paths={unsorted} room={TRAY_ROOM} view={view} rows={rows} selected={selected} marked={marked} drop={null} actions={actions} />
               <p className="tray-hint">{names.length
-                ? 'Drag images onto a brain, or select some and choose New brain.'
-                : 'Select images and choose New brain, or let Make brains group them by folder or file name.'}</p>
+                ? 'Drag images onto a brain. Right-click for more.'
+                : 'Choose New brain and drag images into it, or let Make brains group them by folder or file name.'}</p>
             </motion.section>
           )}
         </AnimatePresence>
@@ -353,11 +444,12 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
                 selected={selected} marked={marked}
                 over={hover === name || brainDrag.over === name}
                 drop={images.over?.to === 'brain' && images.over.brain === name && !images.over.row ? images.over.index : null}
-                actions={actions} run={run}
+                actions={actions} run={run} items={brainItems(name)} adding={choosing}
                 onToggle={toggle} onGrab={grabBrain}
                 onRename={n => setRenaming(n)}
-                onRenamed={async to => { setRenaming(null); if (to && to !== name) { if (open === name) setOpen(to); await run({ op: 'rename', brain: name, to }); } }}
-                onDetails={n => { setOpen(n); setDetails(d => (d === n ? null : n)); }} />
+                onRenamed={to => renamed(name, to)}
+                onMenu={e => openMenu(e, brainItems(name))}
+                onAdd={() => addInto(name)} />
             ))}
             {images.dragging && (
               <motion.div key="new-brain" className={'new-brain-zone' + (images.over?.to === 'new' ? ' over' : '')}
@@ -375,15 +467,26 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
             <motion.div className="action-bar" initial={{ opacity: 0, y: 14, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.98 }} transition={{ duration: DUR.quick, ease: EASE_OUT }}>
               <span className="selection-count">{selected.length} selected</span>
-              {moveItems.length > 0 && <Menu up label="Move to" className="action-menu" items={moveItems}>Move to<Icon name="down" size={14} /></Menu>}
-              <button type="button" className="action-button" onClick={() => dropOn(chosen, { to: 'new' })}>New brain</button>
-              <button type="button" className="action-button" title="Take these images out of the project. The files stay where they are."
-                onClick={() => { run({ op: 'remove', images: chosen }); setSelected([]); }}>Remove</button>
+              <span className="selection-hint">Right-click for options</span>
               <button type="button" className="action-close" aria-label="Clear selection" onClick={() => setSelected([])}><Icon name="close" size={15} /></button>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
+      {removingBrain && (
+        <Dialog className="remove-brain" title="Remove brain" onClose={() => setRemovingBrain(null)}>
+          <header className="sheet-head">
+            <h2 className="sheet-title">Remove {removingBrain}?</h2>
+            <p className="lead">Its images can go back to Unsorted or leave the project. The files stay where they are.</p>
+          </header>
+          <footer className="sheet-foot">
+            <button className="button quiet" onClick={() => setRemovingBrain(null)}>Cancel</button>
+            <button className="button" onClick={() => { run({ op: 'unsort', images: order[removingBrain] ?? [] }); setRemovingBrain(null); }}>Keep images in Unsorted</button>
+            <button className="button primary" onClick={() => { run({ op: 'remove', images: order[removingBrain] ?? [] }); setRemovingBrain(null); }}>Remove images too</button>
+          </footer>
+        </Dialog>
+      )}
       {inspect && (
         <Dialog className="image-preview" title={fileName(inspect)} onClose={() => setInspect(null)}>
           <header className="sheet-head"><h2 className="sheet-title">{fileName(inspect)}</h2></header>
@@ -394,11 +497,8 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
           </footer>
         </Dialog>
       )}
-      <Sheet open={adding}>
-        <Browser mode="images" title="Add images" start={home} onClose={() => setAdding(false)} />
-      </Sheet>
       {grouping && (
-        <Dialog title="Make brains" className="browser" onClose={() => setGrouping(false)}>
+        <Dialog title="Make brains" className="make-brains" onClose={() => setGrouping(false)}>
           <GroupImages paths={unsorted} close={() => setGrouping(false)} />
         </Dialog>
       )}
@@ -406,34 +506,24 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
   );
 }
 
-function BrainRow({ name, images, rows, view, open, details, renaming, selected, marked, over, drop, actions, run, onToggle, onGrab, onRename, onRenamed, onDetails }: {
+function BrainRow({ name, images, rows, view, open, details, renaming, selected, marked, over, drop, actions, run, items, adding, onToggle, onGrab, onRename, onRenamed, onMenu, onAdd }: {
   name: string; images: string[]; rows: Record<string, ImageRow>; view: ProjectView; open: boolean; details: boolean; renaming: boolean;
   selected: string[]; marked: Record<string, number>; over: boolean; drop: number | null; actions: ThumbActions; run: Run;
+  items: MenuItem[]; adding: boolean;
   onToggle: (name: string) => void; onGrab: (e: PointerEvent, name: string) => void; onRename: (name: string) => void;
-  onRenamed: (to: string) => void; onDetails: (name: string) => void;
+  onRenamed: (to: string) => void; onMenu: (e: MouseEvent) => void; onAdd: () => void;
 }) {
   const brain = view.project!.brains[name];
   const changed = isMarked(marked, 'brain', name) || isMarked(marked, 'order', name) || isMarked(marked, 'facts', name);
   const missing = images.filter(p => rows[p] && !rows[p].exists).length;
-  const sorted = [...images].sort((a, b) => naturalCompare(fileName(a), fileName(b)));
-  const isSorted = sorted.join('\n') === images.join('\n');
   const chosenHere = images.filter(p => selected.includes(p)).length;
   const own = ownSettings(brain);
-  const items: MenuItem[] = [
-    { label: 'Rename', onPick: () => onRename(name) },
-    { label: details ? 'Hide brain settings' : 'Brain settings', onPick: () => onDetails(name) },
-    'line',
-    { label: 'Sort by file name', disabled: isSorted, onPick: () => run({ op: 'order', brain: name, images: sorted }) },
-    { label: 'Reverse order', disabled: images.length < 2, onPick: () => run({ op: 'order', brain: name, images: [...images].reverse() }) },
-    'line',
-    { label: 'Move images to Unsorted', onPick: () => run({ op: 'unsort', images }) },
-  ];
   return (
     <motion.section layout="position" data-brain={name}
       className={'brain-row' + (open ? ' open' : '') + (over ? ' over' : '') + (changed ? ' marked' : '')}
       initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }}
       transition={{ duration: DUR.enter, ease: EASE_OUT }}>
-      <header className="brain-row-head" data-head onPointerDown={e => onGrab(e, name)}
+      <header className="brain-row-head" data-head onPointerDown={e => onGrab(e, name)} onContextMenu={onMenu}
         onClick={e => { if (e.detail <= 1) onToggle(name); }}>
         <span className="disclosure" aria-hidden="true"><Icon name="right" size={15} /></span>
         <div className="brain-title">
@@ -463,8 +553,13 @@ function BrainRow({ name, images, rows, view, open, details, renaming, selected,
       </AnimatePresence>
       {open && (
         <div className="brain-body">
-          <FitGrid name={name} paths={images} room={BRAIN_ROOM} view={view} rows={rows} selected={selected} marked={marked} drop={drop} actions={actions} numbered />
-          <BrainNotes name={name} notes={brain?.notes ?? ''} run={run} />
+          {images.length ? <>
+            <FitGrid name={name} paths={images} room={BRAIN_ROOM} view={view} rows={rows} selected={selected} marked={marked} drop={drop} actions={actions} numbered />
+            {brain && <BrainNotes name={name} notes={brain.notes} run={run} />}
+          </> : <div className="brain-empty">
+            Drag images here, or
+            <button type="button" className="button small" disabled={adding} onClick={onAdd}><Icon name="plus" size={14} />Add images</button>
+          </div>}
         </div>
       )}
     </motion.section>
@@ -502,7 +597,7 @@ const Filmstrip = memo(function Filmstrip({ images, index, selected }: { images:
   );
 });
 
-const Thumb = memo(function Thumb({ path, index, n, row, selected, fresh, before, after, onPick, onGrab, onLook }: {
+const Thumb = memo(function Thumb({ path, index, n, row, selected, fresh, before, after, onPick, onGrab, onLook, onMenu }: {
   path: string; index: number; n: number | null; row?: ImageRow; selected: boolean; fresh: boolean; before: boolean; after: boolean;
 } & ThumbActions) {
   const [loaded, setLoaded] = useState(false);
@@ -512,6 +607,7 @@ const Thumb = memo(function Thumb({ path, index, n, row, selected, fresh, before
     <motion.figure layoutId={path} transition={LAYOUT_SPRING} data-thumb data-path={path}
       className={'thumb' + (selected ? ' selected' : '') + (fresh ? ' fresh' : '') + (before ? ' drop-before' : '') + (after ? ' drop-after' : '')}>
       <button type="button" className="thumb-hit" onPointerDown={e => onGrab(e, path)} onClick={e => onPick(e, path)}
+        onContextMenu={e => onMenu(e, path)}
         onDoubleClick={() => onLook(path)} title={row?.section ?? fileName(path)} aria-label={fileName(path)} aria-pressed={selected}>
         <span className="thumb-picture">
           {missing || failed

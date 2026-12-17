@@ -407,7 +407,6 @@ class Job:
         if self._peeked is None:
             self._peeked = held
         self.state.replace_with(stack_from_json(loaded))
-        self.checkpoints.notify()
 
     def sync(self) -> dict[str, Any] | None:
         """Reload the state file if it changed on disk since this job last read or wrote it.
@@ -441,7 +440,6 @@ class Job:
             return None
         self.state.replace_with(stack_from_json(loaded))
         logger.info("Reloaded %s: it changed on disk", self.checkpoints.path)
-        self.checkpoints.notify()
         return held
 
     def snapshot(self) -> dict[str, Any]:

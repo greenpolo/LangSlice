@@ -33,8 +33,7 @@ SPOmiAlign's `affine`, or with `rigid` its `rigid`; `"warp"` its `bspline`. `rig
 `"warp"` is refused `BAD_ARGUMENT`: propose and write the transform, then propose the warp
 on it.
 
-1. **Refusals first**, per section, before the engine runs: `FROZEN` (the affine for
-   rigid and affine; the deformation for warp),
+1. **Refusals first**, per section, before the engine runs:
    `PRECONDITION` (no transform: SPOmiAlign starts from the placement), and
    `PRECONDITION` for rigid or affine on a section that holds a
    deformation (a new transform would clear it; a landmark warp is a deformation).

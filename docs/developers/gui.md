@@ -3,7 +3,9 @@
 Use the LangSlice window to group section images by brain, choose an atlas
 and assign brains to agents. A project stores the image paths, assignments
 and instructions. Copy the project prompt into Claude Code, Codex or
-Antigravity to start registration.
+Antigravity to start registration. The window and your agent share one picture:
+the project file, and a file that records what you are looking at
+([below](#what-your-agent-sees)).
 
 The viewer reads each brain's job folder and shows current placements,
 agent activity and progress. It also works for jobs run by scripts or
@@ -17,7 +19,7 @@ langslice gui ~/data/exp12             # a project folder (it holds langslice-pr
 langslice gui ~/data/brain1            # an image folder (its langslice/ job folder) ...
 langslice gui ~/data/brain1/langslice  # ... or the job folder itself, in the viewer
 langslice linear run ~/data/brain1 --gui   # start a run and open the window on it
-langslice gui ~/data/exp12 --tab viewer    # open on another tab: projects, start, viewer or settings
+langslice gui ~/data/exp12 --tab viewer    # open on another tab: projects, start or viewer
 ```
 
 LangSlice serves the window from this computer only. It opens as
@@ -27,7 +29,10 @@ drawn by WebView2, which Windows 11 includes, through pywebview). When
 pywebview cannot import it opens as
 a browser window without an address bar, using Chrome, Chromium, Edge or
 Brave; without one of those, as a tab in the default browser; if that fails
-too it prints the address to open. `--no-window` only prints the address, and
+too it prints the address to open. Folders and files are chosen in the operating
+system's own dialogs: the window opens them through pywebview, and a page in a
+browser asks the server, which opens them in a process of its own (tkinter; with no
+display it says so). `--no-window` only prints the address, and
 `--port N` serves on a fixed port. The command keeps running until Ctrl-C, or
 until the window has been closed for five seconds.
 
@@ -35,8 +40,7 @@ until the window has been closed for five seconds.
 
 **Projects** takes you back to the project list. Inside a project, switch
 between **Setup** to edit the experiment and **Run** to monitor registration.
-**Settings** opens preferences for LangSlice's built-in agent. **Done**
-returns to the previous page, including your selected brain and page of sections. **Recent jobs** on the Projects page opens the viewer independently of
+**Recent jobs** on the Projects page opens the viewer independently of
 a project. Paths under your home folder are shortened to `~`.
 
 ## Projects
@@ -50,11 +54,17 @@ its folder, its brains, images and agents, and its state: **Setting up**
 before any brain's registration began, **Running** while one runs,
 **Finished** once every brain was submitted, else **Waiting**.
 
-**New project** asks for a name and a location, chosen in the window's own
-file browser, and makes the project in a folder of that name there (its
-`langslice-project.json`, with `brains/` and `agents/` beside it).
-**Open folder** opens a folder that already holds a project. Search by name, folder or atlas. Recent projects open in
-Setup until a brain starts, then in Run. **Open folder** opens Setup.
+With no project known the page shows only **New project**; otherwise it lists
+the projects, with **New project** beside the search (name, folder or atlas).
+Recent projects open in Setup until a brain starts, then in Run.
+
+**New project** asks for a new folder, created in the experiment or image
+folder and chosen in the system's folder dialog. That folder becomes the
+project (its `langslice-project.json`, with `brains/` and `agents/` beside it).
+The name starts as the folder's name and can be changed. A folder that is not
+empty and holds no project is refused, with a message to make an empty one. A
+folder that already holds a project is opened as it is, whether or not it is on
+the list; that is how to open a project this computer has not seen.
 
 ## Setup
 
@@ -63,14 +73,22 @@ four sections.
 Select the project name to rename it. Edits save to the project file.
 Changes made by an agent are highlighted briefly.
 
-1. **Brains & images.** Choose **Add images**, then select files or folders. To open
-   a folder by path, paste its path and press Enter or **Go**. **Add** puts the
-   images in **Unsorted** at the top, in no brain: LangSlice skips images already
-   in the project and leaves the files in place, and no agent registers an
-   unsorted image. **Make brains…** sorts every unsorted image at once and shows
+1. **Brains & images.** **Add images** opens the system's dialog to select
+   image files, slides or QuPath projects (several at once); **Add a folder**
+   opens it to choose a folder, whose images are added. They go in **Unsorted**
+   at the top, in no brain: LangSlice skips images already in the project and
+   leaves the files in place, and no agent registers an unsorted image. Slides
+   (`.czi`, `.nd2`, `.lif`, `.vsi`, `.svs`, `.ndpi`, OME-Zarr, multi-image
+   OME-TIFF) and QuPath projects are converted first, in the background, into
+   the project's `converted/` folder, each section its own OME-TIFF; a line
+   under **Add images** says which file and section it is on and how far, then
+   names any file left out and why, and the converted sections arrive in
+   **Unsorted**. One add converts at a time. **Make brains…** sorts every unsorted image at once and shows
    the image count for each brain before you save: **One brain per folder** for
    separate specimens, **Group by filename** for names like `A_s001` and
    `B_s001`, or **Add to one brain** with a new or existing brain name.
+   **New brain** adds an empty brain to drag images into, or to fill with
+   **Add images** from inside it; it is saved once it holds an image.
    Each brain is one row: its name, its section count, what it sets for itself
    (an atlas, a plane, thickness, interval, pixel size, cell maps) and a strip of
    every section. Click a row to open it; one brain is open at a time, and its
@@ -82,13 +100,16 @@ Changes made by an agent are highlighted briefly.
    Drag the selection to reorder it, onto another brain's row (hold it there to
    open that brain and drop it at a place), onto **Unsorted**, or onto **New
    brain**, which appears below the brains while you drag. Moving images to a
-   place in another brain saves the move and the order in one edit. While
-   images are selected, a bar at the bottom (hidden while you drag) offers **Move to** (a brain or
-   **Unsorted**), **New brain** and **Remove** (out of the project; the files
-   stay where they are). Drag a brain's row onto another to merge the two.
-   A brain's **⋯** menu holds **Rename** (or double-click its name), **Brain
-   settings**, **Sort by file name**, **Reverse order** and **Move images to
-   Unsorted**. Under an open brain's sections, a free-text box holds notes on
+   place in another brain saves the move and the order in one edit.
+   Right-click an image for **Preview**, **Move to** each brain or
+   **Unsorted**, **New brain from** the selection and **Remove from project**
+   (the files stay where they are); Delete removes the selection too.
+   Drag a brain's row onto another to merge the two.
+   Right-click a brain's row, or open its **⋯** menu, for **Add images…**,
+   **Rename** (or double-click its name), **Brain settings**, **Sort by file
+   name**, **Reverse order**, **Move images to Unsorted** and **Remove brain**,
+   which asks whether its images go back to Unsorted or leave the project.
+   Under an open brain's sections, a free-text box holds notes on
    that brain (its stain, damage, sections out of order, which hemisphere is
    marked, what its cell maps mark), given to its agent as written; grey
    example text shows the kind of thing to write.
@@ -99,10 +120,10 @@ Changes made by an agent are highlighted briefly.
    reads; "0.65 (2 of 3 files)" when only some record it, a range when they
    differ, "Not in the files" when none does); a pixel size set per file
    reads "Per file (N files)", and a number typed there replaces it. Its
-   **Cell maps** lists the files of the brain's segmented cells: **Add cell
-   maps…** picks a folder of cell files (each named like its section) or one
-   table (`.csv`, `.tsv`, `.parquet`), each a channel named after its file,
-   with **Change…** and a remove button. They become the brain's job's cell
+   **Cell maps** lists the files of the brain's segmented cells: **Add a table…**
+   picks one table (`.csv`, `.tsv`, `.parquet`) and **Add a folder…** a folder
+   of cell files (each named like its section) in the system's dialog, each a
+   channel named after its file, with **Change…** and a remove button. They become the brain's job's cell
    maps ([settings](../reference/settings.md#cell-maps)); what they mark and
    their units go in the brain's notes.
 2. **Registration.** Choose the atlas, cutting plane, section thickness,
@@ -112,17 +133,33 @@ Changes made by an agent are highlighted briefly.
    instructions for all agents. Under **Registration engines**, unchecking an
    engine adds `Do not use <engine> in this project.` to the instructions.
    Checking it again removes that line.
-3. **Agents.** Drag a brain from **Unassigned** to an agent, or select one
-   or more brains and use **Assign** on the destination agent. Move brains back to
-   **Unassigned** to leave them out. **Add agent** creates another session.
-   Each agent shows its section count, model and effort. The default uses
-   the current session’s settings. Removing an agent leaves its brains
+3. **Agents.** The agents are cards at the top, the unassigned brains
+   below. Drag a brain onto an agent, or select one or more brains and use
+   **Assign** on the destination agent. Each card shows its brain and section
+   counts, model and effort; click the counts to list its brains, unassign
+   one, or drag it to another agent or back to **Unassigned**, which leaves it
+   out. **Add agent** creates another session. The default model and effort
+   are the current session’s. Removing an agent leaves its brains
    unassigned.
 4. **Review run.** Check the atlas, steps and assignments, the brains no
    agent has and the unsorted images, which the run leaves out. **Copy prompt**
    copies the instruction to send in Claude Code, Codex or Antigravity.
    Sending it there starts registration. The window itself starts no jobs.
    When a job exists, **View run** opens its progress.
+
+## What your agent sees
+
+The window writes what you are looking at to `~/.langslice/window.json`
+(`LANGSLICE_WINDOW` names another file, or `off`): when you last moved, the
+page (`projects`, `setup`, `run` or `jobs`), the Setup step
+(`images`, `registration`, `agents` or `launch`), the project's folder, the
+shown job's folder, the brain and section open, the sections on screen, and
+all of it as one sentence in `says`. It is rewritten shortly after you go
+somewhere else and marked `open: false` when the window closes. Your agent
+reads it with `langslice window`, and `langslice project FOLDER show` prints it
+as `result.window` beside the project, so "this brain" and "here" mean
+something to it. The agent can do everything the window does with `langslice
+project`; the window starts no run, and imports none.
 
 ## Run
 
@@ -177,7 +214,7 @@ position comes from the job's starting spacing and doesn't count as placed.
   changes, earlier comments fade and are marked *revised*. Use × to
   remove a comment. **Copy review prompt** copies
   `Address my review comments in "<job folder>".` for your agent.
-  The agent can use `langslice job FOLDER review_comments` to see the
+  The agent can use `langslice job FOLDER review-comments` to see the
   annotated images.
 
 The agent's words come from LangSlice's own agent trace when the job folder
@@ -205,7 +242,7 @@ title; an engine's progress comes as `progress` items with `done` and
 `total`.
 
 The window is neutral around the pictures, with one accent colour for what
-is happening now; it is light or dark as the slides' glass is (above). The agent's own words are set in a serif face, the
+is happening now; it is light or dark as the slides' glass is. The agent's own words are set in a serif face, the
 window's own in a sans-serif face.
 
 The viewer changes nothing of the registration: it writes only the review
@@ -234,6 +271,10 @@ another program, under the job's `exports/` folder:
   `submit` writes (both are written together).
 - **DMC-BrainMap (folder)**: an animal folder DMC-BrainMap reads, each
   section with its registration.
+- **QuPath project (.qpproj)**: each section's atlas regions as QuPath
+  annotations, written back into the QuPath project the section came from,
+  or into `exports/qupath/project.qpproj`, with the script that loads them
+  ([QuPath](../qupath.md)).
 
 The menu lists the formats of LangSlice's export registry
 (`job/exports/formats.py`, those with `menu` set, `GET exports`), so a
@@ -243,32 +284,6 @@ While a file is written the menu says so; then it gives the file's path,
 **Open folder** and **Copy path**, or why nothing was written. An ABBA
 project needs the Allen mouse atlas, coronal sections and one pair of
 cutting angles for the whole stack.
-
-## Settings
-
-These defaults apply to the built-in agent. Claude Code, Codex and
-Antigravity use their own settings. Agent tools cannot read or edit these
-preferences.
-
-- **Connection.** How LangSlice reaches a model: an OpenAI, Claude
-  (Anthropic) or Gemini API key pasted into its card. Each row says whether
-  it has a key saved or a key set in the environment. Click a row to choose
-  it. Keys are saved on this computer in
-  `~/.langslice/provider_credentials.json`; a saved key is never shown again,
-  and saving a new one replaces it.
-  A key set in the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
-  `GEMINI_API_KEY` or `GOOGLE_API_KEY`) wins over a saved one. A Claude key in
-  `~/.langslice/anthropic_api_key` counts as saved.
-- **Agent model.** The model and reasoning effort for the chosen connection,
-  starting at LangSlice's default where it has one (`gpt-6.1-sol` for the OpenAI API key). The Claude and Gemini
-  keys have no LangSlice default: choose a model. `langslice linear run`
-  started without `--model` uses the chosen connection's saved model, and its
-  saved effort unless `--reasoning` is given; with nothing saved it uses its
-  own default model.
-
-The choices are saved in `~/.langslice/settings.json`
-([file formats](../reference/file_formats.md#settings-langslicesettingsjson)); `LANGSLICE_SETTINGS` names another file, or
-`off` for none.
 
 ## How it works
 
@@ -296,8 +311,12 @@ against the revision it was read at, so an edit your agent made a moment
 earlier is kept. An edit that would add a problem to the project is
 refused. The choices (the atlases, the tasks) come from the installed
 LangSlice. Thumbnails are drawn only of image files the project lists. The
-viewer only reads; the project pages' edits, the Settings tab's changes,
-the review comments (`review.json` in the job folder) and the Export menu
-are the only requests that write (Export only under the job's `exports/`
-folder and `registration.json`, never the job's state), and the window
-accepts them only from its own page.
+window lists no folder of its own: the dialogs that choose a folder, images or
+a cell table are the system's, and the server reads only the folder you have
+just chosen for a project, to say whether it is empty, a project or taken. The
+viewer only reads; the project pages' edits,
+the review comments (`review.json` in the job folder), the Export menu
+and the view file are the only requests that write (Export only under the
+job's `exports/` folder and `registration.json`, never the job's state);
+`dialogs/pick`, which opens the system's dialog for a page in a browser,
+changes nothing. The window accepts them only from its own page.

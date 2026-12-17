@@ -30,13 +30,6 @@ IMAGE_LIMITS: dict[str, tuple[int, int]] = {
 DEFAULT_IMAGE_LIMIT = (OPENAI_MAX_IMAGE_EDGE, OPENAI_MAX_IMAGE_PATCHES)
 VIEW_EDGES: dict[str, int] = {"anthropic-api": CLAUDE_MAX_VIEW_EDGE}
 
-VIEWER_LIMITS: dict[str, tuple[tuple[int, int], int]] = {
-    "claude": (CLAUDE_IMAGE_LIMIT, CLAUDE_MAX_VIEW_EDGE),
-    "codex": (DEFAULT_IMAGE_LIMIT, OPENAI_MAX_IMAGE_EDGE),
-    "openai": (DEFAULT_IMAGE_LIMIT, OPENAI_MAX_IMAGE_EDGE),
-}
-DEFAULT_VIEWER = "claude"
-
 COLUMN_GAP = 6
 SEPARATOR_PX = 2
 SEPARATOR_COLOR = (110, 110, 110)

@@ -22,7 +22,9 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 from langslice.core.sections.cells import cell_channels
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
 from langslice.core.sections.reading import read_pixel_size_um
+from langslice.core.sections.slides import slide_stem
 from langslice.core.space import Plane
+from langslice.job.converting import converted_from
 from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.recent import remember_project
 from langslice.job.settings.spec import (
@@ -64,8 +66,8 @@ BRAIN_FACTS = (
     "notes",
     "cells",
 )
-ExportProgram = Literal["quint", "dmc-brainmap", "abba"]
-EXPORT_PROGRAMS: tuple[ExportProgram, ...] = ("quint", "dmc-brainmap", "abba")
+ExportProgram = Literal["quint", "dmc-brainmap", "abba", "qupath"]
+EXPORT_PROGRAMS: tuple[ExportProgram, ...] = ("quint", "dmc-brainmap", "abba", "qupath")
 
 
 class ProjectCells(Strict):
@@ -146,7 +148,7 @@ class Project(Strict):
     ``transform`` aligns in plane, ``nonlinear`` warps); ``instructions`` is the
     person's own text to the agents, given as written; ``exports`` are the programs the
     person will open the results in (:data:`EXPORT_PROGRAMS`: the QUINT tools and
-    VERSO, DMC-BrainMap, ABBA), which the main agent prepares once a brain is checked.
+    VERSO, DMC-BrainMap, ABBA, QuPath), which the main agent prepares once a brain is checked.
     ``unsorted`` are image files added to the project but put in no brain yet (the
     window's **Add images**); no agent registers them. ``revision`` counts the writes
     (:func:`write_project`).
@@ -257,7 +259,10 @@ def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
 
 
 def image_files(paths: list[str]) -> list[str]:
-    """The image files *paths* name (each folder's in natural order), absolute, each once."""
+    """The image files *paths* name (each folder's in natural order), absolute, each once.
+
+    Slides and QuPath projects are not among them: they are converted first
+    (:func:`langslice.job.converting.section_images`)."""
     found: list[str] = []
     for given in paths:
         path = os.path.abspath(os.path.expanduser(given))
@@ -274,20 +279,32 @@ def _section_number(path: str) -> int | None:
 
 
 def _stem_key(path: str) -> str:
-    return _SECTION_NUMBER.sub("", Path(path).stem).strip(" _-.")
+    return _SECTION_NUMBER.sub("", slide_stem(path)).strip(" _-.")
 
 
-def _brain_keys(files: list[str]) -> dict[str, str]:
+def grouped_as(path: str) -> tuple[str, Path]:
+    """The name and the folder an image is grouped into brains by: its own, or for a converted
+    section those of its slide, or the folder of the QuPath project it was listed in (a
+    QuPath project is one brain)."""
+    held = converted_from(path)
+    if held is not None and held.qupath_project:
+        folder = Path(held.qupath_project).parent
+        return folder.name, folder
+    source = held.source if held is not None else path
+    return _stem_key(source), Path(source).parent
+
+
+def _brain_keys(grouped: dict[str, tuple[str, Path]]) -> dict[str, str]:
     """Each file's proposed brain name before folders split it.
 
-    The name is the stem without its trailing section number, else the folder's
-    name. A folder whose files each keep a different name, the names differing
-    only in their digits, numbers its sections before another number (Allen's
-    ``s002_102127698``): the whole folder is one brain, named by the folder."""
-    keys = {path: _stem_key(path) or Path(path).parent.name for path in files}
+    The name is the one :func:`grouped_as` gives, else its folder's name. A folder whose files
+    each keep a different name, the names differing only in their digits, numbers its sections
+    before another number (Allen's ``s002_102127698``): the whole folder is one brain, named by
+    the folder."""
+    keys = {path: key or folder.name for path, (key, folder) in grouped.items()}
     by_folder: dict[Path, list[str]] = {}
-    for path in files:
-        by_folder.setdefault(Path(path).parent, []).append(path)
+    for path, (_, folder) in grouped.items():
+        by_folder.setdefault(folder, []).append(path)
     for folder, members in by_folder.items():
         names = {keys[path] for path in members}
         if len(members) > 1 and len(names) == len(members):
@@ -305,16 +322,17 @@ def safe_name(text: str) -> str:
 def propose_brains(files: list[str]) -> dict[str, list[str]]:
     """Group image files into brains."""
     by_key: dict[str, list[str]] = {}
-    for path, key in _brain_keys(files).items():
+    grouped = {path: grouped_as(path) for path in files}
+    for path, key in _brain_keys(grouped).items():
         by_key.setdefault(key, []).append(path)
     groups: dict[str, list[str]] = {}
     for key, members in by_key.items():
-        folders = {Path(path).parent for path in members}
+        folders = {grouped[path][1] for path in members}
         numbers = Counter(_section_number(path) for path in members)
         repeated = any(count > 1 for number, count in numbers.items() if number is not None)
         if len(folders) > 1 and repeated:
             for path in members:
-                parent = Path(path).parent.name
+                parent = grouped[path][1].name
                 name = parent if key == parent else f"{parent} {key}"
                 groups.setdefault(safe_name(name), []).append(path)
         else:
