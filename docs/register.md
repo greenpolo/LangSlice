@@ -1,7 +1,9 @@
 # Tutorial
 
+:::{container} ls-credit
 Pictured sections: Allen Mouse Brain Connectivity Atlas, Allen Institute for
 Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org)).
+:::
 
 ## Before you start
 
@@ -12,7 +14,7 @@ agents**: [subagents](https://code.claude.com/docs/en/sub-agents) the main agent
 own folder, several at once.
 
 <figure class="ls-diagram">
-<svg viewBox="0 0 640 220" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
+<svg class="ls-diagram-wide" viewBox="0 0 640 220" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
 <g fill="none" stroke="currentColor" stroke-width="1.5">
 <rect class="ls-diagram-main" x="92" y="70" width="240" height="80" rx="10"/>
 <rect x="410" y="20" width="210" height="70" rx="10" opacity="0.6"/>
@@ -29,6 +31,25 @@ own folder, several at once.
 <text x="515" y="71" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
 <text x="515" y="160" font-size="15" font-weight="600" text-anchor="middle">LangSlice agent 2</text>
 <text x="515" y="181" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
+</g>
+</svg>
+<svg class="ls-diagram-tall" viewBox="0 0 340 276" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect class="ls-diagram-main" x="50" y="56" width="240" height="80" rx="10"/>
+<rect x="5" y="198" width="160" height="72" rx="10" opacity="0.6"/>
+<rect x="175" y="198" width="160" height="72" rx="10" opacity="0.6"/>
+<path d="M170 28 V50 M164 44 L170 50 L176 44"/>
+<path d="M170 136 C170 168 85 160 85 192 M80 185 L85 192 L90 185"/>
+<path d="M170 136 C170 168 255 160 255 192 M250 185 L255 192 L260 185"/>
+</g>
+<g fill="currentColor" font-family="inherit">
+<text x="170" y="20" font-size="15" text-anchor="middle">You</text>
+<text x="170" y="90" font-size="16" font-weight="600" text-anchor="middle">Main agent</text>
+<text x="170" y="112" font-size="13" text-anchor="middle" opacity="0.75">sets up, launches, exports</text>
+<text x="85" y="229" font-size="14" font-weight="600" text-anchor="middle">LangSlice agent 1</text>
+<text x="85" y="251" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
+<text x="255" y="229" font-size="14" font-weight="600" text-anchor="middle">LangSlice agent 2</text>
+<text x="255" y="251" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
 </g>
 </svg>
 </figure>
@@ -82,6 +103,7 @@ name. Or choose **New brain** and drag images into it.
 ```{image} img/window/make-brains.webp
 :alt: The Make brains sheet set to Group by filename, listing four new brains, M12_cFos, M14_cFos, M17_cFos and M20_cFos, with their image counts.
 :class: ls-shot
+:width: 360px
 ```
 
 Drag images to reorder them or move them between brains. Right-click an image
@@ -91,6 +113,7 @@ agent should know, such as torn sections.
 ```{image} img/window/move-images.webp
 :alt: Brain M12_cFos open with sections 12 to 14 selected and being dragged onto the row of brain M17_cFos; a New brain drop zone shows below the brains.
 :class: ls-shot
+:width: 100%
 ```
 
 **2. Registration.** Atlas, plane, spacing, which steps to run, and
@@ -99,13 +122,15 @@ instructions for every agent.
 ```{image} img/window/registration.webp
 :alt: The Registration step, with the atlas, cutting plane, section thickness, interval and pixel size, the three registration steps all ticked, and the instructions for all agents.
 :class: ls-shot
+:width: 100%
 ```
 
 **3. Agents.** Give each brain to an agent. Agents run in parallel.
 
 ```{image} img/window/agents.webp
-:alt: The Agents step, with all brains assigned: Agent 1 and Agent 2 as cards at the top, each showing 2 brains and 48 sections with Model and Effort set to Session default, and an empty Unassigned area below.
+:alt: The Agents step, with all brains assigned: Agent 1 and Agent 2 as cards at the top, with 2 brains and 28 sections and 2 brains and 20 sections, Model and Effort set to Session default, and an empty Unassigned area below.
 :class: ls-shot
+:width: 100%
 ```
 
 **4. Review run.** **Copy prompt** and send it in a new conversation with
@@ -114,15 +139,17 @@ your agent.
 ```{image} img/window/review-run.webp
 :alt: The Review run step, with the atlas, steps and each agent's brains listed, and the project prompt with a Copy prompt button.
 :class: ls-shot
+:width: 100%
 ```
 
 ## Watch and check
 
 **Run** shows what each agent is doing.
 
-```{image} img/window/run.webp
-:alt: The Run page of a two-brain project: the script the agent is running in a code panel on the left, the five mouse sections it is warping on the right with their atlas borders and the regions it names outlined, its latest words in a bubble below, the pictures it looked at in a tray at the bottom right, and each brain's Placed, Aligned and Warped bars along the foot.
+```{image} img/window/run-finished.webp
+:alt: The Run page of a finished project with two agents: agent-a and agent-b to choose from at the top left, the sections agent-a worked on last with their atlas borders, its latest words in a bubble with Submitted under it, the pictures it looked at in a tray at the bottom right, and the Placed, Aligned and Warped bars of its brains Mouse-01 and Mouse-02 along the foot.
 :class: ls-shot
+:width: 100%
 ```
 
 The agent can be wrong. Check that borders follow internal anatomy, not just
@@ -134,12 +161,19 @@ prompt** and send it to the agent.
 ```{image} img/window/review.webp
 :alt: Review of section M14_cFos_s043, with a box drawn on the upper left cortex and the comment "The cortex outline sits outside the tissue here." being typed.
 :class: ls-shot
+:width: 100%
 ```
 
 ## Get the results
 
 The **Export** panel of **Review & export** writes the brain for the program
 you take it to, into `brains/<brain>/exports/`:
+
+```{image} img/window/export.webp
+:alt: The Export panel, with ABBA project, QuickNII and VisuAlign under Adjust the registration by hand, and QuPath project, Fiji ROI sets, napari OME-Zarr, PyNutil, DMC-BrainMap and Region maps under Analyse, each with a line on what it opens in.
+:class: ls-shot ls-aside
+:width: 220px
+```
 
 - **Adjust the registration by hand** in [ABBA](abba.md), QuickNII or
   VisuAlign ([QUINT](quint.md)), or [VERSO](verso.md) from the VisuAlign file.
@@ -149,12 +183,6 @@ you take it to, into `brains/<brain>/exports/`:
   `labels.tif` (region per pixel), `coords.tif` (atlas coordinates per
   pixel) and, with cell tables, `cells_ccf.csv` (each cell's region), in
   `brains/<brain>/sections/<section>/`, for Python or any other program.
-
-```{image} img/window/export.webp
-:alt: The Export panel, with ABBA project, QuickNII and VisuAlign under Adjust the registration by hand, and QuPath project, Fiji ROI sets, napari OME-Zarr, PyNutil, DMC-BrainMap and Region maps under Analyse, each with a line on what it opens in.
-:class: ls-shot
-:width: 340px
-```
 
 Your agent can write any of them too ("export M14_cFos for Fiji").
 
