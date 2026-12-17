@@ -72,7 +72,7 @@ and its plane is coronal.
   sections or fewer are left to vote.
 - **Proposals**: each holds at DeepSlice's plane (`at_position_mm` and the stack's voted
   `at_angles`) and is the section's in-plane transform read there, or its position alone
-  where the affine is frozen or the section has no pixel size. A section DeepSlice placed
+  where the section has no pixel size. A section DeepSlice placed
   nowhere is in `.failed`. Nothing is written until the script passes them to `job.write`.
 
 ## The run (`engine.py`)

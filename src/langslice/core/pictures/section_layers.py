@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.images import LayerRef
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 
 if TYPE_CHECKING:
@@ -308,7 +308,7 @@ def layer_path(folder: Path | str, ref: LayerRef) -> Path:
     return Path(folder) / ref.file
 
 
-def visible(section: Section, wanted: Sequence[str]) -> list[LayerRef]:
+def visible(section: SectionRecord, wanted: Sequence[str]) -> list[LayerRef]:
     """The references of *section*'s layers named by *wanted* (``"all"``: every one)."""
     held = list(section.layers)
     if "all" in wanted:
@@ -337,7 +337,9 @@ def _colour(index: int) -> tuple[int, int, int]:
 class _Placer:
     """Places one section's layers on one picture: file pixels and atlas um to picture pixels."""
 
-    def __init__(self, state: Stack, record: Section, frame: Frame, ws: Any, warp: Any) -> None:
+    def __init__(
+        self, state: Stack, record: SectionRecord, frame: Frame, ws: Any, warp: Any
+    ) -> None:
         self.state, self.record, self.frame, self.ws = state, record, frame, ws
         self.warp = warp if frame.section is not None and frame.section.warp_key else None
         self._file_size: tuple[int, int] | None = None
@@ -507,7 +509,7 @@ class ScriptLayers:
     """The layers of *record* that *wanted* names, placed through *warp*; painting notes each."""
 
     state: Stack
-    record: Section
+    record: SectionRecord
     wanted: Sequence[str]
     workspace: Workspace
     warp: DeformableRecord | None = None
@@ -522,7 +524,7 @@ def _draw_layers(
     image: Image.Image,
     frame: Frame,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     wanted: Sequence[str],
     workspace: Workspace,
     warp_record: DeformableRecord | None,

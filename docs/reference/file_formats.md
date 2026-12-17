@@ -16,7 +16,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
+  job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
   registration.json     its public rendering
@@ -31,7 +31,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, history step, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
+  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request)
+  converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
   layers/               the layers a script left through job.context (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
                         door, every agent CLI command, the built-in agent's session and model
@@ -111,6 +112,7 @@ they are asked, in a folder the person chose (`langslice.job.project`):
   langslice-project.json   the project file
   brains/<brain>/          each brain's job folder (its image folder too)
   agents/<agent>/          each agent's own folder
+  converted/               the sections of the slides and QuPath projects added ([Converted slides](#converted-slides-converted))
 ```
 
 The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
@@ -123,7 +125,7 @@ set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
   revision is refused, so neither undoes the other's change.
 - `brains`: brain name to `images` (absolute paths of its image files, in
   section order; the files are listed where they are, never copied or
-  linked), optional `atlas`, `plane`, `thickness_um`, `interval_um`,
+  linked; a slide's sections are listed in `converted/`), optional `atlas`, `plane`, `thickness_um`, `interval_um`,
   `pixel_size_um`, and `stain`, `registration` (a file to start the brain
   from), `notes` and `cells`. A section is named by its file name, with its folder's
   name and `_` in front when two files of one brain share a name. A brain's
@@ -144,8 +146,8 @@ set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
 - `tasks`: the steps asked for, of `position`, `transform`, `nonlinear`.
   `instructions`: the person's own text to the agents. `exports`: the
   programs the person will open the results in, of `quint` (the QUINT tools
-  and VERSO), `dmc-brainmap` and `abba`; the main agent prepares their files
-  once a brain is checked.
+  and VERSO), `dmc-brainmap`, `abba` and `qupath`; the main agent prepares
+  their files once a brain is checked.
 
 Each launch gives each agent it starts its own copy of LangSlice's library,
 made anew from the LangSlice that runs, in `<agent folder>/library/langslice/`
@@ -160,6 +162,51 @@ copy of the agent last launched on it.
 
 Brain and agent names are folder names: letters, digits, spaces, `_`, `-` and
 `.`, at most 64 characters, not starting with a dot or a space.
+
+## Converted slides (`converted/`)
+
+A slide (a file of several sections LangSlice does not read as it is: `.czi`,
+`.nd2`, `.lif`, `.vsi`, `.svs`, `.ndpi`, an OME-Zarr folder, an OME-TIFF of
+more than one image, of axes other than YX, YXS or CYX, or of other than 8 or
+16 bits) and each image of a
+QuPath project are converted when they are added (`langslice project FOLDER
+add`, the window's **Add images**, a job made from an image folder that holds
+slides). The original is never changed. The converted files are written in
+the project's `converted/` folder, or in the job folder's for a job made
+from an image folder (`langslice.job.converting`):
+
+```text
+converted/<folder>-<hash>/          one per folder of slides, or per QuPath project
+  <slide>_sNN.ome.tif               one section: NN the scene's number in the slide, from 1
+  langslice-converted.json          what each file was converted from
+  .lock                             held while the folder is written
+```
+
+`<folder>` is the name of the slide's folder (the QuPath project's folder),
+`<hash>` the first 8 hex digits of the SHA-1 of its full path, and `<slide>`
+the slide's name without its format's suffix. The scenes a scanner adds for
+its label, macro image, overview, thumbnail or preview are left out unless
+the slide holds nothing else.
+
+Each file is a pyramidal OME-TIFF (BigTIFF): the scene at full resolution,
+then levels each half the one above (rounded up, pixels averaged) until the
+longer side is at most 1024 pixels, as SubIFDs, in 512-pixel tiles. RGB
+scenes are 8-bit YXS, JPEG at quality 90; other scenes are CYX at 8 or 16 bits
+(another type is clipped into 16 bits), zlib with a predictor. The OME
+metadata names the scene (`Image/@Name`) and its channels, and gives the pixel
+size in micrometres (`PhysicalSizeX`, `PhysicalSizeY`): the size set in
+QuPath for a QuPath image, else the slide's. Of a time series or a Z stack
+the first time point and the middle plane are written.
+
+`langslice-converted.json`: `format` (1); `files`, file name to `source` (the
+slide), `scene` (its index in the slide, from 0), `scene_name`, `source_size`
+and `source_mtime_ns` (the slide as it was converted), `pixel_size_um` (the
+size it was given, null for the slide's own), `qupath_project` (the
+`project.qpproj` it was listed in, empty otherwise) and `qupath_entry` (its
+image's entry id); `sources`, each slide converted whole to its
+`source_size`, `source_mtime_ns` and `files`. A slide added again whose size
+and modification time are unchanged gives the files already there; a changed
+slide is converted again.
 
 ## Conventions
 
@@ -304,7 +351,7 @@ and never applied, is deleted after the section's next write. It holds:
   `parent` (the folder name of the record this step was fitted on, a sibling
   in the same `deformable/` folder, or null), `placement` (position,
   plane, angles, `atlas_to_section`: native atlas-plane pixel centres to
-  fit-grid pixel centres, `section_mm_per_px`; LangSlice reads these keys
+  fixed image grid pixel centres, `section_mm_per_px`; LangSlice reads these keys
   only, an older record's `atlas_name` and `source` are not read), `section_size` (the fit
   grid, `[width, height]`: the oriented section render the fit ran on, not
   the image file), `settings`, `field_convention`, `fields` (how the
@@ -323,22 +370,22 @@ and never applied, is deleted after the section's next write. It holds:
 
 | Path | Content |
 |---|---|
-| `coordinateTransformations/field/s0` | `fields` `section_grid` only. float16 `(2, rows, cols)`: `(dy, dx)` in mm on the fit grid. A section point `p = (row, col) * section_mm_per_px` corresponds to the placed atlas point `p + field[:, row, col]`. Stored as float16 (rounding under 0.25 µm on displacements below 0.5 mm; LangSlice reads it as float32) |
+| `coordinateTransformations/field/s0` | `fields` `section_grid` only. float16 `(2, rows, cols)`: `(dy, dx)` in mm on the fixed image grid. A section point `p = (row, col) * section_mm_per_px` corresponds to the placed atlas point `p + field[:, row, col]`. Stored as float16 (rounding under 0.25 µm on displacements below 0.5 mm; LangSlice reads it as float32) |
 | `coordinateTransformations/inverse_field/s0` | `fields` `section_grid` only. The same for the inverse, on the placed-atlas grid: placed point `q` corresponds to section point `q + inverse_field(q)`; absent when the record has none |
 | `coordinateTransformations/step_field/s0`, `.../step_inverse_field/s0` | `fields` `engine_grid` only. float32 `(2, rows, cols)`: the engine's own forward and inverse fields of this step, `(dy, dx)` in mm on its working grid (`engine.working_grid`), as it produced them |
 | `warped_labels/s0` | uint32 `(rows, cols)`: the leaf atlas ids under the composed warp |
 | `footprint/s0` | bool `(rows, cols)`: the placed atlas footprint |
-| `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own sorting left out; absent otherwise |
-| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own tissue sorting (P(match)) on the fit grid; absent when the engine estimated none |
+| `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own mixture weights left out; absent otherwise |
+| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own mixture weights (P(match)) on the fixed image grid; absent when the engine estimated none |
 
-The record's fields (forward and inverse, `(rows, cols)` on the fit grid)
+The record's fields (forward and inverse, `(rows, cols)` on the fixed image grid)
 are what `fields` says:
 
 | `fields` | Stored | The fields are |
 |---|---|---|
-| `engine_grid` | the engine's step on its working grid, float32 | that step resized bilinearly onto the fit grid (OpenCV `INTER_LINEAR`, pixel centres on pixel centres) and, with a `parent`, composed with the parent's fields (forward: `u(p) = w(p) + u_parent(p + w(p))`; inverse: `v(q) = v_parent(q) + v_w(q + v_parent(q))`, both sampled bilinearly), then rounded to float16 precision |
-| `landmark_mesh` | nothing: the mesh is `engine.native_parameters` (`source_xy`, `target_xy` in fit-grid pixels, the four fixed corners first, and `simplices`) | the mesh's piecewise-affine map and its inverse on the same triangles at every fit-grid pixel, composed with the parent's as above, then rounded to float16 precision |
-| `section_grid` | the fields themselves, float16 on the fit grid | read as stored: a map made elsewhere (a script's, whose fields are the whole map even with a `parent`), a restricted fit (`settings.structures`: its tapered step's inverse takes seconds to compute), and a fit whose working grid is the fit grid |
+| `engine_grid` | the engine's step on its working grid, float32 | that step resized bilinearly onto the fixed image grid (OpenCV `INTER_LINEAR`, pixel centres on pixel centres) and, with a `parent`, composed with the parent's fields (forward: `u(p) = w(p) + u_parent(p + w(p))`; inverse: `v(q) = v_parent(q) + v_w(q + v_parent(q))`, both sampled bilinearly), then rounded to float16 precision |
+| `landmark_mesh` | nothing: the mesh is `engine.native_parameters` (`source_xy`, `target_xy` in fixed image grid pixels, the four fixed corners first, and `simplices`) | the mesh's piecewise-affine map and its inverse on the same triangles at every fixed image grid pixel, composed with the parent's as above, then rounded to float16 precision |
+| `section_grid` | the fields themselves, float16 on the fixed image grid | read as stored: a map made elsewhere (a script's, whose fields are the whole map even with a `parent`), a restricted fit (`settings.structures`: its tapered step's inverse takes seconds to compute), and a fit whose working grid is the fixed image grid |
 
 LangSlice reads format 3 only; a record of another format is refused,
 naming its `record.json`.
@@ -497,10 +544,38 @@ with `folder` (the job folder), `image_folder`, `atlas` and `at` (UTC, ISO
 file is rewritten with the newest line of each of the newest 500 job folders.
 `LANGSLICE_RECENT_JOBS` names another file, or `off` for none.
 
+## What the window shows (`~/.langslice/window.json`)
+
+Outside the job folder: what the person is looking at in the LangSlice window,
+written by the window (rewritten shortly after they go somewhere else, marked
+closed when it ends) and read by `langslice window` and `langslice project
+FOLDER show` (`result.window`), so the person and their agent see one picture
+([the LangSlice window](../developers/gui.md#what-your-agent-sees)).
+`LANGSLICE_WINDOW` names another file, or `off` for none.
+
+```json
+{"open": true, "pid": 18420, "at": "2026-12-16T20:40:32+00:00",
+ "page": "setup", "step": "agents", "project": "D:/Exp12 cFos", "name": "Exp12 cFos",
+ "job": "", "brain": "F38", "section": "", "shown": [],
+ "says": "On the Agents step of Exp12 cFos. Brain F38 is open."}
+```
+
+| Field | Meaning |
+|---|---|
+| `open` | true while the window's process (`pid`) lives; `langslice window` prints `{"open": false}` once it does not |
+| `at` | when the person last went somewhere else, UTC |
+| `page` | `projects`, `setup`, `run` or `jobs` (a job opened without a project) |
+| `step` | on `setup`: `images`, `registration`, `agents` or `launch` |
+| `project`, `name` | the open project's folder and name |
+| `job` | the shown job's folder, on `run` and `jobs` |
+| `brain`, `section` | the brain open and the section the person picked |
+| `shown` | the sections on screen |
+| `says` | all of it as one sentence |
+
 ## Settings (`~/.langslice/settings.json`)
 
-Outside the job folder: what the LangSlice window's Settings tab saves
-([the LangSlice window](../developers/gui.md)). No key is in it.
+Outside the job folder: the built-in agent's model choice
+([built-in agent](../developers/builtin.md)), written by hand. No key is in it.
 
 ```json
 {
@@ -672,12 +747,51 @@ Showing a section in DMC-BrainMap's SHARPy-track window rewrites that
 section's pairs rounded to whole pixels, as the window stores its own
 pairs, which moves the fitted transform by a fraction of a voxel.
 
+### `qupath/` and the QuPath projects sections came from
+
+Written only on request, by the window's **Export ‣ QuPath project
+(.qpproj)** or the library's `job.export("qupath")` (`sections`: the section
+ids to write; every placed section when empty). Each placed section's atlas
+regions, as QuPath objects in GeoJSON (`langslice-regions.geojson`, a
+FeatureCollection), go into a QuPath project (QuPath 0.5 to 0.7):
+
+- a section converted from a QuPath project's image goes back into that
+  project, as `data/<entry id>/langslice-regions.geojson` beside the image's
+  own data;
+- every other section goes into `exports/qupath/project.qpproj`, a QuPath
+  project whose images (`serverBuilder` of `builderType` `uri`, no
+  `providerClassName` and no `metadata`, so QuPath picks the reader and reads
+  the pixel size from the file) are the section files, each with its regions
+  in `exports/qupath/data/<entry id>/`. Written again, the project keeps the
+  entry of each image it already lists.
+
+Each project gets `scripts/LangSlice regions.groovy`, which QuPath lists
+under **Automate ‣ Project scripts**: run for the project, it removes the
+annotations of class `LangSlice` from each image, then adds the image's
+`langslice-regions.geojson` (`PathIO.readObjects`).
+
+The collection holds one feature: an annotation named after the atlas, of
+class `LangSlice`, outlining every pixel inside the atlas. Its
+`childObjects` are each hemisphere's regions nested as the atlas ontology
+nests them, a region holding its subregions. Every region on the section is
+there with every region above it; each is an annotation named by its acronym,
+`classification` `{"names": ["Left" | "Right", <acronym>], "color": <the
+atlas's RGB>}` (QuPath shows `Left: <acronym>`), `measurements` `ID` and
+`Parent ID` (the atlas ids), `isLocked` true, and a `MultiPolygon` geometry.
+The hemisphere is the animal's, from each pixel's atlas point. The outlines
+are traced on the section's maps on its working-copy grid (the deformation
+included), simplified to 0.75 working pixels, pieces smaller than 4 working
+pixels left out, and scaled to the file's full-resolution pixels: a pixel
+corner of the working grid at `(x, y)` is written at `((x + 0.5) * fx, (y +
+0.5) * fy)`, `fx` and `fy` the file's width and height over the grid's. Rings
+are closed; holes follow their outer ring.
+
 ### `spend.json`
 
 Written by `langslice linear run` after every model
 call, so it holds the account so far while the run goes, and once more when
 the session ends (also when it fails), for the person or agent monitoring the
-run: `lane` and `model`; `tokens`
+run: `provider` and `model`; `tokens`
 (`input_uncached`, `input_cached`, `output`, `reasoning`, the model's reported
 counts summed over the run); `usd_estimate` (list prices times tokens,
 null for a model without a known price); `note`.

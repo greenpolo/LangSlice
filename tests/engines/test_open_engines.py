@@ -75,16 +75,16 @@ def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
         assert len(made) == 1 and not made.failed and shifting.seen
         assert made[0].stored.warp is not None
         native = section.native_xy()
-        scale = section.fit_to_native[0, 0]
-        expected_px = 0.1 / section.mm_per_px * scale
+        scale = section.fixed_to_moving[0, 0]
+        expected_px = 0.1 / section.spacing_mm * scale
         moved = (made[0].map - native).reshape(-1, 2).mean(axis=0)
         assert moved[0] == pytest.approx(expected_px, abs=0.05)
         assert abs(moved[1]) < 0.1 * expected_px
         translated = engines.register(section, Shift(0.2, field=False))
         assert len(translated) == 1 and translated[0].stored.transform is not None
-        step = translated[0].matrix - section.fit_to_native
+        step = translated[0].matrix - section.fixed_to_moving
         assert np.allclose(step[:, :2], 0.0, atol=1e-6)
-        assert step[0, 2] == pytest.approx(0.2 / section.mm_per_px * scale, abs=0.05)
+        assert step[0, 2] == pytest.approx(0.2 / section.spacing_mm * scale, abs=0.05)
         assert abs(step[1, 2]) < 0.1
 
 
@@ -127,11 +127,11 @@ def test_elastix_takes_a_start_its_parameter_map_and_a_rigid_transform() -> None
         section = job.section(SECTION)
         plain = elastix(section)[0]
         rigid = elastix(section, transform="rigid")[0]
-        before = np.vstack([section.fit_to_native, [0.0, 0.0, 1.0]])
+        before = np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
         after = np.vstack([rigid.matrix[:2], [0.0, 0.0, 1.0]])
         step = (np.linalg.inv(before) @ after)[:2, :2]
         assert np.allclose(step.T @ step, np.eye(2), atol=1e-6)
-        moved = section.fit_to_native.copy()
+        moved = section.fixed_to_moving.copy()
         moved[:, 2] += [3.0, 0.0]
         started = elastix(
             section, initial_transform=moved, parameters={"MaximumNumberOfIterations": 0}
@@ -184,7 +184,7 @@ def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         regions = job.atlas.regions(["STR"])
-        near = SectionMask.from_regions(section, regions).grow(100)
+        near = SectionMask.from_regions(section, regions).dilate(100)
         taper = near.taper(100)
         assert np.all(taper.weights[near.inside] == 1.0)
         assert taper.weights.min() == 0.0 and 0.0 < taper.fraction < 1.0

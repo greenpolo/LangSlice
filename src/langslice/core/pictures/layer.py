@@ -1,4 +1,4 @@
-"""What is painted on a picture through its frame: the one :class:`Layer` protocol."""
+"""What is painted on a picture through its frame: the one :class:`PaintLayer` protocol."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from langslice.core.pictures.frame import Frame
 from langslice.core.pictures.lines import lay_cased
 
 
-class Layer(Protocol):
+class PaintLayer(Protocol):
     """Something painted on a picture through its frame."""
 
     def paint(self, image: Image.Image, frame: Frame) -> Any:
@@ -21,7 +21,7 @@ class Layer(Protocol):
         ...
 
 
-def painted(image: Image.Image, frame: Frame, layers: Sequence[Layer]) -> list[Any]:
+def painted(image: Image.Image, frame: Frame, layers: Sequence[PaintLayer]) -> list[Any]:
     """*layers* painted on *image* in order; what each says of itself."""
     return [layer.paint(image, frame) for layer in layers]
 
@@ -64,4 +64,4 @@ class Acronyms:
         image.paste(with_acronyms(held, self.labels, self.names, self.style or ACRONYMS))
 
 
-__all__ = ["Acronyms", "CasedLines", "Layer", "painted"]
+__all__ = ["Acronyms", "CasedLines", "PaintLayer", "painted"]

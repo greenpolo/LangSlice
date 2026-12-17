@@ -44,10 +44,10 @@ class Pair:
 
     ``target`` is the atlas image and ``source`` the section, both ``(h, w, 3)`` uint8; ``keep`` is
     False in the damage zone and ``section_keep`` where the section mask is below one half (None
-    without a mask); ``to_canvas`` maps fit-grid px to canvas px (3 x 3) and ``from_canvas`` canvas
-    px to the grid of the lookup (native atlas px, or with a deformation the fit grid, read through
-    ``applied``, the deformation as native atlas px at every fit-grid pixel); ``smoothing_px`` is
-    the field's Gaussian sigma.
+    without a mask); ``to_canvas`` maps fixed image grid px to canvas px (3 x 3) and ``from_canvas``
+    canvas px to the grid of the lookup (native atlas px, or with a deformation the fixed image
+    grid, read through ``applied``, the deformation as native atlas px at every fixed image grid
+    pixel); ``smoothing_px`` is the field's Gaussian sigma.
     """
 
     target: np.ndarray
@@ -61,7 +61,7 @@ class Pair:
 
     @property
     def on_grid(self) -> bool:
-        """Say whether the canvas is the fit grid, through the section's deformation."""
+        """Say whether the canvas is the fixed image grid, through the section's deformation."""
         return self.applied is not None
 
     def engine_pair(self) -> engine.EnginePair:
@@ -96,8 +96,8 @@ def _grid_canvas(
     zone: np.ndarray,
     weights: np.ndarray | None,
 ) -> _Canvas:
-    """The canvas on the fit grid, through the section's deformation (atlas plate and damage zone
-    resampled through it, the section resized to it).
+    """The canvas on the fixed image grid, through the section's deformation (atlas plate and damage
+    zone resampled through it, the section resized to it).
     """
     gh, gw = applied.shape[:2]
     k = _canvas_scale((gh, gw))
@@ -124,7 +124,7 @@ def _grid_canvas(
         else cv2.resize(weights, size, interpolation=cv2.INTER_LINEAR) >= 0.5
     )
     plane_px = float(np.mean(section.plane.px_um))
-    placed = blocks.placed_matrix(section)
+    placed = blocks.moving_to_fixed(section)
     scale = engine.resize_map((gw, gh), size)
     return _Canvas(
         plate=plate,
@@ -149,7 +149,7 @@ def _plane_canvas(
     k = _canvas_scale((h, w))
     size = (w * k, h * k)
     scale = engine.resize_map((w, h), size)
-    start = blocks.placed_matrix(section)
+    start = blocks.moving_to_fixed(section)
     to_grid = (start @ np.linalg.inv(scale))[:2]
     source = cv2.warpAffine(
         stain,
@@ -193,12 +193,12 @@ def pair_inputs(
     smoothness_um: float,
     atlas_window: tuple[float, float],
 ) -> Pair:
-    """The pair SPOmiAlign sees, on one canvas: the section image *stain* (RGB on the fit grid)
-    and the atlas image *plane_image* (*labels* its annotation, both on the section's native
+    """The pair SPOmiAlign sees, on one canvas: the section image *stain* (RGB on the fixed image
+    grid) and the atlas image *plane_image* (*labels* its annotation, both on the section's native
     plane), over the atlas plane through the linear placement, or with *applied* (the section's
-    deformation as native pixels of every fit-grid pixel) over the fit grid through it. *weights*
-    (a section mask on the fit grid) becomes ``section_keep``, True where the weight is at least
-    one half.
+    deformation as native pixels of every fixed image grid pixel) over the fixed image grid through
+    it. *weights* (a section mask on the fixed image grid) becomes ``section_keep``, True where the
+    weight is at least one half.
     """
     picture = _atlas_picture(plane_image, labels, atlas_window)
     excluded, marked = damage_marked(section), damage_zone(section)

@@ -11,8 +11,6 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from tests.registration_calls import elastix
 from tests.slab_job import POSITIONS, slab_job
 
-pytestmark = pytest.mark.slow
-
 SECTION = "s0.png"
 
 

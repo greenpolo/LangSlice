@@ -11,7 +11,7 @@ remove anything. Several steps download from the internet and write outside
 your workspace: ask for approval when your sandbox refuses. Tell the user what
 each long step is doing; the install downloads several gigabytes.
 
-Never put Miniforge, the conda environment or the LangSlice source inside your
+Never put Miniforge or the conda environment inside your
 workspace, a scratchpad, a sandbox or the app's own folders (such as `.codex`,
 `.claude` or `.gemini`). Use the user's own conda installation or standard
 per-user home folders, so the user can find and keep them.
@@ -112,18 +112,13 @@ the processor only. Take the highest `cuXXX` that
 not above the CUDA version `nvidia-smi` shows:
 
 ```bash
-PY -m pip install torch --index-url https://download.pytorch.org/whl/cuXXX
+PY -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cuXXX
 ```
 
-Then, on every system, install from source (LangSlice is not on PyPI). Put it
-in a permanent folder in the user's home folder, such as `~/LangSlice`
-(Windows `%USERPROFILE%\LangSlice`), or ask where they want it. Never put it
-inside your workspace, a scratchpad, a sandbox or the app's own folders. Run
-`git clone https://github.com/greenpolo/LangSlice.git`, or download and unzip
-<https://github.com/greenpolo/LangSlice/archive/refs/heads/main.zip>. Then:
+Then, on every system:
 
 ```bash
-PY -m pip install "FOLDER"
+PY -m pip install langslice
 ```
 
 It downloads several gigabytes, PyTorch among them, and can take half an
@@ -174,12 +169,11 @@ with `codex`, `claude-code` or `antigravity` for `APP`.
 The skill ends by telling the user to quit and reopen the app and how to test
 the connection. Tell them that, and list the exact path of everything you
 installed or changed: Miniforge (if you installed it), the `langslice` conda
-environment, the LangSlice source folder, and any PATH or app settings files.
+environment and any PATH or app settings files.
 
 ## Update
 
-Update the folder (`git pull`, or a new download), then run
-step 4's source install again. Then update the plugin and restart the app:
+Run `PY -m pip install --upgrade langslice`. Then update the plugin and restart the app:
 
 - Codex: `codex plugin marketplace upgrade`, then the setup skill again,
   which copies the plugin's agents and rules.

@@ -33,6 +33,7 @@ from langslice.job.project import (
     set_project,
     unassign,
     unassigned,
+    unknown_pixel_sizes,
     unsort_images,
     write_project,
 )
@@ -70,6 +71,27 @@ def test_one_brain_filed_by_slide_stays_one_brain(tmp_path: Path) -> None:
 def test_a_shared_name_with_repeated_numbers_splits_by_folder(tmp_path: Path) -> None:
     files = _touch(tmp_path / "F38", "img_001.tif") + _touch(tmp_path / "F13", "img_001.tif")
     assert sorted(propose_brains(files)) == ["F13 img", "F38 img"]
+
+
+def test_sections_numbered_before_an_image_id_group_by_folder(tmp_path: Path) -> None:
+    files = _touch(tmp_path / "Mouse-01", "s002_102127698.png", "s008_102127620.png") + _touch(
+        tmp_path / "Mouse-02", "s002_102292095.png", "s008_102292089.png"
+    )
+    groups = propose_brains(files)
+    assert sorted(groups) == ["Mouse-01", "Mouse-02"]
+    assert [Path(p).name for p in groups["Mouse-01"]] == [
+        "s002_102127698.png",
+        "s008_102127620.png",
+    ]
+
+
+def test_files_without_a_pixel_size_are_listed_until_one_is_given(tmp_path: Path) -> None:
+    files = _touch(tmp_path / "F38", "s001.png", "s002.png")
+    project = add_images(Project(name="p"), files)
+    assert unknown_pixel_sizes(project) == {"F38": ["s001.png", "s002.png"]}
+    one = set_brain(project, "F38", pixel_size_um={"s001.png": 5.6})
+    assert unknown_pixel_sizes(one) == {"F38": ["s002.png"]}
+    assert unknown_pixel_sizes(set_project(project, pixel_size_um=5.6)) == {}
 
 
 def test_a_project_is_written_and_read_back(tmp_path: Path) -> None:

@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
     from langslice.core.stack.record_store import RecordStore
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
@@ -132,7 +132,7 @@ PAGE = Page()
 EDGE = EdgeFill()
 
 
-def raw_channels(opened: Opened, section: Section) -> tuple[str, ...]:
+def raw_channels(opened: Opened, section: SectionRecord) -> tuple[str, ...]:
     """The section's raw channels, at most as many as are drawn together."""
     return tuple(raw_names(opened.workspace, section.id)[:MAX_OVERLAY_CHANNELS])
 
@@ -146,7 +146,7 @@ def main_channel(names: list[str]) -> str:
 
 
 def render_channels(
-    opened: Opened, section: Section, edge: int, channels: tuple[str, ...]
+    opened: Opened, section: SectionRecord, edge: int, channels: tuple[str, ...]
 ) -> Image.Image:
     """The section alone, oriented, at *edge*: raw channels in their colours, one in grey."""
     look: dict[str, object] = {"overlay": list(channels)}
@@ -155,7 +155,7 @@ def render_channels(
     return render_slice(opened.workspace, section, long_edge=edge, look=look)
 
 
-def draw_thumb(opened: Opened, section: Section, edge: int) -> Image.Image:
+def draw_thumb(opened: Opened, section: SectionRecord, edge: int) -> Image.Image:
     """The section alone, oriented, from its raw channels."""
     return render_channels(opened, section, edge, raw_channels(opened, section))
 
@@ -165,7 +165,7 @@ def draw_atlas(opened: Opened, state: Stack, position_mm: float, edge: int) -> I
     return atlas_image(opened.workspace, state, position_mm, edge)
 
 
-def draw_cutout(opened: Opened, section: Section, edge: int, *, paper: bool) -> Image.Image:
+def draw_cutout(opened: Opened, section: SectionRecord, edge: int, *, paper: bool) -> Image.Image:
     """The section's thumbnail in the calm or *paper* tone, cut to its tissue."""
     channel = (main_channel(raw_names(opened.workspace, section.id)),)
     if not paper:

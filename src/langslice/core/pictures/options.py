@@ -14,7 +14,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as images_
 from langslice.core.sections.channels import channel_colors, colour_words
 from langslice.core.sections.images import PREPROCESSED, SectionLook
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
 
 BORDERS = "borders"
@@ -71,7 +71,7 @@ def _tupled(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class Look:
-    """One picture request (module text)."""
+    """One picture request."""
 
     mode: str
     sections: tuple[str, ...] = ()
@@ -127,7 +127,7 @@ class Look:
         """Which atlas lines ``borders`` draws: ``all``, or ``none`` for highlights only."""
         return "none" if self.region_only else "all"
 
-    def shown_images(self, ws: Workspace, record: Section) -> tuple[tuple[str, ...], str]:
+    def shown_images(self, ws: Workspace, record: SectionRecord) -> tuple[tuple[str, ...], str]:
         """``(raw names drawn together, image drawn alone)``; refuses a missing image."""
         wanted = tuple(dict.fromkeys(str(name) for name in self.images))
         if not wanted:
@@ -157,7 +157,7 @@ class Look:
             )
         return wanted, ""
 
-    def section_look(self, ws: Workspace, record: Section) -> SectionLook:
+    def section_look(self, ws: Workspace, record: SectionRecord) -> SectionLook:
         """What of *record* is drawn: ``preprocessed`` (None), another image, or raw channels."""
         names, image = self.shown_images(ws, record)
         if names:
@@ -166,7 +166,7 @@ class Look:
             return {"image": image}
         return None
 
-    def section_tag(self, ws: Workspace, record: Section) -> str:
+    def section_tag(self, ws: Workspace, record: SectionRecord) -> str:
         """Caption fragment naming what of the section is shown."""
         names, image = self.shown_images(ws, record)
         if names:

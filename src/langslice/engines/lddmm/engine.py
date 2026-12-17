@@ -20,7 +20,7 @@ from langslice.core.geometry.registration import (
     resampled,
 )
 from langslice.core.geometry.transforms import AffineTransform, CompositeTransform, Transform
-from langslice.engines.devices import on_gpu, resolve_device
+from langslice.engines.devices import on_gpu, parallel_fits, resolve_device
 from langslice.engines.lddmm.steps import (
     STEPS,
     VOLUME,
@@ -130,8 +130,8 @@ class LDDMMRegistration:
     fixed_points, moving_points
         Landmark pairs, physical points of the fixed and the moving image (``(n, 2)``, ``(n, 3)``
         for an atlas plane), the same pair on each row; None without landmarks. They add STalign's
-        point term (each moving point flowed forward and taken by the affine, near its fixed
-        point); needs an affine initial transform.
+        point term (each moving point flowed forward and taken by the initial transform, near its
+        fixed point); 2-D moving images only.
     landmark_sd_um
         How far a landmark pair may stay apart (``sigmaP``), in the fixed image's units (um of the
         atlas plane for a moving atlas plane: see :meth:`register`; the moving image's units at
@@ -165,7 +165,12 @@ class LDDMMRegistration:
     landmark_sd_um: float = 20.0
     device: str = "auto"
 
-    parallel_fits = 1
+    @property
+    def parallel_fits(self) -> int:
+        """Sections fitted together (:func:`~langslice.engines.devices.parallel_fits`): a fit
+        spends a third of its time on the CPU and launches small kernels, so four together take
+        about 40% less time a section than one alone."""
+        return parallel_fits(self.device)
 
     def register(
         self,
@@ -434,7 +439,6 @@ def _fit(
     device = resolve_device(method.device)
     dtype = torch.float32 if on_gpu(device) else torch.float64
     dims = frame.dimension
-    height, width = values.shape[1:]
     pixels = fixed.index_to_physical(fixed.index_grid()).reshape(-1, 2)
     points = frame.to_field.transform_points(pixels)
     embedding = frame.to_field.matrix[:dims, :2]
@@ -602,7 +606,7 @@ def _descend(
     reach = reach.clamp_min(1e-12)
     pixel_weight = torch.full_like(observed, float(method.starting_weight))
     optimizer = torch.optim.SGD(velocity.parameters(), lr=step)
-    energies: list[tuple[float, float]] = []
+    energies: dict[str, tuple[Any, Any]] = {}
     with gpu_turn(device) as turn:
         for iteration in range(int(method.iterations)):
             optimizer.zero_grad()
@@ -667,7 +671,8 @@ def _descend(
                         affine_rates[1] / STEPS.affine_slowdown * gradient[:, dims]
                     )
                     moving_to_fixed.grad = None
-            energies.append((float(matching.detach()), float(smoothness.detach())))
+            energies.setdefault("first", (matching.detach(), smoothness.detach()))
+            energies["last"] = (matching.detach(), smoothness.detach())
             due = iteration - method.mixture_start
             if method.mixture is not None and due >= 0 and due % method.mixture_every == 0:
                 residual = (matched - fixed_t).detach()
@@ -690,8 +695,8 @@ def _descend(
         "regularizer": None if regularizer is None else _named(regularizer),
         "affine_learning_rate": list(affine_rates) if method.refit_affine else None,
         "landmarks": 0 if pairs is None else len(pairs.fixed_points),
-        "energy_first": list(energies[0]) if energies else None,
-        "energy_last": list(energies[-1]) if energies else None,
+        "energy_first": [float(part) for part in energies["first"]] if energies else None,
+        "energy_last": [float(part) for part in energies["last"]] if energies else None,
         "device": f"{device} {str(dtype).replace('torch.', '')}",
         "gpu_wait_s": round(turn.waited_s, 1),
     }

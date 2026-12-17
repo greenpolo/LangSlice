@@ -42,7 +42,7 @@ MAC_APPS = (
 )
 OWN_WINDOW_START_S = 2.0
 OWN_WINDOW_MODULE = "langslice.gui.app"
-TABS = ("projects", "start", "viewer", "settings")
+TABS = ("projects", "start", "viewer")
 
 
 def start_address(url: str, tab: str | None, *, project: bool, job: bool) -> str:

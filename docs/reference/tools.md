@@ -1,16 +1,15 @@
 # Tools
 
-The registration agent works only through LangSlice's tools.
-This page lists every tool, what it does and its arguments. You do not call
-these tools yourself; your agent does. Read this page to know what the agent
-could do in a run. Every run has every tool: what the person wants left alone
+This page lists every tool, what it does and its arguments. Your agent calls
+them, not you. Every run has every tool: what the person wants left alone
 reaches the agent as an instruction ([`facts`](settings.md#facts)), never as a
 tool taken away.
 
-Every way into LangSlice gives the agent the same tools under the same names:
-the MCP server, the Python library and the built-in agent
-(`langslice linear run`). The agent CLI (`langslice job`) sets a job up and
-checks it: of the tools it runs `status`, `machine`, `export_maps` and
+The Python library (`job.TOOL(...)`) has every tool, and the built-in agent
+(`langslice linear run`) every one but `export_maps`. The MCP server serves `look`,
+`zoom`, `status`, `machine`, `set_landmarks` and `submit`, beside
+`start_job` and `show_stack`. The agent CLI (`langslice job`) sets a job up
+and checks it: of the tools it runs `status`, `machine`, `export_maps` and
 `review_comments` only. The exact arguments of a tool in a
 given job are printed by `langslice job FOLDER schema TOOL`, and the job
 folder's `TOOLS.md` lists them all.
@@ -24,17 +23,17 @@ marking, the landmark pair and submitting.
 
 | Tool | Writes | Where |
 |---|---|---|
-| [`look`](#look) | no | every door |
-| [`zoom`](#zoom) | no | every door |
-| [`make_image`](#make_image) | yes | every door |
-| [`status`](#status) | no | every door |
-| [`machine`](#machine) | no | every door |
-| [`review_comments`](#review_comments) | no | every door |
-| [`mark_damage`](#mark_damage) | yes | every door |
-| [`submit`](#submit) | yes | every door |
-| [`export_maps`](#export_maps) | files only | agent CLI and library only |
-| [`set_landmarks`](#set_landmarks) | yes | every door |
-| [`landmark_triangulation`](#landmark_triangulation) | yes | every door |
+| [`look`](#look) | no | MCP, library |
+| [`zoom`](#zoom) | no | MCP, library |
+| [`make_image`](#make_image) | yes | library |
+| [`status`](#status) | no | MCP, library, agent CLI |
+| [`machine`](#machine) | no | MCP, library, agent CLI |
+| [`review_comments`](#review_comments) | no | library, agent CLI |
+| [`mark_damage`](#mark_damage) | yes | library |
+| [`submit`](#submit) | yes | MCP, library |
+| [`export_maps`](#export_maps) | files only | library, agent CLI |
+| [`set_landmarks`](#set_landmarks) | yes | MCP, library |
+| [`landmark_triangulation`](#landmark_triangulation) | yes | library |
 
 The Positioning task is `position` in the settings, Linear is `transform` and
 Nonlinear is `nonlinear` ([tasks](settings.md#tasks)).
@@ -348,7 +347,7 @@ holds:
 
 
 **Details.** Every status row (here, and the rows of the sections a write
-changed) gives the section's `transform`: its `kind`, the knobs (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
+changed) gives the section's `transform`: its `kind`, the affine parameters (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
 `translate_x_mm`, `translate_y_mm`), its `pivot` and `mirrored`; and the
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with: the
@@ -396,7 +395,7 @@ fractions of the picture), `state`, and for an open one `picture` (its
 number, which `zoom` takes) and `box_px` (the box in that picture's pixels).
 At most four pictures at the agent tools and MCP; the rest under
 `not_shown`. It is also one of the four tools the command line runs
-(`langslice job FOLDER review_comments`), so the session that set the job up
+(`langslice job FOLDER review-comments`), so the session that set the job up
 can read the comments, look at the pictures and brief a registration agent
 in its own words.
 

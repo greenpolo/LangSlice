@@ -9,13 +9,13 @@ from typing import Any
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.images import images_digest
 from langslice.core.stack.record_store import linear_key
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 
 
 def section_inputs(
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     *,
     deformation: bool = False,
 ) -> str:

@@ -65,10 +65,9 @@ PositionSource = Literal["initial", "input", "written"]
 INITIAL: PositionSource = "initial"
 INPUT: PositionSource = "input"
 WRITTEN: PositionSource = "written"
-POSITION_SOURCES: tuple[PositionSource, ...] = (INITIAL, INPUT, WRITTEN)
 
 
-class Section(Shape):
+class SectionRecord(Shape):
     """Hold everything the run knows or proposes about one section image.
 
     Mutable: the job's live state, written under the job folder's lock and
@@ -136,18 +135,18 @@ class Section(Shape):
     def fields_json(self, keys: Sequence[str]) -> dict[str, JsonValue]:
         """Return the section's row fields named by *keys*, as the row holds them.
 
-        Keys are those of ``tuple(Section.model_fields)``, the cutting angles
+        Keys are those of ``tuple(SectionRecord.model_fields)``, the cutting angles
         as ``cutting_angles_deg``.
         """
         row = self.to_json()
         return {key: row[key] for key in keys}
 
-    def with_fields(self, fields: Mapping[str, Any]) -> Section:
+    def with_fields(self, fields: Mapping[str, Any]) -> SectionRecord:
         """Return a copy with the row *fields* put back and the rest kept."""
-        return Section.from_json({**self.to_json(), **fields})
+        return SectionRecord.from_json({**self.to_json(), **fields})
 
     def set_position(self, position_mm: float, *, source: PositionSource = WRITTEN) -> None:
-        """Set the atlas position in millimetres and who set it (:data:`POSITION_SOURCES`)."""
+        """Set the atlas position in millimetres and who set it."""
         self.position_mm = float(position_mm)
         self.position_source = source
 

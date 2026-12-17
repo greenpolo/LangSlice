@@ -3,10 +3,10 @@
 The statement frames the work and reports what the agent cannot see for
 itself. It says what a good registration is and how it is judged
 (:data:`GOAL`), the few working principles that hold for every run ("How to
-work:"), the facts of this run that no tool call shows sooner, and the rules
-``submit`` enforces. One builder (:func:`statement`) words it for any number of brains: one brain
-is a run of one, whose facts go in the opening sentence; several share what they have in common
-and each brain's own facts follow. Each tool is described once, by its own description
+work:") and the facts of this run that no tool call shows sooner. One builder
+(:func:`statement`) words it for any number of brains: one brain is a run of one, whose
+facts go in the opening sentence; several share what they have in common and each brain's
+own facts follow. Each tool is described once, by its own description
 (:mod:`~langslice.verbs.descriptions.render`): the statement neither lists
 nor describes the tools. ``position.playbook`` adds a step-by-step
 positioning method for models that do not find one on their own. It names
@@ -99,9 +99,8 @@ JOB_POSITIONS_AND_ANGLES = (
     "angles (one plane for the stack, or one per block where the brain was cut in parts)"
 )
 JOB_TRANSFORM_AND_ORIENTATION = (
-    "align each section in plane, turning or mirroring any section that is {turned}"
+    "align each section in plane, turning or mirroring any section that is turned or mirrored"
 )
-MIRRORED_OR_TURNED = "turned or mirrored"
 JOB_SOME_DEFORMATIONS = "warp a section onto the atlas where that improves on its linear alignment"
 JOB_REVIEW = "review the stack"
 
@@ -123,7 +122,9 @@ def look() -> str:
     return (
         "- Judge a registration by eye, as people do: by how well visibly distinct internal "
         "structures line up with their atlas borders. Zoom in on those structures and align "
-        "them. A fit's numbers can rate a wrong registration as good."
+        "them. A fit's numbers can rate a wrong registration as good: overlap and similarity "
+        "scores such as Dice, IoU or image correlation are poor stand-ins for accuracy (Rohlfing "
+        "2012, IEEE Transactions on Medical Imaging 31:153)."
     )
 
 
@@ -163,10 +164,13 @@ TURNED = (
     "reversed."
 )
 DAMAGE = (
-    "- A section that lost a large part (a hemisphere, torn-away cortex) still has the whole "
+    "- Registration matches images, so the atlas a fit compares should look like the section. "
+    "A section that lost a large part (a hemisphere, torn-away cortex) still has the whole "
     "atlas drawn on it, and the missing part pulls fits and searches: an affine shrinks the "
     "atlas onto what is left and pulls the surviving tissue into the gap. `mark_damage` the "
-    "lost regions before the first fit, since marking later does not undo a pulled fit. "
+    "lost regions before the first fit, since marking later does not undo a pulled fit; "
+    "`register` (Elastix, FireANTs) and a fit of your own leave them out only through "
+    "`moving_mask=~AtlasMask.damage(section)`. "
     "Generally a coarse mark (a whole region on one side) does as well as the lost "
     "subregions, small losses (a frayed edge, a nick) move no fit, and marking a region that "
     "is mostly there makes the fit worse. A moved but intact piece, a tear or a hole is not a "
@@ -177,6 +181,12 @@ LANDMARKS = (
     "`set_landmarks` with anchors (pairs whose two ends are one point) on the tissue around "
     "it, then `landmark_triangulation`, moves that tissue and leaves the rest, "
     "often where whole-section warps, B-splines included, cannot."
+)
+PIECES = (
+    "- A piece of tissue that came off whole (a cut-off cerebellum, a drifted hippocampus) can "
+    "be fitted on its own against its own regions and joined back with "
+    "`section.pieces_deformation` (LIBRARY.md ends with the example); the ground between "
+    "pieces can fold, so judge it by the overlay."
 )
 NARRATE = (
     "- Before each step, write one plain sentence on what you are about to do, to which "
@@ -366,11 +376,6 @@ def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]
     return shown, constraints
 
 
-def _writes_positions(spec: JobSpec) -> bool:
-    """Return whether placing the sections is asked."""
-    return spec.has("position")
-
-
 def positions_on(spec: JobSpec) -> bool:
     """Whether positions or cutting angles are asked: the Positioning task, or the
     stack's cutting angles left to the agent (``transform.angles``)."""
@@ -379,17 +384,13 @@ def positions_on(spec: JobSpec) -> bool:
 
 def _job(spec: JobSpec) -> list[str]:
     jobs: list[str] = []
-    if _writes_positions(spec):
+    if spec.has("position"):
         jobs.append(JOB_POSITIONS_AND_ANGLES)
     if spec.has("transform"):
-        jobs.append(_transform_job(spec))
+        jobs.append(JOB_TRANSFORM_AND_ORIENTATION)
     if spec.has("nonlinear"):
         jobs.append(JOB_SOME_DEFORMATIONS)
     return jobs
-
-
-def _transform_job(_spec: JobSpec) -> str:
-    return JOB_TRANSFORM_AND_ORIENTATION.format(turned=MIRRORED_OR_TURNED)
 
 
 def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
@@ -397,18 +398,19 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
     fits = spec.has("transform") or spec.has("nonlinear")
     if positions_on(spec):
         method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
-    if _writes_positions(spec):
-        method.append(READ_BY_EYE)
     if spec.has("position"):
+        method.append(READ_BY_EYE)
         method.append(ANGLES_BY_EYE)
     if spec.has("transform"):
         method.append(TURNED)
-    if _writes_positions(spec) and spec.position.playbook:
+    if spec.has("position") and spec.position.playbook:
         method += playbook()
     if "mark_damage" in names:
         method.append(DAMAGE)
     if {"set_landmarks", "landmark_triangulation"} <= set(names):
         method.append(LANDMARKS)
+    if spec.has("nonlinear"):
+        method.append(PIECES)
     method += [NARRATE]
     return method
 

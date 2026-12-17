@@ -13,7 +13,7 @@ from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import LandmarkWarp
 from langslice.core.stack.landmarks import Pair
 from langslice.core.stack.record_store import linear_key
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 
 if TYPE_CHECKING:
@@ -28,7 +28,7 @@ def transform(matrix: Any, points: Any) -> np.ndarray:
     )[..., :2]
 
 
-def plane_context(state: Stack, section: Section) -> dict[str, Any]:
+def plane_context(state: Stack, section: SectionRecord) -> dict[str, Any]:
     return {
         "atlas": state.atlas,
         "plane": state.plane,
@@ -37,7 +37,7 @@ def plane_context(state: Stack, section: Section) -> dict[str, Any]:
     }
 
 
-def stale(state: Stack, section: Section, pair: Pair) -> bool:
+def stale(state: Stack, section: SectionRecord, pair: Pair) -> bool:
     """Whether the atlas plane *pair* (of *section* in *state*) was placed against
     is not the section's now.
     """
@@ -51,14 +51,14 @@ def pair_key(pair: Pair) -> str:
     return digest({"atlas": pair.atlas_native_xy, "section": pair.section_fraction_xy})
 
 
-def section_pairs(section: Section) -> tuple[Pair, ...]:
+def section_pairs(section: SectionRecord) -> tuple[Pair, ...]:
     """A section's landmark pairs, in the order they were made; none before its
     first.
     """
     return () if section.landmarks is None else section.landmarks.pairs
 
 
-def landmark_warp(section: Section) -> LandmarkWarp | None:
+def landmark_warp(section: SectionRecord) -> LandmarkWarp | None:
     """The pairs and baseline of the landmark warp *section* holds; None when its
     deformation is not a landmark warp.
     """
@@ -67,7 +67,7 @@ def landmark_warp(section: Section) -> LandmarkWarp | None:
     return section.deformation.landmark
 
 
-def applied_pairs(section: Section) -> dict[str, str] | None:
+def applied_pairs(section: SectionRecord) -> dict[str, str] | None:
     """Pairs the section's landmark warp was built from (id -> :func:`pair_key`); None if none."""
     warp = landmark_warp(section)
     if warp is None or not warp.revision:
@@ -75,7 +75,7 @@ def applied_pairs(section: Section) -> dict[str, str] | None:
     return dict(warp.pairs)
 
 
-def pair_states(state: Stack, section: Section) -> dict[str, str]:
+def pair_states(state: Stack, section: SectionRecord) -> dict[str, str]:
     """Each pair's state: ``stale`` (placed against another atlas plane than the
     section's now), ``applied`` (an endpoint-for-endpoint member of the
     landmark warp that is the section's current deformation), ``moved`` (in
@@ -93,7 +93,7 @@ def pair_states(state: Stack, section: Section) -> dict[str, str]:
     return out
 
 
-def warp_report(state: Stack, section: Section) -> dict[str, Any]:
+def warp_report(state: Stack, section: SectionRecord) -> dict[str, Any]:
     """Which pairs the section's current deformation was built from
     (``built_from``), which pairs are not in it as they are now
     (``not_applied``), which were deleted but still shape it
@@ -141,7 +141,7 @@ def _order(pair_id: str) -> tuple[int, str]:
     return (len(pair_id), pair_id)
 
 
-def landmark_counts(state: Stack, section: Section) -> dict[str, Any]:
+def landmark_counts(state: Stack, section: SectionRecord) -> dict[str, Any]:
     """``{"total", "pending", "stale", "warp"}`` of the section's pairs
     (``pending``: not in the applied landmark warp as they are now; ``warp``
     in words: whether that warp matches the pairs); empty when it has none."""
@@ -226,7 +226,7 @@ FOLD_COLOUR = "#ff2bd6"
 def draw_folds(
     image: Image.Image,
     frame: Frame,
-    section: Section,
+    section: SectionRecord,
     *,
     warp: DeformableRecord | None = None,
 ) -> None:
@@ -252,13 +252,13 @@ def draw_folds(
 @dataclass(frozen=True, eq=False)
 class Landmarks:
     """*section*'s landmark endpoints as a picture layer
-    (:class:`~langslice.core.pictures.layer.Layer`): the section endpoints
+    (:class:`~langslice.core.pictures.layer.PaintLayer`): the section endpoints
     where the frame shows the section (through *warp* where it shows the
     deformation drawn), the atlas ones where it shows the atlas plane, and
     the folds of the applied landmark warp."""
 
     state: Stack
-    section: Section
+    section: SectionRecord
     warp: DeformableRecord | None = None
 
     def paint(self, image: Image.Image, frame: Frame) -> None:
@@ -308,7 +308,7 @@ class Landmarks:
             glyph(image, first[1], label, first[0], old=all(m[3] for m in group), taken=taken)
 
 
-def context(state: Stack, section: Section) -> dict[str, Any]:
+def context(state: Stack, section: SectionRecord) -> dict[str, Any]:
     return {
         "plane": plane_context(state, section),
         "linear_key": linear_key(state, section),

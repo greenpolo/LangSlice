@@ -60,10 +60,8 @@ def _env_bool(name: str) -> bool | None:
 
 
 def _load_litellm_class() -> Callable[..., BaseLlm]:
-    try:
-        from google.adk.models.lite_llm import LiteLlm
-    except ImportError as exc:
-        raise _missing_litellm_error() from exc
+    from google.adk.models.lite_llm import LiteLlm
+
     return LiteLlm
 
 
@@ -73,22 +71,11 @@ def _load_adk_gemma_class() -> Callable[..., BaseLlm]:
     return Gemma
 
 
-def _missing_litellm_error() -> RuntimeError:
-    return RuntimeError(
-        "LiteLLM support requires the litellm package. Install the project "
-        "with LiteLLM support before using 'litellm-proxy:', 'openrouter:', "
-        "or 'ollama:' model strings."
-    )
-
-
 @functools.cache
 def _openai_api_llm_class() -> Callable[..., BaseLlm]:
     """ADK's ``LiteLlm`` declared as billed by the ``openai-api`` provider (the OpenAI endpoint
     itself)."""
-    try:
-        from google.adk.models.lite_llm import LiteLlm
-    except ImportError as exc:
-        raise _missing_litellm_error() from exc
+    from google.adk.models.lite_llm import LiteLlm
 
     class OpenAIApiLlm(LiteLlm):
         provider: ClassVar[str] = "openai-api"
@@ -172,34 +159,21 @@ def resolve_adk_model(model: str | BaseLlm) -> str | BaseLlm:
             kwargs["api_key"] = key
         return litellm_cls(model=f"openrouter/{model_id}", **kwargs)
 
-    if lowered.startswith(_OLLAMA_PREFIX):
-        model_id = stripped[len(_OLLAMA_PREFIX) :].strip()
+    if lowered.startswith(_OLLAMA_PREFIX) or ":" in stripped:
+        model_id = (
+            stripped[len(_OLLAMA_PREFIX) :].strip()
+            if lowered.startswith(_OLLAMA_PREFIX)
+            else stripped
+        )
         if not model_id:
             raise ValueError("ollama model strings require a model tag after ':'")
-        litellm_cls = _load_litellm_class()
         ollama_kwargs: dict[str, object] = {
             "api_base": env_value("LANGSLICE_OLLAMA_BASE", _DEFAULT_OLLAMA_BASE),
         }
         think = _env_bool(_ENV_OLLAMA_THINK)
         if think is not None:
             ollama_kwargs["think"] = think
-        return litellm_cls(
-            model=f"ollama_chat/{model_id}",
-            **ollama_kwargs,
-        )
-
-    if ":" in stripped:
-        litellm_cls = _load_litellm_class()
-        bare_tag_kwargs: dict[str, object] = {
-            "api_base": env_value("LANGSLICE_OLLAMA_BASE", _DEFAULT_OLLAMA_BASE),
-        }
-        think = _env_bool(_ENV_OLLAMA_THINK)
-        if think is not None:
-            bare_tag_kwargs["think"] = think
-        return litellm_cls(
-            model=f"ollama_chat/{stripped}",
-            **bare_tag_kwargs,
-        )
+        return _load_litellm_class()(model=f"ollama_chat/{model_id}", **ollama_kwargs)
 
     if lowered.startswith(_OPENAI_MODEL_PREFIXES):
         openai_kwargs: dict[str, Any] = {}

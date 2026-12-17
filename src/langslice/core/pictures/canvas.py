@@ -20,6 +20,7 @@ from langslice.core.atlas.borders import (
 )
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import (
     denormalized_affine,
     orientation_matrix,
@@ -33,7 +34,7 @@ from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.atlas_plane import template_picture
 from langslice.core.pictures.captions import ScaleBar, caption, scale_bar
 from langslice.core.pictures.frame import AtlasView, Frame, section_view
-from langslice.core.pictures.layer import CasedLines, Layer, painted
+from langslice.core.pictures.layer import CasedLines, PaintLayer, painted
 from langslice.core.pictures.lines import (
     REGION_CONTEXT_ALPHA,
     border_words,
@@ -46,6 +47,7 @@ from langslice.core.pictures.lines import (
 from langslice.core.pictures.options import Look, zoom_fractions
 from langslice.core.pictures.panels import atlas_image_picture
 from langslice.core.pictures.picture import Picture
+from langslice.core.refusal import RefusedError
 from langslice.core.sections.images import SectionLook
 from langslice.core.sections.renders import (
     PREVIEW_LONG_EDGE,
@@ -55,7 +57,7 @@ from langslice.core.sections.renders import (
 )
 from langslice.core.space import Plane
 from langslice.core.stack.deformable_record import DeformableRecord
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
@@ -259,8 +261,9 @@ class PlacementLayers:
     atlas borders are float32 [0, 1] coverage arrays on that grid: *borders* the context lines and
     *highlighted* the highlighted outlines, at *line_width* (highlighted ones
     :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick); *borders_casing* and
-    *highlighted_casing* the same lines :data:`CASING_PX` wider each side. :func:`compose_view` lays
-    them cased in *border_color* (None when no line is drawn), the context ones at *context_alpha*.
+    *highlighted_casing* the same lines :data:`~langslice.core.pictures.lines.CASING_PX` wider
+    each side. :func:`compose_view` lays them cased in *border_color* (None when no line is
+    drawn), the context ones at *context_alpha*.
     *frame* is where the content's pixels are, *geometry* the canvas it was cut from, *lines* and
     *highlighted_lines* the atlas outlines drawn. *from_file* is how many content pixels one file
     pixel spans (a zoom read from the image file); *warp* the deformation drawn and *deformation*
@@ -327,7 +330,7 @@ def compose_view(layers: PlacementLayers) -> Image.Image:
     """The finished picture of *layers*: cased atlas borders, scale bar, then caption band."""
     image = layers.section.convert("RGB").copy()
     core = layers.border_color
-    drawn: list[Layer] = []
+    drawn: list[PaintLayer] = []
     if core is not None:
         drawn += [
             CasedLines(layers.borders, layers.borders_casing, core, layers.context_alpha),
@@ -339,8 +342,9 @@ def compose_view(layers: PlacementLayers) -> Image.Image:
     return caption(image, layers.caption, min_width=layers.caption_width)
 
 
-def knob_words(params: Any, sep: str = "  ") -> str:
-    """An in-plane transform's knobs for a caption (``rot 0.3  scale 0.990/1.086  shift ...``)."""
+def affine_parameter_words(params: Any, sep: str = "  ") -> str:
+    """An in-plane transform's affine parameters for a caption (``rot 0.3  scale 0.990/1.086  shift
+    ...``)."""
     parts = [
         f"rot {float(params['rotation_deg']):.1f}",
         f"scale {float(params['scale_x']):.3f}/{float(params['scale_y']):.3f}",
@@ -394,7 +398,7 @@ def _blend_screen(
 
 logger = logging.getLogger(__name__)
 
-IDENTITY_KNOBS: dict[str, float] = {
+IDENTITY_AFFINE_PARAMETERS: dict[str, float] = {
     "rotation_deg": 0.0,
     "scale_x": 1.0,
     "scale_y": 1.0,
@@ -404,7 +408,7 @@ IDENTITY_KNOBS: dict[str, float] = {
 WARPED_PLACEMENT_MODES = ("overlay", "section")
 
 
-def canvas_label(label: str, look: Look, ws: Workspace, record: Section) -> str:
+def canvas_label(label: str, look: Look, ws: Workspace, record: SectionRecord) -> str:
     """A physical picture's caption head: what of the section, and any atlas image under it."""
     under = ""
     opacity = look.opacity(ws)
@@ -415,8 +419,7 @@ def canvas_label(label: str, look: Look, ws: Workspace, record: Section) -> str:
 
 def _shown_render(
     ws: Workspace,
-    state: Stack,
-    record: Section,
+    record: SectionRecord,
     section: Any,
     um_per_px: float,
     look: Look,
@@ -440,7 +443,7 @@ def _shown_render(
 def canvas_layers(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     section: Any,
     um_per_px: float,
     position: float,
@@ -479,7 +482,7 @@ def canvas_layers(
     edge = look.edge(ws)
     window: list[float] = []
     if zoom_px:
-        whole, whole_um, _ = _shown_render(ws, state, record, section, um_per_px, look, edge, 1.0)
+        whole, whole_um, _ = _shown_render(ws, record, section, um_per_px, look, edge, 1.0)
         unzoomed = canvas_geometry(
             whole.size,
             whole_um,
@@ -495,9 +498,7 @@ def canvas_layers(
         if window
         else 1.0
     )
-    shown, shown_um, (fx, fy) = _shown_render(
-        ws, state, record, section, um_per_px, look, edge, span
-    )
+    shown, shown_um, (fx, fy) = _shown_render(ws, record, section, um_per_px, look, edge, span)
     if shown is not section and isinstance(params, np.ndarray):
         params = rescale_section_matrix(params, fx, fy)
     detail = (
@@ -524,7 +525,6 @@ def canvas_layers(
     )
     regions = look.regions(ws)
     template_lines = look.borders(ws)
-    oriented = (record.id, record.rotation_deg, record.flip)
     geometry = canvas_geometry(
         shown.size,
         shown_um,
@@ -640,7 +640,7 @@ def canvas_layers(
         coverage=coverage,
     )
 
-    knobs = matrix_label if isinstance(params, np.ndarray) else knob_words(params)
+    parameters = matrix_label if isinstance(params, np.ndarray) else affine_parameter_words(params)
 
     content = content_edge(edge, box, zoomed)
     screen, factor = _to_screen(drawn, box, content)
@@ -666,7 +666,7 @@ def canvas_layers(
     )
     text = (
         f"{head} @ {position_mm:.3f} mm  pitch {pitch_deg:.2f} yaw {yaw_deg:.2f}\n"
-        f"{knobs}  canvas {geometry.um_per_px:.2f} um/px"
+        f"{parameters}  canvas {geometry.um_per_px:.2f} um/px"
     ).strip()
     if mode != "overlay" or zoomed or abs(float(factor) - 1.0) > 0.02:
         where = f"  zoom {[round(float(v)) for v in zoom_px]} px" if zoom_px else ""
@@ -697,23 +697,19 @@ def canvas_layers(
         SlicePlane(position_mm, pitch_deg, yaw_deg),
         Grid.grid((height, width), to_native),
         (int(cols), int(rows)),
-        None if oriented is None else oriented[0],
+        record.id,
     )
     canvas_to_content = np.array(
         [[factor, 0.0, -bx * factor], [0.0, factor, -by * factor], [0.0, 0.0, 1.0]]
     )
     placed = canvas_to_content @ (_shift(geometry.section_offset) @ _as_3x3(section_matrix))
-    section_part = (
-        None
-        if oriented is None
-        else section_view(
-            oriented[0],
-            oriented[1],
-            oriented[2],
-            (width, height),
-            np.linalg.inv(placed),
-            shown.size,
-        )
+    section_part = section_view(
+        record.id,
+        record.rotation_deg,
+        record.flip,
+        (width, height),
+        np.linalg.inv(placed),
+        shown.size,
     )
     layers = PlacementLayers(
         section=Image.fromarray(screen, mode="RGB"),
@@ -764,7 +760,7 @@ def compose_canvas(layers: PlacementLayers, mode: str, **facts: Any) -> Picture:
 
 def _file_detail(
     ws: Workspace,
-    record: Section,
+    record: SectionRecord,
     look: SectionLook,
     size: tuple[int, int],
     warp_record: DeformableRecord | None,
@@ -788,7 +784,7 @@ def _file_detail(
             wx = (ux + 0.5) * source.size[0] / float(width) - 0.5
             wy = (uy + 0.5) * source.size[1] / float(height) - 0.5
             found = native.section_pixels(ws, record, look, wx, wy)
-        except Exception:
+        except IMAGE_FAILURES:
             logger.warning(
                 "zoom of %s: the image file could not be read; drawn from its working copy",
                 record.id,
@@ -800,19 +796,25 @@ def _file_detail(
     return detail
 
 
-def transform_words(section: Section, kind: str, *, warp: bool = False, index: bool = False) -> str:
+def transform_words(
+    section: SectionRecord, kind: str, *, warp: bool = False, index: bool = False
+) -> str:
     """The placement a picture of *section* is drawn under, for its caption."""
     words = f"{kind} transform"
     transform = section.transform
-    knobs = {}
+    parameters = {}
     if kind != "identity" and transform is not None and transform.physical is not None:
-        knobs = transform.physical.to_json()
-    if knobs and all(key in knobs for key in IDENTITY_KNOBS):
-        words += f" ({knob_words(knobs, ', ')})" if index else f" {knob_words(knobs)}"
+        parameters = transform.physical.to_json()
+    if parameters and all(key in parameters for key in IDENTITY_AFFINE_PARAMETERS):
+        words += (
+            f" ({affine_parameter_words(parameters, ', ')})"
+            if index
+            else f" {affine_parameter_words(parameters)}"
+        )
     return words + (" + deformation" if warp else "")
 
 
-def orientation_words(record: Section) -> str:
+def orientation_words(record: SectionRecord) -> str:
     """The section's quarter turn and mirror for a caption, empty when it has neither."""
     words = (f" turned {record.rotation_deg}" if record.rotation_deg else "") + (
         " flipped" if record.flip else ""
@@ -821,27 +823,27 @@ def orientation_words(record: Section) -> str:
 
 
 def stored_placement(
-    section: Section,
+    section: SectionRecord,
     rendered: Image.Image,
 ) -> tuple[Any, str]:
     """``(params or matrix, kind)`` of the section's in-plane transform (identity without one)."""
     transform = section.transform
     if transform is not None and len(transform.params) == 6:
         return (denormalized_affine(transform.params, rendered.size), transform.kind or "stored")
-    return dict(IDENTITY_KNOBS), "identity"
+    return dict(IDENTITY_AFFINE_PARAMETERS), "identity"
 
 
 def current_warp(
     store: RecordStore,
     state: Stack,
-    section: Section,
+    section: SectionRecord,
 ) -> DeformableRecord | None:
     """The section's applied deformation record from *store*, or None."""
     if section.deformation is None:
         return None
     try:
         return store.current(state, section)
-    except Exception:
+    except (RefusedError, *IMAGE_FAILURES):
         logger.warning("Deformation record unreadable for %s", section.id, exc_info=True)
         return None
 
@@ -849,7 +851,7 @@ def current_warp(
 def placement_layers(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     position: float,
     look: Look,
     *,

@@ -17,15 +17,15 @@ from langslice.engines.stackfit.search import (
     SEARCH,
     AngleSearch,
     DepthSearch,
-    Loss,
     PairImages,
+    PairMetric,
     SearchSettings,
     _cosine,
     _move,
     _Teller,
     atlas_grid,
     check_per_pair,
-    default_loss,
+    default_metric,
     grid_maps,
     placed_linear,
 )
@@ -47,7 +47,7 @@ class RefineSettings:
     position, *rate_size* for the stack's log size, *rate_spacing* for the log of
     the stack's spacing when it is free, *rate_shape* for each section's rotation
     (radians), log size off the stack's, stretch and shear, and *rate_shift_px*
-    (fit pixels) for its shift.
+    (fixed image grid pixels) for its shift.
 
     The total a seed is judged by is the depth search's: each section's loss
     plus *keep_shape* times its squared rotation, stretch and shear from
@@ -68,9 +68,8 @@ class RefineSettings:
     refined again for *probe_iterations* steps, beside the best seed's own
     angles refined the same way (0 turns the probe off): how much the total
     rises there (:attr:`StackRefinement.angle_rise`) says how sharply the
-    loss decides each angle. On the default loss yaw rose by 0.1 to 0.5
-    two degrees off on rodent coronal stacks and pitch by 0.01 or less on
-    some of them: a flat angle is one to judge by eye.
+    loss decides each angle. On rodent coronal stacks pitch often barely
+    rises: a flat angle is one to judge by eye.
     """
 
     iterations: int = 200
@@ -115,8 +114,8 @@ class StackRefinement:
         ``(b,)``: the stack's size over its physical size.
     spacing_mm
         ``(b,)``: the stack's mean step between neighbours.
-    linear
-        ``(b, n, 2, 3)``: each section's map from fit-grid pixels to native
+    affine
+        ``(b, n, 2, 3)``: each section's map from fixed image grid pixels to native
         atlas pixels at its plane.
     loss
         ``(b, n)``: each section's loss, its priors in.
@@ -141,7 +140,7 @@ class StackRefinement:
     positions_mm: np.ndarray
     scale: np.ndarray
     spacing_mm: np.ndarray
-    linear: np.ndarray
+    affine: np.ndarray
     loss: np.ndarray
     totals: np.ndarray
     start_totals: np.ndarray
@@ -171,7 +170,7 @@ class StackRefinement:
             made.append(section.placed_at(position, digest=digest))
             made.append(
                 section.transform_from(
-                    self.linear[k, i],
+                    self.affine[k, i],
                     note=label,
                     position_mm=position,
                     angles=angles,
@@ -186,11 +185,12 @@ Start = DepthSearch | AngleSearch | StackRefinement | None
 
 @dataclass(frozen=True)
 class _StartBatch:
-    """Where a refinement starts: positions, ``(pitch, yaw)`` and fit-grid to native maps."""
+    """Where a refinement starts: positions, ``(pitch, yaw)`` and fixed image grid to native
+    maps."""
 
     positions_mm: np.ndarray
     angles_deg: np.ndarray
-    linear: np.ndarray
+    affine: np.ndarray
 
 
 @reported("stackfit.refine_stack", "refine")
@@ -199,22 +199,22 @@ def refine_stack(
     images: StackImages,
     sampler: AtlasSampler,
     *,
-    start: Start = None,
+    initial_transform: Start = None,
     positions_mm: Any = None,
     angles: Sequence[float] | None = None,
-    linear: Any = None,
+    affine: Any = None,
     spacing_mm: Any = None,
     descending: bool = False,
     seeds_deg: Sequence[Sequence[float]] = ((0.0, 0.0),),
     hold: Collection[str] = (),
-    loss: Loss = default_loss,
+    metric: PairMetric = default_metric,
     shear: bool = False,
     settings: SearchSettings = SEARCH,
     refine: RefineSettings = REFINE,
 ) -> StackRefinement:
     """For sections imaged like the atlas image, not stained histology:
     refine the stack's pitch and yaw, its size, every section's position
-    and every section's in-plane map together, nothing written (module text).
+    and every section's in-plane map together, nothing written.
     Its loss is the searches' (:func:`~.search.search_depths`); from the
     curators' own placement of ten stained series (December 2026) it moved
     the median section 30 to 152 um away.
@@ -223,42 +223,41 @@ def refine_stack(
     ----------
     sections, images, sampler
         As :func:`~.search.search_depths` takes them, in cutting order.
-    start
-        Where to start: a :class:`~.search.DepthSearch` (its kept size's
+    initial_transform
+        The initial transform: a :class:`~.search.DepthSearch` (its kept size's
         choice), an :class:`~.search.AngleSearch` (its best pair's), an
         earlier :class:`StackRefinement` (its best seed), or None for the
         job's own placement of the sections.
     positions_mm, angles
-        ``(n,)`` positions and one ``(pitch, yaw)`` that replace the start's.
-    linear
-        ``(n, 2, 3)`` in-plane maps (fit-grid pixels to native atlas pixels)
-        that replace the start's: the ``linear`` a search or an earlier
+        ``(n,)`` positions and one ``(pitch, yaw)`` that replace the initial transform's.
+    affine
+        ``(n, 2, 3)`` in-plane maps (fixed image grid pixels to native atlas pixels)
+        that replace the initial transform's: the ``affine`` a search or an earlier
         refinement found, kept in a file by another script. A refinement
         moves each map a little from where it starts and does not find one:
         from the job's own placement, a section with no in-plane transform
-        yet is refused (``PRECONDITION``) unless its map is given here. On a
-        Kondo rat brain a descent started at a search's depths and angles
-        with the unplaced job's maps ended 5 degrees of pitch from the
-        curators' with the front sections a millimetre off; from the
-        search's own maps it ended within two degrees.
+        yet is refused (``PRECONDITION``) unless its map is given here. Start
+        from the maps the search found with its depths and angles: started
+        from an unplaced job's maps, a test descent ended 5 degrees of pitch
+        off.
     spacing_mm
         The expected step between neighbours, one number or one per step
         (``(n - 1,)``, for gaps); None lets the stack's spacing move, with
         every step held near it.
     seeds_deg
         ``(pitch, yaw)`` offsets from the start's angles, each a seed of its
-        own in the same descent: ``((0, 0),)`` refines the start; a cross
+        own in the same descent: ``((0, 0),)`` refines the initial transform; a cross
         such as ``((0, 0), (-6, 0), (6, 0), (0, -6), (0, 6))`` tells whether
         the answer hangs on the starting angles.
     hold
         What does not move: any of ``"pitch"``, ``"yaw"``, ``"depths"``,
         ``"spacing"``, ``"size"``, ``"in_plane"``.
-    loss
+    metric
         As :func:`~.search.fit_at_planes` takes it.
     shear
         Also fit a shear per section.
     settings
-        What the loss reads (``template_weight``, :class:`~.search.SearchSettings`).
+        What the metric reads (``template_weight``, :class:`~.search.SearchSettings`).
     refine
         The descent and its priors (:class:`RefineSettings`).
     """
@@ -275,7 +274,7 @@ def refine_stack(
             RefusalCode.BAD_ARGUMENT,
             "images were read from other sections, or in another order, than sections",
         )
-    placed = _start_batch(sections, start, positions_mm, angles, linear)
+    placed = _start_batch(sections, initial_transform, positions_mm, angles, affine)
     seeds = np.asarray(seeds_deg, dtype=np.float64).reshape(-1, 2)
     if not len(seeds):
         raise ValueError("refine_stack needs at least one seed")
@@ -293,7 +292,7 @@ def refine_stack(
         refine,
     )
     with gpu_turn(sampler.device):
-        found = descent.run(loss)
+        found = descent.run(metric)
         moving = [axis for axis, name in enumerate(("pitch", "yaw")) if name not in hold]
         if refine.probe_deg > 0 and moving:
             found.angle_rise = _angle_rise(
@@ -305,7 +304,7 @@ def refine_stack(
                 descending,
                 set(hold),
                 shear,
-                loss,
+                metric,
                 settings,
                 refine,
             )
@@ -321,7 +320,7 @@ def _angle_rise(
     descending: bool,
     hold: set[str],
     shear: bool,
-    loss: Loss,
+    metric: PairMetric,
     settings: SearchSettings,
     refine: RefineSettings,
 ) -> np.ndarray:
@@ -346,7 +345,7 @@ def _angle_rise(
         settings,
         replace(refine, iterations=refine.probe_iterations),
     )
-    probed = probe.run(loss).totals
+    probed = probe.run(metric).totals
     rise = np.full((2, 2), np.nan)
     for k, axis in enumerate(moving):
         rise[axis] = probed[1 + 2 * k : 3 + 2 * k] - probed[0]
@@ -355,38 +354,39 @@ def _angle_rise(
 
 def _start_batch(
     sections: Sequence[Section],
-    start: Start,
+    initial_transform: Start,
     positions_mm: Any,
     angles: Sequence[float] | None,
-    linear: Any = None,
+    affine: Any = None,
 ) -> _StartBatch:
-    """Where *start* puts *sections*, with any given *positions_mm*, *angles*, *linear* instead."""
+    """Where *initial_transform* puts *sections*, with any given *positions_mm*, *angles*, *affine*
+    instead."""
     n = len(sections)
     ids = [section.id for section in sections]
-    if isinstance(start, AngleSearch):
-        start = start.kept
-    if isinstance(start, DepthSearch):
-        fits = start.kept
+    if isinstance(initial_transform, AngleSearch):
+        initial_transform = initial_transform.kept
+    if isinstance(initial_transform, DepthSearch):
+        fits = initial_transform.kept
         if [section.id for section in fits.sections] != ids:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "the search was of other sections")
         rows = np.arange(n)
         held = _StartBatch(
-            fits.positions_mm[rows, start.choice].astype(np.float64),
+            fits.positions_mm[rows, initial_transform.choice].astype(np.float64),
             np.array(
                 [
-                    float(np.mean(fits.pitch_deg[rows, start.choice])),
-                    float(np.mean(fits.yaw_deg[rows, start.choice])),
+                    float(np.mean(fits.pitch_deg[rows, initial_transform.choice])),
+                    float(np.mean(fits.yaw_deg[rows, initial_transform.choice])),
                 ]
             ),
-            fits.linear[rows, start.choice].astype(np.float64),
+            fits.affine[rows, initial_transform.choice].astype(np.float64),
         )
-    elif isinstance(start, StackRefinement):
-        if [section.id for section in start.sections] != ids:
+    elif isinstance(initial_transform, StackRefinement):
+        if [section.id for section in initial_transform.sections] != ids:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "the refinement was of other sections")
         held = _StartBatch(
-            start.positions_mm[start.best].astype(np.float64),
-            start.angles_deg[start.best].astype(np.float64),
-            start.linear[start.best].astype(np.float64),
+            initial_transform.positions_mm[initial_transform.best].astype(np.float64),
+            initial_transform.angles_deg[initial_transform.best].astype(np.float64),
+            initial_transform.affine[initial_transform.best].astype(np.float64),
         )
     else:
         unplaced = [section.id for section in sections if section.position_mm is None]
@@ -397,33 +397,34 @@ def _start_batch(
                 "pass positions_mm, or start from a search",
             )
         bare = [section.id for section in sections if section.affine is None]
-        if bare and linear is None:
+        if bare and affine is None:
             raise RefusedError(
                 RefusalCode.PRECONDITION,
                 f"{', '.join(bare[:5])} have no in-plane transform: a refinement moves each "
-                "section's map a little and does not find one. Start from a search (start=), "
-                "give the maps it found (linear=), or write the transforms first",
+                "section's map a little and does not find one. Start from a search "
+                "(initial_transform=), "
+                "give the maps it found (affine=), or write the transforms first",
             )
         held = _StartBatch(
             np.array([float(section.position_mm or 0.0) for section in sections]),
             np.asarray(np.mean([section.angles for section in sections], axis=0), np.float64),
-            np.stack([section.fit_to_native for section in sections]).astype(np.float64),
+            np.stack([section.fixed_to_moving for section in sections]).astype(np.float64),
         )
     if positions_mm is not None:
         given = np.asarray(positions_mm, dtype=np.float64).reshape(-1)
         if given.shape != (n,):
             raise RefusedError(RefusalCode.BAD_ARGUMENT, f"positions_mm takes {n} numbers")
-        held = _StartBatch(given, held.angles_deg, held.linear)
-    if linear is not None:
-        maps = np.asarray(linear, dtype=np.float64)
+        held = _StartBatch(given, held.angles_deg, held.affine)
+    if affine is not None:
+        maps = np.asarray(affine, dtype=np.float64)
         if maps.shape != (n, 2, 3):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"linear takes {n} maps of 2 rows and 3 columns"
+                RefusalCode.BAD_ARGUMENT, f"affine takes {n} maps of 2 rows and 3 columns"
             )
         held = _StartBatch(held.positions_mm, held.angles_deg, maps)
     if angles is not None:
         held = _StartBatch(
-            held.positions_mm, np.asarray(angles, dtype=np.float64).reshape(2), held.linear
+            held.positions_mm, np.asarray(angles, dtype=np.float64).reshape(2), held.affine
         )
     return held
 
@@ -490,11 +491,11 @@ class _Descent:
         ].clamp_min(1e-6)
         physical = np.array(
             [
-                section.fit_um_per_px / float(np.sqrt(np.prod(section.plane.px_um)))
+                section.spacing_um / float(np.sqrt(np.prod(section.plane.px_um)))
                 for section in sections
             ]
         )
-        held_size = np.sqrt(np.abs(np.linalg.det(placed.linear[:, :, :2])))
+        held_size = np.sqrt(np.abs(np.linalg.det(placed.affine[:, :, :2])))
         held_log = np.log(held_size / physical)
         size_start = float(np.median(held_log))
         sign = -1.0 if descending else 1.0
@@ -556,7 +557,7 @@ class _Descent:
             batches=batches,
             pair_images=pair_images,
             fit_xy=fit_xy,
-            held=torch.as_tensor(placed.linear, dtype=torch.float32, device=device),
+            held=torch.as_tensor(placed.affine, dtype=torch.float32, device=device),
             held_log_size=torch.as_tensor(held_log, dtype=torch.float32, device=device),
             centre=centre,
             params=params,
@@ -574,9 +575,9 @@ class _Descent:
         return len(self.sections)
 
     def _batch(
-        self, pairs: torch.Tensor, images: PairImages, loss: Loss
+        self, pairs: torch.Tensor, images: PairImages, metric: PairMetric
     ) -> tuple[torch.Tensor, ...]:
-        """``(k,)`` loss and prior terms of *pairs* and their ``(k, 2, 2)`` moves."""
+        """``(k,)`` metric and prior terms of *pairs* and their ``(k, 2, 2)`` moves."""
         p = self.params
         n = self.n
         seed, row = pairs // n, pairs % n
@@ -595,11 +596,11 @@ class _Descent:
         move = _move(turn, log_scale, stretch, skew)
         centre = self.centre[row]
         grid = atlas_grid(fit_grid, grid_offset, centre, shift, move, self.fit_xy[row])
-        value = loss(self.sampler.at_grid(grid), images)
+        value = metric(self.sampler.at_grid(grid), images)
         if value.shape != (int(pairs.shape[0]),):
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
-                f"the loss gave a value of shape {tuple(value.shape)} for {int(pairs.shape[0])} "
+                f"the metric gave a value of shape {tuple(value.shape)} for {int(pairs.shape[0])} "
                 "pairs; it gives one value per pair",
             )
         bent = turn.square() + stretch.square() + skew.square()
@@ -636,12 +637,12 @@ class _Descent:
         wanted = self._wanted_steps()
         return self.refine.spacing_weight * ((step - wanted) / wanted).square().sum(dim=1)
 
-    def _evaluate(self, loss: Loss, backward: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    def _evaluate(self, metric: PairMetric, backward: bool) -> tuple[torch.Tensor, torch.Tensor]:
         """``(b, n)`` per-section values and ``(b,)`` totals; gradients summed in if *backward*."""
         b = len(self.seeds)
         values = torch.empty(b * self.n, device=self.centre.device)
         for pairs, images in zip(self.batches, self.pair_images, strict=True):
-            value = self._batch(pairs, images, loss)[0]
+            value = self._batch(pairs, images, metric)[0]
             if backward:
                 if value.requires_grad:
                     value.sum().backward()
@@ -652,8 +653,8 @@ class _Descent:
         per_section = values.reshape(b, self.n)
         return per_section, per_section.sum(dim=1) + spacing.detach()
 
-    def check(self, loss: Loss) -> None:
-        """``RefusedError`` ``BAD_ARGUMENT`` when a pair's loss depends on its batch."""
+    def check(self, metric: PairMetric) -> None:
+        """``RefusedError`` ``BAD_ARGUMENT`` when a pair's metric depends on its batch."""
         pairs, images = self.batches[0], self.pair_images[0]
         if int(pairs.shape[0]) < 2:
             return
@@ -666,12 +667,12 @@ class _Descent:
             settings=images.settings,
         )
         with torch.no_grad():
-            together = float(self._batch(pairs, images, loss)[0][0])
-            single = float(self._batch(pairs[:1], alone, loss)[0][0])
+            together = float(self._batch(pairs, images, metric)[0][0])
+            single = float(self._batch(pairs[:1], alone, metric)[0][0])
         check_per_pair(together, single, int(pairs.shape[0]))
 
-    def run(self, loss: Loss) -> StackRefinement:
-        self.check(loss)
+    def run(self, metric: PairMetric) -> StackRefinement:
+        self.check(metric)
         refine = self.refine
         p = self.params
         rates = {
@@ -713,7 +714,7 @@ class _Descent:
             for group, name in zip(optimizer.param_groups, moving, strict=True):
                 group["lr"] = rates[name] * share
             optimizer.zero_grad(set_to_none=True)
-            _, totals = self._evaluate(loss, backward=True)
+            _, totals = self._evaluate(metric, backward=True)
             if start_totals is None:
                 start_totals = totals.clone()
             keep_best(totals)
@@ -725,21 +726,21 @@ class _Descent:
         teller.batch_done()
         teller.end()
         with torch.no_grad():
-            totals = self._evaluate(loss, backward=False)[1]
+            totals = self._evaluate(metric, backward=False)[1]
             if start_totals is None:
                 start_totals = totals.clone()
             keep_best(totals)
             for name, value in p.items():
                 value.copy_(best_parts[name])
-            return self._result(loss, start_totals)
+            return self._result(metric, start_totals)
 
-    def _result(self, loss: Loss, start_totals: torch.Tensor) -> StackRefinement:
+    def _result(self, metric: PairMetric, start_totals: torch.Tensor) -> StackRefinement:
         b, n = len(self.seeds), self.n
         device = self.centre.device
-        per_section, totals = self._evaluate(loss, backward=False)
+        per_section, totals = self._evaluate(metric, backward=False)
         linear = torch.empty((b * n, 2, 3), device=device)
         for pairs, images in zip(self.batches, self.pair_images, strict=True):
-            _, move, shift, centre, held = self._batch(pairs, images, loss)
+            _, move, shift, centre, held = self._batch(pairs, images, metric)
             linear[pairs] = placed_linear(held, move, centre, shift)
         p = self.params
         positions = p["positions"].detach().cpu().numpy().astype(np.float64)
@@ -756,7 +757,7 @@ class _Descent:
             positions_mm=positions,
             scale=np.exp(p["size"].detach().cpu().numpy().astype(np.float64)),
             spacing_mm=spacing,
-            linear=linear.cpu().numpy().astype(np.float64).reshape(b, n, 2, 3),
+            affine=linear.cpu().numpy().astype(np.float64).reshape(b, n, 2, 3),
             loss=per_section.cpu().numpy().astype(np.float64),
             totals=totals_np,
             start_totals=start_totals.detach().cpu().numpy().astype(np.float64),

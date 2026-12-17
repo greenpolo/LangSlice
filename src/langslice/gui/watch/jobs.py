@@ -219,7 +219,7 @@ def _number(value: object) -> float | None:
 
 @dataclass
 class JobWatcher:
-    """One job folder, watched (see the module text)."""
+    """One job folder, watched."""
 
     folder: Path
     clock: Callable[[], float] = time.time
@@ -351,8 +351,8 @@ class JobWatcher:
                 {
                     "kind": "note",
                     "at": at,
-                    "text": "A script wrote "
-                    + (what or "to the job")
+                    "text": "A script changed "
+                    + (what or "the registration")
                     + (f" ({words})" if words else ""),
                 }
             )
@@ -392,7 +392,9 @@ class JobWatcher:
                 "kind": "note",
                 "at": record.get("at"),
                 "error": failed,
-                "text": f"A script {'failed' if failed else 'finished'} (exit {code}{took})",
+                "text": f"A script failed (exit {code}{took})"
+                if failed
+                else f"A script finished{took.replace(',', ' in', 1) if took else ''}",
             }
         )
 
@@ -533,7 +535,7 @@ class JobWatcher:
                 {
                     "kind": "note",
                     "at": at,
-                    "text": "Agent session started"
+                    "text": "Registration started"
                     + (f" ({record['model']})" if record.get("model") else ""),
                 }
             )
@@ -549,8 +551,9 @@ class JobWatcher:
                 {
                     "kind": "note",
                     "at": at,
-                    "text": "Agent session ended"
-                    + (", submitted" if submitted else " without a submission"),
+                    "text": "Registration submitted"
+                    if submitted
+                    else "The agent stopped before submitting",
                 }
             )
         elif kind == "error":
@@ -830,9 +833,9 @@ class JobWatcher:
             )
             if last is None:
                 sentence = (
-                    "Waiting for the first operation."
+                    "Waiting for the agent to start."
                     if self.folder.is_dir()
-                    else "Waiting for the job folder."
+                    else "Waiting for this brain to start."
                 )
             else:
                 sentence = "Last activity · " + str(last.get("title") or last["label"])

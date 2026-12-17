@@ -16,12 +16,12 @@ from langslice.core.sections.renders import (
     render_cache_key,
     render_slice,
 )
-from langslice.core.stack.section import Angles, Section
+from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
 
-def stored_scale(section: Section) -> float:
+def stored_scale(section: SectionRecord) -> float:
     """The isotropic scale of the section's stored transform (1.0 without)."""
     values = None if section.transform is None else section.transform.params
     if values is None or len(values) != 6:
@@ -34,7 +34,7 @@ def stored_scale(section: Section) -> float:
 def section_um_per_px(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     um_per_px: float | None = None,
 ) -> float:
     """Micrometres per pixel of the section's working frame as its placement pictures draw it."""
@@ -46,7 +46,7 @@ def section_um_per_px(
 
 def framed_um_per_px(
     ws: Workspace,
-    record: Section,
+    record: SectionRecord,
     working_um: float,
     *,
     long_edge: int,
@@ -60,7 +60,7 @@ def framed_um_per_px(
     return float(working_um) * shown / working
 
 
-def section_extent_um(ws: Workspace, record: Section, working_um: float) -> float:
+def section_extent_um(ws: Workspace, record: SectionRecord, working_um: float) -> float:
     """The long edge of the whole section picture, in micrometres."""
     picture = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     return max(picture.size) * framed_um_per_px(ws, record, working_um, long_edge=PREVIEW_LONG_EDGE)
@@ -78,7 +78,7 @@ def atlas_extent_um(
     return max(picture.size) * atlas_um_per_px(ws.atlas)
 
 
-def finest_um_per_px(ws: Workspace, record: Section, working_um: float) -> float:
+def finest_um_per_px(ws: Workspace, record: SectionRecord, working_um: float) -> float:
     """Micrometres per pixel of the section's working copy: no picture draws the section finer."""
     render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     _source, file_px_per_px = ws.working_source(record.id)
@@ -94,7 +94,7 @@ def pair_um_per_px(extents_um: Any, long_edge: int, *, finest: float = 0.0) -> f
 def pair_scale(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     position_mm: float,
     long_edge: int,
     *,
@@ -115,7 +115,7 @@ def pair_scale(
 
 def section_at(
     ws: Workspace,
-    record: Section,
+    record: SectionRecord,
     um_per_px: float,
     *,
     working_um: float,

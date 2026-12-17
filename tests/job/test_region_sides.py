@@ -4,12 +4,11 @@ labelled pictures as pictures of their own."""
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from langslice.core.pictures.layers import labels_layer
 from langslice.job.pictures import _picture_sides, region_labels
 from tests.allen_slab import AllenSlab, in_region
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
 
@@ -37,10 +36,9 @@ def test_a_one_sided_region_paints_one_hemisphere_of_an_atlas_image() -> None:
         assert left_columns.mean() > right_columns.mean()
 
 
-@pytest.mark.slow
 def test_a_labelled_picture_is_a_new_picture_and_a_saved_one_can_be_labelled() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         shown = job.pictures.show(job.section(SECTION).overlay(resolution=300))[0]
         named = job.pictures.labelled(shown, regions=["CTX"])
         assert named.number is None and named.path is None
@@ -62,10 +60,9 @@ def test_a_labelled_picture_is_a_new_picture_and_a_saved_one_can_be_labelled() -
         assert np.mean(in_region(labels[painted], "CTX")) > 0.8
 
 
-@pytest.mark.slow
 def test_a_one_sided_region_labels_its_side_of_the_picture_alone() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         picture = job.pictures.show(job.section(SECTION).overlay(resolution=300))[0]
         atlas = job.atlas.regions("CTX").atlas
         labels = labels_layer(atlas, picture.frame, picture.image.size)

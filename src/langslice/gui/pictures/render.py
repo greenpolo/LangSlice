@@ -26,7 +26,7 @@ from langslice.core.pictures.look import (
 )
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.record_store import RecordStore
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.gui.pictures.drawing import draw_atlas, draw_cutout, draw_thumb
@@ -65,7 +65,7 @@ KEPT_RENDERS = 64
 KEPT_JOBS = 3
 KEPT_PARTS = 24
 GROUND_EDGE_PX = 256
-NO_STATE = "This job has no state this LangSlice reads yet, so there is nothing to draw."
+NO_STATE = "This brain has nothing to draw yet."
 ATLAS_FAILED = "The atlas {atlas} could not be loaded: {reason}"
 DRAWING_FAILED = "The picture could not be drawn: {reason}"
 BUSY = "The picture is still being drawn; it will be ready on the next request."
@@ -313,7 +313,7 @@ class JobRenderer:
         part: Part,
         opened: _Opened,
         state: Stack,
-        section: Section,
+        section: SectionRecord,
         edge: int,
         image: str,
     ) -> Image.Image:
@@ -555,7 +555,7 @@ def _is_current(
         return False
 
 
-def _section(state: Stack, section_id: str) -> Section:
+def _section(state: Stack, section_id: str) -> SectionRecord:
     section = state.by_id(section_id)
     if section is None:
         raise UnknownSection(f"The job has no section {section_id!r}.")

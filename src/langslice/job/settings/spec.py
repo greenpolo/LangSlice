@@ -1,11 +1,10 @@
-"""The job spec: one filled form per ``langslice linear`` run."""
+"""The job spec: one validated settings model for every LangSlice door."""
 
 from __future__ import annotations
 
-import json
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import (
@@ -157,14 +156,15 @@ def supplied_damaged_regions(value: object, plane: str) -> dict[str, list[str]]:
 
 
 RETIRED = {"position": ("strict_interval",), "nonlinear": ("require_deformation",)}
+RETIRED_TOP = ("host_preprocessing",)
 
 
 def without_retired(data: Any) -> Any:
-    """*data* without the settings of the retired submit gate, so jobs made before it was
-    removed still open."""
+    """*data* without the settings LangSlice no longer has (the submit gate's, a live host's),
+    so jobs made before they were removed still open."""
     if not isinstance(data, dict):
         return data
-    kept = dict(data)
+    kept = {key: value for key, value in data.items() if key not in RETIRED_TOP}
     for task, names in RETIRED.items():
         if isinstance(kept.get(task), dict):
             kept[task] = {k: v for k, v in kept[task].items() if k not in names}
@@ -179,7 +179,7 @@ class Strict(BaseModel):
 
 
 class PositionSpec(Strict):
-    """Knobs of the ``position`` task; the cutting protocol rides along."""
+    """Settings of the ``position`` task; the cutting protocol rides along."""
 
     thickness_um: Annotated[
         int | None,
@@ -230,7 +230,7 @@ class PositionSpec(Strict):
 
 
 class TransformSpec(Strict):
-    """Knobs of the ``transform`` task."""
+    """Settings of the ``transform`` task."""
 
     hemisphere_cue: Annotated[
         str,
@@ -253,7 +253,7 @@ class TransformSpec(Strict):
 
 
 class NonlinearSpec(Strict):
-    """Knobs of the ``nonlinear`` task: a deformation per section on top of
+    """Settings of the ``nonlinear`` task: a deformation per section on top of
     its linear placement, fitted to the stain."""
 
     notes: Annotated[
@@ -360,7 +360,7 @@ INPUT_KEYS: tuple[str, ...] = tuple(Inputs.model_fields)
 
 
 class JobSpec(Strict):
-    """One whole ``langslice linear`` run, host-agnostic."""
+    """The settings of one registration job, the same on every door."""
 
     image_folder: Annotated[
         str, Field(description="The folder of section images (the commands' positional argument)")
@@ -430,10 +430,6 @@ class JobSpec(Strict):
             "the job of another image folder is refused"
         ),
         Cli(metavar="PATH"),
-    ] = None
-    host_preprocessing: Annotated[
-        dict[str, Any] | None,
-        Field(description="A host's own preprocessing settings (the library's)"),
     ] = None
     position: PositionSpec = Field(default_factory=PositionSpec)
     transform: TransformSpec = Field(default_factory=TransformSpec)
@@ -519,18 +515,15 @@ class JobSpec(Strict):
         if isinstance(names, list):
             listed = cast("list[object]", names)
             channel_names = tuple(str(name) for name in listed)
-        form = self.to_dict()
         return ImageSettings(
             atlas=self.atlas,
             plane=as_plane(self.plane),
             preprocess=self.preprocess,
-            host_preprocessing=self.host_preprocessing,
             supplied_pixel_size=supplied,
             stack_pixel_size_um=stack_um,
             file_pixel_sizes_um=file_um,
             channel_names=channel_names,
             picture_level=self.image_resolution,
-            settings_text=json.dumps(form, sort_keys=True, default=str),
             missing_transform=self.missing_transform(),
             cell_channels=cell_channels(inputs.get("cells")),
         )
@@ -598,6 +591,7 @@ class JobSpec(Strict):
         inputs: Mapping[str, Any] | None = None,
         registration: bool = False,
         job_dir: str | os.PathLike[str] | None = None,
+        progress: Callable[[Any], None] | None = None,
         **settings: Any,
     ) -> JobSpec:
         """The spec of a new job, the one way every door makes it.
@@ -606,9 +600,17 @@ class JobSpec(Strict):
         (:func:`supplied_inputs`). *registration* says a linear registration made elsewhere will
         be imported: it supplies every section's placement, so inputs that do too are refused.
         *tasks* None takes :func:`default_tasks`. *settings* are any other fields, checked as
-        :meth:`from_dict` checks them (``ValueError``).
+        :meth:`from_dict` checks them (``ValueError``). A folder holding slides, with no
+        ``images`` given, lists its section images with each slide's sections converted into
+        the job folder (:func:`langslice.job.converting.folder_images`, *progress* hearing it).
         """
         folder = _absolute(image_folder)
+        if not settings.get("images") and os.path.isdir(folder):
+            from langslice.job.converting import folder_images
+
+            listed = folder_images(folder, job_dir, progress=progress)
+            if listed:
+                settings = {**settings, "images": listed}
         supplied = supplied_inputs(inputs or {})
         if registration:
             clashes = [key for key in REGISTRATION_SUPPLIES if supplied.get(key)]
@@ -623,7 +625,9 @@ class JobSpec(Strict):
                 "image_folder": folder,
                 "tasks": list(tasks)
                 if tasks is not None
-                else default_tasks(folder, supplied, registration=registration),
+                else default_tasks(
+                    folder, supplied, registration=registration, names=settings.get("images")
+                ),
                 "inputs": supplied,
                 **({} if job_dir is None else {"job_dir": _absolute(job_dir)}),
             }
@@ -709,25 +713,27 @@ def default_tasks(
     inputs: Mapping[str, object],
     *,
     registration: bool = False,
+    names: Mapping[str, str] | None = None,
 ) -> list[str]:
     """The tasks of a job whose ``tasks`` are not given, the same on every door.
 
     Every task is on unless the supplied answers settle it: ``position`` is off when
     ``inputs.positions`` names every section of *image_folder*, ``transform`` when
     ``inputs.transforms`` does, and both when a linear *registration* made elsewhere is given,
-    leaving ``nonlinear``, which nothing a host supplies settles.
+    leaving ``nonlinear``, which nothing a host supplies settles. *names* are the job's
+    listed section images, when it lists them.
     """
     if registration:
         return ["nonlinear"]
-    names: set[str] = set()
-    if os.path.isdir(image_folder):
+    sections: set[str] = set(names or {})
+    if not sections and os.path.isdir(image_folder):
         from langslice.core.sections.discovery import discover_slices
 
-        names = {os.path.basename(path) for path in discover_slices(os.fspath(image_folder))}
+        sections = {os.path.basename(path) for path in discover_slices(os.fspath(image_folder))}
 
     def supplied(key: str) -> bool:
         held = inputs.get(key)
-        return bool(names) and isinstance(held, Mapping) and names <= set(held)
+        return bool(sections) and isinstance(held, Mapping) and sections <= set(held)
 
     settled = {"position": supplied("positions"), "transform": supplied("transforms")}
     return [task for task in ALL_TASKS if not settled.get(task, False)]

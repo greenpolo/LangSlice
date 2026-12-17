@@ -14,7 +14,7 @@ from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.stack.landmarks import Pair
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 def pair_picture(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     pair: Pair,
     *,
     store: RecordStore | None = None,

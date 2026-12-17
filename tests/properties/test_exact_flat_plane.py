@@ -36,7 +36,6 @@ from tests.slab_job import POSITIONS, slab_job
 
 ATLAS = AllenSlab()
 SECTIONS = list(POSITIONS)
-OK = "ok"
 VANISHING_ANGLE_DEG = 1e-9
 LIMIT_TOLERANCE_VOXELS = 1e-6
 HAIR_VOXELS = 2 * VOXEL_PLANE_TOLERANCE

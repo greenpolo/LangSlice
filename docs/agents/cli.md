@@ -26,7 +26,7 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 
 | Command | What it does |
 |---|---|
-| `init` | Create the job for a folder of section images, or continue the one there |
+| `init` | Create the job for a folder of section images or slides (each slide's sections converted into the job folder's `converted/` first), or continue the one there |
 | `launch` | The message that launches the registration agent |
 | `status` | The job's sections, their positions transforms and deformations |
 | `machine` | What the computer is busy with: GPU, processors, memory, disks and the processes using them, each with its job, now and per minute of the last 15 |
@@ -46,7 +46,10 @@ until it answers.
 window edits too (`langslice-project.json`, [file formats](../reference/file_formats.md#projects-langslice-projectjson)):
 the window shows each change as the file changes. Every call prints one JSON
 envelope whose `result` is the project as it now stands, what keeps it from a
-run (`problems`) and the brains no agent registers yet (`unassigned`).
+run (`problems`), the brains no agent registers yet (`unassigned`) and each brain's
+files that give no pixel size (`pixel_size_unknown`: no setting gives one and the file's
+tags say none, as in every PNG and JPEG). `prepare` and `launch` warn about those:
+ask the user for the scans' micrometres per pixel and `set --pixel-size-um`.
 
 ```bash
 langslice project "D:/Exp12 cFos" new
@@ -60,20 +63,27 @@ langslice project "D:/Exp12 cFos" prepare
 | Command | What it does |
 |---|---|
 | `new [--name NAME]` | Make the project in the folder (made when missing) |
-| `show` | Print the project |
-| `add PATH ... [--brain NAME]` | Add images or folders of images; without `--brain` they are grouped into proposed brains by the name before the section number, else by folder |
+| `show` | Print the project, and in `window` what the LangSlice window shows now |
+| `add PATH ... [--brain NAME]` | Add images, slides (`.czi`, `.nd2`, `.lif`, `.vsi`, `.svs`, `.ndpi`, OME-Zarr, multi-image OME-TIFF), QuPath projects or folders of them; each slide's sections and each QuPath image are converted into the project's `converted/` first (progress on stderr, each file left out in `warnings`); without `--brain` they are grouped into proposed brains by the name before the section number (a slide's sections by the slide's name, a QuPath project's by its folder), else by folder (also when a folder's names differ only in their digits, as in Allen's `s002_102127698`) |
 | `move IMAGE ... --to BRAIN` | Move images to a brain (made when new); a brain left empty is dropped |
 | `order BRAIN IMAGE ...` | Put a brain's images in order |
 | `rename OLD NEW` | Rename a brain |
 | `set [--brain NAME] ...` | The project's settings, or one brain's: `--atlas`, `--plane`, `--thickness-um`, `--interval-um`, `--pixel-size-um` (for a brain whose files differ, JSON `{file name: um}`, inline or a file's path); a brain's `--stain`, `--registration FILE`, `--notes`; the project's `--tasks` and `--instructions` |
 | `assign BRAIN --agent NAME [--model M] [--effort E]` | Give a brain to an agent (made when new) |
-| `prepare` | Make or continue each brain's job folder (`brains/<brain>/`) from the project |
+| `prepare` | Make or continue each brain's job folder (`brains/<brain>/`) from the project; a job made from other settings (a pixel size set after an earlier `prepare`) is remade while it holds no registration (`remade`), and refused once it does |
 
 Images the user added in the window but put in no brain are the project's
 `unsorted`: no agent registers them until `move` puts them in a brain.
 
 A write made after someone else changed the file is refused with
 `STALE_INPUT`: run the command again on the project as it now stands.
+
+`langslice window` prints what the user is looking at in the LangSlice window
+(its page and step, the project, the brain and section open, the sections on
+screen: [file formats](../reference/file_formats.md#what-the-window-shows-langslicewindowjson)),
+or `{"open": false}` when no window is open; `show` carries the same as
+`result.window`. The window and `langslice project` do the same things to a
+project, so anything the user can do there you can do here.
 
 ## Launch prompts
 

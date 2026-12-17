@@ -11,7 +11,7 @@ from langslice.job.refusal import named_sections
 from langslice.job.run import as_list, pictured, spread
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.job.run import Run
 
 
@@ -74,7 +74,7 @@ def make_image_tool(
         return reply
     made = [job.state.by_id(section) for section in done.sections]
     existing = [section for section in made if section is not None]
-    spread_out: list[Section] = spread(existing, job.picture_cap)
+    spread_out: list[SectionRecord] = spread(existing, job.picture_cap)
     pictures = show_result(
         job,
         run.workspace,

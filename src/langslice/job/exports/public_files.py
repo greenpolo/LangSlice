@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame, SectionMaps
     from langslice.core.sections.cells import SectionCells
     from langslice.core.stack.deformable_record import DeformableRecord
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
@@ -134,7 +134,7 @@ def digest(value: Any) -> str:
 
 def parameters(
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     atlas: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """The section's registration parameters in public units, as ``state.json`` holds them."""
@@ -195,7 +195,7 @@ def section_entry(
     state: Stack,
     workspace: Workspace | None,
     layout: JobLayout,
-    record: Section,
+    record: SectionRecord,
     atlas: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """One section of ``registration.json``."""
@@ -593,17 +593,17 @@ def write_landmarks(layout: JobLayout, state: Stack) -> None:
 def placed_cells(
     workspace: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     frame: SectionFrame,
     warp: DeformableRecord | None,
 ) -> tuple[list[PlacedCells], list[dict[str, str]]]:
     """Each cell channel's cells placed in the atlas, and each channel left unread."""
     from langslice.core.geometry.transforms import AffineTransform
-    from langslice.core.sections.cells import fitting_channels, section_cells, section_ids_of
+    from langslice.core.sections.cells import fitting_channels, section_cells
 
     channels = workspace.settings.cell_channels
     fitted = set(fitting_channels(record, channels))
-    ids = section_ids_of(state)
+    ids = [section.id for section in state.slices]
     out: list[PlacedCells] = []
     unread: list[dict[str, str]] = []
     for channel in channels:
@@ -620,7 +620,9 @@ def placed_cells(
     return out, unread
 
 
-def section_maps(placed: Placed, record: Section, *, full_resolution: bool = False) -> SectionMaps:
+def section_maps(
+    placed: Placed, record: SectionRecord, *, full_resolution: bool = False
+) -> SectionMaps:
     """One section's maps as :class:`Maps` writes them, in memory and written nowhere.
 
     ``ValueError`` saying why for a section without a placement, or whose applied record or
@@ -636,7 +638,7 @@ def section_maps(placed: Placed, record: Section, *, full_resolution: bool = Fal
     return maps.section_maps(placed.workspace, frame, warp, full_resolution=full_resolution)
 
 
-def _as_read(placed: Placed, state: Stack, record: Section) -> bool:
+def _as_read(placed: Placed, state: Stack, record: SectionRecord) -> bool:
     """Whether *record* in *state* (the job's now) is as the export read it."""
     from langslice.core.stack.record_store import linear_key
 

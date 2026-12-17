@@ -20,7 +20,6 @@ from langslice.core.atlas.regions import structure_acronyms, ventricle_ids
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.affine import pixel_center_map
 from langslice.core.geometry.inversion import invert_px
-from langslice.core.geometry.mask_margins import MASK_MARGIN_MM
 from langslice.core.geometry.placement import Placement
 from langslice.core.sections.mask_shapes import grown
 from langslice.core.space import atlas_space_context
@@ -37,11 +36,13 @@ from langslice.core.stack.record_fields import compose_forward, compose_inverse,
 class Footprint:
     """The placed atlas footprint a record's report is measured over: the atlas's annotated
     pixels read on a grid of about ``working_um`` micrometres (times the atlas's brain size, never
-    finer than the section grid, at least ``least_px`` pixels a side), widened by the mask margin.
+    finer than the section grid, at least ``least_px`` pixels a side), widened by ``margin_mm``
+    (times the brain size).
     """
 
     working_um: float = 20.0
     least_px: int = 8
+    margin_mm: float = 0.2
 
 
 FOOTPRINT = Footprint()
@@ -109,7 +110,7 @@ def _footprint(
         held = cv2.resize(previous.field_mm, working, interpolation=cv2.INTER_LINEAR)
         offset = np.stack([held[..., 0] / spacing[0], held[..., 1] / spacing[1]], axis=-1)
     current = _labels_at(native, _native_coords(to_plane, offset, (working[1], working[0])))
-    on_working = grown(current != 0, MASK_MARGIN_MM * scale / float(np.mean(spacing))) > 0
+    on_working = grown(current != 0, FOOTPRINT.margin_mm * scale / float(np.mean(spacing))) > 0
     return cv2.resize(on_working.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
 
 
@@ -190,7 +191,6 @@ def deformation_record(
         "p99": float(np.percentile(error, 99)) if error.size else 0.0,
         "max": float(error.max()) if error.size else 0.0,
     }
-    spacing = (mm * width / width, mm * height / height)
     inverse_source = fields.inverse_source
     if previous is not None:
         earlier = previous.inverse_source.removeprefix("composed: ")
@@ -213,8 +213,8 @@ def deformation_record(
             "native_parameters": dict(fields.native_parameters or {}),
             "working_grid": {
                 "size": list(size),
-                "spacing_mm": list(spacing),
-                "origin_mm": [0.5 * spacing[0] - 0.5 * mm, 0.5 * spacing[1] - 0.5 * mm],
+                "spacing_mm": [mm, mm],
+                "origin_mm": [0.0, 0.0],
             },
             "step_details": {},
         },

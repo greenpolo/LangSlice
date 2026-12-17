@@ -16,20 +16,18 @@ ATLAS_UM = 50.0
 class AveragedImage:
     """An atlas image averaged down to :data:`ATLAS_UM`.
 
-    *axes* is the centre of each averaged voxel along each axis, *centre* the centre of the
-    full-resolution volume and *resolution* its voxel size per axis, all in atlas um.
+    *axes* is the centre of each averaged voxel along each axis and *centre* the centre of the
+    full-resolution volume, both in atlas um.
     """
 
     image: np.ndarray
     axes: list[np.ndarray]
     centre: np.ndarray
-    resolution: np.ndarray
 
 
 def averaged_image(source: Any, image: str) -> AveragedImage:
-    """Read one image of the atlas object *source* (the job's, ``ctx.atlas.brainglobe``: its
-    ``template``, one of its images, one added with ``add_image``, or ``nissl``) at
-    :data:`ATLAS_UM`, in the calling process, so the fit gets the volume and not a name.
+    """Read one image of the atlas object *source* (``ctx.atlas.brainglobe``: its ``template``,
+    another of its images, one added with ``add_image``, or ``nissl``) at :data:`ATLAS_UM`.
 
     Blocks of whole voxels are averaged; a partial block at an axis's far edge is dropped.
     """
@@ -42,4 +40,4 @@ def averaged_image(source: Any, image: str) -> AveragedImage:
         for n, k, step in zip(kept.shape, factors, steps, strict=True)
     ]
     resolution = np.asarray(steps, np.float64)
-    return AveragedImage(kept, axes, (shape - 1) / 2.0 * resolution, resolution)
+    return AveragedImage(kept, axes, (shape - 1) / 2.0 * resolution)

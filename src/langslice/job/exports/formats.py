@@ -11,6 +11,7 @@ from langslice.job.exports.dmc_brainmap import DmcBrainmap
 from langslice.job.exports.exporter import Exporter
 from langslice.job.exports.public_files import Maps, Registration
 from langslice.job.exports.quint import Quint
+from langslice.job.exports.qupath import QuPath
 
 EXPORTERS: tuple[Exporter, ...] = (
     Abba(
@@ -27,6 +28,7 @@ EXPORTERS: tuple[Exporter, ...] = (
     Quint("quicknii", "QuickNII (.json)", "The linear placement of each section, with its image."),
     Quint("visualign", "VisuAlign (.json)", "The placement and each warp as VisuAlign markers."),
     DmcBrainmap(),
+    QuPath(),
     Maps(),
     Registration(),
 )

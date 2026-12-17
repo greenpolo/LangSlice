@@ -30,7 +30,7 @@ from langslice.core.sections.channels import channel_colors
 from langslice.core.sections.images import SectionLook
 from langslice.core.sections.reading import mask_box
 from langslice.core.sections.renders import render_slice
-from langslice.core.stack.section import Angles, Section
+from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, plane_angles
 from langslice.core.workspace import Workspace
 
@@ -112,7 +112,7 @@ def _crop_fraction(whole: Rendered, zoom: tuple[float, ...]) -> Rendered:
 
 def framed_section(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     look: SectionLook,
     long_edge: int,
     zoom_px: tuple[float, ...] = (),

@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, TypeVar, cast
+from typing import TYPE_CHECKING, cast
 
 import cv2
 import numpy as np
@@ -34,8 +34,6 @@ MODES = ("rigid", "affine", "warp")
 RIGID, AFFINE, WARP = MODES
 INPAINT_RADIUS = 3
 MIN_MATCHES = 3
-
-Result = TypeVar("Result")
 
 
 @dataclass(frozen=True)

@@ -7,12 +7,13 @@ gradient descent on the GPU (or the CPU), nothing written. A pair's in-plane
 map is the section's current one followed by a move about the tissue's centre
 (rotation, scale, stretch, optional shear, shift), starting with the tissue's
 centre on the centre of the brain's cut at that plane. Any function of
-:func:`default_loss`'s arguments replaces it, such as one built on
+:func:`default_metric`'s arguments replaces it, such as one built on
 :func:`~langslice.engines.stackfit.losses.unexplained`.
 """
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -30,7 +31,7 @@ from langslice.engines.stackfit.images import StackImages
 from langslice.job.activity import reported
 from langslice.job.proposal import Proposal
 from langslice.job.section import Section
-from langslice.runtime.slots import GIB_PER_GPU_FIT, gpu_turn
+from langslice.runtime.slots import fit_bytes, gpu_turn, release_cached_gpu_memory
 
 Made = TypeVar("Made")
 
@@ -59,7 +60,7 @@ class PairImages:
         return self.kept[name]
 
 
-Loss = Callable[[AtlasSample, PairImages], torch.Tensor]
+PairMetric = Callable[[AtlasSample, PairImages], torch.Tensor]
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ class SearchSettings:
     """The descent of :func:`fit_at_planes`, every part a script may change
     (``fit_at_planes(..., settings=replace(SEARCH, scale=1.15))``).
 
-    *iterations* Adam steps at *rate_shift_px* (fit pixels) for the shift and
+    *iterations* Adam steps at *rate_shift_px* (fixed image grid pixels) for the shift and
     *rate_shape* for the rotation (radians), log scale, stretch and shear,
     each rate falling on a cosine to *final_rate_share* of itself, with Adam's
     *adam_eps* (a gradient near zero takes a step in proportion); each pair
@@ -79,21 +80,21 @@ class SearchSettings:
     processing is below 1); *keep_scale* weighs the squared log of the fitted
     scale over it. *turns_deg* are the rotations each pair starts from, the
     lowest loss kept. *centre_step_px* is the native-pixel step of the grid the
-    brain's centre at a plane is measured on. A batch takes as many pairs as fit
-    in one GPU fit's share of memory (:data:`~langslice.runtime.slots.GIB_PER_GPU_FIT`)
-    at *bytes_per_pair_pixel* (the default loss peaks near 115), at most
-    *max_pairs_per_batch*.
+    brain's centre at a plane is measured on. Each batch takes as many pairs as fit
+    in one GPU fit's share of memory, or in what the card has free when it starts
+    if that is less (:func:`~langslice.runtime.slots.fit_bytes`), each pair at
+    what a measured step of a few pairs took (off a GPU, *bytes_per_pair_pixel*
+    per pixel), at most *max_pairs_per_batch*.
 
     The first *smooth_share* of the steps read every image averaged over pixel
     squares as near *smooth_um* across as whole pixels make them, so a pair
     slides across a millimetre or a few degrees of misfit without catching on
     pixel-scale ripples; the rest read the images as given, and each pair's best
     step is taken from those alone. Images already that coarse, or a
-    *smooth_share* of 0 (the default), are read as given throughout. On four
-    truth brains (50 um images) 0.4 ran a depth search a quarter to a half
-    faster, as good or better around an eye-like placement; over the whole axis
-    one brain's near-tie between two sizes went the other way (0.14 to 0.46 mm),
-    so it is off unless asked for.
+    *smooth_share* of 0 (the default), are read as given throughout. Smoothing
+    ran depth searches a quarter to a half faster on four test brains, but over
+    the whole axis it tipped one brain's near-tie between two stack sizes, so it
+    is off unless asked for.
 
     *start_from* is where each pair's tissue starts: ``"brain"`` puts the
     tissue's centre on the centre of the brain's cut at the pair's plane;
@@ -127,7 +128,7 @@ SEARCH = SearchSettings()
 
 @dataclass(frozen=True)
 class WholeSection:
-    """The term :func:`default_loss` reads with no mask: one minus the stain's correlation."""
+    """The term :func:`default_metric` reads with no mask: one minus the stain's correlation."""
 
     weight: float = 1.0
     blurs: tuple[int, ...] = (1, 3, 9)
@@ -136,7 +137,7 @@ class WholeSection:
 WHOLE = WholeSection()
 
 
-def default_loss(sample: AtlasSample, images: PairImages) -> torch.Tensor:
+def default_metric(sample: AtlasSample, images: PairImages) -> torch.Tensor:
     """``(m,)``: how badly the atlas template explains the section, plus
     ``template_weight`` times one minus the high-passed
     :func:`~losses.correlation` of the stain with the template (the inner
@@ -176,8 +177,8 @@ class CandidateFits:
         ``(n, D)``: the loss each pair reached (lower is better).
     positions_mm, pitch_deg, yaw_deg
         ``(n, D)``: the candidate planes.
-    linear
-        ``(n, D, 2, 3)``: each pair's fitted map from fit-grid pixels to native
+    affine
+        ``(n, D, 2, 3)``: each pair's fitted map from fixed image grid pixels to native
         atlas pixels at its plane.
     digests
         Each section as its images were read (``StackImages.digests``): the
@@ -190,7 +191,7 @@ class CandidateFits:
     positions_mm: np.ndarray
     pitch_deg: np.ndarray
     yaw_deg: np.ndarray
-    linear: np.ndarray
+    affine: np.ndarray
     digests: dict[str, str] = field(default_factory=dict[str, str])
 
     def best(self) -> np.ndarray:
@@ -214,7 +215,7 @@ class CandidateFits:
             made.append(section.placed_at(position, digest=digest))
             made.append(
                 section.transform_from(
-                    self.linear[i, k],
+                    self.affine[i, k],
                     note=label,
                     position_mm=position,
                     angles=angles,
@@ -300,14 +301,14 @@ def fit_at_planes(
     positions_mm: Any,
     pitch_deg: Any = 0.0,
     yaw_deg: Any = 0.0,
-    loss: Loss = default_loss,
+    metric: PairMetric = default_metric,
     shear: bool = False,
     pairs_per_batch: int | None = None,
     settings: SearchSettings = SEARCH,
-    start: Any = None,
+    initial_transform: Any = None,
 ) -> CandidateFits:
     """Fit every section of *sections* (read as *images*, in the same order) at
-    every candidate plane, on *sampler*'s device (module text).
+    every candidate plane, on *sampler*'s device.
 
     Parameters
     ----------
@@ -316,16 +317,16 @@ def fit_at_planes(
         ``(n, D)`` (each section its own), broadcast together. Many cutting
         angles are tried in one call by giving each candidate its own: tile the
         positions and repeat the angles along ``D``.
-    loss
-        ``loss(sample, pair_images) -> (m,)`` for a batch of ``m`` pairs; the
+    metric
+        ``metric(sample, pair_images) -> (m,)`` for a batch of ``m`` pairs; the
         sample is read at the pairs' pixels, shaped ``(m, H, W)``.
     shear
         Also fit a shear (an affine instead of a stretched similarity).
     pairs_per_batch
         Pairs per descent; None fits as many as one GPU fit's share of memory
         holds.
-    start
-        ``(n, D, 2, 3)`` maps each pair starts from (the ``linear`` of an
+    initial_transform
+        ``(n, D, 2, 3)`` maps each pair starts from (the ``affine`` of an
         earlier :class:`CandidateFits` on the same candidates, at coarser
         images, say) in place of the tissue's centre on the brain's, sized to
         the prior as every pair is; a pair whose map is all zero starts on the
@@ -339,9 +340,9 @@ def fit_at_planes(
         yaw_deg,
         settings.scale,
         None,
-        None if start is None else np.asarray(start, dtype=np.float64),
+        None if initial_transform is None else np.asarray(initial_transform, dtype=np.float64),
     )
-    return _fit(sections, images, sampler, [plan], loss, shear, pairs_per_batch, settings)[0]
+    return _fit(sections, images, sampler, [plan], metric, shear, pairs_per_batch, settings)[0]
 
 
 def _fit(
@@ -349,7 +350,7 @@ def _fit(
     images: StackImages,
     sampler: AtlasSampler,
     plans: Sequence[_Plan],
-    loss: Loss,
+    metric: PairMetric,
     shear: bool,
     pairs_per_batch: int | None,
     settings: SearchSettings,
@@ -365,7 +366,7 @@ def _fit(
     widths = [int(plan.position.shape[1]) for plan in plans]
     candidates = sum(widths)
     scale_of = np.repeat([plan.scale for plan in plans], widths)
-    own = np.stack([section.fit_to_native for section in sections])
+    own = np.stack([section.fixed_to_moving for section in sections])
     linear = np.repeat(own[:, None], candidates, axis=1)
     warm = np.zeros((n, candidates), bool)
     for plan, low in zip(plans, np.cumsum([0, *widths[:-1]]), strict=True):
@@ -379,10 +380,7 @@ def _fit(
     held = torch.as_tensor(linear, dtype=torch.float32).to(device)
     starts_warm = torch.as_tensor(warm, device=device)
     physical = np.array(
-        [
-            section.fit_um_per_px / float(np.sqrt(np.prod(section.plane.px_um)))
-            for section in sections
-        ]
+        [section.spacing_um / float(np.sqrt(np.prod(section.plane.px_um))) for section in sections]
     )
     held_size = np.sqrt(np.abs(np.linalg.det(linear[..., :2])))
     size_start = torch.as_tensor(
@@ -463,27 +461,36 @@ def _fit(
             )
 
         probed = min(PROBE.pairs, len(rows_all))
-        per_pair = _probe(batch(0, probed), batch(0, 1), loss, shear, settings) if probed else None
-        if pairs_per_batch is None:
-            pixels = int(images.stain.shape[-1]) * int(images.stain.shape[-2])
-            budget = GIB_PER_GPU_FIT * 2**30
-            bytes_each = per_pair or pixels * settings.bytes_per_pair_pixel
-            pairs_per_batch = int(budget // max(1, bytes_each))
-            pairs_per_batch = max(1, min(settings.max_pairs_per_batch, pairs_per_batch))
+        per_pair = _probe(batch, probed, device, metric, shear, settings) if probed else None
+        pixels = int(images.stain.shape[-1]) * int(images.stain.shape[-2])
+        bytes_each = max(1, per_pair or pixels * settings.bytes_per_pair_pixel)
+
+        def batch_size() -> int:
+            if pairs_per_batch is not None:
+                return max(1, pairs_per_batch)
+            fitting = int(fit_bytes(device) // bytes_each)
+            return max(1, min(settings.max_pairs_per_batch, fitting))
+
+        size = batch_size()
         teller = _Teller.start(
             label,
             len(rows_all),
             n,
             images.um_per_px,
-            -(-len(rows_all) // pairs_per_batch),
+            -(-len(rows_all) // size),
             settings.iterations,
         )
-        for start in range(0, len(rows_all), pairs_per_batch):
-            rows_np = rows_all[start : start + pairs_per_batch]
-            cols_np = cols_all[start : start + pairs_per_batch]
+        start = 0
+        while start < len(rows_all):
+            if start:
+                size = batch_size()
+                teller.batches = teller.done + -(-(len(rows_all) - start) // size)
+            rows_np = rows_all[start : start + size]
+            cols_np = cols_all[start : start + size]
             fitted, reached = _descend(
-                batch(start, start + pairs_per_batch), loss, shear, settings, teller.step
+                batch(start, start + size), metric, shear, settings, teller.step
             )
+            start += size
             teller.batch_done()
             order = np.lexsort((reached, cols_np, rows_np))
             first = np.ones(len(order), dtype=bool)
@@ -493,6 +500,7 @@ def _fit(
             out_loss[rows_np[won], cols_np[won]] = reached[won]
             out_linear[rows_np[won], cols_np[won]] = fitted[won]
         teller.end()
+        release_cached_gpu_memory()
     positions = position.cpu().numpy().astype(np.float64)
     pitches = pitch.cpu().numpy().astype(np.float64)
     yaws = yaw.cpu().numpy().astype(np.float64)
@@ -506,7 +514,7 @@ def _fit(
                 positions_mm=positions[:, low:high],
                 pitch_deg=pitches[:, low:high],
                 yaw_deg=yaws[:, low:high],
-                linear=out_linear[:, low:high],
+                affine=out_linear[:, low:high],
                 digests=dict(images.digests),
             )
         )
@@ -619,7 +627,8 @@ class _Teller:
 @dataclass(frozen=True)
 class _Probe:
     """One descent step on *pairs* pairs and on the first alone: a loss that is not per pair is
-    refused, and the step's peak memory (*margin* times) sizes the batches.
+    refused, and the step's peak memory, the pairs' own images among it (*margin* times), sizes
+    the batches.
     """
 
     pairs: int = 16
@@ -632,37 +641,46 @@ PROBE = _Probe()
 
 
 def _probe(
-    batch: _Pairs, alone: _Pairs, loss: Loss, shear: bool, settings: SearchSettings
+    batch: Callable[[int, int], _Pairs],
+    m: int,
+    device: torch.device,
+    metric: PairMetric,
+    shear: bool,
+    settings: SearchSettings,
 ) -> int | None:
-    """The bytes each pair beyond the first adds on the GPU (None off it); refuses a bad loss."""
-    m = int(batch.held.shape[0])
+    """The bytes each pair beyond the first adds on the GPU (None off it), measured on the first
+    *m* pairs of *batch* and on the first alone; refuses a bad metric."""
     one_step = replace(settings, iterations=1)
-    together, many = _peak(batch, loss, shear, one_step)
+    together, many = _peak(lambda: batch(0, m), device, metric, shear, one_step)
     if together.shape != (m,):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            f"the loss gave a value of shape {together.shape} for {m} pairs; it gives one "
+            f"the metric gave a value of shape {together.shape} for {m} pairs; it gives one "
             f"value per pair, ({m},){PROBE_HINT}",
         )
-    single, one = _peak(alone, loss, shear, one_step)
+    single, one = _peak(lambda: batch(0, 1), device, metric, shear, one_step)
     check_per_pair(float(together[0]), float(single[0]), m)
-    if batch.sampler.device.type != "cuda":
+    if device.type != "cuda":
         return None
     each = (many - one) / (m - 1) if m > 1 else many
     return int(PROBE.margin * max(each, 1))
 
 
 def _peak(
-    batch: _Pairs, loss: Loss, shear: bool, settings: SearchSettings
+    make: Callable[[], _Pairs],
+    device: torch.device,
+    metric: PairMetric,
+    shear: bool,
+    settings: SearchSettings,
 ) -> tuple[np.ndarray, int]:
-    """*batch*'s losses after its descent and the most memory the descent added (0 off a GPU)."""
-    device = batch.sampler.device
+    """The losses after the descent of the batch *make* gives, and the most memory making it and
+    its descent added (0 off a GPU)."""
     if device.type != "cuda":
-        return _descend(batch, loss, shear, settings)[1], 0
+        return _descend(make(), metric, shear, settings)[1], 0
     torch.cuda.synchronize(device)
     torch.cuda.reset_peak_memory_stats(device)
     before = torch.cuda.memory_allocated(device)
-    reached = _descend(batch, loss, shear, settings)[1]
+    reached = _descend(make(), metric, shear, settings)[1]
     torch.cuda.synchronize(device)
     return reached, int(torch.cuda.max_memory_allocated(device) - before)
 
@@ -682,8 +700,8 @@ def check_per_pair(together: float, single: float, pairs: int) -> None:
 def grid_maps(
     sampler: AtlasSampler, to_um: torch.Tensor, held: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """``(fit_grid, offset)``: each pair's fit-grid pixels to the sampler's grid, the 2x2 part
-    ``(m, 3, 2)`` and the offset ``(m, 3)``, under its held linear map *held* ``(m, 2, 3)`` on
+    """``(fit_grid, offset)``: each pair's fixed image grid pixels to the sampler's grid, the 2x2
+    part ``(m, 3, 2)`` and the offset ``(m, 3)``, under its held linear map *held* ``(m, 2, 3)`` on
     its plane *to_um*."""
     matrix, shift = held[:, :, :2], held[:, :, 2]
     to_grid = sampler.to_grid
@@ -701,8 +719,8 @@ def atlas_grid(
     move: torch.Tensor,
     fit_xy: torch.Tensor,
 ) -> torch.Tensor:
-    """``(m, H, W, 3)``: the sampler's grid points of fit-grid pixels *fit_xy*, each pair moved
-    in its plane by *move* ``(m, 2, 2)`` about *centre* and by *shift* (:func:`grid_maps`)."""
+    """``(m, H, W, 3)``: the sampler's grid points of fixed image grid pixels *fit_xy*, each pair
+    moved in its plane by *move* ``(m, 2, 2)`` about *centre* and by *shift* (:func:`grid_maps`)."""
     relative = fit_xy - centre[:, None, None, :]
     pixel = fit_grid @ move
     moved = (fit_grid @ (centre + shift)[..., None])[..., 0] + offset
@@ -716,7 +734,8 @@ def atlas_grid(
 def placed_linear(
     held: torch.Tensor, move: torch.Tensor, centre: torch.Tensor, shift: torch.Tensor
 ) -> torch.Tensor:
-    """``(m, 2, 3)``: each pair's fit-grid to native map, its held map *held* after its move."""
+    """``(m, 2, 3)``: each pair's fixed image grid to native map, its held map *held* after its
+    move."""
     in_fit = torch.cat([move, (centre + shift - (move @ centre[..., None])[..., 0])[..., None]], -1)
     bottom = torch.tensor([0.0, 0.0, 1.0], device=held.device).expand(int(held.shape[0]), 1, 3)
     return held @ torch.cat([in_fit, bottom], dim=1)
@@ -768,7 +787,7 @@ def _smoothed(batch: _Pairs, factor: int) -> tuple[PairImages, torch.Tensor]:
 
 def _descend(
     batch: _Pairs,
-    loss: Loss,
+    metric: PairMetric,
     shear: bool,
     settings: SearchSettings,
     told: Callable[[int], None] | None = None,
@@ -810,7 +829,7 @@ def _descend(
         bent = (turn - batch.turn_start).square() + stretch.square() + skew.square()
         sized = (scale - batch.size_start).square()
         keep = settings.keep_shape * bent + settings.keep_scale * sized
-        return loss(sample, images) + keep, move
+        return metric(sample, images) + keep, move
 
     def keep_best(value: torch.Tensor) -> None:
         better = value < best
@@ -843,7 +862,7 @@ def _descend(
 
     factor = int(settings.smooth_um // batch.um_per_px) if batch.um_per_px > 0 else 1
     smooth_steps = int(round(settings.iterations * settings.smooth_share)) if factor > 1 else 0
-    graphed = loss is default_loss
+    graphed = metric is default_metric
     if smooth_steps:
         smooth_images, smooth_xy = _smoothed(batch, factor)
         _run_steps(stepper(smooth_images, smooth_xy, False), smooth_steps, device, graphed, at_step)
@@ -883,14 +902,20 @@ def _run_steps(
     graphed: bool,
     before: Callable[[int], None],
 ) -> None:
-    """Run *step* *count* times, ``before(k)`` ahead of step ``k``, graphed when asked."""
+    """Run *step* *count* times, ``before(k)`` ahead of step ``k``, graphed when asked.
+
+    A graphed run first hands the last batch's graph memory back, so its warm-up does not stack
+    on it, and warms up on its thread's one side stream: cuBLAS keeps a workspace for every
+    stream it has run on, so a new stream per batch held 64 MB more each time, up to 2 GB.
+    """
     if device.type != "cuda" or not graphed:
         for k in range(count):
             before(k)
             step()
         return
+    torch.cuda.empty_cache()
     main = torch.cuda.current_stream(device)
-    side = torch.cuda.Stream(device)
+    side = _side_stream(device)
     side.wait_stream(main)
     warmup = min(count, GRAPHING.warmup_steps)
     with torch.cuda.stream(side):
@@ -906,6 +931,24 @@ def _run_steps(
     for k in range(warmup, count):
         before(k)
         graph.replay()
+
+
+class _SideStreams(threading.local):
+    """Each thread's side stream per device."""
+
+    def __init__(self) -> None:
+        self.made: dict[torch.device, torch.cuda.Stream] = {}
+
+
+_SIDE_STREAMS = _SideStreams()
+
+
+def _side_stream(device: torch.device) -> torch.cuda.Stream:
+    """This thread's side stream on *device*, made once."""
+    made = _SIDE_STREAMS.made
+    if device not in made:
+        made[device] = torch.cuda.Stream(device)
+    return made[device]
 
 
 def _cosine(k: int, count: int, floor: float) -> float:
@@ -1276,7 +1319,7 @@ def search_depths(
     yaw_deg: Any = 0.0,
     spacing_mm: Any = None,
     descending: bool = False,
-    loss: Loss = default_loss,
+    metric: PairMetric = default_metric,
     settings: SearchSettings = SEARCH,
     search: DepthSearchSettings = DEPTH_SEARCH,
 ) -> DepthSearch:
@@ -1313,7 +1356,7 @@ def search_depths(
         yaw_deg=yaw_deg,
         spacing_mm=spacing_mm,
         descending=descending,
-        loss=loss,
+        metric=metric,
         settings=settings,
         search=search,
     )
@@ -1366,7 +1409,7 @@ def search_angles(
     angles: Sequence[tuple[Any, Any]],
     spacing_mm: Any = None,
     descending: bool = False,
-    loss: Loss = default_loss,
+    metric: PairMetric = default_metric,
     settings: SearchSettings = SEARCH,
     search: DepthSearchSettings = DEPTH_SEARCH,
 ) -> AngleSearch:
@@ -1400,7 +1443,7 @@ def search_angles(
         yaw_deg=angles[middle][1],
         spacing_mm=spacing_mm,
         descending=descending,
-        loss=loss,
+        metric=metric,
         settings=settings,
         search=search,
     )
@@ -1416,7 +1459,7 @@ def search_angles(
     }
     grid = first.kept.positions_mm
     near = np.abs(grid - first.positions_mm[:, None]) <= search.angle_window_mm + 1e-9
-    warm = first.kept.linear
+    warm = first.kept.affine
     tables: dict[int, _Tried] = {a: {} for a in every}
 
     def run(wanted: list[tuple[int, float]]) -> None:
@@ -1428,7 +1471,7 @@ def search_angles(
             _plan(n, sampler.device, grid, angles[a][0], angles[a][1], scale, near, warm)
             for a, scale in kept
         ]
-        found = _fit(sections, images, sampler, plans, loss, False, None, held, "angle sweep")
+        found = _fit(sections, images, sampler, plans, metric, False, None, held, "angle sweep")
         for (a, scale), fits in zip(kept, found, strict=True):
             total, choice = _judge(fits, order, search)
             tables[a][scale] = (total, fits, choice)
@@ -1461,7 +1504,7 @@ def _depth_search_at(
     yaw_deg: Any,
     spacing_mm: Any,
     descending: bool,
-    loss: Loss,
+    metric: PairMetric,
     settings: SearchSettings,
     search: DepthSearchSettings,
 ) -> DepthSearch:
@@ -1492,7 +1535,7 @@ def _depth_search_at(
             read,
             sampler,
             plans,
-            loss,
+            metric,
             False,
             None,
             held,
@@ -1529,7 +1572,7 @@ def _depth_search_at(
         run(
             fine,
             images,
-            [(key, _near_path(coarse[key], order, search), coarse[key][1].linear) for key in keys],
+            [(key, _near_path(coarse[key], order, search), coarse[key][1].affine) for key in keys],
         )
 
     fine_sizes(_contenders(coarse, n, search))

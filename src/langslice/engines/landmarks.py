@@ -32,7 +32,7 @@ from langslice.core.stack.record_fields import MeshStep, mesh_fields, sample_fie
 from langslice.job.landmarks import landmark_section
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
 
@@ -40,7 +40,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-DISPLACEMENT_NOTE_KEY = "displacement_note"
 DISPLACEMENT_NOTE = (
     "displacement_mm is the whole deformation now applied to the section (every step "
     "since its linear placement, the landmark warp included); step_displacement_mm, when "
@@ -78,7 +77,7 @@ class LandmarksApplied:
             reply["composed"] = self.composed
             reply["replaced"] = self.replaced
         reply.update(self.numbers)
-        reply[DISPLACEMENT_NOTE_KEY] = DISPLACEMENT_NOTE
+        reply["displacement_note"] = DISPLACEMENT_NOTE
         reply.update(_folds_reply(self.folds))
         return reply
 
@@ -133,7 +132,7 @@ def _folds_reply(folds: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def _require_applicable(job: Job, record: Section) -> tuple[Pair, ...]:
+def _require_applicable(job: Job, record: SectionRecord) -> tuple[Pair, ...]:
     """The section's pairs, refusing too few of them or any placed against another plane."""
     pairs = geometry.section_pairs(record)
     if len(pairs) < 3:
@@ -175,7 +174,7 @@ def _mesh(
 
 def _landmark_reference(
     job: Job,
-    section: Section,
+    section: SectionRecord,
     folder: Path,
     key: str,
     result: DeformableRecord,
@@ -213,7 +212,7 @@ def _landmark_reference(
     )
 
 
-def _unchanged(record: Section, pairs: Sequence[Pair]) -> LandmarksApplied:
+def _unchanged(record: SectionRecord, pairs: Sequence[Pair]) -> LandmarksApplied:
     """Return the answer when the section's warp is the one these pairs make."""
     applied = record.deformation
     summary: JsonObject = {}
@@ -231,7 +230,8 @@ def _unchanged(record: Section, pairs: Sequence[Pair]) -> LandmarksApplied:
 
 
 def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> LandmarksApplied:
-    """Apply the complete set, replacing the preceding landmark application."""
+    """Apply the section's landmark pairs as a piecewise-affine warp, replacing an earlier landmark
+    warp."""
     record = landmark_section(job, section)
     pairs = _require_applicable(job, record)
     pair_forms = [pair.to_json() for pair in pairs]
@@ -268,7 +268,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             baseline_steps = applied_warp.baseline_steps
         elif held is not None:
             baseline_key, baseline_steps = held.key, held.steps
-        size = frame.fit_size
+        size = frame.fixed_size
         source = (
             geometry.transform(
                 orientation_fractions(record.rotation_deg, record.flip),
@@ -278,7 +278,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             - 0.5
         )
         target = geometry.transform(
-            frame.placement.plane_to_pixels(frame.fit_mm_per_px), [p.atlas_native_xy for p in pairs]
+            frame.placement.plane_to_pixels(frame.spacing_mm), [p.atlas_native_xy for p in pairs]
         )
         if previous is not None:
             assert previous.inverse_field_mm is not None
@@ -287,7 +287,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         mesh = _mesh(names, source, target, size)
         yy, xx = np.indices((size[1], size[0]), dtype=float)
         points = np.stack([xx, yy], -1)
-        mm = frame.fit_mm_per_px
+        mm = frame.spacing_mm
         step = MeshStep(mesh.source, mesh.target, mesh.simplices)
         forward_mm, inverse_mm = mesh_fields(step, size, mm)
         folds = _folds(mesh, points, names)

@@ -21,7 +21,7 @@ from langslice.core.geometry.affine import (
     decompose_affine,
     denormalized_affine,
     normalized_affine,
-    normalized_physical_affine,
+    physical_affine_matrix,
     pixel_fraction_map,
 )
 from langslice.core.geometry.thin_plate import ThinPlateKernel
@@ -76,7 +76,7 @@ def test_the_stored_numbers_of_a_shift_and_a_slant_are_these_pixels() -> None:
 
 
 @given(angles, scales, scales, shears, shifts, shifts, sizes, st.booleans())
-def test_the_knobs_read_back_from_the_matrix_they_built(
+def test_the_affine_parameters_read_back_from_the_matrix_they_built(
     rotation: float,
     scale_x: float,
     scale_y: float,
@@ -129,7 +129,7 @@ def test_the_knobs_read_back_from_the_matrix_they_built(
     st.floats(min_value=1.0, max_value=80.0),
     st.integers(min_value=2, max_value=6),
 )
-def test_millimetre_knobs_mean_one_map_at_every_resolution(
+def test_millimetre_affine_parameters_mean_one_map_at_every_resolution(
     rotation: float,
     scale_x: float,
     scale_y: float,
@@ -141,7 +141,7 @@ def test_millimetre_knobs_mean_one_map_at_every_resolution(
     finer: int,
 ) -> None:
     """fec77a33: the same millimetres at a finer render are the same six numbers."""
-    knobs = {
+    parameters = {
         "rotation_deg": rotation,
         "scale_x": scale_x,
         "scale_y": scale_y,
@@ -149,9 +149,12 @@ def test_millimetre_knobs_mean_one_map_at_every_resolution(
         "translate_y_mm": shift_y_mm,
         "shear": shear,
     }
-    coarse = normalized_physical_affine(**knobs, size=size, um_per_px=um_per_px)
-    fine = normalized_physical_affine(
-        **knobs, size=(size[0] * finer, size[1] * finer), um_per_px=um_per_px / finer
+    coarse = normalized_affine(
+        physical_affine_matrix(**parameters, size=size, um_per_px=um_per_px), size
+    )
+    fine_size = (size[0] * finer, size[1] * finer)
+    fine = normalized_affine(
+        physical_affine_matrix(**parameters, size=fine_size, um_per_px=um_per_px / finer), fine_size
     )
     assert np.allclose(coarse, fine, rtol=1e-9, atol=1e-9)
 
@@ -184,7 +187,7 @@ def test_a_quarter_turn_is_counter_clockwise_on_screen() -> None:
 def test_a_millimetre_is_so_many_pixels_of_the_stored_numbers() -> None:
     """fec77a33: one millimetre at 10 um per pixel is 100 pixels, so on a
     200 by 100 frame the stored shift is a half across and a whole down."""
-    stored = normalized_physical_affine(
+    matrix = physical_affine_matrix(
         rotation_deg=0.0,
         scale_x=1.0,
         scale_y=1.0,
@@ -193,6 +196,7 @@ def test_a_millimetre_is_so_many_pixels_of_the_stored_numbers() -> None:
         size=(200, 100),
         um_per_px=10.0,
     )
+    stored = normalized_affine(matrix, (200, 100))
     assert np.allclose(stored, [1.0, 0.0, 0.5, 0.0, 1.0, 1.0])
 
 
@@ -351,8 +355,8 @@ def test_a_triangulation_and_its_inverse_undo_each_other(
     source: list[tuple[float, float]], data: st.DataObject
 ) -> None:
     """783ea702: every landmark lands on its target and the inverse uses the
-    same triangles as the forward map. It found section points a hair apart
-    of which the triangulation silently left one out; those are now refused."""
+    same triangles as the forward map, and section points a hair apart, which
+    the triangulation would leave one of out, are refused."""
     from scipy.spatial import QhullError
 
     from langslice.core.geometry.triangulation import DegenerateMesh

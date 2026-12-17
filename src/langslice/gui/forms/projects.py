@@ -1,4 +1,4 @@
-"""The window's edits of a project, and the choices its Start page offers."""
+"""The window's edits of a project, and the choices its Setup page offers."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ SPECIES: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 @dataclass(frozen=True)
 class Engine:
-    """An engine the Start page lists: turning it off adds :attr:`line` to the instructions."""
+    """An engine the Setup page lists: turning it off adds :attr:`line` to the instructions."""
 
     name: str
     about: str
@@ -36,13 +36,13 @@ ENGINES: tuple[Engine, ...] = (
     Engine("Elastix", "affine fits and B-spline warps"),
     Engine("FireANTs", "affine fits and SyN warps"),
     Engine("SPOmiAlign", "feature-matched transforms and warps"),
-    Engine("STalign", "plane search, 3-D-to-slice fits and LDDMM warps"),
-    Engine("emlddmm", "plane search and a joint 3-D warp of the stack"),
+    Engine("STalign", "plane search, 3D-to-slice fits and LDDMM warps"),
+    Engine("emlddmm", "plane search and a joint 3D warp of the stack"),
     Engine("DeepSlice", "positions, angles and transforms from a trained network"),
 )
 
 
-class EditError(Exception):
+class EditError(ValueError):
     """An edit the window refuses, with its sentence for the person."""
 
 
@@ -55,7 +55,7 @@ def species(name: str) -> str:
 
 
 def choices() -> dict[str, Any]:
-    """The Start page's choices (``GET projects/choices``)."""
+    """The Setup page's choices (``GET projects/choices``)."""
     atlases = [
         {"name": name, "about": about, "species": species(name)}
         for name, about in sorted(descriptions().items())
@@ -79,14 +79,14 @@ def choices() -> dict[str, Any]:
 def _text(fields: dict[str, Any], key: str) -> str:
     value = fields.get(key)
     if not isinstance(value, str) or not value:
-        raise EditError(f"The edit needs {key} as a text.")
+        raise EditError(f"The edit needs {key} as a string.")
     return value
 
 
 def _texts(fields: dict[str, Any], key: str) -> list[str]:
     value = fields.get(key)
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise EditError(f"The edit needs {key} as a list of texts.")
+        raise EditError(f"The edit needs {key} as a list of strings.")
     return list(value)
 
 
@@ -111,7 +111,7 @@ def _add(project: Project, fields: dict[str, Any]) -> Project:
     if fields.get("group") == "folder":
         folders: dict[Path, list[str]] = {}
         for image in projects.image_files(paths):
-            folders.setdefault(Path(image).parent, []).append(image)
+            folders.setdefault(projects.grouped_as(image)[1], []).append(image)
         names: set[str] = set()
         for folder, images in folders.items():
             name = projects.safe_name(folder.name)
@@ -122,7 +122,7 @@ def _add(project: Project, fields: dict[str, Any]) -> Project:
         return project
     brain = fields.get("brain") or ""
     if not isinstance(brain, str):
-        raise EditError("The edit's brain must be a text.")
+        raise EditError("The edit's brain must be a string.")
     return projects.add_images(project, paths, brain)
 
 
@@ -179,18 +179,6 @@ def _merge(project: Project, fields: dict[str, Any]) -> Project:
     return projects.move_images(project, images, into) if images else project
 
 
-def _split(project: Project, fields: dict[str, Any]) -> Project:
-    brain = _brain(project, fields)
-    held = project.brains[brain].images
-    start = _text(fields, "from")
-    if start not in held:
-        raise EditError(f"Brain {brain} has no image {start}.")
-    to = _text(fields, "to")
-    if to in project.brains:
-        raise EditError(f"A brain is already called {to}.")
-    return projects.move_images(project, held[held.index(start) :], to)
-
-
 def _remove(project: Project, fields: dict[str, Any]) -> Project:
     return projects.remove_images(project, _texts(fields, "images"))
 
@@ -233,7 +221,6 @@ EDITS: dict[str, Callable[[Project, dict[str, Any]], Project]] = {
     "order": _order,
     "rename": _rename,
     "merge": _merge,
-    "split": _split,
     "remove": _remove,
     "assign": _assign,
     "unassign": _unassign,

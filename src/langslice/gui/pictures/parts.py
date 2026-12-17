@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
     from langslice.core.pictures.canvas import PlacementLayers
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.gui.pictures.drawing import Opened
 
@@ -72,7 +72,7 @@ PAPER_HATCH = Hatch((190, 64, 44))
 def placed_layers(
     opened: Opened,
     state: Stack,
-    section: Section,
+    section: SectionRecord,
     edge: int,
     channels: tuple[str, ...],
     highlight: tuple[str, ...] = (),
@@ -89,7 +89,7 @@ def placed_layers(
 
 
 def draw_parts(
-    opened: Opened, state: Stack, section: Section, edge: int, image: str = ""
+    opened: Opened, state: Stack, section: SectionRecord, edge: int, image: str = ""
 ) -> dict[Part, Image.Image]:
     """The tissue, borders and marks of the section's overlay, RGBA on one grid."""
     channels = (image,) if image else raw_channels(opened, section)
@@ -103,12 +103,12 @@ def draw_parts(
     return {
         Part.TISSUE: tissue,
         Part.BORDERS: border_layer(lines, ink),
-        Part.MARKS: mark_layer(_marked(opened, state, section, layers), hatch),
+        Part.MARKS: mark_layer(_marked(opened, section, layers), hatch),
     }
 
 
 def draw_regions(
-    opened: Opened, state: Stack, section: Section, edge: int, regions: tuple[str, ...]
+    opened: Opened, state: Stack, section: SectionRecord, edge: int, regions: tuple[str, ...]
 ) -> Image.Image:
     """RGBA on the parts' grid: the outlines of *regions* where the section meets them."""
     layers = placed_layers(
@@ -167,7 +167,7 @@ def mark_layer(area: npt.NDArray[np.bool_], hatch: Hatch) -> Image.Image:
 
 
 def _marked(
-    opened: Opened, state: Stack, section: Section, layers: PlacementLayers
+    opened: Opened, section: SectionRecord, layers: PlacementLayers
 ) -> npt.NDArray[np.bool_]:
     """The section's damage marks on the layers' pixel grid."""
     height, width = layers.borders.shape[:2]

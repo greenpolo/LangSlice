@@ -54,7 +54,7 @@ export function Start() {
         <div className="save-state" role="status">
           {failure ? <span className="bad-word">Change not saved</span> : !synced ? 'Reconnecting…' :
             saving ? 'Saving…' : <><span className="saved"><Icon name="check" size={15} />Saved locally</span>
-              <span className="unsaved">Check measurements</span></>}
+              <span className="unsaved">A measurement is not valid, so it was not saved</span></>}
         </div>
       </aside>
       <section className="setup-panel">
@@ -67,7 +67,7 @@ export function Start() {
         <div className="setup-scroll" key={step}>
           <div className="setup-content">
             {failure && <p className="said bad" role="alert">{failure}</p>}
-            {step === 'images' && <Brains view={view} home={home} />}
+            {step === 'images' && <Brains view={view} />}
             {step === 'registration' && <>
               <Experiment view={view} />
               <h2 className="setup-subhead">Registration steps</h2>
@@ -139,8 +139,8 @@ export function Handoff({ view }: { view: ProjectView }) {
           <div><strong>Default atlas</strong><span>{project.atlas} · {project.plane}</span></div>
           <div><strong>Steps</strong><span>{choices?.tasks.filter(t => project.tasks.includes(t.name)).map(t => t.label).join(', ') || 'None selected'}</span></div>
           {active.map(([name, a]) => <div key={name}><strong>{agentLabel(name)}</strong><span>{a.brains.join(', ')}</span></div>)}
-          {!!view.unassigned?.length && <div><strong>Excluded</strong><span>{view.unassigned.join(', ')}</span></div>}
-          {!!project.unsorted?.length && <div><strong>Unsorted</strong><span>{count(project.unsorted.length, 'image')} in no brain, left out</span></div>}
+          {!!view.unassigned?.length && <div><strong>Unassigned</strong><span>{view.unassigned.join(', ')}</span></div>}
+          {!!project.unsorted?.length && <div><strong>Unsorted</strong><span>{count(project.unsorted.length, 'image')} in no brain, not registered</span></div>}
         </div>
       </>}
       {problems.map(p => <p key={p} className="said bad">{p}</p>)}

@@ -40,6 +40,29 @@ def test_the_main_agent_builds_and_prepares_a_project(tmp_path: Path) -> None:
     assert (Path(folder) / "brains" / "F1" / "state.json").is_file()
 
 
+def test_a_brain_prepared_before_its_pixel_size_is_remade_until_it_holds_work(
+    tmp_path: Path,
+) -> None:
+    scans = tmp_path / "scans"
+    write_sections(scans)
+    folder = str(tmp_path / "Exp12")
+    _result(call(folder, "new", []))
+    _result(call(folder, "add", [str(scans), "--brain", "F1"]))
+    atlas = {"atlas_loader": lambda _name: AllenSlab()}
+    first = _result(call(folder, "prepare", [], **atlas))
+    assert first["brains"]["F1"]["remade"] is False
+    _result(call(folder, "set", ["--pixel-size-um", "5.6"]))
+    again = _result(call(folder, "prepare", [], **atlas))
+    assert again["brains"]["F1"]["remade"] is True and again["failed"] == {}
+    history = next((Path(folder) / "brains" / "F1" / "sections").glob("*/history.jsonl"))
+    written = json.loads(history.read_text(encoding="utf-8").splitlines()[-1]) | {"step": 1}
+    with history.open("a", encoding="utf-8") as lines:
+        lines.write(json.dumps(written) + "\n")
+    _result(call(folder, "set", ["--pixel-size-um", "2.8"]))
+    kept = _result(call(folder, "prepare", [], **atlas))
+    assert "pixel_size_um differ" in kept["failed"]["F1"]
+
+
 def test_refusals_say_what_to_do(tmp_path: Path) -> None:
     folder = str(tmp_path / "Exp")
     missing = call(folder, "show", []).to_dict()
@@ -51,3 +74,25 @@ def test_refusals_say_what_to_do(tmp_path: Path) -> None:
     assert (
         per_brain["error"]["code"] == "BAD_ARGUMENT" and "--brain" in per_brain["error"]["message"]
     )
+
+
+def test_a_slide_added_to_a_project_is_one_brain_of_its_scenes(tmp_path: Path) -> None:
+    """``add`` converts a slide's scenes into the project's ``converted`` folder and groups
+    them as the slide's brain; a file it cannot read is named in the warnings."""
+    import numpy as np
+    import tifffile
+
+    slide = tmp_path / "scans" / "BrainF.ome.tif"
+    slide.parent.mkdir()
+    with tifffile.TiffWriter(slide, ome=True) as tif:
+        for value in (50, 90, 130):
+            tif.write(np.full((40, 60), value, np.uint8), metadata={"axes": "YX"})
+    broken = tmp_path / "scans" / "F8.nd2"
+    broken.write_bytes(b"no")
+    folder = tmp_path / "Exp"
+    _result(call(str(folder), "new", []))
+    envelope = call(str(folder), "add", [str(slide), str(broken)]).to_dict()
+    assert envelope["ok"] and any("F8.nd2" in line for line in envelope["warnings"])
+    images = read_project(folder).brains["BrainF"].images
+    assert [Path(path).name for path in images] == [f"BrainF_s0{n}.ome.tif" for n in (1, 2, 3)]
+    assert all(Path(path).is_relative_to(folder / "converted") for path in images)

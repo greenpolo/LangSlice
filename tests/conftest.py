@@ -1,7 +1,7 @@
 """Keep the test jobs off the user's own LangSlice settings, caches and machine
 queues (the CPU queue's slots and the cache sharers live in a folder of the
-run), and
-make the job on the Allen slab they open (``images``).
+run, deleted when it ends), and make the job on the Allen slab they open
+(``images``).
 
 The settings are switched off before any test imports LangSlice, so the
 fixture imports LangSlice inside its body.
@@ -13,7 +13,9 @@ so a failure is a change in the code and never the luck of the draw;
 
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -23,12 +25,14 @@ from hypothesis import settings
 os.environ.setdefault("LANGSLICE_ATLAS_CACHE", "off")
 os.environ.setdefault("LANGSLICE_RECENT_JOBS", "off")
 os.environ.setdefault("LANGSLICE_RECENT_PROJECTS", "off")
+os.environ.setdefault("LANGSLICE_WINDOW", "off")
 os.environ.setdefault("LANGSLICE_SETTINGS", "off")
 os.environ.setdefault("LANGSLICE_CLAUDE_TRANSCRIPTS", "off")
 os.environ.setdefault("LANGSLICE_SERVICE", "off")
 os.environ.setdefault("LANGSLICE_MONITOR", "off")
 os.environ.setdefault("LANGSLICE_COMPILE", "off")
 _MACHINE_FILES = Path(tempfile.mkdtemp(prefix="langslice-test-machine-"))
+atexit.register(shutil.rmtree, _MACHINE_FILES, ignore_errors=True)
 os.environ.setdefault("LANGSLICE_SLOTS_FOLDER", str(_MACHINE_FILES / "slots"))
 os.environ.setdefault("LANGSLICE_SHARERS_FOLDER", str(_MACHINE_FILES / "sharers"))
 

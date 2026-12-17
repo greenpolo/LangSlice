@@ -19,7 +19,7 @@ from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import blocks
 from langslice.engines.atlas_average import averaged_image
-from langslice.engines.candidates import mask_for, section_mask, sections_of
+from langslice.engines.candidates import for_section, section_mask, sections_of
 from langslice.engines.devices import on_gpu, resolve_device
 from langslice.engines.emlddmm_fit.settings import (
     EXAMPLE,
@@ -44,7 +44,7 @@ from langslice.job.proposal import Proposal
 from langslice.job.proposals import Failed, Proposals
 from langslice.runtime import executor
 
-SORTING_NAMES = ("match_sd", "background_sd", "artifact_sd", "background_mean", "artifact_mean")
+MIXTURE_NAMES = ("match_sd", "background_sd", "artifact_sd", "background_mean", "artifact_mean")
 
 
 @plain_numbers
@@ -69,24 +69,26 @@ def emlddmm(
     plane: str = "held",
 ) -> Proposals:
     """emlddmm's joint fit of the placed *sections* (``slice_matching``: one 3-D affine, each
-    section's rigid motion in its plane and, with the warp, one 3-D warp), at their written
-    transforms, proposed per section and not written (*slot_um* is the slot grid along the slicing
-    axis: the section thickness, or about half the interval between neighbours). *fit* ``warp``
-    holds each section's motion and proposes its cut of the warp as its deformation; ``transform``
-    fits the motions alone and proposes each as the section's transform (folded into the
-    deformation of a section that holds one); ``both`` fits them together and proposes the whole
-    map as the deformation. *out_of_plane* lets the warp move points along the slicing axis too
-    (emlddmm's default); each section keeps the part in its plane, and
-    ``proposal.meta["off_plane_um"]`` says how far the map lies off it. *plane* ``held`` keeps the
-    stack's plane (``lock_slice_axis``); ``free`` fits it too, with ``fit`` ``both``: each proposal
-    is the section's map on the stack's found plane, a deformation held there (``at_position_mm``,
-    ``at_angles``) that moves the section when written (the stack's angles go in the same
-    ``job.write(..., angles=)``). *mask* weights each section's pixels in the fit (a
-    ``SectionMask`` or a fit-grid array, bool or 0..1; a dict ``{section id: mask}`` gives each
-    section its own); None weights every pixel alike. *match_sd*, *background_sd*, *artifact_sd*,
-    *background_mean* and *artifact_mean* set emlddmm's pixel classes (``sigmaM``, ``sigmaB``,
-    ``sigmaA``, ``muB``, ``muA``; None is its own). One fit over the whole stack, in the
-    engine service; a section left out of the stack is in ``.failed``.
+    section's rigid motion in its plane and, with the warp, one 3-D warp), from their written
+    transforms, as proposals per section not written. One fit over the whole stack, in the engine
+    service; a section left out of the stack is in ``.failed``.
+
+    - *slot_um*: the slot grid along the slicing axis, the section thickness or about half the
+      interval between neighbours.
+    - *fit*: ``warp`` holds each motion and proposes the section's cut of the warp as its
+      deformation; ``transform`` fits the motions alone and proposes each as the section's
+      transform (folded into a deformation the section holds); ``both`` fits them together and
+      proposes the whole map as the deformation.
+    - *out_of_plane*: the warp may move points along the slicing axis (emlddmm's default); each
+      section keeps the part in its plane and ``meta["off_plane_um"]`` says how far the map lies
+      off it.
+    - *plane*: ``held`` keeps the stack's plane (``lock_slice_axis``); ``free``, with *fit*
+      ``both``, fits it too, and each proposal is held at the found plane (``at_position_mm``,
+      ``at_angles``; write the angles in the same ``job.write(..., angles=)``).
+    - *mask*: weights each section's pixels (a ``SectionMask`` or a fixed image grid array, bool
+      or 0..1, or a dict ``{section id: mask}``); None weights every pixel alike.
+    - *match_sd*, *background_sd*, *artifact_sd*, *background_mean*, *artifact_mean*: emlddmm's
+      pixel classes (``sigmaM``, ``sigmaB``, ``sigmaA``, ``muB``, ``muA``; None is its own).
     """
     if fit not in FITS:
         raise RefusedError(
@@ -105,7 +107,7 @@ def emlddmm(
     held = sections_of(sections)
     ctx = held[0].context()
     given = (match_sd, background_sd, artifact_sd, background_mean, artifact_mean)
-    sorting = {name: value for name, value in zip(SORTING_NAMES, given, strict=True)}
+    mixture = {name: value for name, value in zip(MIXTURE_NAMES, given, strict=True)}
     ask = Ask(
         list(dict.fromkeys(section.id for section in held)),
         float(slot_um),
@@ -116,7 +118,7 @@ def emlddmm(
         masks={
             section.id: weights
             for section in held
-            if (weights := section_mask(mask_for(mask, section), section)[1]) is not None
+            if (weights := section_mask(for_section(mask, section), section)[1]) is not None
         },
     )
     stack = build_stack(ctx, ask)
@@ -129,7 +131,7 @@ def emlddmm(
         rigid=rigid,
         warp=warp,
         atlas_extent_um=_atlas_extent_um(ctx),
-        sorting=sorting,
+        mixture=mixture,
         free_plane=free,
         out_of_plane=bool(out_of_plane),
     )
@@ -150,7 +152,7 @@ def emlddmm(
         "slot_um": ask.slot_um,
         "warp_freedom": float(warp_freedom),
         "iterations": int(iterations),
-        "sorting": {name: value for name, value in sorting.items() if value is not None},
+        "mixture": {name: value for name, value in mixture.items() if value is not None},
         **({"out_of_plane": True} if out_of_plane else {}),
     }
     chosen = _chosen(stack, method)
@@ -198,7 +200,7 @@ def emlddmm(
                 settings=settings,
                 engine_settings=chosen,
                 engine_version=VERSION,
-                start="current" if section.applied is not None else "linear",
+                initial_transform="current" if section.applied is not None else "linear",
             )
         )
     return _proposals(made, stack.refused)
@@ -213,14 +215,15 @@ def emlddmm_plane(
     atlas_image: str = "nissl",
     iterations: int = 100,
 ) -> Proposals:
-    """emlddmm's own stack fit with the plane free and no warp, from the *sections*' written
+    """emlddmm's stack fit with the plane free and no warp, from the *sections*' written
     placements, as position proposals not written: the stack's cutting angles and each section's
-    position on them. Each proposal holds at the plane found (``proposal.at_position_mm``, and the
-    stack's pair as ``proposal.at_angles``; ``proposal.picture()`` draws the section there);
-    ``job.write(proposals, angles=proposals[0].at_angles)`` keeps it. *slot_um* is as for
-    :func:`emlddmm`. A gradient descent that ends where it began measured nothing: fits from
-    angles either side that end together are the answer. One fit over the whole stack, in the
-    engine service; a section left out of the stack is in ``.failed``.
+    position on them (*slot_um* as for :func:`emlddmm`).
+
+    Each proposal holds at the plane found (``at_position_mm``, the stack's ``at_angles``);
+    ``job.write(proposals, angles=proposals[0].at_angles)`` keeps it. A fit that ends where it
+    began has not converged: trust angles that fits started either side of them reach together.
+    One fit over the whole stack, in the engine service; a section left out of the stack is in
+    ``.failed``.
     """
     steps = check_iterations(iterations)
     held = sections_of(sections)
@@ -241,7 +244,7 @@ def emlddmm_plane(
         rigid=True,
         warp=False,
         atlas_extent_um=_atlas_extent_um(ctx),
-        sorting=dict.fromkeys(SORTING_NAMES),
+        mixture=dict.fromkeys(MIXTURE_NAMES),
         free_plane=True,
         out_of_plane=False,
     )
@@ -263,7 +266,7 @@ def stack_method(
     rigid: bool,
     warp: bool,
     atlas_extent_um: tuple[float, float, float],
-    sorting: Mapping[str, float | None],
+    mixture: Mapping[str, float | None],
     free_plane: bool,
     out_of_plane: bool,
 ) -> StackLDDMMRegistration:
@@ -271,7 +274,7 @@ def stack_method(
     section weighed as the gap it stands for (the warp's spread times sqrt(k), the warp's and the
     affine's steps times k, k the section's thickness over the slot spacing), the affine step scaled
     to the atlas's size and the slice step to the example's slice spacing; no rigid fit holds the
-    affine and the motions, no warp starts the velocity past every step. The sorting's None
+    affine and the motions, no warp starts the velocity past every step. The mixture's None
     values are the method's own spreads, the background 1 on a white slide (else 0) and the
     artifact 0 on a white slide (else the stack's quantile), the further channels 0.
     """
@@ -282,7 +285,7 @@ def stack_method(
     artifact = (0.0, *blank) if stack.white_slide else None
     defaults = StackLDDMMRegistration()
     match_sd, background_sd, artifact_sd, background_mean, artifact_mean = (
-        sorting[name] for name in SORTING_NAMES
+        mixture[name] for name in MIXTURE_NAMES
     )
     up = -np.asarray(stack.dy, np.float64)
     return StackLDDMMRegistration(

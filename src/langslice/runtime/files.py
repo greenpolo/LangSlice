@@ -1,5 +1,4 @@
-"""Files another process may hold open: replaced, locked and removed again,
-and the records of work other processes read."""
+"""Files another process may hold open: replaced, locked and removed again."""
 
 from __future__ import annotations
 
@@ -11,8 +10,7 @@ import shutil
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any, TypeVar
 
@@ -103,36 +101,25 @@ def _remove_again(
     retried(functools.partial(function, path))
 
 
-@dataclass(frozen=True)
-class Records:
-    """The records of one kind of work: one JSON file per piece in *folder*, written whole.
+@contextlib.contextmanager
+def scratch_folder(prefix: str, folder: str | os.PathLike[str] | None = None) -> Iterator[Path]:
+    """A new empty folder in *folder* (the system's temporary folder by default), removed with
+    what it holds when the block ends. Unlike ``tempfile.TemporaryDirectory`` it is made with
+    the permissions its parent passes on: on Windows ``mkdtemp``'s owner-only access list
+    shuts out a process the agent's sandbox runs with a restricted token, and an engine
+    writing there fails with "Access is denied"."""
+    import uuid
 
-    Each record names the process that does the work under ``pid``."""
-
-    folder: Path
-
-    def path(self, name: str) -> Path:
-        """The file of the record *name*."""
-        return self.folder / f"{name}.json"
-
-    def write(self, name: str, record: Mapping[str, Any]) -> None:
-        """Write the record *name* whole, making the folder when missing."""
-        write_json_atomic(self.path(name), dict(record))
-
-    def read(self, name: str) -> dict[str, Any] | None:
-        """The record *name*; None when there is none or it cannot be read."""
+    parent = Path(tempfile.gettempdir() if folder is None else folder)
+    while True:
+        made = parent / f"{prefix}{uuid.uuid4().hex[:12]}"
         try:
-            held = json.loads(self.path(name).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return held if isinstance(held, dict) else None
-
-    def names(self) -> list[str]:
-        """The names of every record in the folder."""
-        if not self.folder.is_dir():
-            return []
-        return [path.stem for path in self.folder.glob("*.json")]
-
-    def all(self) -> list[dict[str, Any]]:
-        """Every record that can be read, in no order."""
-        return [held for name in self.names() if (held := self.read(name)) is not None]
+            made.mkdir(parents=True)
+            break
+        except FileExistsError:
+            continue
+    try:
+        yield made
+    finally:
+        with contextlib.suppress(OSError):
+            remove_tree(made)

@@ -6,7 +6,6 @@ and names the fix whose bug it would have caught, or the decision it holds.
 
 from __future__ import annotations
 
-import re
 import warnings
 from typing import Any
 
@@ -14,9 +13,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import TOOLS, enabled
-from langslice.verbs.descriptions.description import DescriptionFacts
-from langslice.verbs.descriptions.render import declaration
 
 TASKS = ("position", "transform", "nonlinear")
 DOORS = ("mcp", "cli")
@@ -52,32 +48,3 @@ def test_a_job_is_settled_alike_however_it_is_made(tasks: list[str], facts: list
         saved = spec.model_dump()
         assert JobSpec.model_validate(saved) == spec
         assert JobSpec.model_validate(saved).model_dump() == saved
-
-
-def test_every_run_has_every_tool() -> None:
-    """24b396d8 and b2432c75: one answer to which tools a job has, and
-    restrictions are instructions: whatever the tasks, a door builds every
-    tool and the texts are worded for every tool."""
-    built = set(enabled(scripting=True))
-    assert built == set(TOOLS)
-
-
-@MANY
-@given(task_lists, st.sampled_from(DOORS))
-def test_no_tool_text_names_a_tool_the_door_lacks(tasks: list[str], door: str) -> None:
-    """c26bb202 and 8d105790: no sentence an agent reads names a tool its
-    door does not build. A tool whose name is an everyday word (``note``) is
-    left out, since the word alone names no tool."""
-    spec = made(tasks, [])
-    facts = DescriptionFacts.from_spec(spec, auto=True, door=door)
-    built = enabled(scripting=door == "cli")
-    lacking = [name for name in TOOLS if name not in built and "_" in name]
-    for name in built:
-        text = declaration(name, facts).doc
-        named = [other for other in lacking if re.search(rf"\b{other}\b", text)]
-        assert not named, (name, named)
-
-
-def test_the_full_set_of_tasks_is_a_job_and_settles_to_itself() -> None:
-    """8aea83fd: every task asked at once is a job whose tasks are all on."""
-    assert made(list(TASKS), []).active_tasks == list(TASKS)

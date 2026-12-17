@@ -1,8 +1,8 @@
 """Pixel work the in-tree engines share: area averaging, the placed atlas outline, the slide's
 level and colour, and sampling an image at points.
 
-STalign, emlddmm and SPOmiAlign each read a section on its fit grid (``section.image(name)``)
-and put it, or the atlas, on a grid of their own.
+STalign, emlddmm and SPOmiAlign each read a section on its fixed image grid
+(``section.image(name)``) and put it, or the atlas, on a grid of their own.
 """
 
 from __future__ import annotations
@@ -39,10 +39,10 @@ def slide_colour(stain: np.ndarray) -> tuple[float, ...]:
     return tuple(float(v) for v in np.median(border_pixels(stain), axis=0))
 
 
-def placed_outline(labels: np.ndarray, placed: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+def atlas_footprint(labels: np.ndarray, placed: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """True where the atlas's annotated plane (*labels* on its native pixels), moved by *placed*
-    (3 x 3, native pixels to fit-grid pixels), covers a fit-grid pixel (*size* is ``(width,
-    height)``).
+    (3 x 3, native pixels to fixed image grid pixels), covers a fixed image grid pixel (*size* is
+    ``(width, height)``).
     """
     inside = (np.asarray(labels) > 0).astype(np.uint8)
     moved = cv2.warpAffine(inside, np.asarray(placed)[:2], size, flags=cv2.INTER_NEAREST)

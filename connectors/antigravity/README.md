@@ -78,7 +78,7 @@ folder, with the launch prompt as its message:
 ```bash
 cd /data/brains/M04/langslice     # the job folder (made by `langslice job ... init`)
 agy -p "$(langslice job . launch | jq -r .result.prompt)" \
-  --agent register --model gemini-4-argon-high --output-format stream-json \
+  --agent register --output-format stream-json \
   > run.jsonl
 ```
 
@@ -100,7 +100,7 @@ command, so it runs outside the sandbox; an `mcp(langslice_mcp/*)` rule lets
 an agent call its tools without asking.
 Permissions live in one file, `~/.gemini/antigravity-cli/settings.json`, for
 every session (a headless `agy -p` cannot ask, so anything not allowed is
-denied). The settings these agents need, which the `setup` skill adds with
+denied). The settings the `register` agent needs, which the `setup` skill adds with
 this machine's paths:
 
 ```json
@@ -111,6 +111,8 @@ this machine's paths:
     "allow": [
       "mcp(langslice_mcp/*)",
       "command(langslice job)",
+      "command(langslice project)",
+      "command(langslice window)",
       "read_url(*)",
       "read_file(/path/to/LangSlice)",
       "read_file(/path/to/the/python/LangSlice/runs/on)",

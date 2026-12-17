@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 from dataclasses import dataclass
@@ -14,11 +15,12 @@ from PIL import Image, PngImagePlugin
 from langslice.core.sections import channels, images
 from langslice.core.sections.images import PREPROCESSED, SectionLook
 from langslice.core.sections.reading import (
-    prepare_image_for_vlm,
+    prepared_size,
     read_working_image,
 )
-from langslice.core.stack.section import Section
-from langslice.core.workspace import Workspace, write_whole
+from langslice.core.stack.section import SectionRecord
+from langslice.core.workspace import Workspace
+from langslice.runtime.files import atomic_file
 
 PREVIEW_LONG_EDGE = 512
 
@@ -29,7 +31,7 @@ _ROTATE_OPS = {
 }
 
 
-def drawn_look(record: Section, look: SectionLook) -> dict[str, Any]:
+def drawn_look(record: SectionRecord, look: SectionLook) -> dict[str, Any]:
     """*look* resolved on *record*: None is ``preprocessed``, made images add their ``digest``."""
     if look is not None and "image" not in look:
         return look
@@ -40,25 +42,25 @@ def drawn_look(record: Section, look: SectionLook) -> dict[str, Any]:
     return {"image": name, "digest": entry.digest}
 
 
-def look_token(ctx: Workspace, record: Section, look: SectionLook) -> str:
+def look_token(record: SectionRecord, look: SectionLook) -> str:
     """The render-cache slot of a look on *record*."""
     return json.dumps(drawn_look(record, look), sort_keys=True)
 
 
 def render_cache_key(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     *,
     long_edge: int,
     look: SectionLook = None,
 ) -> tuple[str, bool, int, int, str]:
     """The key a render is cached under: the section plus everything it shows."""
-    return (record.id, record.flip, record.rotation_deg, long_edge, look_token(ctx, record, look))
+    return (record.id, record.flip, record.rotation_deg, long_edge, look_token(record, look))
 
 
 def render_slice(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     *,
     long_edge: int = PREVIEW_LONG_EDGE,
     look: SectionLook = None,
@@ -86,7 +88,7 @@ def render_slice(
         return kept[1]
 
     source, file_px_per_px = ctx.working_source(record.id)
-    size = prepare_image_for_vlm(source, max_long_edge=long_edge).size
+    size = prepared_size(source.size, max_long_edge=long_edge)
     ctx.render_scale[key] = file_px_per_px * source.width / float(size[0])
     prepped = _look_image(ctx, record, drawn_look(record, look), size)
     rotate = _ROTATE_OPS.get(int(record.rotation_deg) % 360)
@@ -138,7 +140,8 @@ def _keep(path: Path, image: Image.Image, scale: float) -> None:
         image.save(held, format="PNG", pnginfo=info, compress_level=1)
     except (OSError, ValueError):
         return
-    write_whole(path, held.getvalue())
+    with contextlib.suppress(OSError), atomic_file(path) as handle:
+        handle.write(held.getvalue())
 
 
 def _gray(plane: Any) -> Image.Image:
@@ -148,7 +151,7 @@ def _gray(plane: Any) -> Image.Image:
 
 def _look_image(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     look: dict[str, Any],
     size: tuple[int, int],
 ) -> Image.Image:
@@ -172,7 +175,7 @@ def _look_image(
 
 def canvas_um_per_px(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     *,
     long_edge: int = PREVIEW_LONG_EDGE,
 ) -> tuple[float | None, str]:
@@ -192,7 +195,7 @@ def canvas_um_per_px(
 
 def shown_section(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     section: Image.Image,
     um_per_px: float,
     look: SectionLook = None,

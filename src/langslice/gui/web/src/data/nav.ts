@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-export type Tab = 'projects' | 'start' | 'viewer' | 'settings';
+export type Tab = 'projects' | 'start' | 'viewer';
 export const STEPS = ['images', 'registration', 'agents', 'launch'] as const;
 export type Step = typeof STEPS[number];
-const TABS: Tab[] = ['projects', 'start', 'viewer', 'settings'];
+const TABS: Tab[] = ['projects', 'start', 'viewer'];
 
 const read = () => new URLSearchParams(location.hash.slice(1));
 
@@ -24,7 +24,6 @@ export function go(next: Partial<typeof place>) {
   p.set('tab', place.tab);
   if (place.tab === 'start') p.set('step', place.step);
   else p.delete('step');
-  p.delete('view');
   history.replaceState(null, '', '#' + p.toString());
   for (const l of listeners) l();
 }

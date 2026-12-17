@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -15,9 +15,9 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import blocks
 from langslice.engines.atlas_average import averaged_image
 from langslice.engines.lddmm.engine import VERSION, LDDMMRegistration
-from langslice.engines.pixels import placed_outline
+from langslice.engines.pixels import atlas_footprint
 from langslice.engines.stain import AreaAverage, SlideTissueLevels
-from langslice.engines.stalign_fit.sorting import StalignSorting
+from langslice.engines.stalign_fit.mixture import StalignMixture
 from langslice.job.context import ToolContext
 from langslice.job.proposal import Proposal, digest_now
 from langslice.job.section import Section
@@ -43,7 +43,7 @@ SLICE = SliceSettings()
 def target_to_atlas(section: Section, um: float) -> np.ndarray:
     """4 x 4: target (z, row um, col um) -> atlas um, through the section's placement and plane."""
     to_um = blocks.planes_of(section).pixel_to_um()
-    from_grid = np.vstack([section.fit_to_native, [0.0, 0.0, 1.0]])
+    from_grid = np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
     m = to_um @ from_grid
     d_row, d_col = m[:, 1] / um, m[:, 0] / um
     n = np.cross(d_col, d_row)
@@ -72,12 +72,9 @@ def volume_image(source: Any, image: str) -> Image:
 def target(section: Section, section_image: str) -> tuple[Image, float]:
     """The section image as STalign's 3-D fit reads it (:class:`SlideTissueLevels`, then
     :class:`AreaAverage` to 10 um) in micrometres of the atlas at the section's placement, and the
-    micrometres of one fit-grid pixel."""
-    from langslice.job.atlas import Atlas
+    micrometres of one fixed image grid pixel."""
 
-    labels = Atlas(section.reach.run, section.reach.records).reslice(
-        section.slice_plane, "annotation"
-    )
+    labels = blocks.atlas_of(section).reslice(section.slice_plane, "annotation")
     inputs = RegistrationInputs(
         fixed=section.image(section_image),
         moving=labels,
@@ -90,7 +87,7 @@ def target(section: Section, section_image: str) -> tuple[Image, float]:
     fixed = inputs.fixed
     return Image(
         fixed.array, np.diag([scale, scale, 1.0]) @ fixed.affine
-    ), scale * section.mm_per_px
+    ), scale * section.spacing_mm
 
 
 def fitted_points(
@@ -101,10 +98,10 @@ def fitted_points(
     start: np.ndarray,
     atlas: Image,
 ) -> tuple[np.ndarray, dict[str, Any], str]:
-    """Every fit-grid pixel's atlas point (atlas um) under the 3-D-to-slice fit from *start*, the
-    fit's record and its device.
+    """Every fixed image grid pixel's atlas point (atlas um) under the 3-D-to-slice fit from
+    *start*, the fit's record and its device.
     """
-    sorting = StalignSorting(
+    weighting = StalignMixture(
         "classic",
         spreads=(SLICE.spread, SLICE.spread, SLICE.spread),
         background_mean=SLICE.background_mean,
@@ -117,8 +114,8 @@ def fitted_points(
         iterations=call.iterations,
         matching_sd=SLICE.spread,
         expand=SLICE.expand,
-        mixture=sorting,
-        starting_weight=sorting.starting_weight,
+        mixture=weighting,
+        starting_weight=weighting.starting_weight,
         refit_affine=True,
         affine_step_control=True,
         device=call.device,
@@ -142,6 +139,13 @@ class _SliceCall:
     kernel_um: float
     displacement_um: float
     iterations: int
+    volumes: dict[str, Image] = field(default_factory=dict[str, Image])
+
+    def volume(self, resolved: str) -> Image:
+        """The atlas image *resolved* as a volume, read once per call."""
+        if resolved not in self.volumes:
+            self.volumes[resolved] = volume_image(self.ctx.atlas.brainglobe, resolved)
+        return self.volumes[resolved]
 
     @property
     def settings(self) -> dict[str, Any]:
@@ -173,10 +177,10 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
     try:
         section = ctx.section(name)
         sid = section.id
-        digest = digest_now(section.reach, section.reach.records.get(sid))
-        resolved = blocks.resolved_name(section, call.atlas_image)
         if section.affine is None:
             raise RefusedError(RefusalCode.PRECONDITION, f"{sid} needs a transform first")
+        digest = digest_now(section.reach, section.reach.records.get(sid))
+        resolved = blocks.resolved_name(section, call.atlas_image)
         try:
             fixed, um = target(section, call.section_image)
         except ValueError as exc:
@@ -184,7 +188,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
                 RefusalCode.FIT_FAILED,
                 f"STalign cannot read {sid}: {exc}; the section keeps its placement.",
             ) from exc
-        gw, gh = section.fit_size
+        gw, gh = section.fixed_size
         try:
             found, record, device = fitted_points(
                 call,
@@ -192,16 +196,16 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
                 (gw, gh),
                 um,
                 target_to_atlas(section, um),
-                volume_image(ctx.atlas.brainglobe, resolved),
+                call.volume(resolved),
             )
         except ENGINE_FAILURES as exc:
             raise RefusedError(
                 RefusalCode.FIT_FAILED, f"STalign failed: {type(exc).__name__}: {exc}"
             ) from exc
         points = found.reshape(gh, gw, 3)
-        tissue = placed_outline(
+        tissue = atlas_footprint(
             blocks.moving_image(section, "annotation").array,
-            blocks.placed_matrix(section),
+            blocks.moving_to_fixed(section),
             (gw, gh),
         )
         inside = points[tissue] if tissue.any() else points.reshape(-1, 3)

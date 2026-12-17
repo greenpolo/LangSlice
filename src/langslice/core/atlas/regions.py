@@ -300,16 +300,6 @@ class RegionSet:
         return tuple(region.side for region in self.entries)
 
     @property
-    def whole_ids(self) -> frozenset[int]:
-        """The ids (with descendants) of the entries that name no side."""
-        return frozenset(
-            int(value)
-            for region in self.entries
-            if region.side is None
-            for value in region.ids.tolist()
-        )
-
-    @property
     def roots(self) -> frozenset[int]:
         """The id each entry names, its descendants left out."""
         return frozenset(region.root for region in self.entries)
@@ -321,7 +311,7 @@ class RegionSet:
         """
         sides = set(self.sides)
         if len(sides) != 1:
-            raise ValueError("regions merge when there is one at least and all name the same side")
+            raise ValueError("merging needs at least one region, all on the same side")
         side = next(iter(sides), None)
         ids = self.ids
         called = name or "+".join(region.name for region in self.entries)

@@ -17,8 +17,8 @@ that reading.
 Tools return data, no interpretation in any payload. The job statement carries
 what a good registration is and how a person judges it (every visible structure
 of a section on its atlas region, judged by looking at the atlas borders over
-the section), the job, a short "How to work" that holds for every run, the
-facts no tool call shows sooner, and the rules `submit` enforces. "How to work"
+the section), the job, a short "How to work" that holds for every run, and the
+facts no tool call shows sooner. "How to work"
 says, after Nash (2026-12-03): looking is the only test of correctness; a
 distinct structure the section shows and the atlas at its place does not means
 the position or the cutting angle is wrong, to be fixed before fitting further;
@@ -33,12 +33,10 @@ method; it is guidance, not enforcement.
 
 ## Not negotiable
 
-- Gates are constraints, not coaching: a refusal states the numbers that caused
-  it; a failed `submit` neither writes nor ends the run.
+- A refusal states the numbers that caused it.
 - One transform representation: every stored transform and fit payload carries
   `physical` (shift, turn, scale and shear about a pivot) next to the six
   normalized numbers.
-  A value left out keeps the current one.
 - Corrections are data: positions, flips, rotations, angles and transforms are
   proposals on the state; the user's image files are never modified.
 - The order follows the positions: a position write numbers the stack by
@@ -61,7 +59,7 @@ new images are most of a run's cost. Therefore:
   message would open a new turn.
 - Several tool calls per model turn: one call's history cost instead of one per
   tool; they run together, the job held as each needs it (the tool pipeline's
-  `_hold_job`). One `prompt_cache_key` per session.
+  `_hold_job`).
 - Rows are compact (`core.stack.status.compact_rows`): null and empty fields are
   absent from every payload.
 - Prefix caching is not content addressing: a byte-identical picture appended

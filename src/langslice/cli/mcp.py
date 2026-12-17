@@ -13,8 +13,8 @@ def add_mcp_parser(
 ) -> None:
     p = subparsers.add_parser(
         "mcp",
-        help="Serve the registration tools over MCP (stdio) to a host that brings its "
-        "own model, such as Claude Desktop",
+        help="Serve the registration tools over MCP (stdio) to an AI app: Claude Code, "
+        "Codex or Antigravity",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument(

@@ -11,7 +11,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
@@ -64,7 +64,7 @@ class Placed:
         """Whether the export writes its files (False: it lists them)."""
         return self.job.persist
 
-    def warp(self, section: Section) -> tuple[DeformableRecord | None, str | None]:
+    def warp(self, section: SectionRecord) -> tuple[DeformableRecord | None, str | None]:
         """The section's applied deformation and its stored folder, ``(None, None)`` without one;
         ``ValueError`` when the record it names cannot be read."""
         from langslice.core.stack.record_store import applied

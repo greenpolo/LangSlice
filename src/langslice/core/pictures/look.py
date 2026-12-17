@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.calibration import calibrate
 from langslice.core.geometry.landmarks import Landmarks
 from langslice.core.geometry.landmarks import context as landmark_context
@@ -28,7 +29,7 @@ from langslice.core.pictures.captions import (
     view_angles_label,
 )
 from langslice.core.pictures.frame import Rendered
-from langslice.core.pictures.layer import Layer, painted
+from langslice.core.pictures.layer import PaintLayer, painted
 from langslice.core.pictures.modes import LOOK_MODES
 from langslice.core.pictures.options import (
     Look,
@@ -52,7 +53,7 @@ from langslice.core.sections import images as images_
 from langslice.core.sections.channels import colour_words
 from langslice.core.sections.native import framed_window
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
-from langslice.core.stack.section import Angles, Section
+from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.core.workspace import Workspace
 
@@ -61,7 +62,6 @@ if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.record_store import RecordStore
 
-MODES: tuple[str, ...] = LOOK_MODES
 RENDERER = "look"
 WARP_CHOICES: tuple[str, ...] = ("applied", "none")
 FROM_FILE = " from the image file"
@@ -163,7 +163,7 @@ def restored(state: Stack, held: dict[str, Any]) -> Stack:
     return out
 
 
-def image_text(ws: Workspace, record: Section, name: str) -> str:
+def image_text(ws: Workspace, record: SectionRecord, name: str) -> str:
     """What section image *name* of *record* is, for a caption."""
     if images_.kind_of(ws, record, name) == images_.RAW:
         return "raw channel, as the file holds it"
@@ -179,7 +179,7 @@ def image_text(ws: Workspace, record: Section, name: str) -> str:
 
 def image_words(
     ws: Workspace,
-    record: Section,
+    record: SectionRecord,
     names: Sequence[str],
     image: str,
 ) -> tuple[str, str]:
@@ -190,7 +190,7 @@ def image_words(
     return image, f"section image {image} ({image_text(ws, record, image)})"
 
 
-def _orientation(record: Section) -> str:
+def _orientation(record: SectionRecord) -> str:
     turns = []
     if record.rotation_deg:
         turns.append(f"rotated {record.rotation_deg}")
@@ -199,7 +199,7 @@ def _orientation(record: Section) -> str:
     return f" ({', '.join(turns)})" if turns else ""
 
 
-def _registration_words(request: Look, record: Section) -> str:
+def _registration_words(request: Look, record: SectionRecord) -> str:
     """``, registration 3 (not held)``: the registration a picture draws, empty if none is named."""
     named = request.registration_of(record.id)
     if named is None:
@@ -208,11 +208,11 @@ def _registration_words(request: Look, record: Section) -> str:
     return f", registration {number} ({'held' if held else 'not held'})"
 
 
-def _where(record: Section) -> str:
+def _where(record: SectionRecord) -> str:
     return f"at {record.position_mm:.2f} mm{angles_label(record.angles)}"
 
 
-def _records(state: Stack, ids: Sequence[str]) -> list[Section]:
+def _records(state: Stack, ids: Sequence[str]) -> list[SectionRecord]:
     if not ids:
         return sorted(state.slices, key=lambda record: record.index_original)
     records = [state.by_id(str(name)) for name in ids]
@@ -256,14 +256,14 @@ def _recipe(
 def _marks(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     request: Look,
     image: Image.Image,
     frame: Frame,
     warp: DeformableRecord | None = None,
 ) -> list[dict[str, Any]]:
     """*record*'s landmarks and requested script layers painted on *image*; the layers' notes."""
-    layers: list[Layer] = [Landmarks(state, record, warp)]
+    layers: list[PaintLayer] = [Landmarks(state, record, warp)]
     if request.layers:
         layers.append(ScriptLayers(state, record, request.layers, ws, warp))
     notes = painted(image, frame, layers)
@@ -273,7 +273,7 @@ def _marks(
 def _section_picture(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     request: Look,
     long_edge: int,
     base: tuple[int, int] | None,
@@ -288,7 +288,7 @@ def _section_picture(
         try:
             picture, scale = framed_window(ws, record, look_, tuple(request.zoom), long_edge)
             enlarged = FROM_FILE + (f" (file pixels enlarged x{scale:.1f})" if scale > 1.05 else "")
-        except Exception:
+        except IMAGE_FAILURES:
             logger.warning(
                 "zoom of %s: the image file could not be read; drawn from its working copy",
                 record.id,
@@ -356,7 +356,7 @@ def _section_picture(
 def overlay_layers(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     request: Look,
     *,
     store: RecordStore | None = None,
@@ -388,9 +388,8 @@ def atlas_image(ws: Workspace, state: Stack, position_mm: float, long_edge: int)
 def _overlay_picture(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     request: Look,
-    long_edge: int,
     base: tuple[int, int] | None,
     store: RecordStore | None,
 ) -> Picture:
@@ -417,7 +416,7 @@ def _overlay_picture(
     shown = frame.size
     um = canvas.um_per_px
     base = base or shown
-    short, full = image_words(ws, record, names, picked)
+    _short, full = image_words(ws, record, names, picked)
     drawn = placed.facts.get("deformation_drawn")
     warp_words = (
         "deformation drawn: the section is warped onto the atlas, which keeps its place"
@@ -628,7 +627,7 @@ def _positioning(
     request.atlas_channels(ws)
     shown_words: dict[str, str] = {}
 
-    def look_of(record: Section) -> Any:
+    def look_of(record: SectionRecord) -> Any:
         names, image = request.shown_images(ws, record)
         shown_words.setdefault(record.id, image_words(ws, record, names, image)[0])
         return request.section_look(ws, record)
@@ -717,8 +716,8 @@ def look(
     picture's content size and scale when the request zooms; without them the unzoomed picture is
     measured first. *zoom_edge* is a positioning zoom's long edge.
     """
-    if request.mode not in MODES:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"mode must be one of {', '.join(MODES)}")
+    if request.mode not in LOOK_MODES:
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"mode must be one of {', '.join(LOOK_MODES)}")
     if request.warp not in WARP_CHOICES:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT, f"warp must be one of {', '.join(WARP_CHOICES)}"
@@ -783,9 +782,7 @@ def look(
     records = _records(state, request.sections)
     if request.mode == "section":
         return [_section_picture(ws, state, record, request, long_edge, base) for record in records]
-    return [
-        _overlay_picture(ws, state, record, request, long_edge, base, store) for record in records
-    ]
+    return [_overlay_picture(ws, state, record, request, base, store) for record in records]
 
 
 MAX_PLANES = 15
@@ -794,7 +791,7 @@ candidate positions, every tile at one scale (the atlas's micrometres per
 pixel, the section at its registered size)."""
 
 
-def section_size(record: Section) -> float:
+def section_size(record: SectionRecord) -> float:
     """The section's registered size over its physical size (1 without a transform); a mirrored
     transform's negative scale counts by its size."""
     held = record.transform.physical if record.transform is not None else None
@@ -907,7 +904,6 @@ def _base_um(recipe: dict[str, Any]) -> float | None:
 
 __all__ = [
     "Look",
-    "MODES",
     "RENDERER",
     "atlas_image",
     "changed_since",

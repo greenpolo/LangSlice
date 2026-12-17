@@ -3,7 +3,7 @@
 A raw image is a plane of the image file, never edited. A made image is
 produced from the section's others by a recipe or handed in by a script, and
 saved as an unoriented 8-bit gray PNG at the working copy's size with an entry
-in ``Section.images``. Files are never deleted: undo hides the entry, and a
+in ``SectionRecord.images``. Files are never deleted: undo hides the entry, and a
 name made again with other pixels gets a new file. ``preprocessed`` is written
 for every section when the job opens and is the default of every picture and fit.
 """
@@ -26,6 +26,7 @@ from typing import Any, Protocol, cast
 import numpy as np
 from PIL import Image
 
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.jsonable import JsonObject
 from langslice.core.sections.cells import DENSITY, cell_plane
 from langslice.core.sections.reading import (
@@ -35,10 +36,10 @@ from langslice.core.sections.reading import (
     adaptive_preprocess,
     coverage_weights,
     custom_appearance,
-    enhance_plane,
+    n4_correct,
 )
 from langslice.core.stack.images import ImageRef
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import ImageSettings, Workspace
 from langslice.runtime.files import atomic_file
@@ -243,9 +244,6 @@ def compact_recipe(recipe: Mapping[str, Any]) -> dict[str, Any]:
 
 def opening_source(settings: ImageSettings) -> dict[str, Any]:
     """The ``source`` of the opening ``preprocessed`` entry for a job of *settings*."""
-    host = settings.host_preprocessing
-    if host is not None:
-        return {"opening": "host", "settings": dict(host)}
     if settings.preprocess == "auto":
         return {"opening": "adaptive"}
     return {"opening": "plain"}
@@ -269,14 +267,9 @@ def opening_render(ws: Workspace, section_id: str) -> Image.Image:
     source, _factor = ws.working_source(section_id)
     image = source
     settings = ws.settings
-    if settings.preprocess == "auto" and settings.host_preprocessing is None:
+    if settings.preprocess == "auto":
         image = adaptive_preprocess(source)
     return image.convert("L")
-
-
-def is_opening(entry: ImageRef | None) -> bool:
-    """Whether *entry* (None: no entry, the opening is implied) is an opening image."""
-    return entry is None or "opening" in entry.source
 
 
 def digest_of(array: np.ndarray) -> str:
@@ -348,7 +341,7 @@ def write_file(
 
 def write_image(
     layout: ImageLayout,
-    section: Section,
+    section: SectionRecord,
     name: str,
     array: np.ndarray,
     source: JsonObject,
@@ -366,14 +359,14 @@ def raw_names(ws: Workspace, section_id: str) -> list[str]:
     return list(ws.channel_names(section_id))
 
 
-def image_names(ws: Workspace, section: Section) -> list[str]:
+def image_names(ws: Workspace, section: SectionRecord) -> list[str]:
     """Every image of *section*: raw channels, ``preprocessed``, then the made ones in order."""
     raw = raw_names(ws, section.id)
     made = [PREPROCESSED, *(name for name in section.images if name != PREPROCESSED)]
     return [*raw, *(name for name in made if name not in raw)]
 
 
-def kind_of(ws: Workspace, section: Section, name: str) -> str | None:
+def kind_of(ws: Workspace, section: SectionRecord, name: str) -> str | None:
     """``raw``, ``made`` or None (no such image on the section)."""
     if name in raw_names(ws, section.id):
         return RAW
@@ -435,7 +428,7 @@ def raw_plane(ws: Workspace, section_id: str, name: str) -> np.ndarray:
     return _cached(ws, (section_id, f"raw:{name}"), plane)
 
 
-def entry_of(section: Section, name: str) -> ImageRef | None:
+def entry_of(section: SectionRecord, name: str) -> ImageRef | None:
     """The made image *name*'s entry (None for ``preprocessed`` is the opening image itself)."""
     return section.images.get(name)
 
@@ -469,7 +462,7 @@ def plane_of(
     return _cached(ws, (section_id, f"file:{entry.file}:{entry.digest}"), lambda: _read_png(path))
 
 
-def image_plane(ws: Workspace, section: Section, name: str) -> np.ndarray:
+def image_plane(ws: Workspace, section: SectionRecord, name: str) -> np.ndarray:
     """:func:`plane_of` for a section."""
     return plane_of(ws, section.id, section.images, name)
 
@@ -490,7 +483,7 @@ class ImageView:
         return {"name": self.name, "kind": self.kind, "file": self.file, "digest": self.digest}
 
 
-def read_image(ws: Workspace, section: Section, name: str) -> ImageView:
+def read_image(ws: Workspace, section: SectionRecord, name: str) -> ImageView:
     """Section image *name* of *section* (``ValueError`` for a name it lacks)."""
     kind = kind_of(ws, section, name)
     if kind is None:
@@ -523,13 +516,13 @@ def read_image(ws: Workspace, section: Section, name: str) -> ImageView:
     )
 
 
-def identity(ws: Workspace, section: Section, name: str) -> dict[str, Any]:
+def identity(ws: Workspace, section: SectionRecord, name: str) -> dict[str, Any]:
     """``{name, kind, digest}`` naming the image a fit reads, for its cache key and record."""
     view = read_image(ws, section, name)
     return {"name": name, "kind": view.kind, "digest": view.digest}
 
 
-def images_digest(section: Section) -> dict[str, str]:
+def images_digest(section: SectionRecord) -> dict[str, str]:
     """``{name: digest}`` of the section's made images, which a long verb compares for staleness."""
     return {name: entry.digest for name, entry in sorted(section.images.items())}
 
@@ -581,13 +574,13 @@ Enhance = Callable[[list[np.ndarray]], list[np.ndarray]]
 def n4_here(planes: list[np.ndarray]) -> list[np.ndarray]:
     """Correct 8-bit *planes* with N4 in this process, in turn, on ``ITK_THREADS`` threads."""
     with global_threads(simpleitk_threader(), ITK_THREADS):
-        return [enhance_plane(plane, n4=True) for plane in planes]
+        return [n4_correct(plane) for plane in planes]
 
 
 def n4_plane(plane: np.ndarray) -> np.ndarray:
     """Correct one 8-bit plane with N4: a worker process's task."""
     with global_threads(simpleitk_threader(), ITK_THREADS):
-        return enhance_plane(plane, n4=True)
+        return n4_correct(plane)
 
 
 def make(
@@ -655,10 +648,10 @@ def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str
     if not missing:
         return []
 
-    def one(section: Section) -> tuple[Section, ImageRef | None]:
+    def one(section: SectionRecord) -> tuple[SectionRecord, ImageRef | None]:
         try:
             return section, opening_entry(ws, layout, section.id)
-        except Exception:
+        except IMAGE_FAILURES:
             logger.warning("the opening image of %s could not be made", section.id, exc_info=True)
             return section, None
 
@@ -751,7 +744,6 @@ __all__ = [
     "image_names",
     "image_plane",
     "images_digest",
-    "is_opening",
     "kind_of",
     "make",
     "opening_entry",

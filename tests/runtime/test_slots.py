@@ -9,6 +9,7 @@ import os
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -105,3 +106,60 @@ def test_gpu_turn_releases_cached_memory_when_it_ends(tmp_path, monkeypatch) -> 
     with slots.gpu_turn("cpu"):
         pass
     assert emptied.call_count == 1
+
+
+def fake_cuda(free_gib: list[float]) -> Any:
+    """A torch whose one GPU of 16 GiB has ``free_gib[0]`` free and nothing cached."""
+    import types
+
+    cuda = types.SimpleNamespace(
+        is_available=lambda: True,
+        is_initialized=lambda: True,
+        empty_cache=lambda: None,
+        mem_get_info=lambda device: (int(free_gib[0] * machine.GIB), 16 * machine.GIB),
+        memory_reserved=lambda device: 0,
+        memory_allocated=lambda device: 0,
+    )
+    return types.SimpleNamespace(cuda=cuda)
+
+
+def test_a_gpu_turn_waits_for_memory_while_another_process_holds_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+    from dataclasses import replace
+
+    from filelock import FileLock
+
+    monkeypatch.setenv(slots.FOLDER_VARIABLE, str(tmp_path))
+    monkeypatch.setenv(slots.GPU_SLOTS_VARIABLE, "2")
+    monkeypatch.setattr(slots, "GPU_MEMORY", replace(slots.GPU_MEMORY, poll_s=0.02))
+    free = [1.0]
+    monkeypatch.setitem(sys.modules, "torch", fake_cuda(free))
+    with slots.gpu_turn("cuda") as alone:
+        assert alone.waited_s < 0.2
+    other = FileLock(str(tmp_path / "gpu.1.lock"), thread_local=False)
+    other.acquire()
+    threading.Timer(0.3, lambda: free.__setitem__(0, 8.0)).start()
+    with slots.gpu_turn("cuda") as waited:
+        assert waited.waited_s >= 0.25
+    other.release()
+
+
+def test_a_fit_takes_its_share_or_what_the_card_has_free(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    free = [12.0]
+    monkeypatch.setitem(sys.modules, "torch", fake_cuda(free))
+    assert slots.fit_bytes("cuda") == int(slots.GIB_PER_GPU_FIT * machine.GIB)
+    free[0] = 1.0
+    assert slots.fit_bytes("cuda") == int((1.0 - slots.GPU_MEMORY.spare_gib) * machine.GIB)
+    assert slots.fit_bytes("cpu") == int(slots.GIB_PER_GPU_FIT * machine.GIB)
+
+
+def test_a_gpu_slot_is_a_fit_and_what_its_process_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(slots.GPU_SLOTS_VARIABLE, raising=False)
+    monkeypatch.setattr(slots, "gpu_memory_gib", lambda: 15.9)
+    assert slots.gpu_slots() == 4
+    monkeypatch.setattr(slots, "gpu_memory_gib", lambda: 2.0)
+    assert slots.gpu_slots() == 1

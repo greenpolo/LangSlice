@@ -32,7 +32,8 @@ SCRIPT_MASK = "script"
 
 def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
     """*mask* as a fit takes it: ``("none", None)`` for None, or a ``SectionMask`` of *section* or a
-    fit-grid array (bool, or weights in 0..1) as ``("script", its weights)``; else ``BAD_ARGUMENT``.
+    fixed image grid array (bool, or weights in 0..1) as ``("script", its weights)``; else
+    ``BAD_ARGUMENT``.
     """
     from langslice.job.masks import as_section_mask
 
@@ -46,8 +47,6 @@ Plane = tuple[float | None, tuple[float, float] | None]
 
 def sections_of(sections: Any) -> list[Section]:
     """*sections* (a ``Section`` or a list, all of one job) as a list; else ``BAD_ARGUMENT``."""
-    from pathlib import Path
-
     from langslice.job.section import Section
 
     held = [sections] if isinstance(sections, Section) else list(sections)
@@ -213,11 +212,6 @@ def tell(line: str) -> None:
     """Write one progress line on standard error, flushed."""
     sys.stderr.write(line + "\n")
     sys.stderr.flush()
-
-
-def mask_for(value: Any, section: Section) -> Any:
-    """The section mask a fit of *section* takes: *value*, or its entry when it is a dict."""
-    return for_section(value, section)
 
 
 def for_section(value: Any, section: Section) -> Any:

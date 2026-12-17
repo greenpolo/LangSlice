@@ -15,7 +15,7 @@ from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
 from langslice.core.stack import record_store
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack, initial_positions
 from langslice.job.checkpoint import Checkpoints, Stamp, file_stamp, state_from_file
 from langslice.job.folder import recent
@@ -69,7 +69,7 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
         thickness_mm=spec.thickness_mm,
         spec=spec.to_dict(),
         slices=[
-            Section(
+            SectionRecord(
                 id=name,
                 index_original=index,
                 index_corrected=index,
@@ -407,7 +407,6 @@ class Job:
         if self._peeked is None:
             self._peeked = held
         self.state.replace_with(stack_from_json(loaded))
-        self.checkpoints.notify()
 
     def sync(self) -> dict[str, Any] | None:
         """Reload the state file if it changed on disk since this job last read or wrote it.
@@ -441,7 +440,6 @@ class Job:
             return None
         self.state.replace_with(stack_from_json(loaded))
         logger.info("Reloaded %s: it changed on disk", self.checkpoints.path)
-        self.checkpoints.notify()
         return held
 
     def snapshot(self) -> dict[str, Any]:

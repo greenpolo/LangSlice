@@ -17,7 +17,7 @@ import pytest
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import NOT_WRITTEN
 from tests.refusals import refused
-from tests.slab_job import POSITIONS, fit_affine, slab_job, write_numbers
+from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job, write_numbers
 
 FIRST, SECOND, THIRD = POSITIONS
 TURNED = [1.0, 0.02, 0.01, -0.02, 1.0, 0.03]
@@ -113,22 +113,20 @@ def test_the_stacks_angles_are_written_with_some_or_all_positions() -> None:
         assert len(write_numbers(job)) == steps + 1
 
 
-@pytest.mark.slow
 def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(FIRST)
         with refused(RefusalCode.BAD_ARGUMENT, match="matrix"):
             section.transform_from()
-        fit_affine(job, [FIRST])
+        place_affine(job, [FIRST])
         frame = job.section(FIRST)
         with refused(RefusalCode.BAD_ARGUMENT, match="make it at a candidate plane"):
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
 
 
-@pytest.mark.slow
 def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [FIRST])
+        place_affine(job, [FIRST])
         section = job.section(FIRST)
         flat = section.native_xy()
         facts = {"off_plane_um": {"median": 12.5, "max": 40.0}, "own_angles": [1.0, -2.0]}
@@ -173,3 +171,19 @@ def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() ->
         assert len(folders) >= 1 and len(list(folders[-1].glob("*.pkl"))) == 2 * len(sections)
         kept = Proposals.load(folders[-1], job)
         assert len(kept.items) == len(alone.items) and len(kept.failed) == 1
+
+
+def test_cutting_angles_with_one_sections_position_leave_the_others_where_they_were() -> None:
+    """Pairs round 4: angles written with one section's position move that section alone."""
+    with slab_job(positions=POSITIONS) as job:
+        names = list(POSITIONS)
+        before = {n: job.section(n).position_mm for n in names}
+        reply = job.write(
+            [job.section(names[0]).placed_at(before[names[0]] + 0.05)], angles=(2.0, 0.0)
+        )
+        held = job.status()["cutting_angles_deg"]
+        after = {n: job.section(n).position_mm for n in names}
+    assert reply.ok, reply
+    assert held == {"pitch": 2.0, "yaw": 0.0}
+    assert after[names[0]] == pytest.approx(before[names[0]] + 0.05)
+    assert after[names[1]] == pytest.approx(before[names[1]])

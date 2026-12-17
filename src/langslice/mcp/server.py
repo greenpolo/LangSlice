@@ -1,6 +1,6 @@
 """LangSlice tools for MCP hosts, with job folders and paged pictures.
 
-The host owns its conversation; LangSlice owns validated settings, tool gates and checkpoints."""
+The host owns its conversation; LangSlice owns validated settings, the tools and checkpoints."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ INSTRUCTIONS = (
 
 SHOW_STACK = (
     "Read a brain's opening-picture page (1-based): the whole stack, a page at a time.\n"
-    "        brain: the brain, needed once more than one is open."
+    "\nbrain: the brain, needed once more than one is open."
 )
 
 
@@ -393,7 +393,7 @@ class Door:
                 {"page": (int, ...), "brain": (str, "")},
                 read_only=True,
             ),
-            **{name: served_listing(name, DescriptionFacts(door="mcp")) for name in SERVED},
+            **{name: served_listing(name, DescriptionFacts()) for name in SERVED},
         }
         self.variants: list[DescriptionFacts] = []
         self.own: dict[tuple[str, DescriptionFacts], Listed] = {}

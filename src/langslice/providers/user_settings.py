@@ -1,5 +1,4 @@
-"""The user's settings file: the chosen connection, its agent model and where registration runs
-(``~/.langslice/settings.json``)."""
+"""The built-in agent's saved provider and model (``~/.langslice/settings.json``)."""
 
 from __future__ import annotations
 
@@ -9,8 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from langslice.providers.table import PROVIDERS, provider
-from langslice.runtime.files import write_json_atomic
+from langslice.providers.table import PROVIDERS, REASONING_EFFORTS, provider
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +17,6 @@ SETTINGS_FILE = "settings.json"
 VERSION = 1
 _OFF = frozenset({"", "0", "off", "false", "no", "none"})
 CONNECTIONS: tuple[str, ...] = tuple(item.name for item in PROVIDERS)
-REASONING: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 
 def settings_file() -> Path | None:
@@ -60,51 +57,15 @@ def read() -> dict[str, Any]:
         reasoning = entry.get("reasoning")
         out["agent"][connection] = {
             "model": model.strip() if isinstance(model, str) and model.strip() else None,
-            "reasoning": reasoning if reasoning in REASONING else None,
+            "reasoning": reasoning if reasoning in REASONING_EFFORTS else None,
         }
     return out
-
-
-def write(settings: dict[str, Any]) -> dict[str, Any]:
-    """Save *settings* (cleaned as :func:`read` does) whole, by a temporary file and a rename;
-    returns them."""
-    path = settings_file()
-    if path is None:
-        raise ValueError(f"Settings are off ({SETTINGS_ENV}).")
-    clean = empty()
-    if settings.get("connection") in CONNECTIONS:
-        clean["connection"] = settings["connection"]
-    for connection, entry in (settings.get("agent") or {}).items():
-        if connection in CONNECTIONS and isinstance(entry, dict):
-            model = entry.get("model")
-            clean["agent"][connection] = {
-                "model": model.strip() if isinstance(model, str) and model.strip() else None,
-                "reasoning": entry.get("reasoning")
-                if entry.get("reasoning") in REASONING
-                else None,
-            }
-    write_json_atomic(path, clean, indent=1, permissions=0o600)
-    return clean
 
 
 def model_string(connection: str, name: str) -> str:
     """*name* (a model id or a ``--model`` string) as ``linear run --model`` takes it for
     *connection*."""
     return provider(connection).model_string(name)
-
-
-def model_name(connection: str, model: str) -> str:
-    """A ``--model`` string of *connection* as its bare model id."""
-    return provider(connection).model_name(model)
-
-
-def agent_models() -> dict[str, dict[str, Any]]:
-    """Per connection, the agent models to offer (bare ids) and LangSlice's default (None for
-    none)."""
-    return {
-        item.name: {"models": list(item.agent_models), "default": item.agent_default}
-        for item in PROVIDERS
-    }
 
 
 def agent_choice(settings: dict[str, Any] | None = None) -> tuple[str, str | None] | None:

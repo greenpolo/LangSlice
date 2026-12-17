@@ -1,10 +1,9 @@
-"""Image ingest helpers for VLM preparation."""
+"""Section image reading, calibration tags, working copies and channel enhancement."""
 
 from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,8 +17,8 @@ Image.MAX_IMAGE_PIXELS = None
 
 _RESAMPLE_LANCZOS = Image.Resampling.LANCZOS
 
-DEFAULT_VLM_MAX_PIXELS = 12_000_000
-DEFAULT_VLM_MAX_LONG_EDGE = 4096
+DEFAULT_MAX_PIXELS = 12_000_000
+DEFAULT_MAX_LONG_EDGE = 4096
 
 
 _LENGTH_UM: dict[str, float] = {"nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6}
@@ -107,7 +106,6 @@ def adaptive_preprocess(image: Image.Image) -> Image.Image:
 
 AUTO_CLAHE_CLIP = 4.0
 AUTO_CLAHE_TILE = (8, 8)
-HOST_PREPROCESS_AUTO = "auto"
 
 
 WORKING_MIN_EDGE = 1536
@@ -258,34 +256,6 @@ def _blend_channels(
     return Image.fromarray(np.stack([out, out, out], axis=-1))
 
 
-def host_preprocess(
-    pages: list[np.ndarray], settings: Mapping[str, object] | None = None
-) -> Image.Image:
-    """The one grayscale image the agent is shown, from a host's exported pages.
-
-    *pages* are one snapshot's pages, one per channel; *settings* is None or
-    ``{"mode": "auto"}`` (another mode raises ``ValueError``). One page gives
-    :func:`adaptive_preprocess` of it; several give per-channel CLAHE blended
-    by squared tissue coverage, brightened. 8-bit RGB with three equal channels.
-    """
-    if not pages:
-        raise ValueError("No image pages to preprocess")
-    shapes = {np.asarray(page).shape[:2] for page in pages}
-    if len(shapes) != 1:
-        raise ValueError(f"All pages must share one size; got {sorted(shapes)}")
-    mode = HOST_PREPROCESS_AUTO if settings is None else settings.get("mode")
-    if mode not in (None, HOST_PREPROCESS_AUTO):
-        raise ValueError(
-            f"A host's channel blend must be {{'mode': 'auto'}}; got {settings!r}. "
-            "Open the job with host_preprocessing set to it, or to null."
-        )
-    if len(pages) == 1:
-        return adaptive_preprocess(_page_image(pages[0]))
-
-    channels = [_page_channel(page) for page in pages]
-    return _blend_channels(channels, coverage_weights(channels), clahe_clip=AUTO_CLAHE_CLIP)
-
-
 def coverage_weights(channels: list[np.ndarray]) -> list[float]:
     """Automatic channel weights: squared tissue coverage, normalized.
 
@@ -350,18 +320,14 @@ def read_working_pages(
 def working_size(
     path: str | Path,
     *,
-    pages: bool = False,
     min_edge: int = WORKING_MIN_EDGE,
     max_edge: int = WORKING_MAX_EDGE,
 ) -> tuple[tuple[int, int], float] | None:
     """``((width, height), file pixels per working pixel)`` :func:`read_working_image` would give.
 
-    With *pages*, that :func:`read_working_pages` would give. Read from the
-    header of a TIFF, PNG or JPEG; None for anything else.
+    Read from the header of a TIFF, PNG or JPEG; None for anything else.
     """
     try:
-        if pages and page_count(path) > 1:
-            return _pages_working_size(path, min_edge, max_edge)
         size: tuple[int, int] | None = None
         full_width = 0
         if Path(path).suffix.lower() in (".tif", ".tiff"):
@@ -400,41 +366,6 @@ def _tiff_level_size(path: str | Path, min_edge: int) -> tuple[tuple[int, int] |
     if len(shape) == 3 and shape[-1] not in (3, 4):
         return None, 0
     return (shape[1], shape[0]), full_width
-
-
-def _pages_working_size(
-    path: str | Path,
-    min_edge: int,
-    max_edge: int,
-) -> tuple[tuple[int, int], float]:
-    """The page size :func:`read_working_pages` gives a multi-page file, from the header."""
-    import tifffile
-
-    with tifffile.TiffFile(path) as handle:
-        series = handle.series[0] if handle.series else None
-        levels = list(series.levels) if series is not None else []
-        if (
-            series is not None
-            and len(levels) > 1
-            and len(series.axes) == 3
-            and series.axes.endswith("YX")
-        ):
-            full_width = int(levels[0].shape[-1])
-            chosen = levels[0]
-            for level in levels[1:]:
-                if max(level.shape[-2], level.shape[-1]) >= min_edge:
-                    chosen = level
-            height, width = (int(v) for v in chosen.shape[-2:])
-            return (width, height), full_width / float(width)
-        shape = tuple(int(v) for v in handle.pages[0].shape)
-    if len(shape) == 3 and shape[-1] not in (1, 3, 4):
-        raise ValueError(f"Unsupported page shape {shape}")
-    height, width = shape[0], shape[1]
-    full_width = width
-    if max(width, height) > max_edge:
-        scale = max_edge / float(max(width, height))
-        width, height = max(1, round(width * scale)), max(1, round(height * scale))
-    return (width, height), full_width / float(width)
 
 
 def _shrink_channel(channel: np.ndarray, max_edge: int) -> np.ndarray:
@@ -479,13 +410,10 @@ class IntensityRange:
     """How one page's FILE intensities map onto its 8-bit working planes.
 
     *low* becomes 0 and *high* 255 (an 8-bit page as it is; a 16-bit, integer
-    or float one from its own minimum to maximum). *dtype* and
-    ``dtype_min``/``dtype_max`` are the file's sample type and range.
+    or float one from its own minimum to maximum). *dtype* is the file's sample type.
     """
 
     dtype: str
-    dtype_min: float
-    dtype_max: float
     low: float
     high: float
 
@@ -498,19 +426,10 @@ class IntensityRange:
         return self.low + np.asarray(value, dtype=np.float64) / 255.0 * (self.high - self.low)
 
 
-def _intensity_range(
-    dtype: np.dtype, low: float, high: float, observed: tuple[float, float] | None = None
-) -> IntensityRange:
-    if dtype == np.bool_:
-        span = (0.0, 1.0)
-    elif dtype.kind in "ui":
-        info = np.iinfo(dtype)
-        span = (float(info.min), float(info.max))
-    else:
-        span = observed if observed is not None else (low, high)
+def _intensity_range(dtype: np.dtype, low: float, high: float) -> IntensityRange:
     if not high > low:
         high = low + 1.0
-    return IntensityRange(str(dtype), span[0], span[1], float(low), float(high))
+    return IntensityRange(str(dtype), float(low), float(high))
 
 
 def _array_range(page: np.ndarray) -> IntensityRange:
@@ -521,14 +440,14 @@ def _array_range(page: np.ndarray) -> IntensityRange:
     if array.dtype == np.uint8:
         return _intensity_range(array.dtype, 0.0, 255.0)
     low, high = float(array.min()), float(array.max())
-    return _intensity_range(array.dtype, low, high, (low, high))
+    return _intensity_range(array.dtype, low, high)
 
 
 def _pil_range(image: Image.Image) -> IntensityRange:
     if image.mode in ("I", "I;16", "I;16B", "I;32", "F"):
         array = np.asarray(image)
         low, high = float(array.min()), float(array.max())
-        return _intensity_range(array.dtype, low, high, (low, high))
+        return _intensity_range(array.dtype, low, high)
     if image.mode == "1":
         return _intensity_range(np.dtype(np.bool_), 0.0, 1.0)
     return _intensity_range(np.dtype(np.uint8), 0.0, 255.0)
@@ -610,14 +529,12 @@ def _n4_corrected(array: np.ndarray, tissue: np.ndarray | None) -> np.ndarray:
     return sitk.GetArrayFromImage(image / sitk.Exp(field)).astype(np.float32)
 
 
-def enhance_plane(plane: np.ndarray, *, n4: bool) -> np.ndarray:
-    """N4 bias-field correction of one 8-bit plane (SimpleITK); *n4* False keeps it.
+def n4_correct(plane: np.ndarray) -> np.ndarray:
+    """N4 bias-field correction of one 8-bit plane (SimpleITK).
 
     The result is scaled back to the plane's own mean inside the tissue, so a
     dim channel stays dim; outside the tissue the plane is kept.
     """
-    if not n4:
-        return plane
     array = plane.astype(np.float32) + 1.0
     tissue = plane > 15
     out = _n4_corrected(array, tissue if tissue.any() else None)
@@ -635,25 +552,19 @@ def custom_appearance(
     channel_weights: list[float] | None = None,
     clahe_clip: float = AUTO_CLAHE_CLIP,
     clahe_tiles: int = AUTO_CLAHE_TILE[0],
-    n4: bool = False,
 ) -> Image.Image:
     """The grayscale image an explicit appearance draws from raw planes (8-bit RGB, equal channels).
 
-    Each plane with weight above zero is optionally N4-corrected and
-    CLAHE-enhanced at *clahe_clip* over *clahe_tiles* x *clahe_tiles* tiles (0
-    = none), then the planes are blended by *channel_weights* (None =
+    Each plane is CLAHE-enhanced at *clahe_clip* over *clahe_tiles* x
+    *clahe_tiles* tiles (0 = none), then the planes are blended by *channel_weights* (None =
     :func:`coverage_weights`) and brightened.
     """
     weights = list(channel_weights) if channel_weights is not None else coverage_weights(planes)
     if len(weights) != len(planes):
         raise ValueError(f"Expected {len(planes)} channel weight(s); got {len(weights)}")
-    used = [
-        enhance_plane(plane, n4=n4) if weight > 0 else plane
-        for plane, weight in zip(planes, weights, strict=True)
-    ]
     tiles = max(1, int(clahe_tiles))
     return _blend_channels(
-        used,
+        planes,
         weights,
         clahe_clip=clahe_clip if clahe_clip > 0 else None,
         tile=(tiles, tiles),
@@ -692,10 +603,10 @@ def mask_box(
 def prepared_size(
     size: tuple[int, int],
     *,
-    max_pixels: int = DEFAULT_VLM_MAX_PIXELS,
-    max_long_edge: int = DEFAULT_VLM_MAX_LONG_EDGE,
+    max_pixels: int = DEFAULT_MAX_PIXELS,
+    max_long_edge: int = DEFAULT_MAX_LONG_EDGE,
 ) -> tuple[int, int]:
-    """The ``(width, height)`` :func:`prepare_image_for_vlm` gives an image of *size*."""
+    """*size* shrunk, aspect kept, to at most *max_pixels* and *max_long_edge*; never enlarged."""
     if max_pixels <= 0 or max_long_edge <= 0:
         raise ValueError("max_pixels and max_long_edge must be positive")
     width, height = int(size[0]), int(size[1])
@@ -710,14 +621,3 @@ def prepared_size(
         max(1, int(math.floor(width * scale_factor))),
         max(1, int(math.floor(height * scale_factor))),
     )
-
-
-def prepare_image_for_vlm(
-    image: Image.Image,
-    *,
-    max_pixels: int = DEFAULT_VLM_MAX_PIXELS,
-    max_long_edge: int = DEFAULT_VLM_MAX_LONG_EDGE,
-) -> Image.Image:
-    """Downsample an image for VLM use, keeping its aspect ratio and never upsampling."""
-    size = prepared_size(image.size, max_pixels=max_pixels, max_long_edge=max_long_edge)
-    return image if size == image.size else image.resize(size, _RESAMPLE_LANCZOS)

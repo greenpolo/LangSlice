@@ -1,11 +1,8 @@
-"""``anthropic-api``: Claude models through the Anthropic API with an API key.
+"""``anthropic-api``: Claude through the Anthropic API, on ADK's ``AnthropicLlm``.
 
-A thin layer over ADK's own ``AnthropicLlm``, which converts ADK requests to the Messages API. It
-adds the key (``ANTHROPIC_API_KEY``, else ``~/.langslice/anthropic_api_key``), reasoning effort
-as Claude's ``output_config.effort`` with adaptive thinking, readable reasoning (the API default
-on Opus 4.7 and later omits the thinking text, so ``display: "summarized"`` is asked for) and
-prompt caching (the system prompt and the newest message's last block are marked, so each turn
-reads the previous turn's prefix from the cache)."""
+It adds the key (``ANTHROPIC_API_KEY``, else ``~/.langslice/anthropic_api_key``), reasoning
+effort as ``output_config.effort`` with adaptive thinking, summarized thinking text (newer
+models omit it by default) and prompt caching on the system prompt and the newest message."""
 
 from __future__ import annotations
 
@@ -16,11 +13,10 @@ from typing import Any, ClassVar
 
 from google.adk.models.anthropic_llm import AnthropicLlm
 
-from langslice.providers.table import provider
+from langslice.providers.table import REASONING_EFFORTS, provider
 
 _PROVIDER = provider("anthropic-api")
 KEY_FILE = _PROVIDER.key_file_path()
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MAX_TOKENS = 16000
 _EPHEMERAL = {"type": "ephemeral"}
 
@@ -80,9 +76,10 @@ class AnthropicApiLlm(AnthropicLlm):
         )
         effort = self.reasoning_effort
         if effort and "output_config" not in kwargs:
-            if effort not in EFFORTS:
+            if effort not in REASONING_EFFORTS:
                 raise ValueError(
-                    f"Unknown reasoning effort {effort!r} for Claude: use one of {EFFORTS}"
+                    f"Unknown reasoning effort {effort!r} for Claude: "
+                    f"use one of {REASONING_EFFORTS}"
                 )
             kwargs["output_config"] = {"effort": effort}
             if not isinstance(kwargs.get("thinking"), dict):

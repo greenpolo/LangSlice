@@ -1,44 +1,24 @@
-"""Local setup operations for desktop hosts; responses never contain credentials.
-
-Configuration status is offline and is not an account validation. Saved API keys are loaded only
-where a model runs (:func:`load_credentials`).
-"""
+"""The built-in agent's model keys, loaded only where a model runs (:func:`load_credentials`)."""
 
 from __future__ import annotations
 
 import json
 import logging
 import os
-import tempfile
 from pathlib import Path
 from typing import Any
 
 import dotenv
 
-from langslice.providers.table import KEY_PROVIDERS, find
+from langslice.providers.table import PROVIDERS
 
 logger = logging.getLogger(__name__)
 
-_KEY_ENV = {p.name: p.key_env for p in KEY_PROVIDERS}
-
-
-_KEY_NAMES = " and ".join([", ".join(list(_KEY_ENV)[:-1]), list(_KEY_ENV)[-1]])
+_KEY_ENV = {p.name: p.key_env for p in PROVIDERS}
 
 
 def _credentials_path() -> Path:
     return Path.home() / ".langslice" / "provider_credentials.json"
-
-
-def _key_file_present(provider: str) -> bool:
-    """Whether the provider's key file holds a key."""
-    found = find(provider)
-    path = None if found is None else found.key_file_path()
-    if path is None:
-        return False
-    try:
-        return bool(path.read_text(encoding="utf-8").strip())
-    except OSError:
-        return False
 
 
 def _read_saved() -> dict[str, Any]:
@@ -65,49 +45,14 @@ def _read_keys() -> dict[str, str]:
             keys[provider] = key
         else:
             logger.warning(
-                "Skipping the saved API-key entry %r: not a provider key this version uses.",
+                "Skipping the saved API-key entry %r: no provider of that name.",
                 provider,
             )
     return keys
 
 
-def _api_status(provider: str, keys: dict[str, str]) -> dict[str, object]:
-    source = next((name for name in _KEY_ENV[provider] if os.getenv(name, "").strip()), None)
-    saved = bool(keys.get(provider)) or _key_file_present(provider)
-    return {
-        "configured": bool(source or saved),
-        "source": "environment" if source else "saved" if saved else None,
-        "validated": False,
-    }
-
-
-def save_api_key(provider: str, api_key: str) -> dict[str, object]:
-    """Atomically save a supported provider key with owner-only file permissions."""
-    if provider not in _KEY_ENV:
-        raise ValueError(f"API-key setup supports {_KEY_NAMES} only.")
-    key = api_key.strip()
-    if not key or any(character.isspace() or ord(character) < 32 for character in key):
-        raise ValueError("Enter a nonempty API key without whitespace or control characters.")
-    saved = _read_saved()
-    saved[provider] = key
-    path = _credentials_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary_name = tempfile.mkstemp(prefix=".provider_credentials-", dir=path.parent)
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump(saved, stream)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return _api_status(provider, {provider: key})
-
-
 def apply_saved_credentials() -> None:
-    """Load saved keys into this worker, respecting explicit environment settings."""
+    """Load saved API keys into ``os.environ``, never over a key already set there."""
     try:
         keys = _read_keys()
     except ValueError as exc:
@@ -120,22 +65,10 @@ def apply_saved_credentials() -> None:
 
 
 def load_credentials() -> None:
-    """The one place the model keys are loaded: a ``.env`` file's keys, then the keys saved by
-    setup.
+    """The one place the model keys are loaded: a ``.env`` file's keys, then the keys saved in
+    ``~/.langslice/provider_credentials.json``.
 
     An explicit environment setting wins. ``langslice linear run`` calls it; opening a job loads no
     key."""
     dotenv.load_dotenv()
     apply_saved_credentials()
-
-
-def connections() -> dict[str, Any]:
-    """Each connection's presence, checked offline, and the saved-key file's read error; no key is
-    in it."""
-    error = None
-    try:
-        keys = _read_keys()
-    except ValueError as exc:
-        keys, error = {}, str(exc)
-    providers = {provider: _api_status(provider, keys) for provider in _KEY_ENV}
-    return {"providers": providers, "credentials_error": error}

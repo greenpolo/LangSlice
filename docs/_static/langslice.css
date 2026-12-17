@@ -1167,6 +1167,14 @@ html[data-theme] .bd-content .bd-article img.ls-brain__photo {
   line-height: 1.7;
 }
 
+.ls-subtext p {
+  max-width: 62ch;
+  margin: 0.75rem 0 0;
+  color: var(--ls-muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
 .ls-hero ~ .admonition,
 section#langslice > .admonition {
   max-width: 62rem;
@@ -1195,4 +1203,19 @@ section#langslice > .admonition {
   .ls-brain__lines path {
     transition: none;
   }
+}
+
+.bd-content .bd-article figure.ls-diagram {
+  margin: 1.5rem 0;
+  max-width: 40rem;
+}
+
+.bd-content .bd-article figure.ls-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.bd-content .bd-article figure.ls-diagram .ls-diagram-main {
+  stroke: var(--pst-color-primary);
 }

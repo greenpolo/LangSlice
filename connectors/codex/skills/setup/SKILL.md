@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up LangSlice in Codex once the LangSlice plugin is installed: find the langslice program (on PATH, in conda or in a uv venv), put its folder on PATH, copy LangSlice's two registration agents and its command rules into Codex's folder, and add LangSlice's MCP server to Codex's config.toml. Use when the user asks to set up LangSlice, connect LangSlice, or install LangSlice's agents.
+description: Set up LangSlice in Codex once the LangSlice plugin is installed: find the langslice program (on PATH, in conda or in a uv venv), put its folder on PATH, copy LangSlice's registration agent and its command rules into Codex's folder, and add LangSlice's MCP server to Codex's config.toml. Use when the user asks to set up LangSlice, connect LangSlice, or install LangSlice's agents.
 ---
 
 # Set up LangSlice in Codex
@@ -158,10 +158,10 @@ everything else in the file as it is.
 
 Tell the user:
 
-1. Quit the Codex app completely and open it again: Codex reads PATH, its
-   agents, rules and settings when it starts.
-2. In a new chat, send: "Call LangSlice's start_job tool with no arguments
-   and tell me what it says." LangSlice answers that no job is named yet and
-   asks for an image folder; that answer means LangSlice is connected.
+1. "Quit the Codex app completely and open it again." Say only that; Codex
+   reads PATH, its agents, rules and settings when it starts, which the user
+   need not hear.
+2. In a new chat, ask: "Do you have LangSlice's start_job tool?" Yes means
+   LangSlice is connected.
 3. To register, ask Codex to register the brain in an image folder (the
    `register-brain` skill).

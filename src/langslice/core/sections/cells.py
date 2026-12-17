@@ -15,8 +15,7 @@ import numpy as np
 from langslice.core.geometry.image import Image
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
-    from langslice.core.stack.stack import Stack
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
 
 Units = Literal["px", "um"]
@@ -352,10 +351,6 @@ def _transform(channel: CellChannel, folder: str) -> np.ndarray | None:
     return np.asarray(given, np.float64)
 
 
-def _section_file_um(ws: Workspace, section_id: str) -> float | None:
-    return ws.calibration(section_id)[0]
-
-
 def _to_file_px(
     ws: Workspace,
     channel: CellChannel,
@@ -367,7 +362,7 @@ def _to_file_px(
     """*xy* in the channel's coordinates -> the section file's pixels."""
     points = np.asarray(xy, np.float64)
     matrix = _transform(channel, ws.image_folder)
-    section_um = _section_file_um(ws, section_id)
+    section_um = ws.calibration(section_id)[0]
     if matrix is not None:
         points = points @ matrix[:2, :2].T + matrix[:2, 2]
     elif units == "um":
@@ -540,12 +535,7 @@ def cell_plane(
             "sections that have one"
         )
     image, factor = ws.working_source(section_id)
-    return density_plane(cells, image.size, factor, _section_file_um(ws, section_id), kernel_um)
-
-
-def section_ids_of(state: Stack) -> list[str]:
-    """Every section's filename."""
-    return [section.id for section in state.slices]
+    return density_plane(cells, image.size, factor, ws.calibration(section_id)[0], kernel_um)
 
 
 def _string_values(value: object) -> list[str]:
@@ -560,7 +550,9 @@ def _string_values(value: object) -> list[str]:
     return []
 
 
-def image_channels(section: Section, name: str, seen: frozenset[str] = frozenset()) -> set[str]:
+def image_channels(
+    section: SectionRecord, name: str, seen: frozenset[str] = frozenset()
+) -> set[str]:
     """The cell channels image *name* was made from, through its recipe and blended images."""
     entry = section.images.get(name)
     if entry is None or name in seen:
@@ -583,7 +575,7 @@ def image_channels(section: Section, name: str, seen: frozenset[str] = frozenset
     return found
 
 
-def fitting_channels(section: Section, channels: Sequence[CellChannel]) -> list[str]:
+def fitting_channels(section: SectionRecord, channels: Sequence[CellChannel]) -> list[str]:
     """The cell channels the section's current registration was fitted on."""
     held: list[str] = []
     if section.transform is not None:
@@ -613,5 +605,4 @@ __all__ = [
     "mask_centroids",
     "match_files",
     "section_cells",
-    "section_ids_of",
 ]
