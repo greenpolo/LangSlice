@@ -11,9 +11,11 @@ nests them.
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Generic, TypeVar
 
 import cv2
 import numpy as np
@@ -23,6 +25,7 @@ from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.maps.section_maps import SectionMaps, section_frame, section_maps
 from langslice.core.pictures.layers import atlas_facts
+from langslice.runtime import executor
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -30,6 +33,7 @@ if TYPE_CHECKING:
     from langslice.job.exports.exporter import Placed
 
 SIDES = ("Left", "Right")
+_T = TypeVar("_T")
 Ring = list[list[float]]
 Polygon = list[Ring]
 
@@ -192,6 +196,48 @@ def section_outlines(placed: Placed, record: SectionRecord) -> SectionOutlines:
         inside=rings(maps.labels > 0, scale),
         regions=regions,
     )
+
+
+@dataclass(frozen=True)
+class Outlined(Generic[_T]):
+    """One section of an export that writes outlines: *value* is what its writer made of them,
+    None with *reason* when its record or image file could not be read."""
+
+    value: _T | None = None
+    reason: str = ""
+
+
+def outline_sections(
+    placed: Placed,
+    records: list[SectionRecord],
+    write: Callable[[SectionRecord, SectionOutlines], _T],
+) -> list[Outlined[_T]]:
+    """Trace each of *records* and hand its outlines to *write*, the sections side by side on
+    the machine's cores; the outcomes in the order of *records*.
+
+    ``placed.progress`` hears ``(0, total)`` first and ``(done, total)`` as each section is
+    written, whichever finishes first. An error of *write* is raised once every section is done.
+    """
+    total = len(records)
+    lock = threading.Lock()
+    finished = 0
+    placed.progress(0, total)
+    ontology_of(placed.workspace.atlas)
+
+    def work(record: SectionRecord) -> Outlined[_T]:
+        nonlocal finished
+        try:
+            outlines = section_outlines(placed, record)
+        except (OSError, ValueError) as exc:
+            outcome: Outlined[_T] = Outlined(None, str(exc))
+        else:
+            outcome = Outlined(write(record, outlines))
+        with lock:
+            finished += 1
+            placed.progress(finished, total)
+        return outcome
+
+    return executor.map(work, records)
 
 
 def _tree(ontology: Ontology, present: list[int]) -> dict[int, list[int]]:

@@ -26,7 +26,12 @@ from roifile import ROI_OPTIONS, ROI_TYPE, ImagejRoi
 
 from langslice.core.maps.section_maps import placement_problem
 from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
-from langslice.job.exports.region_outlines import Polygon, RegionOutline, section_outlines
+from langslice.job.exports.region_outlines import (
+    Polygon,
+    RegionOutline,
+    SectionOutlines,
+    outline_sections,
+)
 from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
@@ -152,20 +157,22 @@ class Fiji:
         written: list[str] = []
         images: dict[str, str] = {}
         regions = 0
-        placed.progress(0, len(records))
-        for done, record in enumerate(records, 1):
-            try:
-                outlines = section_outlines(placed, record)
-            except (OSError, ValueError) as exc:
-                skipped.append({"id": record.id, "reason": str(exc)})
-                placed.progress(done, len(records))
-                continue
+
+        def write_set(record: SectionRecord, outlines: SectionOutlines) -> tuple[Path, int]:
             path = folder / f"{layout.section_name(record.id)}.zip"
-            regions += write_roi_set(path, outlines.walk())
+            return path, write_roi_set(path, outlines.walk())
+
+        for record, outcome in zip(
+            records, outline_sections(placed, records, write_set), strict=True
+        ):
+            if outcome.value is None:
+                skipped.append({"id": record.id, "reason": outcome.reason})
+                continue
+            path, count = outcome.value
+            regions += count
             files.append((str(path), "fiji_rois"))
             images[str(path)] = str(Path(placed.workspace.image_path(record.id)))
             written.append(record.id)
-            placed.progress(done, len(records))
         return Written(
             path=str(folder),
             message=f"{len(written)} sections, {regions} regions",

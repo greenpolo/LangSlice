@@ -31,7 +31,8 @@ from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing
 from langslice.job.exports.region_outlines import (
     Polygon,
     RegionOutline,
-    section_outlines,
+    SectionOutlines,
+    outline_sections,
 )
 from langslice.job.imports.qupath import QUPATH_PROJECT_FILE, uri_path
 from langslice.runtime.files import atomic_file, write_json_atomic
@@ -99,14 +100,11 @@ def _region_feature(region: RegionOutline) -> dict[str, Any]:
     )
 
 
-def section_regions(
-    placed: Placed, record: SectionRecord, atlas_name: str
-) -> tuple[dict[str, Any], int]:
-    """One section's regions as a GeoJSON FeatureCollection, with how many regions it holds."""
-    outlines = section_outlines(placed, record)
+def section_regions(outlines: SectionOutlines, atlas_name: str) -> dict[str, Any]:
+    """One section's regions as a GeoJSON FeatureCollection."""
     sides = [_region_feature(region) for region in outlines.regions]
     top = _feature(outlines.inside, atlas_name, TOP_CLASS, {}, sides)
-    return {"type": "FeatureCollection", "features": [top]}, len(outlines.walk())
+    return {"type": "FeatureCollection", "features": [top]}
 
 
 def _file_uri(path: Path) -> str:
@@ -224,26 +222,33 @@ class QuPath:
         written: list[str] = []
         regions = 0
         by_id = {record.id: record for record in placed.state.in_order()}
-        done = 0
-        placed.progress(done, len(placed_ids))
+        paths = {
+            section_id: project.parent / "data" / str(entry) / REGIONS_FILE
+            for project, entries in targets.items()
+            for section_id, entry in entries
+        }
+
+        def write_regions(record: SectionRecord, outlines: SectionOutlines) -> int:
+            path = paths[record.id]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_json_atomic(path, section_regions(outlines, atlas_name), indent=None)
+            return len(outlines.walk())
+
+        traced = outline_sections(
+            placed, [by_id[section_id] for section_id in paths], write_regions
+        )
+        outcomes = dict(zip(paths, traced, strict=True))
         for project, entries in targets.items():
             files.append((str(project), "qupath_project"))
             files.append((str(_write_script(project.parent)), "qupath_script"))
-            for section_id, entry in entries:
-                done += 1
-                try:
-                    collection, count = section_regions(placed, by_id[section_id], atlas_name)
-                except (OSError, ValueError) as exc:
-                    skipped.append({"id": section_id, "reason": str(exc)})
-                    placed.progress(done, len(placed_ids))
+            for section_id, _entry in entries:
+                outcome = outcomes[section_id]
+                if outcome.value is None:
+                    skipped.append({"id": section_id, "reason": outcome.reason})
                     continue
-                path = project.parent / "data" / str(entry) / REGIONS_FILE
-                path.parent.mkdir(parents=True, exist_ok=True)
-                write_json_atomic(path, collection, indent=None)
-                files.append((str(path), "qupath_regions"))
+                files.append((str(paths[section_id]), "qupath_regions"))
                 written.append(section_id)
-                regions += count
-                placed.progress(done, len(placed_ids))
+                regions += outcome.value
         return Written(
             path=str(projects[0]),
             message=f"{len(written)} sections, {regions} regions",
