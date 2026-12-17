@@ -76,7 +76,7 @@ class Declared:
 
     def __init__(self, job: str | None) -> None:
         self.folder: str | None = None
-        self.variant = DescriptionFacts(auto=True, door="cli", uncapped=True)
+        self.variant = DescriptionFacts(auto=True, uncapped=True)
         self.verbs: tuple[str, ...] | None = None
         if job:
             self._open(job)
@@ -91,7 +91,6 @@ class Declared:
                 opened.spec,
                 auto=True,
                 door="cli",
-                brain_scale=opened.ctx.brain_scale,
             )
             self.verbs = tuple(opened.listed_verbs())
         finally:

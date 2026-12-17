@@ -407,7 +407,6 @@ class Job:
         if self._peeked is None:
             self._peeked = held
         self.state.replace_with(stack_from_json(loaded))
-        self.checkpoints.notify()
 
     def sync(self) -> dict[str, Any] | None:
         """Reload the state file if it changed on disk since this job last read or wrote it.
@@ -441,7 +440,6 @@ class Job:
             return None
         self.state.replace_with(stack_from_json(loaded))
         logger.info("Reloaded %s: it changed on disk", self.checkpoints.path)
-        self.checkpoints.notify()
         return held
 
     def snapshot(self) -> dict[str, Any]:
@@ -517,11 +515,16 @@ def _finite(value: Any) -> bool:
     """Whether every number in *value* (a number, a sequence, a model or a mapping of them) is
     finite; anything that is not a number passes."""
     import math
+    import numbers
+
+    import numpy as np
 
     if isinstance(value, bool) or value is None or isinstance(value, str):
         return True
-    if isinstance(value, (int, float)):
-        return math.isfinite(value)
+    if isinstance(value, numbers.Real):
+        return math.isfinite(float(value))
+    if isinstance(value, np.ndarray):
+        return _finite(value.tolist())
     if hasattr(value, "model_dump"):
         return _finite(value.model_dump())
     if isinstance(value, dict):

@@ -90,6 +90,21 @@ dependencies = [
     # providers/anthropic_api.py, on ADK's AnthropicLlm).
     "anthropic>=1.13",
     "httpx2",
+    # Slides, converted to OME-TIFF sections when images are added
+    # (langslice.core.sections.slides): bioio and its readers of CZI (GPL-3,
+    # through aicspylibczi), ND2, LIF, OME-TIFF and OME-Zarr; Bio-Formats for
+    # Olympus VSI (bioio-bioformats, GPL-2, through bffile and scyjava, which
+    # download a Java runtime and the Bio-Formats libraries on first use);
+    # tiffslide for Aperio SVS and Hamamatsu NDPI (3.0.1, the last release on
+    # Python 3.11, with tifffile under 2026.5.2 and zarr under 3.2).
+    "bioio>=3",
+    "bioio-czi",
+    "bioio-nd2",
+    "bioio-lif",
+    "bioio-ome-tiff",
+    "bioio-ome-zarr",
+    "bioio-bioformats",
+    "tiffslide>=3.0.1",
 ]
 
 [project.scripts]

@@ -81,10 +81,16 @@ def build_job_spec(
 
 def spec_from_args(args: argparse.Namespace, image_folder: str) -> JobSpec:
     """The spec the parsed job flags give, ``--registration`` not yet imported."""
+    from langslice.cli.converting import ConvertingLines
     from langslice.job.settings.spec import JobSpec
 
     registration = bool(getattr(args, "registration", None))
-    return JobSpec.make(image_folder, registration=registration, **values_from_args(args))
+    return JobSpec.make(
+        image_folder,
+        registration=registration,
+        progress=ConvertingLines(),
+        **values_from_args(args),
+    )
 
 
 def open_gui(spec: Any) -> None:
@@ -128,7 +134,7 @@ def run_linear(args: argparse.Namespace) -> None:
         print(
             f"Model: {args.model}"
             + (f"  Reasoning: {args.reasoning}" if args.reasoning else "")
-            + " (from the LangSlice window's Settings)"
+            + " (from ~/.langslice/settings.json)"
         )
     try:
         spec, _report = build_job_spec(args, args.image_folder)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import (
@@ -598,6 +598,7 @@ class JobSpec(Strict):
         inputs: Mapping[str, Any] | None = None,
         registration: bool = False,
         job_dir: str | os.PathLike[str] | None = None,
+        progress: Callable[[Any], None] | None = None,
         **settings: Any,
     ) -> JobSpec:
         """The spec of a new job, the one way every door makes it.
@@ -606,9 +607,17 @@ class JobSpec(Strict):
         (:func:`supplied_inputs`). *registration* says a linear registration made elsewhere will
         be imported: it supplies every section's placement, so inputs that do too are refused.
         *tasks* None takes :func:`default_tasks`. *settings* are any other fields, checked as
-        :meth:`from_dict` checks them (``ValueError``).
+        :meth:`from_dict` checks them (``ValueError``). A folder holding slides, with no
+        ``images`` given, lists its section images with each slide's sections converted into
+        the job folder (:func:`langslice.job.converting.folder_images`, *progress* hearing it).
         """
         folder = _absolute(image_folder)
+        if not settings.get("images") and os.path.isdir(folder):
+            from langslice.job.converting import folder_images
+
+            listed = folder_images(folder, job_dir, progress=progress)
+            if listed:
+                settings = {**settings, "images": listed}
         supplied = supplied_inputs(inputs or {})
         if registration:
             clashes = [key for key in REGISTRATION_SUPPLIES if supplied.get(key)]
@@ -623,7 +632,9 @@ class JobSpec(Strict):
                 "image_folder": folder,
                 "tasks": list(tasks)
                 if tasks is not None
-                else default_tasks(folder, supplied, registration=registration),
+                else default_tasks(
+                    folder, supplied, registration=registration, names=settings.get("images")
+                ),
                 "inputs": supplied,
                 **({} if job_dir is None else {"job_dir": _absolute(job_dir)}),
             }
@@ -709,25 +720,27 @@ def default_tasks(
     inputs: Mapping[str, object],
     *,
     registration: bool = False,
+    names: Mapping[str, str] | None = None,
 ) -> list[str]:
     """The tasks of a job whose ``tasks`` are not given, the same on every door.
 
     Every task is on unless the supplied answers settle it: ``position`` is off when
     ``inputs.positions`` names every section of *image_folder*, ``transform`` when
     ``inputs.transforms`` does, and both when a linear *registration* made elsewhere is given,
-    leaving ``nonlinear``, which nothing a host supplies settles.
+    leaving ``nonlinear``, which nothing a host supplies settles. *names* are the job's
+    listed section images, when it lists them.
     """
     if registration:
         return ["nonlinear"]
-    names: set[str] = set()
-    if os.path.isdir(image_folder):
+    sections: set[str] = set(names or {})
+    if not sections and os.path.isdir(image_folder):
         from langslice.core.sections.discovery import discover_slices
 
-        names = {os.path.basename(path) for path in discover_slices(os.fspath(image_folder))}
+        sections = {os.path.basename(path) for path in discover_slices(os.fspath(image_folder))}
 
     def supplied(key: str) -> bool:
         held = inputs.get(key)
-        return bool(names) and isinstance(held, Mapping) and names <= set(held)
+        return bool(sections) and isinstance(held, Mapping) and sections <= set(held)
 
     settled = {"position": supplied("positions"), "transform": supplied("transforms")}
     return [task for task in ALL_TASKS if not settled.get(task, False)]

@@ -127,7 +127,7 @@ class Atlas:
         try:
             if sections is None:
                 return AtlasPlanes.at(atlas, state.plane, position_mm, pitch_deg, yaw_deg)
-            records = [self._records.get(section) for section in sections]
+            records = [self._records.get(getattr(section, "id", section)) for section in sections]
             return AtlasPlanes.at(
                 atlas,
                 state.plane,
@@ -280,7 +280,7 @@ class Atlas:
         found, back = np.unique(held, return_inverse=True)
         named = self.tree.acronym
         words = np.array([named.get(int(region), "") for region in found.tolist()], dtype=object)
-        return words[back].reshape(held.shape)
+        return words[back.reshape(-1)].reshape(held.shape)
 
     @property
     def brainglobe(self) -> Any:

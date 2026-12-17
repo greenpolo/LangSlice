@@ -12,7 +12,7 @@ from PIL import Image
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
 from langslice.core.pictures import sheet as sheets
-from langslice.core.pictures.options import Look
+from langslice.core.pictures.options import Look, available_atlas_channels
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.section_layers import known_names
 from langslice.core.pictures.sizes import AUTO_RESOLUTION, MIN_RESOLUTION, clamp_resolution
@@ -153,7 +153,7 @@ def look_pictures(
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="atlas_opacity is between 0 and 1.")
     named = tuple(str(v) for v in _strings(request.layers, "layers"))
     if named:
-        _check_layers(job, request.mode, ids, named)
+        _check_layers(job, workspace, request.mode, ids, named)
     depth = request.depth
     if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="depth is a whole number, 0 or more.")
@@ -242,7 +242,9 @@ def _under_registrations(
     return trial, drawn, tuple(shown)
 
 
-def _check_layers(job: Job, mode: str, ids: Sequence[str], names: Sequence[str]) -> None:
+def _check_layers(
+    job: Job, workspace: Workspace, mode: str, ids: Sequence[str], names: Sequence[str]
+) -> None:
     if mode not in UNDER_MODES:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
@@ -251,12 +253,20 @@ def _check_layers(job: Job, mode: str, ids: Sequence[str], names: Sequence[str])
     held = known_names(job.state, ids)
     unknown = [name for name in names if name != "all" and name not in held]
     if unknown:
+        atlas_names = available_atlas_channels(workspace)
+        meant = [name for name in unknown if name in atlas_names]
+        hint = (
+            f" {', '.join(meant)} is an atlas layer: draw it with "
+            f"atlas_layers=[{', '.join(repr(name) for name in meant)}]."
+            if meant
+            else ""
+        )
         raise RefusedError(
             RefusalCode.NOT_FOUND,
             unknown=unknown,
             layers=held,
             message=f"No drawn section has a layer named {', '.join(unknown)}; "
-            f"the layers: {', '.join(held) or 'none'}.",
+            f"the layers: {', '.join(held) or 'none'}.{hint}",
         )
 
 

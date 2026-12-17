@@ -1,0 +1,13 @@
+.sheet {
+  padding: 0; width: min(760px, 94vw); max-height: min(660px, 92vh); color: var(--text);
+  background: var(--panel); border: 1px solid var(--tract); border-radius: 18px;
+  box-shadow: 0 24px 96px #0005, inset 0 1px #ffffff12;
+  overflow: hidden;
+}
+.sheet[open] { display: flex; flex-direction: column; animation: pane-in var(--dur-quick) var(--ease-out); }
+.sheet::backdrop { background: #08091177; backdrop-filter: blur(8px); }
+.sheet *, .sheet *::before, .sheet *::after { box-sizing: border-box; }
+.sheet-head { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5) var(--space-5) var(--space-4); border-bottom: 1px solid var(--line); }
+.sheet-title { margin: 0; color: var(--name); font-size: 21px; font-weight: var(--weight-strong); }
+.sheet-foot { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--line); }
+.sheet-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--size-sm); }

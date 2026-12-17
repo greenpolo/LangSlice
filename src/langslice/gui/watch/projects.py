@@ -10,8 +10,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.gui.watch.jobs import JobList, JobWatcher
+from langslice.job.converting import CONVERTED_DIR, Converting, describe_skipped, section_images
 from langslice.job.folder.layout import JOB_FILE
 from langslice.job.folder.recent import read, remember_project
 from langslice.job.project import (
@@ -31,6 +33,7 @@ from langslice.job.project import (
 MARK_S = 8.0
 MAX_RECENT = 40
 WRITE_TRIES = 3
+IGNORED_FILES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,33 @@ def changes(old: Project, new: Project, at: float) -> list[Mark]:
     return marks
 
 
+@dataclass(frozen=True)
+class Chosen:
+    """What a folder the person chose can be for a project: ``new`` (empty), ``project`` (it
+    holds the project *name*), ``occupied`` (it holds *items* files and no project) or
+    ``unreadable`` (it holds a project file that cannot be read, said in *error*)."""
+
+    folder: str
+    state: str
+    name: str = ""
+    items: int = 0
+    error: str = ""
+
+
+def chosen_folder(folder: str) -> Chosen:
+    """What the folder *folder* can be for a project; ``NotADirectoryError`` for a file."""
+    where = Path(os.path.abspath(os.path.expanduser(folder)))
+    if project_file(where).is_file():
+        try:
+            return Chosen(str(where), "project", name=read_project(where).name)
+        except (OSError, ValueError) as exc:
+            return Chosen(str(where), "unreadable", error=str(exc))
+    if where.exists() and not where.is_dir():
+        raise NotADirectoryError(f"{where} is not a folder")
+    items = 0 if not where.exists() else len(set(os.listdir(where)) - IGNORED_FILES)
+    return Chosen(str(where), "occupied" if items else "new", items=items)
+
+
 class PixelSizes:
     """Micrometres per pixel that image files record, each file reread only when it changed."""
 
@@ -105,6 +135,21 @@ class PixelSizes:
         }
 
 
+@dataclass
+class Conversion:
+    """The window's conversion of added slides (:meth:`ProjectWatch.convert`): whether it runs,
+    the file and scene it is on with the percent of that scene done, how many section images it
+    has given, and when it ended, the sources it left out and any error, in sentences."""
+
+    active: bool = False
+    file: str = ""
+    scene: str = ""
+    percent: int = 0
+    done: int = 0
+    left_out: str = ""
+    error: str = ""
+
+
 class ProjectWatch:
     """One project folder's file, reread when it changes (see the module text)."""
 
@@ -119,6 +164,7 @@ class ProjectWatch:
         self._stamp: tuple[int, int] | None = None
         self._mine: Project | None = None
         self.pixels = PixelSizes()
+        self.conversion = Conversion()
 
     def read(self) -> Project | None:
         """The project as its file now holds it (None when it cannot be read)."""
@@ -181,6 +227,55 @@ class ProjectWatch:
                 return written
             raise StaleProject(f"{project_file(self.folder)} kept changing; try again.")
 
+    def convert(
+        self,
+        paths: list[str],
+        then: Callable[[list[str]], Callable[[Project], Project]],
+        *,
+        start: Callable[[Callable[[], None]], None] | None = None,
+    ) -> None:
+        """Convert the slides and QuPath projects among *paths* into the project's ``converted``
+        folder in the background, then write ``then(images)`` (the edit adding the section images
+        they give). ``ValueError`` while a conversion runs. *start* runs the work (a new thread
+        when None); :attr:`conversion` says how it goes and the view carries it."""
+        with self.lock:
+            if self.conversion.active:
+                raise ValueError("Images are still being converted. Add more when they are done.")
+            self.conversion = Conversion(active=True)
+            self.version += 1
+
+        def work() -> None:
+            ended = Conversion(error="The conversion stopped; the window's log says why.")
+            try:
+                found = section_images(paths, self.folder / CONVERTED_DIR, progress=self._moved)
+                if found.images:
+                    self.write(then(found.images))
+                ended = Conversion(done=len(found.images), left_out=describe_skipped(found.skipped))
+            except IMAGE_FAILURES as exc:
+                ended = Conversion(error=str(exc) or type(exc).__name__)
+            finally:
+                with self.lock:
+                    self.conversion = ended
+                    self.version += 1
+
+        if start is None:
+            threading.Thread(target=work, name="langslice-convert", daemon=True).start()
+        else:
+            start(work)
+
+    def _moved(self, step: Converting) -> None:
+        """Note a conversion's progress, as a new view version when the percent moved."""
+        percent = round(step.fraction * 100)
+        file = Path(step.source).name
+        with self.lock:
+            held = self.conversion
+            if (held.file, held.scene, held.percent) == (file, step.scene, percent):
+                return
+            if held.file and (held.file, held.scene) != (file, step.scene):
+                held.done += 1
+            held.file, held.scene, held.percent = file, step.scene, percent
+            self.version += 1
+
     def view(self) -> dict[str, Any]:
         """The page's view of the project (the ``projects/<n>`` answer)."""
         with self.lock:
@@ -194,6 +289,7 @@ class ProjectWatch:
                 "error": self.error,
                 "marks": [asdict(m) for m in self.marks],
                 "now": now,
+                "conversion": asdict(self.conversion),
             }
         if project is None:
             return {**base, "project": None}
@@ -307,12 +403,24 @@ class ProjectList:
         with self.lock:
             return self._add(where)
 
-    def new(self, folder: str, name: str) -> int:
-        """Make a project in *folder* named *name*, and list it; its index."""
-        where = Path(os.path.abspath(os.path.expanduser(folder)))
+    def new(self, folder: str, name: str) -> tuple[int, bool]:
+        """Make a project in the empty *folder* named *name* (the folder's name when empty), or
+        list the project it already holds; its index and whether the folder held one already.
+        ``ValueError`` for a folder that holds other files, or a project file that is
+        unreadable."""
+        found = chosen_folder(folder)
+        if found.state == "project":
+            return self.open(folder), True
+        if found.state == "unreadable":
+            raise ValueError(found.error)
+        if found.state == "occupied":
+            raise ValueError(
+                f"{found.folder} already has files in it. Create a new folder and choose that."
+            )
+        where = Path(found.folder)
         new_project(where, name)
         with self.lock:
-            return self._add(where.resolve())
+            return self._add(where.resolve()), False
 
     def listing(self, jobs: JobList) -> list[dict[str, Any]]:
         """Each project's row on the Projects page."""

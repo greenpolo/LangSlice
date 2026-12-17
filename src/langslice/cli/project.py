@@ -11,9 +11,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from langslice.cli.converting import ConvertingLines
 from langslice.cli.job.envelope import Envelope, emit, stdout_to_stderr
+from langslice.cli.window import shown
 from langslice.core.refusal import RefusalCode
 from langslice.job import project as projects
+from langslice.job.converting import CONVERTED_DIR, describe_skipped, section_images
 from langslice.job.folder.layout import JobLayout
 from langslice.job.library_copy import make_copy, package_folder
 from langslice.job.project import Project
@@ -21,9 +24,10 @@ from langslice.job.settings.flags import load_json_arg
 
 COMMANDS = {
     "new": "make the project in FOLDER (made when missing): new [--name NAME]",
-    "show": "print the project",
-    "add": "add images or folders of images: add PATH [PATH ...] [--brain NAME]; "
-    "without --brain they are grouped into proposed brains",
+    "show": "print the project and what the LangSlice window shows now",
+    "add": "add images, slides, QuPath projects or folders of them: add PATH [PATH ...] "
+    "[--brain NAME]; each slide's sections and each QuPath image are converted into "
+    "FOLDER/converted first; without --brain they are grouped into proposed brains",
     "move": "move images to a brain (made when new): move IMAGE [IMAGE ...] --to BRAIN",
     "order": "put a brain's images in order: order BRAIN IMAGE [IMAGE ...]",
     "rename": "rename a brain: rename OLD NEW",
@@ -31,7 +35,7 @@ COMMANDS = {
     "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N or JSON] "
     "[--stain TEXT] [--registration FILE] [--notes TEXT] [--cells JSON] (the last four per "
     "brain) [--tasks position,transform,nonlinear] [--instructions TEXT] "
-    "[--exports quint,dmc-brainmap,abba]",
+    "[--exports quint,dmc-brainmap,abba,qupath]",
     "assign": "give a brain to an agent (made when new): assign BRAIN --agent NAME "
     "[--model M] [--effort E]",
     "prepare": "make or continue each brain's job folder from the project",
@@ -295,7 +299,7 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     except ValueError as exc:
         return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
     if command == "show":
-        return Envelope(result=described(where, project))
+        return Envelope(result={**described(where, project), "window": shown()})
     if command == "launch":
         with stdout_to_stderr():
             return launch(where, project, args.agent, atlas_loader=atlas_loader)
@@ -310,6 +314,13 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
         envelope = Envelope(result={**described(where, project), **made})
         envelope.warnings = [f"brain {name}: {why}" for name, why in made["failed"].items()]
         return envelope
+    warnings: list[str] = []
+    if command == "add":
+        with stdout_to_stderr():
+            found = section_images(args.paths, where / CONVERTED_DIR, progress=ConvertingLines())
+        args.paths = found.images
+        if found.skipped:
+            warnings.append(f"Left out: {describe_skipped(found.skipped)}")
     edits: dict[str, Callable[[], Project]] = {
         "add": lambda: projects.add_images(project, args.paths, args.brain),
         "move": lambda: projects.move_images(project, args.images, args.to),
@@ -328,7 +339,9 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
         written = projects.write_project(where, changed)
     except projects.StaleProject as exc:
         return Envelope.failure(RefusalCode.STALE_INPUT, str(exc))
-    return Envelope(result=described(where, written))
+    envelope = Envelope(result=described(where, written))
+    envelope.warnings = warnings
+    return envelope
 
 
 def run(args: argparse.Namespace) -> int:

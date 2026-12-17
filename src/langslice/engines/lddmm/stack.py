@@ -97,7 +97,8 @@ class StackLDDMMRegistration:
     iterations
         The steps at each level.
     moving_shrink_factors, fixed_shrink_factors
-        Each level's shrink factor per axis of the moving and the fixed image.
+        Each level's shrink factor per axis of the moving and the fixed image (the fixed
+        image's slices are never shrunk: its first factor is 1).
     learning_rate
         The velocity's step (``ev``).
     warp_start
@@ -196,6 +197,10 @@ class StackLDDMMRegistration:
         levels = len(self.iterations)
         if (len(self.moving_shrink_factors), len(self.fixed_shrink_factors)) != (levels, levels):
             raise ValueError("iterations and the shrink factors give one entry per level")
+        if any(factors[0] != 1 for factors in self.fixed_shrink_factors):
+            raise ValueError(
+                "the fixed slices are never shrunk: each fixed shrink factor is (1, n, n)"
+            )
         if self.dtype not in ("float64", "float32"):
             raise ValueError(f"dtype is float64 or float32; got {self.dtype!r}")
         started = time.perf_counter()

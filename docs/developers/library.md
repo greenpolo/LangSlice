@@ -60,7 +60,7 @@ Registration requirements still apply. See [tools](../reference/tools.md).
 Leaving the `with` block or calling `close()` waits for the picture writes.
 `submit(summary=..., notes=[...], interval_breaks=[...])` takes the submit
 tool's three arguments, all three required (`notes` and `interval_breaks` may
-be empty lists); it checks the job and writes the QuickNII and VisuAlign
+be empty lists); it ends the run and writes the QuickNII and VisuAlign
 exports, not the per-section maps.
 `export_maps(full_resolution=False)` writes the maps of placed sections at
 any point, submitted or not; `True` uses the source pixels.
@@ -247,6 +247,33 @@ returns it saved and numbered: `box` is in the picture's pixels above its
 caption band, `region` (an acronym, optionally with a side) zooms on that
 region's whole extent on an overlay instead. `picture` is a `Picture` (saved
 first when it is not) or a saved picture's number.
+
+### A registration in your own code: the fixed image space
+
+`section.fixed_space(size=None, square=False, fixed=("preprocessed",), moving=("nissl",), initial_transform=None)`
+returns a `FixedSpace`: the section's fixed image space (its reference image,
+`space.reference`), with the section images (`space.fixed`) and the atlas
+images resampled into it through the initial transform (`space.moving`) as
+float32 `(H, W)` arrays, and the atlas's label image resampled the same way
+(`space.labels`). The initial transform is the section's linear placement, or
+with its deformation (`initial_transform="current"`). The space is the
+section's fit grid, or `size` pixels on the long edge; `square=True` pads the
+short side, so the spaces of several sections stack into one batch.
+`space.mask(m)` resamples a `SectionMask` or an `AtlasMask`
+(`AtlasMask.damage(s)`, regions) into the space.
+
+A registration returns, per pixel `p = (x, y)` of the space, the point the
+moving image is sampled at: `space.proposal(affine=A)` for `A @ (x, y, 1)`
+(2x3, pixels of the space), `space.proposal(displacement_field=u)` for
+`p + u(p)` (`(H, W, 2)`, `(dx, dy)` pixels), or both for
+`A @ (x, y, 1) + u(p)`: torch's `grid_sample` convention in pixels. The
+proposal is the section's result, not written: an affine alone its in-plane
+transform, with a displacement field the whole transform as its deformation,
+its inverse computed by LangSlice and its folding (the share of pixels with a
+Jacobian determinant of 0 or less) in the record's diagnostics.
+`unfold=True` smooths a folding displacement field with widening Gaussians
+until every Jacobian determinant is at least 5% of the median. A space made
+before a write is stale after it (`STALE_INPUT` at `job.write`).
 
 ### A worked example
 
@@ -548,12 +575,14 @@ propose the warp.
 sorting="classic", artifact=False, match_sd=None, background_sd=None,
 artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,
 fit="warp", landmarks=False, landmark_sd_um=20, ...)` proposes STalign's LDDMM
-deformation of each section at its written placement, one section after
-another (`sorting` `classic`, `em` or `none`; the spreads and brightnesses of
-its classes, None for STalign's own). It only orders public stages:
+deformation of each section at its written placement, as many sections at
+once as the GPU has slots (one at a time without a GPU; `sorting` `classic`,
+`em` or `none`; the spreads and brightnesses of its classes, None for
+STalign's own). It only orders public stages:
 `register(sections, method, fixed=section_image, moving=atlas_image,
 moving_mask=<the section's damage left out>, initial_transform=<"current" on a
-bent section>, preprocess=StalignPreparation().steps)`, the method a
+bent section>, preprocess=StalignPreparation().steps,
+at_once=parallel_fits())`, the method a
 `LDDMMRegistration` per section with a `StalignSorting(sorting, spreads=...)`
 as its `mixture`. `StalignPreparation(slide=None, tissue=None,
 fixed_spacing_um=10, moving_spacing_um=50)` is `MaskMovingImage(keep_mask=False)`
@@ -874,8 +903,11 @@ job.write(model.proposals(), angles=model.angles)
   fit runs one step on 16 pairs and on the first alone: a loss whose value
   for a pair is not that pair's own (not `(m,)`, or changed by the rest of
   its batch, as an `(m, H, W)` sample channel times an `(m, 1, H, W)` image
-  is) is refused with `BAD_ARGUMENT`, and on a GPU the memory a pair adds
-  sizes the batches to one fit's share (2 GB). A fit or search that runs
+  is) is refused with `BAD_ARGUMENT`, and on a GPU the memory a pair adds,
+  its images among it, sizes each batch to one fit's share (2 GB), or to what
+  the card has free when the batch starts if that is less, so a search shares
+  the card with other processes instead of spilling into system memory (which
+  Windows does in place of an out-of-memory error). A fit or search that runs
   more than one batch or more than 20 s writes its progress to standard
   error (`[stackfit] <what>: batch 2/5, step 60/120, 41 s so far, about 63 s
   left`, at most every 20 s, and a `done` line), so a slow search can be
@@ -894,7 +926,10 @@ job.write(model.proposals(), angles=model.angles)
   inverse distance to that power.
 
 Run the loop inside `with langslice.gpu_turn(device):` to take a
-slot of the machine's GPU queue. On the lab PC the loop above takes about 9 s
+slot of the machine's GPU queue. A slot is one fit's 2 GB and the 1.5 GB a
+fitting process holds besides (CUDA and the atlas on the GPU), so a 16 GB card
+has four; while another process holds a slot, a turn waits until the card has
+that much free. On the lab PC the loop above takes about 9 s
 for 47 mouse sections at 50 um.
 
 ### Registration, stage by stage

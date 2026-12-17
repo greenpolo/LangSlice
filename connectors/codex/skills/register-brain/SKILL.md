@@ -1,6 +1,6 @@
 ---
 name: register-brain
-description: Set up and run a LangSlice registration of the brains in a LangSlice project (folders of histology section images to a BrainGlobe atlas): read or build the project, launch one registration subagent per agent of the project with its brains, then check and export the results. Use when the user asks to register, align or place brain sections in an atlas, or points to a LangSlice project.
+description: Set up and run a LangSlice registration of the brains in a LangSlice project (folders of histology section images to a BrainGlobe atlas): read or build the project, launch one registration subagent per agent of the project with its brains, then check and export the results. Use when the user asks to register, align or place brain sections in an atlas, points to a LangSlice project, or mentions the LangSlice window or workspace ("do you see the LangSlice workspace?", "what I have open").
 ---
 
 # Register brains with LangSlice
@@ -12,6 +12,14 @@ happens in the subagents, so each brain's work is recorded in its own folder and
 every write lands in its sections' histories, which put an earlier registration
 back; changes the user asks for go through another
 subagent run.
+
+The LangSlice window (`langslice gui`) and you share one picture: the project
+file, and `~/.langslice/window.json`, where the window records what the user is
+looking at (its page and step, the project, the brain and section open, the
+sections on screen). Read it with `langslice window`, or in `result.window` of
+`langslice project FOLDER show`: it tells you what "this brain" or "here" means.
+You can do everything the window does with `langslice project`; the window
+starts no run, so launching is yours (step 2).
 
 ## 1. The project
 
@@ -34,7 +42,14 @@ user added in the window but put in no brain; no agent registers them.
   project should go (a folder of theirs; `new` makes it), then `new`, `add`
   the images or folders (without `--brain` they are grouped into proposed
   brains by the name before the section number, else by folder) and `rename`
-  the brains to the names the user uses. Tell the user to check the brains in
+  the brains to the names the user uses. Slide files that hold several
+  sections (`.czi`, `.nd2`, `.lif`, `.vsi`, `.svs`, `.ndpi`, OME-Zarr,
+  multi-image OME-TIFF) and QuPath projects (a folder with `project.qpproj`)
+  are added the same way: `add` converts each section into its own OME-TIFF
+  in the project's `converted/` folder first (about half a minute per large
+  scan; the first `.vsi` downloads Java and Bio-Formats once), uses the pixel
+  size set in QuPath for a QuPath image, and names each file it left out in
+  `warnings`. Never convert slides yourself. Tell the user to check the brains in
   the LangSlice window before anything runs: they can drag images between
   brains there.
 
@@ -113,6 +128,12 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 - Look at the pictures the brain saved (`views/`, paths in `artifacts`) by opening them,
   and tell the user in plain words what looks right and what does not. If a
   picture and a number disagree, say so.
+- Check that the subagent kept to what was asked. Nothing in LangSlice refuses
+  a write for a step left out of `tasks` or for the user's instructions: they
+  reach the subagent as sentences, and you hold it to them. Each section's
+  `BRAIN_FOLDER/sections/<name>/history.jsonl` lists every registration it
+  held, so a kept position or transform that changed shows there. If one did,
+  tell the user and relaunch with a brief to put it back.
 - Changes the user asks for go through another subagent run on the brain's
   agent (step 2), with your brief of what to change after the launch prompt.
 - Comments the user left in the LangSlice window (its Review: a box drawn on
@@ -137,7 +158,7 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 Starting a brain from another program's registration is `set --brain NAME
 --registration FILE` (step 1).
 
-When the project's `exports` (`quint`, `dmc-brainmap`, `abba`, set with
+When the project's `exports` (`quint`, `dmc-brainmap`, `abba`, `qupath`, set with
 `set --exports`) or the user's message name software
 they will use the results in, prepare the results for it once a brain is
 submitted and you have checked it (step 3), without asking again, then tell
@@ -195,6 +216,24 @@ export writes the brain as it stands: after a correction, export again.
   ABBA (QuickNII dataset, or the registration file) and give it to `set
   --brain NAME --registration FILE` (step 1).
 
+- **QuPath.** Write each section's atlas regions as QuPath annotations.
+  Save this script as `scripts/export_qupath.py` in the brain folder:
+
+  ```python
+  import sys
+
+  import langslice
+
+  print(langslice.open_job(sys.argv[1]).export("qupath"))
+  ```
+
+  and run it with `langslice job BRAIN_FOLDER python scripts/export_qupath.py
+  BRAIN_FOLDER`. Sections that came from a QuPath project go back into that
+  project; the others into `exports/qupath/project.qpproj` in the brain
+  folder (`path` and `facts["projects"]` name them). Tell the user to open
+  the project in QuPath and run **Automate ‣ Project scripts ‣ LangSlice
+  regions** with **Run ‣ Run for project** in the script editor.
+
 The LangSlice documentation (https://langslice.readthedocs.io) has a page
-for each: QUINT, VERSO, DMC-BrainMap and ABBA. Point the user to the one
+for each: QUINT, VERSO, DMC-BrainMap, ABBA and QuPath. Point the user to the one
 they need.

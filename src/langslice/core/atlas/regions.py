@@ -300,16 +300,6 @@ class RegionSet:
         return tuple(region.side for region in self.entries)
 
     @property
-    def whole_ids(self) -> frozenset[int]:
-        """The ids (with descendants) of the entries that name no side."""
-        return frozenset(
-            int(value)
-            for region in self.entries
-            if region.side is None
-            for value in region.ids.tolist()
-        )
-
-    @property
     def roots(self) -> frozenset[int]:
         """The id each entry names, its descendants left out."""
         return frozenset(region.root for region in self.entries)

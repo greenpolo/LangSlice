@@ -2,12 +2,12 @@
 
 Registers histology sections to a BrainGlobe atlas from Claude Code, on the
 user's own Claude subscription (LangSlice never handles Claude credentials).
-The plugin is skills for the normal Claude Code session plus registration
-subagents that each register the brains a project gives them. It bundles LangSlice's MCP
-server (`.mcp.json`: the `langslice` executable with `mcp`, the server
-Claude Desktop uses, [`docs/agents/mcp.md`](../../docs/agents/mcp.md)), and
+The plugin is skills for the normal Claude Code session plus the `register`
+subagent, which registers the brains a project gives it. It bundles LangSlice's MCP
+server (`.mcp.json`: `langslice mcp`,
+[`docs/agents/mcp.md`](../../docs/agents/mcp.md)), and
 the skills use the `langslice job` command line to set a job up and check it
-([`docs/agents/cli.md`](../../docs/agents/cli.md)). A registration subagent
+([`docs/agents/cli.md`](../../docs/agents/cli.md)). The subagent
 never runs `langslice job`: it registers with the MCP tools and scripts of
 its own.
 
@@ -16,7 +16,7 @@ its own.
 LangSlice itself must be installed first (the conda environment of
 `environment.yml`). Claude Code must then find `langslice` on PATH: the MCP server runs `langslice mcp`, the hook runs
 `langslice`, and the skills run `langslice job`.
-Claude Desktop reads PATH from the login shell (`$SHELL -ilc`) on macOS and
+The Claude desktop app reads PATH from the login shell (`$SHELL -ilc`) on macOS and
 Linux, and from the user and system environment variables on Windows.
 
 In the Claude desktop app: Customize > Plugins > Add > Add marketplace >
@@ -57,7 +57,7 @@ The role split is deliberate. The main session owns everything around the
 registration (choices, job, checking, import and export with ABBA and other
 software); registration is always a subagent's. A subagent has one
 fixed system prompt, the same for every job; the job itself (LangSlice's
-job statement, the user's notes) is the message that launched them, made by
+job statement, the user's notes) is the message that launched it, made by
 `langslice job <folder> launch` and passed on unchanged. The job card
 (`AGENTS.md` in the job folder) is the subagent's reference.
 
@@ -66,7 +66,7 @@ user's reaches it (below): the launch message is all it is told.
 
 It starts with `start_job(image_folder=<folder>)`, named in the launch
 message, which also holds LangSlice's job statement for the job (the one its
-own agent gets) and the user's notes; they read the opening pictures with
+own agent gets) and the user's notes; it reads the opening pictures with
 `show_stack`. The launch message adds a paragraph on scripts: the job's own Python (made by `launch`), how to install a package
 into it, and how a script opens the job. Each launch
 message is also saved in the job's `logs/launches/`, and the hook checks the
@@ -83,13 +83,12 @@ write alone under the job folder's lock.
 
 ## Sandboxing
 
-Each agent has a strict `tools` allowlist, `model: inherit` and
-`omitClaudeMd: true` (the subagent starts without your user, project and local
-CLAUDE.md files; managed policy files still load).
+`register` has a strict `tools` allowlist
+(`mcp__plugin_langslice_langslice__*, Bash, Read, Write, Edit, WebFetch, WebSearch`),
+`model: inherit` and `omitClaudeMd: true` (it starts without your user,
+project and local CLAUDE.md files; managed policy files still load).
 
-- `register`: `mcp__plugin_langslice_langslice__*, Bash, Read, Write, Edit, WebFetch, WebSearch`.
-
-What a registration subagent sees of your own setup:
+What the subagent sees of your own setup:
 
 - Skills: none. Claude Code offers every user, project and plugin skill
   through the `Skill` tool (frontmatter `skills` only preloads; it restricts

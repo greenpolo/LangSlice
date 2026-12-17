@@ -175,7 +175,12 @@ class Regrid:
         initial = inputs.initial_transform or AffineTransform.identity(2)
         to_native = index_map(moving, initial, working)
         if to_native is None:
-            raise ValueError("Regrid reads the moving image through an affine")
+            raise ValueError(
+                "Regrid reads the moving image through an affine, and this initial transform "
+                'is not one: initial_transform="current" includes the warp the section holds. '
+                "Leave initial_transform at its default (the linear placement) to fit the "
+                "section again from its placement."
+            )
         height, width = grid_size[1], grid_size[0]
         yy, xx = np.indices((height, width), dtype=np.float64)
         coords = np.stack(

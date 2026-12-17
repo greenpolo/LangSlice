@@ -67,7 +67,7 @@ export function Start() {
         <div className="setup-scroll" key={step}>
           <div className="setup-content">
             {failure && <p className="said bad" role="alert">{failure}</p>}
-            {step === 'images' && <Brains view={view} home={home} />}
+            {step === 'images' && <Brains view={view} />}
             {step === 'registration' && <>
               <Experiment view={view} />
               <h2 className="setup-subhead">Registration steps</h2>

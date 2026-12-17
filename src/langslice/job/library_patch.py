@@ -41,7 +41,8 @@ def lines_of(path: Path | None) -> list[str]:
 
 
 def library_patch(copy: Path, release: Path) -> str:
-    """A unified diff of every file under *copy*'s subpackages against *release*'s."""
+    """A unified diff of every file under *copy*'s subpackages against *release*'s; a last line
+    without a newline is marked as git marks it, so the patch applies."""
     mine = files_under(copy)
     theirs = files_under(release)
     parts: list[str] = []
@@ -49,20 +50,26 @@ def library_patch(copy: Path, release: Path) -> str:
         old, new = lines_of(theirs.get(name)), lines_of(mine.get(name))
         if old == new:
             continue
-        parts.extend(
-            difflib.unified_diff(
-                old,
-                new,
-                fromfile="/dev/null" if name not in theirs else f"a/langslice/{name}",
-                tofile="/dev/null" if name not in mine else f"b/langslice/{name}",
-            )
-        )
+        for line in difflib.unified_diff(
+            old,
+            new,
+            fromfile="/dev/null" if name not in theirs else f"a/langslice/{name}",
+            tofile="/dev/null" if name not in mine else f"b/langslice/{name}",
+        ):
+            parts.append(line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n")
     return "".join(parts)
 
 
-def write_library_patch(logs_dir: Path) -> Path | None:
-    """Write ``library.patch`` in *logs_dir* when ``LANGSLICE_LIBRARY`` is set; never raises."""
+def write_library_patch(logs_dir: Path, job_folder: Path | None = None) -> Path | None:
+    """Write ``library.patch`` in *logs_dir* when the run has an agent's copy: the one
+    ``LANGSLICE_LIBRARY`` names, else the one recorded for *job_folder* at launch (a submit
+    through the MCP server, which runs the release). Never raises."""
     folder = os.environ.get(LIBRARY_ENV)
+    if not folder and job_folder is not None:
+        from langslice.job.library_copy import recorded_copy
+
+        recorded = recorded_copy(job_folder)
+        folder = str(recorded) if recorded is not None else None
     if not folder:
         return None
     try:

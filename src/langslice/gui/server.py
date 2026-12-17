@@ -20,9 +20,10 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from langslice.gui.dialogs import PICKS, DialogError, choose
 from langslice.gui.forms.export import ExportError, Exports, export_menu, reveal
+from langslice.gui.forms.looking import Looking, ViewError
 from langslice.gui.forms.projects import EditError, choices, edit, preview_add
-from langslice.gui.forms.settings import POSTS, Settings, SettingsError
 from langslice.gui.pictures.files import FileThumbs, ThumbError, edge_of
 from langslice.gui.pictures.parts import Part
 from langslice.gui.pictures.render import (
@@ -36,10 +37,10 @@ from langslice.gui.pictures.render import (
     edge_px,
 )
 from langslice.gui.watch.comments import CommentRow, CommentWatch
-from langslice.gui.watch.folders import listing as folder_listing
 from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.pointing import first_paragraph, pointed
-from langslice.gui.watch.projects import ProjectList
+from langslice.gui.watch.projects import ProjectList, chosen_folder
+from langslice.job.converting import has_slides
 from langslice.job.exports.abba import MAX_POINTS
 from langslice.job.folder.layout import JobLayout
 from langslice.job.review import ReviewError, add_comment, remove_comment
@@ -72,9 +73,11 @@ _ATLAS = re.compile(r"jobs/(\d+)/render/atlas/(\d+)")
 _EXPORT = re.compile(r"jobs/(\d+)/export(/reveal)?")
 _PROJECT = re.compile(r"projects/(\d+)(/run|/thumb)?")
 _PROJECT_EDIT = re.compile(r"projects/(\d+)/edit")
-PROJECT_POSTS = frozenset({"projects/new", "projects/open"})
+PROJECT_POSTS = frozenset({"projects/new"})
+WINDOW_POSTS = frozenset({"dialogs/pick", "view"})
 THUMB_EDGE = 200
 Answer = int | tuple[bytes, str] | tuple[bytes, str, int]
+Picker = Callable[[str, str], list[str]]
 _Route = Callable[[JobWatcher, re.Match[str], dict[str, list[str]]], Answer]
 HEADERS = {
     "Cache-Control": "no-store",
@@ -112,16 +115,18 @@ class GuiServer:
         jobs: JobList,
         *,
         port: int = 0,
-        settings: Settings | None = None,
         renders: RenderPool | None = None,
         exports: Exports | None = None,
         projects: ProjectList | None = None,
+        looking: Looking | None = None,
+        picker: Picker | None = None,
     ) -> None:
         self.jobs = jobs
         self.projects = projects if projects is not None else ProjectList()
+        self.looking = looking if looking is not None else Looking()
+        self.picker = picker if picker is not None else choose
         self.thumbs = FileThumbs()
         self.exports = _exports(exports)
-        self.settings = settings if settings is not None else Settings()
         self.renders = renders if renders is not None else RenderPool()
         self.token = secrets.token_urlsafe(24)
         self._comments: dict[Path, CommentWatch] = {}
@@ -200,8 +205,6 @@ class GuiServer:
                 return (STATIC / name).read_bytes(), kind
             if resource == "jobs":
                 return self._json({"jobs": self.jobs.listing(), "home": str(Path.home())})
-            if resource == "settings":
-                return self._json(self.settings.state())
             if resource == "exports":
                 return self._json({"formats": export_menu()})
             if resource == "projects":
@@ -209,8 +212,8 @@ class GuiServer:
                 return self._json({"projects": listed, "home": str(Path.home())})
             if resource == "projects/choices":
                 return self._json(choices())
-            if resource == "browse":
-                return self._browse(query)
+            if resource == "projects/folder":
+                return self._folder(query)
             project = _PROJECT.fullmatch(resource)
             if project is not None:
                 return self._project(int(project[1]), project[2] or "", query)
@@ -220,10 +223,11 @@ class GuiServer:
         except OSError:
             return 404
 
-    def _browse(self, query: dict[str, list[str]]) -> Answer:
-        """A folder's listing for the window's file browser; 400 for a path that is not a folder."""
+    def _folder(self, query: dict[str, list[str]]) -> Answer:
+        """What a folder the person chose can be for a project; 400 for a path that is not a
+        folder."""
         try:
-            return self._json(folder_listing(query.get("path", [""])[0]))
+            return self._json(asdict(chosen_folder(query.get("path", [""])[0])))
         except OSError as exc:
             return self._error(exc, 400)
 
@@ -254,15 +258,15 @@ class GuiServer:
         return self._json({**view, "index": index})
 
     def _project_post(self, resource: str, request: object) -> Answer:
-        """Make, open or edit a project; the project as it now stands, or ``{"error"}`` with 400."""
+        """Make or open a project, or edit one; the project as it now stands (``opened`` when a
+        new project was a folder that held one already), or ``{"error"}`` with 400."""
         fields = cast("dict[str, object]", request) if isinstance(request, dict) else {}
+        opened = False
         try:
             if resource == "projects/new":
-                index = self.projects.new(
+                index, opened = self.projects.new(
                     str(fields.get("folder") or ""), str(fields.get("name") or "")
                 )
-            elif resource == "projects/open":
-                index = self.projects.open(str(fields.get("folder") or ""))
             else:
                 match = _PROJECT_EDIT.fullmatch(resource)
                 index = int(match[1]) if match is not None else -1
@@ -274,13 +278,41 @@ class GuiServer:
                     if project is None:
                         return 404
                     return self._json({"counts": preview_add(project, fields)})
-                watch.write(edit(request))
+                paths = fields.get("paths")
+                if fields.get("op") == "add" and isinstance(paths, list) and has_slides(paths):
+                    watch.convert(
+                        [str(path) for path in paths],
+                        lambda images: edit({**fields, "paths": images}),
+                    )
+                else:
+                    watch.write(edit(request))
         except (EditError, OSError, ValueError) as exc:
             return (*self._json({"error": str(exc)}), 400)
         watch = self.projects.get(index)
         if watch is None:
             return 404
-        return self._json({**watch.view(), "index": index})
+        return self._json({**watch.view(), "index": index, "opened": opened})
+
+    def _pick(self, request: object) -> Answer:
+        """Open the system's file dialog the page asked for; the paths chosen (none when it was
+        cancelled), or ``{"error"}`` with 400 for a dialog LangSlice has not got and 500 for one
+        that could not be opened."""
+        fields = cast("dict[str, object]", request) if isinstance(request, dict) else {}
+        kind = str(fields.get("kind") or "")
+        if kind not in PICKS:
+            return (*self._json({"error": f"There is no dialog {kind!r}."}), 400)
+        try:
+            return self._json({"paths": self.picker(kind, str(fields.get("start") or ""))})
+        except DialogError as exc:
+            return (*self._json({"error": str(exc)}), 500)
+
+    def _view(self, request: object) -> Answer:
+        """Keep what the page shows in the window file, for the agent to read."""
+        try:
+            self.looking.report(request, self.projects, self.jobs)
+        except ViewError as exc:
+            return (*self._json({"error": str(exc)}), 400)
+        return self._json({"kept": True})
 
     def _job_route(self, resource: str, query: dict[str, list[str]]) -> Answer:
         """Answer a ``jobs/<n>/...`` route."""
@@ -430,7 +462,7 @@ class GuiServer:
     def post(
         self, raw_path: str, headers: Any, body: bytes | None
     ) -> int | tuple[bytes, str] | tuple[bytes, str, int]:
-        """A POST to a Settings, Export, review comment or project resource.
+        """A POST to an Export, review comment, project, dialog or view resource.
 
         It needs the token, ``Host``, an ``Origin`` of this server and a JSON body of at most
         :data:`MAX_BODY` bytes (:data:`MAX_PROJECT_EDIT` for project edits); other paths are GET
@@ -446,7 +478,7 @@ class GuiServer:
         comments = _COMMENTS.fullmatch(resource)
         project = resource in PROJECT_POSTS or _PROJECT_EDIT.fullmatch(resource) is not None
         if (
-            resource not in POSTS
+            resource not in WINDOW_POSTS
             and comments is None
             and not project
             and _EXPORT.fullmatch(resource) is None
@@ -467,20 +499,14 @@ class GuiServer:
             return 400
         if project:
             return self._project_post(resource, cast("object", request))
+        if resource == "dialogs/pick":
+            return self._pick(cast("object", request))
+        if resource == "view":
+            return self._view(cast("object", request))
         if comments is not None:
             index = int(comments.group(1))
             return self._comment(index, cast("object", request))
-        if resource not in POSTS:
-            return self._export_post(resource, cast("object", request))
-        try:
-            return self._json(self.settings.post(resource, request))
-        except SettingsError as exc:
-            return (*self._json({"error": str(exc)}), 400)
-        except OSError:
-            return (
-                *self._json({"error": "The settings could not be saved in ~/.langslice/."}),
-                500,
-            )
+        return self._export_post(resource, cast("object", request))
 
     def _comment(
         self, index: int, request: object
@@ -528,6 +554,7 @@ class GuiServer:
         self.thread.start()
 
     def close(self) -> None:
+        self.looking.close()
         self.http.shutdown()
         self.http.server_close()
         self.renders.close()

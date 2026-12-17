@@ -79,7 +79,6 @@ def build_tools(
         auto=level == AUTO_RESOLUTION,
         door=door,
         uncapped=scripting,
-        brain_scale=ctx.brain_scale,
     )
     box = ToolBox(
         job,

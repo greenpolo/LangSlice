@@ -42,6 +42,27 @@ class _Dwm(Protocol):
     ) -> int: ...
 
 
+class Picker:
+    """What the page calls through pywebview (``window.pywebview.api``): the system's own
+    dialogs, opened on this window."""
+
+    def pick(self, kind: str, start: str = "") -> list[str]:
+        """Open the dialog *kind* (:data:`langslice.gui.dialogs.PICKS`) beginning in *start*;
+        the paths chosen, none when it was cancelled."""
+        import webview
+
+        from langslice.gui.dialogs import PICKS
+
+        wanted = PICKS[kind]
+        found = webview.windows[0].create_file_dialog(
+            webview.FileDialog.FOLDER if wanted.folder else webview.FileDialog.OPEN,
+            directory=start if os.path.isdir(start) else "",
+            allow_multiple=wanted.many,
+            file_types=wanted.web_types(),
+        )
+        return [str(path) for path in found or ()]
+
+
 def _library(name: str) -> object:
     """Load one of Windows' libraries by name."""
     if sys.platform != "win32":
@@ -88,6 +109,7 @@ def main() -> int:
         height=height,
         min_size=MIN_SIZE,
         background_color=GROUND,
+        js_api=Picker(),
     )
     if window is None:
         raise RuntimeError("pywebview opened no window")

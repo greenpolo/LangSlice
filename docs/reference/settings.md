@@ -48,9 +48,9 @@ and discards its work.
 | [`plane`](#plane) | `coronal` | Cutting plane |
 | [`tasks`](#tasks) | all three, minus what `inputs` settles | What the agent does |
 | [`inputs`](#inputs) | none | What is already known per section |
-| [`position.*`](#position-settings) | | Section thickness and interval, spacing rule, guidance, notes |
+| [`position.*`](#position-settings) | | Section thickness, interval and start, guidance, notes |
 | [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, notes |
-| [`nonlinear.*`](#nonlinear-settings) | | Required deformation, notes |
+| [`nonlinear.*`](#nonlinear-settings) | | Notes |
 | [`facts`](#facts) | none | Free-text facts for the agent |
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
 | [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
@@ -253,8 +253,6 @@ mark, a mirrored section can be told only from an oblique cutting angle.
 The agent gives a section a deformation where it improves on the linear
 placement.
 
-## Agent mode
-
 ## Pictures
 
 | Key | Default | Flag | What it does |
@@ -277,9 +275,9 @@ chooses the model.
 
 | Key | Default | Flag | What it does |
 |---|---|---|---|
-| `model` | `gpt-6.1-sol`, or the model chosen in the LangSlice window's Settings | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
+| `model` | `gpt-6.1-sol`, or the model saved in `~/.langslice/settings.json` | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
 | `reasoning` | the provider's, or the effort saved with that model | `--reasoning low|medium|high|xhigh|max` | Reasoning effort, for models that expose one. |
-| `debrief` | on, on every door | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
+| `debrief` | on | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
 
 ## Folders
 
@@ -310,7 +308,8 @@ settings.
 | Variable | Default | What it does |
 |---|---|---|
 | `LANGSLICE_SLOTS_FOLDER` | `~/.cache/langslice/slots` | The folder of the machine's slots: a lock file per core (`cpu.<n>.lock`) and per GPU slot (`gpu.<n>.lock`), which every LangSlice process takes while it works (`langslice.gpu_turn` takes a GPU slot). |
-| `LANGSLICE_GPU_SLOTS` | the first GPU's memory over 2 GB | How many fits run on the GPU at once. |
+| `LANGSLICE_GPU_SLOTS` | the first GPU's memory over 3.5 GB (a fit's 2 GB and its process's 1.5 GB) | How many fits run on the GPU at once. |
 | `LANGSLICE_CPU_CORES` | the cores the process may use | The core count; `1` runs every section in turn, in the calling process. |
 | `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. |
 | `LANGSLICE_SERVICE_FOLDER` | `~/.cache/langslice/service` | The engine service's address, start lock and log. |
+| `LANGSLICE_LIBRARY` | unset | The folder holding a process's own copy of the library (its `langslice/`). The one engine service runs that process's fits in a worker process of the copy, which takes the fit's slots itself: one worker per copy content, shared by identical copies, a fresh one after an edit; at most four wait idle, each for up to five minutes. A copy that cannot load a fit fails it with the copy's file named. |

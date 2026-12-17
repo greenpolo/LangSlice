@@ -103,9 +103,8 @@ Register the brains in /data/exp12. Coronal sections, Allen mouse atlas. The sec
 ```
 
 Then check every section's overlay: the agent can be wrong.
-[Register brains](https://langslice.readthedocs.io/en/latest/register.html)
-walks through the window step by step, with what to prepare, how to check and
-correct a result, and the files you get.
+The [Tutorial](https://langslice.readthedocs.io/en/latest/register.html)
+walks through the window.
 
 ## More
 
