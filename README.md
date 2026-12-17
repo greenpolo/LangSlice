@@ -47,21 +47,19 @@ On Windows, the Claude desktop app's **Code** tab needs
 
 ### Option 2: Install it yourself
 
-**1. Create the conda environment.** Install
-[Miniforge](https://conda-forge.org/download/) if you do not have conda.
-Download LangSlice (`git clone https://github.com/greenpolo/LangSlice.git`, or
-download and unzip
-[the source archive](https://github.com/greenpolo/LangSlice/archive/refs/heads/main.zip))
-into a folder you keep. Open a terminal in that folder (on Windows, **Miniforge
-Prompt**) and run:
+**1. Install LangSlice.** With
+[Miniforge](https://conda-forge.org/download/), in a terminal (on Windows,
+**Miniforge Prompt**):
 
 ```bash
-conda env create -f environment.yml
+conda create -n langslice python=3.11 -y
+conda activate langslice
+pip install langslice
 ```
 
-On Windows with an NVIDIA GPU, install PyTorch's CUDA build as the
-[installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)
-shows.
+On Windows with an NVIDIA GPU, run
+`pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130`
+before `pip install langslice`.
 
 **2. Add the LangSlice plugin to your app.** The
 [installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html#connect-your-ai-app)
@@ -95,7 +93,7 @@ and its **Review** lets you box what is wrong on a section and hand the
 comments to the agent.
 
 <p align="center">
-  <img alt="The LangSlice window's Run page: four brains across the top, an agent warping five sections with FireANTs on the left above its activity log, and the sections it works on with their atlas outlines" src="docs/img/window/run.webp" width="780">
+  <img alt="The LangSlice window's Run page: four brains across the top, an agent warping five sections with FireANTs on the left above its activity log, and the sections it works on with their atlas outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/img/window/run.webp" width="780">
 </p>
 
 You can also skip the window and tell your agent what to register:

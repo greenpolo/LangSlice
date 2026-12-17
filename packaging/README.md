@@ -2,20 +2,15 @@
 
 ## Install from source
 
-Download and extract the repository source archive, open a terminal **in its
-root folder**, and run:
+In the root folder of a checkout or source archive:
 
 ```bash
 conda env create -f environment.yml
 ```
 
-The environment installs Python 3.11 and then installs LangSlice and all its
-Python dependencies from `pyproject.toml`. It is a regular installation, not an
-editable development checkout.
-
-`environment.yml` is a source installation recipe. It creates an isolated
-conda environment and installs the Python package and its dependencies with
-pip.
+It makes a conda environment named `langslice` with Python 3.11 and installs
+LangSlice and its dependencies from `pyproject.toml` with pip: a regular
+installation, not an editable checkout.
 
 ## Build and verify the Python wheel
 
@@ -29,6 +24,14 @@ langslice version
 
 The package workflow builds and audits the wheel, installs it in an isolated
 Python environment on Linux, Windows, and macOS, and runs the installed
-commands outside the repository. It uploads the wheel as a CI artifact; it never
-publishes to a package index. The audit checks package boundaries, required
-modules and browser assets, and the console entry point.
+commands outside the repository, and uploads the wheel as a CI artifact. The
+audit checks package boundaries, required modules and browser assets, and the
+console entry point.
+
+## Publish to PyPI
+
+Publishing a GitHub release runs the publish workflow
+(`.github/workflows/publish.yml`): it builds the sdist and the wheel, audits
+the wheel, checks that the release tag is `v` and the version in
+`pyproject.toml`, and uploads both to PyPI through trusted publishing (the
+`pypi` environment; no token is stored).
