@@ -144,7 +144,11 @@ Changes made by an agent are highlighted briefly.
    counts, model and effort; click the counts to list its brains, unassign
    one, or drag it to another agent or back to **Unassigned**, which leaves it
    out. **Add agent** creates another session. The default model and effort
-   are the current session’s. Removing an agent leaves its brains
+   are the current session’s. Effort is a slider over the model's levels.
+   **Estimated time** under it is how long the model usually takes at that
+   effort for the agent's sections, with the project's other agents running
+   at the same time; its tooltip gives the range 8 in 10 past runs fell in
+   (`web/src/data/runTime.ts`, fitted on this lab's agent runs). Removing an agent leaves its brains
    unassigned. The models offered are those of the project's agent programs
    (Claude Code, Codex, Antigravity), which the main agent sets to its own;
    with none set, those of the programs found installed (`claude`, `codex`,
