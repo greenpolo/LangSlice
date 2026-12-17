@@ -51,6 +51,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds
   AGENTS.md, CLAUDE.md  the reference card for coding agents
   TOOLS.md              every verb of the job with its description and arguments (written by init)
+  LIBRARY.md            every class and function a script uses, one line each (written by init and launch)
 ```
 
 The job folder is `<images>/langslice/` unless [`--job-dir`](settings.md#folders) says otherwise (a
@@ -814,8 +815,7 @@ Matching tries the basename first, then the stem ignoring case, then the
 stem without a final `_sNNN` (the image copies a LangSlice export names),
 then a unique QuickNII `_sNNN` section number. Ambiguous matches are refused.
 The import report names placed sections, unmatched entries, missing sections,
-refused placements and warnings. Missing placements must be resolved before
-submission. A file that places no section is refused.
+refused placements and warnings. A file that places no section is refused.
 
 A registration on resized copies transfers by image fractions. Calibration
 comes from the caller, then file metadata; otherwise the imported mapping
@@ -926,8 +926,7 @@ the state reference, and a name made again with other pixels gets a new file
 `images`, absent while empty: `source` (`{"recipe": {...}}` with the recipe's
 `weights` (`"auto"` or `{image name: weight}`), `clahe_clip`, `clahe_tiles`,
 `n4`, `contrast` (`[low, high]` or null), `gamma` (or null),
-`invert`; `{"script": note}`; or `{"opening": "adaptive" | "host" | "plain"}`,
-with the host's `settings` for `host`), `file`, `digest` (8 hex digits of the
+`invert`; `{"script": note}`; or `{"opening": "adaptive" | "plain"}`), `file`, `digest` (8 hex digits of the
 pixels and their shape), `made` (ISO time) and, for a recipe with automatic
 weights and no `cells`, `weights_used` (the weights it resolved to, by raw
 channel). An image made from cell maps has `cells` (`{channel: weight}`) and

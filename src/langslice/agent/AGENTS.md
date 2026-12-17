@@ -18,15 +18,14 @@ Tools return data, no interpretation in any payload. The job statement carries
 what a good registration is and how a person judges it (every visible structure
 of a section on its atlas region, judged by looking at the atlas borders over
 the section), the job, a short "How to work" that holds for every run, and the
-facts no tool call shows sooner. "How to work"
-says, after Nash (2026-12-03): looking is the only test of correctness; a
-distinct structure the section shows and the atlas at its place does not means
-the position or the cutting angle is wrong, to be fixed before fitting further;
-care on positions and angles first pays off, since changing them clears the
-fits on top; methods that cannot handle missing tissue need it marked with
-`mark_damage`. Which tools to use, in what order, is the model's choice. Still
-out of the statement: tool lists and descriptions, rules of thumb and region
-names (the same text runs against every atlas, species and plane). Each tool's
+facts no tool call shows sooner. "How to work" says that looking is the only
+test of correctness; that a structure the section shows and the atlas at its
+place does not means a wrong position or cutting angle, fixed before fitting
+further; that positions and angles come first, since changing them clears the
+fits on top; and that methods that cannot handle missing tissue need it marked
+with `mark_damage`. Which tools to use, and in what order, is the model's
+choice. The statement names no tool lists, rules of thumb or regions, so the
+same text runs against every atlas, species and plane. Each tool's
 description is the only place it is described.
 `position.playbook` (`--position-playbook`) adds a step-by-step positioning
 method; it is guidance, not enforcement.

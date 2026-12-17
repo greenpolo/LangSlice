@@ -32,8 +32,8 @@ class GlareFilter:
   compatibility path to live with it.
 - When a clean result needs a refactor, do the refactor or say so. Do not
   patch around it.
-- Delete the old path when a new one replaces it. LangSlice is unpublished;
-  nothing depends on its old shapes.
+- Delete the old path when a new one replaces it. Keep only what reads the
+  job folders people already have.
 - One definition of each thing: one settings model, one atlas loader, one
   field sampler, one provider table.
 - A typed object crosses a function boundary, not a `dict[str, Any]`.
