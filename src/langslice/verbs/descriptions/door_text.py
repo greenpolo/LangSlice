@@ -48,6 +48,24 @@ SCRIPT_OPEN = (
     "- Nothing masks or preprocesses unless you ask, and each step is a call of its own: when "
     "one fails, change that step, not the pipeline."
 )
+SCRIPT_ENGINES = (
+    "- Which fit suits which section, from one test on five benchmark brains (rat and mouse, "
+    "coronal and horizontal), each engine at its defaults from the same rough in-plane start "
+    "and scored against the curators' warps: on intact sections Elastix's B-spline "
+    "(`ElastixBSplineRegistration`) and `langslice.engines.spomialign` came about 20 µm "
+    "closer than FireANTs' SyN and STalign, and the B-spline never folded. On sections in "
+    "separate pieces (a detached cerebellum or bulb, cortex apart from the brainstem) "
+    "SPOmiAlign, which matches features across the whole section, came about 160 µm closer "
+    "than the rest, and on sections holding one hemisphere, with the lost half marked, 0.3 mm "
+    "off where Elastix with FireANTs stayed 1.8 mm off; started from the half that is there, "
+    "Elastix with FireANTs, given the marked half as its moving mask, came to 0.2 mm. On "
+    "sections with little visible structure SPOmiAlign fitted worse than Elastix, and its "
+    "warp folded slightly on about half the sections in pieces: look at every section it "
+    "fits. Sections missing most of their plane (cortex strips without the brainstem) stayed "
+    "about 2 mm off under every engine until they started from the regions they hold "
+    "(`section.initial_transform(regions=[...])`), which alone brought 5 of 6 to 0.5 to 1 mm. "
+    "STalign took about 50 s a section and emlddmm 25 s, the others 1 to 6 s."
+)
 SCRIPT_SEARCHES = (
     "- The stack searches (`stackfit.search_depths`, `search_angles`, `refine_stack`) are for "
     "sections imaged like the atlas image, such as two-photon sections against a two-photon "
@@ -118,6 +136,7 @@ AGENT_SCRIPTING = "\n".join(
         SCRIPT_LIBRARY,
         SCRIPT_WRITES,
         SCRIPT_OPEN,
+        SCRIPT_ENGINES,
         SCRIPT_SEARCHES,
         SCRIPT_MACHINE,
         SCRIPT_FILES,
@@ -170,6 +189,7 @@ def scripting(*, several: bool, library: bool = False) -> str:
             SCRIPT_WRITES,
             SCRIPT_PICTURES,
             SCRIPT_OPEN,
+            SCRIPT_ENGINES,
             SCRIPT_SEARCHES,
             SCRIPT_WAIT,
             SCRIPT_MACHINE,
