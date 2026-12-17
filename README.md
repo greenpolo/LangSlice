@@ -72,7 +72,7 @@ It makes the project and asks for what is missing. Check the brains in the
 window (`langslice gui`), then ask it to register them.
 
 <p align="center">
-  <img alt="The LangSlice window's Run page: four brains across the top, an agent warping five sections with FireANTs on the left above its activity log, and the sections it works on with their atlas outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/img/window/run.webp" width="780">
+  <img alt="The LangSlice window's Run tab: the script the agent is running in a code panel, the five sagittal mouse sections it is warping with their atlas borders, its latest words in a bubble, the pictures it looked at in a tray, and each brain's Placed, Aligned and Warped bars" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/img/window/run.webp" width="780">
 </p>
 
 Results open in [ABBA](https://langslice.readthedocs.io/en/latest/abba.html),
