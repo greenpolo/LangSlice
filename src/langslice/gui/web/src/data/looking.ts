@@ -34,13 +34,13 @@ export function Reporter() {
     ? Object.entries(s.run.brains).find(([, b]) => b.job === job)?.[0] ?? '' : ''));
   const looking = useSyncExternalStore(subscribe, () => state);
   const page = tab === 'projects' ? 'projects'
-    : tab === 'start' ? 'setup' : project !== null ? 'run' : 'jobs';
+    : tab === 'start' ? 'setup' : tab === 'review' ? 'review' : project !== null ? 'run' : 'jobs';
   const report = JSON.stringify({
     page,
     step: page === 'setup' ? step : undefined,
-    project: page === 'setup' || page === 'run' ? project : null,
-    job: page === 'run' || page === 'jobs' ? job : null,
-    brain: looking.brain || (page === 'run' ? brainOfJob : ''),
+    project: page === 'setup' || page === 'run' || page === 'review' ? project : null,
+    job: page === 'run' || page === 'review' || page === 'jobs' ? job : null,
+    brain: looking.brain || (page === 'run' || page === 'review' ? brainOfJob : ''),
     section: looking.section,
     shown: looking.shown,
   });

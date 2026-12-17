@@ -30,6 +30,13 @@ from langslice.engines.stackfit.model import StackPlacement
 
 @dataclass(frozen=True)
 class _Flow:
+    """How fields flow. A 2-D flow on the GPU with a gradient to its one field splits its points
+    into at most *stripes* interleaved sets (from *stripe_points* points), each reading its own
+    copy of the field, while those copies take at most *stripe_bytes*: the gradient then sums
+    into separate copies instead of every point adding into the same few grid nodes at once,
+    which made ``grid_sample``'s backward 20 times slower than its forward.
+    """
+
     steps: int = 5
     power: float = 2.0
     spacing_kernels: float = 0.5
@@ -37,6 +44,9 @@ class _Flow:
     grid_tolerance: float = 1e-9
     inverse_sweeps: int = 30
     points_per_block: int = 1 << 18
+    stripes: int = 24
+    stripe_points: int = 1 << 16
+    stripe_bytes: int = 16 << 20
 
 
 FLOW = _Flow()
@@ -59,6 +69,11 @@ def flow(
     position field STalign's ``v_to_phii`` integrates. A point off the grid
     moves as the nearest node does.
     """
+    stripes = _stripes(points_um, velocity_um, low_um, high_um)
+    if stripes > 1:
+        moved = _StripedFlow.apply(points_um, velocity_um, low_um, high_um, stripes)
+        assert isinstance(moved, torch.Tensor)
+        return moved
     steps, dims = int(velocity_um.shape[1]), int(points_um.shape[-1])
     span = (high_um - low_um).clamp_min(1e-9)
     lead = (points_um.shape[0],) + (1,) * (dims - 1)
@@ -70,6 +85,87 @@ def flow(
         )
         held = held - read.reshape(read.shape[0], dims, -1).transpose(1, 2) / steps
     return held
+
+
+class _StripedFlow(torch.autograd.Function):
+    """:func:`flow` of ``(1, m, 2)`` points through one 2-D field, the points split into
+    interleaved sets that each read their own copy of the field (:data:`FLOW`), with the
+    gradient carried back through each step's ``grid_sample`` by hand.
+    """
+
+    @staticmethod
+    def forward(
+        ctx: Any,
+        points_um: torch.Tensor,
+        velocity_um: torch.Tensor,
+        low_um: torch.Tensor,
+        high_um: torch.Tensor,
+        stripes: int,
+    ) -> torch.Tensor:
+        steps, count = int(velocity_um.shape[1]), int(points_um.shape[1])
+        span = (high_um - low_um).clamp_min(1e-9)
+        per = -(-count // stripes)
+        held = F.pad(points_um, (0, 0, 0, per * stripes - count))
+        held = held.reshape(per, stripes, 2).transpose(0, 1).reshape(stripes, 1, per, 2)
+        units: list[torch.Tensor] = []
+        for step in reversed(range(steps)):
+            unit = (held - low_um) / span * 2.0 - 1.0
+            field = velocity_um[:, step].expand(stripes, -1, -1, -1)
+            read = F.grid_sample(
+                field, unit, mode="bilinear", padding_mode="border", align_corners=True
+            )
+            held = held - read.movedim(1, -1) / steps
+            units.append(unit)
+        ctx.save_for_backward(velocity_um, span, *units)
+        ctx.shape = (stripes, per, count)
+        return held.reshape(stripes, per, 2).transpose(0, 1).reshape(1, -1, 2)[:, :count]
+
+    @staticmethod
+    def backward(ctx: Any, *grads: torch.Tensor) -> tuple[torch.Tensor | None, ...]:
+        velocity_um, span, *units = ctx.saved_tensors
+        stripes, per, count = ctx.shape
+        steps = int(velocity_um.shape[1])
+        want_points, want_velocity = ctx.needs_input_grad[0], ctx.needs_input_grad[1]
+        held = F.pad(grads[0], (0, 0, 0, per * stripes - count))
+        held = held.reshape(per, stripes, 2).transpose(0, 1).reshape(stripes, 1, per, 2)
+        velocity = torch.zeros_like(velocity_um) if want_velocity else None
+        for index, step in enumerate(range(steps)):
+            unit = units[steps - 1 - index]
+            field = velocity_um[:, step].expand(stripes, -1, -1, -1)
+            needs_grid = want_points or index < steps - 1
+            into_field, into_unit = torch.ops.aten.grid_sampler_2d_backward(
+                held.movedim(-1, 1) / -steps, field, unit, 0, 1, True, [want_velocity, needs_grid]
+            )
+            if velocity is not None:
+                velocity[:, step] = into_field.sum(0, keepdim=True)
+            if needs_grid:
+                held = held + into_unit * (2.0 / span)
+        points = (
+            held.reshape(stripes, per, 2).transpose(0, 1).reshape(1, -1, 2)[:, :count]
+            if want_points
+            else None
+        )
+        return points, velocity, None, None, None
+
+
+def _stripes(
+    points_um: torch.Tensor, velocity_um: torch.Tensor, low_um: torch.Tensor, high_um: torch.Tensor
+) -> int:
+    """How many interleaved sets :func:`flow` splits *points_um* into (:data:`FLOW`); 1 keeps
+    them whole.
+    """
+    if (
+        velocity_um.device.type != "cuda"
+        or not (torch.is_grad_enabled() and velocity_um.requires_grad)
+        or low_um.requires_grad
+        or high_um.requires_grad
+        or int(velocity_um.shape[0]) != 1
+        or int(points_um.shape[-1]) != 2
+        or int(points_um.shape[1]) < FLOW.stripe_points
+    ):
+        return 1
+    copy = math.prod(int(n) for n in velocity_um.shape[2:]) * velocity_um.element_size()
+    return max(1, min(FLOW.stripes, FLOW.stripe_bytes // max(1, copy)))
 
 
 class VelocityField(torch.nn.Module):

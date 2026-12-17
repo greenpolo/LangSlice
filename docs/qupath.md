@@ -26,7 +26,7 @@ or the command names it with the reason.
 ## Send the regions to QuPath
 
 Once a brain is checked, choose **Export ‣ QuPath project (.qpproj)** on
-**Run** with the brain shown, or ask your agent. From Python,
+**Review & export** with the brain shown, or ask your agent. From Python,
 `job.export("qupath")` writes the same files.
 
 - A section that came from a QuPath project goes back into that project:

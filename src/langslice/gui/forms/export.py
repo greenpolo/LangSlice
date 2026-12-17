@@ -1,7 +1,8 @@
-"""The window's Export menu: a job's registration as another program's file.
+"""The window's Export panel: a job's registration as another program's file.
 
-The formats are the registry's with ``menu`` set (:data:`langslice.job.exports.formats.EXPORTERS`);
-this module holds no format."""
+The formats are the registry's that have a ``group``
+(:data:`langslice.job.exports.formats.EXPORTERS`), under the registry's group headings
+(:data:`~langslice.job.exports.formats.GROUPS`); this module holds no format."""
 
 from __future__ import annotations
 
@@ -19,11 +20,11 @@ import langslice
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.refusal import RefusedError
 from langslice.job.exports.abba import MAX_POINTS
-from langslice.job.exports.exporter import Written
-from langslice.job.exports.formats import EXPORTERS
+from langslice.job.exports.exporter import Progress, Written
+from langslice.job.exports.formats import EXPORTERS, GROUPS
 
 MIN_LANDMARKS = 100
-MENU = frozenset(item.name for item in EXPORTERS if item.menu)
+MENU = frozenset(item.name for item in EXPORTERS if item.group is not None)
 
 
 class ExportError(ValueError):
@@ -42,7 +43,8 @@ class ExportStatus(StrEnum):
 @dataclass(frozen=True)
 class ExportState:
     """One job's last export, as the page reads it: ``state`` (idle, running, done or failed),
-    ``message``, ``skipped`` sections and ``started`` (seconds since the epoch)."""
+    ``message``, ``skipped`` sections, ``started`` (seconds since the epoch), and while a
+    format that writes its sections one by one runs, ``done`` of ``total`` sections."""
 
     state: ExportStatus = ExportStatus.IDLE
     format: str = ""
@@ -51,17 +53,19 @@ class ExportState:
     skipped: int = 0
     started: float = 0.0
     seconds: float = 0.0
+    done: int = 0
+    total: int = 0
 
 
-Runner = Callable[[Path, str, int], Written]
+Runner = Callable[[Path, str, int, Progress], Written]
 
 
-def run_export(folder: Path, kind: str, landmarks: int) -> Written:
-    """Write one export of the job in *folder*."""
+def run_export(folder: Path, kind: str, landmarks: int, progress: Progress) -> Written:
+    """Write one export of the job in *folder*, telling *progress* of each section."""
     with langslice.open_job(folder) as handle:
         if kind == "abba":
-            return handle.export(kind, landmarks=landmarks)
-        return handle.export(kind)
+            return handle.export(kind, progress=progress, landmarks=landmarks)
+        return handle.export(kind, progress=progress)
 
 
 class Exports:
@@ -102,10 +106,18 @@ class Exports:
         ).start()
         return running
 
+    def _progress(self, folder: Path) -> Progress:
+        def heard(done: int, total: int) -> None:
+            with self._lock:
+                now = self._states[folder]
+                self._states[folder] = replace(now, done=done, total=total)
+
+        return heard
+
     def _work(self, folder: Path, kind: str, landmarks: int) -> None:
         started = time.perf_counter()
         try:
-            written = self._run(folder, kind, landmarks)
+            written = self._run(folder, kind, landmarks, self._progress(folder))
             done = ExportState(
                 state=ExportStatus.DONE,
                 format=kind,
@@ -124,19 +136,31 @@ class Exports:
             self._states[folder] = replace(done, started=began, seconds=seconds)
 
 
-def export_menu() -> list[dict[str, str]]:
-    """The Export menu's items (``GET exports``), in the registry's order."""
+def export_menu() -> list[dict[str, object]]:
+    """The Export panel's groups (``GET exports``), each with its heading and its formats, in
+    the registry's order."""
     return [
-        {"name": item.name, "label": item.label, "about": item.about, "slow": item.slow}
-        for item in EXPORTERS
-        if item.menu
+        {
+            "name": str(group),
+            "title": title,
+            "formats": [
+                {"name": item.name, "label": item.label, "about": item.about, "slow": item.slow}
+                for item in EXPORTERS
+                if item.group == group
+            ],
+        }
+        for group, title in GROUPS.items()
     ]
 
 
-def reveal(folder: Path) -> None:
-    """Open the job's ``exports/`` folder in the system's file browser (``ExportError`` if none
-    yet)."""
+def reveal(folder: Path, written: str = "") -> None:
+    """Open in the system's file browser the folder of *written* (the path the job's last
+    export answered: that folder, or the folder holding that file), else the job's
+    ``exports/`` folder (``ExportError`` if neither is there yet)."""
     target = Path(folder) / "exports"
+    if written:
+        held = Path(written)
+        target = held if held.is_dir() else held.parent
     if not target.is_dir():
         raise ExportError("Nothing has been exported from this job yet.")
     if sys.platform == "win32":

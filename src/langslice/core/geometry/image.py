@@ -75,6 +75,16 @@ class Image(NDArrayOperatorsMixin):
             raise ValueError(f"an image of {cols - 1} axes needs an array of {cols - 1} or more")
         object.__setattr__(self, "affine", affine)
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Pickle a grid (one value repeated, as :meth:`grid` makes it) as its shape and value:
+        pickle copies a zero-strided array out in full, which for an atlas volume's grid is
+        tens of megabytes sent to every worker process."""
+        array = self.array
+        if array.size > 1 and not any(array.strides):
+            value = np.array(array.reshape(-1)[0], dtype=array.dtype)
+            return (_repeated, (type(self), array.shape, value, self.affine))
+        return (type(self), (array, self.affine))
+
     @classmethod
     def grid(cls, shape: tuple[int, ...], affine: npt.ArrayLike) -> Image:
         """A grid of *shape* (numpy order) with no pixels of its own (a
@@ -224,6 +234,12 @@ def homogeneous(linear: npt.ArrayLike, shift: npt.ArrayLike) -> np.ndarray:
 def _axes(index: np.ndarray) -> tuple[np.ndarray, ...]:
     """An index ``(..., d)`` in index order as numpy's axis tuple."""
     return tuple(index[..., axis] for axis in range(index.shape[-1] - 1, -1, -1))
+
+
+def _repeated(kind: type[Image], shape: tuple[int, ...], value: np.ndarray, affine: Any) -> Image:
+    """An image of *kind* holding *value* at every pixel of *shape*, as a zero-strided array:
+    how :meth:`Image.__reduce__` sends a grid."""
+    return kind(np.broadcast_to(value, shape), affine)
 
 
 def _plain(value: Any) -> Any:

@@ -1,8 +1,9 @@
 # `gui/`: the LangSlice window
 
-A loopback page with Projects and a project's Setup and Run tabs.
-Run shows the project's brains, the current work, an activity log and a 2D
-or 3D viewer. The page is a React app in `web/`
+A loopback page with Projects and a project's Setup, Run and Review & export
+tabs. Run shows the project's brains, the current work, an activity log and a
+2D or 3D viewer; Review & export shows one section at a time, deep-zoomable
+with its atlas borders, takes review comments and writes the exports. The page is a React app in `web/`
 built into `static/` (fixed names, no inline script or style, so the content
 policy stays `'self'`); the build is committed, so installing LangSlice needs no
 Node. The user's page is `docs/developers/gui.md`.
@@ -22,18 +23,19 @@ Node. The user's page is `docs/developers/gui.md`.
 - `pictures/`: the pictures the window shows, drawn from the core's layers
   (`render.py` queues and keeps them; the overlay as parts `parts.py`; the
   thumbnails and the 3D view's cut-outs in the calm and paper tones
-  `drawing.py`), the 3D view's numbers (`space.py`), and the
+  `drawing.py`), Review's deep-zoom tiles (`tiles.py`, over
+  `core/pictures/tiles.py`), the 3D view's numbers (`space.py`), and the
   thumbnails of a project's image files (`files.py`).
 - `forms/`: the Setup page's edits and choices (`projects.py`), the models
   of the agent programs the Agents step offers (`models.py`), what the
   person is looking at, written for the agent (`looking.py`), and the
-  Export menu.
+  exports.
 - `web/src/`: `data/` (the polled stores, `run.ts` for jobs and `projects.ts`
   for projects, and the picture loader), `ui/`
   (controls, motion, the sheet dialog, the window's CSS), `stage/` (what the views share: the
   section pictures, the cutting axis, the speaker, the 3D stage), `views/`
-  (Viewer, Workspace, Journal, Review, the Run tab's brain strip),
-  `panels/` (Projects, Start, Export).
+  (Viewer, Workspace, Journal, the Run tab's brain strip, ReviewTab and its
+  OpenSeadragon viewer DeepZoom), `panels/` (Projects, Start, Export).
 - The page computes nothing the library knows: a project's problems,
   section names and handoff line, the export formats, the 3D view's frame
   and the atlas's cross-sections all come from the server.
@@ -47,10 +49,10 @@ Node. The user's page is `docs/developers/gui.md`.
   reads a job as the agent CLI does, never opens it, and nothing imports it but
   `cli/gui.py`.
 - It changes no registration. Its only writes: the review
-  comments (`review.json`, through `job.review`) and the Export menu (a job's
-  `exports/` folder and its `registration.json`, never its state, and for
-  QuPath the QuPath projects its sections came from; `export/reveal` opens
-  that folder), a project's file, the project's `converted/` folder, where an
+  comments (`review.json`, through `job.review`) and the Export panel (a job's
+  `exports/` folder, its `sections/` maps and its `registration.json`, never
+  its state, and for QuPath the QuPath projects its sections came from;
+  `export/reveal` opens the folder the last export wrote), a project's file, the project's `converted/` folder, where an
   add's slides and QuPath images are converted in the background
   (`ProjectWatch.convert`, through `langslice.job.converting`) before the add
   is written, and the view file (`job/folder/window.py`, written by
@@ -71,7 +73,9 @@ Node. The user's page is `docs/developers/gui.md`.
   folder and starts no run: the main agent does, from the line the Setup page
   gives to copy. A change the window did not write is marked on the page for
   `watch.projects.MARK_S` seconds.
-- The thumbnails route serves only image files the project lists.
+- The thumbnails route serves only image files the project lists; the tile
+  routes (`jobs/<n>/tiles/...`) only sections of the jobs the window lists. Tiles
+  are plain GETs, read beside the polled store, not a channel of their own.
 - The view file is the window's own words about what the person is
   looking at; it holds folders and names, never a picture or a file's
   content, and is marked closed when the window ends.

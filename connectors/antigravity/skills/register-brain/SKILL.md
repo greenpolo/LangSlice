@@ -179,7 +179,7 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 Starting a brain from another program's registration is `set --brain NAME
 --registration FILE` (step 1).
 
-When the project's `exports` (`quint`, `dmc-brainmap`, `abba`, `qupath`, set with
+When the project's `exports` (`quint`, `dmc-brainmap`, `abba`, `qupath`, `fiji`, `napari`, set with
 `set --exports`) or the user's message name software
 they will use the results in, prepare the results for it once a brain is
 submitted and you have checked it (step 3), without asking again, then tell
@@ -255,6 +255,15 @@ export writes the brain as it stands: after a correction, export again.
   the project in QuPath and run **Automate ‣ Project scripts ‣ LangSlice
   regions** with **Run ‣ Run for project** in the script editor.
 
+- **Fiji and napari.** The same script with `export("fiji")` writes each
+  section's atlas regions as an ImageJ ROI set, `exports/fiji/<name>.zip`
+  (`facts["images"]` gives each set's image file): tell the user to open the
+  image in Fiji and drag the `.zip` onto Fiji. With `export("napari")` it
+  writes `exports/napari/<name>.ome.zarr`, each section's image with its
+  atlas regions as a label image: tell the user to install the
+  napari-ome-zarr plugin, drag the folder onto napari and show the
+  `regions` layer.
+
 The LangSlice documentation (https://langslice.readthedocs.io) has a page
-for each: QUINT, VERSO, DMC-BrainMap, ABBA and QuPath. Point the user to the one
+for each: QUINT, VERSO, DMC-BrainMap, ABBA, QuPath, Fiji and napari. Point the user to the one
 they need.

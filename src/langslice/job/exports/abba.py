@@ -10,6 +10,7 @@ import statistics
 import time
 import zipfile
 from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from xml.sax.saxutils import escape
@@ -20,7 +21,7 @@ from numpy.typing import NDArray
 from PIL import Image
 
 from langslice.core.geometry.affine import pixel_center_map
-from langslice.core.geometry.transforms import AffineTransform
+from langslice.core.geometry.transforms import AffineTransform, Transform
 from langslice.core.jsonable import Json, JsonObject
 from langslice.core.maps.section_maps import SWAP, placement_problem, section_frame
 from langslice.core.maps.tps_landmarks import (
@@ -39,7 +40,7 @@ from langslice.core.maps.tps_landmarks import (
 )
 from langslice.core.maps.tps_landmarks import Placed as PlacedPairs
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.exports.exporter import Placed, Written, nothing_placed
+from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file, write_json_atomic
 
@@ -97,9 +98,14 @@ class _WorldMap:
         before = _apply(self.file_to_world, points_px)
         return before, _apply(self.native_to_world, native)
 
+    @cached_property
+    def file_to_native(self) -> Transform:
+        """File pixels to native atlas-plane pixels through the deformation, built once: building
+        it converts the record's fields, which every one of a section's samples would repeat."""
+        return self.frame.to_native(self.record) @ AffineTransform(self.frame.grid().affine)
+
     def warped_native(self, points_px: FloatArray) -> FloatArray:
-        to_native = self.frame.to_native(self.record) @ AffineTransform(self.frame.grid().affine)
-        return to_native.transform_points(points_px)
+        return self.file_to_native.transform_points(points_px)
 
     def stretch(self, points_px: FloatArray) -> FloatArray:
         """Differentiate the deformation's target by its source (central differences)."""
@@ -1057,7 +1063,7 @@ class Abba:
     ----------
     warps
         Whether applied deformations are written as warp steps (False: the
-        linear placements only; :class:`AbbaLinear` is that, with no option).
+        linear placements only).
     landmarks
         The most landmark pairs per warp, 16 to :data:`MAX_POINTS` (1089,
         the default: about 2.5 um from the deformation at the median);
@@ -1068,7 +1074,7 @@ class Abba:
     name: str
     label: str
     about: str
-    menu: bool = True
+    group: ExportGroup | None = ExportGroup.ADJUST
     slow: str = ""
     warps: bool = True
     landmarks: int = MAX_POINTS
@@ -1145,19 +1151,3 @@ class Abba:
             seconds=time.perf_counter() - started,
             facts=facts,
         )
-
-
-@dataclass(frozen=True)
-class AbbaLinear:
-    """The ABBA project file with each section's affine only: no warp is
-    written, and it takes no option."""
-
-    name: str
-    label: str
-    about: str
-    menu: bool = True
-    slow: str = ""
-
-    def write(self, placed: Placed, out: Path) -> Written:
-        """Write the project file as :meth:`Abba.write` does, without warps."""
-        return Abba(self.name, self.label, self.about, warps=False).write(placed, out)

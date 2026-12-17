@@ -55,6 +55,8 @@ register
 abba
 quint
 qupath
+fiji
+napari
 dmc-brainmap
 verso
 ```
