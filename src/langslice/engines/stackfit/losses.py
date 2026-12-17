@@ -186,10 +186,9 @@ def unexplained(
 class _Matched:
     """``ridge`` keeps the least-squares system solvable where a moving image is flat.
 
-    The system's sums run over every pixel, a few columns wide. As one matrix product over the
-    1.8 million pixels of a 1536 px section, the 3 x 3 one runs as cuBLAS's split-K kernel in
-    5.2 ms on an RTX 5070 Ti, at every step of a fit; summed as products of columns it takes
-    0.2 ms. The products are summed *chunk_values* values at a time.
+    The system's sums run over every pixel, a few columns wide. As one matrix product that shape
+    runs as cuBLAS's slow split-K kernel at every step of a fit, about 25 times slower than
+    summing products of columns, *chunk_values* values at a time.
     """
 
     ridge: float = 1e-6

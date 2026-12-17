@@ -124,7 +124,7 @@ def _grid_canvas(
         else cv2.resize(weights, size, interpolation=cv2.INTER_LINEAR) >= 0.5
     )
     plane_px = float(np.mean(section.plane.px_um))
-    placed = blocks.placed_matrix(section)
+    placed = blocks.moving_to_fixed(section)
     scale = engine.resize_map((gw, gh), size)
     return _Canvas(
         plate=plate,
@@ -149,7 +149,7 @@ def _plane_canvas(
     k = _canvas_scale((h, w))
     size = (w * k, h * k)
     scale = engine.resize_map((w, h), size)
-    start = blocks.placed_matrix(section)
+    start = blocks.moving_to_fixed(section)
     to_grid = (start @ np.linalg.inv(scale))[:2]
     source = cv2.warpAffine(
         stain,

@@ -78,28 +78,26 @@ _IMPORTING = threading.Lock()
 def import_fireants() -> Any:
     """Import torch and FireANTs' registrations (``RuntimeError`` with the install hint)."""
     os.environ.setdefault(*_CUBLAS_ENV)
-    _IMPORTING.acquire()
-    try:
-        import torch
+    with _IMPORTING:
+        try:
+            import torch
 
-        for name in (
-            "fireants",
-            "fireants.registration.optimizers.adam",
-            "fireants.interpolator",
-            "fireants.registration.abstract",
-            "fireants.io.image",
-        ):
-            logging.getLogger(name).setLevel(logging.ERROR)
-        with contextlib.redirect_stdout(io.StringIO()), _windows_fcntl():
-            for module in ("syn", "greedy", "affine"):
-                importlib.import_module(f"fireants.registration.{module}")
-    except ImportError as exc:
-        raise RuntimeError(
-            "The deformable engine needs FireANTs and torch, LangSlice dependencies "
-            "(reinstall LangSlice)"
-        ) from exc
-    finally:
-        _IMPORTING.release()
+            for name in (
+                "fireants",
+                "fireants.registration.optimizers.adam",
+                "fireants.interpolator",
+                "fireants.registration.abstract",
+                "fireants.io.image",
+            ):
+                logging.getLogger(name).setLevel(logging.ERROR)
+            with contextlib.redirect_stdout(io.StringIO()), _windows_fcntl():
+                for module in ("syn", "greedy", "affine"):
+                    importlib.import_module(f"fireants.registration.{module}")
+        except ImportError as exc:
+            raise RuntimeError(
+                "The deformable engine needs FireANTs and torch, LangSlice dependencies "
+                "(reinstall LangSlice)"
+            ) from exc
     return torch
 
 

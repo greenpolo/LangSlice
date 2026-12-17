@@ -12,11 +12,14 @@ from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.landmarks import section_pairs
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.blocks import extra_tuple
+from langslice.engines.blocks import atlas_of, extra_tuple
 from langslice.engines.candidates import sections_of
 from langslice.job.masks import damage_zone
 from langslice.job.proposals import Failed, Proposals
 from langslice.job.section import Section
+
+FITS = ("warp", "both")
+MIXTURE_METHODS = ("classic", "em", "none")
 
 
 @plain_numbers
@@ -41,32 +44,35 @@ def stalign(
     landmark_sd_um: float = 20.0,
 ) -> Proposals:
     """STalign's LDDMM on each section at its written placement, as deformation proposals not
-    written. It is ``register(sections, method, fixed=section_image, moving=atlas_image,
-    moving_mask=<the
+    written.
+
+    It is ``register(sections, method, fixed=section_image, moving=atlas_image, moving_mask=<the
     section's damage left out>, initial_transform=<"current" on a bent section>,
     preprocess=StalignPreprocessing().steps)`` with a ``LDDMMRegistration`` per section; call that
-    with your own fixed image, levels (``StalignPreprocessing(slide=, tissue=)``) or steps to change
-    a stage. *extra_images* are further section images stacked on the fixed image as channels.
-    *mixture* is STalign's EM mixture weighting of the section's pixels: ``classic`` is STalign's
-    own, ``em`` estimates the match spread (*artifact* adds the artifact class), ``none`` weighs
-    nothing, plain LDDMM (``StalignMixture``); *match_sd*,
-    *background_sd* and *artifact_sd* are the classes' spreads (``sigmaM``, ``sigmaB``, ``sigmaA``;
-    None is STalign's 1, 2 and 5), *background_mean* and *artifact_mean* fix a class's brightness
-    (None estimates it). *fit* ``warp`` bends the atlas on the section's placement (and on the
-    deformation it holds); ``both`` refits the affine with the warp, as STalign runs by default, and
-    proposes the whole map as the deformation (a section holding a deformation is refused: fit
-    ``warp`` on it). With *landmarks* the section's landmark pairs on its current plane pull the fit
-    (STalign's point term, *landmark_sd_um* its ``sigmaP``), through the deformation a section
-    holds; a section without pairs is refused. As many sections at once as the GPU has slots
-    (one at a time without a GPU), in this process; a section that cannot be fitted is in
-    ``.failed``.
+    to change a stage (your own fixed image, ``StalignPreprocessing(slide=, tissue=)`` levels or
+    steps).
+
+    - *extra_images*: further section images stacked on the fixed image as channels.
+    - *mixture*: STalign's EM weighting of the section's pixels (``StalignMixture``): ``classic``
+      is STalign's own, ``em`` estimates the match spread (*artifact* adds the artifact class),
+      ``none`` is plain LDDMM.
+    - *match_sd*, *background_sd*, *artifact_sd*: the classes' spreads (``sigmaM``, ``sigmaB``,
+      ``sigmaA``; None is STalign's 1, 2 and 5). *background_mean*, *artifact_mean*: a class's
+      fixed brightness (None estimates it).
+    - *fit*: ``warp`` bends the atlas on the placement and any deformation held; ``both`` refits
+      the affine with the warp, as STalign does by default, and refuses a section that holds a
+      deformation.
+    - *landmarks*: the section's landmark pairs on its current plane pull the fit (STalign's point
+      term, *landmark_sd_um* its ``sigmaP``); a section without pairs is refused.
+
+    As many sections at once as the GPU has slots, one at a time without a GPU. A section that
+    cannot be fitted is in ``.failed``.
     """
     from langslice.engines.devices import AUTO, parallel_fits
     from langslice.engines.lddmm.engine import LDDMMRegistration
     from langslice.engines.registration import register
     from langslice.engines.stain import StalignPreprocessing
     from langslice.engines.stalign_fit.mixture import StalignMixture
-    from langslice.engines.stalign_fit.settings import FITS, MIXTURE_METHODS
 
     if fit not in FITS:
         raise RefusedError(
@@ -168,7 +174,6 @@ def _landmark_points(section: Section, plane: SlicePlane) -> tuple[np.ndarray, n
     atlas end in atlas micrometres."""
     from langslice.core.geometry.affine import orientation_fractions
     from langslice.core.geometry.landmarks import transform
-    from langslice.job.atlas import Atlas
 
     record = section.reach.records.get(section.id)
     pairs = [pair for pair in section_pairs(record) if not pair.stale]
@@ -180,7 +185,7 @@ def _landmark_points(section: Section, plane: SlicePlane) -> tuple[np.ndarray, n
         - 0.5
     )
     native = np.array([pair.atlas_native_xy for pair in pairs], np.float64)
-    plane_image = Atlas(section.reach.run, section.reach.records).reslice(plane, "annotation")
+    plane_image = atlas_of(section).reslice(plane, "annotation")
     return grid_px * section.spacing_mm, plane_image.index_to_physical(native)
 
 
@@ -191,18 +196,17 @@ def stalign_plane(
     section_image: str = "preprocessed",
     atlas_image: str = "nissl",
 ) -> Proposals:
-    """STalign's plane search for each section, on LangSlice's stages: the section registered in
-    plane (Elastix's affine from its written placement) at each of STalign's 27 candidate planes
-    about its own (tilts of -6, 0 and 6 degrees in pitch and yaw, shifts of -300, 0 and 300 um;
-    ``planes_near``), each scored by the share of the section image's variance the atlas image
-    explains under it (``matched_fraction``), the best searched again on grids three and nine times
-    finer about it; as proposals not written. Each holds at the plane found
-    (``proposal.at_position_mm`` and its own ``proposal.at_angles``; ``proposal.picture()`` draws
-    the section there): writing it moves the section to that position and those angles with its
-    in-plane transform (``section.placed_at(proposal.at_position_mm)`` writes the position alone). A
-    plane at the edge of the grid may lie beyond it: search again from there. The same search with
-    another method or score is ``register(sections, method,
-    at=planes_near).best_per_section(score)``. A section the search failed on is in ``.failed``.
+    """STalign's plane search for each section, as proposals not written.
+
+    Each section is registered in plane (Elastix's affine from its written placement) at STalign's
+    27 candidate planes about its own (pitch and yaw -6, 0, 6 degrees; shifts -300, 0, 300 um;
+    ``planes_near``), scored by ``matched_fraction``, and the best searched again on grids three
+    and nine times finer. Each proposal holds at its plane (``at_position_mm``, ``at_angles``):
+    writing it moves the section there with its in-plane transform
+    (``section.placed_at(proposal.at_position_mm)`` writes the position alone). A plane at the
+    grid's edge may lie beyond it: search again from there. Another method or score is
+    ``register(sections, method, at=planes_near).best_per_section(score)``. A failed section is in
+    ``.failed``.
     """
     from langslice.engines.stalign_fit.plane import plane_proposals
 
@@ -219,16 +223,16 @@ def stalign_3d(
     displacement_um: float = 94.0,
     iterations: int = 2000,
 ) -> Proposals:
-    """STalign's ``LDDMM_3D_to_slice`` on LangSlice's ``LDDMMRegistration``, on each section alone
-    from its written placement: the 3-D affine and the 3-D warp of the atlas together (STalign's
-    plane pre-fit is ``stalign_plane``: run it and write its plane first where the plane is
-    unknown). A section stays on one plane cut at the stack's angles, so each proposal is the fitted
-    map read on the plane at the stack's angles through the tissue's fitted centre: a deformation
-    held there (``at_position_mm``, ``at_angles``) that moves the section to that position when
-    written. ``proposal.meta["off_plane_um"]`` says how far the tissue lies off that plane
-    (``median``, ``max``) and ``meta["own_angles"]`` the angles of the plane that fits it best. One
-    section after another, on the GPU when there is one; a section that cannot be fitted is in
-    ``.failed``.
+    """STalign's ``LDDMM_3D_to_slice`` on each section alone, from its written placement: the 3-D
+    affine and 3-D warp of the atlas fitted together. Run :func:`stalign_plane` and write its
+    plane first where the plane is unknown.
+
+    Each proposal is the fitted map read on the plane at the stack's angles through the tissue's
+    fitted centre, a deformation held there (``at_position_mm``, ``at_angles``) that moves the
+    section to that position when written. ``meta["off_plane_um"]`` says how far the tissue lies
+    off that plane (``median``, ``max``) and ``meta["own_angles"]`` the angles of the plane that
+    fits it best. One section after another, on the GPU when there is one; a section that cannot
+    be fitted is in ``.failed``.
     """
     from langslice.engines.devices import AUTO
     from langslice.engines.stalign_fit.slice3d import slice_proposals

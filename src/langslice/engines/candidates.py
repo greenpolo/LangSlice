@@ -47,8 +47,6 @@ Plane = tuple[float | None, tuple[float, float] | None]
 
 def sections_of(sections: Any) -> list[Section]:
     """*sections* (a ``Section`` or a list, all of one job) as a list; else ``BAD_ARGUMENT``."""
-    from pathlib import Path
-
     from langslice.job.section import Section
 
     held = [sections] if isinstance(sections, Section) else list(sections)
@@ -214,11 +212,6 @@ def tell(line: str) -> None:
     """Write one progress line on standard error, flushed."""
     sys.stderr.write(line + "\n")
     sys.stderr.flush()
-
-
-def mask_for(value: Any, section: Section) -> Any:
-    """The section mask a fit of *section* takes: *value*, or its entry when it is a dict."""
-    return for_section(value, section)
 
 
 def for_section(value: Any, section: Section) -> Any:

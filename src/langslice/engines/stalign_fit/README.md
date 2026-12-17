@@ -78,7 +78,7 @@ the answer's `.failed`.
 
 Inputs: the section image named by `section_image` (`section.image`), grey, scaled slide 0 / tissue 1 at 10 um,
 with each `extra_images` image as one more channel, the atlas image (`atlas.reslice` at the section's plane) at 50 um with the published
-two-channel recipe, marked damage (with the native margin) painted as atlas background. Sorting
+two-channel recipe, marked damage (with the native margin) painted as atlas background. Mixture
 defaults are STalign's own (`classic`, sigmaM 1, sigmaB 2, sigmaA 5); on the sections tried so
 far they set nothing aside.
 

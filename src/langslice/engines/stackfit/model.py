@@ -23,7 +23,7 @@ from langslice.job.section import Section
 
 
 class StackPlacement(torch.nn.Module):
-    """The stack's placement as parameters (module text).
+    """The stack's placement as parameters.
 
     Parameters
     ----------

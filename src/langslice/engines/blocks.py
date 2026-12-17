@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from langslice.job.atlas import Atlas
 
 NISSL = "nissl"
-SORTING_SAVED = "saved with the deformation"
+MIXTURE_SAVED = "saved with the deformation"
 
 
 def atlas_of(section: Section) -> Atlas:
@@ -84,7 +84,7 @@ def applied_map(section: Section) -> np.ndarray | None:
     return section.native_xy()
 
 
-def placed_matrix(section: Section) -> np.ndarray:
+def moving_to_fixed(section: Section) -> np.ndarray:
     """3x3: native atlas pixels to fixed image grid pixels under the section's linear placement (the
     inverse of ``section.fixed_to_moving``)."""
     return np.linalg.inv(np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]]))
@@ -196,9 +196,9 @@ def left_out_fraction(weights: np.ndarray, inside: np.ndarray) -> float | None:
 
 
 def estimated_block(weights: np.ndarray | None, inside: np.ndarray) -> dict[str, Any] | None:
-    """The ``estimated`` block: the engine's own sorting (saved with the deformation) and the
-    share of the tissue it left out; None when it estimated nothing.
+    """The ``estimated`` block: the engine's own mixture weights (saved with the deformation) and
+    the share of the tissue it left out; None when it estimated nothing.
     """
     if weights is None:
         return None
-    return {"sorting": SORTING_SAVED, "left_out_fraction": left_out_fraction(weights, inside)}
+    return {"mixture": MIXTURE_SAVED, "left_out_fraction": left_out_fraction(weights, inside)}

@@ -8,7 +8,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
-from langslice.engines.emlddmm_fit.api import SORTING_NAMES, stack_method
+from langslice.engines.emlddmm_fit.api import MIXTURE_NAMES, stack_method
 from langslice.engines.emlddmm_fit.settings import atlas_spread, atlas_step_scale
 
 WAXHOLM_RAT_39UM = (1024 * 39.0, 512 * 39.0, 512 * 39.0)
@@ -42,7 +42,7 @@ def method_on(extent_um: tuple[float, float, float], *, rigid: bool) -> Any:
         rigid=rigid,
         warp=True,
         atlas_extent_um=extent_um,
-        sorting=dict.fromkeys(SORTING_NAMES),
+        mixture=dict.fromkeys(MIXTURE_NAMES),
         free_plane=False,
         out_of_plane=False,
     )

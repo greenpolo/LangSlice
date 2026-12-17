@@ -154,8 +154,8 @@ def _gradient_energy(image: np.ndarray, spacing_um: tuple[float, float]) -> floa
 def curvature_factor(
     fixed: np.ndarray, source: SourceGrid, points: np.ndarray, pixel_um: tuple[float, float]
 ) -> float:
-    """``1.1 / G`` (``G`` the matching term's curvature scale): the factor that scales the earlier
-    versions' steps; 1 without curvature. The caller multiplies by the matching variance.
+    """``1.1 / G``, ``G`` the matching term's curvature scale; 0 when ``G`` is not positive and
+    finite. The caller multiplies it by the matching variance.
     """
     scale = _matching_curvature(fixed, source, points, pixel_um)
     return STEPS.curvature_reference / scale if np.isfinite(scale) and scale > 0 else 0.0

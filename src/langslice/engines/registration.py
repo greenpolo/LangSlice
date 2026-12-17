@@ -22,13 +22,13 @@ from langslice.core.geometry.registration import (
 from langslice.core.geometry.transforms import Transform
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.engines.blocks import atlas_of
 from langslice.engines.candidates import candidate_planes, fit_each, for_section
 from langslice.engines.channels import Channel, channels_of
 from langslice.engines.engine_log import engine_output, failure_message
 from langslice.job.proposal import digest_now
 
 if TYPE_CHECKING:
-    from langslice.job.atlas import Atlas
     from langslice.job.proposal import Proposal
     from langslice.job.proposals import Proposals
     from langslice.job.section import Section
@@ -74,14 +74,7 @@ def _fixed_image(value: Any, section: Section) -> Image:
 def _moving_image(value: Any, section: Section, plane: SlicePlane) -> Image:
     if isinstance(value, Image):
         return value
-    return _atlas(section).reslice(plane, value)
-
-
-def _atlas(section: Section) -> Atlas:
-    """The library atlas of *section*'s job."""
-    from langslice.job.atlas import Atlas
-
-    return Atlas(section.reach.run, section.reach.records)
+    return atlas_of(section).reslice(plane, value)
 
 
 def _with_channels(
@@ -91,7 +84,7 @@ def _with_channels(
     fixed_layers, moving_layers = [fixed.array], [moving.array]
     for channel in channels:
         fixed_layers.append(section.image(channel.section_image).array)
-        moving_layers.append(_atlas(section).reslice(plane, channel.atlas_image).array)
+        moving_layers.append(atlas_of(section).reslice(plane, channel.atlas_image).array)
     stack_fixed = np.stack([np.asarray(layer, np.float32) for layer in fixed_layers], axis=-1)
     stack_moving = np.stack([np.asarray(layer, np.float32) for layer in moving_layers], axis=-1)
     return fixed.with_array(stack_fixed), moving.with_array(stack_moving)
@@ -200,7 +193,7 @@ def matched_fraction(
 
     def score(proposal: Proposal) -> float:
         section = proposal.section
-        native = _atlas(section).reslice(plane_of(proposal), moving)
+        native = atlas_of(section).reslice(plane_of(proposal), moving)
         under = native.values(proposal.map).reshape(-1, 1 if native.array.ndim == 2 else -1)
         width, height = section.fixed_size
         step = section.spacing_mm
@@ -259,46 +252,42 @@ def register(
     at_once: int | None = None,
 ) -> Proposals:
     """Register each section (a ``Section`` or a list of them) with *method* at each
-    candidate plane, as proposals not written. *method* is a registration method (any object
-    with a ``register(fixed, moving, ...)`` method, a solver of your own included), or like every
-    slot a dict of them by section id or a callable ``f(section, plane)`` making one (a method
-    that keeps state per fit, ``StalignMixture``'s, or holds a section's own landmarks).
+    candidate plane, as proposals not written.
 
-    The stages, each a public call: *fixed* is a section image's name (``section.image(name)``), a
-    list of names (stacked as channels), an ``Image`` or a fixed image grid array; *moving* an atlas
-    image's name, ``annotation``, a volume on the atlas grid (each through
-    ``job.atlas.reslice(plane, image=...)``) or an ``Image``;
-    *channels* adds pairs of a section image and an atlas image as further channels
-    (``(section_image, atlas_image[, weight])`` or a dict with ``metric`` and ``normalize`` too;
-    :mod:`langslice.engines.channels`), each at its weight and metric; *preprocess* runs the
-    caller's steps in order, each a callable of a
-    :class:`~langslice.core.geometry.registration.RegistrationInputs` that returns one
-    (``ResampleToSpacing``, ``RescaleMovingIntensity``, ``MaskMovingImage``, ``FootprintMasks``,
-    ``WindowFixedIntensity``, ``EdgeChannel``; ``StainPreprocessing()`` is LangSlice's stain-fit
-    preparation, those six in order; none runs by default); ``method.register(...)`` fits with
-    *initial_transform* (the section's placement at the plane by default,
-    ``section.transform(plane)``; a ``Transform``, a transform proposal or a fixed image
-    grid-to-native
-    matrix, or ``"current"`` for its placement and deformation), *fixed_mask* (a ``SectionMask``,
-    a fixed image grid array or an ``Image``), *moving_mask* (an ``AtlasMask``, a native-plane array
-    or an ``Image``), *metric*, *regularizer* and *weights*, each as the method takes it (no mask by
-    default: every pixel is compared). *weights*, and a *metric* given as a sequence, hold one
-    entry for the first pair and one for each of *channels*, in order (``BAD_ARGUMENT`` for
-    another count); a channel a preprocessing step adds carries its own (``EdgeChannel``'s
-    weight, the first pair's metric). Then ``section.proposal_from(result, plane, taper=)``
-    makes the proposal (*taper* weighs a deformation the method added, ``SectionMask.taper``; a
-    restricted fit is ``fixed_mask=SectionMask.from_regions(s, r).dilate(300)``,
-    ``moving_mask=AtlasMask.from_regions(r).dilate(300)``,
-    ``taper=SectionMask.from_regions(s, r).dilate(300).taper(300)``). Every slot takes a dict
-    ``{section id: value}`` for one per section, and a callable ``f(section, plane)`` for one
-    made per section and plane (called once per candidate).
+    Every argument but *sections*, *preprocess*, *channels*, *at* and *at_once* also takes a
+    dict ``{section id: value}``, or a callable ``f(section, plane)`` called once per candidate.
 
-    *at* is None (each section's own plane), a position in millimetres or several,
-    ``(position_mm, (pitch_deg, yaw_deg))`` pairs, ``SlicePlane`` s, ``job.atlas.planes(...)``,
-    or a callable of the section giving its own (:func:`planes_near`). *at_once* fits run
-    together on threads (the method's ``parallel_fits`` by default, else one). A candidate that
-    fails is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its inputs cannot be made,
-    ``FIT_FAILED`` when a step, the method or the proposal fails.
+    - *method*: any object with ``register(fixed, moving, ...)``, a solver of your own included.
+      A callable suits a method that keeps state per fit (``StalignMixture``'s) or holds a
+      section's own landmarks.
+    - *fixed*: a section image's name, a list of names (stacked as channels), an ``Image`` or a
+      fixed image grid array.
+    - *moving*: an atlas image's name, ``annotation``, a volume on the atlas grid (each through
+      ``job.atlas.reslice(plane, image=...)``) or an ``Image``.
+    - *channels*: further ``(section_image, atlas_image[, weight])`` pairs, or dicts with
+      ``metric`` and ``normalize`` too (:mod:`langslice.engines.channels`).
+    - *preprocess*: callables of a
+      :class:`~langslice.core.geometry.registration.RegistrationInputs` returning one, run in
+      order; none by default (``StainPreprocessing()`` is LangSlice's stain-fit chain).
+    - *initial_transform*: None (the section's placement at the plane), a ``Transform``, a
+      transform proposal, a fixed image grid-to-native matrix, or ``"current"`` (placement and
+      deformation).
+    - *fixed_mask*: a ``SectionMask``, a fixed image grid array or an ``Image``; *moving_mask*:
+      an ``AtlasMask``, a native-plane array or an ``Image``. No mask by default.
+    - *metric*, *regularizer*, *weights*: as the method takes them. *weights*, and a *metric*
+      given as a sequence, hold one entry for the first pair and one per channel
+      (``BAD_ARGUMENT`` otherwise); a channel a preprocessing step adds carries its own.
+    - *taper*: weighs a deformation the method added (``SectionMask.taper``). A restricted fit:
+      ``fixed_mask=SectionMask.from_regions(s, r).dilate(300)``,
+      ``moving_mask=AtlasMask.from_regions(r).dilate(300)``,
+      ``taper=SectionMask.from_regions(s, r).dilate(300).taper(300)``.
+    - *at*: None (each section's own plane), positions in mm, ``(position_mm, (pitch_deg,
+      yaw_deg))`` pairs, ``SlicePlane`` s, ``job.atlas.planes(...)``, or a callable of the
+      section (:func:`planes_near`).
+    - *at_once*: fits run together on threads (the method's ``parallel_fits``, else one).
+
+    A failed candidate is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its inputs
+    cannot be made, ``FIT_FAILED`` when a step, the method or the proposal fails.
     """
     planes = _planes(at)
     held_channels = channels_of(channels)
@@ -341,7 +330,7 @@ def register(
                 ),
                 fixed_mask=_fixed_mask(_picked(fixed_mask, section, plane), section),
                 moving_mask=_moving_mask(_picked(moving_mask, section, plane), section, plane),
-                labels=_atlas(section).reslice(plane, "annotation") if preprocess else None,
+                labels=atlas_of(section).reslice(plane, "annotation") if preprocess else None,
                 weights=_per_pair(given_weights, pairs, "weights")
                 if given_weights is not None
                 else (1.0, *(channel.weight for channel in held_channels))

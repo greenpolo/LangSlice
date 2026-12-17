@@ -22,7 +22,7 @@ from langslice.engines.emlddmm_fit.settings import (
     NEEDS_TRANSFORM,
     OPTIONS,
 )
-from langslice.engines.pixels import area_average, placed_outline, sample_pixels, slide_level
+from langslice.engines.pixels import area_average, atlas_footprint, sample_pixels, slide_level
 from langslice.job.context import ToolContext
 from langslice.job.masks import damage_zone
 from langslice.job.proposal import digest_now
@@ -120,14 +120,14 @@ def _read_section(view: Section, ask: Ask) -> _Section:
     digest = digest_now(view.reach, view.reach.records.get(sid))
     resolved = blocks.resolved_name(view, ask.atlas_image)
     labels = np.asarray(blocks.moving_image(view, "annotation").array)
-    placed = blocks.placed_matrix(view)
+    placed = blocks.moving_to_fixed(view)
     grey = blocks.fixed_image(view, ask.section_image)
     gh, gw = grey.shape
     slide = slide_level(grey)
     unit = 255.0 if grey.max() > GEOMETRY.byte_range else 1.0
     plane = blocks.planes_of(view)
     px_um = float(np.mean(plane.px_um)) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
-    outline = placed_outline(labels, placed, (gw, gh))
+    outline = atlas_footprint(labels, placed, (gw, gh))
     applied = blocks.applied_map(view)
     zone = damage_zone(view)
     planes = [
@@ -468,7 +468,6 @@ def build_stack(ctx: ToolContext, ask: Ask) -> Stack:
     memory = _check_fits(sections, slots, depths, cos, (len(rows), len(cols)), ask.slot_um)
     n_slots = int(slots.max()) + 1
     gap = float(slots.max() - slots.min()) * spacing / max(len(sections) - 1, 1)
-    thick = gap if OPTIONS.section_weight is None else OPTIONS.section_weight
     channels = len(sections[0].down)
     images = np.zeros((channels, n_slots, len(rows), len(cols)), np.float32)
     weights = np.zeros((n_slots, len(rows), len(cols)), np.float32)
@@ -492,7 +491,7 @@ def build_stack(ctx: ToolContext, ask: Ask) -> Stack:
         images=images,
         weights=weights,
         memory_gb=memory,
-        weight_um=thick,
+        weight_um=gap,
         white_slide=sections[0].white_slide,
         resolved=sections[0].resolved,
         section_um=OPTIONS.section_um,
@@ -502,13 +501,12 @@ def build_stack(ctx: ToolContext, ask: Ask) -> Stack:
 @dataclass(frozen=True)
 class Lattice:
     """Where one section's map is read: a ``shape`` ``(rows, cols)`` lattice of fixed image grid
-    ``pixels`` (x, y), carried through the section's current registration to ``native`` atlas pixels
-    and to ``points`` on the stack, ``(n, 2)`` (row, col) um.
+    ``pixels`` (x, y), carried through the section's current registration to ``points`` on the
+    stack, ``(n, 2)`` (row, col) um.
     """
 
     shape: tuple[int, int]
     pixels: np.ndarray
-    native: np.ndarray
     points: np.ndarray
 
 
@@ -521,7 +519,7 @@ def lattice_of(placed: Placed) -> Lattice:
     pixels = np.stack(np.meshgrid(xs, ys), -1)
     native = section.registered(pixels)
     uv = section.plane_um(native) + placed.offset_um
-    return Lattice((nh, nw), pixels, native, np.stack([uv[..., 1].ravel(), uv[..., 0].ravel()], -1))
+    return Lattice((nh, nw), pixels, np.stack([uv[..., 1].ravel(), uv[..., 0].ravel()], -1))
 
 
 def expand(native: np.ndarray, w: int, h: int) -> np.ndarray:

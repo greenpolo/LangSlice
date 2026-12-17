@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from langslice.runtime.slots import gpu_slots, on_gpu
@@ -10,11 +9,8 @@ from langslice.runtime.slots import gpu_slots, on_gpu
 __all__ = [
     "AUTO",
     "CPU",
-    "DEVICE_OPTION",
     "FIRST_GPU",
     "GPU",
-    "cuda_available",
-    "gpu_name",
     "on_gpu",
     "parallel_fits",
     "resolve_device",
@@ -25,10 +21,9 @@ AUTO = "auto"
 GPU = "cuda"
 FIRST_GPU = "cuda:0"
 CPU = "cpu"
-DEVICE_OPTION = re.compile(r"auto|cpu|cuda(:\d+)?")
 
 
-def cuda_available() -> bool:
+def _cuda_available() -> bool:
     """Say whether torch sees a GPU."""
     import torch
 
@@ -42,35 +37,23 @@ def resolve_device(option: str) -> str:
     ``cuda`` is ``cuda:0``, and so is ``auto`` when torch sees a GPU, else ``cpu``.
     """
     if option == AUTO:
-        option = GPU if cuda_available() else CPU
+        option = GPU if _cuda_available() else CPU
     if option == GPU:
         return FIRST_GPU
     return option
 
 
 def torch_device(option: str) -> Any:
-    """The ``torch.device`` of a device option (:func:`resolve_device`, or ``mps``) for a run in
-    this process; ``RuntimeError`` for one torch here does not see."""
+    """The ``torch.device`` of a device option (:func:`resolve_device`); ``RuntimeError`` for one
+    torch here does not see."""
     import torch
 
     device = torch.device(resolve_device(option))
-    available = True
-    if device.type == GPU:
-        available = torch.cuda.is_available() and (device.index or 0) < torch.cuda.device_count()
-    elif device.type == "mps":
-        available = torch.backends.mps.is_available()
-    if not available:
+    if device.type == GPU and not (
+        torch.cuda.is_available() and (device.index or 0) < torch.cuda.device_count()
+    ):
         raise RuntimeError(f"Requested device {option!r} is not available")
     return device
-
-
-def gpu_name(device: str) -> str | None:
-    """Name the GPU a device runs on."""
-    import torch
-
-    if not on_gpu(device):
-        return None
-    return torch.cuda.get_device_name(torch.device(device))
 
 
 def parallel_fits(device: str = AUTO) -> int:
