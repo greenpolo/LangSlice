@@ -1214,8 +1214,9 @@ is called as the QuPath, Fiji and napari exports write their sections, from
   image file's full-resolution pixels (`sections=[...]`);
   `facts["images"]` maps each set to its image file.
 - `"napari"`: an OME-Zarr image per section with its atlas label image,
-  `exports/napari/<name>.ome.zarr` (`sections=[...]`);
-  `facts["downsample"]` names each section written below full resolution.
+  `exports/napari/<name>.ome.zarr` (`sections=[...]`), several sections at a
+  time as memory allows; `facts["downsample"]` names each section written below
+  full resolution.
 - `"dmc_brainmap"`: a DMC-BrainMap animal folder,
   `exports/dmc_brainmap/<animal>/`, linear placements only (`channel="dapi"`,
   `section_image="preprocessed"`); `facts["warps_left_out"]` names each

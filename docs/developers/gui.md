@@ -309,8 +309,8 @@ the headings of `GROUPS`, each with its one-line description, so a format
 added there appears in its group.
 
 While a file is written the panel says so, with the seconds it has taken;
-the QuPath, Fiji and napari exports, written a section at a time, show which
-section they are on of how many, on a bar. Then it gives the file's path,
+the QuPath, Fiji and napari exports, written section by section (napari
+several at a time), show how many sections are done of how many, on a bar. Then it gives the file's path,
 **Open folder** (the folder the last export wrote) and **Copy path**, or why
 nothing was written. An ABBA
 project needs the Allen mouse atlas, coronal sections and one pair of
