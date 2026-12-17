@@ -29,32 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
-        id: python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - uses: astral-sh/setup-uv@v6
-
-      - name: Keep the environment between runs
-        id: venv
-        uses: actions/cache@v4
-        with:
-          path: .venv
-          key: venv-cpu2-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('uv.lock') }}
-
-      - name: Install LangSlice + dev extras (locked, CPU torch)
-        if: steps.venv.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          uv venv --python "${{ steps.python.outputs.python-path }}" .venv
-          uv export --frozen --extra dev --no-hashes --no-emit-project | grep -viE '^(nvidia|cuda|triton)' > lock.txt
-          uv pip install -r lock.txt --torch-backend=cpu
-
-      - name: Install LangSlice itself
-        shell: bash
-        run: uv pip install --no-deps -e .
+      - uses: ./.github/actions/setup-venv
 
       - name: ruff, basedpyright, import layers
         if: matrix.check == 'lint'
@@ -68,4 +43,4 @@ jobs:
       - name: pytest
         if: matrix.check == 'pytest'
         shell: bash
-        run: uv run --no-sync python -m pytest -n auto --durations=10 -o faulthandler_timeout=240
+        run: uv run --no-sync python -m pytest -n auto --ignore=tests/repo/test_import_layers.py --durations=10 -o faulthandler_timeout=240

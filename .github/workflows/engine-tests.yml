@@ -20,40 +20,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
-        id: python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - uses: astral-sh/setup-uv@v6
-
-      - name: Keep the environment between runs
-        id: venv
-        uses: actions/cache@v4
-        with:
-          path: .venv
-          key: venv-cpu2-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('uv.lock') }}
-
-      - name: Install LangSlice + dev extras (locked, CPU torch)
-        if: steps.venv.outputs.cache-hit != 'true'
-        run: |
-          uv venv --python "${{ steps.python.outputs.python-path }}" .venv
-          uv export --frozen --extra dev --no-hashes --no-emit-project | grep -viE '^(nvidia|cuda|triton)' > lock.txt
-          uv pip install -r lock.txt --torch-backend=cpu
-
-      - name: Use the environment
-        run: |
-          uv pip install --no-deps -e .
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-venv
 
       - name: Run this shard's slow test files
         run: |
-          python -m pytest -m slow --collect-only -q --ignore=tests/real \
+          uv run --no-sync python -m pytest -m slow --collect-only -q --ignore=tests/real \
             | grep '::' | cut -d: -f1 | sort -u > files.txt
           awk -v n=4 -v k=${{ matrix.shard }} '(NR - 1) % n == k' files.txt > mine.txt
           cat mine.txt
-          python -m pytest -m slow --durations=15 $(cat mine.txt)
+          if test -s mine.txt; then
+            xargs -a mine.txt uv run --no-sync python -m pytest -m slow --durations=15
+          fi
 
   real-tissue:
     name: real-tissue tests (nightly and by hand)
@@ -62,32 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
-        id: python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - uses: astral-sh/setup-uv@v6
-
-      - name: Keep the environment between runs
-        id: venv
-        uses: actions/cache@v4
-        with:
-          path: .venv
-          key: venv-cpu2-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('uv.lock') }}
-
-      - name: Install LangSlice + dev extras (locked, CPU torch)
-        if: steps.venv.outputs.cache-hit != 'true'
-        run: |
-          uv venv --python "${{ steps.python.outputs.python-path }}" .venv
-          uv export --frozen --extra dev --no-hashes --no-emit-project | grep -viE '^(nvidia|cuda|triton)' > lock.txt
-          uv pip install -r lock.txt --torch-backend=cpu
-
-      - name: Use the environment
-        run: |
-          uv pip install --no-deps -e .
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-venv
 
       - name: Keep the atlas between runs
         uses: actions/cache@v4
@@ -96,7 +48,7 @@ jobs:
           key: brainglobe-allen_mouse_25um-ccfv3augmented_mouse_25um
 
       - name: Install the atlas the real-tissue tests read
-        run: python -c "from brainglobe_atlasapi import BrainGlobeAtlas as A; A('allen_mouse_25um'); A('ccfv3augmented_mouse_25um')"
+        run: uv run --no-sync python -c "from brainglobe_atlasapi import BrainGlobeAtlas as A; A('allen_mouse_25um'); A('ccfv3augmented_mouse_25um')"
 
       - name: Run the real-tissue tests
-        run: python -m pytest -m slow --durations=15 tests/real
+        run: uv run --no-sync python -m pytest -m slow --durations=15 tests/real
