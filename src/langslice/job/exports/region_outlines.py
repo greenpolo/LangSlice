@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 SIDES = ("Left", "Right")
 _T = TypeVar("_T")
-Ring = list[list[float]]
+Ring = np.ndarray
 Polygon = list[Ring]
 
 
@@ -59,7 +59,8 @@ class RegionOutline:
     """One region on one hemisphere of a section.
 
     ``polygons`` are its pieces in file pixels, each an outer ring and then its holes, every
-    ring closed (its last point its first); ``children`` its subregions on the section.
+    ring an ``(n, 2)`` array of ``x, y`` closed (its last point its first); ``children`` its
+    subregions on the section.
     """
 
     region_id: int
@@ -132,16 +133,17 @@ def rings(
             simples[index] = simple
     if not simples:
         return []
-    counts = [len(simple) for simple in simples.values()]
-    corners = np.concatenate(list(simples.values())).astype(np.float64)
-    corners[:, 0] = (corners[:, 0] + origin[0] + 0.5) * scale[0]
-    corners[:, 1] = (corners[:, 1] + origin[1] + 0.5) * scale[1]
-    points = rounded(corners.ravel()).reshape(-1, 2).tolist()
-    ends = np.cumsum(counts).tolist()
-    found: dict[int, Ring] = {}
-    for index, end, count in zip(simples, ends, counts, strict=True):
-        ring = points[end - count : end]
-        found[index] = [*ring, ring[0]]
+    closed = np.concatenate(
+        [part for simple in simples.values() for part in (simple, simple[:1])]
+    ).astype(np.float64)
+    closed[:, 0] = (closed[:, 0] + origin[0] + 0.5) * scale[0]
+    closed[:, 1] = (closed[:, 1] + origin[1] + 0.5) * scale[1]
+    points = rounded(closed.ravel()).reshape(-1, 2)
+    ends = np.cumsum([len(simple) + 1 for simple in simples.values()]).tolist()
+    found = {
+        index: points[end - len(simple) - 1 : end]
+        for (index, simple), end in zip(simples.items(), ends, strict=True)
+    }
     polygons: list[Polygon] = []
     links = hierarchy[0].tolist()
     for index, link in enumerate(links):

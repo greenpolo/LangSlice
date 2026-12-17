@@ -48,21 +48,20 @@ def _colour(rgb: tuple[int, int, int]) -> bytes:
 
 def _path(polygons: list[Polygon]) -> np.ndarray:
     """*polygons* as an ImageJ composite ROI's path: move, lines and close per ring."""
-    steps: list[float] = []
+    steps: list[np.ndarray] = []
     for polygon in polygons:
         for ring in polygon:
-            first, *rest = ring[:-1]
-            steps += [PATH_MOVE, *first]
-            for point in rest:
-                steps += [PATH_LINE, *point]
-            steps.append(PATH_CLOSE)
-    return np.asarray(steps, dtype=np.float32)
+            moves = np.full(len(ring) - 1, PATH_LINE)
+            moves[0] = PATH_MOVE
+            steps.append(np.column_stack([moves, ring[:-1]]).ravel())
+            steps.append(np.array([PATH_CLOSE]))
+    return np.concatenate(steps).astype(np.float32)
 
 
 def region_roi(region: RegionOutline) -> ImagejRoi:
     """One region as an ImageJ ROI in its file's pixels (see the module text)."""
     if len(region.polygons) == 1 and len(region.polygons[0]) == 1:
-        roi = ImagejRoi.frompoints(np.asarray(region.polygons[0][0][:-1]), name=region.label)
+        roi = ImagejRoi.frompoints(region.polygons[0][0][:-1], name=region.label)
         roi.roitype = ROI_TYPE.POLYGON
         roi.options = ROI_OPTIONS.SUB_PIXEL_RESOLUTION
     else:
@@ -70,9 +69,7 @@ def region_roi(region: RegionOutline) -> ImagejRoi:
         roi.roitype = ROI_TYPE.RECT
         roi.multi_coordinates = _path(region.polygons)
         roi.shape_roi_size = len(roi.multi_coordinates)
-        points = np.asarray(
-            [point for polygon in region.polygons for ring in polygon for point in ring]
-        )
+        points = np.concatenate([ring for polygon in region.polygons for ring in polygon])
         low, high = np.floor(points.min(axis=0)), np.ceil(points.max(axis=0))
         roi.left, roi.top = int(low[0]), int(low[1])
         roi.right, roi.bottom = int(high[0]), int(high[1])

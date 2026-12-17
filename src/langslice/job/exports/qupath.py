@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from langslice.core.maps.section_maps import placement_problem
 from langslice.core.pictures.layers import atlas_facts
 from langslice.job.converting import converted_from
@@ -35,7 +37,7 @@ from langslice.job.exports.region_outlines import (
     outline_sections,
 )
 from langslice.job.imports.qupath import QUPATH_PROJECT_FILE, uri_path
-from langslice.runtime.files import atomic_file, write_json_atomic
+from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -88,6 +90,20 @@ def _feature(
         "geometry": {"type": "MultiPolygon", "coordinates": polygons},
         "properties": properties,
     }
+
+
+def _listed(value: object) -> Any:
+    """A ring as the lists JSON writes, made as the encoder reaches it so no section's rings
+    are held as lists all at once."""
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    raise TypeError(f"{type(value).__name__} is not JSON serializable")
+
+
+def _write_regions(path: Path, collection: dict[str, Any]) -> None:
+    """Write *collection* as compact JSON to *path*, whole or not at all."""
+    with atomic_file(path, "w") as handle:
+        handle.write(json.dumps(collection, separators=(",", ":"), default=_listed))
 
 
 def _region_feature(region: RegionOutline) -> dict[str, Any]:
@@ -231,7 +247,7 @@ class QuPath:
         def write_regions(record: SectionRecord, outlines: SectionOutlines) -> int:
             path = paths[record.id]
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_json_atomic(path, section_regions(outlines, atlas_name), indent=None)
+            _write_regions(path, section_regions(outlines, atlas_name))
             return len(outlines.walk())
 
         traced = outline_sections(
