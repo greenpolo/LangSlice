@@ -49,7 +49,7 @@ export function App() {
   const standalone = (page === 'viewer' || page === 'review') && !projectMode;
   const tabs = projectMode ? (['start', 'viewer', 'review'] as const) : standalone ? (['viewer', 'review'] as const) : [];
   const started = run && Object.values(run.brains).some(b => b.job !== null);
-  const showViewer = standalone || (page === 'viewer' && run && Object.values(run.brains).some(b => b.job !== null && b.job === job));
+  const showViewer = page === 'viewer' && (standalone || (run && Object.values(run.brains).some(b => b.job !== null && b.job === job)));
   const [inspecting, setInspecting] = useState(false);
   useEffect(() => { start(); startProjects(); }, []);
   useEffect(() => { document.documentElement.classList.toggle('run-done', done); }, [done]);

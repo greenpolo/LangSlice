@@ -14,7 +14,7 @@
 // zooms; a brain clicked shows all its sections. "Return to agent view" (or Esc) gives the
 // stage back.
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { look, lookAway } from '../data/looking';
 import { go } from '../data/nav';
 import { naturalCompare, useProjects } from '../data/projects';
@@ -37,53 +37,76 @@ const GAP = 14;
 const PILLS = 3;
 
 export type Shown = { url: string; title: string; caption?: string };
-type Taken = { kind: 'picture'; url: string } | { kind: 'seen' } | { kind: 'sections' } | { kind: 'section'; id: string } | null;
+type Taken = { kind: 'picture'; url: string } | { kind: 'seen'; urls: string[] } | { kind: 'sections' } | { kind: 'section'; id: string } | null;
 const NONE: string[] = [];
 const OPACITY = { initial: 0.85, min: 0.15 };
+const TRAY_H = 172;        // the seen tray's height with its margin, kept clear of the sections
+
+// The person's choice outlives the Viewer, which starts again with each job: a view taken
+// while choosing another brain is carried to that brain's Viewer, and a brain the person
+// chose is not left for the agent's until they return to the agent view.
+let carried: Taken = null;
+let personChose = false;
+export const takeCarried = (): Taken => { const t = carried; carried = null; return t; };
 
 export function RunView({ taken, onTake, onPictures }: {
   taken: Taken; onTake: (taken: Taken) => void; onPictures: (items: Shown[], start: number) => void;
 }) {
   const job = useRun(s => s.job);
-  const [stageRef, box] = useBox<HTMLDivElement>();
+  const [stageRef, box] = useBox<HTMLElement>();
   const [voiceRef, voice] = useBox<HTMLDivElement>();
   const [sheet, setSheet] = useState(false);
   const scene = useScene(job);
+  const stage = useRef<HTMLElement | null>(null);
+  const stageRefs = useCallback((el: HTMLElement | null) => { stage.current = el; stageRef(el); }, [stageRef]);
+  const take = useCallback((next: Taken) => {
+    if (next === null) {
+      personChose = false;
+      requestAnimationFrame(() => stage.current?.focus({ preventScroll: true }));
+    }
+    onTake(next);
+  }, [onTake]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || (e.target as HTMLElement)?.closest('input, textarea, select, dialog')) return;
       if (sheet) setSheet(false);
-      else if (taken) onTake(null);
+      else if (taken) take(null);
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [sheet, taken, onTake]);
+  }, [sheet, taken, take]);
   useEffect(() => lookAway, []);
-  const room = box && voice ? { width: box.width, height: box.height, voice: voice.height } : null;
+  const band = useBand(voice?.height ?? 0);
+  const room = box ? { width: box.width, height: box.height, voice: band } : null;
+  const chooseBrain = (index: number) => {
+    personChose = true;
+    if (index === job) take({ kind: 'sections' });
+    else { carried = { kind: 'sections' }; chooseJob(index); }
+  };
   return (
     <main className="run">
-      <section className="run-stage" ref={stageRef} aria-label="What the agent is working on">
+      <section className="run-stage" tabIndex={-1} ref={stageRefs} aria-label="What the agent is working on">
         <Dock />
         <AnimatePresence>
           {taken && (
-            <motion.button key="return" type="button" className="return-pill" onClick={() => onTake(null)}
+            <motion.button key="return" type="button" className="return-pill" onClick={() => take(null)} autoFocus
               initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
               transition={{ duration: DUR.indicator, ease: EASE_OUT }}>
               <Icon name="back" size={15} />Return to agent view
             </motion.button>
           )}
         </AnimatePresence>
-        {!taken && room && job !== null && <AgentStage job={job} scene={scene} room={room} onSection={id => onTake({ kind: 'section', id })} />}
+        {!taken && room && job !== null && <AgentStage job={job} scene={scene} room={room} tray={scene.pictures.length > 0} onSection={id => take({ kind: 'section', id })} />}
         <AnimatePresence>
-          {!taken && room && scene.pictures.length > 0 && <SeenTray key="tray" scene={scene} onOpen={() => onTake({ kind: 'seen' })} />}
+          {!taken && room && scene.pictures.length > 0 && <SeenTray key="tray" scene={scene} onOpen={() => take({ kind: 'seen', urls: scene.pictures })} />}
         </AnimatePresence>
-        {taken?.kind === 'seen' && room && <PictureGrid urls={scene.pictures} area={{ x: 32, y: 64, w: room.width - 64, h: room.height - room.voice - 88 }} onPicture={url => onTake({ kind: 'picture', url })} />}
+        {taken?.kind === 'seen' && room && <PictureGrid urls={taken.urls} area={{ x: 32, y: 64, w: room.width - 64, h: room.height - 96 }} onPicture={url => take({ kind: 'picture', url })} />}
         {taken?.kind === 'picture' && box && <TakenPicture url={taken.url} box={box} />}
-        {taken?.kind === 'sections' && job !== null && <Sections job={job} box={box} onSection={id => onTake({ kind: 'section', id })} />}
+        {taken?.kind === 'sections' && job !== null && <Sections job={job} box={box} onSection={id => take({ kind: 'section', id })} />}
         {taken?.kind === 'section' && job !== null && <TakenSection job={job} id={taken.id} />}
-        {taken?.kind !== 'section' && <Voice voiceRef={voiceRef} scene={scene} />}
+        {!taken && <Voice voiceRef={voiceRef} scene={scene} />}
       </section>
-      <Foot sheet={sheet} onSheet={() => setSheet(s => !s)} onBrain={index => { chooseJob(index); onTake({ kind: 'sections' }); }} />
+      <Foot sheet={sheet} onSheet={() => setSheet(s => !s)} onBrain={chooseBrain} />
       <AnimatePresence>
         {sheet && (
           <motion.aside key="sheet" className="activity-sheet" aria-label="Activity"
@@ -144,6 +167,14 @@ function useScene(job: number | null): Scene {
 
 // The latest value, held: a new one replaces the shown one only once that has been up for
 // *ms*, so a burst of groups reads as steps.
+// The height kept for the voice: the tallest it has been on this job, so the sections do not
+// move each time the agent speaks and its bubble is briefly shorter or gone.
+function useBand(height: number): number {
+  const most = useRef(0);
+  most.current = Math.max(most.current, height);
+  return most.current;
+}
+
 function useDwell<T extends { group: string }>(latest: T, ms: number): T {
   const [shown, setShown] = useState(latest);
   const since = useRef(0);
@@ -201,15 +232,16 @@ function useWanted(): string[] {
   }, [rows, focus, done, named, busy]);
 }
 
-function AgentStage({ job, scene, room, onSection }: { job: number; scene: Scene; room: Room; onSection: (id: string) => void }) {
+function AgentStage({ job, scene, room, tray, onSection }: { job: number; scene: Scene; room: Room; tray: boolean; onSection: (id: string) => void }) {
   const rows = useRun(s => s.rows);
   const wanted = useWanted();
-  const top = 56, bottom = room.height - room.voice - 24, side = 32;
+  const top = 56, side = 32;
+  const bottom = room.height - Math.max(room.voice, tray ? TRAY_H : 0) - 24;
   const lines = scene.editor ? codeLines(scene.editor.code ?? '') : 0;
   const editorW = Math.min(620, room.width * 0.46);
   const editor: Rect = { x: side + 34, y: top, w: editorW, h: Math.max(160, Math.min(bottom - top, 104 + 19 * lines)) };
   const area: Rect = scene.editor
-    ? { x: editor.x + editor.w + 32, y: top, w: room.width - (editor.x + editor.w + 32) - side, h: room.height - top - 32 }
+    ? { x: editor.x + editor.w + 32, y: top, w: room.width - (editor.x + editor.w + 32) - side, h: bottom - top }
     : { x: side, y: top, w: room.width - 2 * side, h: bottom - top };
   const box = useMemo(() => ({ width: Math.max(120, Math.round(area.w)), height: Math.max(120, Math.round(area.h)) }), [area.w, area.h]);
   const shown = useDirector(job, wanted, rows, box, true);
@@ -419,7 +451,7 @@ function TakenPicture({ url, box }: { url: string; box: Box }) {
       }}
       onPointerDown={(e: ReactPointerEvent) => { drag.current = { x: e.clientX - view.x, y: e.clientY - view.y }; (e.target as Element).setPointerCapture?.(e.pointerId); }}
       onPointerMove={(e: ReactPointerEvent) => { if (drag.current) setView(v => ({ ...v, x: e.clientX - drag.current!.x, y: e.clientY - drag.current!.y })); }}
-      onPointerUp={() => { drag.current = null; }}>
+      onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
       <img src={url} alt="" draggable={false} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }} />
       <span className="taken-hint">Scroll to zoom, drag to move</span>
     </motion.div>
@@ -518,7 +550,7 @@ function Dock() {
   );
 }
 
-let followedAgent: string | null = null;
+let followedAgent: { project: string; agent: string } | null = null;
 const followers = new Set<() => void>();
 
 // Which agent the stage follows: the one the person chose, else the one working.
@@ -526,18 +558,19 @@ function useFollowed() {
   const [, redraw] = useState(0);
   useEffect(() => { const f = () => redraw(n => n + 1); followers.add(f); return () => { followers.delete(f); }; }, []);
   const project = useProjects(s => s.view?.project ?? null);
+  const folder = useProjects(s => s.view?.folder ?? '');
   const run = useProjects(s => s.run);
   const agents = project ? Object.keys(project.agents).sort(naturalCompare) : [];
   const active = agents.find(a => run?.agents[a]?.doing) ?? agents.find(a => run?.agents[a]?.current) ?? agents[0] ?? null;
-  const agent = followedAgent && agents.includes(followedAgent) ? followedAgent : active;
+  const chosen = followedAgent && followedAgent.project === folder && agents.includes(followedAgent.agent) ? followedAgent.agent : null;
   return {
-    agent,
-    follow: (a: string) => { followedAgent = a; for (const f of followers) f(); },
+    agent: chosen ?? active,
+    follow: (a: string) => { followedAgent = { project: folder, agent: a }; personChose = false; for (const f of followers) f(); },
   };
 }
 
 // Keep the window's job on the brain the followed agent works on (else the first brain
-// started), unless the person took the view.
+// started), unless the person took the view or chose a brain themselves.
 export function FollowBrain({ taken }: { taken: boolean }) {
   const run = useProjects(s => s.run);
   const job = useRun(s => s.job);
@@ -547,13 +580,14 @@ export function FollowBrain({ taken }: { taken: boolean }) {
   const own = current ? run?.brains[current]?.job : undefined;
   const target = own ?? first;
   useEffect(() => {
-    if (!taken && target != null && target !== job) chooseJob(target);
+    if (!taken && !personChose && target != null && target !== job) chooseJob(target);
   }, [target, taken, job]);
   return null;
 }
 
-// Without a project, follow the agent from brain to brain: once the shown job stops running,
-// the next listed job that runs is shown, unless the person chose a job since.
+// Without a project, follow the agent from brain to brain: once the shown job is submitted or
+// fails, the next listed job that runs is shown, unless the person chose a job since. A job
+// only waiting (quiet a while) is still the agent's.
 export function FollowJobs({ taken }: { taken: boolean }) {
   const jobs = useRun(s => s.jobs);
   const job = useRun(s => s.job);
@@ -564,8 +598,8 @@ export function FollowJobs({ taken }: { taken: boolean }) {
     const before = was.current;
     was.current = { job, status };
     if (!before || before.job !== job) left.current = false;
-    else if (before.status === 'Running' && status !== 'Running') left.current = true;
-    if (taken || !jobs || !left.current || status === 'Running') return;
+    else if (before.status !== 'Submitted' && before.status !== 'Failed' && (status === 'Submitted' || status === 'Failed')) left.current = true;
+    if (taken || personChose || !jobs || !left.current) return;
     const next = shownJobs(jobs).filter(j => j.index !== job && j.status === 'Running')
       .sort((a, b) => (b.changed_at ?? 0) - (a.changed_at ?? 0))[0];
     if (next) chooseJob(next.index);

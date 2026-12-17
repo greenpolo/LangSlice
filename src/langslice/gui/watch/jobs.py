@@ -907,8 +907,15 @@ class JobWatcher:
 
     def progress(self) -> dict[str, int]:
         """How far the registration is, in sections: ``sections``, ``placed``, ``aligned``,
-        ``warped`` and ``checked`` (shown in a picture the agent looked at)."""
-        stack = self.current_stack()
+        ``warped`` and ``checked`` (shown in a picture the agent looked at). It reads
+        ``state.json`` only, never the agent's logs or transcript, so listing every job stays
+        cheap; what the agent looked at counts as of the job's last poll."""
+        with self._lock:
+            if self.rows_stale:
+                self.rows_stale = False
+                self._rows()
+                self.state_version += 1
+            stack = self.stack
         if stack is None:
             return {"sections": 0, "placed": 0, "aligned": 0, "warped": 0, "checked": 0}
         sections = stack.in_order()

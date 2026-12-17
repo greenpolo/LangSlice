@@ -133,8 +133,8 @@ def joined(before: Focus | None, new: Focus, gap_s: float | None) -> Focus:
 
 def written_focus(record: JsonObject, before: Focus | None, gap_s: float | None) -> Focus | None:
     """The focus a ``script_write`` or ``work_start`` line sets: the sections it names; a script's
-    write within :attr:`Writes.gap_s` (*gap_s*) of its previous write joins it. None when it names
-    no section."""
+    write within :attr:`Writes.gap_s` (*gap_s*) of the same process's previous write joins it.
+    None when it names no section."""
     sections = tuple(dict.fromkeys(str(s) for s in _named(record.get("sections"))))
     if not sections:
         return None
@@ -147,7 +147,7 @@ def written_focus(record: JsonObject, before: Focus | None, gap_s: float | None)
         kind == SCRIPT_WRITE
         and before is not None
         and before.tool == SCRIPT_WRITE
-        and before.call == call_id
+        and _process(before.call) == _process(call_id)
         and gap_s is not None
         and gap_s <= WRITES.gap_s
     )
@@ -156,6 +156,15 @@ def written_focus(record: JsonObject, before: Focus | None, gap_s: float | None)
             -max(WRITES.kept, len(sections)) :
         ]
     return Focus(sections, kind, call_id, started)
+
+
+def _process(call: str | None) -> str | None:
+    """The process a script's write came from: its call id without the write's number
+    (``script-<pid>-<n>`` is ``script-<pid>``), since each outermost write is a call of its own."""
+    if call is None:
+        return None
+    head, _sep, tail = call.rpartition("-")
+    return head if head and tail.isdigit() else call
 
 
 def _named(value: object) -> list[object]:

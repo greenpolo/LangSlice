@@ -53,9 +53,13 @@ _RUN = _ScriptRun()
 
 def running_script() -> Path | None:
     """The Python file this process runs as a script, None for another process (``-c``,
-    ``-m``, an interpreter, a program)."""
+    ``-m``, an interpreter, a program). A module run with ``-m`` (``python -m langslice gui``,
+    whose export opens the job too) names its ``__main__.py`` in ``sys.argv[0]`` and is no
+    script: its ``__main__`` module was found by import, and so has a spec."""
     named = sys.argv[0] if sys.argv else ""
     if not named.endswith(SCRIPT_SUFFIX):
+        return None
+    if getattr(sys.modules.get("__main__"), "__spec__", None) is not None:
         return None
     path = Path(os.path.abspath(named))
     return path if path.is_file() else None

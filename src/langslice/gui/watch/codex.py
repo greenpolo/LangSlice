@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -24,12 +25,12 @@ from langslice.gui.watch.transcripts import (
     LATE_S,
     MAX_CANDIDATES,
     SEARCH_S,
+    brain_names,
     first_call_at,
     folder_key,
     job_folders,
     local_time,
 )
-from langslice.job.folder.layout import JOB_DIRNAME
 
 ENV = "LANGSLICE_CODEX_SESSIONS"
 OFF = "off"
@@ -45,6 +46,7 @@ CALLS = frozenset({"custom_tool_call", "function_call"})
 OUTPUTS = frozenset({"custom_tool_call_output", "function_call_output"})
 FAILED_WORDS = ("Script failed", "Error:", "error:")
 COMMAND_MAX = 4000
+OPENED = re.compile(r"Brain (.+?) opened: ")
 
 
 def session_roots(job_folder: Path) -> list[Path]:
@@ -129,7 +131,7 @@ class _Session:
     """What one rollout says, sorted into this job's records."""
 
     folders: frozenset[str]
-    names: frozenset[str]
+    names: set[str]
     seen: SeenPictures
     mine: bool | None = None
     model: str = ""
@@ -209,7 +211,11 @@ class _Session:
     def _completed(self, item: JsonObject, at: str) -> list[JsonObject]:
         kind = item.get("type")
         if kind == "McpToolCall":
-            self._switch(_object(item.get("arguments")), str(item.get("tool") or ""))
+            self._switch(
+                _object(item.get("arguments")),
+                str(item.get("tool") or ""),
+                " ".join(_texts(_object(item.get("result")).get("content"))),
+            )
             return []
         if kind == "AgentMessage":
             texts = [str(part.get("text") or "").strip() for part in _objects(item.get("content"))]
@@ -231,8 +237,10 @@ class _Session:
             return self._mine_all(patches, None)
         return []
 
-    def _switch(self, given: JsonObject, tool: str) -> None:
-        """Follow the brain a LangSlice tool opens or names."""
+    def _switch(self, given: JsonObject, tool: str, reply: str) -> None:
+        """Follow the brain a LangSlice tool opens or names. The name the server gave the brain
+        is read from ``start_job``'s reply (``Brain <name> opened: ...``), since a name two
+        brains share gets a number there."""
         if tool == START_JOB:
             folders = {folder_key(v) for v in given.values() if isinstance(v, str)}
             opened = bool(folders & self.folders)
@@ -240,6 +248,9 @@ class _Session:
                 self.held = []
                 self.calls = dict.fromkeys(self.calls, False)
             self.mine = opened
+            named = OPENED.search(reply)
+            if opened and named:
+                self.names = {named.group(1).lower()}
             return
         brain = given.get("brain")
         if isinstance(brain, str) and brain:
@@ -278,7 +289,6 @@ class CodexWords:
         self._since: float | None = None
         self._searched_at = float("-inf")
         self._read: dict[Path, _Lines] = {}
-        self._lines: dict[Path, list[bytes]] = {}
 
     @property
     def found(self) -> bool:
@@ -302,16 +312,14 @@ class CodexWords:
         folders = job_folders(job_folder, job_file)
         for path in self._candidates(until):
             reader = self._read.setdefault(path, _Lines(path))
-            lines = self._lines.setdefault(path, [])
-            lines += reader.read()
-            if any(_opens(line, folders) for line in lines):
+            if any(_opens(line, folders) for line in reader.read()):
+                whole = _Lines(path)
                 self._rollout, self._session = (
-                    reader,
-                    _Session(folders, _names(job_folder), self.seen),
+                    whole,
+                    _Session(folders, set(brain_names(job_folder)), self.seen),
                 )
-                taken = self._session.take(lines)
-                self._read, self._lines = {}, {}
-                return taken
+                self._read = {}
+                return self._session.take(whole.read())
         return []
 
     def _candidates(self, until: float) -> list[Path]:
@@ -328,12 +336,3 @@ class CodexWords:
                     near.append((abs(changed - until), path))
         near.sort()
         return [path for _, path in near[:MAX_CANDIDATES]]
-
-
-def _names(job_folder: Path) -> frozenset[str]:
-    """The names a LangSlice tool's ``brain`` may give the job: its folder's, or the images
-    folder's above a ``langslice`` folder."""
-    named = {job_folder.name.lower()}
-    if job_folder.name == JOB_DIRNAME:
-        named.add(job_folder.parent.name.lower())
-    return frozenset(named)

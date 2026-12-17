@@ -1,12 +1,12 @@
 import { AnimatePresence } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { Lightbox } from './Lightbox';
-import { RunView, type Shown } from './RunView';
+import { RunView, takeCarried, type Shown } from './RunView';
 
 type Taken = Parameters<typeof RunView>[0]['taken'];
 
 export function Viewer({ onInspect }: { onInspect?: (active: boolean) => void }) {
-  const [taken, setTaken] = useState<Taken>(null);
+  const [taken, setTaken] = useState<Taken>(takeCarried);
   const [pictures, setPictures] = useState<{ items: Shown[]; start: number } | null>(null);
   const inspecting = pictures !== null || taken !== null;
   useEffect(() => {

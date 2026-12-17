@@ -134,6 +134,46 @@ def test_a_codex_session_is_read_for_each_brain_it_opens(
     assert not [i for i in two.items if i["kind"] == "tool" and i["activity"] == "writing"]
 
 
+def _named_opening(n: int, job: Path, name: str) -> str:
+    reply = {"content": [{"type": "text", "text": f"Brain {name} opened: {job}. 3 sections."}]}
+    item = {
+        "type": "McpToolCall",
+        "tool": "start_job",
+        "arguments": {"image_folder": str(job)},
+        "result": reply,
+    }
+    return _event(n, item)
+
+
+def _on_brain(n: int, brain: str) -> str:
+    item = {"type": "McpToolCall", "tool": "show_stack", "arguments": {"brain": brain}}
+    return _event(n, item)
+
+
+def test_a_codex_brain_goes_by_the_name_start_job_gave_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = _job(tmp_path, "M01/images"), _job(tmp_path, "M02/images")
+    sessions = tmp_path / "codex_home" / "sessions"
+    _rollout(
+        sessions,
+        [
+            _named_opening(1, first, "images"),
+            _named_opening(2, second, "images-2"),
+            _on_brain(3, "images"),
+            _said(4, "A again"),
+            _on_brain(5, "images-2"),
+            _said(6, "B again"),
+        ],
+    )
+    monkeypatch.setenv("LANGSLICE_CODEX_SESSIONS", str(sessions))
+    one, two = JobWatcher(first), JobWatcher(second)
+    one.poll(force=True)
+    two.poll(force=True)
+    assert words(one) == ["A again"]
+    assert words(two) == ["B again"]
+
+
 def test_a_scripts_run_shows_its_code_and_the_sections_it_wrote(tmp_path: Path) -> None:
     job = _job(tmp_path, "F25")
     pid = os.getpid()
@@ -261,7 +301,7 @@ def test_a_scripts_writes_move_the_focus_and_a_warp_loop_joins_its_latest() -> N
     assert focus == Focus(("a", "b", "c"), "script_write", "script-1-1", None)
     loop = Focus(("s1",), "script_write", "script-2-1", None)
     for n in range(2, WRITES.kept + 3):
-        record = {"kind": "script_write", "sections": [f"s{n}"], "call": "script-2-1"}
+        record = {"kind": "script_write", "sections": [f"s{n}"], "call": f"script-2-{n}"}
         loop = written_focus(record, loop, 1.0) or loop
     assert len(loop.sections) == WRITES.kept
     assert loop.sections[-1] == f"s{WRITES.kept + 2}"
@@ -269,6 +309,8 @@ def test_a_scripts_writes_move_the_focus_and_a_warp_loop_joins_its_latest() -> N
     assert written_focus(later, loop, WRITES.gap_s + 1) == Focus(
         ("z",), "script_write", "script-2-1", None
     )
+    other = {"kind": "script_write", "sections": ["q"], "call": "script-3-1"}
+    assert written_focus(other, loop, 0.5) == Focus(("q",), "script_write", "script-3-1", None)
     engine = {"kind": "work_start", "sections": ["x", "y"], "call": "w1"}
     assert written_focus(engine, loop, 0.5) == Focus(("x", "y"), "work_start", "w1", None)
     assert written_focus({"kind": "script_write", "sections": []}, loop, 0.5) is None

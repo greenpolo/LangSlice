@@ -21,6 +21,7 @@ from langslice.job.folder.layout import (
     LOGS_DIR,
     held_image_folder,
 )
+from langslice.job.project import safe_name
 
 ENV = "LANGSLICE_CLAUDE_TRANSCRIPTS"
 OFF = "off"
@@ -72,7 +73,8 @@ class Line(StrEnum):
 @dataclass(frozen=True)
 class Turn:
     """One assistant turn of a transcript: ``at`` when written, non-empty ``summaries``, the folders
-    its ``start_job`` calls name as ``opened``."""
+    its ``start_job`` calls name as ``opened``, the ``brain`` its other calls name, lower case, as
+    ``brains``."""
 
     at: str
     model: str
@@ -80,6 +82,7 @@ class Turn:
     messages: tuple[str, ...]
     opened: frozenset[str]
     calls: tuple[JsonObject, ...] = ()
+    brains: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -105,6 +108,13 @@ def projects_root() -> Path | None:
 def folder_key(path: str) -> str:
     """Write a folder path the way two spellings of it compare equal."""
     return path.replace("\\", "/").rstrip("/").lower()
+
+
+def brain_names(job_folder: Path) -> frozenset[str]:
+    """The names a LangSlice tool's ``brain`` may give the job: its folder's, or the images
+    folder's above a ``langslice`` folder, as written and as made safe."""
+    folder = job_folder.parent if job_folder.name == JOB_DIRNAME else job_folder
+    return frozenset({job_folder.name.lower(), folder.name.lower(), safe_name(folder.name).lower()})
 
 
 def job_folders(folder: Path, job_file: object) -> frozenset[str]:
@@ -163,6 +173,19 @@ def _opened(content: object) -> frozenset[str]:
         values = list(given[0].values()) if given else []
         opened.update(folder_key(v) for v in values if isinstance(v, str))
     return frozenset(opened)
+
+
+def _brains(content: object) -> frozenset[str]:
+    """The brains the turn's calls name in their ``brain`` argument, lower case."""
+    named: set[str] = set()
+    for block in _objects(content):
+        if block.get("type") != Line.CALL:
+            continue
+        given = _objects([block.get("input")])
+        brain = given[0].get("brain") if given else None
+        if isinstance(brain, str) and brain:
+            named.add(brain.lower())
+    return frozenset(named)
 
 
 def _own_calls(content: object) -> tuple[JsonObject, ...]:
@@ -287,6 +310,7 @@ def _turn(line: bytes) -> Turn | Ended | None:
         messages=_said(content, Line.MESSAGE),
         opened=_opened(content),
         calls=_own_calls(content),
+        brains=_brains(content),
     )
 
 
@@ -357,6 +381,9 @@ class TranscriptWords:
         self._since: float | None = None
         self._searched_at = float("-inf")
         self._readers: dict[Path, _Reader] = {}
+        self._folders: frozenset[str] = frozenset()
+        self._names: frozenset[str] = frozenset()
+        self._mine = True
         self.seen = SeenPictures()
 
     @property
@@ -389,12 +416,22 @@ class TranscriptWords:
             ]
             if opening:
                 self._job, self._readers = reader, {}
+                self._folders, self._names = folders, brain_names(job_folder)
                 return self._records(turns[opening[0] :])
         return []
 
     def _records(self, turns: list[Turn | Ended]) -> list[JsonObject]:
+        """The job's records among *turns*: those from a turn that opens this job's folder or
+        names its brain, until a turn opens or names another brain."""
         records: list[JsonObject] = []
         for turn in turns:
+            if isinstance(turn, Turn):
+                if turn.opened:
+                    self._mine = bool(turn.opened & self._folders)
+                elif turn.brains:
+                    self._mine = bool(turn.brains & self._names)
+            if not self._mine:
+                continue
             if isinstance(turn, Ended):
                 for call in dict.fromkeys(call for call, _ in turn.seen):
                     numbers = [self.seen.add(one) for named, one in turn.seen if named == call]
