@@ -105,7 +105,8 @@ class SectionOutlines:
 
 def rounded(values: np.ndarray) -> np.ndarray:
     """*values* to two decimals, each as ``round(value, 2)`` gives it: the vector way, except
-    the values within ``TIE_BAND`` of a halfway point, which Python's exact rounding settles."""
+    the values within :attr:`Outlines.tie_band` of a halfway point, which Python's exact
+    rounding settles."""
     scaled = values * 100.0
     result = np.rint(scaled) / 100.0
     near_tie = np.abs(scaled - np.floor(scaled) - 0.5) < OUTLINES.tie_band
@@ -117,8 +118,8 @@ def rounded(values: np.ndarray) -> np.ndarray:
 def rings(
     mask: np.ndarray, scale: tuple[float, float], origin: tuple[int, int] = (0, 0)
 ) -> list[Polygon]:
-    """The polygons (outer ring, then its holes) of *mask*, a window of the working grid whose
-    top left pixel is *origin* ``(x, y)``, in file pixels."""
+    """The polygons (outer ring, then its holes, each a closed ``(n, 2)`` array) of *mask*, a
+    window of the working grid whose top left pixel is *origin* ``(x, y)``, in file pixels."""
     contours, hierarchy = cv2.findContours(
         mask.view(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE
     )
@@ -166,7 +167,8 @@ def left_of(workspace: Workspace, maps: SectionMaps) -> np.ndarray:
     inside = maps.labels > 0
     left = np.zeros(maps.labels.shape, dtype=bool)
     if inside.any():
-        voxels = (maps.coords[inside].astype(np.float64) / resolution).T
+        points = np.compress(inside.ravel(), maps.coords.reshape(-1, 3), axis=0)
+        voxels = np.divide(points, resolution, dtype=np.float64).T
         left[inside] = AtlasPlanes.at(atlas, "coronal", 0.0).left_of_voxels(voxels)
     return left
 
