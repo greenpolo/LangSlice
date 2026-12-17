@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "The LangSlice window's page, built into ../static (ui.html, ui.js, ui.css).",
+  "description": "The LangSlice window's page, built into ../static (index.html, ui.js, ui.css).",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

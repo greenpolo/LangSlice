@@ -26,7 +26,7 @@ async function post(resource: string, body?: object) {
     body: JSON.stringify(body || {}), cache: 'no-store',
   });
   const answer = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(answer.error || `The server answered ${r.status}.`);
+  if (!r.ok) throw new Error(answer.error || 'The window lost the export. Try again.');
   return answer;
 }
 
@@ -131,7 +131,7 @@ export function Export({ brain }: { brain: string }) {
                       <p className="note-path">{breakable(displayPath(mine.path || '', home))}</p>
                       <p className="note-message">
                         {mine.message} ({mine.seconds} s)
-                        {!!mine.skipped && <> Left out {mine.skipped}.</>}
+                        {!!mine.skipped && <> {mine.skipped} {mine.skipped === 1 ? 'section' : 'sections'} skipped.</>}
                       </p>
                       <div className="note-actions">
                         <button type="button" className="button" onClick={() => {

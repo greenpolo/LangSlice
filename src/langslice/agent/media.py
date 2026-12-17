@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING, Any
 from google.genai import types
 from PIL import Image
 
+from langslice.agent.view_options import image_limit
 from langslice.core.pictures.jpeg import JPEG_QUALITY, encode_jpeg
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import opening_items
 from langslice.core.pictures.picture import picture_of
 from langslice.core.stack.stack import Stack
-from langslice.verbs.view_options import image_limit
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -64,5 +64,5 @@ def packaged_tools(tools: Sequence[Callable[..., Any]]) -> list[Callable[..., An
 
 
 def opening_parts(state: Stack, ctx: Workspace, model: str) -> list[types.Part]:
-    """The opening strips as message parts, sized for *model*'s lane (:func:`image_limit`)."""
+    """The opening strips as message parts, sized for *model* (:func:`image_limit`)."""
     return items_to_parts(opening_items(state, ctx, limit=image_limit(model)))

@@ -89,7 +89,7 @@
 .strip-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .strip-tile.selected { box-shadow: inset 0 0 0 2px var(--lavender); }
 
-.row-menu, .action-menu { position: relative; flex: none; }
+.row-menu { position: relative; flex: none; }
 .brain-row:has(.popover-list), .tray:has(.popover-list) { z-index: 8; }
 .row-menu .popover-button {
   display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
@@ -157,11 +157,7 @@
 .sheet.remove-brain { width: min(520px, 94vw); }
 .remove-brain .sheet-foot { justify-content: end; }
 .selection-count { margin-right: 8px; color: var(--name); font-weight: var(--weight-strong); font-size: var(--size-sm); font-variant-numeric: tabular-nums; }
-.action-button, .action-menu .popover-button {
-  display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 0; border-radius: 999px; background: none;
-  color: var(--text); font: inherit; font-size: var(--size-sm); cursor: pointer; transition: background-color var(--dur-press) ease, color var(--dur-press) ease;
-}
-@media (hover: hover) and (pointer: fine) { .action-button:hover, .action-menu .popover-button:hover, .action-close:hover { background: color-mix(in srgb, white 10%, transparent); color: var(--name); } }
+@media (hover: hover) and (pointer: fine) { .action-close:hover { background: color-mix(in srgb, white 10%, transparent); color: var(--name); } }
 .action-close { display: grid; place-items: center; width: 30px; height: 30px; margin-left: 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
 
 .marquee {
@@ -185,7 +181,6 @@
 .brain-details-lead { margin-bottom: var(--space-3); }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-3); }
 .detail { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.detail.wide { grid-column: span 2; }
 .detail-label { color: var(--muted); font-size: var(--size-xs); }
 .cell-maps { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--line); }
 .cell-maps-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: var(--space-2); }
@@ -236,7 +231,7 @@
 .engine-ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-5); }
 
 .agents { display: grid; gap: 20px; }
-.agents-bar, .lane-head { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.agents-bar, .pool-head { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 .agent-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; align-items: start; }
 .agent-card {
   min-width: 0; padding: 14px; display: flex; flex-direction: column; gap: 10px;
@@ -277,12 +272,12 @@
 .brain-pool.over { border-color: var(--lavender); background: var(--tint); }
 .brain-pool .help { margin: -8px 0 0; }
 .brain-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 10px; }
-.lane-head { justify-content: start; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: var(--size-sm); }
-.lane-head h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--name); overflow-wrap: anywhere; }
-.lane-head button { display: flex; margin-left: auto; }
-.lane-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.lane-settings label { min-width: 0; font-size: var(--size-xs); color: var(--muted); }
-.lane-settings select { margin-top: 4px; font-size: var(--size-sm); }
+.pool-head { justify-content: start; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: var(--size-sm); }
+.pool-head h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--name); overflow-wrap: anywhere; }
+.pool-head button { display: flex; margin-left: auto; }
+.agent-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.agent-settings label { min-width: 0; font-size: var(--size-xs); color: var(--muted); }
+.agent-settings select { margin-top: 4px; font-size: var(--size-sm); }
 .brain-chip {
   width: 100%; flex: none; display: flex; text-align: left; align-items: center; gap: 10px; padding: 9px;
   font: inherit; font-weight: 600; background: var(--wash); color: var(--name); border: 1px solid var(--line); border-radius: 10px;

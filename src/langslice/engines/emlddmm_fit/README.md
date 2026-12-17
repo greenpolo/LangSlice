@@ -10,7 +10,7 @@ ones the script keeps.
 - `api.py`: the calls. Each builds the stack, one `StackLDDMMRegistration` (`engines/lddmm/stack.py`:
   emlddmm's energy, its stack affine and per-slice rigid motions with their metric-raised steps,
   `lock_slice_axis`, `out_of_plane` and `up_vector`, its step reduction, block contrast and
-  three-class sorting, over a pyramid, on `stackfit.VelocityField` flowed on its grid) set as the
+  three-class mixture, over a pyramid, on `stackfit.VelocityField` flowed on its grid) set as the
   published example (`stack_method`), runs its `register` in LangSlice's process or its engine
   service, and reads each section's map back as a proposal. The tests hold the registration to
   emlddmm's own outputs recorded in `tests/data/vendored`.
@@ -76,7 +76,7 @@ Inputs: the section image named by `section_image`, grey, as it is in [0, 1], wi
 `extra_images` image as one more channel (background 1 on a white slide, 0 on a black one) at
 58.88 um, resampled through the section's current registration; the atlas image at 50 um over
 its mean; marked damage (with the native margin) and everything outside the image get weight 0;
-each section weighs as the gap it stands for (`section_weight`).
+each section weighs as the gap it stands for.
 
 ## Checked (2026-10-19)
 
@@ -88,6 +88,6 @@ after); without it the fit takes the same points from 229 to 113 um. The whole 2
 
 ## Limits (the engine's own)
 
-Takes a section mask as soft weights (`mask=`, multiplied into `W0`). Estimates its own three-class sorting,
+Takes a section mask as soft weights (`mask=`, multiplied into `W0`). Estimates its own three-class mixture,
 saved with each deformation. One smooth 3-D warp for the stack, no per-section bends; needs
 dense, evenly spaced sections. Brightness: the channel as it is, 0-1.

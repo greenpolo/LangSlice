@@ -68,9 +68,8 @@ class RefineSettings:
     refined again for *probe_iterations* steps, beside the best seed's own
     angles refined the same way (0 turns the probe off): how much the total
     rises there (:attr:`StackRefinement.angle_rise`) says how sharply the
-    loss decides each angle. On the default loss yaw rose by 0.1 to 0.5
-    two degrees off on rodent coronal stacks and pitch by 0.01 or less on
-    some of them: a flat angle is one to judge by eye.
+    loss decides each angle. On rodent coronal stacks pitch often barely
+    rises: a flat angle is one to judge by eye.
     """
 
     iterations: int = 200
@@ -213,8 +212,12 @@ def refine_stack(
     settings: SearchSettings = SEARCH,
     refine: RefineSettings = REFINE,
 ) -> StackRefinement:
-    """Refine the stack's pitch and yaw, its size, every section's position
-    and every section's in-plane map together, nothing written (module text).
+    """For sections imaged like the atlas image, not stained histology:
+    refine the stack's pitch and yaw, its size, every section's position
+    and every section's in-plane map together, nothing written.
+    Its loss is the searches' (:func:`~.search.search_depths`); from the
+    curators' own placement of ten stained series (December 2026) it moved
+    the median section 30 to 152 um away.
 
     Parameters
     ----------
@@ -233,11 +236,10 @@ def refine_stack(
         refinement found, kept in a file by another script. A refinement
         moves each map a little from where it starts and does not find one:
         from the job's own placement, a section with no in-plane transform
-        yet is refused (``PRECONDITION``) unless its map is given here. On a
-        Kondo rat brain a descent started at a search's depths and angles
-        with the unplaced job's maps ended 5 degrees of pitch from the
-        curators' with the front sections a millimetre off; from the
-        search's own maps it ended within two degrees.
+        yet is refused (``PRECONDITION``) unless its map is given here. Start
+        from the maps the search found with its depths and angles: started
+        from an unplaced job's maps, a test descent ended 5 degrees of pitch
+        off.
     spacing_mm
         The expected step between neighbours, one number or one per step
         (``(n - 1,)``, for gaps); None lets the stack's spacing move, with

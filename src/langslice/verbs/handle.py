@@ -83,7 +83,7 @@ def _close_open() -> None:
 class JobHandle:
     """One open LangSlice job folder: ``job = langslice.open_job(folder)``.
 
-    Tools: every tool this job's settings have is a method, with the same name
+    Tools: every tool is a method, with the same name
     and arguments as the agent's tool (listed below, ``help(job.look)`` for one).
     Each returns a :class:`~langslice.verbs.replies.Reply`: the tool's
     reply as a JSON-safe dict, with its pictures on ``reply.pictures``: each a
@@ -125,17 +125,8 @@ class JobHandle:
 
     @property
     def verbs(self) -> list[str]:
-        """The verbs this job has (its tasks decide), in registry order."""
+        """The job's verbs, in registry order."""
         return self._opened.listed_verbs()
-
-    def __getattr__(self, name: str) -> Any:
-        from langslice.job.settings.tool_table import TOOLS
-
-        opened = self.__dict__.get("_opened")
-        if opened is not None and name in TOOLS:
-            spec = opened.spec
-            raise AttributeError(f"This job (tasks {spec.tasks}) has no {name!r}; see .verbs")
-        raise AttributeError(name)
 
     @property
     def context(self) -> ScriptContext:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -13,8 +13,6 @@ from langslice.core.stack.stack import Stack
 from langslice.job.job import Job
 
 logger = logging.getLogger(__name__)
-
-LiveCallback = Callable[[dict[str, Any]], None]
 
 _STACK_TOOLS = frozenset({"status", "submit"})
 EVENT_ARGS_BYTES = 2048
@@ -96,7 +94,7 @@ def event_args(arguments: object) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class EventLog:
-    """The job folder's observer: one ``logs/events.jsonl`` line per event.
+    """One ``logs/events.jsonl`` line per tool event.
 
     A line holds ``name``, ``execution_id``, ``door``, ``target_ids`` and ``args``;
     ``tool_end`` adds ``step`` (the undo history's depth after the call), ``views`` (relative to

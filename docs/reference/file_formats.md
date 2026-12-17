@@ -49,8 +49,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
   trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
   env/                  the job's own Python environment (`langslice job FOLDER env`), removed when the harness session that submitted the job ends
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds
-  AGENTS.md, CLAUDE.md  the reference card for coding agents
-  TOOLS.md              every verb of the job with its description and arguments (written by init)
+  AGENTS.md, CLAUDE.md  the reference card for coding agents (CLAUDE.md imports AGENTS.md)
+  LIBRARY.md            the names a script uses, one line each (written by init and launch)
 ```
 
 The job folder is `<images>/langslice/` unless [`--job-dir`](settings.md#folders) says otherwise (a
@@ -375,8 +375,8 @@ and never applied, is deleted after the section's next write. It holds:
 | `coordinateTransformations/step_field/s0`, `.../step_inverse_field/s0` | `fields` `engine_grid` only. float32 `(2, rows, cols)`: the engine's own forward and inverse fields of this step, `(dy, dx)` in mm on its working grid (`engine.working_grid`), as it produced them |
 | `warped_labels/s0` | uint32 `(rows, cols)`: the leaf atlas ids under the composed warp |
 | `footprint/s0` | bool `(rows, cols)`: the placed atlas footprint |
-| `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own sorting left out; absent otherwise |
-| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own tissue sorting (P(match)) on the fixed image grid; absent when the engine estimated none |
+| `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own mixture weights left out; absent otherwise |
+| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own mixture weights (P(match)) on the fixed image grid; absent when the engine estimated none |
 
 The record's fields (forward and inverse, `(rows, cols)` on the fixed image grid)
 are what `fields` says:
@@ -828,7 +828,7 @@ micrometres; `translation` places each level's pixel centres.
 Written by `langslice linear run` after every model
 call, so it holds the account so far while the run goes, and once more when
 the session ends (also when it fails), for the person or agent monitoring the
-run: `lane` and `model`; `tokens`
+run: `provider` and `model`; `tokens`
 (`input_uncached`, `input_cached`, `output`, `reasoning`, the model's reported
 counts summed over the run); `usd_estimate` (list prices times tokens,
 null for a model without a known price); `note`.

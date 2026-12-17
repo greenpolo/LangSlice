@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -23,6 +24,7 @@ from langslice.core.sections.reading import (
     read_working_pages,
 )
 from langslice.core.space import Plane, atlas_space_context, slice_axis_ends
+from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
     from langslice.core.sections.cells import CellChannel
@@ -152,7 +154,8 @@ class Workspace:
                 return tuple(names)
         names = tuple(str(name) for name in self.section_channels(slice_id)[0])
         if path is not None:
-            write_whole(path, json.dumps(list(names)).encode("utf-8"))
+            with contextlib.suppress(OSError), atomic_file(path) as handle:
+                handle.write(json.dumps(list(names)).encode("utf-8"))
         return names
 
     def section_channels(self, slice_id: str) -> tuple[tuple[str, ...], list[Any]]:
@@ -213,14 +216,3 @@ class Workspace:
     def species(self) -> str:
         metadata = getattr(self.atlas, "metadata", None)
         return str((metadata or {}).get("species", "mouse"))
-
-
-def write_whole(path: Path, data: bytes) -> None:
-    """Write *data* to *path* whole or not at all; a failure leaves no file and raises nothing."""
-    part = path.with_name(f"{path.name}.{os.getpid()}.{id(data)}.part")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        part.write_bytes(data)
-        os.replace(part, path)
-    except OSError:
-        part.unlink(missing_ok=True)

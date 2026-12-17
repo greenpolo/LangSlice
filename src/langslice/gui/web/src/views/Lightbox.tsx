@@ -41,7 +41,7 @@ export function Lightbox({ numbers, start, onClose }: { numbers: number[]; start
           <span className="lightbox-count">{i + 1} of {numbers.length}</span>
           <button className="ghost-button" onClick={onClose} aria-label="Close">×</button>
         </header>
-        <img className="lightbox-image" src={`jobs/${job}/picture/${number}`} alt={about?.title || 'A picture the agent looked at'} />
+        <img className="lightbox-image" src={`jobs/${job}/picture/${number}`} alt={about?.title || 'A picture the agent viewed'} />
         {about?.caption && <figcaption className="lightbox-caption">{about.caption}</figcaption>}
       </motion.figure>
     </motion.div>

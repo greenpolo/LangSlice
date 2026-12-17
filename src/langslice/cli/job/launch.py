@@ -20,6 +20,7 @@ from langslice.verbs.descriptions.door_text import (
     MCP_SERVED,
     ONE_ROLE,
     PERSON_INSTRUCTIONS,
+    folder_slots,
     opening_line,
     review_lines,
     scripting,
@@ -84,7 +85,6 @@ def statement_facts(session: Session) -> StatementFacts:
         session.spec,
         session.state,
         session.ctx,
-        tool_names=session.tools,
         max_resolution=session.box.max_view_edge,
     )
 
@@ -122,7 +122,6 @@ def launch_prompt(
         part.mkdir(parents=True, exist_ok=True)
     environment.ensure(own)
     environment.write_paths(own)
-    write_library(own.folder)
     brains = Brains({})
     try:
         given_notes: dict[str, str] = {}
@@ -136,9 +135,8 @@ def launch_prompt(
         first = named[0][1]
         several = len(named) > 1
         paragraph = scripting(several=several, library=library is not None).format(
-            folder=own.folder,
+            **folder_slots(own.folder, first.job.folder),
             library=library,
-            brain=first.job.folder,
             python=environment.python_of(environment.env_dir(own)),
             machine=machine_words(),
             slots=gpu_slots(),
@@ -186,21 +184,3 @@ def save(layout: Any, role: str, prompt: str) -> Path:
             number += 1
             continue
         return path
-
-
-def write_tools(folder: Path, box: Any) -> Path | None:
-    """Write ``TOOLS.md`` for the toolbox *box* of the job in *folder*; its path, or None."""
-    import logging
-
-    from langslice.cli.job.catalog import tools_text
-    from langslice.verbs.reference_card import TOOLS_FILE
-
-    path = Path(folder) / TOOLS_FILE
-    try:
-        content = tools_text(str(folder), list(box.names), box.variant)
-        with path.open("w", encoding="utf-8", newline="\n") as output:
-            output.write(content)
-    except Exception:
-        logging.getLogger(__name__).warning("Could not write %s", path, exc_info=True)
-        return None
-    return path

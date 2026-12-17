@@ -42,16 +42,17 @@ def deepslice(
     long_edge: int = 3072,
     weights_folder: str = "",
 ) -> Proposals:
-    """DeepSlice's answer for *sections*, as proposals not written: each holds at DeepSlice's plane
-    (``proposal.at_position_mm`` and the stack's voted ``at_angles``) and is the section's in-plane
-    transform read there. Keep the plane by writing ``section.placed_at`` with that position. One
-    run over all of them; a section DeepSlice placed nowhere is in ``.failed``. *order* lists every
-    section anterior to posterior when the cutting order is known; *bad_sections* are left out of
-    DeepSlice's vote (None: those with marked damage). *ensemble*: DeepSlice averages its two
-    mouse networks (the paper's model, its own default). *long_edge*: the long edge in pixels of
-    the image written for DeepSlice (a file that size or smaller goes in with its delivered pixels;
-    DeepSlice shrinks it to 299 itself). *weights_folder*: where its weights are kept; empty is
-    ``~/.cache/langslice/deepslice``.
+    """DeepSlice's answer for *sections* in one run, as proposals not written. Each holds at
+    DeepSlice's plane (``at_position_mm``, the stack's voted ``at_angles``) and is the section's
+    in-plane transform read there; ``section.placed_at(position)`` keeps the position alone. A
+    section DeepSlice placed nowhere is in ``.failed``.
+
+    - *order*: every section anterior to posterior, when the cutting order is known.
+    - *bad_sections*: left out of DeepSlice's vote (None: those with marked damage).
+    - *ensemble*: average DeepSlice's two mouse networks (the paper's model and its default).
+    - *long_edge*: the long edge in pixels of the image written for DeepSlice, which shrinks it to
+      299 itself.
+    - *weights_folder*: where its weights are kept; empty is ``~/.cache/langslice/deepslice``.
     """
     held = sections_of(sections)
     context = held[0].context()

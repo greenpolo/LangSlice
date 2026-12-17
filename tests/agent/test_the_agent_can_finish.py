@@ -9,10 +9,10 @@ from typing import Any
 
 import langslice
 from langslice.agent.engine import agent_tools
+from langslice.agent.view_options import view_edge_limit
 from langslice.job.job import Job
 from langslice.verbs.build import build_tools
 from langslice.verbs.jobs import create, read_spec
-from langslice.verbs.view_options import view_edge_limit
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 

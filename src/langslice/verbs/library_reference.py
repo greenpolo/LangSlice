@@ -11,7 +11,7 @@ from typing import Any
 LIBRARY_FILE = "LIBRARY.md"
 LINE_CHARS = 78
 
-_ROLE = re.compile(r":\w+:`~?([^`]*?)`")
+_ROLE = re.compile(r":\w+:`(?:~[^`]*\.)?~?([^`]*?)`")
 _SENTENCE_END = re.compile(r"(?<=\.)\s")
 
 VERBS = (
@@ -19,11 +19,13 @@ VERBS = (
     "zoom",
     "status",
     "machine",
+    "review_comments",
     "make_image",
     "mark_damage",
     "set_landmarks",
     "landmark_triangulation",
     "submit",
+    "export_maps",
 )
 JOB = ("atlas", "sections", "section", "pictures", "write", "writing", "folder", "context")
 SECTION = (
@@ -262,10 +264,9 @@ def library_text(folder: str) -> str:
         "# LangSlice library",
         "",
         f'`import langslice; job = langslice.open_job(r"{folder}")`. What each public name is '
-        "for, one line each; `help(name)` gives the arguments and the rest. Written from the "
-        "library by `init` and `launch`.",
+        "for, one line each; `help(name)` gives the arguments and the rest.",
         "",
-        "## Verbs: methods of `job` (`job.look(...)`), the tools' arguments, plus these",
+        "## Verbs: methods of `job` (`job.look(...)`), with the tools' arguments",
         "",
         *verbs,
         "",
@@ -285,14 +286,19 @@ def library_text(folder: str) -> str:
             FIXED_SPACE,
         ),
         *group(
-            "langslice.SectionMask (a mask on a section's fixed image grid)",
+            "langslice.SectionMask (on the fixed image grid; reads as a bool array, "
+            "and a bool array does wherever a mask does)",
             SectionMask,
             SECTION_MASK,
         ),
         *group("langslice.AtlasMask (a mask on the atlas plane)", AtlasMask, ATLAS_MASK),
         *group("langslice.engines", engines, ENGINES),
         *group("langslice.engines.stackfit (searches over a whole stack)", stackfit, STACKFIT),
-        *group("langslice.Image (`array`, `affine`)", Image, IMAGE),
+        *group(
+            "langslice.Image (pixels and `affine`; use it as an array: `image < 5`, `image[y, x]`)",
+            Image,
+            IMAGE,
+        ),
         *group("Transforms (RegistrationResult.transform)", transforms, TRANSFORMS),
         "Other names (loss terms, preparation steps, settings): `help(langslice.engines)`, "
         "`help(langslice.engines.stackfit)`.",

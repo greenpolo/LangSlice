@@ -51,7 +51,7 @@ export function Journal({ onPictures, onSection }: { onPictures: (numbers: numbe
           setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
         }}
       >
-        {!lines.length && <p className="journal-empty">Messages and tool calls will appear here.</p>}
+        {!lines.length && <p className="journal-empty">What the agent says and does will appear here.</p>}
         <div className="journal-items">
           {lines.map((line, i) => {
             if (line.kind === 'words') {
@@ -158,7 +158,7 @@ function Targets({ ids, onSection }: { ids: string[]; onSection: (id: string) =>
 
 function Inputs({ call }: { call: Call }) {
   const text = call.args === undefined || call.args === null ? '' : typeof call.args === 'string' ? call.args : JSON.stringify(call.args, null, 2);
-  const meta = [call.step != null ? `step ${call.step}` : '', call.status || '', call.door ? `via ${call.door}` : ''].filter(Boolean).join(' · ');
+  const meta = [call.step != null ? `step ${call.step}` : '', call.status || ''].filter(Boolean).join(' · ');
   return (
     <>
       {text && <pre className="call-args">{text}</pre>}

@@ -5,12 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 import langslice
-from tests.slab_job import POSITIONS, fit_affine, slab_job
-
-pytestmark = pytest.mark.slow
+from tests.slab_job import POSITIONS, place_affine, slab_job
 
 BROKEN = "s0.png"
 KEPT = "s1.png"
@@ -18,7 +14,7 @@ KEPT = "s1.png"
 
 def test_an_unreadable_deformation_skips_its_section_and_exports_the_rest() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [BROKEN, KEPT])
+        place_affine(job, [BROKEN, KEPT])
         section = job.section(BROKEN)
         frame = section
         bent = frame.native_xy().copy()

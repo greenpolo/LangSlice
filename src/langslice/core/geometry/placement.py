@@ -19,7 +19,7 @@ def millimetres(spacing_mm: float) -> np.ndarray:
 
 @dataclass(frozen=True, eq=False)
 class Placement:
-    """A section's linear placement (module text): ``slicing_plane`` names the
+    """A section's linear placement: ``slicing_plane`` names the
     job's slicing axis (``coronal``, ``sagittal`` or ``horizontal``), ``plane``
     where it cuts the atlas, ``section_to_plane`` (3x3) the section's
     millimetres to native plane pixel centres. ``ValueError`` for a matrix

@@ -25,7 +25,7 @@ ENGINE_TITLES = {
     "LDDMMRegistration": ("warp", "Warping sections with LDDMM"),
     "stalign": ("warp", "Warping sections with STalign"),
     "stalign_plane": ("search", "Finding each section's plane with STalign"),
-    "stalign_3d": ("warp", "Fitting the atlas to the sections in 3-D with STalign"),
+    "stalign_3d": ("warp", "Fitting the atlas to the sections in 3D with STalign"),
     "spomialign": ("fit", "Fitting sections with SPOmiAlign"),
     "emlddmm": ("warp", "Fitting the whole stack with emlddmm"),
     "emlddmm_plane": ("search", "Finding the stack's plane with emlddmm"),
@@ -57,8 +57,9 @@ def gerund(words: str) -> str:
         return words.strip()
     verb = first.lower()
     stem = verb[2:] if verb.startswith("re") and len(verb) > 4 else verb
-    doubled = len(stem) >= 3 and stem[-1] not in "aeiouwxy" and stem[-2] in "aeiou"
-    doubled = doubled and stem[-3] not in "aeiou" and len(stem) <= 4
+    short = len(stem) == 3 or (len(stem) == 4 and stem[0] not in "aeiou")
+    doubled = short and stem[-1] not in "aeiouwxy" and stem[-2] in "aeiou"
+    doubled = doubled and stem[-3] not in "aeiou"
     if verb.endswith("ie"):
         done = verb[:-2] + "ying"
     elif verb.endswith("e") and not verb.endswith(("ee", "ye", "oe")):
@@ -71,7 +72,7 @@ def gerund(words: str) -> str:
 
 
 def agent_doing(tool: str, words: str, path: str, command: str) -> Doing:
-    """What one of the agent's own calls is (see the module text)."""
+    """What one of the agent's own calls is."""
     said = gerund(words) if words else ""
     if tool == "Read":
         if PurePosixPath(path.replace("\\", "/")).suffix.lower() in PICTURE_SUFFIXES:

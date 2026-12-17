@@ -1,4 +1,4 @@
-"""Image ingest helpers for VLM preparation."""
+"""Section image reading, calibration tags, working copies and channel enhancement."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ Image.MAX_IMAGE_PIXELS = None
 
 _RESAMPLE_LANCZOS = Image.Resampling.LANCZOS
 
-DEFAULT_VLM_MAX_PIXELS = 12_000_000
-DEFAULT_VLM_MAX_LONG_EDGE = 4096
+DEFAULT_MAX_PIXELS = 12_000_000
+DEFAULT_MAX_LONG_EDGE = 4096
 
 
 _LENGTH_UM: dict[str, float] = {"nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6}
@@ -529,14 +529,12 @@ def _n4_corrected(array: np.ndarray, tissue: np.ndarray | None) -> np.ndarray:
     return sitk.GetArrayFromImage(image / sitk.Exp(field)).astype(np.float32)
 
 
-def enhance_plane(plane: np.ndarray, *, n4: bool) -> np.ndarray:
-    """N4 bias-field correction of one 8-bit plane (SimpleITK); *n4* False keeps it.
+def n4_correct(plane: np.ndarray) -> np.ndarray:
+    """N4 bias-field correction of one 8-bit plane (SimpleITK).
 
     The result is scaled back to the plane's own mean inside the tissue, so a
     dim channel stays dim; outside the tissue the plane is kept.
     """
-    if not n4:
-        return plane
     array = plane.astype(np.float32) + 1.0
     tissue = plane > 15
     out = _n4_corrected(array, tissue if tissue.any() else None)
@@ -554,25 +552,19 @@ def custom_appearance(
     channel_weights: list[float] | None = None,
     clahe_clip: float = AUTO_CLAHE_CLIP,
     clahe_tiles: int = AUTO_CLAHE_TILE[0],
-    n4: bool = False,
 ) -> Image.Image:
     """The grayscale image an explicit appearance draws from raw planes (8-bit RGB, equal channels).
 
-    Each plane with weight above zero is optionally N4-corrected and
-    CLAHE-enhanced at *clahe_clip* over *clahe_tiles* x *clahe_tiles* tiles (0
-    = none), then the planes are blended by *channel_weights* (None =
+    Each plane is CLAHE-enhanced at *clahe_clip* over *clahe_tiles* x
+    *clahe_tiles* tiles (0 = none), then the planes are blended by *channel_weights* (None =
     :func:`coverage_weights`) and brightened.
     """
     weights = list(channel_weights) if channel_weights is not None else coverage_weights(planes)
     if len(weights) != len(planes):
         raise ValueError(f"Expected {len(planes)} channel weight(s); got {len(weights)}")
-    used = [
-        enhance_plane(plane, n4=n4) if weight > 0 else plane
-        for plane, weight in zip(planes, weights, strict=True)
-    ]
     tiles = max(1, int(clahe_tiles))
     return _blend_channels(
-        used,
+        planes,
         weights,
         clahe_clip=clahe_clip if clahe_clip > 0 else None,
         tile=(tiles, tiles),
@@ -611,10 +603,10 @@ def mask_box(
 def prepared_size(
     size: tuple[int, int],
     *,
-    max_pixels: int = DEFAULT_VLM_MAX_PIXELS,
-    max_long_edge: int = DEFAULT_VLM_MAX_LONG_EDGE,
+    max_pixels: int = DEFAULT_MAX_PIXELS,
+    max_long_edge: int = DEFAULT_MAX_LONG_EDGE,
 ) -> tuple[int, int]:
-    """The ``(width, height)`` :func:`prepare_image_for_vlm` gives an image of *size*."""
+    """*size* shrunk, aspect kept, to at most *max_pixels* and *max_long_edge*; never enlarged."""
     if max_pixels <= 0 or max_long_edge <= 0:
         raise ValueError("max_pixels and max_long_edge must be positive")
     width, height = int(size[0]), int(size[1])
@@ -629,14 +621,3 @@ def prepared_size(
         max(1, int(math.floor(width * scale_factor))),
         max(1, int(math.floor(height * scale_factor))),
     )
-
-
-def prepare_image_for_vlm(
-    image: Image.Image,
-    *,
-    max_pixels: int = DEFAULT_VLM_MAX_PIXELS,
-    max_long_edge: int = DEFAULT_VLM_MAX_LONG_EDGE,
-) -> Image.Image:
-    """Downsample an image for VLM use, keeping its aspect ratio and never upsampling."""
-    size = prepared_size(image.size, max_pixels=max_pixels, max_long_edge=max_long_edge)
-    return image if size == image.size else image.resize(size, _RESAMPLE_LANCZOS)

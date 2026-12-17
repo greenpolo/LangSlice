@@ -8,18 +8,63 @@ from typing import Any
 
 import numpy as np
 import numpy.typing as npt
+from numpy.lib.mixins import NDArrayOperatorsMixin
 
 
 @dataclass(frozen=True, eq=False)
-class Image:
+class Image(NDArrayOperatorsMixin):
     """``array`` (numpy order, trailing axes for a vector or colour per pixel) and
     ``affine``, ``(D + 1, d + 1)`` from a ``d``-axis index to a ``D``-axis
     physical point (``D >= d``); the array has ``d`` spatial axes first. The
     array is held as given, never copied.
+
+    It is used as its pixels wherever an array is: ``np.asarray(image)``, ``image[y, x]``,
+    ``image < 5``, ``image * 2`` and every numpy function give plain arrays, without the
+    affine (a result's pixels need not sit on this grid). ``with_array`` puts pixels back on
+    the grid. Against a string (an option name such as ``"fixed"``) it compares as an object,
+    never equal.
     """
 
     array: np.ndarray
     affine: np.ndarray
+
+    def __hash__(self) -> int:
+        return id(self)
+
+    def __eq__(self, other: object) -> Any:
+        if isinstance(other, str):
+            return False
+        return np.equal(self.array, _plain(other))
+
+    def __ne__(self, other: object) -> Any:
+        if isinstance(other, str):
+            return True
+        return np.not_equal(self.array, _plain(other))
+
+    def __array__(self, dtype: Any = None, copy: bool | None = None) -> np.ndarray:
+        held = np.asarray(self.array, dtype=dtype)
+        return held.copy() if copy else held
+
+    def __array_ufunc__(self, ufunc: Any, method: str, *inputs: Any, **kwargs: Any) -> Any:
+        if "out" in kwargs:
+            kwargs["out"] = _plain(kwargs["out"])
+        return getattr(ufunc, method)(*_plain(inputs), **kwargs)
+
+    def __array_function__(self, func: Any, types: Any, args: Any, kwargs: Any) -> Any:
+        return func(*_plain(args), **_plain(kwargs))
+
+    def __getitem__(self, key: Any) -> Any:
+        return np.asarray(self.array)[key]
+
+    @property
+    def dtype(self) -> np.dtype:
+        """The pixels' numpy type."""
+        return np.asarray(self.array).dtype
+
+    @property
+    def ndim(self) -> int:
+        """The array's axes, spatial and per pixel."""
+        return int(np.ndim(self.array))
 
     def __post_init__(self) -> None:
         affine = np.asarray(self.affine, dtype=np.float64)
@@ -195,3 +240,14 @@ def _repeated(kind: type[Image], shape: tuple[int, ...], value: np.ndarray, affi
     """An image of *kind* holding *value* at every pixel of *shape*, as a zero-strided array:
     how :meth:`Image.__reduce__` sends a grid."""
     return kind(np.broadcast_to(value, shape), affine)
+
+
+def _plain(value: Any) -> Any:
+    """*value* with every :class:`Image` in it, nested in lists, tuples and dicts, as its array."""
+    if isinstance(value, Image):
+        return value.array
+    if isinstance(value, list | tuple):
+        return type(value)(_plain(one) for one in value)
+    if isinstance(value, dict):
+        return {key: _plain(one) for key, one in value.items()}
+    return value

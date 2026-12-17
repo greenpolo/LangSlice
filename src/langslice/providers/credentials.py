@@ -10,11 +10,11 @@ from typing import Any
 
 import dotenv
 
-from langslice.providers.table import KEY_PROVIDERS
+from langslice.providers.table import PROVIDERS
 
 logger = logging.getLogger(__name__)
 
-_KEY_ENV = {p.name: p.key_env for p in KEY_PROVIDERS}
+_KEY_ENV = {p.name: p.key_env for p in PROVIDERS}
 
 
 def _credentials_path() -> Path:
@@ -45,14 +45,14 @@ def _read_keys() -> dict[str, str]:
             keys[provider] = key
         else:
             logger.warning(
-                "Skipping the saved API-key entry %r: not a provider key this version uses.",
+                "Skipping the saved API-key entry %r: no provider of that name.",
                 provider,
             )
     return keys
 
 
 def apply_saved_credentials() -> None:
-    """Load saved keys into this worker, respecting explicit environment settings."""
+    """Load saved API keys into ``os.environ``, never over a key already set there."""
     try:
         keys = _read_keys()
     except ValueError as exc:

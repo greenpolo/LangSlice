@@ -54,3 +54,11 @@ def test_raster_without_pixel_size_uses_the_fit_scale() -> None:
         assert raster.array.shape[:2] == (height, width)
         coarser = section.raster(um_per_px=2 * section.spacing_um)
         assert abs(max(coarser.array.shape[:2]) - max(width, height) / 2) <= 1
+
+
+def test_look_names_atlas_layers_when_borders_is_asked_as_a_layer() -> None:
+    """Pairs round 2: asking ``layers=["borders"]`` is refused, naming ``atlas_layers``."""
+    with slab_job(positions=POSITIONS) as job:
+        looked = job.look(mode="section", sections=[FIRST], layers=["borders"])
+    assert looked["status"] != "ok"
+    assert "atlas_layers" in str(looked), looked

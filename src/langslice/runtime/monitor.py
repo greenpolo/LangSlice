@@ -211,9 +211,8 @@ def busy_note() -> str:
     _LAST_NOTE[0] = now
     used = "" if use is None else f", {use:.0%} in use"
     return (
-        f"the GPU is shared and busy: {taken:.1f} of {total:.1f} GB taken by every process on "
-        f"it{used}. Your GPU work still runs on the GPU, and may take longer; it has not moved "
-        "to the processor. This is said once per process."
+        f"the GPU is shared and busy: {taken:.1f} of {total:.1f} GB taken{used}. Your GPU "
+        "work still runs on the GPU, more slowly."
     )
 
 
@@ -321,7 +320,7 @@ class Sampler:
         return rows
 
     def sample(self) -> dict[str, Any]:
-        """One sample of the machine (module text)."""
+        """One sample of the machine: CPU, GPU, memory, disks and the busiest processes."""
         psutil = self._psutil
         memory = psutil.virtual_memory()
         swap = psutil.swap_memory()

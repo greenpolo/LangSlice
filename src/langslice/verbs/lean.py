@@ -12,7 +12,7 @@ class LeanRules:
     """What a lean reply leaves out.
 
     ``provenance_keys`` are dropped wherever they appear: how a result was made (input files
-    and digests, engine settings, calibration, run time, cache use) and the agent's own damage
+    and digests, engine settings, calibration, run time) and the agent's own damage
     notes. ``picture_text_keys`` are dropped too: a caption is written into the picture itself.
     ``stack_keys`` are dropped from the top of a reply: the stack's order and the full status
     rows of the sections a write changed, which ``status`` gives on request; ``tool_keys`` name
@@ -39,7 +39,6 @@ class LeanRules:
             "engine_settings",
             "calibration",
             "runtime_s",
-            "cached",
             "digest",
             "pivot",
             "steps",

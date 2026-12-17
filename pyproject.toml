@@ -41,6 +41,10 @@ dependencies = [
     "numpy",
     "opencv-python-headless",
     "scipy",
+    # Sets numpy's and SciPy's OpenBLAS, already loaded, to one thread when LangSlice is imported
+    # (langslice/__init__.py): several Python threads in its threaded
+    # routines at once crash the process on Windows.
+    "threadpoolctl",
     "Pillow",
     "tifffile",
     # Codecs for compressed TIFFs (LZW, Deflate, JPEG and others): tifffile
@@ -125,10 +129,8 @@ dev = [
     "ruff==0.17.3",
     # Pinned: a new version can report differently.
     "basedpyright==1.39.10",
-    "numpydoc>=1.6",
     # The layer contracts below (tests/repo/test_import_layers.py runs them).
     "import-linter>=2.1",
-    "jsonschema>=4.18",
     # The docs build (docs/conf.py, `sphinx-build -W docs <out>`).
     "sphinx>=7.3",
     "myst-parser>=3",
@@ -198,6 +200,14 @@ forbidden_modules = [
     "langslice.agent", "langslice.gui", "langslice.cli",
 ]
 
+[[tool.importlinter.contracts]]
+id = "labels-are-the-windows"
+name = "the window's tool labels are read by the window alone"
+type = "forbidden"
+source_modules = ["langslice.cli"]
+forbidden_modules = ["langslice.gui.labels"]
+allow_indirect_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
@@ -217,14 +227,6 @@ select = ["E", "F", "I", "B", "UP", "BLE001", "ERA001", "SLF001", "T201", "PLW06
 
 [tool.ruff.lint.per-file-ignores]
 "src/langslice/cli/**/*.py" = ["T201"]
-
-[tool.ruff.lint.flake8-import-conventions.extend-aliases]
-"numpy.typing" = "npt"
-"dask.array" = "da"
-"SimpleITK" = "sitk"
-
-[tool.ruff.lint.pep8-naming]
-extend-ignore-names = ["sitk"]
 
 [tool.basedpyright]
 include = ["src/langslice"]

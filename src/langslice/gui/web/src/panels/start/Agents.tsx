@@ -102,7 +102,7 @@ export function Agents({ view }: { view: ProjectView }) {
       {badge}
       <div className="agents-bar">
         {picked.length ? <span role="status">{held.length} selected · <button className="link" onClick={cancel}>Clear selection</button></span>
-          : <p className="lead">Drag brains onto an agent, or select several and choose Assign.</p>}
+          : <p className="lead">Drag brains onto an agent, or click several and assign them together.</p>}
         <button className="button" type="button" disabled={busy} onClick={addAgent}><Icon name="plus" />Add agent</button>
       </div>
       <div className="agent-cards">
@@ -129,7 +129,7 @@ export function Agents({ view }: { view: ProjectView }) {
                 <Icon name="down" size={14} />
               </button> : <span className="agent-summary empty">Drop brains here</span>}
               {shown && <ul className="agent-members">{[...agent.brains].sort(naturalCompare).map(member)}</ul>}
-              <div className="lane-settings">
+              <div className="agent-settings">
                 <label>Model
                   <Select value={agent.model} aria-label={`${label} model`} onChange={e => edit({ op: 'agent', agent: name, settings: { model: e.target.value } })}>
                     <option value="">Session default</option>
@@ -150,7 +150,7 @@ export function Agents({ view }: { view: ProjectView }) {
         })}
       </div>
       <section className={'brain-pool' + (over === '' ? ' over' : '')} data-agent="">
-        <header className="lane-head"><h2>Unassigned</h2><span>{unassigned.length}</span></header>
+        <header className="pool-head"><h2>Unassigned</h2><span>{unassigned.length}</span></header>
         {unassigned.length > 0 && <p className="help">Unassigned brains won’t be registered.</p>}
         {leaveOut()}
         <div className="brain-cards">{unassigned.map(chip)}</div>

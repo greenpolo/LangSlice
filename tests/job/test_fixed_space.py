@@ -130,3 +130,30 @@ def test_a_registration_of_the_wrong_shape_is_refused() -> None:
             with pytest.raises(RefusedError) as refused:
                 space.proposal(**bad)
             assert refused.value.code == RefusalCode.BAD_ARGUMENT
+
+
+def test_a_box_space_covers_its_box_and_its_pixels_reach_every_coordinate_space() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        section = job.section(SECTION)
+        whole = section.fixed_space()
+        box = (40, 30, 140, 110)
+        part = section.fixed_space(box=box)
+        assert part.shape == (80, 100)
+        assert np.array_equal(
+            part.fixed["preprocessed"], whole.fixed["preprocessed"][30:110, 40:140]
+        )
+        assert np.array_equal(part.labels, whole.labels[30:110, 40:140])
+        corner = section.transform_points(np.array([[0.0, 0.0]]), src=part.reference, dst="fixed")
+        assert np.allclose(corner, [[40.0, 30.0]])
+        small = section.fixed_space(box=box, size=50)
+        assert small.shape == (40, 50)
+        back = section.transform_points(
+            section.transform_points(np.array([[10.0, 20.0]]), src=small.reference, dst="native"),
+            src="native",
+            dst=small.reference,
+        )
+        assert np.allclose(back, [[10.0, 20.0]], atol=1e-6)
+        for bad in ((0, 0, 1, 1), (0, 0, 5)):
+            with pytest.raises(RefusedError) as refused:
+                section.fixed_space(box=bad)
+            assert refused.value.code == RefusalCode.BAD_ARGUMENT

@@ -8,13 +8,11 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-import pytest
-
 import langslice
 from langslice import engines
 from langslice.job.masks import AtlasMask, SectionMask
 from langslice.job.section import Section
-from langslice.verbs.descriptions.door_text import scripting
+from langslice.verbs.descriptions.door_text import folder_slots, scripting
 from langslice.verbs.library_reference import PIECE_EXAMPLE, library_text
 
 
@@ -51,7 +49,6 @@ def test_library_ends_with_the_piece_example_for_its_job(tmp_path: Path) -> None
     ast.parse(code)
 
 
-@pytest.mark.slow
 def test_every_call_of_the_piece_example_fits_the_library_it_calls() -> None:
     targets = {
         "pieces": SectionMask.pieces,
@@ -93,8 +90,8 @@ def test_the_launch_paragraph_sends_pieces_to_the_library_and_leaves_no_blank() 
     assert "pieces_deformation" in library_text("B") and hasattr(Section, "pieces_deformation")
     for several in (False, True):
         paragraph = scripting(several=several).format(
-            folder="F", brain="B", python="py", install="pip", machine="a GPU", slots=2
+            **folder_slots("F", "B"), python="py", machine="a GPU", slots=2
         )
-        assert "`B/LIBRARY.md` documents every class and function" in paragraph
+        assert f"`{Path('B') / 'LIBRARY.md'}` documents every class and function" in paragraph
         assert "pieces" in paragraph and "help(name)" in paragraph
         assert not re.search(r"\{[a-z_]+\}", paragraph)

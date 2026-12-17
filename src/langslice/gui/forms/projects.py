@@ -1,4 +1,4 @@
-"""The window's edits of a project, and the choices its Start page offers."""
+"""The window's edits of a project, and the choices its Setup page offers."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ SPECIES: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 @dataclass(frozen=True)
 class Engine:
-    """An engine the Start page lists: turning it off adds :attr:`line` to the instructions."""
+    """An engine the Setup page lists: turning it off adds :attr:`line` to the instructions."""
 
     name: str
     about: str
@@ -36,8 +36,8 @@ ENGINES: tuple[Engine, ...] = (
     Engine("Elastix", "affine fits and B-spline warps"),
     Engine("FireANTs", "affine fits and SyN warps"),
     Engine("SPOmiAlign", "feature-matched transforms and warps"),
-    Engine("STalign", "plane search, 3-D-to-slice fits and LDDMM warps"),
-    Engine("emlddmm", "plane search and a joint 3-D warp of the stack"),
+    Engine("STalign", "plane search, 3D-to-slice fits and LDDMM warps"),
+    Engine("emlddmm", "plane search and a joint 3D warp of the stack"),
     Engine("DeepSlice", "positions, angles and transforms from a trained network"),
 )
 
@@ -55,7 +55,7 @@ def species(name: str) -> str:
 
 
 def choices() -> dict[str, Any]:
-    """The Start page's choices (``GET projects/choices``)."""
+    """The Setup page's choices (``GET projects/choices``)."""
     atlases = [
         {"name": name, "about": about, "species": species(name)}
         for name, about in sorted(descriptions().items())
@@ -179,18 +179,6 @@ def _merge(project: Project, fields: dict[str, Any]) -> Project:
     return projects.move_images(project, images, into) if images else project
 
 
-def _split(project: Project, fields: dict[str, Any]) -> Project:
-    brain = _brain(project, fields)
-    held = project.brains[brain].images
-    start = _text(fields, "from")
-    if start not in held:
-        raise EditError(f"Brain {brain} has no image {start}.")
-    to = _text(fields, "to")
-    if to in project.brains:
-        raise EditError(f"A brain is already called {to}.")
-    return projects.move_images(project, held[held.index(start) :], to)
-
-
 def _remove(project: Project, fields: dict[str, Any]) -> Project:
     return projects.remove_images(project, _texts(fields, "images"))
 
@@ -233,7 +221,6 @@ EDITS: dict[str, Callable[[Project, dict[str, Any]], Project]] = {
     "order": _order,
     "rename": _rename,
     "merge": _merge,
-    "split": _split,
     "remove": _remove,
     "assign": _assign,
     "unassign": _unassign,

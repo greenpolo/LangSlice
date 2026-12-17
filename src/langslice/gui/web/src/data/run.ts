@@ -341,7 +341,7 @@ export async function sendComment(body: { section: string; box: number[]; text: 
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store',
     });
     const answer = await r.json().catch(() => ({}));
-    if (!r.ok) return String(answer.error || 'The comment was not kept.');
+    if (!r.ok) return String(answer.error || 'The comment could not be saved.');
     if (Array.isArray(answer.comments) && job === state.job) set({ comments: answer.comments });
     return '';
   } catch {

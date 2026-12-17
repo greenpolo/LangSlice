@@ -47,7 +47,31 @@ there too.
 
 from __future__ import annotations
 
+import os
+import sys
 from typing import TYPE_CHECKING, Any
+
+
+def _openblas_on_one_thread() -> None:
+    """Run OpenBLAS, numpy's and SciPy's BLAS, on one thread in this process and its children,
+    unless ``OPENBLAS_NUM_THREADS`` already says how many.
+
+    LangSlice fits sections on threads, and on Windows OpenBLAS (0.3.30 and 0.3.31) crashes the
+    process with an access violation when several Python threads run its threaded routines at
+    once. A library loaded later reads the variable; one already loaded is set from this
+    thread, the one importing LangSlice, where the setting holds for every thread (set from
+    another thread it does not).
+    """
+    if "OPENBLAS_NUM_THREADS" in os.environ:
+        return
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    if "numpy" in sys.modules or "scipy" in sys.modules:
+        from threadpoolctl import ThreadpoolController
+
+        ThreadpoolController().select(internal_api="openblas").limit(limits=1)
+
+
+_openblas_on_one_thread()
 
 __version__ = "0.2.1"
 __all__ = [

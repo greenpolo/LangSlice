@@ -27,7 +27,6 @@ export function go(next: Partial<typeof place>) {
   else p.delete('step');
   if (place.tab === 'review' && place.section) p.set('section', place.section);
   else p.delete('section');
-  p.delete('view');
   history.replaceState(null, '', '#' + p.toString());
   for (const l of listeners) l();
 }

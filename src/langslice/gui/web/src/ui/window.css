@@ -242,7 +242,6 @@ select.call-targets { field-sizing: content; }
   .cut.done .cut-key, .dot.Running, .dot.Submitted, .wait-bar.sweep::after,
   .state-glyph i, .state-done svg { animation: none; }
 }
-@keyframes fade { from { opacity: 0; } }
 
 .space-split { display: grid; grid-template-columns: minmax(190px, 21%) minmax(0, 1fr); gap: var(--space-3); }
 .space-side { position: relative; min-width: 0; min-height: 0; }

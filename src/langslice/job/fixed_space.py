@@ -36,9 +36,12 @@ class FixedSpace:
     space through the initial transform (the section's linear placement, or with its
     deformation: ``initial_transform="current"``), each a float32 ``(H, W)`` array by name;
     ``labels`` holds the atlas's label image resampled the same way (int64 region ids).
-    ``mask(m)`` resamples any ``SectionMask`` or ``AtlasMask`` into the space. The space is
-    the reference image ``reference``: ``spacing_mm`` and ``origin_mm`` in the section's
-    millimetres.
+    ``mask(m)`` resamples any ``SectionMask`` or ``AtlasMask`` into the space, and
+    ``job.atlas.regions(names).mask(space.labels)`` gives regions by name. The space is the
+    reference image ``reference``: ``spacing_mm`` and ``origin_mm`` in the section's
+    millimetres; ``section.transform_points(xy, src=space.reference, dst=...)`` takes its
+    pixels to any coordinate space (``"fixed"`` image pixels, ``"native"`` atlas pixels,
+    ``"atlas_um"``) and back with ``src``/``dst`` swapped.
 
     Your registration returns, for each pixel ``p = (x, y)`` of the space, the point the
     moving image is sampled at: an affine ``A`` (2x3) for ``A @ (x, y, 1)``, a displacement
@@ -223,22 +226,39 @@ def _resliced(section: Section, plane: SlicePlane, name: str) -> Image:
     return Atlas(section.reach.run, section.reach.records).reslice(plane, name)
 
 
-def _reference(section: Section, size: int | None, square: bool) -> Image:
+def _reference(section: Section, size: int | None, square: bool, box: Any = None) -> Image:
     """The reference image of the space: the section's fixed image grid, or *size* pixels on its
-    long edge (on both edges with *square*), covering the whole section."""
+    long edge (on both edges with *square*), over the whole section or over *box*
+    ``(x0, y0, x1, y1)`` in fixed image pixels."""
     width, height = section.fixed_size
     step = section.spacing_mm
+    if box is None:
+        x0, y0, x1, y1 = 0.0, 0.0, float(width), float(height)
+    else:
+        corners = np.asarray(box, dtype=np.float64)
+        if corners.shape != (4,) or not np.all(np.isfinite(corners)):
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT, "box is (x0, y0, x1, y1) in fixed image pixels"
+            )
+        x0, y0, x1, y1 = (float(v) for v in corners)
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT, f"box is at least 2 pixels each way; got {tuple(box)}"
+            )
+    across, down = x1 - x0, y1 - y0
+    centre = np.array([(x0 + x1 - 1.0) * step / 2.0, (y0 + y1 - 1.0) * step / 2.0])
     if size is None:
         if square:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "square needs a size")
-        return Image.from_spacing(np.zeros((height, width), np.float32), (step, step))
-    count = int(size)
-    if count < 8:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"size is 8 pixels or more; got {size}")
-    spacing = step * max(width, height) / count
-    columns = count if square else max(1, round(width * step / spacing))
-    rows = count if square else max(1, round(height * step / spacing))
-    centre = np.array([(width - 1) * step / 2.0, (height - 1) * step / 2.0])
+        spacing = step
+        columns, rows = max(1, round(across)), max(1, round(down))
+    else:
+        count = int(size)
+        if count < 8:
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, f"size is 8 pixels or more; got {size}")
+        spacing = step * max(across, down) / count
+        columns = count if square else max(1, round(across * step / spacing))
+        rows = count if square else max(1, round(down * step / spacing))
     origin = centre - spacing * (np.array([columns, rows], dtype=np.float64) - 1.0) / 2.0
     affine = np.array([[spacing, 0.0, origin[0]], [0.0, spacing, origin[1]], [0.0, 0.0, 1.0]])
     return Image.grid((rows, columns), affine)
@@ -268,6 +288,7 @@ def make_fixed_space(
     *,
     size: int | None = None,
     square: bool = False,
+    box: Any = None,
     fixed: Sequence[str] = ("preprocessed",),
     moving: Sequence[str] = ("nissl",),
     initial_transform: str | None = None,
@@ -285,7 +306,7 @@ def make_fixed_space(
     digest = digest_now(reach, reach.records.get(section.id))
     plane = section.slice_plane
     initial = section.transform(deformation=True) if current else section.transform()
-    reference = _reference(section, size, square)
+    reference = _reference(section, size, square, box)
     identity = AffineTransform.identity(2)
     return FixedSpace(
         section=section,

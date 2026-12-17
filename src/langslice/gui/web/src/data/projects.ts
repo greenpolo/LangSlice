@@ -257,7 +257,6 @@ export type EditOp =
   | { op: 'order'; brain: string; images: string[] }
   | { op: 'rename'; brain: string; to: string }
   | { op: 'merge'; brains: string[]; into: string }
-  | { op: 'split'; brain: string; from: string; to: string }
   | { op: 'remove'; images: string[] }
   | { op: 'assign'; brain: string; agent: string }
   | { op: 'unassign'; brain: string }

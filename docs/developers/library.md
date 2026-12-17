@@ -259,8 +259,13 @@ float32 `(H, W)` arrays, and the atlas's label image resampled the same way
 with its deformation (`initial_transform="current"`). The space is the
 section's fixed image grid, or `size` pixels on the long edge; `square=True` pads the
 short side, so the spaces of several sections stack into one batch.
-`space.mask(m)` resamples a `SectionMask` or an `AtlasMask`
-(`AtlasMask.damage(s)`, regions) into the space.
+`box=(x0, y0, x1, y1)` (fixed image pixels) makes a space over that part of
+the section only. `space.mask(m)` resamples a `SectionMask` or an `AtlasMask`
+(`AtlasMask.damage(s)`, regions) into the space, and
+`job.atlas.regions(names).mask(space.labels)` gives regions by name.
+`section.transform_points(xy, src=space.reference, dst="native")` takes pixels
+of the space to any coordinate space (`"fixed"`, `"native"`, `"atlas_um"`), and
+back with `src` and `dst` swapped.
 
 A registration returns, per pixel `p = (x, y)` of the space, the point the
 moving image is sampled at: `space.proposal(affine=A)` for `A @ (x, y, 1)`
@@ -290,11 +295,11 @@ section = job.section(sid)
 read = section.digest                                # marks this read of the section
 w, h = section.fixed_size
 to_native = section.fixed_to_moving                    # 2x3: fixed image grid px -> native atlas px (current placement)
-template = job.atlas.reslice(section.slice_plane, "template").array     # the atlas plane, native px
+template = np.asarray(job.atlas.reslice(section.slice_plane, "template"))     # the atlas plane, native px
 atlas_on_grid = cv2.warpAffine(template.astype(np.float32), to_native, (w, h),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
 
-fixed = sitk.GetImageFromArray(section.image("preprocessed").array)     # the section, fixed image grid
+fixed = sitk.GetImageFromArray(np.asarray(section.image("preprocessed")))     # the section, fixed image grid
 moving = sitk.GetImageFromArray(atlas_on_grid.astype(np.float32))       # the atlas, same grid
 reg = sitk.ImageRegistrationMethod()
 reg.SetMetricAsMattesMutualInformation(32)           # stain and template differ in brightness
@@ -794,6 +799,18 @@ job.write(model.proposals(), angles=model.angles)
   mirrored placement and, with `weight=images.valid`, leaves a stack's
   padding out. Each gives one value per section but
   `intensity_matched`, which gives the images.
+- The stack searches below (`search_depths`, `search_angles`,
+  `refine_stack`) score how much each section looks like the atlas image,
+  so they place sections imaged like it and not stained histology. December
+  2026, at the true angles over the whole axis: on four Allen two-photon
+  brains against the Allen two-photon template the median section landed
+  19 to 51 um from Allen's placement and 86 to 97% of sections scored best
+  within 0.3 mm of their own depth; on ten stained series (DAB, DAPI) the
+  median section landed 68 to 320 um from the curators', with whole-stack
+  shifts up to 0.27 mm, and 9 to 79% of sections scored best within 0.3 mm.
+  A 3-degree tilt raised the loss a median 0.029 per section on the
+  two-photon brains and 0.0038 on the stained series. On histology the
+  agent places by eye; `fit_at_planes` makes pictures to compare.
 - `search_depths(sections, images, sampler, positions_mm=, pitch_deg=,
   yaw_deg=, spacing_mm=)` finds where each section of a stack lies: every
   section is fitted at every candidate position at a few stack sizes (the
@@ -1099,7 +1116,7 @@ one whose step, method or proposal fails, with `FIT_FAILED`.
 `job.section(id).image(name)` gives one of them on the fixed image grid, grey, placed in
 the section's millimetres; `job.atlas.reslice(section.slice_plane, "nissl")` gives
 the atlas's Nissl plane on its native pixels.
-`section.deformation_from(..., weights=)` stores an engine's own sorting (float
+`section.deformation_from(..., weights=)` stores an engine's own mixture weights (float
 `(H, W)` on the fixed image grid) with the record;
 `initial_transform="current"` marks a map made on top of the held deformation (read
 through `section.native_xy()`), so the written step keeps the section's chain;
@@ -1113,8 +1130,8 @@ deconvolution of a brightfield stain, a cell-density map, an edge map) with
 `c.writes.add_image(id, name, array, note="")`: `array` is `(H, W)` on the
 section's working grid in the image file's orientation, before the section's
 quarter turn and flip. Compute it from
-`job.section(id).raster(name, oriented=False).array[..., 0]` (one channel) or
-`job.section(id).raster(raw=True, oriented=False).array` (the working copy as
+`job.section(id).raster(name, oriented=False)[..., 0]` (one channel) or
+`job.section(id).raster(raw=True, oriented=False)` (the working copy as
 read, `(H, W, 3)`), which are in that frame; never from an oriented `raster()`,
 which is turned and flipped as the section is (a flipped section's oriented
 raster handed back would be a mirror image). It is `uint8`, or floats from 0
@@ -1127,7 +1144,7 @@ haematoxylin channel, for example:
 ```python
 from skimage.color import rgb2hed
 
-rgb = job.section(sid).raster(raw=True, oriented=False).array  # file orientation, working size
+rgb = np.asarray(job.section(sid).raster(raw=True, oriented=False))  # file orientation, working size
 hema = rgb2hed(rgb)[..., 0]
 hema = (hema - hema.min()) / (hema.max() - hema.min())
 c.writes.add_image(sid, "hema", hema, note="haematoxylin, skimage rgb2hed")

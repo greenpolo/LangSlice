@@ -40,7 +40,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-DISPLACEMENT_NOTE_KEY = "displacement_note"
 DISPLACEMENT_NOTE = (
     "displacement_mm is the whole deformation now applied to the section (every step "
     "since its linear placement, the landmark warp included); step_displacement_mm, when "
@@ -78,7 +77,7 @@ class LandmarksApplied:
             reply["composed"] = self.composed
             reply["replaced"] = self.replaced
         reply.update(self.numbers)
-        reply[DISPLACEMENT_NOTE_KEY] = DISPLACEMENT_NOTE
+        reply["displacement_note"] = DISPLACEMENT_NOTE
         reply.update(_folds_reply(self.folds))
         return reply
 
@@ -231,7 +230,8 @@ def _unchanged(record: SectionRecord, pairs: Sequence[Pair]) -> LandmarksApplied
 
 
 def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> LandmarksApplied:
-    """Apply the complete set, replacing the preceding landmark application."""
+    """Apply the section's landmark pairs as a piecewise-affine warp, replacing an earlier landmark
+    warp."""
     record = landmark_section(job, section)
     pairs = _require_applicable(job, record)
     pair_forms = [pair.to_json() for pair in pairs]
