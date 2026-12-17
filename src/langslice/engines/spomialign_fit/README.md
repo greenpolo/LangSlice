@@ -22,7 +22,7 @@ are. RoMa and torch are imported only when a call runs.
 `device` (default `auto`): the first GPU when torch sees one, else the CPU, `cpu`, `cuda` or a numbered GPU. A
 call, the matcher's loading included, holds a slot of the machine's GPU queue (`gpu_turn`,
 which FireANTs, STalign and emlddmm take too; `LANGSLICE_GPU_SLOTS` fits at once, else the
-GPU's memory over 3.5 GB), and lets the matcher go before it gives the slot back. RoMa's weights
+GPU's memory over 2 GB), and lets the matcher go before it gives the slot back. RoMa's weights
 load from torch's hub cache (`TORCH_HOME`, else `~/.cache/torch`; on Windows
 `%USERPROFILE%\.cache\torch`), `hub/checkpoints`.
 
@@ -67,7 +67,7 @@ on it.
      between the pairs (TELEA inpainting) and blurred with a Gaussian of `smoothing_px`
      (default 15, `fit_bspline_transform`'s) on the 1152 x 864 grid.
 
-   None of the three modes rejects outlier pairs (no RANSAC).
+   None rejects outlier pairs: the dropped homography mode was the only one with RANSAC.
    The linear part is proposed through `section.transform_from`, the full map through
    `section.deformation_from`; each proposal carries the engine's own numbers (the matcher,
    the mode, the 1152 x 864 working grid and its micrometres per pixel,
@@ -92,9 +92,9 @@ Apache-2.0.
   hippocampus reach SPOmiAlign as background and 4 of the top 5000 matches still
   fell in the zone and were replaced. That cortex is intact on s0220, so the fit
   shifts: marking intact tissue costs the fit.
-- **Atlas image differs from SPOmiAlign run alone.** On Carey, SPOmiAlign alone reads
+- **Atlas image differs from the alone arm.** On Carey, the method-alone arm reads
   the atlas's local `single_animal_nissl.tiff` (atlasapi v1 folder); the call's default
-  there is the atlas's template, the averaged Nissl, a smoother picture. The two runs
+  there is the atlas's template, the averaged Nissl, a smoother picture. The two arms
   therefore match against different Nissl images.
 
 2026-10-19:

@@ -59,20 +59,20 @@ COMMAND_ONLY: tuple[Flag, ...] = (
         flag="--pitch",
         dest="pitch",
         number=float,
-        help="Known cutting pitch, degrees",
+        help="Host-given cutting pitch, degrees",
     ),
     Flag(
         flag="--yaw",
         dest="yaw",
         number=float,
-        help="Known cutting yaw, degrees",
+        help="Host-given cutting yaw, degrees",
     ),
     Flag(
         flag="--section-angles",
         dest="section_angles",
         metavar="JSON",
         kind="json",
-        help="Known cutting angles per section (a registration made "
+        help="Host-given cutting angles per section (a registration made "
         "elsewhere): JSON file or inline mapping of filenames to "
         '{"pitch": deg, "yaw": deg}; not with --pitch/--yaw',
     ),

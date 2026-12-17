@@ -1,7 +1,7 @@
 """Every Markdown file in the repository is of a kind the guide allows.
 
 A Markdown file is written only where one of ``ALLOWED`` says so (the
-root ``AGENTS.md``, "Markdown files"); a new kind is the owner's decision,
+root ``AGENTS.md``); a new kind is the owner's decision,
 made by adding its pattern here.
 """
 

@@ -3,8 +3,8 @@
 A name that appears once in the package, the docs, the tests and the
 connectors is its own definition and nothing else: dead code. The check reads
 names as words, so a use in a docstring or a page counts; it leaves out what a
-framework calls by name (decorated definitions, dunder methods and the methods
-of a class that extends another) and the vendored engines.
+framework calls by name: decorated definitions, dunder methods and the methods
+of a class that extends another.
 """
 
 from __future__ import annotations

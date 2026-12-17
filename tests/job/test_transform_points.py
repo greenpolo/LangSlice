@@ -9,7 +9,7 @@ import pytest
 from langslice.core.geometry.coordinate_space import CoordinateSpace
 from langslice.core.refusal import RefusalCode, RefusedError
 from tests.allen_slab import AllenSlab
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
 SECTION_FRAMES = ("file", "working", "oriented", "fixed")
@@ -51,10 +51,9 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
         )
 
 
-@pytest.mark.slow
 def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fixed_size
         fit = _fit_points(width, height)
@@ -75,10 +74,9 @@ def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
         assert stacked.shape == (1, 3, 3)
 
 
-@pytest.mark.slow
 def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
         frame = section
         width, height = section.fixed_size
@@ -111,10 +109,9 @@ def test_an_unknown_frame_or_a_wrong_point_shape_is_refused() -> None:
         assert shaped.value.code == RefusalCode.BAD_ARGUMENT
 
 
-@pytest.mark.slow
 def test_a_deformed_section_maps_through_its_deformation_both_ways() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
         frame = section
         width, height = section.fixed_size

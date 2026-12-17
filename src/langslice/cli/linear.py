@@ -21,7 +21,7 @@ def add_run_parser(
 ) -> None:
     p = subparsers.add_parser(
         "run",
-        help="Run LangSlice's own agent on a folder of sections",
+        help="Order, position and transform a folder of sections",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("image_folder", help="Folder containing the section images")

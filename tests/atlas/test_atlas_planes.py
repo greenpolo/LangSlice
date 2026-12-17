@@ -25,6 +25,7 @@ from langslice.core.geometry.placement import Placement
 from langslice.core.space import PLANES, Plane, atlas_space_context
 from langslice.core.stack.deformable_record import placement_from_json, placement_json
 from tests.allen_slab import AllenSlab
+from tests.slab_job import POSITIONS, slab_job
 
 SHAPE = (14, 10, 12)
 RESOLUTION_UM = (40.0, 50.0, 25.0)
@@ -312,3 +313,14 @@ def test_plane_masks_apply_sides_and_chunked_areas_match_cpu(
     if torch.cuda.is_available():
         gpu_areas = planes.areas_mm2(names, device="cuda")
         assert np.allclose(gpu_areas, cpu_areas, atol=1e-10)
+
+
+def test_planes_take_section_objects_and_names() -> None:
+    """Pairs round 1: ``atlas.planes(sections=)`` takes a Section as it takes its name."""
+    section_name = next(iter(POSITIONS))
+    with slab_job(positions=POSITIONS) as job:
+        section = job.section(section_name)
+        by_object = job.atlas.planes(sections=[section])
+        by_name = job.atlas.planes(sections=[section_name])
+        assert np.allclose(by_object.slice_planes()[0].position_mm, POSITIONS[section_name])
+        assert by_object.slice_planes() == by_name.slice_planes()

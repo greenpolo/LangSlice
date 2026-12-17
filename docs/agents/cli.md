@@ -68,10 +68,9 @@ langslice project "D:/Exp12 cFos" prepare
 | `move IMAGE ... --to BRAIN` | Move images to a brain (made when new); a brain left empty is dropped |
 | `order BRAIN IMAGE ...` | Put a brain's images in order |
 | `rename OLD NEW` | Rename a brain |
-| `set [--brain NAME] ...` | The project's settings, or one brain's: `--atlas`, `--plane`, `--thickness-um`, `--interval-um`, `--pixel-size-um` (for a brain whose files differ, JSON `{file name: um}`, inline or a file's path); a brain's `--stain`, `--registration FILE`, `--notes`, `--cells JSON`; the project's `--tasks`, `--instructions` and `--exports quint,dmc-brainmap,abba,qupath` |
+| `set [--brain NAME] ...` | The project's settings, or one brain's: `--atlas`, `--plane`, `--thickness-um`, `--interval-um`, `--pixel-size-um` (for a brain whose files differ, JSON `{file name: um}`, inline or a file's path); a brain's `--stain`, `--registration FILE`, `--notes`; the project's `--tasks` and `--instructions` |
 | `assign BRAIN --agent NAME [--model M] [--effort E]` | Give a brain to an agent (made when new) |
 | `prepare` | Make or continue each brain's job folder (`brains/<brain>/`) from the project; a job made from other settings (a pixel size set after an earlier `prepare`) is remade while it holds no registration (`remade`), and refused once it does |
-| `launch [--agent NAME]` | Prepare the agents' brains and write each agent's launch prompt (a brain no agent has is left out) |
 
 Images the user added in the window but put in no brain are the project's
 `unsorted`: no agent registers them until `move` puts them in a brain.
@@ -97,7 +96,7 @@ main session passes it unchanged as the registration subagent's whole prompt.
 It is one line naming the job folder and `start_job`, then the job statement
 worded for MCP, with a paragraph on scripts after the opening's: the interpreter of
 the job's own Python environment (`launch` makes `env/` when it is missing),
-the agent's own copy of the library, how a script opens the job
+the command that installs a package into it, how a script opens the job
 (`langslice.open_job`: every tool as a method), that the job folder's
 `LIBRARY.md` documents every class and function a script uses (the engines,
 searches, masks and pieces are named there, not in the prompt), the
@@ -168,8 +167,8 @@ outside engine's answer) puts its result into the job as a proposal through the 
 `job.write` ([your own method](../developers/library.md#your-own-method)); the job folder's
 card points to it.
 
-The library caps no pictures per call: `look`, `make_image`,
-`review_comments` and `set_landmarks` save and return every picture they draw. (LangSlice's own agent and MCP
+The library caps no pictures per call: `look`, `make_image` and the change
+tools save and return every picture they draw. (LangSlice's own agent and MCP
 keep four pictures per call.)
 
 ## The job's own Python environment

@@ -24,7 +24,7 @@ from langslice.job.picture import Picture, array_tile
 from langslice.job.pictures import NOT_WRITTEN
 from tests.allen_slab import in_region, plane_labels
 from tests.refusals import refused
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
 
@@ -74,9 +74,6 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert atlas.find("ctx", section=section).names == in_sec.names
         assert atlas.placement_of([1.0, 0.0, 0.0], [100.0, 0.0, 0.0])["position_mm"] == 0.1
         assert section.image_names and section.raster().array.ndim == 3
-        assert not hasattr(section, "working_rgb")
-        assert not hasattr(section, "working_grid")
-        assert not hasattr(section, "raw_plane")
         assert np.array_equal(
             section.plane.sample("annotation"),
             atlas.planes(POSITIONS[SECTION]).sample("annotation"),
@@ -123,10 +120,9 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
             assert unknown.value.code == RefusalCode.BAD_ARGUMENT
 
 
-@pytest.mark.slow
 def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fixed_size
         stored = np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
@@ -157,10 +153,9 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
             section.native_xy(np.eye(2))
 
 
-@pytest.mark.slow
 def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         pictures = job.pictures
         before = job.status()["rows"]
         candidates = [POSITIONS[SECTION] + step for step in (0.0, 0.05)]

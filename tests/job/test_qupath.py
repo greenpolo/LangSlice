@@ -269,7 +269,7 @@ def test_the_regions_go_back_into_the_qupath_project_on_its_image_pixels(
             assert checked >= 3
 
 
-def test_sections_from_no_qupath_project_get_one_of_their_own(tmp_path: Path) -> None:
+def test_sections_from_no_qupath_project_get_one_of_their_own() -> None:
     """Without a QuPath source the export writes a QuPath project of the section images; a
     second export keeps each image's entry."""
     with slab_job(positions=POSITIONS) as job:
