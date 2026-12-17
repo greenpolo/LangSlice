@@ -31,6 +31,7 @@ from langslice.core.sections.reading import prepared_size, working_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.record_store import FIT_LONG_EDGE
 from langslice.runtime import executor, slots
+from langslice.runtime.machine import cpu_cores
 
 if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
@@ -457,16 +458,22 @@ class SectionMaps:
 
 @dataclass(frozen=True)
 class MapTiles:
-    """The tiles a section's maps are computed in, each *pixels* pixels at most.
+    """How a section's maps are cut into tiles, each computed on one thread.
 
-    A tile is small enough that the arrays of its arithmetic stay in the allocator's cache and
-    in the processor's, which makes the same arithmetic several times faster than on the few
-    large blocks it would take, and every matrix product and solve in it stays below the size
-    at which the linear algebra library hands one to its own threads: several tiles run at
-    once, and that library fails when threads call its large routines together.
+    *pixels* is the most a tile holds: small enough that the arrays of its arithmetic are not
+    each a fresh run of the system's pages (several times slower than a cached one), large
+    enough that a thread works for a while between the points where it gives the interpreter's
+    lock up and waits to get it back (on tiles of 16K pixels more threads are no faster than
+    one). *columns* is the widest a tile is: the matrix products of a row of a tile are
+    ``columns`` by 3 by 3, below the size at which the linear algebra library hands a product
+    to threads of its own, so many callers can compute maps at once, which that library does
+    not survive for large products. *workers* is the most tiles in flight: beyond it threads
+    only wait for the lock.
     """
 
-    pixels: int = 1 << 14
+    pixels: int = 1 << 16
+    columns: int = 1 << 13
+    workers: int = 8
 
 
 MAP_TILES = MapTiles()
@@ -475,7 +482,7 @@ MAP_TILES = MapTiles()
 def tile_boxes(width: int, height: int) -> list[tuple[int, int, int, int]]:
     """The ``(row start, row stop, column start, column stop)`` of each tile of a *width* by
     *height* grid, whole rows where a row fits in a tile."""
-    columns = max(1, min(width, MAP_TILES.pixels))
+    columns = max(1, min(width, MAP_TILES.columns, MAP_TILES.pixels))
     rows = max(1, MAP_TILES.pixels // columns)
     return [
         (r0, min(height, r0 + rows), c0, min(width, c0 + columns))
@@ -485,16 +492,18 @@ def tile_boxes(width: int, height: int) -> list[tuple[int, int, int, int]]:
 
 
 def run_tiles(fill: Callable[[tuple[int, int, int, int]], None], boxes: Sequence[Any]) -> None:
-    """Call *fill* on each of *boxes*, on the machine's free cores at once. A tile writes its own
-    pixels, so their order does not matter. A caller that already holds a core's turn
-    (:mod:`langslice.runtime.slots`) shares the cores out itself, and its tiles run one by one.
+    """Call *fill* on each of *boxes*, on up to ``MAP_TILES.workers`` of the machine's free
+    cores at once. A tile writes its own pixels, so their order does not matter. A caller that
+    already holds a core's turn (:mod:`langslice.runtime.slots`) shares the cores out itself,
+    and its tiles run one by one.
     """
     if "cpu" in slots.held() or len(boxes) <= 1:
         for box in boxes:
             fill(box)
         return
-    with executor.turns(executor.Cost(cpu=executor.workers_for(len(boxes), executor.ONE_CORE))):
-        executor.map(fill, boxes)
+    each = executor.Cost(cpu=-(-cpu_cores() // MAP_TILES.workers))
+    with executor.turns(executor.Cost(cpu=executor.workers_for(len(boxes), each))):
+        executor.map(fill, boxes, cost=each)
 
 
 def section_maps(
