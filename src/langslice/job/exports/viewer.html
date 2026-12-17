@@ -2607,18 +2607,39 @@ addEventListener("drop", async (e) => {
 });
 
 async function tryHosted() {
+  let listed = null;
+  try {
+    const r = await fetch("runs.json", { cache: "no-store" });
+    if (r.ok) listed = await r.json();
+  } catch (e) { listed = null; }
+  if (Array.isArray(listed) && listed.length) {
+    const found = [];
+    for (const run of listed) {
+      const z = run && typeof run.url === "string" ? await openUrl(run.url, String(run.name || "run")) : null;
+      if (z) found.push(z);
+    }
+    if (found.length) await addArchives(found);
+    else hideLoading();
+    return;
+  }
+  const z = await openUrl("run.zip", "run");
+  if (z) await addArchives([z]);
+}
+
+async function openUrl(url, name) {
+  const href = new URL(url, location.href).href;
   let r;
-  try { r = await fetch("run.zip", { headers: { Range: "bytes=0-3" }, cache: "no-store" }); } catch (e) { return; }
-  if (!(r.ok || r.status === 206)) return;
+  try { r = await fetch(href, { headers: { Range: "bytes=0-3" }, cache: "no-store" }); } catch (e) { return null; }
+  if (!(r.ok || r.status === 206)) return null;
   try {
     let src;
     if (r.status === 206) {
       const head = new Uint8Array(await r.arrayBuffer());
-      if (head[0] !== 0x50 || head[1] !== 0x4b) return;
+      if (head[0] !== 0x50 || head[1] !== 0x4b) return null;
       const cr = r.headers.get("Content-Range") || "";
       const total = +cr.split("/")[1];
-      if (!total) return;
-      src = new HttpSource(new URL("run.zip", location.href).href, total);
+      if (!total) return null;
+      src = new HttpSource(href, total);
     } else {
       const total = +r.headers.get("Content-Length") || 0;
       const reader = r.body.getReader();
@@ -2628,7 +2649,7 @@ async function tryHosted() {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        if (first) { first = false; if (value[0] !== 0x50 || value[1] !== 0x4b) { reader.cancel(); hideLoading(); return; } }
+        if (first) { first = false; if (value[0] !== 0x50 || value[1] !== 0x4b) { reader.cancel(); hideLoading(); return null; } }
         chunks.push(value);
         got += value.length;
         if (total) showLoading("Downloading run", got / total);
@@ -2637,11 +2658,11 @@ async function tryHosted() {
       src = new FileSource(new Blob(chunks));
     }
     showLoading("Opening", null);
-    const z = await ZipArchive.open(src, "run");
-    await addArchives([z]);
+    return await ZipArchive.open(src, name);
   } catch (e) {
     hideLoading();
     console.warn("hosted run", e);
+    return null;
   }
 }
 
