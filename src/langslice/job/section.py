@@ -1438,6 +1438,7 @@ class Section:
         digest: str | None = None,
         position_mm: float | None = None,
         angles: Sequence[float] | None = None,
+        unfold: bool = False,
     ) -> Proposal:
         """A method's deformable result as a proposal for the section's deformation, not
         written.
@@ -1474,6 +1475,11 @@ class Section:
         then sits at that plane (``STALE_INPUT`` otherwise). ``BAD_ARGUMENT`` for an array
         of another shape, not float or not finite; ``PRECONDITION`` for a section without a
         position or a transform.
+        *unfold* smooths a folding map (a Jacobian determinant of 0 or less) around its folds
+        only, its residual over the section's linear placement blended toward its smoothed self
+        with widening Gaussians until every pixel's Jacobian determinant is at least 5% of the
+        median (:func:`~langslice.core.geometry.unfolding.unfold`); without it a folding map is
+        kept as it is, its folds in the record's diagnostics.
         """
         from langslice.job.proposal import map_proposal
 
@@ -1482,6 +1488,15 @@ class Section:
         mapped_weights = weights
         if from_grid != "fixed":
             mapped_xy, mapped_weights = self._resample_to_fit(record, native_xy, weights, from_grid)
+        if unfold:
+            from langslice.core.geometry.unfolding import unfold as unfold_points
+
+            held = np.asarray(mapped_xy, dtype=np.float64)
+            if held.ndim == 3 and held.shape[-1] == 2 and np.all(np.isfinite(held)):
+                height, width = held.shape[:2]
+                xs, ys = np.meshgrid(np.arange(width, dtype=np.float64), np.arange(height))
+                grid = np.stack([xs, ys, np.ones_like(xs)], axis=-1)
+                mapped_xy, _sigma = unfold_points(held, grid @ np.asarray(self.fixed_to_moving).T)
         return map_proposal(
             self._at,
             record,

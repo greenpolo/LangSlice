@@ -177,3 +177,28 @@ def test_unfold_leaves_the_field_far_from_a_fold_as_it_was() -> None:
         far = (slice(int(rows * 0.3), int(rows * 0.55)), slice(int(cols * 0.68), int(cols * 0.88)))
         assert np.abs(before[far]).max() > 0.02
         assert np.allclose(after[far], before[far], atol=0.002)
+
+
+def test_deformation_from_unfolds_a_map_of_ones_own_only_around_its_folds() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        assert job.write([job.section(SECTION).fixed_space(size=32).proposal(affine=np.eye(3))]).ok
+        section = job.section(SECTION)
+        width, height = section.fixed_size
+        xs, ys = np.meshgrid(np.arange(width, dtype=np.float64), np.arange(height))
+        grid = np.stack([xs, ys, np.ones_like(xs)], axis=-1)
+        native = grid @ np.asarray(section.fixed_to_moving).T
+        native[:, 20:24, 0] -= 6.0
+        bump = 2.0 * np.exp(-((xs - 0.8 * width) ** 2 + (ys - 0.5 * height) ** 2) / (2 * 8.0**2))
+        native[..., 1] += bump
+        folded = section.deformation_from(native)
+        unfolded = section.deformation_from(native, unfold=True)
+        assert folded.stored.warp.record.diagnostics["fold_fraction"] > 0
+        assert unfolded.stored.warp.record.diagnostics["fold_fraction"] == 0
+        before = np.asarray(folded.stored.warp.record.field_mm)
+        after = np.asarray(unfolded.stored.warp.record.field_mm)
+        far = (
+            slice(int(height * 0.4), int(height * 0.6)),
+            slice(int(width * 0.7), int(width * 0.9)),
+        )
+        assert np.abs(before[far]).max() > 0.02
+        assert np.allclose(after[far], before[far], atol=0.002)
