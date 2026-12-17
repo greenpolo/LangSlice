@@ -224,6 +224,22 @@ class AtlasSampler:
         """Read the atlas at *points_um* (``(..., 3)``, atlas micrometres)."""
         return self.at_grid(self._grid(points_um))
 
+    def image_at_grid(self, grid: torch.Tensor, name: str) -> torch.Tensor:
+        """Read one atlas image *name* at *grid* ``(..., 3)`` without sampling other channels."""
+        try:
+            index = self.image_names.index(name)
+        except ValueError:
+            raise KeyError(name) from None
+        shape = grid.shape[:-1]
+        flat = grid.reshape(1, -1, 1, 1, 3)
+        return F.grid_sample(
+            self._volumes[:, index : index + 1],
+            flat,
+            mode="bilinear",
+            align_corners=True,
+            padding_mode="zeros",
+        ).reshape(shape)
+
     def at_grid(self, grid: torch.Tensor) -> AtlasSample:
         """Read the atlas at *grid* (``(..., 3)``): points already mapped by
         :attr:`to_grid`, so a caller that moves many points by one affine folds
