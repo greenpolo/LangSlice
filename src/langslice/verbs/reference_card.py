@@ -58,7 +58,8 @@ The MCP serves {served} and no other. Every verb below is also a method of `job`
 
 ## Python
 `import langslice; job = langslice.open_job(r"{layout.folder}")`; the verbs are methods
-with the tools' arguments. `LIBRARY.md` lists the names a script uses, one line each;
+with the tools' arguments. `LIBRARY.md` lists the names a script uses, one line each, and
+`ENGINES.md` what each engine is for;
 `help(job)` lists the job's, `help(job.NAME)` one's arguments, `help(langslice)` the rest
 of the library. Each returns, once its pictures are
 on disk, a JSON-safe dict: the tool's reply in full (status rows with every field, null

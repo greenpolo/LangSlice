@@ -52,6 +52,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds
   AGENTS.md, CLAUDE.md  the reference card for coding agents (CLAUDE.md imports AGENTS.md)
   LIBRARY.md            the names a script uses, one line each (written by init and launch)
+  ENGINES.md            what each engine is for, what its paper and LangSlice's tests found (written with LIBRARY.md)
 ```
 
 The job folder is `<images>/langslice/` unless [`--job-dir`](settings.md#folders) says otherwise (a

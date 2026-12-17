@@ -24,6 +24,7 @@ ALLOWED = (
     r"(connectors|packaging|src/langslice/engines)/([^/]+/)?README\.md",
     r"(connectors/[^/]+/)?skills/[^/]+/SKILL\.md",
     r"connectors/[^/]+/agents/[^/]+\.md",
+    r"src/langslice/engines/ENGINES\.md",
 )
 
 

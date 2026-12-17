@@ -28,7 +28,9 @@ SCRIPT_LIBRARY = (
     '- `langslice.open_job(r"{brain}")` opens a job in a script, every tool a method of '
     "it. `{library_doc}` documents every class and function a script uses (the fits, the "
     "other engines, the stack searches, masks and pieces), one line each: read it first, then "
-    "`help(name)` when you need a name's arguments."
+    "`help(name)` when you need a name's arguments. `{engines_doc}` says what each engine is "
+    "built for, what its paper and LangSlice's tests found it does well and badly, and how long "
+    "it takes: read it before you choose a fit for a section."
 )
 SCRIPT_OWN_LIBRARY = (
     "- The library in `{library}` was built and extended by agents doing this same task before "
@@ -144,12 +146,13 @@ NOTES_KEY = "notes"
 
 def folder_slots(own: str | Path, brain: str | Path) -> dict[str, str]:
     """The path slots of the paragraph on scripts, in this system's separators: ``brain`` a
-    brain's job folder, ``library_doc`` its LIBRARY.md, and the agent's own folder *own*'s
-    ``scripts``, ``scratch`` and ``card`` (AGENTS.md)."""
+    brain's job folder, ``library_doc`` its LIBRARY.md, ``engines_doc`` its ENGINES.md, and the
+    agent's own folder *own*'s ``scripts``, ``scratch`` and ``card`` (AGENTS.md)."""
     folder = Path(own)
     return {
         "brain": str(brain),
         "library_doc": str(Path(brain) / "LIBRARY.md"),
+        "engines_doc": str(Path(brain) / "ENGINES.md"),
         "scripts": str(folder / "scripts"),
         "scratch": str(folder / "scratch"),
         "card": str(folder / "AGENTS.md"),
