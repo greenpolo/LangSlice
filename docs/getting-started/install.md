@@ -63,6 +63,7 @@ In the desktop app instead:
    ```{image} img/claude-code-tab.png
    :alt: The Claude app on the Code tab, with the Code button at the top left and the Local and Select folder buttons above the message box marked.
    :class: ls-shot
+   :width: 540px
    ```
 
 2. **Customize ‣ Plugins ‣ Add ‣ Add marketplace ‣ Add from a repository**.

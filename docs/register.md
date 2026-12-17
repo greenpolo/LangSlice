@@ -82,6 +82,7 @@ name. Or choose **New brain** and drag images into it.
 ```{image} img/window/make-brains.webp
 :alt: The Make brains sheet set to Group by filename, listing four new brains, M12_cFos, M14_cFos, M17_cFos and M20_cFos, with their image counts.
 :class: ls-shot
+:width: 440px
 ```
 
 Drag images to reorder them or move them between brains. Right-click an image
@@ -138,6 +139,12 @@ prompt** and send it to the agent.
 
 ## Get the results
 
+```{image} img/window/export.webp
+:alt: The Export panel, with ABBA project, QuickNII and VisuAlign under Adjust the registration by hand, and QuPath project, Fiji ROI sets, napari OME-Zarr, PyNutil, DMC-BrainMap and Region maps under Analyse, each with a line on what it opens in.
+:class: ls-shot ls-aside
+:width: 250px
+```
+
 The **Export** panel of **Review & export** writes the brain for the program
 you take it to, into `brains/<brain>/exports/`:
 
@@ -149,12 +156,6 @@ you take it to, into `brains/<brain>/exports/`:
   `labels.tif` (region per pixel), `coords.tif` (atlas coordinates per
   pixel) and, with cell tables, `cells_ccf.csv` (each cell's region), in
   `brains/<brain>/sections/<section>/`, for Python or any other program.
-
-```{image} img/window/export.webp
-:alt: The Export panel, with ABBA project, QuickNII and VisuAlign under Adjust the registration by hand, and QuPath project, Fiji ROI sets, napari OME-Zarr, PyNutil, DMC-BrainMap and Region maps under Analyse, each with a line on what it opens in.
-:class: ls-shot
-:width: 340px
-```
 
 Your agent can write any of them too ("export M14_cFos for Fiji").
 
