@@ -70,7 +70,7 @@ def atlas_space_context(atlas: object) -> AtlasSpaceContext:
     if ap_axis_letter != "a":
         raise ValueError(
             f"Atlas '{atlas_name}' orientation '{space.origin_string}' is not supported. "
-            + "LangSlice currently requires AP axis to increase from anterior to posterior."
+            + "LangSlice requires the AP axis to increase from anterior to posterior."
         )
     return AtlasSpaceContext(
         atlas_name=atlas_name,

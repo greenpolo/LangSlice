@@ -12,7 +12,7 @@ from enum import StrEnum
 
 
 class CoordinateSpace(StrEnum):
-    """The coordinate spaces of a section's points (module text)."""
+    """The coordinate spaces of a section's points."""
 
     FILE = "file"
     WORKING = "working"

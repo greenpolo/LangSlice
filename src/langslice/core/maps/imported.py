@@ -87,7 +87,7 @@ def plane_position_mm(origin_um: np.ndarray, normal: np.ndarray, atlas: Any, pla
 
 @dataclass(frozen=True)
 class RecoveredPlacement:
-    """One section's placement in LangSlice's terms (see the module text).
+    """One section's placement in LangSlice's terms.
 
     ``plane`` is where it cuts the atlas, ``rotation_deg`` and ``flip`` its
     orientation; ``params`` are the six normalized numbers on the oriented

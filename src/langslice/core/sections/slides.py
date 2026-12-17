@@ -129,8 +129,9 @@ class Scene:
     """One section of a slide.
 
     ``index`` is the file's own scene or series number (QuPath's ``--series`` for a
-    Bio-Formats file), ``size`` is ``(width, height)`` at full resolution, ``planes`` how many
-    grey planes it has (0 for one RGB plane), ``pixel_size_um`` None when the file records none.
+    Bio-Formats file), ``size`` is ``(width, height)`` at full resolution, ``channels`` names
+    each plane (``("rgb",)`` with ``rgb`` True), ``pixel_size_um`` None when the file records
+    none.
     """
 
     index: int

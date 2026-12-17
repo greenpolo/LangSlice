@@ -311,7 +311,7 @@ class RegionSet:
         """
         sides = set(self.sides)
         if len(sides) != 1:
-            raise ValueError("regions merge when there is one at least and all name the same side")
+            raise ValueError("merging needs at least one region, all on the same side")
         side = next(iter(sides), None)
         ids = self.ids
         called = name or "+".join(region.name for region in self.entries)

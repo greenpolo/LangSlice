@@ -32,7 +32,7 @@ def polygon_mask(shape: tuple[int, int], points: np.ndarray) -> np.ndarray:
     """``(rows, cols)`` bool: inside the polygon of ``(N, 2)`` ``[x, y]`` pixel vertices."""
     vertices = np.asarray(points, dtype=np.float64).reshape(-1, 2)
     if len(vertices) < 3 or not np.isfinite(vertices).all():
-        raise ValueError("a polygon has three finite [x, y] vertices at least")
+        raise ValueError("a polygon needs at least three finite [x, y] vertices")
     canvas = np.zeros(shape, dtype=np.uint8)
     cv2.fillPoly(canvas, [np.round(vertices).astype(np.int32)], 1)
     return canvas > 0
@@ -49,7 +49,7 @@ def strokes_of(strokes: Any) -> list[np.ndarray]:
             return list(values)
     out = [np.asarray(stroke, dtype=np.float64).reshape(-1, 2) for stroke in strokes]
     if not out:
-        raise ValueError("give one stroke at least: (N, 2) [x, y] points")
+        raise ValueError("give at least one stroke of (N, 2) [x, y] points")
     return out
 
 

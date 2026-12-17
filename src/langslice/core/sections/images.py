@@ -26,6 +26,7 @@ from typing import Any, Protocol, cast
 import numpy as np
 from PIL import Image
 
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.jsonable import JsonObject
 from langslice.core.sections.cells import DENSITY, cell_plane
 from langslice.core.sections.reading import (
@@ -35,7 +36,7 @@ from langslice.core.sections.reading import (
     adaptive_preprocess,
     coverage_weights,
     custom_appearance,
-    enhance_plane,
+    n4_correct,
 )
 from langslice.core.stack.images import ImageRef
 from langslice.core.stack.section import SectionRecord
@@ -269,11 +270,6 @@ def opening_render(ws: Workspace, section_id: str) -> Image.Image:
     if settings.preprocess == "auto":
         image = adaptive_preprocess(source)
     return image.convert("L")
-
-
-def is_opening(entry: ImageRef | None) -> bool:
-    """Whether *entry* (None: no entry, the opening is implied) is an opening image."""
-    return entry is None or "opening" in entry.source
 
 
 def digest_of(array: np.ndarray) -> str:
@@ -578,13 +574,13 @@ Enhance = Callable[[list[np.ndarray]], list[np.ndarray]]
 def n4_here(planes: list[np.ndarray]) -> list[np.ndarray]:
     """Correct 8-bit *planes* with N4 in this process, in turn, on ``ITK_THREADS`` threads."""
     with global_threads(simpleitk_threader(), ITK_THREADS):
-        return [enhance_plane(plane, n4=True) for plane in planes]
+        return [n4_correct(plane) for plane in planes]
 
 
 def n4_plane(plane: np.ndarray) -> np.ndarray:
     """Correct one 8-bit plane with N4: a worker process's task."""
     with global_threads(simpleitk_threader(), ITK_THREADS):
-        return enhance_plane(plane, n4=True)
+        return n4_correct(plane)
 
 
 def make(
@@ -655,7 +651,7 @@ def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str
     def one(section: SectionRecord) -> tuple[SectionRecord, ImageRef | None]:
         try:
             return section, opening_entry(ws, layout, section.id)
-        except Exception:
+        except IMAGE_FAILURES:
             logger.warning("the opening image of %s could not be made", section.id, exc_info=True)
             return section, None
 
@@ -748,7 +744,6 @@ __all__ = [
     "image_names",
     "image_plane",
     "images_digest",
-    "is_opening",
     "kind_of",
     "make",
     "opening_entry",

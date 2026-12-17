@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from langslice.job.section import Section
 
 PICTURE_MODE = "masks"
+DAMAGE_MARGIN_MM = 0.1
+"""The margin around marked damage the damage-aware fits leave out, mm at mouse size."""
 
 
 def _grid_points(width: int, height: int) -> np.ndarray:
@@ -642,10 +644,9 @@ def damage_margin_um(section: Section) -> float:
     """The margin LangSlice's damage-aware fits leave around marked damage, um at the atlas's
     brain size."""
     from langslice.core.atlas.brain_size import brain_scale
-    from langslice.core.geometry.mask_margins import EXCLUSION_MARGIN_MM
 
     return round(
-        float(EXCLUSION_MARGIN_MM * brain_scale(section.reach.run.workspace.atlas)) * 1000.0, 1
+        float(DAMAGE_MARGIN_MM * brain_scale(section.reach.run.workspace.atlas)) * 1000.0, 1
     )
 
 
