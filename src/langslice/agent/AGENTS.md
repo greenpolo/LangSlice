@@ -20,8 +20,7 @@ of a section on its atlas region, judged by looking at the atlas borders over
 the section), the job, a short "How to work" that holds for every run, and the
 facts no tool call shows sooner. "How to work"
 says, after Nash (2026-12-03): looking is the only test of correctness; a
-section is done once its visible structures lie on their atlas regions, and
-how long the agent spends is set by its effort, never by a budget; a
+section is done once its visible structures lie on their atlas regions; a
 distinct structure the section shows and the atlas at its place does not means
 the position or the cutting angle is wrong, to be fixed before fitting further;
 care on positions and angles first pays off, since changing them clears the

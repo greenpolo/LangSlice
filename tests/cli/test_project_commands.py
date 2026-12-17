@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import langslice
 from langslice.cli.job.envelope import Envelope
 from langslice.cli.project import call
 from langslice.job.project import read_project
@@ -98,3 +99,19 @@ def test_a_slide_added_to_a_project_is_one_brain_of_its_scenes(tmp_path: Path) -
     images = read_project(folder).brains["BrainF"].images
     assert [Path(path).name for path in images] == [f"BrainF_s0{n}.ome.tif" for n in (1, 2, 3)]
     assert all(Path(path).is_relative_to(folder / "converted") for path in images)
+
+
+def test_an_agents_time_reaches_its_launch_prompt(tmp_path: Path) -> None:
+    scans = tmp_path / "scans"
+    write_sections(scans)
+    folder = str(tmp_path / "Exp12")
+    _result(call(folder, "new", []))
+    _result(call(folder, "add", [str(scans), "--brain", "F1"]))
+    _result(call(folder, "assign", ["F1", "--agent", "agent-1", "--time-minutes", "90"]))
+    launched = _result(call(folder, "launch", [], atlas_loader=lambda _name: AllenSlab()))
+    agent = launched["agents"]["agent-1"]
+    assert agent["time_minutes"] == 90
+    assert "about 1 hour 30 minutes for this work" in agent["prompt"]
+    with langslice.open_job(Path(folder) / "brains" / "F1") as job:
+        reply = job.status()
+    assert str(reply["time"]).endswith("spent of about 1 hour 30 minutes")

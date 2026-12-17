@@ -343,7 +343,9 @@ holds:
   deformation and how it was made and the number of the registration it holds;
 - the cutting angles and the interval breaks;
 - the raw channels and the section images made;
-- what this run asks the agent to change.
+- what this run asks the agent to change;
+- `time`, when the brain's project agent has a `time_minutes`: the time spent
+  since the agent's latest launch prompt, against that time.
 
 
 **Details.** Every status row (here, and the rows of the sections a write

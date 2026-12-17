@@ -102,8 +102,9 @@ A brain that differs from the rest (another thickness, atlas or cutting plane)
 takes `set --brain NAME` with that setting.
 
 **Agents.** The user gives each agent its brains, in the window or by telling
-you (`assign BRAIN --agent NAME [--model M] [--effort E]`). A brain no agent has
-is left out of the run. When no agent has a brain yet, propose an assignment to
+you (`assign BRAIN --agent NAME [--model M] [--effort E] [--time-minutes N]`;
+`--time-minutes` is the time the user sets aside for that agent's work, which
+its launch prompt states). A brain no agent has is left out of the run. When no agent has a brain yet, propose an assignment to
 the user (brains with many sections, or that are hard, are better spread over
 agents) and assign it once they agree.
 
@@ -114,8 +115,8 @@ missing, follow the `langslice:setup` skill and stop.
 
 Run `langslice project FOLDER launch`. It makes or continues each brain's job,
 writes one prompt per agent into `agents/<agent>/logs/launches/`, and prints
-each agent under `result.agents`: its `brains`, `model`, `effort`, `role` and
-`prompt`. A refusal says what to fix (`problems`).
+each agent under `result.agents`: its `brains`, `model`, `effort`,
+`time_minutes`, `role` and `prompt`. A refusal says what to fix (`problems`).
 
 Launch one `langslice:register` subagent per agent (`role` `register`). It has LangSlice's MCP tools, plus Bash + Read + Write + Edit for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has). Use the Agent tool with that `subagent_type`, and the agent's `model` and `effort` when it names them (otherwise it inherits this session's); send every agent's Agent call in one message so they run side by side.
 

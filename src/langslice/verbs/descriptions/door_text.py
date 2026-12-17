@@ -88,6 +88,11 @@ MCP_SERVED = (
 )
 BRAIN_NOTES = "About {name}: {notes}"
 PERSON_INSTRUCTIONS = "The person's instructions:"
+TIME_TARGET = (
+    "Time: the person set aside about {span} for this work, from now. Plan to use it: once "
+    "every section looks right, spend what is left checking them closer before you submit. "
+    "`status` shows the time spent so far."
+)
 SCRIPT_BRAINS = (
     "- Each brain is a job of its own: a script opens it with "
     '`langslice.open_job(r"<its folder>")`, and an engine call fits one brain\'s sections. '
@@ -282,3 +287,16 @@ def review_lines(name: str, layout: JobLayout, state: Stack) -> list[str]:
     else:
         named = f"{len(sections)} sections"
     return [REVIEW_OPEN.format(name=name, comments=count, sections=named)]
+
+
+def time_span(minutes: float) -> str:
+    """Return *minutes* in words, whole hours and minutes: ``"45 minutes"``, ``"2 hours"``,
+    ``"1 hour 30 minutes"``."""
+    whole = round(minutes)
+    hours, rest = divmod(whole, 60)
+    parts = []
+    if hours:
+        parts.append(f"{hours} hour" + ("s" if hours != 1 else ""))
+    if rest or not hours:
+        parts.append(f"{rest} minute" + ("s" if rest != 1 else ""))
+    return " ".join(parts)

@@ -102,8 +102,9 @@ A brain that differs from the rest (another thickness, atlas or cutting plane)
 takes `set --brain NAME` with that setting.
 
 **Agents.** The user gives each agent its brains, in the window or by telling
-you (`assign BRAIN --agent NAME [--model M] [--effort E]`). A brain no agent has
-is left out of the run. When no agent has a brain yet, propose an assignment to
+you (`assign BRAIN --agent NAME [--model M] [--effort E] [--time-minutes N]`;
+`--time-minutes` is the time the user sets aside for that agent's work, which
+its launch prompt states). A brain no agent has is left out of the run. When no agent has a brain yet, propose an assignment to
 the user (brains with many sections, or that are hard, are better spread over
 agents) and assign it once they agree.
 
@@ -114,8 +115,8 @@ missing, follow the `setup` skill and stop.
 
 Run `langslice project FOLDER launch`. It makes or continues each brain's job,
 writes one prompt per agent into `agents/<agent>/logs/launches/`, and prints
-each agent under `result.agents`: its `brains`, `model`, `effort`, `role` and
-`prompt`. A refusal says what to fix (`problems`).
+each agent under `result.agents`: its `brains`, `model`, `effort`,
+`time_minutes`, `role` and `prompt`. A refusal says what to fix (`problems`).
 
 Use `invoke_subagent` once per agent with `TypeName` set to `register` (`role`) and `Workspace` set to `inherit`, that agent's `prompt` at the start of its prompt, unchanged. It has LangSlice's MCP tools, plus run_command, write_file, edit_file and the web for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has), and packages installed in its agent's own environment. The model is the user's choice: the agents inherit this session's. Without a chat, an agent runs headless, started in its agent folder: `agy -p "<its prompt>" --agent register --model MODEL --effort LEVEL --output-format stream-json`.
 
