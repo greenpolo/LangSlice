@@ -11,8 +11,11 @@ nests them.
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from functools import cached_property
+from typing import TYPE_CHECKING, Generic, TypeVar
 
 import cv2
 import numpy as np
@@ -22,6 +25,7 @@ from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.maps.section_maps import SectionMaps, section_frame, section_maps
 from langslice.core.pictures.layers import atlas_facts
+from langslice.runtime import executor
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -29,17 +33,22 @@ if TYPE_CHECKING:
     from langslice.job.exports.exporter import Placed
 
 SIDES = ("Left", "Right")
-Ring = list[list[float]]
+_T = TypeVar("_T")
+Ring = np.ndarray
 Polygon = list[Ring]
 
 
 @dataclass(frozen=True)
 class Outlines:
     """How regions are traced: rings simplified to ``tolerance_px`` working pixels, and
-    pieces smaller than ``min_area_px`` working pixels left out."""
+    pieces smaller than ``min_area_px`` working pixels left out. Coordinates are rounded to two
+    decimals by vector arithmetic, but a value whose hundredths lie within ``tie_band`` of a
+    halfway point is rounded as Python's exact ``round`` does, since vector arithmetic may fall
+    on the other side of the halfway point there."""
 
     tolerance_px: float = 0.75
     min_area_px: float = 4.0
+    tie_band: float = 1e-6
 
 
 OUTLINES = Outlines()
@@ -50,7 +59,8 @@ class RegionOutline:
     """One region on one hemisphere of a section.
 
     ``polygons`` are its pieces in file pixels, each an outer ring and then its holes, every
-    ring closed (its last point its first); ``children`` its subregions on the section.
+    ring an ``(n, 2)`` array of ``x, y`` closed (its last point its first); ``children`` its
+    subregions on the section.
     """
 
     region_id: int
@@ -93,48 +103,60 @@ class SectionOutlines:
         return found
 
 
+def rounded(values: np.ndarray) -> np.ndarray:
+    """*values* to two decimals, each as ``round(value, 2)`` gives it: the vector way, except
+    the values within :attr:`Outlines.tie_band` of a halfway point, which Python's exact
+    rounding settles."""
+    scaled = values * 100.0
+    result = np.rint(scaled) / 100.0
+    near_tie = np.abs(scaled - np.floor(scaled) - 0.5) < OUTLINES.tie_band
+    for index in np.flatnonzero(near_tie):
+        result[index] = round(float(values[index]), 2)
+    return result
+
+
 def rings(
     mask: np.ndarray, scale: tuple[float, float], origin: tuple[int, int] = (0, 0)
 ) -> list[Polygon]:
-    """The polygons (outer ring, then its holes) of *mask*, a window of the working grid whose
-    top left pixel is *origin* ``(x, y)``, in file pixels."""
+    """The polygons (outer ring, then its holes, each a closed ``(n, 2)`` array) of *mask*, a
+    window of the working grid whose top left pixel is *origin* ``(x, y)``, in file pixels."""
     contours, hierarchy = cv2.findContours(
-        mask.astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE
+        mask.view(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE
     )
     if hierarchy is None:
         return []
-
-    def ring(contour: np.ndarray) -> Ring | None:
+    simples: dict[int, np.ndarray] = {}
+    for index, contour in enumerate(contours):
         if cv2.contourArea(contour) < OUTLINES.min_area_px:
-            return None
-        simple = cv2.approxPolyDP(contour, OUTLINES.tolerance_px, True).reshape(-1, 2)
-        if len(simple) < 3:
-            return None
-        points = [
-            [
-                round((float(x) + origin[0] + 0.5) * scale[0], 2),
-                round((float(y) + origin[1] + 0.5) * scale[1], 2),
-            ]
-            for x, y in simple
-        ]
-        return [*points, points[0]]
-
-    polygons: list[Polygon] = []
-    links = hierarchy[0]
-    for index, link in enumerate(links):
-        if link[3] != -1:
             continue
-        outer = ring(contours[index])
-        if outer is None:
+        simple = cv2.approxPolyDP(contour, OUTLINES.tolerance_px, True).reshape(-1, 2)
+        if len(simple) >= 3:
+            simples[index] = simple
+    if not simples:
+        return []
+    closed = np.concatenate(
+        [part for simple in simples.values() for part in (simple, simple[:1])]
+    ).astype(np.float64)
+    closed[:, 0] = (closed[:, 0] + origin[0] + 0.5) * scale[0]
+    closed[:, 1] = (closed[:, 1] + origin[1] + 0.5) * scale[1]
+    points = rounded(closed.ravel()).reshape(-1, 2)
+    ends = np.cumsum([len(simple) + 1 for simple in simples.values()]).tolist()
+    found = {
+        index: points[end - len(simple) - 1 : end]
+        for (index, simple), end in zip(simples.items(), ends, strict=True)
+    }
+    polygons: list[Polygon] = []
+    links = hierarchy[0].tolist()
+    for index, link in enumerate(links):
+        if link[3] != -1 or index not in found:
             continue
         holes: list[Ring] = []
-        child = int(link[2])
+        child = link[2]
         while child != -1:
-            hole = ring(contours[child])
-            if hole is not None:
-                holes.append(hole)
-            child = int(links[child][0])
-        polygons.append([outer, *holes])
+            if child in found:
+                holes.append(found[child])
+            child = links[child][0]
+        polygons.append([found[index], *holes])
     return polygons
 
 
@@ -145,7 +167,8 @@ def left_of(workspace: Workspace, maps: SectionMaps) -> np.ndarray:
     inside = maps.labels > 0
     left = np.zeros(maps.labels.shape, dtype=bool)
     if inside.any():
-        voxels = (maps.coords[inside].astype(np.float64) / resolution).T
+        points = np.compress(inside.ravel(), maps.coords.reshape(-1, 3), axis=0)
+        voxels = np.divide(points, resolution, dtype=np.float64).T
         left[inside] = AtlasPlanes.at(atlas, "coronal", 0.0).left_of_voxels(voxels)
     return left
 
@@ -163,24 +186,62 @@ def section_outlines(placed: Placed, record: SectionRecord) -> SectionOutlines:
         frame.file_size[1] / float(maps.grid_size[1]),
     )
     ontology = ontology_of(placed.workspace.atlas)
-    present, compact = np.unique(maps.labels, return_inverse=True)
-    compact = compact.reshape(maps.labels.shape)
-    left = left_of(placed.workspace, maps)
-    boxes = ndimage.find_objects(compact + 1)
+    grid = _KeyedGrid.of(maps.labels, left_of(placed.workspace, maps))
     regions: list[RegionOutline] = []
     for side in SIDES:
-        here = (maps.labels > 0) & (left if side == "Left" else ~left)
-        on_side = [int(sid) for sid in np.unique(maps.labels[here]) if int(sid) in ontology]
+        on_side = [int(sid) for sid in grid.ids_on(side) if int(sid) in ontology]
         if not on_side:
             continue
-        trace = _Tracer(ontology, present, compact, boxes, here, side, scale)
-        regions += trace.under(0, _tree(ontology, on_side))
+        trace = _Tracer(ontology, grid, side, scale)
+        regions += trace.outlines(_tree(ontology, on_side))
     return SectionOutlines(
         section_id=record.id,
         file_size=frame.file_size,
         inside=rings(maps.labels > 0, scale),
         regions=regions,
     )
+
+
+@dataclass(frozen=True)
+class Outlined(Generic[_T]):
+    """One section of an export that writes outlines: *value* is what its writer made of them,
+    None with *reason* when its record or image file could not be read."""
+
+    value: _T | None = None
+    reason: str = ""
+
+
+def outline_sections(
+    placed: Placed,
+    records: list[SectionRecord],
+    write: Callable[[SectionRecord, SectionOutlines], _T],
+) -> list[Outlined[_T]]:
+    """Trace each of *records* and hand its outlines to *write*, the sections side by side on
+    the machine's cores; the outcomes in the order of *records*.
+
+    ``placed.progress`` hears ``(0, total)`` first and ``(done, total)`` as each section is
+    written, whichever finishes first. An error of *write* is raised once every section is done.
+    """
+    total = len(records)
+    lock = threading.Lock()
+    finished = 0
+    placed.progress(0, total)
+    ontology_of(placed.workspace.atlas)
+
+    def work(record: SectionRecord) -> Outlined[_T]:
+        nonlocal finished
+        try:
+            outlines = section_outlines(placed, record)
+        except (OSError, ValueError) as exc:
+            outcome: Outlined[_T] = Outlined(None, str(exc))
+        else:
+            outcome = Outlined(write(record, outlines))
+        with lock:
+            finished += 1
+            placed.progress(finished, total)
+        return outcome
+
+    return executor.map(work, records)
 
 
 def _tree(ontology: Ontology, present: list[int]) -> dict[int, list[int]]:
@@ -194,38 +255,137 @@ def _tree(ontology: Ontology, present: list[int]) -> dict[int, list[int]]:
     return below
 
 
+@dataclass(frozen=True)
+class _KeyedGrid:
+    """A section's label map with each pixel's region and hemisphere in one number.
+
+    *ids* are the atlas ids on the grid in ascending order; a pixel's key is ``1 + 2 * index +
+    left`` (*index* its id's place in *ids*, *left* its hemisphere), so one lookup table says
+    which pixels a region and its subregions hold on one side. *boxes* are the rows and columns
+    each key spans (:func:`scipy.ndimage.find_objects`) as ``(row start, row stop, column
+    start, column stop)`` by ``key - 1``, with ``stop <= start`` for a key no pixel holds.
+    """
+
+    ids: np.ndarray
+    keys: np.ndarray
+    boxes: np.ndarray
+
+    @classmethod
+    def of(cls, labels: np.ndarray, left: np.ndarray) -> _KeyedGrid:
+        """The grid of *labels* with the pixels in *left* on the left, keyed once per run of
+        pixels of one region and side."""
+        flat = labels.ravel()
+        side = left.ravel()
+        starts = np.empty(flat.shape, dtype=bool)
+        starts[0] = True
+        np.not_equal(flat[1:], flat[:-1], out=starts[1:])
+        starts[1:] |= side[1:] != side[:-1]
+        first = np.flatnonzero(starts)
+        ids = np.unique(flat[first])
+        run_keys = np.searchsorted(ids, flat[first]) * 2 + side[first] + 1
+        keys = np.repeat(
+            run_keys.astype(np.min_scalar_type(2 * len(ids) + 1)),
+            np.diff(first, append=flat.size),
+        ).reshape(labels.shape)
+        found = ndimage.find_objects(keys, max_label=2 * len(ids))
+        boxes = np.zeros((len(found), 4), dtype=np.intp)
+        for index, box in enumerate(found):
+            if box is not None:
+                boxes[index] = (box[0].start, box[0].stop, box[1].start, box[1].stop)
+        return cls(ids, keys, boxes)
+
+    @cached_property
+    def place(self) -> dict[int, int]:
+        """Each id's place in :attr:`ids`."""
+        return {int(sid): index for index, sid in enumerate(self.ids)}
+
+    @staticmethod
+    def left_bit(side: str) -> int:
+        """The part of a key that says *side*: 1 for the left, 0 for the right."""
+        return 1 if side == "Left" else 0
+
+    def side_boxes(self, side: str) -> np.ndarray:
+        """The boxes of each id's pixels on *side*, by place in :attr:`ids`."""
+        return self.boxes[self.left_bit(side) :: 2]
+
+    def ids_on(self, side: str) -> np.ndarray:
+        """The ids that have pixels on *side*, ascending."""
+        boxes = self.side_boxes(side)
+        return self.ids[boxes[:, 1] > boxes[:, 0]]
+
+
+@dataclass(frozen=True)
+class _Pixels:
+    """The pixels of some regions on one side: *mask* over rows ``top:bottom`` and columns
+    ``left:right`` of the grid."""
+
+    top: int
+    bottom: int
+    left: int
+    right: int
+    mask: np.ndarray
+
+
 @dataclass
 class _Tracer:
-    """The regions of one hemisphere: *compact* indexes *present* (the ids on the grid),
-    *boxes* the window of each index (:func:`scipy.ndimage.find_objects`), so a region is
-    traced in the window its pixels span."""
+    """The regions of one hemisphere of *grid*. A region's pixels are those of its own id
+    and of its subregions, put together from the subregions' masks, so every mask is made
+    in the window its pixels span on that side."""
 
     ontology: Ontology
-    present: np.ndarray
-    compact: np.ndarray
-    boxes: list[tuple[slice, slice] | None]
-    side_mask: np.ndarray
+    grid: _KeyedGrid
     side: str
     scale: tuple[float, float]
 
-    def polygons(self, sid: int) -> list[Polygon]:
-        """The outlines of region *sid* and its subregions on this side."""
-        within = np.isin(self.present, [sid, *self.ontology.descendants(sid)])
-        spans = [self.boxes[index] for index in np.flatnonzero(within)]
-        held = [box for box in spans if box is not None]
-        if not held:
-            return []
-        rows = slice(min(box[0].start for box in held), max(box[0].stop for box in held))
-        cols = slice(min(box[1].start for box in held), max(box[1].stop for box in held))
-        mask = within[self.compact[rows, cols]] & self.side_mask[rows, cols]
-        return rings(mask, self.scale, (cols.start, rows.start))
+    def _own(self, sid: int) -> _Pixels | None:
+        """The pixels of region *sid*'s own id on this side, if it has any."""
+        index = self.grid.place.get(sid)
+        if index is None:
+            return None
+        top, bottom, left, right = (int(v) for v in self.grid.side_boxes(self.side)[index])
+        if bottom <= top:
+            return None
+        key = 1 + 2 * index + self.grid.left_bit(self.side)
+        return _Pixels(top, bottom, left, right, self.grid.keys[top:bottom, left:right] == key)
 
-    def under(self, parent: int, tree: dict[int, list[int]]) -> list[RegionOutline]:
-        """The outlines of *parent*'s children in *tree*, each holding its own."""
+    def pixels(
+        self, sid: int, tree: dict[int, list[int]], found: dict[int, list[Polygon]]
+    ) -> _Pixels | None:
+        """The pixels of region *sid* and its subregions in *tree*, with the polygons of each
+        of them added to *found*."""
+        parts = [
+            held
+            for child in tree.get(sid, [])
+            if (held := self.pixels(child, tree, found)) is not None
+        ]
+        own = self._own(sid)
+        if own is not None:
+            parts.append(own)
+        if not parts:
+            found[sid] = []
+            return None
+        if len(parts) == 1:
+            whole = parts[0]
+        else:
+            top, left = min(part.top for part in parts), min(part.left for part in parts)
+            bottom, right = max(part.bottom for part in parts), max(part.right for part in parts)
+            mask = np.zeros((bottom - top, right - left), dtype=bool)
+            for part in parts:
+                mask[part.top - top : part.bottom - top, part.left - left : part.right - left] |= (
+                    part.mask
+                )
+            whole = _Pixels(top, bottom, left, right, mask)
+        found[sid] = rings(whole.mask, self.scale, (whole.left, whole.top))
+        return whole
+
+    def under(
+        self, parent: int, tree: dict[int, list[int]], polygons: dict[int, list[Polygon]]
+    ) -> list[RegionOutline]:
+        """The outlines of *parent*'s children in *tree*, each holding its own, from the
+        *polygons* each region has."""
         found: list[RegionOutline] = []
         for sid in tree.get(parent, []):
-            polygons = self.polygons(sid)
-            if not polygons:
+            if not polygons[sid]:
                 continue
             found.append(
                 RegionOutline(
@@ -235,8 +395,15 @@ class _Tracer:
                     name=self.ontology.name[sid],
                     side=self.side,
                     colour=self.ontology.colour[sid],
-                    polygons=polygons,
-                    children=self.under(sid, tree),
+                    polygons=polygons[sid],
+                    children=self.under(sid, tree, polygons),
                 )
             )
         return found
+
+    def outlines(self, tree: dict[int, list[int]]) -> list[RegionOutline]:
+        """The outlines of every region in *tree* on this side, the top regions first."""
+        polygons: dict[int, list[Polygon]] = {}
+        for sid in tree.get(0, []):
+            self.pixels(sid, tree, polygons)
+        return self.under(0, tree, polygons)
