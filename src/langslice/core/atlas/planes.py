@@ -3,6 +3,7 @@ holds there."""
 
 from __future__ import annotations
 
+import functools
 import threading
 from collections import OrderedDict
 from collections.abc import Iterator
@@ -34,6 +35,7 @@ from langslice.core.atlas.sampling import (
     unsigned_index,
 )
 from langslice.core.space import (
+    AtlasSpaceContext,
     Plane,
     atlas_space_context,
     shown_transposed,
@@ -191,6 +193,13 @@ class AtlasPlanes:
             f"(rows x columns) at {y_um:g} x {x_um:g} um)"
         )
 
+    @functools.cached_property
+    def space(self) -> AtlasSpaceContext:
+        """The atlas's axes and grid (:func:`~langslice.core.space.atlas_space_context`), found
+        once: finding them reads the atlas's template, which BrainGlobe's atlas opens from the
+        disk on every read."""
+        return atlas_space_context(self.atlas)
+
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """The shape of the batch of planes: ``()`` for one plane."""
@@ -206,7 +215,7 @@ class AtlasPlanes:
     @property
     def grid_shape(self) -> tuple[int, int]:
         """``(rows, columns)`` of a plane's native grid, oriented for display."""
-        shape = atlas_space_context(self.atlas).shape
+        shape = self.space.shape
         _normal, row_axis, col_axis = plane_axes(self.atlas, self.plane)
         if shown_transposed(self.plane):
             return shape[col_axis], shape[row_axis]
@@ -215,7 +224,7 @@ class AtlasPlanes:
     @property
     def px_um(self) -> tuple[float, float]:
         """Micrometres of one native pixel along ``(x, y)``."""
-        resolution = atlas_space_context(self.atlas).resolution_um
+        resolution = self.space.resolution_um
         _normal, row_axis, col_axis = plane_axes(self.atlas, self.plane)
         if shown_transposed(self.plane):
             return float(resolution[row_axis]), float(resolution[col_axis])
@@ -228,7 +237,7 @@ class AtlasPlanes:
             yield float(position), float(pitch), float(yaw)
 
     def _basis(self, position_mm: float, pitch_deg: float, yaw_deg: float) -> _Basis:
-        context = atlas_space_context(self.atlas)
+        context = self.space
         normal_axis, row_axis, col_axis = plane_axes(self.atlas, self.plane)
         shape = context.shape
         rotation = build_rotation_matrix(pitch_deg, yaw_deg, row_axis=row_axis, col_axis=col_axis)
@@ -253,7 +262,7 @@ class AtlasPlanes:
         )
 
     def _raw_shape(self) -> tuple[int, int]:
-        shape = atlas_space_context(self.atlas).shape
+        shape = self.space.shape
         _normal, row_axis, col_axis = plane_axes(self.atlas, self.plane)
         return shape[row_axis], shape[col_axis]
 
@@ -287,7 +296,7 @@ class AtlasPlanes:
         """``(*batch, 3, 3)``: a native pixel (*order* as
         :meth:`pixel_to_index`) to its point in atlas micrometres, the atlas's
         axis order, voxel ``i``'s centre at ``i * resolution``."""
-        resolution = np.asarray(atlas_space_context(self.atlas).resolution_um, dtype=np.float64)
+        resolution = np.asarray(self.space.resolution_um, dtype=np.float64)
         return np.diag(resolution) @ self.pixel_to_index(order)
 
     def onto_plane(self, points_um: Any) -> tuple[np.ndarray, np.ndarray]:
@@ -453,7 +462,7 @@ class AtlasPlanes:
                 return "ids", None
             return "image", resolve_image(self.atlas, what)
         if isinstance(what, np.ndarray) or is_tensor(what):
-            if tuple(what.shape) != tuple(atlas_space_context(self.atlas).shape):
+            if tuple(what.shape) != tuple(self.space.shape):
                 raise ValueError("a volume of your own has the atlas volume's shape")
             return "volume", what
         if any(side not in (None, *HEMISPHERES) for side in what.sides):
@@ -769,18 +778,16 @@ class AtlasPlanes:
         """Which atlas voxel index coordinates *coords* (``(3, ...)``) lie in the
         animal's left hemisphere.
         """
-        context = atlas_space_context(self.atlas)
+        context = self.space
         axis = context.ml_axis_index
         ml = np.asarray(coords[axis], dtype=np.float64)
         count = context.shape[axis]
-        metadata = getattr(self.atlas, "metadata", None) or {}
-        hemispheres = getattr(self.atlas, "hemispheres", None)
         high = ml >= (round(count / 2) - 0.5)
-        if metadata.get("symmetric", True) is False and hemispheres is not None:
+        if not self.splits_at_midline:
             index = np.rint(coords).astype(np.intp)
             for k, size in enumerate(context.shape):
                 np.clip(index[k], 0, size - 1, out=index[k])
-            values = np.asarray(hemispheres)[index[0], index[1], index[2]]
+            values = np.asarray(self.atlas.hemispheres)[index[0], index[1], index[2]]
             present = [int(v) for v in np.unique(values) if v]
             if len(present) < 2:
                 high = ml >= (count / 2.0 - 0.5)
@@ -790,10 +797,24 @@ class AtlasPlanes:
         return high if self.left_is_high_index else ~high
 
     @property
+    def splits_at_midline(self) -> bool:
+        """Whether :meth:`left_of_voxels` splits the hemispheres at the middle of the
+        medio-lateral axis, each point by its own index (any batch of points gets the same
+        answer for it), rather than by the atlas's own ``hemispheres`` volume, whose answer
+        depends on the batch: an atlas not marked asymmetric, or without that volume. The
+        volume is read only for an atlas marked asymmetric: BrainGlobe's atlas opens it from
+        the disk on every read, which a caller splitting tile by tile would pay each time."""
+        metadata = getattr(self.atlas, "metadata", None) or {}
+        return (
+            metadata.get("symmetric", True) is not False
+            or getattr(self.atlas, "hemispheres", None) is None
+        )
+
+    @property
     def left_is_high_index(self) -> bool:
         """Whether the atlas's medio-lateral axis runs from the animal's right
         to its left, so the left hemisphere holds the larger indices."""
-        context = atlas_space_context(self.atlas)
+        context = self.space
         return str(context.space.origin[context.ml_axis_index]) == "r"
 
     def areas_mm2(self, regions: Any, *, device: str = CPU) -> np.ndarray:
@@ -879,14 +900,10 @@ class AtlasPlanes:
         rows_off = down - (height - 1) / 2.0
         cols_off = across - (width - 1) / 2.0
         needs_sides = any(resolved.sides)
-        context = atlas_space_context(self.atlas)
+        context = self.space
         ml_axis = context.ml_axis_index
         ml_count = context.shape[ml_axis]
-        metadata = getattr(self.atlas, "metadata", None) or {}
-        symmetric = (
-            metadata.get("symmetric", True) is not False
-            or getattr(self.atlas, "hemispheres", None) is None
-        )
+        symmetric = self.splits_at_midline
         midline = round(ml_count / 2) - 0.5
         parts: list[np.ndarray] = []
         with gpu_turn(str(where)):
