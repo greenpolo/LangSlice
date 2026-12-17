@@ -17,7 +17,7 @@ from langslice.engines.atlas_average import averaged_image
 from langslice.engines.lddmm.engine import VERSION, LDDMMRegistration
 from langslice.engines.pixels import placed_outline
 from langslice.engines.stain import AreaAverage, SlideTissueLevels
-from langslice.engines.stalign_fit.sorting import StalignSorting
+from langslice.engines.stalign_fit.mixture import StalignMixture
 from langslice.job.context import ToolContext
 from langslice.job.proposal import Proposal, digest_now
 from langslice.job.section import Section
@@ -43,7 +43,7 @@ SLICE = SliceSettings()
 def target_to_atlas(section: Section, um: float) -> np.ndarray:
     """4 x 4: target (z, row um, col um) -> atlas um, through the section's placement and plane."""
     to_um = blocks.planes_of(section).pixel_to_um()
-    from_grid = np.vstack([section.fit_to_native, [0.0, 0.0, 1.0]])
+    from_grid = np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
     m = to_um @ from_grid
     d_row, d_col = m[:, 1] / um, m[:, 0] / um
     n = np.cross(d_col, d_row)
@@ -72,7 +72,7 @@ def volume_image(source: Any, image: str) -> Image:
 def target(section: Section, section_image: str) -> tuple[Image, float]:
     """The section image as STalign's 3-D fit reads it (:class:`SlideTissueLevels`, then
     :class:`AreaAverage` to 10 um) in micrometres of the atlas at the section's placement, and the
-    micrometres of one fit-grid pixel."""
+    micrometres of one fixed image grid pixel."""
     from langslice.job.atlas import Atlas
 
     labels = Atlas(section.reach.run, section.reach.records).reslice(
@@ -90,7 +90,7 @@ def target(section: Section, section_image: str) -> tuple[Image, float]:
     fixed = inputs.fixed
     return Image(
         fixed.array, np.diag([scale, scale, 1.0]) @ fixed.affine
-    ), scale * section.mm_per_px
+    ), scale * section.spacing_mm
 
 
 def fitted_points(
@@ -101,10 +101,10 @@ def fitted_points(
     start: np.ndarray,
     atlas: Image,
 ) -> tuple[np.ndarray, dict[str, Any], str]:
-    """Every fit-grid pixel's atlas point (atlas um) under the 3-D-to-slice fit from *start*, the
-    fit's record and its device.
+    """Every fixed image grid pixel's atlas point (atlas um) under the 3-D-to-slice fit from
+    *start*, the fit's record and its device.
     """
-    sorting = StalignSorting(
+    weighting = StalignMixture(
         "classic",
         spreads=(SLICE.spread, SLICE.spread, SLICE.spread),
         background_mean=SLICE.background_mean,
@@ -117,8 +117,8 @@ def fitted_points(
         iterations=call.iterations,
         matching_sd=SLICE.spread,
         expand=SLICE.expand,
-        mixture=sorting,
-        starting_weight=sorting.starting_weight,
+        mixture=weighting,
+        starting_weight=weighting.starting_weight,
         refit_affine=True,
         affine_step_control=True,
         device=call.device,
@@ -184,7 +184,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
                 RefusalCode.FIT_FAILED,
                 f"STalign cannot read {sid}: {exc}; the section keeps its placement.",
             ) from exc
-        gw, gh = section.fit_size
+        gw, gh = section.fixed_size
         try:
             found, record, device = fitted_points(
                 call,

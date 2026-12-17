@@ -34,16 +34,16 @@ class ScriptContext(ToolContext):
     How (``c = job.context``; the worked example in ``LIBRARY.md``):
 
     - ``s = job.section("<file>")``: ``s.image()`` its ``preprocessed`` image on the
-      fit grid (what the native fits read by default; ``s.image("<name>")`` another
+      fixed image grid (what the native fits read by default; ``s.image("<name>")`` another
       section image), ``job.atlas.reslice(s.slice_plane, "template")`` /
-      ``"annotation"`` the atlas plane on its native grid, ``s.fit_to_native`` 2x3
-      fit-grid px -> native atlas px (the current placement), ``s.native_xy()`` the
+      ``"annotation"`` the atlas plane on its native grid, ``s.fixed_to_moving`` 2x3
+      fixed image grid px -> native atlas px (the current placement), ``s.native_xy()`` the
       whole map, ``s.digest`` the section as read.
     - A result is a proposal the section makes, not written:
       ``s = job.section("<file>")``; an affine ``p = s.transform_from(M,
-      note="...", digest=d)``, M the 2x3 map fit-grid px -> native px; a
+      note="...", digest=d)``, M the 2x3 map fixed image grid px -> native px; a
       deformation ``p = s.deformation_from(xy, note="...", digest=d)``,
-      xy a float (H, W, 2) array giving each fit-grid pixel's native atlas
+      xy a float (H, W, 2) array giving each fixed image grid pixel's native atlas
       (x, y) under the whole map; a position ``p = s.placed_at(mm)``.
       ``digest=d`` (``d = s.digest`` taken before computing) says which read of the
       section it was computed from.

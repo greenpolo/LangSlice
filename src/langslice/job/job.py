@@ -15,7 +15,7 @@ from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
 from langslice.core.stack import record_store
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack, initial_positions
 from langslice.job.checkpoint import Checkpoints, Stamp, file_stamp, state_from_file
 from langslice.job.folder import recent
@@ -69,7 +69,7 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
         thickness_mm=spec.thickness_mm,
         spec=spec.to_dict(),
         slices=[
-            Section(
+            SectionRecord(
                 id=name,
                 index_original=index,
                 index_corrected=index,

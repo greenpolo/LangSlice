@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.record_store import linear_key
-from langslice.core.stack.section import Angles, Section
+from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import deformation_entry, transform_entry
 from langslice.job.history import Registration
@@ -31,7 +31,7 @@ def _where(position_mm: float | None, angles: Angles) -> str:
     return place + (f", pitch {pitch:g} deg, yaw {yaw:g} deg" if pitch or yaw else "")
 
 
-def _elsewhere(state: Stack, section: Section, entry: Row) -> str | None:
+def _elsewhere(state: Stack, section: SectionRecord, entry: Row) -> str | None:
     """Why *entry* cannot be put back on *section* (fitted elsewhere), else None."""
     deformation = entry.deformation
     if deformation is None:
@@ -59,7 +59,7 @@ def made_by(entry: Row) -> str:
 
 def row(
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     entry: Row,
     held: int | None,
     pictures: list[int] | None = None,
@@ -85,7 +85,7 @@ def row(
     return out
 
 
-def _resolve(job: Job, section: str) -> Section:
+def _resolve(job: Job, section: str) -> SectionRecord:
     record = named_section(job.state, section)
     return record
 
@@ -137,7 +137,7 @@ def listing(job: Job, section: str) -> tuple[Registration, ...]:
     )
 
 
-def _unknown(job: Job, record: Section, number: object) -> RefusedError:
+def _unknown(job: Job, record: SectionRecord, number: object) -> RefusedError:
     numbers = [entry.registration for entry in job.histories.registrations(record.id)]
     listed = (
         f"its registrations are {', '.join(str(n) for n in numbers)}"
@@ -153,7 +153,7 @@ def _unknown(job: Job, record: Section, number: object) -> RefusedError:
     )
 
 
-def _number(section: Section, number: object) -> int:
+def _number(section: SectionRecord, number: object) -> int:
     """Return the registration number given; ``BAD_ARGUMENT`` unless a whole number from 1."""
     if isinstance(number, bool) or not isinstance(number, int) or number < 1:
         raise RefusedError(
@@ -163,7 +163,7 @@ def _number(section: Section, number: object) -> int:
     return number
 
 
-def entry_for(job: Job, section: object, number: object) -> tuple[Section, Row, int | None]:
+def entry_for(job: Job, section: object, number: object) -> tuple[SectionRecord, Row, int | None]:
     """``(record, entry, held)``: registration *number* as ``look`` draws the section under it, and
     the number the section holds. Refused: ``NOT_FOUND``, ``STALE_INPUT``, ``IO_ERROR``,
     ``BAD_ARGUMENT``."""
@@ -176,7 +176,7 @@ def entry_for(job: Job, section: object, number: object) -> tuple[Section, Row, 
     return record, entry, held
 
 
-def _listed(job: Job, section: Section, number: object) -> Row | None:
+def _listed(job: Job, section: SectionRecord, number: object) -> Row | None:
     """Return the first line of registration *number*; None without one."""
     given = _number(section, number)
     for entry in job.histories.registrations(section.id):
@@ -185,7 +185,7 @@ def _listed(job: Job, section: Section, number: object) -> Row | None:
     return None
 
 
-def _check_entry(job: Job, record: Section, entry: Row) -> None:
+def _check_entry(job: Job, record: SectionRecord, entry: Row) -> None:
     """Refuse *entry* where it cannot sit on *record* as it stands."""
     elsewhere = _elsewhere(job.state, record, entry)
     if elsewhere:
@@ -212,7 +212,7 @@ def _check_entry(job: Job, record: Section, entry: Row) -> None:
         )
 
 
-def _restore_one(job: Job, record: Section, number: object) -> bool:
+def _restore_one(job: Job, record: SectionRecord, number: object) -> bool:
     """Put registration *number* back on *record*; whether anything changed (False: it held that
     one already). The caller holds the lock and commits."""
     held = job.journal.number_registration(record)

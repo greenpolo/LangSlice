@@ -18,12 +18,12 @@ SECTION = "s0.png"
 def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        width, height = section.fit_size
+        width, height = section.fixed_size
         empty = SectionMask.empty(section)
         assert empty.shape == (height, width) and empty.fraction == 0.0
         assert SectionMask.full(section).fraction == 1.0
         dab = SectionMask.from_brush(
-            section, [[width / 2, height / 2]], radius_um=5 * section.fit_um_per_px
+            section, [[width / 2, height / 2]], radius_um=5 * section.spacing_um
         )
         assert dab.inside[height // 2, width // 2] and not dab.inside[0, 0]
         assert 0 < dab.fraction < 0.05
@@ -35,9 +35,9 @@ def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
         assert both.fraction > quarter.fraction
         assert (both - dab).fraction < both.fraction
         assert (~empty).fraction == 1.0
-        assert dab.grow(10 * section.fit_um_per_px).fraction > dab.fraction
-        assert dab.shrink(2 * section.fit_um_per_px).fraction < dab.fraction
-        erased = quarter.erase([[2, 2]], radius_um=1.5 * section.fit_um_per_px)
+        assert dab.dilate(10 * section.spacing_um).fraction > dab.fraction
+        assert dab.erode(2 * section.spacing_um).fraction < dab.fraction
+        erased = quarter.erase([[2, 2]], radius_um=1.5 * section.spacing_um)
         assert not erased.inside[2, 2]
         raster = section.raster(long_edge=64, oriented=False)
         drawn_there = np.zeros(raster.array.shape[:2], dtype=bool)
@@ -78,7 +78,7 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         assert 0 < on_section.fraction < 1
         atlas = AtlasMask.from_regions(regions)
         tight = atlas.on(section)
-        wide = atlas.grow(100.0).on(section)
+        wide = atlas.dilate(100.0).on(section)
         assert tight.any() and wide.sum() > tight.sum()
         labels = np.asarray(section.plane.sample("annotation")).reshape(tight.shape)
         assert np.array_equal(tight, np.isin(labels, regions.ids))
@@ -107,7 +107,7 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         right_on_section = SectionMask.from_regions(section, job.atlas.regions("CTX:right"))
         assert not np.any(left_on_section.inside & right_on_section.inside)
         fit_xy = np.argwhere(left_on_section.inside)[::40][:, ::-1].astype(float)
-        across_um = section.map_points(fit_xy, src="fit", dst="atlas_um")[:, 2]
+        across_um = section.transform_points(fit_xy, src="fixed", dst="atlas_um")[:, 2]
         assert np.mean(across_um > (columns / 2 - 0.5) * 50.0) > 0.95
 
 
@@ -116,7 +116,7 @@ def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        width, height = section.fit_size
+        width, height = section.fixed_size
         plain = elastix(section)[0]
         left_half = [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
         masked = elastix(section, fixed_mask=SectionMask.from_polygon(section, left_half))[0]
@@ -145,7 +145,7 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
 
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        width, height = section.fit_size
+        width, height = section.fixed_size
         left_half = [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
         weights = _fixed_mask(SectionMask.from_polygon(section, left_half), section)
         assert (
@@ -163,19 +163,19 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
 def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissue_pixel() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.sections[0]
-        width, height = section.fit_size
+        width, height = section.fixed_size
         y, x = np.mgrid[0:height, 0:width]
         radius = min(width, height) // 6
         left = (x - width // 3) ** 2 + (y - height // 2) ** 2 <= radius**2
         right = (x - 2 * width // 3) ** 2 + (y - height // 2) ** 2 <= radius**2
         bridge = (abs(y - height // 2) <= 1) & (x > width // 3) & (x < 2 * width // 3)
         tissue = (left | right | bridge).astype(np.float32)
-        area_mm2 = float(left.sum()) * (section.fit_um_per_px / 1000.0) ** 2
+        area_mm2 = float(left.sum()) * (section.spacing_um / 1000.0) ** 2
         least = 0.2 * area_mm2
         joined = SectionMask.pieces(section, tissue=tissue, min_area_mm2=least)
         assert len(joined) == 1
         split = SectionMask.pieces(
-            section, tissue=tissue, min_area_mm2=least, split_um=4 * section.fit_um_per_px
+            section, tissue=tissue, min_area_mm2=least, split_um=4 * section.spacing_um
         )
         assert len(split) == 2
         together = sum(piece.inside.astype(int) for piece in split)
@@ -185,7 +185,7 @@ def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissu
 def test_section_mask_hull_closes_a_ring_outline() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        width, height = section.fit_size
+        width, height = section.fixed_size
         rows, cols = np.mgrid[0:height, 0:width]
         radius_sq = (rows - height / 2) ** 2 + (cols - width / 2) ** 2
         outer = (min(height, width) / 3) ** 2
@@ -217,6 +217,6 @@ def test_marked_damage_is_an_atlas_mask_a_fit_of_your_own_can_use() -> None:
         assert np.array_equal(damage_marked(section), marked)
         zone = damage_zone(section)
         assert zone is not None and zone.sum() > marked.sum() and not np.any(marked & ~zone)
-        grown = AtlasMask.damage(section).grow(damage_margin_um(section)).on(section)
+        grown = AtlasMask.damage(section).dilate(damage_margin_um(section)).on(section)
         assert np.array_equal(zone, grown)
         assert np.array_equal((~AtlasMask.damage(section)).on(section), ~marked)

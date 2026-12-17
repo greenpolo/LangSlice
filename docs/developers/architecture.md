@@ -64,11 +64,11 @@ refused. See [tools and options](../reference/tools.md).
 
 Registration is five public stages: the fixed image (`section.image`), the
 moving image (`job.atlas.reslice`), the caller's preprocessing (none by
-default; LangSlice's steps `Regrid`, `RescaleMovingIntensity`,
+default; LangSlice's steps `ResampleToSpacing`, `RescaleMovingIntensity`,
 `MaskMovingImage`, `FootprintMasks`, `WindowFixedIntensity` and
-`EdgeChannel` are in `engines/stain.py`, and `StainPreparation`
+`EdgeChannel` are in `engines/stain.py`, and `StainPreprocessing`
 is those six in order; STalign's `SlideTissueLevels`, `AreaAverage` and
-`SquaredDeviationChannel` are there too, and `StalignPreparation` orders them
+`SquaredDeviationChannel` are there too, and `StalignPreprocessing` orders them
 after `MaskMovingImage`), `method.register(...)` (a
 `RegistrationResult`, `core/geometry/registration.py`) and
 `section.proposal_from(result, plane)`; `engines/registration.py`

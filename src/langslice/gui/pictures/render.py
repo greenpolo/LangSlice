@@ -26,7 +26,7 @@ from langslice.core.pictures.look import (
 )
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.record_store import RecordStore
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.gui.pictures.drawing import draw_atlas, draw_cutout, draw_thumb
@@ -313,7 +313,7 @@ class JobRenderer:
         part: Part,
         opened: _Opened,
         state: Stack,
-        section: Section,
+        section: SectionRecord,
         edge: int,
         image: str,
     ) -> Image.Image:
@@ -555,7 +555,7 @@ def _is_current(
         return False
 
 
-def _section(state: Stack, section_id: str) -> Section:
+def _section(state: Stack, section_id: str) -> SectionRecord:
     section = state.by_id(section_id)
     if section is None:
         raise UnknownSection(f"The job has no section {section_id!r}.")

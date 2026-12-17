@@ -127,7 +127,7 @@ def error_um(job: Any, plate: Plate, proposal: Any = None) -> dict[str, float]:
     found = np.asarray(
         section.to_atlas_um(pixels, grid="file")
         if proposal is None
-        else section.map_points(pixels, src="file", dst="atlas_um", proposal=proposal),
+        else section.transform_points(pixels, src="file", dst="atlas_um", proposal=proposal),
         dtype=np.float64,
     )
     in_plane = np.linalg.norm(found[:, 1:] - truth[:, 1:], axis=-1)

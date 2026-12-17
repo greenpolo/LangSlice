@@ -3,12 +3,12 @@
 Registration is five public stages (:mod:`.registration`): the fixed image
 (``section.image(name)``), the moving image (``job.atlas.reslice(plane,
 image=...)``), the caller's preprocessing (none by default; the steps
-:class:`Regrid`, :class:`RescaleMovingIntensity`, :class:`MaskMovingImage`,
+:class:`ResampleToSpacing`, :class:`RescaleMovingIntensity`, :class:`MaskMovingImage`,
 :class:`FootprintMasks`, :class:`WindowFixedIntensity` and
-:class:`EdgeChannel`, each usable alone, and :class:`StainPreparation`,
+:class:`EdgeChannel`, each usable alone, and :class:`StainPreprocessing`,
 LangSlice's stain-fit preparation, those six in order; STalign's
 :class:`SlideTissueLevels`, :class:`AreaAverage` and
-:class:`SquaredDeviationChannel`, and :class:`StalignPreparation`, the
+:class:`SquaredDeviationChannel`, and :class:`StalignPreprocessing`, the
 preparation :func:`stalign` runs), the fit
 (``method.register(fixed, moving, ...)``, a
 :class:`~langslice.core.geometry.registration.RegistrationResult`) and the
@@ -75,16 +75,16 @@ from langslice.engines.stain import (
     EdgeChannel,
     FootprintMasks,
     MaskMovingImage,
-    Regrid,
+    ResampleToSpacing,
     RescaleMovingIntensity,
     SlideTissueLevels,
     SquaredDeviationChannel,
-    StainPreparation,
-    StalignPreparation,
+    StainPreprocessing,
+    StalignPreprocessing,
     WindowFixedIntensity,
 )
 from langslice.engines.stalign_fit.api import stalign, stalign_3d, stalign_plane
-from langslice.engines.stalign_fit.sorting import StalignSorting
+from langslice.engines.stalign_fit.mixture import StalignMixture
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Proposals
 
@@ -104,15 +104,15 @@ __all__ = [
     "EdgeChannel",
     "FootprintMasks",
     "MaskMovingImage",
-    "Regrid",
+    "ResampleToSpacing",
     "RescaleMovingIntensity",
     "WindowFixedIntensity",
-    "StainPreparation",
+    "StainPreprocessing",
     "AreaAverage",
     "SlideTissueLevels",
     "SquaredDeviationChannel",
-    "StalignPreparation",
-    "StalignSorting",
+    "StalignMixture",
+    "StalignPreprocessing",
     "deepslice",
     "emlddmm",
     "emlddmm_plane",

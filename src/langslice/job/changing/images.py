@@ -22,7 +22,7 @@ from langslice.runtime import executor
 
 if TYPE_CHECKING:
     from langslice.core.sections.images import ImageView
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
@@ -71,7 +71,7 @@ def stack_images(workspace: Workspace, state: Stack) -> list[str]:
     return out
 
 
-def image_names(workspace: Workspace, record: Section) -> list[str]:
+def image_names(workspace: Workspace, record: SectionRecord) -> list[str]:
     """The section's images (``core.sections.images.image_names``)."""
     return images.image_names(workspace, record)
 
@@ -79,7 +79,7 @@ def image_names(workspace: Workspace, record: Section) -> list[str]:
 def check_image(
     job: Job,
     workspace: Workspace,
-    records: Sequence[Section],
+    records: Sequence[SectionRecord],
     name: object,
 ) -> str:
     """*name* as a fit reads it (empty: ``preprocessed``); ``NOT_FOUND`` unless all have it."""
@@ -97,7 +97,7 @@ def check_image(
     return label
 
 
-def read(job: Job, workspace: Workspace, record: Section, name: str) -> ImageView:
+def read(job: Job, workspace: Workspace, record: SectionRecord, name: str) -> ImageView:
     """Section image *name* of *record* (``NOT_FOUND`` when it has none)."""
     check_image(job, workspace, [record], name)
     return images.read_image(workspace, record, str(name))
@@ -122,7 +122,7 @@ def _check_name(workspace: Workspace, state: Stack, name: object) -> str:
     return label
 
 
-def _records(job: Job, sections: Sequence[str] | None) -> list[Section]:
+def _records(job: Job, sections: Sequence[str] | None) -> list[SectionRecord]:
     if not sections:
         return job.state.in_order()
     return named_sections(job.state, sections)
@@ -263,7 +263,7 @@ def make_section_image(
     )
 
 
-def _sources_of(record: Section, recipe: Mapping[str, object]) -> str:
+def _sources_of(record: SectionRecord, recipe: Mapping[str, object]) -> str:
     """The made images *recipe* reads on *record*; remaking one meanwhile makes it stale."""
     weights = recipe.get("weights")
     names = sorted(weights) if isinstance(weights, Mapping) else []
@@ -298,7 +298,7 @@ class _Making:
     section_ids: tuple[str, ...] = ()
 
 
-def _made(making: _Making, section: Section) -> ImageRef:
+def _made(making: _Making, section: SectionRecord) -> ImageRef:
     """Make *section*'s image and write its file; ``IO_ERROR`` refused."""
     layout, recipe = making.job.layout, making.recipe
     try:
@@ -334,7 +334,7 @@ def _made(making: _Making, section: Section) -> ImageRef:
 def add_image(
     job: Job,
     workspace: Workspace,
-    record: Section,
+    record: SectionRecord,
     name: str,
     array: object,
     note: str = "",

@@ -107,7 +107,7 @@ def affine_matrix(
     pivot: tuple[float, float] | None = None,
     shear: float = 0.0,
 ) -> np.ndarray:
-    """A 2x3 affine from human knobs, about the centre of a *size* image."""
+    """A 2x3 affine from affine parameters, about the centre of a *size* image."""
     width, height = size
     cx, cy = (width / 2.0, height / 2.0) if pivot is None else (float(pivot[0]), float(pivot[1]))
     rad = math.radians(rotation_deg)
@@ -214,7 +214,7 @@ def denormalized_affine(params: Any, size: tuple[int, int]) -> np.ndarray:
     """The inverse of :func:`normalized_affine`: six numbers back to pixels.
 
     A stored transform is drawn from these: the six numbers are exact, where
-    the reported knobs (shear included) are rounded.
+    the reported affine parameters (shear included) are rounded.
     """
     a, b, tx, c, d, ty = (float(v) for v in params)
     width, height = float(size[0]), float(size[1])

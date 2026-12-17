@@ -85,7 +85,7 @@ def _one_grid(inputs: RegistrationInputs, step: str) -> tuple[np.ndarray, np.nda
     if fixed.shape[:2] != moving.shape[:2]:
         raise ValueError(
             f"{step} reads both images on one pixel grid; the fixed image is "
-            f"{fixed.shape[:2]}, the moving {moving.shape[:2]} (Regrid them first)"
+            f"{fixed.shape[:2]}, the moving {moving.shape[:2]} (ResampleToSpacing them first)"
         )
     return fixed, moving
 
@@ -140,7 +140,7 @@ class MaskMovingImage:
 
 
 @dataclass(frozen=True)
-class Regrid:
+class ResampleToSpacing:
     """Both images on one working grid of about *spacing_um* over the fixed image (never finer than
     it): the fixed image area-averaged onto it, the moving image read there through the initial
     transform (an affine; bilinear), the labels and the moving mask by the nearest pixel, the
@@ -157,7 +157,7 @@ class Regrid:
         fixed, moving = inputs.fixed, inputs.moving
         spacing = fixed.spacing
         if fixed.dimension != 2 or abs(spacing[0] - spacing[1]) > (1e-9 * spacing[0]):
-            raise ValueError("Regrid takes a 2-D fixed image on a square-pixel grid")
+            raise ValueError("ResampleToSpacing takes a 2-D fixed image on a square-pixel grid")
         fixed_values, moving_values = channels(fixed), channels(moving)
         size = fixed.size
         step = float(spacing[0])
@@ -176,8 +176,9 @@ class Regrid:
         to_native = index_map(moving, initial, working)
         if to_native is None:
             raise ValueError(
-                "Regrid reads the moving image through an affine, and this initial transform "
-                'is not one: initial_transform="current" includes the warp the section holds. '
+                "ResampleToSpacing reads the moving image through an affine, and this initial "
+                'transform is not one: initial_transform="current" includes the warp the section '
+                "holds. "
                 "Leave initial_transform at its default (the linear placement) to fit the "
                 "section again from its placement."
             )
@@ -232,12 +233,12 @@ LEFT_OUT_WARNING = 0.10
 @dataclass(frozen=True)
 class FootprintMasks:
     """The masks from the atlas footprint (``labels`` not 0) on the images' one pixel grid (as
-    :class:`Regrid` leaves them): the fixed mask is the footprint widened by *margin_um* (narrowed
-    by a given fixed mask); the moving mask is that footprint less the pixels a given moving mask
-    leaves out, widened by *damage_margin_um*. ``ValueError`` when either is empty. The share of
-    a given fixed mask's tissue the margin leaves out goes in ``report["fixed_mask_left_out"]``
-    (with the *margin_um* used), and over :data:`LEFT_OUT_WARNING` a warning names the setting
-    to widen.
+    :class:`ResampleToSpacing` leaves them): the fixed mask is the footprint widened by *margin_um*
+    (narrowed by a given fixed mask); the moving mask is that footprint less the pixels a given
+    moving mask leaves out, widened by *damage_margin_um*. ``ValueError`` when either is empty. The
+    share of a given fixed mask's tissue the margin leaves out goes in
+    ``report["fixed_mask_left_out"]`` (with the *margin_um* used), and over :data:`LEFT_OUT_WARNING`
+    a warning names the setting to widen.
     """
 
     margin_um: float = 200.0
@@ -271,7 +272,7 @@ class FootprintMasks:
                         *report.get("warnings", []),
                         f"{share:.0%} of the given section mask lies beyond the atlas footprint "
                         f"widened by {self.margin_um:g} um and is left out of the fit; widen "
-                        "margin_um (StainPreparation(margin_um=...) or "
+                        "margin_um (StainPreprocessing(margin_um=...) or "
                         "FootprintMasks(margin_um=...)) to include it",
                     ]
             fixed_mask &= given
@@ -361,12 +362,13 @@ class EdgeChannel:
 
 
 @dataclass(frozen=True)
-class StainPreparation:
+class StainPreprocessing:
     """LangSlice's stain-fit preparation: :attr:`steps`, run in order, the same as
-    ``preprocess=StainPreparation().steps``: :class:`RescaleMovingIntensity`,
-    :class:`MaskMovingImage`, :class:`Regrid` (*spacing_um*), :class:`FootprintMasks` (*margin_um*,
-    *damage_margin_um*), :class:`WindowFixedIntensity` (*percentiles*) and, with *edges*,
-    :class:`EdgeChannel` (*edge_sigma_um*, *edge_weight*). It takes a section image as the fixed
+    ``preprocess=StainPreprocessing().steps``: :class:`RescaleMovingIntensity`,
+    :class:`MaskMovingImage`, :class:`ResampleToSpacing` (*spacing_um*), :class:`FootprintMasks`
+    (*margin_um*, *damage_margin_um*), :class:`WindowFixedIntensity` (*percentiles*) and, with
+    *edges*, :class:`EdgeChannel` (*edge_sigma_um*, *edge_weight*). It takes a section image as the
+    fixed
     image, the atlas plane as the moving one, the atlas's region ids there (``labels``) and an
     affine initial transform. The distances are the adult mouse brain's; :meth:`scaled` gives them
     for a brain of another size.
@@ -380,7 +382,7 @@ class StainPreparation:
     edge_weight: float = 1.0
     percentiles: tuple[float, float] = (1.0, 99.0)
 
-    def scaled(self, scale: float) -> StainPreparation:
+    def scaled(self, scale: float) -> StainPreprocessing:
         """The same preparation with every anatomy-sized distance times
         *scale* (the atlas's brain size against the adult mouse brain's)."""
         return replace(
@@ -397,7 +399,7 @@ class StainPreparation:
         steps: tuple[Preprocess, ...] = (
             RescaleMovingIntensity(),
             MaskMovingImage(),
-            Regrid(self.spacing_um),
+            ResampleToSpacing(self.spacing_um),
             FootprintMasks(self.margin_um, self.damage_margin_um),
             WindowFixedIntensity(self.percentiles),
         )
@@ -517,9 +519,9 @@ class SquaredDeviationChannel:
 
 
 @dataclass(frozen=True)
-class StalignPreparation:
+class StalignPreprocessing:
     """STalign's preparation as ``langslice.engines.stalign`` runs it: :attr:`steps`, run in
-    order, the same as ``preprocess=StalignPreparation().steps``: :class:`MaskMovingImage` (the
+    order, the same as ``preprocess=StalignPreprocessing().steps``: :class:`MaskMovingImage` (the
     moving mask's pixels set to 0 and the mask dropped, so a section's damage reads as background),
     :class:`SlideTissueLevels` (*slide*, *tissue*), :class:`AreaAverage` (*fixed_spacing_um*,
     *moving_spacing_um*) and :class:`SquaredDeviationChannel`. It takes a section image as the

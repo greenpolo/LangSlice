@@ -125,7 +125,7 @@ A method of the script's own (an affine from a feature matcher, a
 displacement field from SimpleITK, an outside engine's answer) goes into the
 job from the job's own things. It reads through `job.atlas` (`planes`,
 `regions`, `find`, `partition`, `volume`), `job.sections`
-and `job.section(name)` (a section's facts, `fit_size`, `fit_um_per_px`,
+and `job.section(name)` (a section's facts, `fixed_size`, `spacing_um`,
 `frame`, `raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
 a `Proposal` the section makes (`placed_at`, `transform_from`,
 `deformation_from`, `fit`), which `proposal.picture()` draws and
@@ -203,7 +203,7 @@ sections=())` saves one picture or several as numbered pictures of the job
 `job.pictures.caption(picture, text)` adds a caption band. A saved picture's
 `gridded(step=100)` draws a labelled pixel grid on a new picture (show it to save it
 under a number of its own; same pixels, same coordinates) to read a point's `[x, y]` off, and `to_section(xy, section,
-grid="fit")` carries such pixels onto the section, through the atlas point
+grid="fixed")` carries such pixels onto the section, through the atlas point
 under each and the section's registration. A proposal's
 picture is saved with a caption band saying it is NOT written and with no
 registration; a linear proposal's keeps its layers (`labels.tif`,
@@ -233,11 +233,11 @@ shape is `tissue` when given (a mask, a piece); without it no tissue is cut
 and the shape is the preprocessed image's brightness over its ground
 (inverted on a white slide).
 `section.adjusted(shift_mm=(x, y), rotate_deg=0, scale=1 | (sx, sy), shear=0,
-start="current")` moves the section's in-plane transform by knobs in plain units (millimetres of tissue, degrees
+initial_transform="current")` moves the section's in-plane transform by affine parameters in plain units (millimetres of tissue, degrees
 counter-clockwise on screen, scale factors, the slant `decompose_affine`
 reads), about the section's centre, and returns a proposal not written.
-`start` is what the knobs move: `"current"` (the written transform, the
-identity when there is none), `"identity"` (the knobs are the whole
+`initial_transform` is what the parameters move: `"current"` (the written transform, the
+identity when there is none), `"identity"` (the parameters are the whole
 transform) or an unwritten transform proposal, so adjustments chain before a
 single `job.write`.
 
@@ -257,7 +257,7 @@ images resampled into it through the initial transform (`space.moving`) as
 float32 `(H, W)` arrays, and the atlas's label image resampled the same way
 (`space.labels`). The initial transform is the section's linear placement, or
 with its deformation (`initial_transform="current"`). The space is the
-section's fit grid, or `size` pixels on the long edge; `square=True` pads the
+section's fixed image grid, or `size` pixels on the long edge; `square=True` pads the
 short side, so the spaces of several sections stack into one batch.
 `space.mask(m)` resamples a `SectionMask` or an `AtlasMask`
 (`AtlasMask.damage(s)`, regions) into the space.
@@ -288,13 +288,13 @@ job = langslice.open_job("/scans/brain1")
 c, sid = job.context, "s07.tif"
 section = job.section(sid)
 read = section.digest                                # marks this read of the section
-w, h = section.fit_size
-to_native = section.fit_to_native                    # 2x3: fit-grid px -> native atlas px (current placement)
+w, h = section.fixed_size
+to_native = section.fixed_to_moving                    # 2x3: fixed image grid px -> native atlas px (current placement)
 template = job.atlas.reslice(section.slice_plane, "template").array     # the atlas plane, native px
 atlas_on_grid = cv2.warpAffine(template.astype(np.float32), to_native, (w, h),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
 
-fixed = sitk.GetImageFromArray(section.image("preprocessed").array)     # the section, fit grid
+fixed = sitk.GetImageFromArray(section.image("preprocessed").array)     # the section, fixed image grid
 moving = sitk.GetImageFromArray(atlas_on_grid.astype(np.float32))       # the atlas, same grid
 reg = sitk.ImageRegistrationMethod()
 reg.SetMetricAsMattesMutualInformation(32)           # stain and template differ in brightness
@@ -304,7 +304,7 @@ reg.SetShrinkFactorsPerLevel([4, 2, 1]); reg.SetSmoothingSigmasPerLevel([2, 1, 0
 reg.SetInitialTransform(sitk.BSplineTransformInitializer(fixed, [8, 8]), inPlace=True)
 reg.SetInterpolator(sitk.sitkLinear)
 found = reg.Execute(fixed, moving)                   # a B-spline: section point -> placed-atlas point
-native_xy = c.exchange.map_from_itk(sid, found)         # the full map: fit-grid px -> native atlas px
+native_xy = c.exchange.map_from_itk(sid, found)         # the full map: fixed image grid px -> native atlas px
 
 proposal = section.deformation_from(native_xy, note="SimpleITK B-spline, MI", digest=read)
 print(proposal.summary)                              # displacement, fold fraction, flags
@@ -326,11 +326,11 @@ a fixed mask (`reg.SetMetricFixedMask`).
 ### An outside engine's files
 
 `c.exchange.write_frame(id, folder, format="tif")` writes what an engine outside
-LangSlice registers: on the fit grid `section` (RGB), `stain` (the
+LangSlice registers: on the fixed image grid `section` (RGB), `stain` (the
 preprocessed channel the native fits read) and `placed_template` /
 `placed_annotation` (the atlas plane drawn there at the section's current
 placement), on the native atlas grid `template` and `annotation`, and
-`frame.json` (the sizes, the fit grid's millimetres per pixel,
+`frame.json` (the sizes, the fixed image grid's millimetres per pixel,
 `section_to_plane` and `identity_section_to_plane` (section millimetres to
 native atlas pixels, the current placement and the unplaced one),
 `native_to_um`). `format` is `tif`,
@@ -343,7 +343,7 @@ displacement-field image (`.nii.gz`, `.mha`, `.nrrd`), a transform file
 (`.mat`, `.txt`, `.tfm`, `.h5`, as ANTs and ITK write them), a SimpleITK
 transform or vector image, or a `(H, W, 2)` array of `(dx, dy)` pixels. It is
 read in ITK's convention (a fixed point to its moving point); `fixed="atlas"`
-says the engine had the atlas fixed (the map is inverted on the fit grid),
+says the engine had the atlas fixed (the map is inverted on the fixed image grid),
 `atlas="native"` that it registered against `template` rather than
 `placed_template`. `c.exchange.transform_from_itk(id, source, ...)` reads an affine
 (ANTs' `0GenericAffine.mat`, either way round) as a transform proposal;
@@ -359,17 +359,17 @@ fitted on its own regions and joined back with `pieces_deformation`. A section i
 without the extension, its short name, or the start of exactly one filename;
 a region by its acronym or its full name, in any case.
 
-`section.map_points(xy, src=, dst=, proposal=None)` is the one route
-between a section's coordinate frames and the atlas. A frame is one of
-`langslice.core.geometry.frames.Frame` (or its name): `file` (the image file's
+`section.transform_points(xy, src=, dst=, proposal=None)` is the one route
+between a section's coordinate spaces and the atlas. A coordinate space is one of
+`langslice.core.geometry.coordinate_space.CoordinateSpace` (or its name): `file` (the image file's
 pixels as stored), `working` (the working copy, unoriented), `oriented` (the
-working copy turned and flipped as the section is), `fit` (the fit grid every
+working copy turned and flipped as the section is), `fixed` (the fixed image grid every
 fit uses), `native` (the section's native atlas plane) and `atlas_um` (atlas
 micrometres, the atlas's axis order); an image of the section's
 (`section.raster(...)`) stands for its own pixels. `xy` is `(..., 2)` pixels, or `(..., 3)` micrometres for `atlas_um`.
-Every frame is an image grid placed on the fit grid
+Every coordinate space is an image grid placed on the fixed image grid
 (`langslice.core.geometry.image.Image`), and the section's registration is a
-transform from the fit grid to the native plane
+transform from the fixed image grid to the native plane
 (`langslice.core.geometry.transforms`: an `AffineTransform`, then a
 `DisplacementField` read linearly, its edge carried on past the grid); the
 native plane lies in atlas micrometres by its own affine, and atlas points are
@@ -382,7 +382,7 @@ deformation and all. `to_atlas_um`, `from_atlas_um`, `region_at` and the job
 folder's maps go the same way.
 
 `job.section(id).to_atlas_um(xy, grid="file")` takes `(N, 2)` `[x, y]` pixels of the
-image file (`grid="fit"`: of the fit grid) to `(N, 3)` atlas micrometres
+image file (`grid="fixed"`: of the fixed image grid) to `(N, 3)` atlas micrometres
 through the section's current registration, its deformation included (NaN
 outside the atlas). `job.section(id).from_atlas_um(xyz_um, grid="file")` goes back,
 each atlas point projected onto the section's plane and carried through the
@@ -417,12 +417,12 @@ the planes the sections are placed on now. They are `AtlasPlanes`
   `planes.pixel_to_um()` (3x3 on a native `[x, y, 1]`), `planes.points_um(xy)`,
   `planes.px_um` and `planes.grid_shape` say where the planes lie;
   `planes.left_hemisphere()` marks the animal's left.
-- A section carries `section.plane` (its own plane), `section.fit_um_per_px`,
+- A section carries `section.plane` (its own plane), `section.spacing_um`,
   `section.affine` (its stored transform, None without one),
-  `section.fit_to_native` (2x3 fit px -> native atlas px under its linear
+  `section.fixed_to_moving` (2x3 fixed image grid px -> native atlas px under its linear
   placement, the identity without a transform), and
   `section.native_xy(M=None, warp="applied", stride=1)` (the native pixel under
-  each fit-grid pixel for a candidate map `M`, or the current registration, its
+  each fixed image grid pixel for a candidate map `M`, or the current registration, its
   deformation included, with `warp="applied"`, or the linear placement alone with
   `warp="linear"`, optionally subsampled by `stride`), so
   `planes.sample("annotation", xy=f.native_xy(M))` is the atlas on the
@@ -474,7 +474,7 @@ ITK and torch read a mask: a fit compares what is in the mask. Making one
 writes nothing. Wherever a fit takes a mask it also takes a plain array on
 the same grid, so a mask made with scikit-image or scipy goes straight in.
 
-- `SectionMask` holds `weights`, float on the section's fit grid (`inside` is
+- `SectionMask` holds `weights`, float on the section's fixed image grid (`inside` is
   the bool, `fraction` its share). Build one with `SectionMask.empty(section)`,
   `full(section)`, `tissue(section, **cut)` (LangSlice's tissue cut, any of
   `section.tissue_mask`'s arguments and settings),
@@ -489,11 +489,11 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
   every tissue pixel given to the nearest; to split along a line of your
   own, erase it and pass the result as `tissue`), `from_regions(section, regions, proposal=None)` (the
   section pixels a `RegionSet` falls on, through the registration or a
-  proposal, sides applied), `from_polygon(section, points, grid="fit")`,
-  `from_brush(section, strokes, radius_um=, grid="fit")` or
-  `from_array(section, array, grid="fit")`; `grid` is any frame `map_points`
+  proposal, sides applied), `from_polygon(section, points, grid="fixed")`,
+  `from_brush(section, strokes, radius_um=, grid="fixed")` or
+  `from_array(section, array, grid="fixed")`; `grid` is any coordinate space `transform_points`
   knows, or an image of the section's. Combine with `|`, `&`, `-` and `~`;
-  `grow(um)`, `shrink(um)`, `paint(strokes, radius_um=)` and `erase(...)` give
+  `dilate(um)`, `erode(um)`, `paint(strokes, radius_um=)` and `erase(...)` give
   new masks, and `on(image)` carries one onto any image of the section's.
 - `AtlasMask` is a set of pixels on a section's native atlas plane, worked
   out for the section a fit asks it for: `AtlasMask.full()`, `empty()`,
@@ -502,10 +502,10 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
   pixels LangSlice's damage-aware fits leave out, before their margin
   `damage_margin_um(section)`),
   `from_array(section, array)`, `from_brush(section, strokes, radius_um=,
-  grid="native")`, `from_polygon(...)`, with `|`, `&`, `-`, `~`, `grow(um)`,
-  `shrink(um)`, `.paint(section, ...)` and `.erase(section, ...)`.
+  grid="native")`, `from_polygon(...)`, with `|`, `&`, `-`, `~`, `dilate(um)`,
+  `erode(um)`, `.paint(section, ...)` and `.erase(section, ...)`.
   `~AtlasMask.from_regions(lost)` leaves regions out; nothing widens a mask
-  unless you `grow` it. `atlas_mask.on(section)` is the bool mask on that
+  unless you `dilate` it. `atlas_mask.on(section)` is the bool mask on that
   section's native plane.
 - `job.pictures.masks(section, mask, atlas_mask)` draws the section beside its
   atlas plane, each hatched where the fit leaves it out, so the two can be
@@ -516,7 +516,7 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
 ### The tissue cut
 
 `section.tissue_mask(image="preprocessed", images=None, signal=None,
-grid="fit", soft=False, threshold=0.5, **settings)` is LangSlice's tissue cut
+grid="fixed", soft=False, threshold=0.5, **settings)` is LangSlice's tissue cut
 (`langslice.core.sections.tissue`) with any of its settings changed by name:
 `brightfield` (True or False skips the slide test), `debris` (False keeps
 every large piece), `fill_holes` (False keeps ventricles and tears out of the
@@ -572,19 +572,19 @@ rigid with `rigid=True`) or a deformation (`fit="warp"`), which holds on the
 transform the section already has: propose the transform, write it, then
 propose the warp.
 `langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
-sorting="classic", artifact=False, match_sd=None, background_sd=None,
+mixture="classic", artifact=False, match_sd=None, background_sd=None,
 artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,
 fit="warp", landmarks=False, landmark_sd_um=20, ...)` proposes STalign's LDDMM
 deformation of each section at its written placement, as many sections at
-once as the GPU has slots (one at a time without a GPU; `sorting` `classic`,
-`em` or `none`; the spreads and brightnesses of its classes, None for
+once as the GPU has slots (one at a time without a GPU; `mixture`, STalign's EM
+mixture weighting: `classic`, `em` or `none`; the spreads and brightnesses of its classes, None for
 STalign's own). It only orders public stages:
 `register(sections, method, fixed=section_image, moving=atlas_image,
 moving_mask=<the section's damage left out>, initial_transform=<"current" on a
-bent section>, preprocess=StalignPreparation().steps,
+bent section>, preprocess=StalignPreprocessing().steps,
 at_once=parallel_fits())`, the method a
-`LDDMMRegistration` per section with a `StalignSorting(sorting, spreads=...)`
-as its `mixture`. `StalignPreparation(slide=None, tissue=None,
+`LDDMMRegistration` per section with a `StalignMixture(mixture, spreads=...)`
+as its `mixture`. `StalignPreprocessing(slide=None, tissue=None,
 fixed_spacing_um=10, moving_spacing_um=50)` is `MaskMovingImage(keep_mask=False)`
 (the damage set to 0 and compared as background), `SlideTissueLevels` (the
 section image's slide 0 and tissue 1, measured on its border and inside the
@@ -693,12 +693,12 @@ job.write(model.proposals(), angles=model.angles)
 - `StackImages.read(sections, um_per_px=, image=, edge_px=, device=,
   tissue=None)` gives the sections on one padded grid: `stain` (tissue bright;
   a white slide's image is inverted), `tissue` (yours: a dict of masks or
-  fit-grid arrays by section id, or a function `(section, raster) -> weights`;
+  fixed image grid arrays by section id, or a function `(section, raster) -> weights`;
   with none, every observed pixel, and no tissue is cut), `masked` (whether
   you gave one), `background` (background your tissue leaves in view, zero
   without one: the `edge_px` band along the image border is unobserved,
-  neither tissue nor background), `valid`, `fit_xy` (each pixel's fit-grid
-  position) and `rasters`. The searches' `default_loss` reads the whole
+  neither tissue nor background), `valid`, `fit_xy` (each pixel's fixed image grid
+  position) and `rasters`. The searches' `default_metric` reads the whole
   section without a mask: one minus the stain's correlation with the atlas
   template over every observed pixel (`WHOLE`: weight and blurs), plus the
   inner contrast; with your tissue it is `outline` on it plus the inner
@@ -843,16 +843,16 @@ job.write(model.proposals(), angles=model.angles)
   (`searches`, one `DepthSearch` per pair, `totals`, `best`, `reference`,
   `kept`): a sweep of angles costs about one depth search. To search one
   pair's depths over every candidate, call `search_depths` at it.
-- `refine_stack(sections, images, sampler, start=, spacing_mm=,
+- `refine_stack(sections, images, sampler, initial_transform=, spacing_mm=,
   seeds_deg=, hold=)` refines the stack's pitch and yaw, its size, every
   section's position and every section's in-plane map together, in one
-  gradient descent over the whole stack, from one placement: `start=` a
+  gradient descent over the whole stack, from one placement: `initial_transform=` a
   `DepthSearch`, an `AngleSearch`, an earlier `StackRefinement`, or None for
-  the job's own placement (`positions_mm=`, `angles=` and `linear=`, the
+  the job's own placement (`positions_mm=`, `angles=` and `affine=`, the
   `(n, 2, 3)` in-plane maps a search or an earlier refinement found,
   replace the start's; a refinement moves each section's map a little and
   does not find one, so from the job's own placement a section with no
-  in-plane transform is refused unless `linear=` gives its map). Every section's gradient pulls on the same two angles, and
+  in-plane transform is refused unless `affine=` gives its map). Every section's gradient pulls on the same two angles, and
   nothing is held to a grid step. The total is the depth search's: each
   section's loss and priors (rotation, stretch and shear from where it
   started, its log size off the stack's) and the spacing prior. A descent
@@ -861,7 +861,7 @@ job.write(model.proposals(), angles=model.angles)
   and seeds ending at the same angles say the answer does not hang on the
   start. `hold` keeps any of `"pitch"`, `"yaw"`, `"depths"`, `"spacing"`,
   `"size"`, `"in_plane"` where they are. It returns `StackRefinement`
-  (`angles_deg`, `positions_mm`, `scale`, `spacing_mm`, `linear` and `loss`
+  (`angles_deg`, `positions_mm`, `scale`, `spacing_mm`, `affine` and `loss`
   per seed, `totals`, `start_totals`, `best`, `angles`, `proposals(seed)`)
   with `angle_rise`: each moving angle held `RefineSettings.probe_deg` (2)
   either side and the rest refined again, how much the total rises there.
@@ -873,12 +873,12 @@ job.write(model.proposals(), angles=model.angles)
   it (`least_step_share`), so the cutting order holds. `RefineSettings`
   holds every rate, prior and the probe.
 - `fit_at_planes(sections, images, sampler, positions_mm=, pitch_deg=,
-  yaw_deg=, loss=, shear=False, settings=)` fits every section's in-plane map
+  yaw_deg=, metric=, shear=False, settings=)` fits every section's in-plane map
   at every candidate plane (a number, `(D,)` or `(n, D)` each) as one batched
   descent, starting from the tissue's centre on the brain's centre at each
-  plane; it returns `CandidateFits` (`loss` `(n, D)`, `linear`, `best()`,
+  plane; it returns `CandidateFits` (`loss` `(n, D)`, `affine`, `best()`,
   `proposals(choice)`, two per section: position, then transform);
-  `start=` (`(n, D, 2, 3)`, an earlier fit's `linear`) starts each pair
+  `initial_transform=` (`(n, D, 2, 3)`, an earlier fit's `affine`) starts each pair
   from that map instead of the tissue's centre on the brain's.
   `SearchSettings` holds every part of the descent a script may change: the
   size the sections are held near (`scale`, relative to their physical size)
@@ -898,9 +898,9 @@ job.write(model.proposals(), angles=model.angles)
   shrink onto a smaller plane; `search_depths` is the way to find depths.
   Each pair's pixel goes to the atlas through one affine per pair, read by
   `sampler.at_grid` (`sampler.to_grid` maps atlas micrometres to its grid);
-  with the default loss each descent step on a GPU is one CUDA graph launch,
-  and a script's own loss runs one kernel at a time. Before its batches a
-  fit runs one step on 16 pairs and on the first alone: a loss whose value
+  with the default metric each descent step on a GPU is one CUDA graph launch,
+  and a script's own metric runs one kernel at a time. Before its batches a
+  fit runs one step on 16 pairs and on the first alone: a metric whose value
   for a pair is not that pair's own (not `(m,)`, or changed by the rest of
   its batch, as an `(m, H, W)` sample channel times an `(m, 1, H, W)` image
   is) is refused with `BAD_ARGUMENT`, and on a GPU the memory a pair adds,
@@ -939,8 +939,8 @@ its own; the section is the fixed image and the atlas the moving one, and a
 transform maps fixed points to moving points (ITK's convention):
 
 1. `section.image(name="preprocessed")`: the fixed image, an `Image` (pixels
-   and the affine from index to physical point) on the section's fit grid,
-   grey 0 to 255, in the section's millimetres (`section.mm_per_px` apart,
+   and the affine from index to physical point) on the section's fixed image grid,
+   grey 0 to 255, in the section's millimetres (`section.spacing_mm` apart,
    pixel 0 at the origin).
 2. `job.atlas.reslice(plane, image="nissl")`: the moving image, an `Image` on
    the plane's native pixels placed in atlas micrometres. `plane` is a
@@ -955,7 +955,7 @@ transform maps fixed points to moving points (ITK's convention):
    `RescaleMovingIntensity()` scales each atlas channel to 0 to 1 by a high
    percentile inside the atlas brain and the moving mask;
    `MaskMovingImage()` sets the atlas pixels the moving mask leaves out to 0;
-   `Regrid(spacing_um=20)` puts both images, the labels and the masks on one
+   `ResampleToSpacing(spacing_um=20)` puts both images, the labels and the masks on one
    working grid (the atlas read through the affine initial transform);
    `FootprintMasks(margin_um=200, damage_margin_um=100)` makes the masks from
    the atlas footprint on that one grid (widened by `margin_um`; a given
@@ -965,11 +965,11 @@ transform maps fixed points to moving points (ITK's convention):
    to 0 to 1 between those percentiles inside the fixed mask;
    `EdgeChannel(sigma_um=30, weight=1)` adds a gradient-magnitude channel
    after the first on both sides, at its own weight and the first channel's
-   metric. `StainPreparation(spacing_um=20, margin_um=200,
+   metric. `StainPreprocessing(spacing_um=20, margin_um=200,
    damage_margin_um=100, edges=True, edge_sigma_um=30, edge_weight=1)` is
    LangSlice's stain preparation, those six in that order
-   (`StainPreparation().steps`); `.scaled(brain_scale)` sizes its distances
-   to another brain. STalign's preparation, `StalignPreparation()`, is
+   (`StainPreprocessing().steps`); `.scaled(brain_scale)` sizes its distances
+   to another brain. STalign's preparation, `StalignPreprocessing()`, is
    `MaskMovingImage(keep_mask=False)` (the masked atlas pixels set to 0 and the
    mask dropped, so they are compared as background),
    `SlideTissueLevels(slide=None, tissue=None, top_percentile=99)` (the first
@@ -1014,9 +1014,9 @@ transform maps fixed points to moving points (ITK's convention):
      `metric(moving, fixed, weight)`, `regularizer` a callable of the
      velocity field. `refit_affine=True` and landmark pairs on an atlas plane
      fit in the plane's micrometres, the section taken at the atlas's scale.
-     `StalignSorting("classic" or "em", spreads=(1, 2, 5))` is STalign's
-     sorting as a `mixture`, one per fit (give `register` a method per section,
-     `method=lambda section, plane: LDDMMRegistration(mixture=StalignSorting(...))`).
+     `StalignMixture("classic" or "em", spreads=(1, 2, 5))` is STalign's
+     EM mixture weighting as a `mixture`, one per fit (give `register` a method per section,
+     `method=lambda section, plane: LDDMMRegistration(mixture=StalignMixture(...))`).
    - `StackLDDMMRegistration(kernel_um=500, velocity_spacing_um=1000,
      regularizer_sd=10000, iterations=(100, 50, 25),
      moving_shrink_factors=((4, 4, 4), (2, 2, 2), (1, 1, 1)),
@@ -1052,12 +1052,12 @@ transform maps fixed points to moving points (ITK's convention):
    result as a proposal, not written (`taper=` as in `register` below); an
    affine as the in-plane transform
    (its record's `fit` holds the method, version, runtime, parameters and
-   `record`), anything else as a deformation over the fit grid.
+   `record`), anything else as a deformation over the fixed image grid.
 
-`section.transform(plane=None, start=None, deformation=False)` is the initial
+`section.transform(plane=None, initial_transform=None, deformation=False)` is the initial
 transform: the section's placement from its millimetres to atlas
-micrometres, at its own plane or another, its written transform or `start`
-(a transform proposal or a 2x3 fit-grid-to-native map), with
+micrometres, at its own plane or another, its written transform or `initial_transform`
+(a transform proposal or a 2x3 fixed image grid-to-native map), with
 `deformation=True` its held deformation too.
 
 `langslice.register(sections, method, fixed="preprocessed", moving="nissl",
@@ -1079,29 +1079,29 @@ dict says `"normalize": False`: then the section image's 0 to 255 is read as 0
 to 1 and the atlas image keeps the values it was painted with, as a mask or a
 painted map needs. A section without one of the images is in `failed`,
 `NOT_FOUND`. `initial_transform="current"`
-starts from the held deformation. `taper=` (a `SectionMask` or fit-grid
+starts from the held deformation. `taper=` (a `SectionMask` or fixed image grid
 weights) weighs a deformation the method added over its initial transform,
 1 keeping it and 0 the transform before it (a refitted affine stays): a fit of some regions'
 neighbourhood only is `fixed_mask=SectionMask.from_regions(section,
-regions).grow(300)`, `moving_mask=AtlasMask.from_regions(regions).grow(300)`
-and `taper=SectionMask.from_regions(section, regions).grow(300).taper(300)`
+regions).dilate(300)`, `moving_mask=AtlasMask.from_regions(regions).dilate(300)`
+and `taper=SectionMask.from_regions(section, regions).dilate(300).taper(300)`
 (`mask.taper(um)`: 1 in the mask, a raised cosine to 0 across `um` beyond).
-With `preprocess=(StainPreparation(),)` a
+With `preprocess=(StainPreprocessing(),)` a
 call fits on the inputs LangSlice's fits read before they were opened.
 `weights=` (and a `metric=` sequence) hold one entry for the first pair and
 one per channel, in order; a channel a step adds carries its own
 (`EdgeChannel`'s `weight`, the first pair's metric), so `weights=[2.0]`
-with `StainPreparation()` weighs the first pair 2 and the edges 1. A
+with `StainPreprocessing()` weighs the first pair 2 and the edges 1. A
 candidate whose inputs cannot be made is in `failed` with `BAD_ARGUMENT`;
 one whose step, method or proposal fails, with `FIT_FAILED`.
 
 `job.section(id).image_names` lists the section images a fit can read, and
-`job.section(id).image(name)` gives one of them on the fit grid, grey, placed in
+`job.section(id).image(name)` gives one of them on the fixed image grid, grey, placed in
 the section's millimetres; `job.atlas.reslice(section.slice_plane, "nissl")` gives
 the atlas's Nissl plane on its native pixels.
 `section.deformation_from(..., weights=)` stores an engine's own sorting (float
-`(H, W)` on the fit grid) with the record;
-`start="current"` marks a map made on top of the held deformation (read
+`(H, W)` on the fixed image grid) with the record;
+`initial_transform="current"` marks a map made on top of the held deformation (read
 through `section.native_xy()`), so the written step keeps the section's chain;
 `settings=` (the call's), `engine_settings=` and
 `engine_version=` are kept as a native fit keeps its own.
@@ -1149,18 +1149,18 @@ A proposal's numbers without writing it: `section.deformation_from(xy).summary`
 carries. Both `section.transform_from(M, from_grid=raster)` and
 `section.deformation_from(xy, from_grid=raster | "oriented")` accept results
 computed on an image of the section's (or any oriented grid for `deformation_from`)
-and map them onto the fit grid automatically. The current composed map:
+and map them onto the fixed image grid automatically. The current composed map:
 `job.section(id).native_xy()`, `job.section_maps(id)`. Raw and
 preprocessed rasters at any physical scale or pixel size:
 `job.section(id).raster(image=None, um_per_px=, long_edge=, level=, raw=False,
 oriented=True)`, returning an `Image`: its RGB pixels and the affine placing
-them in the section's millimetres (the fit grid's pixel `i` at `i * mm_per_px`),
-which `map_points` carries to every other frame. Brightfield and
+them in the section's millimetres (the fixed image grid's pixel `i` at `i * spacing_mm`),
+which `transform_points` carries to every other coordinate space. Brightfield and
 darkfield tissue segmentation, every setting open: `job.section(id).tissue_mask(image="preprocessed",
-grid="fit" | "working" | raster, soft=False, threshold=0.5, **settings)` (The
-tissue cut above). Fit-grid
-dimensions and scale: `section.fit_size`, `section.fit_um_per_px`,
-`section.mm_per_px`. A registration made
+grid="fixed" | "working" | raster, soft=False, threshold=0.5, **settings)` (The
+tissue cut above). Fixed image grid
+dimensions and scale: `section.fixed_size`, `section.spacing_um`,
+`section.spacing_mm`. A registration made
 elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`.
 
 `read_registration` reads any file the script names: a benchmark that keeps a
@@ -1315,7 +1315,7 @@ returns is **not** in that frame when `oriented=True`: it is reduced, turned
 by the section's quarter turn and flipped as its orientation sets it. A point
 found in that array maps to `section_px` via the 3x3 matrix `raster.to_file`
 (`raster.from_file` goes the other way, and `raster.to_fit` / `raster.from_fit`
-map between the raster and the fit grid) before it is a `Layer.points` or
+map between the raster and the fixed image grid) before it is a `Layer.points` or
 `Layer.lines` coordinate. A label or
 scalar raster covers the whole file whatever its size, so it needs no scaling
 but must be in the file's orientation; `frame` is required to say which it is:
@@ -1325,7 +1325,7 @@ but must be in the file's orientation; `frame` is required to say which it is:
 BrainGlobe micrometres in the atlas's axis order. The file formats are in
 [file formats](../reference/file_formats.md#layers).
 
-The **fit grid** is `c.section(id).image()`'s grid: the section turned and flipped
+The **fixed image grid** is `c.section(id).image()`'s grid: the section turned and flipped
 as its orientation sets it, at the size LangSlice's fits run at (a long edge of
 1536 pixels, never larger than the file), pixel centres at integers. **Native
 atlas pixels** are `[x, y]` pixels of the atlas plane at the section's
@@ -1333,12 +1333,12 @@ position and cutting angles (`job.atlas.reslice(section.slice_plane, ...)`; `sec
 in atlas micrometres). A section's placement
 (`langslice.core.geometry.placement.Placement`: its `SlicePlane` and
 `section_to_plane`, the affine from the section's millimetres to native atlas
-pixels; fit-grid pixel `i` is at `i * fit_um_per_px / 1000` mm) is the one
-record of where it sits; `f.fit_to_native()` is it on the fit grid's pixels,
-the direction `transform_from` and `deformation_from` take. The fit grid is
+pixels; fixed image grid pixel `i` is at `i * spacing_um / 1000` mm) is the one
+record of where it sits; `section.fixed_to_moving` is it on the fixed image grid's pixels,
+the direction `transform_from` and `deformation_from` take. The fixed image grid is
 a resize of the 512-pixel working frame the stored transform is normalized
 against, pixel centre onto pixel centre (ITK's convention: pixel centres at
-integer indices), so `f.fit_to_native()` with `plane.pixel_to_um()` gives
+integer indices), so `section.fixed_to_moving` with `plane.pixel_to_um()` gives
 exactly the atlas micrometres `to_atlas_um`, the maps and
 `registration.json` give.
 

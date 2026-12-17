@@ -347,7 +347,7 @@ holds:
 
 
 **Details.** Every status row (here, and the rows of the sections a write
-changed) gives the section's `transform`: its `kind`, the knobs (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
+changed) gives the section's `transform`: its `kind`, the affine parameters (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
 `translate_x_mm`, `translate_y_mm`), its `pivot` and `mirrored`; and the
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with: the

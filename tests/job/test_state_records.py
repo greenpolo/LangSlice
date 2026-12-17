@@ -9,7 +9,7 @@ from langslice.core.stack.affine import Calibration, FitRegions, PhysicalAffine,
 from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
 from langslice.core.stack.images import ImageRef, LayerRef
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.job.state_file import stack_from_json, stack_to_json
 
@@ -21,7 +21,7 @@ def endpoint() -> Endpoint:
     return Endpoint(canonical_xy=(0.5, 2), pixel_xy=(10, 20.5), side_note="e", **END)
 
 
-def full_section() -> Section:
+def full_section() -> SectionRecord:
     pair = Pair(
         id="L1",
         atlas=endpoint(),
@@ -35,7 +35,7 @@ def full_section() -> Section:
     warp = LandmarkWarp(
         revision="r", pairs={"L1": "k"}, folds={}, baseline_key=None, baseline_steps=()
     )
-    return Section(
+    return SectionRecord(
         id="a.tif",
         index_original=0,
         index_corrected=0,
@@ -69,7 +69,7 @@ def full_section() -> Section:
 
 
 def test_every_part_survives_a_round_trip_with_its_unknown_keys() -> None:
-    plain = Section(id="b.tif", index_original=1, index_corrected=1, position_mm=6.5)
+    plain = SectionRecord(id="b.tif", index_original=1, index_corrected=1, position_mm=6.5)
     stack = Stack(atlas="x", plane="coronal", slices=[full_section(), plain])
     written = json.loads(json.dumps(stack_to_json(stack)))
     assert stack_from_json(written) == stack

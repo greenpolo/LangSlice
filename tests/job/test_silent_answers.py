@@ -23,17 +23,17 @@ SECTION = "s0.png"
 
 
 def quadrant(section: Section) -> np.ndarray:
-    width, height = section.fit_size
+    width, height = section.fixed_size
     held = np.zeros((height, width), dtype=np.float32)
     held[: height // 2, : width // 2] = 1.0
     return held
 
 
 def quadrant_on(section: Section, raster: object) -> np.ndarray:
-    width, height = section.fit_size
+    width, height = section.fixed_size
     rows, cols = raster.array.shape[:2]
     y, x = np.mgrid[0:rows, 0:cols].astype(np.float64)
-    to_px = 1.0 / section.mm_per_px
+    to_px = 1.0 / section.spacing_mm
     to_fit = np.diag([to_px, to_px, 1.0]) @ raster.affine
     fit = np.stack([x, y, np.ones_like(x)], axis=-1) @ to_fit.T
     return (fit[..., 0] < width / 2) & (fit[..., 1] < height / 2)

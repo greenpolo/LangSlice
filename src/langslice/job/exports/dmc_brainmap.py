@@ -26,7 +26,7 @@ from langslice.job.folder.layout import section_dirname
 from langslice.runtime.files import write_json_atomic
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
@@ -392,7 +392,7 @@ def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
 def _row(
     state: Stack,
     workspace: Workspace,
-    section: Section,
+    section: SectionRecord,
     frame: DmcFrame,
     section_image: str,
 ) -> _Row:

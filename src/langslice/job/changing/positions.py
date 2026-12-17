@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
 
@@ -54,7 +54,7 @@ class SectionsPositioned:
     cutting_angles: tuple[float, float] | None = None
 
 
-def renumber(order: Sequence[Section]) -> list[str]:
+def renumber(order: Sequence[SectionRecord]) -> list[str]:
     """Give *order* corrected indices 0..n-1; the ids whose index changed."""
     moved: list[str] = []
     for index, record in enumerate(order):

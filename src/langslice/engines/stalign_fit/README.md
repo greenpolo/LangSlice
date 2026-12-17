@@ -8,7 +8,7 @@ its 3-D fit finds, nothing written; `job.write` writes the ones the script keeps
 
 - `api.py`: the calls; `plane.py`: the plane search over the sections; `slice3d.py`: the
   3-D-to-slice fit, read onto a plane.
-- `settings.py` (the fits and sortings taken), `sorting.py` (STalign's sorting as a mixture).
+- `settings.py` (the fits and mixture weightings taken), `mixture.py` (STalign's EM mixture weighting as an LDDMM mixture).
   Every fit is LangSlice's `LDDMMRegistration` (`engines/lddmm`: STalign's energy, its sigmaR
   and steps, its affine and landmark terms and its 3-D-to-slice fit, on
   `stackfit.VelocityField`), in LangSlice's process;
@@ -16,7 +16,7 @@ its 3-D fit finds, nothing written; `job.write` writes the ones the script keeps
 
 ## STalign's method, LangSlice's code
 
-LangSlice uses STalign's method (LDDMM with its EM sorting of the section's pixels, its
+LangSlice uses STalign's method (LDDMM with its EM mixture weighting of the section's pixels, its
 data-driven regularizer and steps, its affine, landmark and 3-D-to-slice terms; Clifton et al.
 2023, Nat Commun 14:8123), not its code: every fit is LangSlice's own `LDDMMRegistration`. The
 tests hold it to STalign 2.0's outputs (JEFworks-Lab main 8a84bf1f) recorded on small inputs in
@@ -43,7 +43,7 @@ displacement_um=94.0, iterations=2000)`: STalign's `LDDMM_3D_to_slice` on `LDDMM
 per section, from its written placement (STalign's plane pre-fit is `stalign_plane`, a call of
 its own): `iterations` steps of the 3-D affine (STalign's fixed steps and its step control) and
 the 3-D warp of the atlas image read at 50 um (`a` `kernel_um`, `sigma_disp` `displacement_um`,
-STalign's 3-D sigmaR, its classic sorting with spreads 2 and brightnesses 3 and 0). The fit
+STalign's 3-D sigmaR, its classic mixture weighting with spreads 2 and brightnesses 3 and 0). The fit
 carries each section pixel to an atlas point (`build_transform3D`); those points lie on a curved
 surface. A LangSlice deformation lies on one plane, so the proposal keeps the plane at the
 stack's cutting angles through the tissue's centre (its position, held there with `at_angles`)
@@ -56,11 +56,11 @@ after another, on the GPU when there is one; a section whose surface leaves the 
 ## The call
 
 `stalign(sections, section_image="preprocessed", extra_images=(), atlas_image="nissl",
-kernel_um=500.0, displacement_um=94.0, sorting="classic", artifact=False, match_sd=None,
+kernel_um=500.0, displacement_um=94.0, mixture="classic", artifact=False, match_sd=None,
 background_sd=None, artifact_sd=None, background_mean=None, artifact_mean=None,
 iterations=2000, fit="warp", landmarks=False, landmark_sd_um=20.0)`: STalign's 2-D `LDDMM`
 per section at its written placement, one section after another, as LangSlice's
-`LDDMMRegistration` with STalign's sorting as its mixture (`sorting.py`, rounds of
+`LDDMMRegistration` with STalign's EM mixture weighting as its mixture (`mixture.py`, rounds of
 `stackfit.mixture_weights`), in this process. It runs on the GPU at float32 when there is one,
 else on the CPU at float64 (device `auto`). `kernel_um` is STalign's `a`, the width of the kernel that smooths the velocity,
 not a Gaussian sigma on the displacement. With `fit="both"` the affine is refitted with the
@@ -68,12 +68,12 @@ warp (`refit_affine`: `epL` and `epT` chosen from the images as STalign chooses 
 over the section's linear placement; a section that holds a deformation is refused it
 (`PRECONDITION`). With `landmarks=True` the section's landmark pairs on its current plane are
 STalign's `pointsI` and `pointsJ` (`sigmaP` is `landmark_sd_um`; on a section that holds a
-deformation each atlas end is the fit-grid pixel that deformation carries nearest it); a
+deformation each atlas end is the fixed image grid pixel that deformation carries nearest it); a
 section without pairs is refused (`PRECONDITION`); the pairs pull through STalign's point term
 (`fixed_points`, `moving_points`: each moving point flowed forward by the velocity's inverse).
 `fit="warp"` holds the transform and bends only; on a section that holds a deformation (a
 landmark warp, an earlier fit) the atlas is first carried through it, so the landmark move is
-kept. Each proposal carries STalign's own sorting weights; a section that cannot be fitted is in
+kept. Each proposal carries STalign's own mixture weights; a section that cannot be fitted is in
 the answer's `.failed`.
 
 Inputs: the section image named by `section_image` (`section.image`), grey, scaled slide 0 / tissue 1 at 10 um,

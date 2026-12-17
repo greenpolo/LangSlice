@@ -41,7 +41,7 @@ on it.
    cutting angles, upsampled to about 1536 px on its long edge, with the section image
    named by `section_image` (default `preprocessed`) resampled onto it through its current transform (this stands in for
    the published user's hand-picked plate and hand rotation). Warp on a section that holds a
-   deformation: the fit grid, with the atlas resampled onto it through that deformation
+   deformation: the fixed image grid, with the atlas resampled onto it through that deformation
    (`section.native_xy()`), so the warp lands on top of a landmark warp, as STalign's does.
 3. **Atlas image.** The atlas image the call names (default `nissl`: LangSlice's borrowed
    Nissl `ccfv3augmented_nissl` where the job offers it, on an Allen CCFv3 atlas, else
