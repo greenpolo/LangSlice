@@ -142,6 +142,9 @@ for: ask `job.section(name)` again after a write. For a script:
   step `method` and record engine, and the record's provenance `script`
   (`call`, `note`, `meta`, and `argv0`, the path of the running script); each
   write that lands is a `script_write` line in `logs/events.jsonl`;
+- a script file that opens a job (`open_job`, `create_job`) logs `script_start`
+  there with its source, and `script_end` when its process exits, so the
+  LangSlice window can show the script while it runs;
 - each outermost write is one write; `with job.writing():` makes several one.
 - each read first picks up what another writer saved (a running agent, a CLI
   call), so a section and a proposal's digest are taken from the job as it stands;

@@ -4,15 +4,25 @@ import { DUR, EASE_OUT } from '../ui/motion';
 import { useRun, type Call, type Entry } from '../data/run';
 import { short } from '../data/run';
 import { Icon } from '../ui/Icon';
+import type { Shown } from './RunView';
+
+type OnPictures = (items: Shown[], start: number) => void;
 
 type Line =
   | { kind: 'picture'; number: number; title: string }
+  | { kind: 'seen'; numbers: number[] }
   | { kind: 'words'; entry: Extract<Entry, { kind: 'words' }> }
   | { kind: 'calls'; calls: Call[] }
   | { kind: 'note'; text: string; error?: boolean };
 
-export function Journal({ onPictures, onSection }: { onPictures: (numbers: number[], start: number) => void; onSection: (id: string) => void }) {
+export function Journal({ onPictures, onSection }: { onPictures: OnPictures; onSection: (id: string) => void }) {
   const log = useRun(s => s.log);
+  const job = useRun(s => s.job);
+  const views = (numbers: number[]): Shown[] => numbers.map(n => {
+    const about = log.find(e => e.kind === 'picture' && e.number === n) as { title?: string; caption?: string } | undefined;
+    return { url: `jobs/${job}/picture/${n}`, title: about?.title || 'Picture', caption: about?.caption };
+  });
+  const seen = (numbers: number[]): Shown[] => numbers.map(n => ({ url: `jobs/${job}/seen/${n}`, title: 'A picture the agent saw' }));
   const calls = useRun(s => s.calls);
   const byKey = useMemo(() => new Map(calls.map(c => [c.key, c])), [calls]);
   const lines = useMemo(() => {
@@ -21,6 +31,7 @@ export function Journal({ onPictures, onSection }: { onPictures: (numbers: numbe
     for (const entry of log) {
       if (entry.kind === 'words') out.push({ kind: 'words', entry });
       else if (entry.kind === 'note') out.push({ kind: 'note', text: entry.text, error: entry.error });
+      else if (entry.kind === 'seen') out.push({ kind: 'seen', numbers: entry.numbers });
       else if (entry.kind === 'picture' && !owned.has(entry.number)) {
         out.push({ kind: 'picture', number: entry.number, title: entry.title || 'View picture' });
       } else if (entry.kind === 'call') {
@@ -69,10 +80,15 @@ export function Journal({ onPictures, onSection }: { onPictures: (numbers: numbe
               );
             }
             if (line.kind === 'picture') {
-              return <button key={'p' + line.number} className="call-pictures" onClick={() => onPictures([line.number], line.number)}>{line.title}</button>;
+              return <button key={'p' + line.number} className="call-pictures" onClick={() => onPictures(views([line.number]), 0)}>{line.title}</button>;
+            }
+            if (line.kind === 'seen') {
+              return <button key={'s' + line.numbers[0]} className="call-pictures" onClick={() => onPictures(seen(line.numbers), 0)}>
+                {line.numbers.length === 1 ? 'Looked at a picture' : `Looked at ${line.numbers.length} pictures`}
+              </button>;
             }
             if (line.kind === 'note') return <p key={'n' + i} className={'journal-note' + (line.error ? ' error' : '')}>{line.text}</p>;
-            return <CallLine key={'c' + line.calls[0].key} calls={line.calls} onPictures={onPictures} onSection={onSection} />;
+            return <CallLine key={'c' + line.calls[0].key} calls={line.calls} onPictures={numbers => onPictures(views(numbers), 0)} onSection={onSection} />;
           })}
         </div>
       </div>
@@ -94,7 +110,7 @@ export function Journal({ onPictures, onSection }: { onPictures: (numbers: numbe
   );
 }
 
-function CallLine({ calls, onPictures, onSection }: { calls: Call[]; onPictures: (numbers: number[], start: number) => void; onSection: (id: string) => void }) {
+function CallLine({ calls, onPictures, onSection }: { calls: Call[]; onPictures: (numbers: number[]) => void; onSection: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const first = calls[0], many = calls.length > 1;
   const running = calls.some(c => c.running), failed = calls.some(c => c.failed);
@@ -109,7 +125,7 @@ function CallLine({ calls, onPictures, onSection }: { calls: Call[]; onPictures:
       </button>
       {!many && <Targets ids={first.sections} onSection={onSection} />}
       {pictures.length > 0 && (
-        <button className="call-pictures" onClick={() => onPictures(pictures, pictures[0])}>
+        <button className="call-pictures" onClick={() => onPictures(pictures)}>
           {pictures.length === 1 ? '1 picture' : `${pictures.length} pictures`}
         </button>
       )}

@@ -1,29 +1,26 @@
-// Agent image, large, with its caption; the arrow keys go through the
-// pictures it was opened with, Esc closes it.
+// Pictures the agent saw, large, with their titles and captions; the arrow keys go through
+// the pictures it was opened with, Esc closes it.
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { EASE_OUT } from '../ui/motion';
-import { useRun } from '../data/run';
+import type { Shown } from './RunView';
 
-export function Lightbox({ numbers, start, onClose }: { numbers: number[]; start: number; onClose: () => void }) {
-  const job = useRun(s => s.job);
-  const log = useRun(s => s.log);
-  const [i, setI] = useState(Math.max(0, numbers.indexOf(start)));
+export function Lightbox({ items, start, onClose }: { items: Shown[]; start: number; onClose: () => void }) {
+  const [i, setI] = useState(Math.max(0, Math.min(items.length - 1, start)));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowLeft') setI(n => (n - 1 + numbers.length) % numbers.length);
-      else if (e.key === 'ArrowRight') setI(n => (n + 1) % numbers.length);
+      else if (e.key === 'ArrowLeft') setI(n => (n - 1 + items.length) % items.length);
+      else if (e.key === 'ArrowRight') setI(n => (n + 1) % items.length);
       else return;
       e.preventDefault();
       e.stopPropagation();
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [numbers.length, onClose]);
-  const number = numbers[i];
-  const about = log.find(e => e.kind === 'picture' && e.number === number) as { title?: string; caption?: string } | undefined;
-  if (job === null) return null;
+  }, [items.length, onClose]);
+  const item = items[i];
+  if (!item) return null;
   return (
     <motion.div
       className="lightbox"
@@ -37,12 +34,12 @@ export function Lightbox({ numbers, start, onClose }: { numbers: number[]; start
     >
       <motion.figure className="lightbox-card" initial={{ scale: 0.97 }} animate={{ scale: 1 }} transition={{ duration: 0.24, ease: EASE_OUT }}>
         <header className="lightbox-head">
-          <span>{about?.title || 'Picture'}</span>
-          <span className="lightbox-count">{i + 1} of {numbers.length}</span>
+          <span>{item.title}</span>
+          <span className="lightbox-count">{i + 1} of {items.length}</span>
           <button className="ghost-button" onClick={onClose} aria-label="Close">×</button>
         </header>
-        <img className="lightbox-image" src={`jobs/${job}/picture/${number}`} alt={about?.title || 'A picture the agent viewed'} />
-        {about?.caption && <figcaption className="lightbox-caption">{about.caption}</figcaption>}
+        <img className="lightbox-image" src={item.url} alt={item.title} />
+        {item.caption && <figcaption className="lightbox-caption">{item.caption}</figcaption>}
       </motion.figure>
     </motion.div>
   );

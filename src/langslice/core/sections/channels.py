@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.sections.reading import (
+    RGB_CHANNEL_NAMES,
     IntensityRange,
     working_intensity_ranges,
 )
@@ -55,6 +56,21 @@ def colour_words(names: Sequence[str]) -> str:
         name if name.lower() == word else f"{name} {word}"
         for name, word, _rgb in channel_colors(list(names))
     )
+
+
+def colour_page(ctx: Workspace, section_id: str, names: Sequence[str]) -> bool:
+    """Whether *names* are the red, green and blue of a colour file's one page.
+
+    Drawn together they are the file's own colours (``{"file": True}``), never each channel
+    stretched on its own: a stretch per channel turns a pale brightfield stain dark and shifts
+    its hue. Pages the host named red, green and blue are channels, stretched as any are.
+    """
+    if sorted(names) != sorted(RGB_CHANNEL_NAMES):
+        return False
+    listed = ctx.settings.channel_names
+    if listed is not None and tuple(listed) == RGB_CHANNEL_NAMES:
+        return False
+    return tuple(ctx.section_channels(section_id)[0]) == RGB_CHANNEL_NAMES
 
 
 def intensity_ranges(ctx: Workspace, section_id: str) -> dict[str, IntensityRange]:

@@ -19,7 +19,7 @@ import pytest
 from PIL import Image
 
 from langslice.core.pictures.tiles import Pyramid
-from langslice.gui.forms.export import Exports, ExportStatus
+from langslice.gui.forms.export import STOPPED, Exports, ExportStatus
 from langslice.gui.pictures.render import RenderPool
 from langslice.gui.pictures.tiles import TILE_PX, NoTile, tile_box
 from langslice.gui.server import GuiServer
@@ -200,3 +200,21 @@ def test_a_running_export_says_how_many_sections_it_has_written(tmp_path: Path) 
             break
         time.sleep(0.05)
     assert exports.state(tmp_path).state == ExportStatus.DONE
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_an_export_that_breaks_unexpectedly_ends_as_failed(tmp_path: Path) -> None:
+    """An error no exporter is known to raise still ends the export, so the next can start."""
+
+    def run(_folder: Path, _kind: str, _landmarks: int, _progress: Progress) -> Written:
+        raise AttributeError("a bug")
+
+    exports = Exports(run)
+    exports.start(tmp_path, "fiji")
+    for _ in range(100):
+        if exports.state(tmp_path).state != ExportStatus.RUNNING:
+            break
+        time.sleep(0.05)
+    ended = exports.state(tmp_path)
+    assert (ended.state, ended.message) == (ExportStatus.FAILED, STOPPED)
+    assert exports.start(tmp_path, "fiji").state == ExportStatus.RUNNING

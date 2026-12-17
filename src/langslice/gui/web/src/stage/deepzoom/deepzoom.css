@@ -1,7 +1,7 @@
 /* The deep-zoom stage: the picture's and the borders' canvases stacked in the surface that
    takes the gestures, the parent's overlays above it (they take the pointer only where they
    ask to), the region tip and the scale bar. */
-.dz { position: relative; width: 100%; height: 100%; overflow: hidden; touch-action: none; }
+.dz { position: relative; width: 100%; height: 100%; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .dz-surface { position: absolute; inset: 0; cursor: grab; outline: none; }
 .dz-surface.dragging { cursor: grabbing; }
 .dz-surface:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }

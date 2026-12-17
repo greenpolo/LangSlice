@@ -12,7 +12,7 @@ from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as images_
-from langslice.core.sections.channels import channel_colors, colour_words
+from langslice.core.sections.channels import channel_colors, colour_page, colour_words
 from langslice.core.sections.images import PREPROCESSED, SectionLook
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
@@ -158,8 +158,11 @@ class Look:
         return wanted, ""
 
     def section_look(self, ws: Workspace, record: SectionRecord) -> SectionLook:
-        """What of *record* is drawn: ``preprocessed`` (None), another image, or raw channels."""
+        """What of *record* is drawn: ``preprocessed`` (None), another image, raw channels, or
+        the file's own colours when those channels are a colour page's red, green and blue."""
         names, image = self.shown_images(ws, record)
+        if names and colour_page(ws, record.id, names):
+            return {"file": True}
         if names:
             return {"overlay": list(names)}
         if image and image != PREPROCESSED:

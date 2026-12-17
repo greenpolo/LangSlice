@@ -4,14 +4,15 @@ import { Reporter } from './data/looking';
 import { Icon } from './ui/Icon';
 import { DUR, EASE_IN_OUT } from './ui/motion';
 import { go, useNav } from './data/nav';
-import { chooseJob, start, useRun } from './data/run';
+import { chooseJob, onlyJobs, start, useRun } from './data/run';
 import { Viewer } from './views/Viewer';
 import { ReviewTab } from './views/ReviewTab';
 import { groundOf } from './data/ground';
 import { chooseProject, displayPath, startProjects, useProjects } from './data/projects';
 import { Projects } from './panels/projects/Projects';
 import { Start } from './panels/start/Start';
-import { BrainStrip, WatchNone } from './views/BrainStrip';
+import { WatchNone } from './views/WatchNone';
+import { FollowBrain, FollowJobs } from './views/RunView';
 
 const TAB_NAMES = { start: 'Setup', viewer: 'Run', review: 'Review & export' } as const;
 const TAB_ICONS = { start: 'settings', viewer: 'pulse', review: 'search' } as const;
@@ -48,7 +49,11 @@ export function App() {
   const standalone = (page === 'viewer' || page === 'review') && !projectMode;
   const tabs = projectMode ? (['start', 'viewer', 'review'] as const) : standalone ? (['viewer', 'review'] as const) : [];
   const started = run && Object.values(run.brains).some(b => b.job !== null);
-  const showViewer = standalone || (page === 'viewer' && run && Object.values(run.brains).some(b => b.job !== null && b.job === job));
+  const projectJobs = projectIndex === null ? null : run
+    ? Object.values(run.brains).flatMap(b => (b.job == null ? [] : [b.job])).sort((a, b) => a - b).join(',')
+    : '';
+  useEffect(() => { onlyJobs(projectJobs === null ? null : projectJobs.split(',').filter(Boolean).map(Number)); }, [projectJobs]);
+  const showViewer = page === 'viewer' && (standalone || (run && Object.values(run.brains).some(b => b.job !== null && b.job === job)));
   const [inspecting, setInspecting] = useState(false);
   useEffect(() => { start(); startProjects(); }, []);
   useEffect(() => { document.documentElement.classList.toggle('run-done', done); }, [done]);
@@ -97,7 +102,8 @@ export function App() {
         </header>
         {page === 'projects' && <div className="pane"><Projects /></div>}
         {page === 'start' && <div className="pane"><Start key={projectIndex} /></div>}
-        {page === 'viewer' && projectIndex !== null && <BrainStrip key={`project-${projectIndex}`} inspecting={inspecting} />}
+        {page === 'viewer' && projectIndex !== null && <FollowBrain key={`project-${projectIndex}`} taken={inspecting} />}
+        {page === 'viewer' && projectIndex === null && <FollowJobs taken={inspecting} />}
         {page === 'viewer' && projectMode && started === false && <WatchNone />}
         {showViewer && <Viewer key={`job-${job}`} onInspect={setInspecting} />}
         {page === 'review' && (projectMode || standalone) && <ReviewTab key={`review-${projectIndex}`} projectMode={projectMode} />}
