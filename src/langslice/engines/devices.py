@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from langslice.runtime.slots import on_gpu
+from langslice.runtime.slots import gpu_slots, on_gpu
 
 __all__ = [
     "AUTO",
@@ -16,6 +16,7 @@ __all__ = [
     "cuda_available",
     "gpu_name",
     "on_gpu",
+    "parallel_fits",
     "resolve_device",
     "torch_device",
 ]
@@ -70,3 +71,10 @@ def gpu_name(device: str) -> str | None:
     if not on_gpu(device):
         return None
     return torch.cuda.get_device_name(torch.device(device))
+
+
+def parallel_fits(device: str = AUTO) -> int:
+    """How many sections an engine call fits together on threads: the GPU's slots on a GPU, each
+    thread taking one, so one fit's CPU work runs while another's waits on the GPU; one at a time
+    without a GPU, where a fit's own threads already take the cores."""
+    return gpu_slots() if on_gpu(resolve_device(device)) else 1

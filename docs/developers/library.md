@@ -575,12 +575,14 @@ propose the warp.
 sorting="classic", artifact=False, match_sd=None, background_sd=None,
 artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,
 fit="warp", landmarks=False, landmark_sd_um=20, ...)` proposes STalign's LDDMM
-deformation of each section at its written placement, one section after
-another (`sorting` `classic`, `em` or `none`; the spreads and brightnesses of
-its classes, None for STalign's own). It only orders public stages:
+deformation of each section at its written placement, as many sections at
+once as the GPU has slots (one at a time without a GPU; `sorting` `classic`,
+`em` or `none`; the spreads and brightnesses of its classes, None for
+STalign's own). It only orders public stages:
 `register(sections, method, fixed=section_image, moving=atlas_image,
 moving_mask=<the section's damage left out>, initial_transform=<"current" on a
-bent section>, preprocess=StalignPreparation().steps)`, the method a
+bent section>, preprocess=StalignPreparation().steps,
+at_once=parallel_fits())`, the method a
 `LDDMMRegistration` per section with a `StalignSorting(sorting, spreads=...)`
 as its `mixture`. `StalignPreparation(slide=None, tissue=None,
 fixed_spacing_um=10, moving_spacing_um=50)` is `MaskMovingImage(keep_mask=False)`

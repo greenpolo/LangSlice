@@ -31,14 +31,14 @@ from langslice.core.geometry.registration import (
     per_channel,
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
-from langslice.engines.devices import AUTO, resolve_device
+from langslice.engines.devices import AUTO, parallel_fits, resolve_device
 from langslice.engines.stain import (
     FIT_THREADS,
     MUTUAL_INFORMATION_BINS,
     RANDOM_SEED,
 )
 from langslice.runtime import executor
-from langslice.runtime.slots import gpu_slots, gpu_turn, on_gpu, retried_on_oom
+from langslice.runtime.slots import gpu_turn, on_gpu, retried_on_oom
 
 logger = logging.getLogger(__name__)
 
@@ -298,11 +298,6 @@ def _kernel_px(radius_um: float, grid: FixedGrid) -> int:
     return 2 * radius + 1
 
 
-def _parallel_fits() -> int:
-    """How many fits a call runs together: the GPU's slots, one at a time without a GPU."""
-    return gpu_slots() if on_gpu(resolve_device(AUTO)) else 1
-
-
 @dataclass(frozen=True)
 class FireantsAffineRegistration:
     """FireANTs' ``AffineRegistration`` as its own examples run it: Adam at
@@ -318,7 +313,7 @@ class FireantsAffineRegistration:
 
     @property
     def parallel_fits(self) -> int:
-        return _parallel_fits()
+        return parallel_fits()
 
     def register(
         self,
@@ -438,7 +433,7 @@ class _WarpRegistration:
 
     @property
     def parallel_fits(self) -> int:
-        return _parallel_fits()
+        return parallel_fits()
 
     def register(
         self,
