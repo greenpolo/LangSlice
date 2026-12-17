@@ -197,7 +197,7 @@ export function Export() {
                 <p className="note-path">{breakable(shown(note.path || ''))}</p>
                 <p className="note-message">
                   {note.message} · {note.seconds} s
-                  {!!note.skipped && <> · Skipped {note.skipped}. See abba_export.json for details.</>}
+                  {!!note.skipped && <> · Skipped {note.skipped}.</>}
                 </p>
                 <div className="note-actions">
                   <button type="button" className="button" onClick={() => {

@@ -410,13 +410,10 @@ class IntensityRange:
     """How one page's FILE intensities map onto its 8-bit working planes.
 
     *low* becomes 0 and *high* 255 (an 8-bit page as it is; a 16-bit, integer
-    or float one from its own minimum to maximum). *dtype* and
-    ``dtype_min``/``dtype_max`` are the file's sample type and range.
+    or float one from its own minimum to maximum). *dtype* is the file's sample type.
     """
 
     dtype: str
-    dtype_min: float
-    dtype_max: float
     low: float
     high: float
 
@@ -429,19 +426,10 @@ class IntensityRange:
         return self.low + np.asarray(value, dtype=np.float64) / 255.0 * (self.high - self.low)
 
 
-def _intensity_range(
-    dtype: np.dtype, low: float, high: float, observed: tuple[float, float] | None = None
-) -> IntensityRange:
-    if dtype == np.bool_:
-        span = (0.0, 1.0)
-    elif dtype.kind in "ui":
-        info = np.iinfo(dtype)
-        span = (float(info.min), float(info.max))
-    else:
-        span = observed if observed is not None else (low, high)
+def _intensity_range(dtype: np.dtype, low: float, high: float) -> IntensityRange:
     if not high > low:
         high = low + 1.0
-    return IntensityRange(str(dtype), span[0], span[1], float(low), float(high))
+    return IntensityRange(str(dtype), float(low), float(high))
 
 
 def _array_range(page: np.ndarray) -> IntensityRange:
@@ -452,14 +440,14 @@ def _array_range(page: np.ndarray) -> IntensityRange:
     if array.dtype == np.uint8:
         return _intensity_range(array.dtype, 0.0, 255.0)
     low, high = float(array.min()), float(array.max())
-    return _intensity_range(array.dtype, low, high, (low, high))
+    return _intensity_range(array.dtype, low, high)
 
 
 def _pil_range(image: Image.Image) -> IntensityRange:
     if image.mode in ("I", "I;16", "I;16B", "I;32", "F"):
         array = np.asarray(image)
         low, high = float(array.min()), float(array.max())
-        return _intensity_range(array.dtype, low, high, (low, high))
+        return _intensity_range(array.dtype, low, high)
     if image.mode == "1":
         return _intensity_range(np.dtype(np.bool_), 0.0, 1.0)
     return _intensity_range(np.dtype(np.uint8), 0.0, 255.0)

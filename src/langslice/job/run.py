@@ -58,10 +58,6 @@ class Run:
             "interval_breaks": table.interval_breaks,
         }
 
-    def answered(self, *touched: str) -> dict[str, Any]:
-        """A write's answer: ``ok`` and the rows it changed."""
-        return {"status": "ok", **self.changed(list(touched))}
-
 
 def pictured(result: dict[str, Any], looked: Looked) -> dict[str, Any]:
     """*result* with the pictures ``look`` drew and saved, which the door does not save again."""

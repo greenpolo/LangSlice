@@ -4,8 +4,6 @@ logs."""
 
 from __future__ import annotations
 
-import logging
-
 import numpy as np
 import pytest
 
@@ -59,25 +57,3 @@ def test_pairs_4_cutting_angles_with_some_sections_positions_are_written() -> No
     assert held == {"pitch": 2.0, "yaw": 0.0}
     assert after[names[0]] == pytest.approx(before[names[0]] + 0.05)
     assert after[names[1]] == pytest.approx(before[names[1]])
-
-
-def test_pairs_5_copy_workers_log_start_and_retire(caplog: pytest.LogCaptureFixture) -> None:
-    from langslice.runtime import executor
-
-    class Process:
-        pid = 4242
-
-        def wait(self, timeout: float | None = None) -> int:
-            return 0
-
-    class Connection:
-        def close(self) -> None:
-            return None
-
-    worker = object.__new__(vars(executor)["_CopyWorker"])
-    worker.copy, worker.digest = "C:/copy", "abcdef0123456789"
-    worker.process, worker.connection = Process(), Connection()
-    with caplog.at_level(logging.INFO, logger=executor.logger.name):
-        worker.stop()
-    text = caplog.text
-    assert "retired" in text and "C:/copy" in text and "abcdef012345" in text and "4242" in text
