@@ -1,6 +1,6 @@
 """LangSlice tools for MCP hosts, with job folders and paged pictures.
 
-The host owns its conversation; LangSlice owns validated settings, tool gates and checkpoints."""
+The host owns its conversation; LangSlice owns validated settings, the tools and checkpoints."""
 
 from __future__ import annotations
 

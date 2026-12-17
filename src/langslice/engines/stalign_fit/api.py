@@ -1,4 +1,5 @@
-"""STalign as a script calls it: ``langslice.engines.stalign`` and ``stalign_plane``."""
+"""STalign as a script calls it: ``langslice.engines.stalign``, ``stalign_plane`` and
+``stalign_3d``."""
 
 from __future__ import annotations
 

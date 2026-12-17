@@ -1,4 +1,4 @@
-"""The job spec: one filled form per ``langslice linear`` run."""
+"""The job spec: one validated settings model for every LangSlice door."""
 
 from __future__ import annotations
 
@@ -360,7 +360,7 @@ INPUT_KEYS: tuple[str, ...] = tuple(Inputs.model_fields)
 
 
 class JobSpec(Strict):
-    """One whole ``langslice linear`` run, host-agnostic."""
+    """The settings of one registration job, the same on every door."""
 
     image_folder: Annotated[
         str, Field(description="The folder of section images (the commands' positional argument)")

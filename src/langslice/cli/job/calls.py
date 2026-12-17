@@ -10,7 +10,7 @@ import sys
 import textwrap
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 from langslice.cli.job.catalog import (
     CLI_VERBS,
@@ -42,10 +42,6 @@ from langslice.verbs.descriptions.door_text import NOTES_KEY
 from langslice.verbs.jobs import Opened
 from langslice.verbs.library_reference import write_library
 from langslice.verbs.served import SERVED
-
-if TYPE_CHECKING:
-    pass
-
 
 logger = logging.getLogger(__name__)
 

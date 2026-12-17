@@ -13,7 +13,7 @@ class ToolDef:
     """One tool: its name, read or write, and its task group.
 
     A ``long`` tool computes outside the job's write lock and takes it only to apply, re-checking
-    each section's inputs (``tools.stale``); every other tool runs whole under the lock. A
+    each section's inputs (``langslice.job.stale``); every other tool runs whole under the lock. A
     ``scripting`` tool is offered to a script or a coding agent, never to a model.
     """
 
