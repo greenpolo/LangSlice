@@ -7,8 +7,9 @@ import { useDrag } from '../../ui/drag';
 import { Icon } from '../../ui/Icon';
 import { go } from '../../data/nav';
 import { Dialog } from '../../ui/Dialog';
+import { estimate } from '../../data/runTime';
+import { EffortSlider, EstimateLine } from './AgentTime';
 
-const effortLabel = (x: string) => x === 'xhigh' ? 'XHigh' : x[0].toUpperCase() + x.slice(1);
 const unique = (items: string[]) => [...new Set(items)];
 
 export const agentLabel = (name: string) => {
@@ -43,6 +44,8 @@ export function Agents({ view }: { view: ProjectView }) {
     const kept = !effort || effortsFor(model).includes(effort);
     edit({ op: 'agent', agent, settings: kept ? { model } : { model, effort: '' } });
   }
+  const running = Object.values(project.agents).filter(a => a.brains.length).length;
+  const programOf = (model: string) => (model ? using.find(p => p.models.some(m => m.name === model)) : using[0])?.name;
   const real = Object.keys(project.agents).sort(naturalCompare);
   const agents = real.length ? real : ['agent-1'];
   const brains = Object.keys(project.brains);
@@ -157,14 +160,11 @@ export function Agents({ view }: { view: ProjectView }) {
                     {agent.model && !models.some(m => m.name === agent.model) && <option value={agent.model}>{agent.model}</option>}
                   </Select>
                 </label>
-                <label>Effort
-                  <Select value={agent.effort} aria-label={`${label} effort`} disabled={!effortsFor(agent.model).length && !agent.effort}
-                    onChange={e => edit({ op: 'agent', agent: name, settings: { effort: e.target.value } })}>
-                    <option value="">{effortsFor(agent.model).length ? 'Session default' : 'Set by the model'}</option>
-                    {effortsFor(agent.model).map(x => <option key={x} value={x}>{effortLabel(x)}</option>)}
-                    {agent.effort && !effortsFor(agent.model).includes(agent.effort) && <option value={agent.effort}>{agent.effort}</option>}
-                  </Select>
-                </label>
+                <EffortSlider label={label} efforts={effortsFor(agent.model)} value={agent.effort}
+                  disabled={!effortsFor(agent.model).length}
+                  onCommit={effort => edit({ op: 'agent', agent: name, settings: { effort } })} />
+                <EstimateLine sections={total}
+                  estimate={estimate(agent.model, agent.effort, total, running, programOf(agent.model))} />
               </div>
             </section>
           );
