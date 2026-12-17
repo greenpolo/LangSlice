@@ -26,6 +26,13 @@ from langslice.job.folder.layout import (
     write_job_file,
 )
 from langslice.job.folder.lock import FolderLock
+from langslice.job.host_inputs import (
+    apply_host_inputs,
+    changed_inputs,
+    check_damaged_regions,
+    host_damaged_ids,
+    inputs_changed,
+)
 from langslice.job.settings.spec import JobSpec
 from langslice.job.state_file import (
     Checkpoint,
@@ -35,13 +42,6 @@ from langslice.job.state_file import (
 )
 from langslice.job.steps.history import SCRIPT, SectionHistories
 from langslice.job.steps.journal import Journal
-from langslice.job.supplied_inputs import (
-    apply_supplied_inputs,
-    changed_inputs,
-    check_damaged_regions,
-    inputs_changed,
-    supplied_damaged_ids,
-)
 from langslice.job.views import DiscardedViews, ViewStore
 
 if TYPE_CHECKING:
@@ -126,7 +126,7 @@ class Job:
         self.layout = layout
         self.persist = persist
         self.lock = lock if lock is not None else FolderLock(layout.folder)
-        self.supplied_damaged = frozenset(supplied_damaged_ids(spec))
+        self.host_damaged = frozenset(host_damaged_ids(spec))
         self.picture_cap: int | None = None
         self.histories = SectionHistories(layout)
         self.checkpoints = Checkpoints(state, layout, self.lock, persist=persist, seen=seen)
@@ -195,7 +195,7 @@ class Job:
                 state.submitted = False
             else:
                 state = ingest(spec, workspace)
-                apply_supplied_inputs(state, spec)
+                apply_host_inputs(state, spec)
                 check_damaged_regions(state, spec, workspace)
             section_images.ensure_opening(workspace, layout, state)
             job = cls(
@@ -292,6 +292,9 @@ class Job:
 
     @workspace.setter
     def workspace(self, workspace: Workspace | None) -> None:
+        """The workspace the job's sections and atlas are read through: every checkpoint
+        rewrites ``registration.json`` through it, and its made section images are read
+        from this job's folder."""
         self.checkpoints.workspace = workspace
         if workspace is not None and workspace.job_folder is None:
             workspace.job_folder = str(self.layout.folder)

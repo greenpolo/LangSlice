@@ -38,7 +38,7 @@ def stack_status(job: Job) -> StackStatus:
     state = job.state
     rows = status_rows(state)
     for row in rows:
-        if row["id"] in job.supplied_damaged:
+        if row["id"] in job.host_damaged:
             row["damage_by_user"] = True
         record = state.by_id(row["id"])
         number = job.histories.registration_number(state, record) if record is not None else None
@@ -72,8 +72,7 @@ def can_change(run: Run) -> list[str]:
     out.append("damaged regions")
     if spec.has("nonlinear"):
         out.append(
-            "deformations (an engine or a fit of your own in a script, or landmark pairs by "
-            "set_landmarks, applied by landmark_triangulation)"
+            "deformations (landmark pairs by set_landmarks, applied by landmark_triangulation)"
         )
     out.append("the section images the pictures and fits read (make_image)")
     return out

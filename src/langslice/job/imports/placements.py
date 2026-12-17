@@ -229,7 +229,7 @@ def import_placements(
 
     *registered_on* says which image the entries were made on: ``"file"`` (default) the image
     file as stored, ``"oriented"`` the section as its orientation turns and flips it (what a
-    tool that registered ``Section.raster`` holds); the placement is then read for the
+    tool that registered ``section_raster`` holds); the placement is then read for the
     orientation in *orientations* (default: none).
     """
     from langslice.core.maps.section_maps import render_sizes
@@ -395,11 +395,11 @@ def registration_inputs(
 
     held = source if isinstance(source, RegistrationFile) else read_registration(source)
     result = import_placements(held, workspace)
-    supplied_size = bool(workspace.settings.supplied_pixel_size)
+    host_size = bool(workspace.settings.supplied_pixel_size)
     pixel_size: float | None = None
     overridden: list[str] = []
     if (
-        not supplied_size
+        not host_size
         and result.pixel_size_source == "imported"
         and result.pixel_size_um is not None
     ):

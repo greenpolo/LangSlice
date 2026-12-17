@@ -1,1 +1,1 @@
-"""Reads of a job: look, zoom, status, review comments and the machine."""
+"""The looking tools: pictures, the atlas, the status, files."""

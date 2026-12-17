@@ -80,8 +80,7 @@ def add_job_parser(
         "job",
         help="One command on a job folder, JSON on stdout (for a coding agent)",
         description="One command on a LangSlice job folder, JSON on stdout. COMMAND is "
-        "status, machine, review-comments, export-maps [--sections NAME ...] "
-        "[--full-resolution] "
+        "status, review-comments, export-maps [--sections NAME ...] [--full-resolution] "
         "(each with --dry-run, --verbose), or one of:\n\n" + commands,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -376,7 +375,7 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
     from langslice.cli.linear import spec_from_args
     from langslice.core.sections.discovery import discover_slices
     from langslice.job.converting import has_slides
-    from langslice.job.supplied_inputs import InputsChanged
+    from langslice.job.host_inputs import InputsChanged
     from langslice.verbs.jobs import (
         NoJob,
         create,

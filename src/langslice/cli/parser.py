@@ -29,8 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     linear = subparsers.add_parser(
         "linear",
-        help="LangSlice's own benchmark agent (register brains from Claude Code, Codex or "
-        "Antigravity instead)",
+        help="Linear methods: section order, position and in-plane alignment",
     )
     linear_sub = linear.add_subparsers(dest="subcommand", required=True)
     add_run_parser(linear_sub)

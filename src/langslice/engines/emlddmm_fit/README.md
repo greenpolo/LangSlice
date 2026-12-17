@@ -1,7 +1,7 @@
 # emlddmm in LangSlice
 
 emlddmm's slice-matching method (Tward et al. 2020, Front Neurosci 14:52; twardlab/emlddmm @
-9c4dc80, plus an `out_of_plane` repair and `lock_slice_axis`), on LangSlice's own code, as a
+9c4dc80 with our fork's `out_of_plane` repair and `lock_slice_axis`), on LangSlice's own code, as a
 script calls it: `langslice.engines.emlddmm(sections, slot_um, ...)` returns one deformation
 proposal per section, and `langslice.engines.emlddmm_plane(sections, slot_um, ...)` the stack's
 cutting angles and each section's position on them, nothing written; `job.write` writes the
@@ -55,7 +55,7 @@ the 200 um scale's steps (the 100 and 50 um scales take half and a quarter, the 
 dependencies. `Options` (its defaults): `device` `auto` (the GPU when torch sees one, else the
 CPU), `dtype` `float32` (a GeForce GPU runs `float64` many times slower), `section_um` 58.88 (the example's pixel), `section_weight` `gap`,
 `memory_limit_gb` 24. A fit runs on torch's own thread count; on the GPU it takes a slot of the
-machine's GPU queue (`LANGSLICE_GPU_SLOTS` fits at once, else the GPU's memory over 3.5 GB: 2 GB per fit and 1.5 GB per process).
+machine's GPU queue (`LANGSLICE_GPU_SLOTS` fits at once, else the GPU's memory over 2 GB).
 
 `slot_um` has no default: the section thickness, or about half the interval between
 neighbours, once the order and rough positions are right. The call is refused `BAD_ARGUMENT`

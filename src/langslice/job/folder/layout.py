@@ -1,6 +1,6 @@
 """Where a job's files live: the job folder beside the images (``<images>/langslice/``).
 
-LangSlice puts it next to the images, so a job travels with its images and
+Every host puts it next to the images it hands LangSlice, so a job travels with its images and
 is found without an id.
 """
 
@@ -22,6 +22,7 @@ from filelock import FileLock, Timeout
 JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
 STATE_FILE = "state.json"
+HISTORY_DIR = "history"
 SECTION_HISTORY_FILE = "history.jsonl"
 _BINARY = getattr(os, "O_BINARY", 0)
 SECTIONS_DIR = "sections"
@@ -276,6 +277,10 @@ class JobLayout:
         return self.folder / STATE_FILE
 
     @property
+    def history_dir(self) -> Path:
+        return self.folder / HISTORY_DIR
+
+    @property
     def sections_dir(self) -> Path:
         return self.folder / SECTIONS_DIR
 
@@ -388,6 +393,7 @@ class JobLayout:
         """Create the job folder and its fixed subfolders."""
         for folder in (
             self.folder,
+            self.history_dir,
             self.sections_dir,
             self.views_dir,
             self.exports_dir,

@@ -126,13 +126,13 @@ Cite LangSlice with its DOI, [10.5281/zenodo.23900540](https://doi.org/10.5281/z
 (all versions; Zenodo lists a DOI for each release), or the metadata in [`CITATION.cff`](https://github.com/greenpolo/LangSlice/blob/main/CITATION.cff) (GitHub's "Cite this
 repository" button). BSD-3-Clause; see [`LICENSE`](https://github.com/greenpolo/LangSlice/blob/main/LICENSE).
 
-LangSlice implements two published methods in its own code: STalign's LDDMM with EM
-weighting of each pixel as tissue, background or artifact, and emlddmm's slice-matching fit of
-serial sections. If you use them, cite:
-
-- Clifton K, Anant M, Aihara G, et al. STalign: Alignment of spatial transcriptomics data using
-  diffeomorphic metric mapping. *Nat Commun* 14, 8123 (2023).
-  [doi:10.1038/s41467-023-43915-7](https://doi.org/10.1038/s41467-023-43915-7)
-- Tward D, et al. Diffeomorphic registration with intensity transformation and missing data:
-  application to 3D digital pathology of Alzheimer's disease. *Front Neurosci* 14, 52 (2020).
-  [doi:10.3389/fnins.2020.00052](https://doi.org/10.3389/fnins.2020.00052)
+LangSlice's LDDMM uses STalign's method (LDDMM with an EM weighting of each section pixel as
+tissue, background or artifact), written anew in LangSlice, not STalign's code: cite
+Clifton K, Anant M, Aihara G, et al. STalign: Alignment of spatial transcriptomics data using
+diffeomorphic metric mapping. *Nat Commun* 14, 8123 (2023),
+[doi:10.1038/s41467-023-43915-7](https://doi.org/10.1038/s41467-023-43915-7). Its stack fit uses
+emlddmm's method (its slice-matching fit of serial sections), written anew in LangSlice, not
+emlddmm's code: cite Tward D, et al. Diffeomorphic
+registration with intensity transformation and missing data: application to 3D digital
+pathology of Alzheimer's disease. *Front Neurosci* 14, 52 (2020),
+[doi:10.3389/fnins.2020.00052](https://doi.org/10.3389/fnins.2020.00052).

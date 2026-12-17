@@ -14,8 +14,8 @@ told.
 
 ## Install
 
-LangSlice must be installed first
-(see the [install guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)). Antigravity must then find `langslice` on the PATH it reads from the login shell (`$SHELL -ilc`;
+LangSlice must be installed first (the conda environment of
+`environment.yml`). Antigravity must then find `langslice` on the PATH it reads from the login shell (`$SHELL -ilc`;
 on Windows, the user and system environment variables): the plugin's MCP
 server runs `langslice mcp`, the skills run `langslice job`, and
 the plugin's hook runs `langslice`. The `setup` skill (below) puts them

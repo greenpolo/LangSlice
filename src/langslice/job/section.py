@@ -205,8 +205,7 @@ class Section:
     angles
         The section's cutting angles ``(pitch_deg, yaw_deg)``.
     flip, rotation_deg
-        Its orientation: turned counter-clockwise by 0, 90, 180 or 270 degrees, then
-        mirrored left-right.
+        Its orientation: mirrored left-right, then turned 0, 90, 180 or 270.
     affine
         Its in-plane transform as the job stores it
         (:class:`~langslice.core.stack.affine.StoredAffine`: ``kind``, ``params``, the six
@@ -225,7 +224,7 @@ class Section:
     The methods read the section as it stands when they are called. A result for the
     section is a :class:`~langslice.job.proposal.Proposal`, which
     ``job.write([proposal])`` writes (:meth:`placed_at`, :meth:`transform_from`,
-    :meth:`deformation_from`, :meth:`proposal_from`); :meth:`overlay` draws the section as it
+    :meth:`deformation_from`, :meth:`fit`); :meth:`overlay` draws the section as it
     stands or with a proposal.
     """
 
@@ -281,7 +280,7 @@ class Section:
     @property
     def channels(self) -> tuple[str, ...]:
         """The names of the section's raw channels, in file order (``red``, ``green``,
-        ``blue``, or ``gray``, for a colour file; the supplied channel names or ``ch1``,
+        ``blue``, or ``gray``, for a colour file; the host's names or ``ch1``,
         ``ch2``... for a multi-page file).
         """
         record = self._record()
@@ -464,9 +463,7 @@ class Section:
         raw: bool = False,
         oriented: bool = True,
     ) -> Image:
-        """Read section pixels as an RGB ``Image`` placed in section millimetres.
-
-        Read section pixels: an :class:`~langslice.core.geometry.image.Image` whose ``array``
+        """Read section pixels: an :class:`~langslice.core.geometry.image.Image` whose ``array``
         is RGB ``uint8`` (never larger than the working source) and whose affine places its pixel
         centres ``[x, y]`` in the section's millimetres, as :meth:`image` is placed (a fixed image
         grid pixel ``spacing_mm`` apart); ``transform_points``, ``transform_from``,
@@ -611,7 +608,7 @@ class Section:
         )
         return bool(np.allclose(placed.affine, grid.affine))
 
-    def _to_fixed(self, grid: Image) -> np.ndarray:
+    def _to_fit(self, grid: Image) -> np.ndarray:
         """3x3: pixel centres ``[x, y, 1]`` of *grid* (an image of the section's) to fixed image
         grid pixel centres."""
         to_px = 1.0 / self.spacing_mm
@@ -1014,7 +1011,7 @@ class Section:
         made = position_proposal(self._at, self._record(), position_mm)
         return made if digest is None else replace(made, digest=str(digest))
 
-    def _fixed_grid_image(self) -> np.ndarray:
+    def _fit_grid_image(self) -> np.ndarray:
         from langslice.core.sections.renders import render_slice
         from langslice.core.stack.record_store import FIT_LONG_EDGE
 
@@ -1057,7 +1054,7 @@ class Section:
         from langslice.job.masks import as_section_mask
 
         weight = (
-            _image_weight(self._fixed_grid_image())
+            _image_weight(self._fit_grid_image())
             if tissue is None
             else as_section_mask(tissue, self).inside
         )
@@ -1405,7 +1402,7 @@ class Section:
                         RefusalCode.BAD_ARGUMENT,
                         "matrix is the 2x3 or 3x3 map from raster pixels to native atlas pixels",
                     )
-                fit_matrix = (m3 @ np.linalg.inv(self._to_fixed(from_grid)))[:2]
+                fit_matrix = (m3 @ np.linalg.inv(self._to_fit(from_grid)))[:2]
             else:
                 raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
@@ -1481,7 +1478,7 @@ class Section:
         mapped_xy = native_xy
         mapped_weights = weights
         if from_grid != "fixed":
-            mapped_xy, mapped_weights = self._resample_to_fixed(native_xy, weights, from_grid)
+            mapped_xy, mapped_weights = self._resample_to_fit(record, native_xy, weights, from_grid)
         return map_proposal(
             self._at,
             record,
@@ -1499,8 +1496,9 @@ class Section:
             angles=None if angles is None else (float(angles[0]), float(angles[1])),
         )
 
-    def _resample_to_fixed(
+    def _resample_to_fit(
         self,
+        record: SectionRecord,
         native_xy: Any,
         weights: Any,
         from_grid: str | Image,
@@ -1535,7 +1533,7 @@ class Section:
                     RefusalCode.BAD_ARGUMENT,
                     f"native_xy shape {(rh, rw)} does not match from_grid image shape {expected}",
                 )
-            fit_to_src = np.linalg.inv(self._to_fixed(from_grid))
+            fit_to_src = np.linalg.inv(self._to_fit(from_grid))
         else:
             fit_to_src = pixel_center_map(self.fixed_size, (rw, rh))
         fit_w, fit_h = self.fixed_size

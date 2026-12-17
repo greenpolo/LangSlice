@@ -112,13 +112,13 @@ class Writes:
         ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's name, another shape or
         values.
         """
-        from langslice.job.changing import images
+        from langslice.job.changing import images as ops_images
 
         record = self._records.get(section)
         with self.writing():
             live = self._run.state.by_id(record.id) or record
             given = cast("object", array)
-            return images.add_image(
+            return ops_images.add_image(
                 self._run.job, self._run.workspace, live, str(name), given, note
             )
 
@@ -198,8 +198,9 @@ class Writes:
         then the deformations (each replaces the section's deformation, or, made on top of
         it with ``start="current"``, keeps its steps before its own; a later change to the
         section's placement clears it). *angles* ``(pitch_deg, yaw_deg)`` sets the stack's
-        cutting angles with them, one plane for every section. A proposal made on another
-        job's section refuses the call whole (``BAD_ARGUMENT``).
+        cutting angles with them, one plane for every section: alone, or with every
+        section's position. A proposal made on another job's section refuses the call whole
+        (``BAD_ARGUMENT``).
 
         A proposal made or drawn at a candidate plane (``proposal.at``, an engine's
         candidate) writes that plane too: its position, unless the call holds one for that
@@ -211,8 +212,8 @@ class Writes:
         The answer has one row per proposal, in the order given: ``ok``, or why that
         proposal was not written while the others were: ``STALE_INPUT`` (the section
         changed since the proposal's digest), ``NOT_FOUND``, ``PRECONDITION``. A
-        deformation's row carries the numbers of ``Proposal.summary``. A position or angle
-        that is not finite refuses the call whole, nothing written.
+        deformation's row carries the numbers of ``Proposal.summary``. The call is refused
+        whole, nothing written, for angles given with the positions of only some sections.
         """
         asked = list(proposals)
         here = Path(self._run.job.layout.folder).resolve()
@@ -315,7 +316,7 @@ class Writes:
         if not todo and angles is None:
             return None
         try:
-            positions.checked_request(todo, angles)
+            positions.checked_request(self._run.job, todo, angles)
         except RefusedError as refusal:
             return refusal
         return None

@@ -85,9 +85,7 @@ class Atlas:
         yaw_deg: Any = 0.0,
         sections: Sequence[object] | None = None,
     ) -> AtlasPlanes:
-        """Cut atlas planes at given positions and angles, or at sections' planes.
-
-        Planes through the atlas, cut as the job's sections are
+        """Planes through the atlas, cut as the job's sections are
         (:class:`~langslice.core.atlas.planes.AtlasPlanes`): at *position_mm* (atlas
         millimetres along the slicing axis, the stack's convention) and cutting angles
         *pitch_deg* / *yaw_deg*, each a number for one plane or arrays (broadcast against
@@ -141,9 +139,7 @@ class Atlas:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
     def regions(self, entries: str | int | Iterable[str | int]) -> RegionSet:
-        """Resolve acronyms or ids, optionally one side, into a ``RegionSet``.
-
-        Atlas regions by name (:class:`~langslice.core.atlas.regions.RegionSet`): each of
+        """Atlas regions by name (:class:`~langslice.core.atlas.regions.RegionSet`): each of
         *entries* an acronym or id, descendants included, optionally one hemisphere of the
         animal (``"<acronym>:left"``, ``"<acronym>:right"``). ``regions.ids`` is the
         sorted 1-D ``int64`` union of all entries' ids and ``regions.entries`` holds each
@@ -193,9 +189,7 @@ class Atlas:
         return RegionSet.of(atlas, []).of_ids((sid, None) for sid in kept)
 
     def partition(self, partition: str) -> RegionSet:
-        """A whole-brain partition the atlas publishes, as a ``RegionSet``.
-
-        A partition the atlas publishes of the whole brain, as a
+        """A partition the atlas publishes of the whole brain, as a
         :class:`~langslice.core.atlas.regions.RegionSet`: ``"major_divisions"`` or
         ``"summary_structures"`` (Allen's lists and the same for the Kim and SilvaLab
         mouse atlases). ``RefusedError`` ``NOT_FOUND`` names the atlases that publish one
@@ -236,9 +230,7 @@ class Atlas:
         return averaged_volume(atlas, kind, block_factors(atlas, float(um)))
 
     def reslice(self, plane: SlicePlane, image: Any = "nissl") -> Image:
-        """Reslice an atlas image or the annotation onto *plane* as a moving ``Image``.
-
-        The atlas cut at *plane* (a :class:`~langslice.core.atlas.planes.SlicePlane`,
+        """The atlas cut at *plane* (a :class:`~langslice.core.atlas.planes.SlicePlane`,
         or a ``Section``'s own, ``section.slice_plane``), as an
         :class:`~langslice.core.geometry.image.Image` on the plane's native
         pixels placed in atlas micrometres: the moving image of a
@@ -272,9 +264,7 @@ class Atlas:
 
     @property
     def tree(self) -> Any:
-        """The atlas's region hierarchy (``Ontology``).
-
-        The atlas's region hierarchy
+        """The atlas's region hierarchy
         (:class:`~langslice.core.atlas.ontology.Ontology`): ``parent``,
         ``depth``, ``acronym``, ``name`` and ``colour`` by region id, and
         ``children(id)``, ``descendants(id)``, ``ancestors(id)``,
@@ -351,8 +341,8 @@ class Atlas:
         exclude: RegionSet | str | Iterable[str] = (),
     ) -> Any:
         """The atlas as a differentiable function of 3-D points
-        (:class:`langslice.core.atlas.sampler.AtlasSampler`): *images* scaled to about
-        ``[0, 1]``, ``inside`` the brain, the distance in millimetres to
+        (:class:`langslice.engines.stackfit.AtlasSampler`): *images* read in
+        ``[0, 1]``-ish, ``inside`` the brain, the distance in millimetres to
         each region of *regions*, and with *classes* (a region set, one class
         per entry, such as :meth:`partition`) each point's share of each class,
         at any torch tensor of atlas micrometres, on *device* (the GPU when

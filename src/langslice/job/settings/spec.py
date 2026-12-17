@@ -38,12 +38,13 @@ ANGLE_KEYS: tuple[str, ...] = ("pitch", "yaw")
 NO_TRANSFORM = "A written affine transform is required: give the section a transform first"
 
 
-NO_TRANSFORM_SUPPLIED = (
-    "A written affine transform is required, and this job's transforms were to be supplied "
-    "with it (the transform task is off). Supply them (inputs.transforms; --transforms on "
-    "`langslice job FOLDER init`), or write the section's transform first."
+NO_TRANSFORM_LINEAR_OFF = (
+    "A written affine transform is required, and Linear is off for this job, "
+    "so nothing here writes one. Supply the in-plane transforms with the job "
+    "(inputs.transforms; --transforms on `langslice job FOLDER init`), or "
+    "switch Linear on (task transform) and write the section's transform first."
 )
-"""What a fit says of a section with no written transform when the transform task is off."""
+"""What a fit says of a section with no written transform when Linear is off."""
 
 
 def _degrees(value: Any, where: str) -> float:
@@ -159,7 +160,8 @@ RETIRED_TOP = ("host_preprocessing",)
 
 
 def without_retired(data: Any) -> Any:
-    """*data* without retired setting keys, so older jobs still open."""
+    """*data* without the settings LangSlice no longer has (the submit gate's, a live host's),
+    so jobs made before they were removed still open."""
     if not isinstance(data, dict):
         return data
     kept = {key: value for key, value in data.items() if key not in RETIRED_TOP}
@@ -214,7 +216,7 @@ class PositionSpec(Strict):
         str,
         Field(
             description="The user's notes for the position task, shown to the agent "
-            "with the task (one line each)"
+            "with the task (one line each; PositionSpec.notes)"
         ),
         Cli(metavar="TEXT"),
     ] = ""
@@ -244,7 +246,7 @@ class TransformSpec(Strict):
         str,
         Field(
             description="The user's notes for the transform task, shown to the agent "
-            "with the task (one line each)"
+            "with the task (one line each; TransformSpec.notes)"
         ),
         Cli(metavar="TEXT"),
     ] = ""
@@ -258,7 +260,7 @@ class NonlinearSpec(Strict):
         str,
         Field(
             description="The user's notes for the nonlinear task, shown to the agent "
-            "with the task (one line each)"
+            "with the task (one line each; NonlinearSpec.notes)"
         ),
         Cli(metavar="TEXT"),
     ] = ""
@@ -273,27 +275,28 @@ class Inputs(Strict):
 
     order: Annotated[
         Any,
-        Field(description="Known section order: a JSON file or inline list of filenames"),
+        Field(description="Host-supplied order: a JSON file path or inline JSON list of filenames"),
         Cli(kind="json", metavar="JSON"),
     ] = None
     positions: Annotated[
         Any,
         Field(
-            description="Known section positions: a JSON file or inline mapping of filenames to mm"
+            description="Host-supplied positions: a JSON file path or inline JSON mapping "
+            "filename -> mm"
         ),
         Cli(kind="json", metavar="JSON"),
     ] = None
     angles: Annotated[
         Any,
         Field(
-            description="Known cutting angles: {pitch, yaw} degrees for the whole stack "
+            description="Host-given cutting angles: {pitch, yaw} degrees for the whole stack "
             "(--pitch, --yaw), or {filename: {pitch, yaw}} per section (--section-angles)"
         ),
     ] = None
     orientation: Annotated[
         Any,
         Field(
-            description="Known orientations: a JSON file or inline mapping of "
+            description="Host-supplied orientation: JSON file or inline mapping of "
             'filenames to {"flip": true|false, "rotation_deg": 0|90|180|270}'
         ),
         Cli(kind="json", metavar="JSON"),
@@ -301,8 +304,8 @@ class Inputs(Strict):
     transforms: Annotated[
         Any,
         Field(
-            description="Known in-plane transforms: a JSON file or inline mapping of "
-            "filenames to saved transform records"
+            description="Host-supplied calibrated linear transforms: JSON file or "
+            "inline mapping of filenames to saved transform records"
         ),
         Cli(kind="json", metavar="JSON"),
     ] = None
@@ -336,7 +339,7 @@ class Inputs(Strict):
     ] = None
     channel_names: Annotated[
         Any,
-        Field(description="The names of the image files' channels, in order"),
+        Field(description="The names of the image files' channels, in order (a host's)"),
     ] = None
     cells: Annotated[
         Any,
@@ -451,8 +454,8 @@ class JobSpec(Strict):
     force_view: Annotated[
         bool,
         Field(
-            description="make_image, set_landmarks and landmark_triangulation always "
-            "return their picture: their view argument is not offered"
+            description="The change and fitting tools always return their picture: "
+            "their view argument is not offered (JobSpec.force_view)"
         ),
         Cli(),
     ] = False
@@ -529,7 +532,7 @@ class JobSpec(Strict):
         """Return what a fit says of a section with no written transform (:data:`NO_TRANSFORM`)."""
         if self.has("transform"):
             return NO_TRANSFORM
-        return NO_TRANSFORM_SUPPLIED
+        return NO_TRANSFORM_LINEAR_OFF
 
     @property
     def thickness_mm(self) -> float | None:

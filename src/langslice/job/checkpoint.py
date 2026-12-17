@@ -37,7 +37,7 @@ def state_from_file(data: JsonObject, path: str | os.PathLike[str]) -> Stack:
 
 
 class Checkpoints:
-    """Write the state file and schedule the files derived from it.
+    """Write the state file, then tell the observers.
 
     The files derived from the state are written as the outermost hold of *lock* ends;
     *persist* False writes nothing; *seen* is the state file's stamp taken before it was
@@ -68,7 +68,7 @@ class Checkpoints:
         return str(self._layout.state_file)
 
     def write(self) -> None:
-        """Write the state (atomically, versioned) and mark its derived files due.
+        """Write the state (atomically, versioned), then tell every observer.
 
         ``registration.json`` (:func:`langslice.job.exports.public_files.write_registration`;
         a failure there is logged, never raised) and the landmark files follow once, as the

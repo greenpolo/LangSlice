@@ -292,7 +292,7 @@ def _write_script(project_folder: Path) -> Path:
 
 @dataclass(frozen=True)
 class QuPath:
-    """Each placed section's atlas regions as QuPath annotations.
+    """Each placed section's atlas regions as QuPath annotations (see the module text).
 
     Attributes
     ----------

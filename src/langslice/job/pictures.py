@@ -294,9 +294,7 @@ class Pictures:
         return made
 
     def caption(self, picture: Any, text: str, *, sections: Sequence[object] = ()) -> Picture:
-        """Add a caption band with *text* below *picture*.
-
-        *picture* (a :class:`~langslice.job.picture.Picture`, or a PIL image or array of
+        """*picture* (a :class:`~langslice.job.picture.Picture`, or a PIL image or array of
         your own) with *text* in a caption band below it: pictures reach a model as bare
         attachments, so what one shows is said in the picture, and in the caption its entry
         in the reply's ``pictures`` carries. The captioned picture keeps what *picture*
@@ -408,9 +406,7 @@ class Pictures:
         borders: bool = False,
         min_area_px: int | None = None,
     ) -> Picture:
-        """Write atlas region acronyms into a placement picture.
-
-        *picture* (a placement picture: ``section.overlay``'s, a ``look`` reply's, a saved
+        """*picture* (a placement picture: ``section.overlay``'s, a ``look`` reply's, a saved
         one) with each atlas region's acronym written in it, once per part large enough
         (*min_area_px*): the regions of *regions* (a ``RegionSet`` or names), else the
         atlas's at *depth* (None: the overlay's own depth), each label under it read from
@@ -481,9 +477,7 @@ class Pictures:
         return made[0]
 
     def masks(self, section: Any, mask: Any = None, atlas_mask: Any = None) -> Picture:
-        """Draw a section's mask beside its atlas plane's mask, both hatched.
-
-        *section* with its :class:`~langslice.job.masks.SectionMask` hatched beside its
+        """*section* with its :class:`~langslice.job.masks.SectionMask` hatched beside its
         native atlas plane with its :class:`~langslice.job.masks.AtlasMask` hatched, so the
         two can be seen to match; not saved (:meth:`show` saves it).
         """

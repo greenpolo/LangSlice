@@ -120,8 +120,8 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   plausibility flags; and the positioning picture's smallest ruler margin
   and span. A fit's reply reports its engine numbers at the job's
   scale (`core/atlas/brain_size.py`).
-- **`view`.** `make_image`, `set_landmarks` and `landmark_triangulation`
-  return a picture of the result unless called with `view` false. A job with
+- **`view`.** Every tool that changes the registration returns a picture of
+  the result unless called with `view` false. A job with
   [`force_view`](settings.md#pictures) does not offer `view`, so the
   pictures always come.
 - **Saving.** Every write is one step of the job's history and is saved at once.
@@ -294,7 +294,8 @@ cells makes counting that channel's cells by region circular
 pixels gets a new file (`<name>.2.png`), so undo finds the old one.
 
 
-**Details.** `preprocessed` is made once on the working
+**Details.** For a job whose host sends preprocessing settings,
+`preprocessed` is the host's channel blend. It is made once on the working
 copy and saved as its file; from then on every reader (the fits, the image
 model, `look`, zooms) reads that file, resized to the size it works
 at, so a fit reply's file and digest are exactly what the engine read.

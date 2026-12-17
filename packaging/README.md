@@ -17,14 +17,14 @@ installation, not an editable checkout.
 ```bash
 python -m pip install build
 python -m build --wheel
-python packaging/check_wheel.py dist/langslice-*.whl
-python -m pip install dist/langslice-*.whl
+python packaging/check_wheel.py dist/langslice-0.2.1-py3-none-any.whl
+python -m pip install dist/langslice-0.2.1-py3-none-any.whl
 langslice version
 ```
 
 The package workflow builds and audits the wheel, installs it in an isolated
-Python environment on Linux, Windows and macOS, runs the installed
-commands outside the repository and uploads the wheel as a CI artifact. The
+Python environment on Linux, Windows, and macOS, and runs the installed
+commands outside the repository, and uploads the wheel as a CI artifact. The
 audit checks package boundaries, required modules and browser assets, and the
 console entry point.
 
