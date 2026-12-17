@@ -87,6 +87,12 @@ installation.
   and a metric as a finding. Metrics are secondary diagnostics.
 - The built-in agent's rules are in `src/langslice/agent/AGENTS.md`,
   the window's in `src/langslice/gui/AGENTS.md`.
+- Names use image registration's own terms, as ANTs, ITK and the
+  registration literature use them: fixed and moving image, fixed (reference)
+  image space, transform, affine, displacement field, initial transform,
+  resample, warp, metric, label image, Jacobian determinant, folding. A name
+  is never coined where the field has one; a LangSlice-only idea (a section's
+  placement, a proposal) gets a plain name that says what it is.
 - New code follows `STYLE.md`. ruff (100 columns), basedpyright (standard mode)
   and import-linter run with no baseline: a finding is fixed in the code, never
   waived and never answered with a new lint rule where the design is what is

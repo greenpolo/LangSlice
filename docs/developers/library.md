@@ -248,27 +248,31 @@ caption band, `region` (an acronym, optionally with a side) zooms on that
 region's whole extent on an overlay instead. `picture` is a `Picture` (saved
 first when it is not) or a saved picture's number.
 
-### A fit in your own code: one grid
+### A registration in your own code: the fixed image space
 
-`section.grid(size=None, square=False, images=("preprocessed",), atlas=("nissl",), start="linear")`
-returns a `FitGrid`: the section images (`grid.images`) and the atlas images
-(`grid.atlas`) as float32 `(H, W)` arrays on one grid over the whole section,
-the atlas read through the section's linear placement (`start="current"` adds
-its deformation), with the atlas's region ids (`grid.labels`). The grid is the
+`section.fixed_space(size=None, square=False, fixed=("preprocessed",), moving=("nissl",), initial_transform=None)`
+returns a `FixedSpace`: the section's fixed image space (its reference image,
+`space.reference`), with the section images (`space.fixed`) and the atlas
+images resampled into it through the initial transform (`space.moving`) as
+float32 `(H, W)` arrays, and the atlas's label image resampled the same way
+(`space.labels`). The initial transform is the section's linear placement, or
+with its deformation (`initial_transform="current"`). The space is the
 section's fit grid, or `size` pixels on the long edge; `square=True` pads the
-short side, so the grids of several sections stack into one batch.
-`grid.mask(m)` puts a `SectionMask` or an `AtlasMask` (`AtlasMask.damage(s)`,
-regions) on the grid.
+short side, so the spaces of several sections stack into one batch.
+`space.mask(m)` resamples a `SectionMask` or an `AtlasMask`
+(`AtlasMask.damage(s)`, regions) into the space.
 
-A fit returns, per grid pixel `p = (x, y)`, the grid point the atlas is read
-at: `grid.proposal(affine=A)` for `A @ (x, y, 1)` (2x3, grid pixels),
-`grid.proposal(displacement=u)` for `p + u(p)` (`(H, W, 2)`, `(dx, dy)`
-pixels), or both for `A @ (x, y, 1) + u(p)`: torch's `grid_sample`
-convention in pixels. The proposal is the section's result, not written: an
-affine alone its in-plane transform, with a displacement the whole map as its
-deformation, its inverse computed by LangSlice and its fold numbers in the
-record's diagnostics. `unfold=True` smooths a displacement that folds with
-widening Gaussians until no pixel shrinks below 5% of its area. A grid made
+A registration returns, per pixel `p = (x, y)` of the space, the point the
+moving image is sampled at: `space.proposal(affine=A)` for `A @ (x, y, 1)`
+(2x3, pixels of the space), `space.proposal(displacement_field=u)` for
+`p + u(p)` (`(H, W, 2)`, `(dx, dy)` pixels), or both for
+`A @ (x, y, 1) + u(p)`: torch's `grid_sample` convention in pixels. The
+proposal is the section's result, not written: an affine alone its in-plane
+transform, with a displacement field the whole transform as its deformation,
+its inverse computed by LangSlice and its folding (the share of pixels with a
+Jacobian determinant of 0 or less) in the record's diagnostics.
+`unfold=True` smooths a folding displacement field with widening Gaussians
+until every Jacobian determinant is at least 5% of the median. A space made
 before a write is stale after it (`STALE_INPUT` at `job.write`).
 
 ### A worked example
