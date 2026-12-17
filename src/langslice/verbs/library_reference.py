@@ -285,7 +285,8 @@ def library_text(folder: str) -> str:
             FIXED_SPACE,
         ),
         *group(
-            "langslice.SectionMask (a mask on a section's fixed image grid)",
+            "langslice.SectionMask (on the fixed image grid; reads as a bool array, "
+            "and a bool array does wherever a mask does)",
             SectionMask,
             SECTION_MASK,
         ),

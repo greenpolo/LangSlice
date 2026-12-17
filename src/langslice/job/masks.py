@@ -53,6 +53,12 @@ def _shape(section: Section) -> tuple[int, int]:
 class SectionMask:
     """A set of the section's pixels on its fixed image grid: what a fit compares.
 
+    It is used as its pixels wherever an array is: ``np.asarray(mask)``, ``image[mask]``,
+    ``np.count_nonzero(mask)`` and every numpy function read it as a bool array (the pixels at
+    least half in it; ``weights`` holds a soft mask's 0..1 values). ``|``, ``&``, ``-`` and
+    ``~`` keep it a mask, with a bool array of the grid's shape on either side. Anywhere a
+    mask is taken, a plain bool array on the fixed image grid does as well.
+
     Attributes
     ----------
     section_id
@@ -288,21 +294,58 @@ class SectionMask:
                 f"masks of different sections: {self.section_id} and {other.section_id}",
             )
 
-    def __or__(self, other: SectionMask) -> SectionMask:
-        self._same(other)
-        return self._made(
-            np.maximum(self.weights, other.weights), f"{self.source} | {other.source}"
-        )
+    def _other(self, other: Any) -> SectionMask:
+        if isinstance(other, SectionMask):
+            self._same(other)
+            return other
+        held = np.asarray(other)
+        if held.shape != self.shape:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"a mask of {self.section_id} combines with an array of its fixed image grid, "
+                f"{self.shape}; got {held.shape}",
+            )
+        return replace(self, weights=np.clip(held.astype(np.float32), 0.0, 1.0), source="array")
 
-    def __and__(self, other: SectionMask) -> SectionMask:
-        self._same(other)
-        return self._made(
-            np.minimum(self.weights, other.weights), f"{self.source} & {other.source}"
-        )
+    def __or__(self, other: Any) -> SectionMask:
+        held = self._other(other)
+        return self._made(np.maximum(self.weights, held.weights), f"{self.source} | {held.source}")
 
-    def __sub__(self, other: SectionMask) -> SectionMask:
-        self._same(other)
-        return self._made(self.weights * (1.0 - other.weights), f"{self.source} - {other.source}")
+    __ror__ = __or__
+
+    def __and__(self, other: Any) -> SectionMask:
+        held = self._other(other)
+        return self._made(np.minimum(self.weights, held.weights), f"{self.source} & {held.source}")
+
+    __rand__ = __and__
+
+    def __sub__(self, other: Any) -> SectionMask:
+        held = self._other(other)
+        return self._made(self.weights * (1.0 - held.weights), f"{self.source} - {held.source}")
+
+    def __array__(self, dtype: Any = None, copy: bool | None = None) -> np.ndarray:
+        held = self.inside if dtype is None else self.inside.astype(dtype)
+        return held.copy() if copy else held
+
+    def __array_ufunc__(self, ufunc: Any, method: str, *inputs: Any, **kwargs: Any) -> Any:
+        plain = tuple(one.inside if isinstance(one, SectionMask) else one for one in inputs)
+        return getattr(ufunc, method)(*plain, **kwargs)
+
+    def __array_function__(self, func: Any, types: Any, args: Any, kwargs: Any) -> Any:
+        return func(*_inside(args), **_inside(kwargs))
+
+    def __getitem__(self, key: Any) -> Any:
+        return self.inside[key]
+
+    @property
+    def dtype(self) -> np.dtype:
+        """``bool``: the mask read as an array."""
+        return np.dtype(bool)
+
+    @property
+    def ndim(self) -> int:
+        """2: the mask read as an array."""
+        return 2
 
     def __invert__(self) -> SectionMask:
         return self._made(1.0 - self.weights, f"~({self.source})")
@@ -407,6 +450,18 @@ class SectionMask:
             )
         except ValueError as exc:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+
+
+def _inside(value: Any) -> Any:
+    """*value* with every :class:`SectionMask` in it, nested in lists, tuples and dicts, as its
+    bool pixels."""
+    if isinstance(value, SectionMask):
+        return value.inside
+    if isinstance(value, list | tuple):
+        return type(value)(_inside(one) for one in value)
+    if isinstance(value, dict):
+        return {key: _inside(one) for key, one in value.items()}
+    return value
 
 
 def as_section_mask(mask: Any, section: Section) -> SectionMask:
