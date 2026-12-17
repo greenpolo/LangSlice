@@ -1,7 +1,7 @@
 """Every picture the model was shown, saved in the job folder with its layers.
 
 Per picture, one folder ``<seq>_<tool>[_<mode>]`` (``seq`` zero-padded, one
-number per picture across the job's life)."""
+number per picture across the job's life):"""
 
 from __future__ import annotations
 
@@ -242,7 +242,7 @@ class Shown:
 
 
 class ViewStore:
-    """The job folder's saved pictures."""
+    """The job folder's saved pictures (see the module text)."""
 
     def __init__(self, layout: JobLayout) -> None:
         self.layout = layout
@@ -550,7 +550,7 @@ class DiscardedViews(ViewStore):
 
     It reads the pictures the job folder already holds and indexes the ones drawn in
     this process in memory, numbered after them; the newest :data:`KEPT_PICTURES` keep
-    the picture itself (``PictureRecord.picture``).
+    the picture itself (``PictureRecord.image``).
     """
 
     KEPT_PICTURES = 24

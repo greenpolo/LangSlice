@@ -92,10 +92,10 @@ def warp_from_map(
     (:func:`trial_placement`, *start* ``linear`` only) and is written only once the section is
     at that plane.
 
-    Refused (nothing built): ``NOT_FOUND``; ``PRECONDITION`` (no position or usable
-    transform); ``BAD_ARGUMENT`` (a map not a finite float array of the grid's shape with two
-    channels; bad *weights*; a bad *start*; ``current`` on a section that holds no
-    deformation); ``IO_ERROR``.
+    Refused (nothing built): ``NOT_FOUND``; ``PRECONDITION`` (no position or usable transform,
+    or ``current`` on a section that holds no deformation); ``BAD_ARGUMENT`` (a map not a finite
+    float array of the grid's shape with two channels; bad *weights*; a bad *start*);
+    ``IO_ERROR``.
     """
     state = job.state
     record = named_section(state, section)

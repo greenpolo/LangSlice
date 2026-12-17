@@ -203,6 +203,10 @@ class SectionHistories:
         self._cache[path] = (stamp, rows)
         return rows
 
+    def row(self, section_id: str, seq: int) -> Row | None:
+        """Return line *seq* of a section's history; None without it."""
+        return next((row for row in self.rows(section_id) if row.seq == seq), None)
+
     def number(self, section_id: str, digest: str | None) -> int | None:
         """Return the number the history gives the registration *digest*; None if unnumbered."""
         for row in self.registrations(section_id):

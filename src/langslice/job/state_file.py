@@ -275,8 +275,8 @@ def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
     return Checkpoint(fields, tuple(migrations), notice)
 
 
-def read_stack(data: Mapping[str, Any]) -> Stack:
-    """The stack a ``state.json`` holds, read without opening the job.
+def viewer_stack(data: Mapping[str, Any]) -> Stack:
+    """The stack a ``state.json`` holds, read as a viewer reads it.
 
     An older format's file is read as the current one in memory; nothing is written.
     ``ValueError`` for a format that is not read, or a state that does not load.

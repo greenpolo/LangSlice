@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from langslice.core.tool_kinds import GROUPS as GROUPS
 from langslice.core.tool_kinds import Group, Kind
 
 

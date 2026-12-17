@@ -1,8 +1,7 @@
 """A job's registrations as QUINT JSON (QuickNII / VisuAlign), and back.
 
-The QUINT anchoring vector ``[ox, oy, oz, ux, uy, uz, vx, vy, vz]`` places a 2-D
-section image in the 3-D atlas: ``o`` is its top-left corner, ``u`` and ``v`` its
-width and height axes."""
+The QUINT anchoring vector ``[ox, oy, oz, ux, uy, uz, vx, vy, vz]`` defines
+how a 2-D section image maps into a 3-D atlas reference volume:"""
 
 from __future__ import annotations
 
@@ -109,7 +108,7 @@ class SliceExport:
 
 @dataclass
 class QUINTExport:
-    """Top-level QUINT JSON structure."""
+    """Top-level QUINT / ABBA JSON structure."""
 
     target: str
     slices: list[SliceExport]

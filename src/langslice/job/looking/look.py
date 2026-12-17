@@ -211,7 +211,7 @@ def _under_registrations(
     registrations: Mapping[str, Any],
 ) -> tuple[Any, list[str], tuple[tuple[str, int, bool], ...]]:
     """A state copy with each named section under its registration, the ids to draw, the notes."""
-    from langslice.job.changing.registrations import entry_for
+    from langslice.job.changing import registrations as ops_registrations
 
     if mode not in UNDER_MODES:
         raise RefusedError(
@@ -222,7 +222,7 @@ def _under_registrations(
     trial = copy.deepcopy(job.state)
     shown: list[tuple[str, int, bool]] = []
     for ref, number in registrations.items():
-        record, entry, held = entry_for(job, ref, cast("object", number))
+        record, entry, held = ops_registrations.entry_for(job, ref, cast("object", number))
         if ids and record.id not in ids:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,

@@ -1061,7 +1061,8 @@ class Abba:
     landmarks
         The most landmark pairs per warp, 16 to :data:`MAX_POINTS` (1089,
         the default: about 2.5 um from the deformation at the median);
-        fewer follow it less closely (100 pairs: about 45 um).
+        fewer follow it less closely (331CTX: 100 about 45 um, 16 about
+        140 um, more than its warps move the tissue).
     """
 
     name: str
@@ -1115,7 +1116,7 @@ class Abba:
             typical = statistics.median(row["median"] for row in errors.values())
             message += (
                 f", {len(errors)} with their warp (at most {self.landmarks}"
-                f" landmarks, {typical:.0f} um from LangSlice's at the median)"
+                f" landmarks, {typical:.0f} µm from LangSlice's at the median)"
             )
         if placed.persist:
             with atomic_file(target) as handle:

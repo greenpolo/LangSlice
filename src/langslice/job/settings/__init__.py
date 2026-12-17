@@ -1,1 +1,1 @@
-"""The job's settings (``JobSpec``), their command-line flags and the tool table."""
+"""The job's form: the people-facing labels of tools and tasks."""

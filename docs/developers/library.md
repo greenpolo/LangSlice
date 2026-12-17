@@ -290,11 +290,11 @@ section = job.section(sid)
 read = section.digest                                # marks this read of the section
 w, h = section.fixed_size
 to_native = section.fixed_to_moving                    # 2x3: fixed image grid px -> native atlas px (current placement)
-template = job.atlas.reslice(section.slice_plane, "template").array     # the atlas plane, native px
+template = np.asarray(job.atlas.reslice(section.slice_plane, "template"))     # the atlas plane, native px
 atlas_on_grid = cv2.warpAffine(template.astype(np.float32), to_native, (w, h),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
 
-fixed = sitk.GetImageFromArray(section.image("preprocessed").array)     # the section, fixed image grid
+fixed = sitk.GetImageFromArray(np.asarray(section.image("preprocessed")))     # the section, fixed image grid
 moving = sitk.GetImageFromArray(atlas_on_grid.astype(np.float32))       # the atlas, same grid
 reg = sitk.ImageRegistrationMethod()
 reg.SetMetricAsMattesMutualInformation(32)           # stain and template differ in brightness
@@ -1113,8 +1113,8 @@ deconvolution of a brightfield stain, a cell-density map, an edge map) with
 `c.writes.add_image(id, name, array, note="")`: `array` is `(H, W)` on the
 section's working grid in the image file's orientation, before the section's
 quarter turn and flip. Compute it from
-`job.section(id).raster(name, oriented=False).array[..., 0]` (one channel) or
-`job.section(id).raster(raw=True, oriented=False).array` (the working copy as
+`job.section(id).raster(name, oriented=False)[..., 0]` (one channel) or
+`job.section(id).raster(raw=True, oriented=False)` (the working copy as
 read, `(H, W, 3)`), which are in that frame; never from an oriented `raster()`,
 which is turned and flipped as the section is (a flipped section's oriented
 raster handed back would be a mirror image). It is `uint8`, or floats from 0
@@ -1127,7 +1127,7 @@ haematoxylin channel, for example:
 ```python
 from skimage.color import rgb2hed
 
-rgb = job.section(sid).raster(raw=True, oriented=False).array  # file orientation, working size
+rgb = np.asarray(job.section(sid).raster(raw=True, oriented=False))  # file orientation, working size
 hema = rgb2hed(rgb)[..., 0]
 hema = (hema - hema.min()) / (hema.max() - hema.min())
 c.writes.add_image(sid, "hema", hema, note="haematoxylin, skimage rgb2hed")

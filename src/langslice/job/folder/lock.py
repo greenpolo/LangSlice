@@ -81,7 +81,7 @@ class _Gate:
 
 
 class FolderLock:
-    """The write lock of one job folder."""
+    """The write lock of one job folder (see the module text)."""
 
     def __init__(self, folder: Path, timeout: float = LOCK_TIMEOUT_S) -> None:
         self.path = Path(folder) / LOCK_FILE
