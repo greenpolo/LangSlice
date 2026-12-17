@@ -123,13 +123,31 @@ def section_image(
 
 
 def _halved_image(channels: np.ndarray) -> np.ndarray:
-    """Each channel's 2x2 means (an odd last row or column left out), in its sample type."""
+    """Each channel's 2x2 means (an odd last row or column left out), in its sample type, whole
+    numbers rounded half to even."""
     rows, cols = channels.shape[1] // 2, channels.shape[2] // 2
-    blocks = channels[:, : 2 * rows, : 2 * cols].reshape(len(channels), rows, 2, cols, 2)
-    means = blocks.mean(axis=(2, 4), dtype=np.float64)
-    if np.issubdtype(channels.dtype, np.integer):
+    cut = channels[:, : 2 * rows, : 2 * cols]
+    integer = np.issubdtype(channels.dtype, np.integer)
+    if integer and channels.dtype.itemsize <= 2:
+        return _halved_small_integers(cut)
+    means = cut.reshape(len(channels), rows, 2, cols, 2).mean(axis=(2, 4), dtype=np.float64)
+    if integer:
         means = np.rint(means)
     return means.astype(channels.dtype)
+
+
+def _halved_small_integers(cut: np.ndarray) -> np.ndarray:
+    """:func:`_halved_image` of samples of at most 16 bits, from each block's integer sum: a
+    quarter of it rounds up at a remainder of 3, and at 2 when the quotient is odd (so the
+    result is even), all in one pass of integers instead of a float mean."""
+    wide = np.uint16 if cut.dtype == np.uint8 else np.int32
+    total = np.add(cut[:, 0::2, 0::2], cut[:, 0::2, 1::2], dtype=wide)
+    total += cut[:, 1::2, 0::2]
+    total += cut[:, 1::2, 1::2]
+    total += (total >> 2) & 1
+    total += 1
+    total >>= 2
+    return total.astype(cut.dtype)
 
 
 def _levels(base: np.ndarray, halve: Any) -> list[np.ndarray]:
@@ -230,15 +248,25 @@ class RegionValues:
 
 def region_values(regions: np.ndarray, left: np.ndarray) -> RegionValues:
     """Number each (atlas id, hemisphere) of *regions* from 1, in the order of the ids, left
-    before right; 0 stays 0."""
-    keys = np.where(regions > 0, regions.astype(np.int64) * 2 + (~left).astype(np.int64), 0)
-    present, compact = np.unique(keys, return_inverse=True)
-    kept = present[present > 0]
-    numbers = np.zeros(len(present), dtype=np.int64)
-    numbers[present > 0] = np.arange(1, len(kept) + 1)
+    before right; 0 stays 0.
+
+    Each pixel is its id's place among the ids present, twice that or one more for the right
+    hemisphere; the numbers are counted over those few places, not sorted over the pixels.
+    """
+    ids = np.unique(regions)
+    places = np.searchsorted(ids, regions)
+    places *= 2
+    places += ~left
+    present = np.bincount(places.ravel(), minlength=2 * len(ids)) > 0
+    if ids[0] == 0:
+        present[:2] = False
+    kept = np.flatnonzero(present)
+    numbers = np.cumsum(present)
+    numbers[~present] = 0
     dtype = np.uint16 if len(kept) <= np.iinfo(np.uint16).max else np.uint32
-    values = numbers[compact.reshape(regions.shape)].astype(dtype)
-    return RegionValues(values, kept // 2, kept % 2 == 0)
+    return RegionValues(
+        numbers.astype(dtype)[places], ids[kept // 2].astype(np.int64), kept % 2 == 0
+    )
 
 
 def _image_label(placed: Placed, numbered: RegionValues) -> dict[str, Any]:
