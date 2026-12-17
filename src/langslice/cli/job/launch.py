@@ -20,13 +20,11 @@ from langslice.verbs.descriptions.door_text import (
     MCP_SERVED,
     ONE_ROLE,
     PERSON_INSTRUCTIONS,
-    TIME_BY_PACE,
     folder_slots,
     opening_line,
     review_lines,
     scripting,
     status_and_notes,
-    time_span,
     untouched,
 )
 from langslice.verbs.descriptions.statement import StatementFacts, statement
@@ -100,13 +98,10 @@ def launch_prompt(
     instructions: str = "",
     atlas_loader: Any = None,
     library: str | Path | None = None,
-    pace: str = "balanced",
-    time_minutes: int | None = None,
 ) -> str:
     """The prompt that launches a registering agent on its brains, one or several: the role line,
     the statement, each brain's opening pages, notes, open review comments and status, the MCP
-    tools, the paragraph on scripts, the person's *instructions* and, for a ``quick`` or ``long``
-    *pace*, the time it is measured against (*time_minutes*).
+    tools, the paragraph on scripts and the person's *instructions*.
 
     *folders* are the brains' job folders; each goes by the name the MCP server gives it when
     opened in this order. *own* is the agent's own folder: its Python environment (made first when
@@ -166,8 +161,6 @@ def launch_prompt(
         lines += ["", paragraph]
         if instructions.strip():
             lines += ["", PERSON_INSTRUCTIONS, instructions.strip()]
-        if pace in TIME_BY_PACE and time_minutes is not None:
-            lines += ["", TIME_BY_PACE[pace].format(span=time_span(time_minutes))]
         return "\n".join(lines)
     finally:
         for session in brains.held.values():

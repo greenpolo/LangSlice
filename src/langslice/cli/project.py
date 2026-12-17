@@ -38,7 +38,7 @@ COMMANDS = {
     "[--exports quint,dmc-brainmap,abba,qupath,fiji,napari] "
     "[--programs claude-code,codex,antigravity]",
     "assign": "give a brain to an agent (made when new): assign BRAIN --agent NAME "
-    "[--model M] [--effort E] [--pace quick|balanced|long|custom] [--time-minutes N]",
+    "[--model M] [--effort E]",
     "prepare": "make or continue each brain's job folder from the project",
     "launch": "prepare the agents' brains and write each agent's launch prompt (a brain "
     "no agent has is left out): launch [--agent NAME]",
@@ -97,8 +97,6 @@ def _parser(command: str) -> argparse.ArgumentParser:
         p.add_argument("--agent", required=True)
         p.add_argument("--model")
         p.add_argument("--effort")
-        p.add_argument("--pace", choices=("quick", "balanced", "long", "custom"))
-        p.add_argument("--time-minutes", type=int)
     return p
 
 
@@ -178,13 +176,10 @@ def _assign(project: Project, args: argparse.Namespace) -> Project:
     if args.brain not in project.brains:
         raise KeyError(args.brain)
     project = projects.assign(project, args.brain, args.agent)
-    extra = {
-        key: getattr(args, key)
-        for key in ("model", "effort", "pace", "time_minutes")
-        if getattr(args, key) is not None and getattr(args, key) != ""
-    }
+    extra = {key: getattr(args, key) for key in ("model", "effort") if getattr(args, key)}
     if extra:
-        project = projects.set_agent(project, args.agent, **extra)
+        agent = project.agents[args.agent].model_copy(update=extra)
+        project = project.model_copy(update={"agents": {**project.agents, args.agent: agent}})
     return project
 
 
@@ -258,8 +253,6 @@ def agent_prompt(folder: Path, project: Project, agent: str, *, atlas_loader: An
         instructions=project.instructions,
         atlas_loader=atlas_loader,
         library=library,
-        pace=project.agents[agent].pace,
-        time_minutes=project.agents[agent].time_minutes,
     )
 
 
@@ -303,8 +296,6 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
             "brains": held.brains,
             "model": held.model,
             "effort": held.effort,
-            "pace": held.pace,
-            "time_minutes": held.time_minutes,
             "library": str(package_folder(layout.folder)),
             "prompt": prompt,
             "prompt_file": str(saved),

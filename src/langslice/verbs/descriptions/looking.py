@@ -251,8 +251,7 @@ STATUS = ToolDescription(
         "angles, what the run asks you to change). Writes nothing."
         "\n\n"
         "A section's id is its filename, the same in status, look, zoom and submit. While "
-        "nothing is placed, the reply says so in one line instead of listing every row. When "
-        "the person set aside a time for the work, time gives the time spent against it."
+        "nothing is placed, the reply says so in one line instead of listing every row."
     ),
 )
 

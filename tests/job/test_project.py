@@ -17,9 +17,7 @@ from langslice.job.project import (
     StaleProject,
     add_images,
     add_unsorted,
-    agent_folder,
     assign,
-    brain_folder,
     brain_spec,
     move_images,
     new_project,
@@ -34,7 +32,6 @@ from langslice.job.project import (
     set_agent,
     set_brain,
     set_project,
-    time_spent,
     unassign,
     unassigned,
     unknown_pixel_sizes,
@@ -289,32 +286,3 @@ def test_pixel_sizes_naming_a_file_the_brain_lacks_are_a_problem(tmp_path: Path)
     assert problems(partial) == []
     typo = set_brain(project, "M14", pixel_size_um={"M14_s01.png": 2.0})
     assert problems(typo) == ["brain M14: pixel sizes name files it lacks: M14_s01.png"]
-
-
-def test_an_agents_time_is_its_own_setting_and_status_counts_from_its_latest_launch(
-    tmp_path: Path,
-) -> None:
-    files = _touch(tmp_path, "A_s001.tif", "A_s002.tif")
-    project = assign(add_images(Project(name="p"), files), "A", "agent-1")
-    with pytest.raises(ValueError):
-        set_agent(project, "agent-1", time_minutes=0)
-    with pytest.raises(ValueError, match="needs time_minutes"):
-        set_agent(project, "agent-1", pace="quick")
-    folder = tmp_path / "experiment"
-    folder.mkdir()
-    write_project(folder, project)
-    job = brain_folder(folder, "A")
-    assert time_spent(job, 0.0) is None
-    write_project(folder, set_agent(read_project(folder), "agent-1", time_minutes=90))
-    assert read_project(folder).agents["agent-1"].pace == "balanced"
-    write_project(folder, set_agent(read_project(folder), "agent-1", pace="long"))
-    assert read_project(folder).agents["agent-1"].time_minutes == 90
-    assert time_spent(job, 0.0) is None
-    launches = agent_folder(folder, "agent-1") / "logs" / "launches"
-    launches.mkdir(parents=True)
-    prompt = launches / "000001_register.md"
-    prompt.write_text("launch", encoding="utf-8")
-    spent = time_spent(job, prompt.stat().st_mtime + 30 * 60)
-    assert spent is not None
-    assert round(spent.elapsed_minutes) == 30 and spent.target_minutes == 90
-    assert time_spent(tmp_path / "elsewhere", 0.0) is None
