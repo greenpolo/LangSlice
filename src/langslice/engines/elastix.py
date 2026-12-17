@@ -10,7 +10,6 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -28,6 +27,7 @@ from langslice.core.geometry.registration import (
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
 from langslice.engines.stain import FIT_THREADS, MUTUAL_INFORMATION_BINS, RANDOM_SEED
 from langslice.runtime import executor
+from langslice.runtime.files import scratch_folder
 from langslice.runtime.machine import cpu_cores, global_threads
 from langslice.runtime.slots import turn
 
@@ -114,10 +114,10 @@ def stopped_message(log: str, raised: str) -> str:
 
 def registered(method: Any) -> ParameterObject:
     """Run *method* and return its transform parameters; a failed run raises ``RuntimeError``."""
-    with TemporaryDirectory(prefix="langslice-elastix-") as scratch:
+    with scratch_folder("langslice-elastix-") as scratch:
         method.SetLogToConsole(False)
         method.SetLogToFile(True)
-        method.SetOutputDirectory(scratch)
+        method.SetOutputDirectory(str(scratch))
         method.SetLogFileName(STOPPED.log_name)
         try:
             method.UpdateLargestPossibleRegion()
@@ -496,10 +496,10 @@ class ElastixBSplineRegistration:
         with turn("cpu", FIT_THREADS), global_threads(itk.MultiThreaderBase, FIT_THREADS):
             elastix, moving_itk = _method(grid, parameter_object, pairs)
             transform = registered(elastix)
-            with TemporaryDirectory(prefix="langslice-transformix-") as scratch:
+            with scratch_folder("langslice-transformix-") as scratch:
                 displacement = np.asarray(
                     itk.transformix_deformation_field(
-                        moving_itk, transform, output_directory=scratch
+                        moving_itk, transform, output_directory=str(scratch)
                     ),
                     dtype=np.float32,
                 )
