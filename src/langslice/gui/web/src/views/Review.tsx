@@ -43,7 +43,7 @@ export function Review({ start, onClose }: { start: string | null; onClose: () =
       <header className="review-bar">
         <button className="ghost-button" onClick={() => flip(-1)} aria-label="Previous section">‹</button>
         <span className="review-name" title={row.id}>{short(row.id)}</span>
-        {typeof row.position_mm === 'number' && <span className="review-where">{row.position_source === 'initial' && 'Initial · '}{row.position_mm.toFixed(2)} mm</span>}
+        {typeof row.position_mm === 'number' && <span className="review-where">{row.position_source === 'initial' && 'Not placed · '}{row.position_mm.toFixed(2)} mm</span>}
         <span className="review-count">{index + 1} of {rows.length}</span>
         <button className="ghost-button" onClick={() => flip(1)} aria-label="Next section">›</button>
         <span className="review-hint">Drag to add a comment · ← → change section</span>

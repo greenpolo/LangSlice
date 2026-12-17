@@ -62,7 +62,7 @@ def edge_of(asked: int) -> int:
 
 
 class FileThumbs:
-    """Encoded thumbnails of image files, kept and read a few at a time (see the module text)."""
+    """Encoded thumbnails of image files, kept and read a few at a time."""
 
     def __init__(self) -> None:
         self._kept: OrderedDict[tuple[str, int, int, int], bytes] = OrderedDict()

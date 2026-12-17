@@ -1,1 +1,1 @@
-"""The window's forms: the Start page's edits, the view report and the Export menu."""
+"""The window's forms: the Setup page's edits, the view report and the Export menu."""

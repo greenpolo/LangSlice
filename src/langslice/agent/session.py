@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from contextlib import aclosing
-from typing import Any, cast
+from typing import Any
 
 from google.adk.agents import LlmAgent
 from google.adk.agents._streaming_mode import StreamingMode
@@ -127,8 +127,6 @@ async def run_agent_session(
 
     run_config = RunConfig(max_llm_calls=0, streaming_mode=StreamingMode.NONE)
     trace = open_trace(run_label, agent=agent)
-    if trace is not None and hasattr(agent.model, "capture_usage_details"):
-        cast(Any, agent.model).capture_usage_details = True
     app = App(
         name=_APP_NAME,
         root_agent=agent,
@@ -157,7 +155,7 @@ async def run_agent_session(
             try:
                 on_spend(spend)
             except Exception:
-                logger.warning("Spend observer failed", exc_info=True)
+                logger.warning("Could not record the spend", exc_info=True)
         for warning in counted.warnings:
             (progress or logger.warning)(warning.text)
             note("spend", turn=turn, **warning.record())

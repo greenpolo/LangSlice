@@ -176,7 +176,7 @@ export function CuttingAxis({ job, rows, axis, strip, focus, shown, done, onPick
           <motion.span key="stack-angles" className="cut-angles" style={{ top: (atlas ? ATLAS_H : 0) + 1, right: PAD }}
             initial={{ opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: DUR.quick } }}
             transition={{ duration: DUR.quick, ease: EASE_OUT }}>
-            cutting angles now: <b>{strip?.angles || 'none set'}</b>
+            cutting angles: <b>{strip?.angles || 'not set yet'}</b>
           </motion.span>
         )}
       </AnimatePresence>
@@ -230,7 +230,7 @@ export function CuttingAxis({ job, rows, axis, strip, focus, shown, done, onPick
               onPointerLeave={() => setTip(t => (t?.id === p.id ? null : t))}
               aria-label={short(p.id)}
             >
-              <Thumb url={`jobs/${job}/render/thumb/${encodeURIComponent(p.id)}?edge=128&key=${encodeURIComponent(thumbKey.get(p.id) ?? '')}&style=raw`} rank={600} id={p.id} />
+              <Thumb url={`jobs/${job}/render/thumb/${encodeURIComponent(p.id)}?edge=128&key=${encodeURIComponent(thumbKey.get(p.id) ?? '')}`} rank={600} id={p.id} />
             </motion.button>
           );
         })}
@@ -240,7 +240,7 @@ export function CuttingAxis({ job, rows, axis, strip, focus, shown, done, onPick
           <b>{short(tip.id)}</b> {(() => { const r = rows.find(x => x.id === tip.id); return typeof r?.position_mm === 'number' ? `${r.position_mm.toFixed(2)} mm` : ''; })()}
         </span>
       )}
-      <span className="cut-waiting">{waiting ? (waiting === rows.length ? `${rows.length} sections, not placed yet` : `${waiting} not placed yet`) : ''}</span>
+      <span className="cut-waiting">{waiting ? (waiting === rows.length ? `${rows.length} sections not placed yet` : `${waiting} not placed yet`) : ''}</span>
     </motion.div>
   );
 }

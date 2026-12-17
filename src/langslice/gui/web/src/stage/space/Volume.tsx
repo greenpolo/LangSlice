@@ -100,7 +100,7 @@ export function Volume({ job, rows, strip, focus, onPick }: {
       <AnimatePresence>
         {!ready && (
           <motion.p key="wait" className="volume-wait" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
-            Drawing the atlas brain…
+            Loading the 3D atlas…
           </motion.p>
         )}
       </AnimatePresence>

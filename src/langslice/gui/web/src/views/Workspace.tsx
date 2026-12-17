@@ -61,7 +61,7 @@ export function Workspace({ focus, review, lightbox, onPictures, onReview }: {
             <option value="">All sections ({run.rows.length})</option>
             {run.rows.map((row, i) => <option key={row.id} value={row.id} title={row.id}>{i + 1} · {short(row.id).slice(prefix.length)}</option>)}
           </Select>
-          {!focus.following && <button type="button" className="ghost-button resume" onClick={focus.follow} title="Follow agent (F)">Resume</button>}
+          {!focus.following && <button type="button" className="ghost-button resume" onClick={focus.follow} title="Follow agent (F)">Follow agent</button>}
           {pages > 1 && (
             <span className="pager">
               <button className="ghost-button" aria-label="Previous page" onClick={() => setCursor({ group, page: (page - 1 + pages) % pages })}><Icon name="back" size={15} /></button>

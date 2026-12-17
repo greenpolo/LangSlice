@@ -1,5 +1,4 @@
-"""The user's settings file: the chosen connection, its agent model and where registration runs
-(``~/.langslice/settings.json``)."""
+"""The built-in agent's saved provider and model (``~/.langslice/settings.json``)."""
 
 from __future__ import annotations
 
@@ -9,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from langslice.providers.table import PROVIDERS, provider
+from langslice.providers.table import PROVIDERS, REASONING_EFFORTS, provider
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +17,6 @@ SETTINGS_FILE = "settings.json"
 VERSION = 1
 _OFF = frozenset({"", "0", "off", "false", "no", "none"})
 CONNECTIONS: tuple[str, ...] = tuple(item.name for item in PROVIDERS)
-REASONING: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 
 def settings_file() -> Path | None:
@@ -59,7 +57,7 @@ def read() -> dict[str, Any]:
         reasoning = entry.get("reasoning")
         out["agent"][connection] = {
             "model": model.strip() if isinstance(model, str) and model.strip() else None,
-            "reasoning": reasoning if reasoning in REASONING else None,
+            "reasoning": reasoning if reasoning in REASONING_EFFORTS else None,
         }
     return out
 

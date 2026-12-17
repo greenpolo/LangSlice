@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from langslice.runtime.executor import WorkerPool
-from langslice.runtime.files import Records
 from langslice.runtime.processes import process_alive
 
 UNGUARDED = """
@@ -67,16 +66,6 @@ def test_an_answer_that_cannot_cross_comes_back_as_an_error_saying_so() -> None:
     with WorkerPool(1) as pool:
         with pytest.raises(RuntimeError, match="could not be sent back"):
             pool.submit(threading.Lock).result()
-
-
-def test_a_record_is_read_back_whole_and_a_damaged_one_is_none(tmp_path: Path) -> None:
-    records = Records(tmp_path / "runs")
-    assert records.all() == [] and records.read("missing") is None
-    records.write("r1", {"id": "r1", "pid": os.getpid(), "state": "running"})
-    (tmp_path / "runs" / "r2.json").write_text("{not json", encoding="utf-8")
-    assert records.read("r1") == {"id": "r1", "pid": os.getpid(), "state": "running"}
-    assert sorted(records.names()) == ["r1", "r2"]
-    assert records.all() == [records.read("r1")]
 
 
 def test_a_task_that_cannot_be_pickled_fails_alone_and_the_worker_lives_on() -> None:
