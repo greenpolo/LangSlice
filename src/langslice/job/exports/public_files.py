@@ -14,8 +14,9 @@ import json
 import logging
 import subprocess
 import time
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,7 @@ import numpy as np
 import langslice
 from langslice.core.jsonable import to_jsonable
 from langslice.core.maps.section_maps import placement_problem, section_frame
+from langslice.core.maps.section_maps import section_maps as compute_maps
 from langslice.core.refusal import RefusalCode
 from langslice.core.stack.record_store import applied
 from langslice.job import library_copy
@@ -361,8 +363,15 @@ def write_float_channels(
     data = np.ascontiguousarray(planes, dtype=np.float32)
     ranges: list[float] = []
     for plane in data:
-        finite = plane[np.isfinite(plane)]
-        low, high = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 1.0)
+        finite = np.isfinite(plane)
+        low, high = (
+            (
+                float(plane.min(where=finite, initial=np.inf)),
+                float(plane.max(where=finite, initial=-np.inf)),
+            )
+            if finite.any()
+            else (0.0, 1.0)
+        )
         ranges += [low, high if high > low else low + 1.0]
     tifffile.imwrite(
         path,
@@ -505,7 +514,8 @@ def write_section_maps(
     parameters_digest: str,
     deformation_record: str | None,
 ) -> list[tuple[Path, str]]:
-    """Write one section's maps; return ``(path, kind)`` of each file, removing a stale residual."""
+    """Write one section's maps, their files at once; return ``(path, kind)`` of each file,
+    removing a stale residual."""
     folder = layout.section_dir(maps.section_id)
     folder.mkdir(parents=True, exist_ok=True)
     info = {
@@ -517,37 +527,48 @@ def write_section_maps(
         "parameters_digest": parameters_digest,
         "written_by": f"LangSlice {langslice.__version__}",
     }
-    written: list[tuple[Path, str]] = []
-    write_float_channels(
-        folder / COORDS_FILE,
-        np.moveaxis(maps.coords, -1, 0),
-        ("axis0_um", "axis1_um", "axis2_um"),
-        maps.um_per_px,
-        {**info, "content": "atlas micrometres per pixel, NaN outside the atlas"},
-    )
-    written.append((folder / COORDS_FILE, "coords"))
-    written += write_labels(
-        folder,
-        maps.labels,
-        atlas,
-        maps.um_per_px,
-        {**info, "content": "atlas ids per pixel, 0 outside the atlas"},
-    )
     residual_path = folder / RESIDUAL_FILE
-    if maps.residual is not None:
-        write_float_channels(
-            residual_path,
-            np.moveaxis(maps.residual, -1, 0),
-            ("d_row_px", "d_col_px"),
+    with ThreadPoolExecutor(3, thread_name_prefix="maps-file") as files_pool:
+        coords_done = files_pool.submit(
+            write_float_channels,
+            folder / COORDS_FILE,
+            np.moveaxis(maps.coords, -1, 0),
+            ("axis0_um", "axis1_um", "axis2_um"),
             maps.um_per_px,
-            {
-                **info,
-                "content": "displacement (drow, dcol) in grid pixels: "
-                "atlas_um = pixel_to_atlas_um @ [row + drow, "
-                "col + dcol, 1]",
-                "deformation_record": deformation_record,
-            },
+            {**info, "content": "atlas micrometres per pixel, NaN outside the atlas"},
         )
+        labels_done = files_pool.submit(
+            write_labels,
+            folder,
+            maps.labels,
+            atlas,
+            maps.um_per_px,
+            {**info, "content": "atlas ids per pixel, 0 outside the atlas"},
+        )
+        residual_done = (
+            None
+            if maps.residual is None
+            else files_pool.submit(
+                write_float_channels,
+                residual_path,
+                np.moveaxis(maps.residual, -1, 0),
+                ("d_row_px", "d_col_px"),
+                maps.um_per_px,
+                {
+                    **info,
+                    "content": "displacement (drow, dcol) in grid pixels: "
+                    "atlas_um = pixel_to_atlas_um @ [row + drow, "
+                    "col + dcol, 1]",
+                    "deformation_record": deformation_record,
+                },
+            )
+        )
+        coords_done.result()
+        labels_written = labels_done.result()
+        if residual_done is not None:
+            residual_done.result()
+    written: list[tuple[Path, str]] = [(folder / COORDS_FILE, "coords"), *labels_written]
+    if residual_done is not None:
         written.append((residual_path, "residual"))
     elif residual_path.exists():
         residual_path.unlink()
@@ -628,14 +649,12 @@ def section_maps(
     ``ValueError`` saying why for a section without a placement, or whose applied record or
     image file cannot be read.
     """
-    from langslice.core.maps import section_maps as maps
-
     problem = placement_problem(placed.state, record)
     if problem is not None:
         raise ValueError(f"{record.id}: {problem}")
     frame = section_frame(placed.state, placed.workspace, record)
     warp, _stored = placed.warp(record)
-    return maps.section_maps(placed.workspace, frame, warp, full_resolution=full_resolution)
+    return compute_maps(placed.workspace, frame, warp, full_resolution=full_resolution)
 
 
 def _as_read(placed: Placed, state: Stack, record: SectionRecord) -> bool:
@@ -647,6 +666,119 @@ def _as_read(placed: Placed, state: Stack, record: SectionRecord) -> bool:
         linear_key(state, record),
         record.model_dump(mode="json"),
     ) == (linear_key(placed.state, before), before.model_dump(mode="json"))
+
+
+@dataclass(frozen=True)
+class SectionOutcome:
+    """What the maps export came to for one section: the files it wrote (or lists), whether it
+    is among the sections done, why it was skipped, the channels its fit read, and the cell
+    channels it could not place."""
+
+    files: list[tuple[str, str]] = field(default_factory=list)
+    done: bool = False
+    skipped: dict[str, str] | None = None
+    circular: dict[str, Any] | None = None
+    cells_skipped: list[dict[str, str]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class LoadedSection:
+    """A placed section's frame and applied deformation, with the folder it is stored in."""
+
+    frame: SectionFrame
+    warp: DeformableRecord | None
+    stored: str | None
+
+
+def _load_section(placed: Placed, record: SectionRecord) -> LoadedSection | str:
+    """*record*'s frame and applied deformation, or why they cannot be read."""
+    try:
+        frame = section_frame(placed.state, placed.workspace, record)
+        warp, stored = placed.warp(record)
+    except (OSError, ValueError) as exc:
+        return str(exc)
+    return LoadedSection(frame, warp, stored)
+
+
+def _read_ahead(
+    placed: Placed, records: Sequence[SectionRecord], pool: ThreadPoolExecutor
+) -> Iterator[tuple[SectionRecord, LoadedSection | str]]:
+    """Each of *records* with its frame and deformation, the next one read on *pool* while the
+    caller works on this one."""
+    ahead = [pool.submit(_load_section, placed, record) for record in records[:1]]
+    for index, record in enumerate(records):
+        current = ahead.pop(0)
+        if index + 1 < len(records):
+            ahead.append(pool.submit(_load_section, placed, records[index + 1]))
+        yield record, current.result()
+
+
+def _listed_files(
+    placed: Placed, record: SectionRecord, warp: DeformableRecord | None
+) -> list[tuple[str, str]]:
+    """The files a section's maps would be written to (an export that writes nothing)."""
+    folder = placed.job.layout.section_dir(record.id)
+    names = dict(SECTION_FILES)
+    if warp is None:
+        names.pop("residual")
+    if not placed.workspace.settings.cell_channels:
+        names.pop("cells")
+    return [(str(folder / name), kind) for kind, name in names.items()]
+
+
+def _write_section(
+    placed: Placed,
+    record: SectionRecord,
+    stored: str | None,
+    maps: SectionMaps,
+    cells: list[PlacedCells],
+    unread: list[dict[str, str]],
+    facts: dict[str, Any],
+) -> SectionOutcome:
+    """Write one section's maps and cells under the job lock, unless the section changed while
+    its maps were computed."""
+    job, workspace = placed.job, placed.workspace
+    layout = job.layout
+    atlas = workspace.atlas
+    cells_skipped = list(unread)
+    with job.writing():
+        current = job.state.by_id(record.id)
+        if current is None or not _as_read(placed, job.state, current):
+            return SectionOutcome(
+                skipped={
+                    "id": record.id,
+                    "reason": f"{RefusalCode.STALE_INPUT}: the section "
+                    "changed while its maps were computed; export it again",
+                },
+                cells_skipped=cells_skipped,
+            )
+        entry = section_entry(job.state, workspace, layout, current, facts)
+        try:
+            cells_written = write_cells(layout, record.id, cells, atlas)
+        except OSError as exc:
+            logger.warning("Could not write the cells of %s", record.id, exc_info=True)
+            cells_written = []
+            cells_skipped.append({"id": record.id, "reason": str(exc)})
+        try:
+            written = cells_written + write_section_maps(
+                layout,
+                maps,
+                atlas,
+                parameters_digest=entry["parameters_digest"],
+                deformation_record=stored,
+            )
+        except (OSError, ValueError) as exc:
+            logger.warning("Could not write the maps of %s", record.id, exc_info=True)
+            return SectionOutcome(
+                skipped={"id": record.id, "reason": str(exc)}, cells_skipped=cells_skipped
+            )
+    fitted = [held.cells.channel.name for held in cells if held.fitted_on]
+    return SectionOutcome(
+        files=[(str(path), kind) for path, kind in written],
+        done=True,
+        circular={"id": record.id, "channels": fitted} if fitted else None,
+        cells_skipped=cells_skipped,
+    )
 
 
 @dataclass(frozen=True)
@@ -677,88 +809,80 @@ class Maps:
         """Write the maps into the job's section folders (*out* is not used).
 
         A section without a placement, or whose files cannot be read, is skipped with its reason.
+        Each section's deformation is read ahead and its files are written while the next
+        section's maps are computed.
         """
         from langslice.core.pictures.layers import atlas_facts
 
         started = time.perf_counter()
-        job, workspace, state = placed.job, placed.workspace, placed.state
-        layout = job.layout
+        workspace, state = placed.workspace, placed.state
         atlas = workspace.atlas
         facts = atlas_facts(atlas)
         chosen = set(self.sections)
+        records = [record for record in state.in_order() if not chosen or record.id in chosen]
+        outcomes: dict[str, SectionOutcome | Future[SectionOutcome]] = {}
+        ready: list[SectionRecord] = []
+        for record in records:
+            problem = placement_problem(state, record)
+            if problem is None:
+                ready.append(record)
+            else:
+                outcomes[record.id] = SectionOutcome(skipped={"id": record.id, "reason": problem})
+        with (
+            ThreadPoolExecutor(1, thread_name_prefix="maps-read") as reader,
+            ThreadPoolExecutor(1, thread_name_prefix="maps-write") as writer,
+        ):
+            writing: Future[SectionOutcome] | None = None
+            for record, loaded in _read_ahead(placed, ready, reader):
+                if isinstance(loaded, str):
+                    outcomes[record.id] = SectionOutcome(
+                        skipped={"id": record.id, "reason": loaded}
+                    )
+                    continue
+                if not placed.persist:
+                    outcomes[record.id] = SectionOutcome(
+                        files=_listed_files(placed, record, loaded.warp), done=True
+                    )
+                    continue
+                try:
+                    maps = compute_maps(
+                        workspace,
+                        loaded.frame,
+                        loaded.warp,
+                        full_resolution=self.full_resolution,
+                    )
+                except (OSError, ValueError) as exc:
+                    logger.warning("Could not compute the maps of %s", record.id, exc_info=True)
+                    outcomes[record.id] = SectionOutcome(
+                        skipped={"id": record.id, "reason": str(exc)}
+                    )
+                    continue
+                cells, unread = placed_cells(workspace, state, record, loaded.frame, loaded.warp)
+                if writing is not None:
+                    writing.result()
+                writing = writer.submit(
+                    _write_section, placed, record, loaded.stored, maps, cells, unread, facts
+                )
+                outcomes[record.id] = writing
         files: list[tuple[str, str]] = []
         done: list[str] = []
         skipped: list[dict[str, str]] = []
         circular: list[dict[str, Any]] = []
         cells_skipped: list[dict[str, str]] = []
-        for record in state.in_order():
-            if chosen and record.id not in chosen:
-                continue
-            problem = placement_problem(state, record)
-            if problem is not None:
-                skipped.append({"id": record.id, "reason": problem})
-                continue
-            try:
-                frame = section_frame(state, workspace, record)
-                warp, stored = placed.warp(record)
-            except (OSError, ValueError) as exc:
-                skipped.append({"id": record.id, "reason": str(exc)})
-                continue
-            if not placed.persist:
-                folder = layout.section_dir(record.id)
-                names = dict(SECTION_FILES)
-                if warp is None:
-                    names.pop("residual")
-                if not workspace.settings.cell_channels:
-                    names.pop("cells")
-                files += [(str(folder / name), kind) for kind, name in names.items()]
+        for record in records:
+            outcome = outcomes[record.id]
+            if isinstance(outcome, Future):
+                outcome = outcome.result()
+            files += outcome.files
+            if outcome.done:
                 done.append(record.id)
-                continue
-            try:
-                maps = section_maps(placed, record, full_resolution=self.full_resolution)
-            except (OSError, ValueError) as exc:
-                logger.warning("Could not compute the maps of %s", record.id, exc_info=True)
-                skipped.append({"id": record.id, "reason": str(exc)})
-                continue
-            cells, unread = placed_cells(workspace, state, record, frame, warp)
-            cells_skipped += unread
-            with job.writing():
-                current = job.state.by_id(record.id)
-                if current is None or not _as_read(placed, job.state, current):
-                    skipped.append(
-                        {
-                            "id": record.id,
-                            "reason": f"{RefusalCode.STALE_INPUT}: the section "
-                            "changed while its maps were computed; export it again",
-                        }
-                    )
-                    continue
-                entry = section_entry(job.state, workspace, layout, current, facts)
-                try:
-                    cells_written = write_cells(layout, record.id, cells, atlas)
-                except OSError as exc:
-                    logger.warning("Could not write the cells of %s", record.id, exc_info=True)
-                    cells_written = []
-                    cells_skipped.append({"id": record.id, "reason": str(exc)})
-                try:
-                    written = cells_written + write_section_maps(
-                        layout,
-                        maps,
-                        atlas,
-                        parameters_digest=entry["parameters_digest"],
-                        deformation_record=stored,
-                    )
-                except (OSError, ValueError) as exc:
-                    logger.warning("Could not write the maps of %s", record.id, exc_info=True)
-                    skipped.append({"id": record.id, "reason": str(exc)})
-                    continue
-            fitted = [held.cells.channel.name for held in cells if held.fitted_on]
-            if fitted:
-                circular.append({"id": record.id, "channels": fitted})
-            files += [(str(path), kind) for path, kind in written]
-            done.append(record.id)
+            if outcome.skipped is not None:
+                skipped.append(outcome.skipped)
+            if outcome.circular is not None:
+                circular.append(outcome.circular)
+            cells_skipped += outcome.cells_skipped
         return Written(
-            path=str(layout.sections_dir),
+            path=str(placed.job.layout.sections_dir),
             message=f"{len(done)} sections",
             files=files,
             sections=done,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -29,6 +30,8 @@ from langslice.core.geometry.transforms import (
 from langslice.core.sections.reading import prepared_size, working_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.record_store import FIT_LONG_EDGE
+from langslice.runtime import executor, slots
+from langslice.runtime.machine import cpu_cores
 
 if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
@@ -37,7 +40,6 @@ if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
 
 SWAP = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-BLOCK_ROWS = 256
 MARKER_DIVISIONS = 36
 MARKER_MIN_SPACING_PX = 32
 MARKER_JITTER = 0.2
@@ -95,15 +97,21 @@ def volume_grid(shape: Any, resolution_um: Any) -> Image:
     return Image.grid(tuple(int(n) for n in shape), homogeneous(linear, np.zeros(dims)))
 
 
-def warp_transform(warp: DeformableRecord, fixed_size: tuple[int, int]) -> Transform:
-    """A deformation record as the transform from fixed image grid pixels to native atlas pixels."""
+def warp_transform(
+    warp: DeformableRecord, fixed_size: tuple[int, int], *, with_inverse: bool = True
+) -> Transform:
+    """A deformation record as the transform from fixed image grid pixels to native atlas pixels.
+
+    Without *with_inverse* the transform has no inverse, which spares converting the record's
+    inverse field for a caller that only moves points forward.
+    """
     size = (int(warp.section_size[0]), int(warp.section_size[1]))
     to_px = 1.0 / warp.mm_per_px
     grid = Image.grid((size[1], size[0]), np.eye(3))
-    inverse = warp.inverse_field_mm
+    inverse = warp.inverse_field_mm if with_inverse else None
     field = DisplacementField(
-        grid.with_array(np.asarray(warp.field_mm, dtype=np.float64) * to_px),
-        None if inverse is None else grid.with_array(np.asarray(inverse, np.float64) * to_px),
+        grid.with_array(np.multiply(warp.field_mm, to_px, dtype=np.float64)),
+        None if inverse is None else grid.with_array(np.multiply(inverse, to_px, dtype=np.float64)),
     )
     return CompositeTransform(
         (
@@ -158,13 +166,15 @@ class SectionFrame:
             spacing_mm=self.spacing_mm,
         )
 
-    def to_native(self, warp: DeformableRecord | None = None) -> Transform:
+    def to_native(
+        self, warp: DeformableRecord | None = None, *, with_inverse: bool = True
+    ) -> Transform:
         """The section's millimetres to native atlas-plane pixels: the linear
-        placement, or through *warp*, the applied deformation."""
+        placement, or through *warp*, the applied deformation (:func:`warp_transform`)."""
         if warp is None:
             return self.placement.section_to_plane
         to_fit = AffineTransform(np.linalg.inv(millimetres(self.spacing_mm)))
-        return warp_transform(warp, self.fixed_size) @ to_fit
+        return warp_transform(warp, self.fixed_size, with_inverse=with_inverse) @ to_fit
 
     def file_to_native(self) -> np.ndarray:
         """3x3 on ``[x, y, 1]``: file pixel centres to native plane pixel centres,
@@ -454,6 +464,57 @@ class SectionMaps:
     residual: np.ndarray | None
 
 
+@dataclass(frozen=True)
+class MapTiles:
+    """How a section's maps are cut into tiles, each computed on one thread.
+
+    *pixels* is the most a tile holds: small enough that the arrays of its arithmetic are not
+    each a fresh run of the system's pages (several times slower than a cached one), large
+    enough that a thread works for a while between the points where it gives the interpreter's
+    lock up and waits to get it back (on tiles of 16K pixels more threads are no faster than
+    one). *columns* is the widest a tile is: the matrix products of a row of a tile are
+    ``columns`` by 3 by 3, below the size at which the linear algebra library hands a product
+    to threads of its own, so many callers can compute maps at once, which that library does
+    not survive for large products. *workers* is the most tiles in flight: beyond it threads
+    only wait for the lock.
+    """
+
+    pixels: int = 1 << 16
+    columns: int = 1 << 13
+    workers: int = 8
+
+
+MAP_TILES = MapTiles()
+
+
+def tile_boxes(width: int, height: int) -> list[tuple[int, int, int, int]]:
+    """The ``(row start, row stop, column start, column stop)`` of each tile of a *width* by
+    *height* grid, whole rows where a row fits in a tile. Together they cover every pixel once,
+    so the arrays they fill start unwritten."""
+    columns = max(1, min(width, MAP_TILES.columns, MAP_TILES.pixels))
+    rows = max(1, MAP_TILES.pixels // columns)
+    return [
+        (r0, min(height, r0 + rows), c0, min(width, c0 + columns))
+        for r0 in range(0, height, rows)
+        for c0 in range(0, width, columns)
+    ]
+
+
+def run_tiles(fill: Callable[[tuple[int, int, int, int]], None], boxes: Sequence[Any]) -> None:
+    """Call *fill* on each of *boxes*, on up to ``MAP_TILES.workers`` of the machine's free
+    cores at once. A tile writes its own pixels, so their order does not matter. A caller that
+    already holds a core's turn (:mod:`langslice.runtime.slots`) shares the cores out itself,
+    and its tiles run one by one.
+    """
+    if "cpu" in slots.held() or len(boxes) <= 1:
+        for box in boxes:
+            fill(box)
+        return
+    each = executor.Cost(cpu=-(-cpu_cores() // MAP_TILES.workers))
+    with executor.turns(executor.Cost(cpu=executor.workers_for(len(boxes), each))):
+        executor.map(fill, boxes, cost=each)
+
+
 def section_maps(
     workspace: Workspace,
     frame: SectionFrame,
@@ -461,10 +522,13 @@ def section_maps(
     *,
     full_resolution: bool = False,
     size: tuple[int, int] | None = None,
+    with_residual: bool = True,
 ) -> SectionMaps:
     """The section's coordinate, label and residual maps (:class:`SectionMaps`) on
     its working copy's grid, with *full_resolution* on the file's own pixels, or
-    with *size* ``(width, height)`` on the file resized to it.
+    with *size* ``(width, height)`` on the file resized to it. Without *with_residual* the
+    residual is left out (None, as without a deformation), which a caller that reads only the
+    coordinates and labels does not pay for.
     """
     if size is None:
         size = frame.file_size if full_resolution else frame.working_size
@@ -472,19 +536,26 @@ def section_maps(
         full_resolution = tuple(size) == frame.file_size
     width, height = int(size[0]), int(size[1])
     grid = frame.grid((width, height))
-    to_native = frame.to_native(warp) @ AffineTransform(grid.affine)
+    to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(grid.affine)
     back = (frame.to_native() @ AffineTransform(grid.affine)).inverse()
-    coords = np.full((height, width, 3), np.nan, dtype=np.float32)
-    labels = np.zeros((height, width), dtype=np.uint32)
-    residual = np.zeros((height, width, 2), dtype=np.float32) if warp is not None else None
-    for r0 in range(0, height, BLOCK_ROWS):
-        r1 = min(height, r0 + BLOCK_ROWS)
-        index = grid.index_grid(r0, r1)
+    coords = np.empty((height, width, 3), dtype=np.float32)
+    labels = np.empty((height, width), dtype=np.uint32)
+    residual = (
+        np.empty((height, width, 2), dtype=np.float32)
+        if warp is not None and with_residual
+        else None
+    )
+
+    def fill(box: tuple[int, int, int, int]) -> None:
+        r0, r1, c0, c1 = box
+        index = grid.index_grid(r0, r1)[:, c0:c1]
         native = to_native.transform_points(index)
-        coords[r0:r1], labels[r0:r1] = frame.place(native)
+        coords[r0:r1, c0:c1], labels[r0:r1, c0:c1] = frame.place(native)
         if residual is not None:
             moved = back.transform_points(native) - index
-            residual[r0:r1] = moved[..., ::-1].astype(np.float32)
+            residual[r0:r1, c0:c1] = moved[..., ::-1].astype(np.float32)
+
+    run_tiles(fill, tile_boxes(width, height))
     return SectionMaps(
         section_id=frame.section_id,
         grid_size=(width, height),
