@@ -4,22 +4,26 @@
 // fit, its tools name), drawn live under their current registration, so a write lands on
 // screen as it happens. While it runs a script, or changes a file, a glass editor opens on
 // the left with the code and pushes the sections to the right; when the script is done they
-// come back. The pictures it looked at itself wait in a small tray at the bottom right. Its
-// latest words are a bubble at the bottom left, with what it is doing under them and a
-// pill for each script or engine still running behind it. The foot has each brain's
-// progress (placed, aligned, warped) and the activity log, which opens as a sheet.
+// come back. The editor is as wide and as tall as its code, so the sections keep the most of
+// the stage, and they use the height beside the agent's words when that makes them larger.
+// Its latest words are a bubble at the bottom left, the regions they name outlined in the
+// sections and listed in the bubble; under them what it is doing, a button with the
+// pictures it looked at itself, and a pill for each script or engine still running behind
+// it. The foot has each brain's progress (placed, aligned, warped) and the activity log,
+// which opens as a sheet.
 //
 // The person can take the view: a section clicked opens deep-zoomable with its atlas
-// borders and region names; the tray opens the agent's pictures, and a picture clicked
-// zooms; a brain clicked shows all its sections. "Return to agent view" (or Esc) gives the
-// stage back.
+// borders and region names; the pictures button opens the agent's pictures, and a picture
+// clicked zooms; a brain clicked shows all its sections. "Return to agent view" (or Esc)
+// gives the stage back.
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { look, lookAway } from '../data/looking';
 import { naturalCompare, useProjects } from '../data/projects';
 import { chooseJob, short, useRun, type Call, type Job, type Progress, type Row } from '../data/run';
 import { agentLabel } from '../panels/start/Agents';
-import { Stage, useBox, useDirector, type Box } from '../stage/Stage';
+import { aspectOf } from '../data/pictures';
+import { geometry, REGION_TILES, Stage, useBox, useDirector, type Box } from '../stage/Stage';
 import { Icon } from '../ui/Icon';
 import { DUR, EASE_OUT, LAYOUT_SPRING } from '../ui/motion';
 import { DeepZoomStage, type DeepZoomHandle } from '../stage/deepzoom/DeepZoomStage';
@@ -35,12 +39,17 @@ const LOOKING_MS = 9000;   // "Looking at" says what the stage shows for this lo
 const GIVEN_UP_MS = 6 * 3600 * 1000;
 const GAP = 14;
 const PILLS = 3;
+// The stage's margins, and the voice's distance from its left and bottom edges (run.css).
+const EDGE = { top: 20, docked: 60, side: 28, bottom: 16, voiceLeft: 24, voiceBottom: 16, clear: 20 };
+// The editor's code (run.css .glass-code): a character's width and a line's height at its
+// font, its padding, and the height of its header and bar.
+const CODE = { charPx: 6.95, linePx: 18.7, padX: 38, wrapIndent: 4, chromeH: 78, minW: 300, maxW: 500, share: 0.34, minH: 132 };
+const ASPECT = 1.35;
 
 export type Shown = { url: string; title: string; caption?: string };
 type Taken = { kind: 'picture'; url: string } | { kind: 'seen'; urls: string[] } | { kind: 'sections' } | { kind: 'section'; id: string } | null;
 const NONE: string[] = [];
 const OPACITY = { initial: 0.85, min: 0.15 };
-const TRAY_H = 172;        // the seen tray's height with its margin, kept clear of the sections
 
 // The person's choice outlives the Viewer, which starts again with each job: a view taken
 // while choosing another brain is carried to that brain's Viewer, and a brain the person
@@ -83,8 +92,11 @@ export function RunView({ taken, onTake, onPictures }: {
     return () => window.removeEventListener('keydown', key);
   }, [sheet, taken, take]);
   useEffect(() => lookAway, []);
-  const band = useBand(voice?.height ?? 0);
-  const room = box ? { width: box.width, height: box.height, voice: band } : null;
+  const band = useMost(voice?.height ?? 0);
+  const reach = useMost(voice?.width ?? 0);
+  const docked = useProjects(s => Object.keys(s.view?.project?.agents ?? {}).length > 1);
+  const room = box ? { width: box.width, height: box.height, voice: band, voiceWidth: reach, docked } : null;
+  const [outlined, setOutlined] = useState(false);
   const unreadable = useRun(s => s.unreadable);
   const chooseBrain = (index: number) => {
     personChose = true;
@@ -106,17 +118,14 @@ export function RunView({ taken, onTake, onPictures }: {
         </AnimatePresence>
         {!taken && room && job !== null && (unreadable
           ? <p className="stage-loading stage-problem" role="alert">This brain's folder can't be read: {unreadable}</p>
-          : <AgentStage job={job} scene={scene} room={room} tray={scene.pictures.length > 0} onSection={id => take({ kind: 'section', id })} />)}
-        <AnimatePresence>
-          {!taken && room && scene.pictures.length > 0 && <SeenTray key="tray" scene={scene} onOpen={() => take({ kind: 'seen', urls: scene.pictures })} />}
-        </AnimatePresence>
+          : <AgentStage job={job} scene={scene} room={room} onSection={id => take({ kind: 'section', id })} onOutlined={setOutlined} />)}
         {taken?.kind === 'seen' && room && <PictureGrid urls={taken.urls} area={{ x: 32, y: 64, w: room.width - 64, h: room.height - 96 }} onPicture={url => take({ kind: 'picture', url })} />}
         {taken?.kind === 'picture' && box && <TakenPicture url={taken.url} box={box} />}
         {taken?.kind === 'sections' && job !== null && (unreadable
           ? <p className="stage-loading stage-problem" role="alert">This brain's folder can't be read: {unreadable}</p>
           : <Sections job={job} box={box} onSection={id => take({ kind: 'section', id })} />)}
         {taken?.kind === 'section' && job !== null && <TakenSection job={job} id={taken.id} />}
-        {!taken && <Voice voiceRef={voiceRef} scene={scene} />}
+        {!taken && <Voice voiceRef={voiceRef} scene={scene} outlined={outlined} onSeen={() => take({ kind: 'seen', urls: scene.pictures })} />}
       </section>
       <Foot sheet={sheet} onSheet={() => setSheet(s => !s)} onBrain={chooseBrain} />
       <AnimatePresence>
@@ -177,11 +186,11 @@ function useScene(job: number | null): Scene {
   return { pictures: shown.urls, group: shown.group, groupAt: shown.at, editor, behind, running, now };
 }
 
-// The height kept for the voice: the tallest it has been on this job, so the sections do not
-// move each time the agent speaks and its bubble is briefly shorter or gone.
-function useBand(height: number): number {
+// The room kept for the voice: the most it has taken on this job, so the sections do not
+// move each time the agent speaks and its bubble is briefly smaller or gone.
+function useMost(size: number): number {
   const most = useRef(0);
-  most.current = Math.max(most.current, height);
+  most.current = Math.max(most.current, size);
   return most.current;
 }
 
@@ -201,7 +210,7 @@ function useDwell<T extends { group: string }>(latest: T, ms: number): T {
   return latest.group === shown.group ? latest : shown;
 }
 
-type Room = Box & { voice: number };
+type Room = Box & { voice: number; voiceWidth: number; docked: boolean };
 type Rect = { x: number; y: number; w: number; h: number };
 
 // The pictures' places: the column count that makes them largest in the area, centred.
@@ -246,19 +255,18 @@ function useWanted(): string[] {
   }, [rows, focus, done, named, busy, saidAt, focusAt]);
 }
 
-function AgentStage({ job, scene, room, tray, onSection }: { job: number; scene: Scene; room: Room; tray: boolean; onSection: (id: string) => void }) {
+function AgentStage({ job, scene, room, onSection, onOutlined }: {
+  job: number; scene: Scene; room: Room; onSection: (id: string) => void; onOutlined: (outlined: boolean) => void;
+}) {
   const rows = useRun(s => s.rows);
+  const named = useRun(s => (s.words?.pointed?.regions?.length ?? 0) > 0);
   const wanted = useWanted();
-  const top = 56, side = 32;
-  const bottom = room.height - Math.max(room.voice, tray ? TRAY_H : 0) - 24;
-  const lines = scene.editor ? codeLines(scene.editor.code ?? '') : 0;
-  const editorW = Math.min(620, room.width * 0.46);
-  const editor: Rect = { x: side + 34, y: top, w: editorW, h: Math.max(160, Math.min(bottom - top, 104 + 19 * lines)) };
-  const area: Rect = scene.editor
-    ? { x: editor.x + editor.w + 32, y: top, w: room.width - (editor.x + editor.w + 32) - side, h: bottom - top }
-    : { x: side, y: top, w: room.width - 2 * side, h: bottom - top };
+  const { editor, area } = layout(room, scene.editor?.code ?? null, wanted.length, aspectOf(job, wanted, ASPECT));
   const box = useMemo(() => ({ width: Math.max(120, Math.round(area.w)), height: Math.max(120, Math.round(area.h)) }), [area.w, area.h]);
   const shown = useDirector(job, wanted, rows, box, true);
+  const outlined = named && shown.length > 0 && shown.length <= REGION_TILES;
+  useEffect(() => { onOutlined(outlined); }, [outlined, onOutlined]);
+  useEffect(() => () => onOutlined(false), [onOutlined]);
   useEffect(() => { look({ shown, section: '' }); }, [shown.join('\n')]);
   return (
     <>
@@ -267,31 +275,43 @@ function AgentStage({ job, scene, room, tray, onSection }: { job: number; scene:
         <Stage job={job} shown={shown} rows={rows} box={box} onPick={onSection} />
       </motion.div>
       <AnimatePresence>
-        {scene.editor && <Editor key={scene.editor.key} call={scene.editor} rect={editor} now={scene.now} />}
+        {scene.editor && editor && <Editor key={scene.editor.key} call={scene.editor} rect={editor} now={scene.now} />}
       </AnimatePresence>
     </>
   );
 }
 
-// The pictures the agent looked at last, waiting at the bottom right: the first of them, and
-// how many there are.
-function SeenTray({ scene, onOpen }: { scene: Scene; onOpen: () => void }) {
-  const n = scene.pictures.length;
-  const first = scene.pictures[0];
-  return (
-    <motion.button type="button" className="seen-tray" onClick={onOpen}
-      aria-label={n === 1 ? 'Open the picture the agent looked at' : `Open the ${n} pictures the agent looked at`}
-      initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: DUR.enter, ease: EASE_OUT }}>
-      <span className="seen-tray-picture">
-        <AnimatePresence initial={false}>
-          <motion.img key={scene.group} src={first} alt="" draggable={false}
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: DUR.enter, ease: EASE_OUT }} />
-        </AnimatePresence>
-        {n > 1 && <span className="seen-tray-count">{n}</span>}
-      </span>
-      <span className="seen-tray-label">{n === 1 ? 'What it looked at' : `What it looked at (${n})`}</span>
-    </motion.button>
-  );
+// Where the editor and the sections go. The editor is as wide as its longest line (wrapping
+// past a cap) and as tall as its code, above the voice. The sections take the rest: right of
+// the editor, and either the full width above the voice or the full height beside it,
+// whichever shows *n* sections larger.
+function layout(room: Room, code: string | null, n: number, aspect: number): { editor: Rect | null; area: Rect } {
+  const top = room.docked ? EDGE.docked : EDGE.top;
+  const voiceTop = room.height - EDGE.voiceBottom - room.voice;
+  const voiceRight = EDGE.voiceLeft + room.voiceWidth + EDGE.clear;
+  const above = voiceTop - EDGE.clear;
+  const editor = code === null ? null : editorRect(code, room.width, EDGE.side, top, above);
+  const left = editor ? editor.x + editor.w + EDGE.clear + 8 : EDGE.side;
+  const right = room.width - EDGE.side;
+  const over: Rect = { x: left, y: top, w: right - left, h: above - top };
+  const besideX = Math.max(left, voiceRight);
+  const beside: Rect = { x: besideX, y: top, w: right - besideX, h: room.height - EDGE.bottom - top };
+  if (beside.w < 160 || !room.voice) return { editor, area: over };
+  const size = (r: Rect) => (r.w > 0 && r.h > 0 ? geometry(Math.max(1, n), { width: r.w, height: r.h }, aspect).width : 0);
+  return { editor, area: size(beside) > size(over) ? beside : over };
+}
+
+// The editor's place: at the left under the top margin, as wide as its longest line up to a
+// share of the stage, as tall as its lines once wrapped, never past *bottom*.
+function editorRect(code: string, width: number, x: number, top: number, bottom: number): Rect {
+  const lines = code.replace(/\s+$/, '').split('\n');
+  const longest = Math.max(...lines.map(line => line.length), 24);
+  const cap = Math.max(CODE.minW, Math.min(CODE.maxW, width * CODE.share));
+  const w = Math.round(Math.min(cap, Math.max(CODE.minW, CODE.padX + longest * CODE.charPx)));
+  const perRow = Math.max(20, Math.floor((w - CODE.padX) / CODE.charPx));
+  const rows = lines.reduce((n, line) => n + 1 + Math.max(0, Math.ceil((line.length - perRow) / (perRow - CODE.wrapIndent))), 0);
+  const h = Math.max(CODE.minH, Math.min(bottom - top, CODE.chromeH + rows * CODE.linePx));
+  return { x, y: top, w, h: Math.round(h) };
 }
 
 // A group of pictures laid out by how many there are; a picture clicked zooms.
@@ -332,7 +352,6 @@ function useSizes(urls: string[]) {
 }
 
 const median = (values: number[]) => (values.length ? [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] : null);
-const codeLines = (code: string) => code.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 72)), 0);
 
 // ---------------------------------------------------------------- the glass editor
 
@@ -382,7 +401,9 @@ function highlight(line: string) {
 
 // ---------------------------------------------------------------- the agent's voice
 
-function Voice({ voiceRef, scene }: { voiceRef: (el: HTMLDivElement | null) => void; scene: Scene }) {
+function Voice({ voiceRef, scene, outlined, onSeen }: {
+  voiceRef: (el: HTMLDivElement | null) => void; scene: Scene; outlined: boolean; onSeen: () => void;
+}) {
   const words = useRun(s => s.words);
   const status = useRun(s => s.status);
   const sentence = useRun(s => s.sentence);
@@ -398,7 +419,10 @@ function Voice({ voiceRef, scene }: { voiceRef: (el: HTMLDivElement | null) => v
             initial={{ opacity: 0, scale: 0.96, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, transition: { duration: DUR.quick / 2 } }}
             transition={{ duration: DUR.enter, ease: EASE_OUT }}>
-            <span className="bubble-words">{words.text}</span>
+            <span className="bubble-words">{outlined ? marked(words.text, words.pointed?.region_words ?? []) : words.text}</span>
+            {outlined && Boolean(words.pointed?.region_names?.length) && (
+              <span className="bubble-key"><i className="key-ring" aria-hidden="true" />Outlined in the sections: {words.pointed!.region_names!.join(', ')}</span>
+            )}
             <span className="bubble-age">{ago(scene.now - said)}</span>
           </motion.p>
         )}
@@ -411,12 +435,48 @@ function Voice({ voiceRef, scene }: { voiceRef: (el: HTMLDivElement | null) => v
         {line.error && <span className="doing-error">{line.error}</span>}
       </p>
       <div className="pills">
+        {scene.pictures.length > 0 && <SeenButton scene={scene} onOpen={onSeen} />}
         <AnimatePresence initial={false}>
           {scene.behind.slice(-PILLS).map(c => <Pill key={c.key} call={c} now={scene.now} />)}
           {scene.behind.length > PILLS && <motion.span key="more" className="pill more">and {scene.behind.length - PILLS} more</motion.span>}
         </AnimatePresence>
       </div>
     </div>
+  );
+}
+
+// The words of *text* that name the regions outlined, marked in the outlines' colour.
+function marked(text: string, said: string[]): ReactNode {
+  const words = said.filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!words.length) return text;
+  const pattern = new RegExp(`(?<![A-Za-z0-9])(?:${words.join('|')})(?![A-Za-z0-9])`, 'gi');
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(pattern)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push(text.slice(last, at));
+    out.push(<mark key={at} className="said-region">{m[0]}</mark>);
+    last = at + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+// The pictures the agent looked at last, as a small button under its words: the first of
+// them and how many; it opens them all.
+function SeenButton({ scene, onOpen }: { scene: Scene; onOpen: () => void }) {
+  const n = scene.pictures.length;
+  return (
+    <button type="button" className="seen-button" onClick={onOpen}
+      aria-label={n === 1 ? 'Open the picture the agent looked at' : `Open the ${n} pictures the agent looked at`}>
+      <span className="seen-button-picture">
+        <AnimatePresence initial={false}>
+          <motion.img key={scene.group} src={scene.pictures[0]} alt="" draggable={false}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: DUR.enter, ease: EASE_OUT }} />
+        </AnimatePresence>
+      </span>
+      What it looked at{n > 1 && <span className="seen-button-count">{n}</span>}
+    </button>
   );
 }
 

@@ -188,20 +188,27 @@ little else.
   six), the ones an engine fits, the ones its tools name, and every section
   before it names any and once it has submitted. Between calls, the sections
   its words name. A set stays at least 2.4 s (a grid 4 s) before the next.
-- **What it looked at.** The pictures the agent looked at last, as it saw
-  them (what a LangSlice tool returned, what it drew and opened itself), wait
-  in a tray at the bottom right; click it to lay them out on the stage.
+  The sections take the full width above the agent's words, or the full height
+  beside them, whichever shows them larger.
 - **The editor.** While the agent runs one of its own scripts, or writes or
   changes a file, a glass editor opens on the left with the code (a change as
-  its removed and added lines) and moves the sections to the right. It closes
-  3.2 s after the script ends. A script the agent moved on from while it runs
-  (2.5 s after it began) leaves the editor for a pill.
+  its removed and added lines) and moves the sections to the right. It is as
+  wide as the code's longest line, up to a third of the stage (longer lines
+  wrap), and as tall as the code. It closes 12 s after the script ends, so a
+  run of scripts keeps it open. A script the agent moved on from while it runs
+  (6 s after it began) leaves the editor for a pill.
 - **The bubble** at the bottom left holds the agent's latest words and how
-  long ago it said them. The line under it says what the agent is doing: the
+  long ago it said them. The atlas regions its words name are outlined in the
+  sections on the stage (when six or fewer are shown), their words underlined
+  in the bubble and their names listed under it; a section its words name has a
+  ring. The line under the bubble says what the agent is doing: the
   script it runs and for how long, the pictures it is looking at, a tool's
-  title, or *Submitted*. A pill for each script, engine (a fit, a warp, a
-  search) or background command still running behind the agent shows its name,
-  its progress (*n of N*, or *n saved* for a script's writes) and its time.
+  title, or *Submitted*. Under it, **What it looked at** opens the pictures the
+  agent looked at last, as it saw them (what a LangSlice tool returned, what it
+  drew and opened itself), laid out on the stage. A pill for each script,
+  engine (a fit, a warp, a search) or background command still running behind
+  the agent shows its name, its progress (*n of N*, or *n saved* for a script's
+  writes) and its time.
 - **The foot** has each brain's progress: **Placed**, **Aligned** and
   **Warped** count the sections that have reached each step the job asks for.
   An *initial* position comes from the job's starting spacing and doesn't count
@@ -215,7 +222,7 @@ The person can take the view. A section clicked opens deep-zoomable under its
 current registration, with its atlas borders (`B`) and their opacity, the
 region names under the pointer (`N`) and a fit (`0`); it is redrawn as the
 agent writes it, and **Review** opens it in **Review & export**
-([below](#review-and-export)). A picture clicked in the tray's layout fills the
+([below](#review-and-export)). A picture clicked in that layout fills the
 stage (scroll to zoom, drag to pan); a brain clicked in the foot shows all its
 sections. **Return to agent view** or `Esc` gives the stage back. While the
 view is taken, or after the person chose a brain, the stage doesn't move to

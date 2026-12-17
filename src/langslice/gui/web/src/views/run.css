@@ -123,18 +123,21 @@
 /* The sections the agent works on, drawn live; they make room for the editor. */
 .agent-sections { position: absolute; }
 
-/* The pictures the agent looked at itself, waiting at the bottom right. */
-.seen-tray { position: absolute; right: var(--space-5); bottom: var(--space-4); z-index: 4; display: grid; gap: 6px; justify-items: start;
-  padding: 6px 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--muted);
-  font: inherit; font-size: var(--size-xs); cursor: zoom-in; box-shadow: 0 10px 28px -18px rgb(0 0 0 / .5);
+/* The pictures the agent looked at itself: a button under its words. */
+.seen-button { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px 0 3px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: var(--size-xs); cursor: zoom-in;
   transition: border-color var(--dur-quick) var(--ease-out), color var(--dur-quick) var(--ease-out); }
-.seen-tray:hover { border-color: var(--tract); color: var(--name); }
-.seen-tray:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.seen-tray-picture { position: relative; display: block; width: 172px; height: 112px; overflow: hidden; border-radius: var(--radius-sm); background: var(--picture); }
-.seen-tray-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.seen-tray-count { position: absolute; right: 6px; bottom: 6px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px;
-  background: rgb(0 0 0 / .64); color: #fff; font-size: var(--size-xs); line-height: 20px; text-align: center; }
-.seen-tray-label { padding: 0 2px; }
+.seen-button:hover { border-color: var(--tract); color: var(--name); }
+.seen-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.seen-button-picture { position: relative; width: 30px; height: 20px; overflow: hidden; border-radius: 999px; background: var(--picture); }
+.seen-button-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.seen-button-count { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; margin-right: -4px;
+  background: var(--wash); color: var(--name); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* The regions the words name: marked in the words in the colour they are outlined in. */
+.said-region { background: none; color: inherit; text-decoration: underline 2px var(--lavender); text-underline-offset: 3px; }
+.bubble-key { display: flex; align-items: center; gap: 7px; margin-top: 6px; font: var(--size-xs)/1.35 var(--sans); color: var(--muted); }
+.key-ring { flex: none; width: 13px; height: 9px; border-radius: 50%; border: 2px solid var(--lavender); }
 
 /* One section taken: deep zoom with its borders and names. */
 .taken-section { position: absolute; left: 32px; right: 32px; top: 64px; bottom: 24px; display: flex; flex-direction: column; gap: var(--space-2); }

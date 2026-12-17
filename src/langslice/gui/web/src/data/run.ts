@@ -43,7 +43,10 @@ export type Call = {
 export type Seen = { number: number; call: string; at: string; seenAt: number };
 // What the agent's words point at, as the server reads them against the job (watch/
 // pointing.py): sections, atlas regions, places on the axis, the cutting angles.
-export type Pointed = { sections: string[]; regions: string[]; positions_mm: number[]; pitch: number | null; yaw: number | null; angled?: boolean };
+export type Pointed = {
+  sections: string[]; regions: string[]; positions_mm: number[]; pitch: number | null; yaw: number | null; angled?: boolean;
+  region_words?: string[]; region_names?: string[];
+};
 export type Words = { kind: 'agent' | 'reasoning'; text: string; at: string; n: number; pointed?: Pointed; seenAt: number };
 export type Axis = { low: string; high: string; min_mm: number; max_mm: number };
 // The strip: the atlas thumbnails' places along the axis and each section's thumbnail key.

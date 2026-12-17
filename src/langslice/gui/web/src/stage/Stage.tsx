@@ -31,7 +31,7 @@ const ASPECT = 1.35;
 // From this many tiles an entrance is opacity and scale only (many blur filters cost).
 const MANY = 12;
 // The words' regions are outlined on this many tiles at most: on a grid they are too small.
-const REGION_TILES = 6;
+export const REGION_TILES = 6;
 
 export type Box = { width: number; height: number };
 type Place = { x: number; y: number };

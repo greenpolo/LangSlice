@@ -99,7 +99,9 @@ ANGLE_WORDS = re.compile(
 @dataclass(frozen=True)
 class Pointed:
     """What one text points at: sections (ids, stack order), region acronyms, places in mm and the
-    cutting angles it names (None for an angle it does not); *angled* when it names any angle."""
+    cutting angles it names (None for an angle it does not); *angled* when it names any angle.
+    *region_words* are the words of the text that named the regions, as written, and
+    *region_names* the regions' names in the atlas, both in the order of *regions*."""
 
     sections: list[str]
     regions: list[str]
@@ -107,6 +109,8 @@ class Pointed:
     pitch: float | None
     yaw: float | None
     angled: bool
+    region_words: list[str]
+    region_names: list[str]
 
 
 def first_paragraph(text: str) -> str:
@@ -117,10 +121,21 @@ def first_paragraph(text: str) -> str:
 def pointed(text: str, section_ids: Sequence[str], atlas: Any) -> Pointed:
     """Read what *text* points at among a job's sections and its atlas (None reads no regions)."""
     sections = _sections(text, tuple(section_ids))
-    regions = _regions(text, _lexicon(id(atlas), atlas)) if atlas is not None else []
+    named = _regions(text, _lexicon(id(atlas), atlas)) if atlas is not None else {}
+    names = _names(id(atlas), atlas) if atlas is not None else {}
+    regions = list(named)
     places = [float(v) for v in MILLIMETRES.findall(text)]
     angled = ANGLE_WORDS.search(text) is not None
-    return Pointed(sections, regions, places, _angle(PITCH, text), _angle(YAW, text), angled)
+    return Pointed(
+        sections,
+        regions,
+        places,
+        _angle(PITCH, text),
+        _angle(YAW, text),
+        angled,
+        [named[acronym] for acronym in regions],
+        [names.get(acronym, acronym) for acronym in regions],
+    )
 
 
 def _angle(pattern: re.Pattern[str], text: str) -> float | None:
@@ -197,11 +212,18 @@ def _lexicon(_key: int, atlas: Any) -> tuple[tuple[str, str, bool], ...]:
     return tuple(entries)
 
 
-def _regions(text: str, lexicon: Iterable[tuple[str, str, bool]]) -> list[str]:
-    """The regions *text* names, in order; a phrase inside a longer one found does not count."""
+@lru_cache(maxsize=4)
+def _names(_key: int, atlas: Any) -> dict[str, str]:
+    """Every region's name in the atlas, by its acronym."""
+    return {str(r["acronym"]): str(r["name"]) for r in structure_table(atlas).values()}
+
+
+def _regions(text: str, lexicon: Iterable[tuple[str, str, bool]]) -> dict[str, str]:
+    """The regions *text* names, in order, each with the words that named it first; a phrase
+    inside a longer one found does not count."""
     lowered = text.lower()
     taken: list[tuple[int, int]] = []
-    found: list[tuple[int, str]] = []
+    found: list[tuple[int, str, str]] = []
     for phrase, acronym, exact in lexicon:
         haystack = text if exact else lowered
         for match in re.finditer(rf"(?<![A-Za-z0-9]){re.escape(phrase)}(?![A-Za-z0-9])", haystack):
@@ -209,6 +231,8 @@ def _regions(text: str, lexicon: Iterable[tuple[str, str, bool]]) -> list[str]:
             if any(a <= span[0] and span[1] <= b for a, b in taken):
                 continue
             taken.append(span)
-            found.append((span[0], acronym))
-    ordered = [acronym for _at, acronym in sorted(found)]
-    return list(dict.fromkeys(ordered))[:MAX_REGIONS]
+            found.append((span[0], acronym, text[span[0] : span[1]]))
+    words: dict[str, str] = {}
+    for _at, acronym, said in sorted(found):
+        words.setdefault(acronym, said)
+    return dict(list(words.items())[:MAX_REGIONS])
