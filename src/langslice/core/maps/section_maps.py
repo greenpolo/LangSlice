@@ -97,15 +97,21 @@ def volume_grid(shape: Any, resolution_um: Any) -> Image:
     return Image.grid(tuple(int(n) for n in shape), homogeneous(linear, np.zeros(dims)))
 
 
-def warp_transform(warp: DeformableRecord, fixed_size: tuple[int, int]) -> Transform:
-    """A deformation record as the transform from fixed image grid pixels to native atlas pixels."""
+def warp_transform(
+    warp: DeformableRecord, fixed_size: tuple[int, int], *, with_inverse: bool = True
+) -> Transform:
+    """A deformation record as the transform from fixed image grid pixels to native atlas pixels.
+
+    Without *with_inverse* the transform has no inverse, which spares converting the record's
+    inverse field for a caller that only moves points forward.
+    """
     size = (int(warp.section_size[0]), int(warp.section_size[1]))
     to_px = 1.0 / warp.mm_per_px
     grid = Image.grid((size[1], size[0]), np.eye(3))
-    inverse = warp.inverse_field_mm
+    inverse = warp.inverse_field_mm if with_inverse else None
     field = DisplacementField(
-        grid.with_array(np.asarray(warp.field_mm, dtype=np.float64) * to_px),
-        None if inverse is None else grid.with_array(np.asarray(inverse, np.float64) * to_px),
+        grid.with_array(np.multiply(warp.field_mm, to_px, dtype=np.float64)),
+        None if inverse is None else grid.with_array(np.multiply(inverse, to_px, dtype=np.float64)),
     )
     return CompositeTransform(
         (
@@ -160,13 +166,15 @@ class SectionFrame:
             spacing_mm=self.spacing_mm,
         )
 
-    def to_native(self, warp: DeformableRecord | None = None) -> Transform:
+    def to_native(
+        self, warp: DeformableRecord | None = None, *, with_inverse: bool = True
+    ) -> Transform:
         """The section's millimetres to native atlas-plane pixels: the linear
-        placement, or through *warp*, the applied deformation."""
+        placement, or through *warp*, the applied deformation (:func:`warp_transform`)."""
         if warp is None:
             return self.placement.section_to_plane
         to_fit = AffineTransform(np.linalg.inv(millimetres(self.spacing_mm)))
-        return warp_transform(warp, self.fixed_size) @ to_fit
+        return warp_transform(warp, self.fixed_size, with_inverse=with_inverse) @ to_fit
 
     def file_to_native(self) -> np.ndarray:
         """3x3 on ``[x, y, 1]``: file pixel centres to native plane pixel centres,
@@ -525,7 +533,7 @@ def section_maps(
         full_resolution = tuple(size) == frame.file_size
     width, height = int(size[0]), int(size[1])
     grid = frame.grid((width, height))
-    to_native = frame.to_native(warp) @ AffineTransform(grid.affine)
+    to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(grid.affine)
     back = (frame.to_native() @ AffineTransform(grid.affine)).inverse()
     coords = np.empty((height, width, 3), dtype=np.float32)
     labels = np.empty((height, width), dtype=np.uint32)
