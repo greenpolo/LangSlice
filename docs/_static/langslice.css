@@ -289,8 +289,12 @@ samp {
   color: inherit;
 }
 
-/* a long path or registry key breaks where it must rather than running off a phone's edge */
-.bd-article code.literal,
+/* a long path or registry key breaks where it must rather than running off a phone's edge; the spaces
+   between words collapse as in prose, so a wrapped literal leaves no blank at the line's end */
+.bd-article code.literal {
+  white-space: normal;
+}
+
 .bd-article code.literal .pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -378,6 +382,10 @@ kbd,
 
 .bd-sidebar-primary {
   border-right: 1px solid var(--ls-line);
+}
+
+dialog#pst-secondary-sidebar-modal {
+  border-left: 1px solid var(--ls-line);
 }
 
 @media (min-width: 960px) {
@@ -561,6 +569,11 @@ ul.bd-breadcrumbs li.breadcrumb-item.breadcrumb-home + li.breadcrumb-item::befor
 
 ul.bd-breadcrumbs li.breadcrumb-item.breadcrumb-home + li.breadcrumb-item .ellipsis {
   margin-left: 0;
+}
+
+/* a breadcrumb of the page alone only repeats its title */
+ul.bd-breadcrumbs:not(:has(li.breadcrumb-item:nth-child(3))) {
+  display: none;
 }
 
 /* Code blocks: a panel one step up from the ground, edged in violet, never wider than the page. */
@@ -856,6 +869,11 @@ html[data-theme] .bd-content .bd-article li img.ls-shot {
   margin: 0.5rem 0 1.75rem;
 }
 
+/* two pictures of one step stay together */
+html[data-theme] .bd-content .bd-article li a.image-reference:has(+ a.image-reference) > img.ls-shot {
+  margin-bottom: 0.75rem;
+}
+
 /* A tall panel stands beside the text it illustrates on a wide page, and centred under it on a narrow one. */
 html[data-theme] .bd-content .bd-article a.ls-aside,
 html[data-theme] .bd-content .bd-article img.ls-aside:not(a > img) {
@@ -1105,6 +1123,36 @@ dialog#pst-secondary-sidebar-modal {
   background: var(--ls-ground);
 }
 
+/* "Back to top" and the keyboard's "Skip to main content" are quiet panels, pink only under the pointer */
+#pst-back-to-top,
+.skip-link {
+  background: var(--ls-panel);
+  border: 1px solid var(--ls-line);
+  box-shadow: none;
+  color: var(--ls-muted);
+  font-family: var(--ls-sans);
+  font-size: 0.8125rem;
+}
+
+#pst-back-to-top:hover {
+  background: var(--ls-panel);
+  border-color: var(--ls-pink);
+  color: var(--ls-pink);
+  text-decoration: none;
+}
+
+.skip-link {
+  border-width: 0 0 1px;
+}
+
+.skip-link a {
+  color: var(--ls-muted) !important;
+}
+
+.skip-link a:hover {
+  color: var(--ls-pink) !important;
+}
+
 /* ---- Tools page: under each group, one card per tool. A link to a tool (tools.html#fireants-syn) lands
    on its card and edges it in pink. ---- */
 section#tools > section {
@@ -1157,8 +1205,17 @@ section#langslice > h1 {
   white-space: nowrap;
 }
 
+/* The front page is wider, but starts where every other page's column starts: centred with the 17rem
+   "On this page" column beside it where that column shows, alone where it does not. */
 .bd-main .bd-content .bd-article-container:has(.ls-hero) {
   max-width: 82rem;
+  margin-left: max(0px, calc((100% - 42rem) / 2));
+}
+
+@media (min-width: 1200px) {
+  .bd-main .bd-content .bd-article-container:has(.ls-hero) {
+    margin-left: max(0px, calc((100% - 59rem) / 2));
+  }
 }
 
 .ls-hero {
@@ -1408,6 +1465,22 @@ section#langslice > .admonition {
   display: block;
   width: 100%;
   height: auto;
+}
+
+/* on a phone the diagram stacks, so its words stay at reading size */
+.bd-content .bd-article figure.ls-diagram svg.ls-diagram-tall {
+  display: none;
+  max-width: 22rem;
+}
+
+@media (max-width: 600px) {
+  .bd-content .bd-article figure.ls-diagram svg.ls-diagram-wide {
+    display: none;
+  }
+
+  .bd-content .bd-article figure.ls-diagram svg.ls-diagram-tall {
+    display: block;
+  }
 }
 
 .bd-content .bd-article figure.ls-diagram .ls-diagram-main {
