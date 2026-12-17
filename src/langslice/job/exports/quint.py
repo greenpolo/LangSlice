@@ -13,6 +13,7 @@ import re
 import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -30,9 +31,12 @@ from langslice.core.maps.section_maps import (
 )
 from langslice.core.sections.images import PREPROCESSED, image_plane
 from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
+from langslice.runtime import executor
 from langslice.runtime.files import atomic_file, write_json_atomic
 
 if TYPE_CHECKING:
+    from langslice.core.maps.section_maps import SectionFrame
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
 
 logger = logging.getLogger(__name__)
@@ -375,6 +379,7 @@ VISUALIGN_FILE = "visualign.json"
 SECTION_NUMBER = re.compile(r"_s(\d+)")
 NUMBER_DIGITS = 3
 PNG_COMPRESSION = 1
+SECTION_COST = executor.Cost(cpu=0)
 
 
 def base_name(filename: str) -> str:
@@ -405,20 +410,24 @@ def copy_filename(filename: str, number: int) -> str:
     return f"{stem}_s{number:0{NUMBER_DIGITS}d}.png"
 
 
+def write_copy(folder: Path, copy: tuple[str, np.ndarray]) -> Path:
+    """Write one PNG copy of a section image in *folder*."""
+    name, pixels = copy
+    path = folder / name
+    with atomic_file(path) as handle:
+        Image.fromarray(np.asarray(pixels, dtype=np.uint8)).save(
+            handle, format="PNG", compress_level=PNG_COMPRESSION
+        )
+    return path
+
+
 def write_copies(
     folder: Path,
     copies: Sequence[tuple[str, np.ndarray]],
     previous: Iterable[str],
 ) -> list[Path]:
-    """Write the PNG copies and remove the ones an earlier export left."""
-    written: list[Path] = []
-    for name, pixels in copies:
-        path = folder / name
-        with atomic_file(path) as handle:
-            Image.fromarray(np.asarray(pixels, dtype=np.uint8)).save(
-                handle, format="PNG", compress_level=PNG_COMPRESSION
-            )
-        written.append(path)
+    """Write the PNG copies, all at once, and remove the ones an earlier export left."""
+    written = executor.map(partial(write_copy, folder), copies, cost=SECTION_COST)
     keep = {name for name, _pixels in copies}
     for name in previous:
         base = Path(name).name
@@ -469,6 +478,44 @@ def quint_paths(state: Stack, out: Path) -> list[tuple[str, str]]:
     return paths
 
 
+@dataclass(frozen=True)
+class _Gathered:
+    """One placed section on its way into the QUINT files: its row and its image copy."""
+
+    section: str
+    row: dict[str, Any]
+    copy: tuple[str, np.ndarray] | None
+
+
+def _gather(
+    placed: Placed, numbers: dict[str, int], framed: tuple[SectionRecord, SectionFrame]
+) -> _Gathered | None:
+    """Read one section's deformation and image for the files; None when it cannot be read."""
+    record, frame = framed
+    try:
+        warp, _stored = placed.warp(record)
+        markers = [] if warp is None else residual_markers(frame, warp)
+    except (OSError, ValueError):
+        logger.warning("Not exported: %s", record.id, exc_info=True)
+        return None
+    number = numbers[record.id]
+    copy_name = copy_filename(record.id, number)
+    row = {
+        "filename": copy_name,
+        "nr": number,
+        "width": frame.file_size[0],
+        "height": frame.file_size[1],
+        "pixel_to_atlas_um": frame.pixel_to_atlas_um(),
+        "markers": markers,
+    }
+    try:
+        copy = (copy_name, image_plane(placed.workspace, record, PREPROCESSED))
+    except (OSError, ValueError):
+        logger.warning("No image copy of %s", record.id, exc_info=True)
+        copy = None
+    return _Gathered(record.id, row, copy)
+
+
 def write_quint(placed: Placed, out: Path) -> tuple[list[tuple[str, str]], list[str]]:
     """Write the stack's QUINT files and image copies in *out*; nothing if no section is placed."""
     from langslice.core.pictures.layers import atlas_facts
@@ -476,37 +523,24 @@ def write_quint(placed: Placed, out: Path) -> tuple[list[tuple[str, str]], list[
     state, workspace = placed.state, placed.workspace
     facts = atlas_facts(workspace.atlas)
     files: list[tuple[str, str]] = []
-    rows: list[dict[str, Any]] = []
-    sections: list[str] = []
-    copies: list[tuple[str, np.ndarray]] = []
-    numbers = stack_numbers(state)
+    framed: list[tuple[SectionRecord, SectionFrame]] = []
     for record in placed_sections(state):
         try:
-            frame = section_frame(state, workspace, record)
-            warp, _stored = placed.warp(record)
-            markers = [] if warp is None else residual_markers(frame, warp)
+            framed.append((record, section_frame(state, workspace, record)))
         except (OSError, ValueError):
             logger.warning("Not exported: %s", record.id, exc_info=True)
-            continue
-        number = numbers[record.id]
-        copy_name = copy_filename(record.id, number)
-        rows.append(
-            {
-                "filename": copy_name,
-                "nr": number,
-                "width": frame.file_size[0],
-                "height": frame.file_size[1],
-                "pixel_to_atlas_um": frame.pixel_to_atlas_um(),
-                "markers": markers,
-            }
+    gathered = [
+        entry
+        for entry in executor.map(
+            partial(_gather, placed, stack_numbers(state)), framed, cost=SECTION_COST
         )
-        sections.append(record.id)
-        try:
-            copies.append((copy_name, image_plane(workspace, record, PREPROCESSED)))
-        except (OSError, ValueError):
-            logger.warning("No image copy of %s", record.id, exc_info=True)
-    if not rows:
+        if entry is not None
+    ]
+    if not gathered:
         return files, []
+    rows = [entry.row for entry in gathered]
+    sections = [entry.section for entry in gathered]
+    copies = [entry.copy for entry in gathered if entry.copy is not None]
     previous = quint_copies(out)
     out.mkdir(parents=True, exist_ok=True)
     try:
