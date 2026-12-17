@@ -74,7 +74,7 @@ def test_launch_gives_the_one_agent_its_prompt() -> None:
         assert machine_words() in prompt
         assert "Your MCP tools are start_job, show_stack, look, zoom" in prompt
         assert "`job.TOOL(...)`" in prompt
-        assert f"{job.folder}/LIBRARY.md` documents every class and function" in prompt
+        assert f"{Path(job.folder) / 'LIBRARY.md'}` documents every class and function" in prompt
         assert "help(name)" in prompt and "background mode" in prompt
         assert "langslice.gpu_turn" in prompt and "Read depths by eye" in prompt
         for lesson in PAST_RUN_LESSONS:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
@@ -77,7 +76,6 @@ class Declared:
     def __init__(self, job: str | None) -> None:
         self.folder: str | None = None
         self.variant = DescriptionFacts(auto=True, uncapped=True)
-        self.verbs: tuple[str, ...] | None = None
         if job:
             self._open(job)
 
@@ -92,13 +90,8 @@ class Declared:
                 auto=True,
                 door="cli",
             )
-            self.verbs = tuple(opened.listed_verbs())
         finally:
             opened.close()
-
-    def has(self, name: str) -> bool:
-        """The verb is the job's (every verb without a job)."""
-        return self.verbs is None or name in self.verbs
 
     def entry(self, name: str) -> dict[str, Any]:
         """One verb as this call declares it."""
@@ -135,81 +128,6 @@ def _job_of(folder: str) -> str | None:
         return None
 
 
-def _type_words(schema: dict[str, Any], defs: dict[str, Any]) -> str:
-    """A JSON schema's type in words: ``string``, ``list of numbers``, enum values, object keys."""
-    if "$ref" in schema:
-        return _type_words(defs.get(schema["$ref"].rsplit("/", 1)[-1], {}), defs)
-    if "enum" in schema:
-        return "one of " + ", ".join(json.dumps(value) for value in schema["enum"])
-    if "const" in schema:
-        return json.dumps(schema["const"])
-    for key in ("anyOf", "oneOf"):
-        if key in schema:
-            return " or ".join(_type_words(part, defs) for part in schema[key])
-    kind = schema.get("type")
-    if kind == "array":
-        return "list of " + _type_words(schema.get("items") or {}, defs)
-    if kind == "object":
-        keys = list((schema.get("properties") or {}).keys())
-        if keys:
-            need = set(schema.get("required") or [])
-            return "{" + ", ".join(key + ("" if key in need else "?") for key in keys) + "}"
-        return "object"
-    return {
-        "string": "string",
-        "integer": "whole number",
-        "number": "number",
-        "boolean": "true or false",
-        "null": "null",
-    }.get(str(kind), str(kind or "any"))
-
-
-def argument_lines(name: str, variant: Any) -> list[str]:
-    """Verb *name*'s arguments as declared in *variant*, one line each: name, type, default."""
-    schema = arguments_schema(name, variant)
-    defs = schema.get("$defs") or {}
-    need = set(schema.get("required") or [])
-    lines = []
-    for argument, entry in (schema.get("properties") or {}).items():
-        default = "required" if argument in need else f"default {json.dumps(entry.get('default'))}"
-        lines.append(f"- `{argument}`: {_type_words(entry, defs)}; {default}")
-    return lines
-
-
-def tools_text(folder: str, names: list[str], variant: Any) -> str:
-    """``TOOLS.md``: every verb of *names* as declared in *variant*, with its summary line, kind,
-    group, description and arguments, the same words ``schema`` gives as JSON."""
-    from langslice.job.settings.tool_table import TOOLS
-
-    lines = [
-        "# LangSlice tools",
-        "",
-        f"Every tool of this job as `langslice job {folder} schema TOOL` declares it, "
-        "written by `init`; the same words, as text. A script calls one as "
-        f'`langslice.open_job(r"{folder}").TOOL(...)`; a registration agent also '
-        "has look, zoom, set_landmarks, status, machine and submit as MCP tools, with the "
-        "same arguments.",
-        "",
-    ]
-    for name in names:
-        if name not in TOOLS:
-            continue
-        declared = declaration(name, variant)
-        verb = TOOLS[name]
-        lines += [
-            f"## {name}",
-            "",
-            f"{declared.summary} ({verb.kind}, {verb.group})",
-            "",
-        ]
-        if declared.text:
-            lines += [declared.text, ""]
-        arguments = argument_lines(name, variant)
-        if arguments:
-            lines += ["Arguments:", *arguments, ""]
-    return "\n".join(lines).rstrip() + "\n"
-
-
 def _names(given: list[str]) -> list[str]:
     """The verbs ``schema`` was given (one argument each, or comma-separated)."""
     return [canonical_verb(part) for item in given for part in item.split(",") if part.strip()]
@@ -237,14 +155,6 @@ def schema(folder: str, given: list[str]) -> Envelope:
                 RefusalCode.BAD_ARGUMENT,
                 f"{message} `langslice job FOLDER schema` lists them.",
             )
-        off = [name for name in names if name in TOOLS and not declared.has(name)]
-        if off:
-            return Envelope.failure(
-                RefusalCode.TOOL_OFF,
-                f"This job's settings have no {', '.join(off)}. "
-                f"`langslice job {declared.folder or '<folder>'} status` lists the job's verbs "
-                "under `verbs`.",
-            )
         nexts: list[str] = []
         if len(names) == 1:
             name = names[0]
@@ -259,7 +169,7 @@ def schema(folder: str, given: list[str]) -> Envelope:
             if name in CLI_VERBS:
                 nexts = [usage(verb_parser(name))]
         else:
-            chosen = names or [name for name in TOOLS if declared.has(name)]
+            chosen = names or list(TOOLS)
             result = {
                 "schema_version": SCHEMA_VERSION,
                 **declared.facts(),

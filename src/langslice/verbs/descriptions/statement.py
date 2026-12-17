@@ -28,7 +28,7 @@ job. The user's own words are never changed.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -221,7 +221,6 @@ class StatementFacts:
 
     spec: JobSpec
     state: Stack
-    tool_names: tuple[str, ...]
     species: str
     position_range: tuple[float, float]
     axis_ends: tuple[str, str]
@@ -237,7 +236,6 @@ class StatementFacts:
         state: Stack,
         workspace: Workspace,
         *,
-        tool_names: Sequence[str],
         max_resolution: int | None = None,
         auto: bool | None = None,
     ) -> StatementFacts:
@@ -251,8 +249,6 @@ class StatementFacts:
             The stack as the run starts.
         workspace
             The run's workspace: the atlas and the section files.
-        tool_names
-            The tools the run has.
         max_resolution
             The largest picture the driver model takes; None: the OpenAI
             lanes' (``core.pictures.opening.DEFAULT_IMAGE_LIMIT``).
@@ -275,7 +271,6 @@ class StatementFacts:
         return cls(
             spec=spec,
             state=state,
-            tool_names=tuple(tool_names),
             species=workspace.species,
             position_range=workspace.position_range,
             axis_ends=workspace.axis_ends,
@@ -325,7 +320,7 @@ def statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
             each=FOR_EACH_BRAIN if several else "",
             job="; ".join(_job(first.spec)) or JOB_REVIEW,
             task_notes=_block(task_notes(first.spec)),
-            method="\n".join(_method(first.spec, first.tool_names)),
+            method="\n".join(_method(first.spec)),
             of_every=OF_EVERY_BRAIN if several else "",
             facts="\n".join(shared_facts),
             on_every=ON_EVERY_BRAIN if several else "",
@@ -352,9 +347,7 @@ def statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
 
 def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]:
     """The run facts and the constraints of one brain's run."""
-    spec, state, names = facts.spec, facts.state, facts.tool_names
-    named_in_facts = ("make_image", "export_maps")
-    absent = [name for name in named_in_facts if name not in names]
+    spec, state = facts.spec, facts.state
     shown = [
         *run_facts(
             spec,
@@ -368,7 +361,6 @@ def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]
             facts.atlas_channels,
             max_resolution=facts.max_resolution,
             nissl_image=facts.nissl_image,
-            absent=frozenset(absent),
         ),
         *borrowed_nissl_facts(facts.atlas_channels),
     ]
@@ -393,7 +385,7 @@ def _job(spec: JobSpec) -> list[str]:
     return jobs
 
 
-def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
+def _method(spec: JobSpec) -> list[str]:
     method = [look()]
     fits = spec.has("transform") or spec.has("nonlinear")
     if positions_on(spec):
@@ -405,10 +397,7 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
         method.append(TURNED)
     if spec.has("position") and spec.position.playbook:
         method += playbook()
-    if "mark_damage" in names:
-        method.append(DAMAGE)
-    if {"set_landmarks", "landmark_triangulation"} <= set(names):
-        method.append(LANDMARKS)
+    method += [DAMAGE, LANDMARKS]
     if spec.has("nonlinear"):
         method.append(PIECES)
     method += [NARRATE]

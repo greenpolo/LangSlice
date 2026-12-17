@@ -1,4 +1,4 @@
-"""The job folder's reference card: ``AGENTS.md`` and ``CLAUDE.md``, identical."""
+"""The job folder's reference card: ``AGENTS.md``, and ``CLAUDE.md`` importing it."""
 
 from __future__ import annotations
 
@@ -14,14 +14,15 @@ from langslice.verbs.served import SERVED
 logger = logging.getLogger(__name__)
 
 CARD_FILES = ("AGENTS.md", "CLAUDE.md")
-TOOLS_FILE = "TOOLS.md"
+CLAUDE_IMPORT = "@AGENTS.md\n"
 
 
 def card_text(layout: JobLayout) -> str:
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
     served = ", ".join(f"`{name}`" for name in ("start_job", "show_stack", *SERVED))
     verbs = "\n".join(f"- `{name}`: {one_line(summary(name), 110)}" for name in VERBS)
-    example = "(`job.export_maps()`)"
+    script_only = [f"`{name}`" for name in VERBS if name not in SERVED]
+    in_scripts = f"{', '.join(script_only[:-1])} and {script_only[-1]}"
     histories = "`sections/<name>/history.jsonl`: every registration a section held."
     return f"""# LangSlice job folder
 
@@ -30,8 +31,8 @@ Written by LangSlice {langslice.__version__} from its code; regenerated on open,
 
 ## Files: settings, state and derived outputs
 - `state.json`: THE TRUTH. Order, positions, flips, transforms and the applied
-  deformation of every section. Change it through the verbs below; a direct
-  edit by a script is picked up by a running agent.
+  deformation of every section. Change it through `job.write` and the verbs below; a
+  running agent picks up a script's writes.
 - `registration.json`: the same registrations in public units (read only,
   rewritten on every change): per section its parameters and `pixel_to_atlas_um`
   (image file pixel [row, col, 1] -> atlas um).
@@ -52,16 +53,14 @@ millimetres along the slicing axis.
 
 ## Tools
 The MCP serves {served} and no other. Every verb below is also a method of `job` in a script
-(`help(job.TOOL)` for one's arguments); `make_image`, `mark_damage` and
-`landmark_triangulation` are called from a script only.
+(`help(job.TOOL)` for one's arguments); {in_scripts} are called from a script only.
 {verbs}
 
 ## Python
 `import langslice; job = langslice.open_job(r"{layout.folder}")`; the verbs are methods
-with the tools' arguments and some only a script has {example}; `LIBRARY.md` lists every
-class and function a script uses with its signature; `help(job)` lists every
-one and the handle's own methods, `help(job.NAME)` one's arguments, `help(langslice)`
-the rest of the library. Each returns, once its pictures are
+with the tools' arguments. `LIBRARY.md` lists the names a script uses, one line each;
+`help(job)` lists the job's, `help(job.NAME)` one's arguments, `help(langslice)` the rest
+of the library. Each returns, once its pictures are
 on disk, a JSON-safe dict: the tool's reply in full (status rows with every field, null
 where unset); `reply.pictures` holds its pictures, each with `.path` (the file to open),
 `.number` (what `zoom` takes), `.caption` and `.image` (PIL).
@@ -82,9 +81,9 @@ def write_card(layout: JobLayout) -> list[Path]:
     """Write the card where it is missing or worded differently; return the files written (never
     raises).
     """
-    text = card_text(layout)
+    texts = dict(zip(CARD_FILES, (card_text(layout), CLAUDE_IMPORT), strict=True))
     written: list[Path] = []
-    for name in CARD_FILES:
+    for name, text in texts.items():
         path = layout.folder / name
         try:
             if path.exists() and path.read_text(encoding="utf-8") == text:

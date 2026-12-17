@@ -86,7 +86,7 @@ def build_tools(
         max_view_edge=max_view_edge,
         verbs=TOOLS,
         door=door,
-        observers=(EventLog(job, door),),
+        event_log=EventLog(job, door),
     )
     run = Run(
         job=job,

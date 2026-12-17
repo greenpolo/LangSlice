@@ -37,7 +37,7 @@ def state_from_file(data: JsonObject, path: str | os.PathLike[str]) -> Stack:
 
 
 class Checkpoints:
-    """Write the state file, then tell the observers.
+    """Write the state file.
 
     The files derived from the state are written as the outermost hold of *lock* ends;
     *persist* False writes nothing; *seen* is the state file's stamp taken before it was

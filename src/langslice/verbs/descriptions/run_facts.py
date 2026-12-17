@@ -100,32 +100,18 @@ CHANNELS_SHARED = "- Raw channels of every section's file: {names}."
 CHANNELS_PER_SECTION = "- Raw channels of each section's file: {names}."
 
 
-def section_images(absent: frozenset[str], opening: str) -> str:
-    """The fact on the section images, with *opening* saying how
-    ``preprocessed`` was made; *absent* the tools the run lacks."""
-    made = "" if "make_image" in absent else " make_image makes others."
+def section_images(opening: str) -> str:
+    """The fact on the section images, with *opening* saying how ``preprocessed`` was made."""
     return (
-        f"- The default section image `preprocessed` was made when the job opened: {opening}.{made}"
+        "- The default section image `preprocessed` was made when the job opened: "
+        f"{opening}. make_image makes others."
     )
 
 
-def cell_facts(channels: Sequence[CellChannel], absent: frozenset[str]) -> list[str]:
-    """Return the facts on the user's cell maps: each channel and its marker, how an
-    image is made from them, how a fit reads it and why counting a channel a fit read
-    is circular.
-
-    Parameters
-    ----------
-    channels
-        The job's cell channels (``inputs.cells``).
-    absent
-        The tools the run lacks.
-
-    Returns
-    -------
-    list of str
-        One bullet; none without cell maps.
-    """
+def cell_facts(channels: Sequence[CellChannel]) -> list[str]:
+    """Return the one bullet on the user's cell maps (none without them): each channel and its
+    marker, how an image is made from them, how a fit reads it and why counting a channel a fit
+    read is circular."""
     if not channels:
         return []
     named = "; ".join(
@@ -133,17 +119,13 @@ def cell_facts(channels: Sequence[CellChannel], absent: frozenset[str]) -> list[
         for channel in channels
     )
     made = (
-        ""
-        if "make_image" in absent
-        else " Nothing is drawn from them until you make an image: make_image with cells "
+        " Nothing is drawn from them until you make an image: make_image with cells "
         "({channel: weight}) and cell_kernel_um draws their density as a section image "
         "you name, for a section with a cell table and no useful stain, or a marker used "
         f"as an anatomical landmark.{CELL_FIT_WORDS}"
     )
     counted = (
-        " Counting the cells a fit read is circular: the fit pulled the borders onto them."
-        if "export_maps" in absent
-        else " export_maps writes every channel's cells with their atlas region (cells_ccf.csv) "
+        " export_maps writes every channel's cells with their atlas region (cells_ccf.csv) "
         "and marks the channels a fit of that section read: counting the cells that pulled "
         "the borders onto themselves is circular."
     )
@@ -273,7 +255,6 @@ def channel_facts(
     *,
     max_resolution: int | None,
     nissl_image: str | None,
-    absent: frozenset[str],
 ) -> list[str]:
     """Return the facts on what the pictures and fits read.
 
@@ -290,8 +271,6 @@ def channel_facts(
         where it does not.
     nissl_image
         What the fits' default ``nissl`` image is on this atlas.
-    absent
-        The tools the run lacks.
 
     Returns
     -------
@@ -310,8 +289,8 @@ def channel_facts(
     settings = spec.image_settings()
     opening = opening_words(opening_source(settings))
     if opening:
-        facts.append(section_images(absent, opening))
-    facts += cell_facts(settings.cell_channels, absent)
+        facts.append(section_images(opening))
+    facts += cell_facts(settings.cell_channels)
     images = [name for name in atlas_channels or () if name not in (BORDERS, NISSL)]
     if images:
         line = ATLAS_IMAGES.format(images=", ".join(images))

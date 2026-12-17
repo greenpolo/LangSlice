@@ -11,6 +11,8 @@ the status table, as parts of their own.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import status_text
@@ -24,7 +26,7 @@ SCRIPT_PYTHON = (
 )
 SCRIPT_LIBRARY = (
     '- `langslice.open_job(r"{brain}")` opens a job in a script, every tool a method of '
-    "it. `{brain}/LIBRARY.md` documents every class and function a script uses (the fits, the "
+    "it. `{library_doc}` documents every class and function a script uses (the fits, the "
     "other engines, the stack searches, masks and pieces), one line each: read it first, then "
     "`help(name)` when you need a name's arguments."
 )
@@ -54,10 +56,6 @@ SCRIPT_SEARCHES = (
     "by eye, judging the pictures, not the scores. One over the whole axis or many angles costs "
     "sections times positions times angles on the shared GPU, half an hour or more."
 )
-SCRIPT_LEAVE_OUT = (
-    "- Tissue the sections lack pulls a search toward planes without it, so leave it out with "
-    "a mask."
-)
 SCRIPT_WAIT = (
     "- Run a long script in your shell's background mode and keep reading sections; an engine "
     "call keeps the sections done in a folder it names first (`Proposals.load(path, job)`)."
@@ -70,16 +68,13 @@ SCRIPT_MACHINE = (
     "torch and take many times longer without a GPU."
 )
 SCRIPT_FILES = (
-    "- Keep your scripts in `{folder}/scripts/` and your other files in "
-    "`{folder}/scratch/`; `{folder}/AGENTS.md` describes the job folder's files."
+    "- Keep your scripts in `{scripts}` and your other files in `{scratch}`; `{card}` "
+    "describes the job folder's files."
 )
-ONE_ROLE = (
-    "Register the brain {name} in job folder {folder}. Call "
-    'start_job(image_folder="{folder}") first: it opens the brain and gives you its tools.'
-)
+ONE_ROLE = 'Register the brain {name} in {folder}. Call start_job(image_folder="{folder}") first.'
 BRAINS_ROLE = (
     "Register the brains of project {project} given to you: {listed}. Open each first with "
-    'start_job(image_folder="<its folder>"): it opens the brain and gives you its tools.'
+    'start_job(image_folder="<its folder>").'
 )
 OPENING_BRAIN = (
     'Opening pictures of {name}: show_stack(brain="{name}", page=1) '
@@ -87,9 +82,9 @@ OPENING_BRAIN = (
 )
 OPENING_BRAIN_PAGE = 'Opening pictures of {name}: show_stack(brain="{name}", page=1).'
 MCP_SERVED = (
-    'Your MCP tools are {served}; pass brain="<name>" to each. Every other tool named here '
-    "is a method of a brain's job in your scripts (`job.TOOL(...)`, with the same arguments; "
-    "`help(job.TOOL)` describes each)."
+    'Your MCP tools are {served}; pass brain="<name>" to every one but start_job. '
+    "Every other tool named here is a method of a brain's job in your scripts "
+    "(`job.TOOL(...)`, with the same arguments; `help(job.TOOL)` describes each)."
 )
 BRAIN_NOTES = "About {name}: {notes}"
 PERSON_INSTRUCTIONS = "The person's instructions:"
@@ -100,12 +95,12 @@ SCRIPT_BRAINS = (
     "Read each brain's key sections, cutting angles and damage from its own sections: each "
     "was cut, mounted and stained on its own. Read a brain's opening pages when you start on "
     "it, since pictures of brains you have not reached crowd your context. Keep what you "
-    "learn about each brain in a note in `{folder}/scratch/`: when your context is compacted, "
+    "learn about each brain in a note in `{scratch}`: when your context is compacted, "
     "files stay and details go. Submit each brain when it is done; the work is done when "
     "every brain is submitted."
 )
 SCRIPT_AGENT_FILES = (
-    "- Keep your scripts in `{folder}/scripts/` and your other files in `{folder}/scratch/`, "
+    "- Keep your scripts in `{scripts}` and your other files in `{scratch}`, "
     "shared by all your brains; each brain's folder holds its job files (its AGENTS.md "
     "describes them)."
 )
@@ -124,7 +119,6 @@ AGENT_SCRIPTING = "\n".join(
         SCRIPT_WRITES,
         SCRIPT_OPEN,
         SCRIPT_SEARCHES,
-        SCRIPT_LEAVE_OUT,
         SCRIPT_MACHINE,
         SCRIPT_FILES,
     )
@@ -132,7 +126,7 @@ AGENT_SCRIPTING = "\n".join(
 USER_NOTES = "User notes:"
 REVIEW_OPEN = (
     "A person reviewed the registration of {name} in the LangSlice window and left "
-    "{comments} on {sections}. review_comments shows each with the box it "
+    "{comments} on {sections}. `job.review_comments()` in a script shows each with the box it "
     "marks; work on them first."
 )
 BRAIN_STATUS = "Brain {name} as it stands:"
@@ -148,11 +142,24 @@ RECENT_NOTES = 12
 NOTES_KEY = "notes"
 
 
+def folder_slots(own: str | Path, brain: str | Path) -> dict[str, str]:
+    """The path slots of the paragraph on scripts, in this system's separators: ``brain`` a
+    brain's job folder, ``library_doc`` its LIBRARY.md, and the agent's own folder *own*'s
+    ``scripts``, ``scratch`` and ``card`` (AGENTS.md)."""
+    folder = Path(own)
+    return {
+        "brain": str(brain),
+        "library_doc": str(Path(brain) / "LIBRARY.md"),
+        "scripts": str(folder / "scripts"),
+        "scratch": str(folder / "scratch"),
+        "card": str(folder / "AGENTS.md"),
+    }
+
+
 def scripting(*, several: bool, library: bool = False) -> str:
-    """Return the paragraph on scripts of a launch prompt, its slots open: ``folder`` the agent's
-    own folder (its scripts, scratch and Python), ``brain`` a brain's job folder (the one brain's,
-    or the first of *several*), ``python``, ``machine`` and ``slots``;
-    with *library*, the line on the agent's own copy adds the slot ``library``."""
+    """Return the paragraph on scripts of a launch prompt, its slots open: those of
+    :func:`folder_slots`, ``python``, ``machine`` and ``slots``; with *library*, the line on
+    the agent's own copy adds the slot ``library``."""
     return "\n".join(
         (
             SCRIPTS,
@@ -164,7 +171,6 @@ def scripting(*, several: bool, library: bool = False) -> str:
             SCRIPT_PICTURES,
             SCRIPT_OPEN,
             SCRIPT_SEARCHES,
-            SCRIPT_LEAVE_OUT,
             SCRIPT_WAIT,
             SCRIPT_MACHINE,
             SCRIPT_AGENT_FILES if several else SCRIPT_FILES,

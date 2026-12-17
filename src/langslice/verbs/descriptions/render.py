@@ -10,8 +10,7 @@ door is built from the declaration:
 door                reads
 ==================  =================================================
 agent tools, MCP    ``doc`` and ``signature``, through :func:`declare`
-``langslice job``   :func:`arguments_schema` and ``doc`` (``schema``),
-                    ``text`` (``TOOLS.md``)
+``langslice job``   :func:`arguments_schema` and ``doc`` (``schema``)
 reference card      ``summary``
 ==================  =================================================
 
@@ -69,8 +68,6 @@ class Declaration:
 
     name: str
     doc: str
-    text: str
-    arguments: Mapping[str, str]
     signature: inspect.Signature
     annotations: dict[str, object]
 
@@ -132,8 +129,6 @@ def declaration(name: str, facts: DescriptionFacts = FULL) -> Declaration:
     return Declaration(
         name,
         doc,
-        below.strip(),
-        {argument: _one_line(text) for argument, text in texts.items()},
         inspect.Signature(parameters, return_annotation=RETURNS),
         annotations,
     )
@@ -194,10 +189,6 @@ def _indented(text: str, width: int) -> str:
             line = pad + line
         lines.append(line)
     return "\n".join(lines)
-
-
-def _one_line(text: str) -> str:
-    return " ".join(line.strip() for line in text.split("\n"))
 
 
 def summary(name: str, facts: DescriptionFacts = FULL) -> str:

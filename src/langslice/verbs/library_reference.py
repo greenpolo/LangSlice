@@ -11,7 +11,7 @@ from typing import Any
 LIBRARY_FILE = "LIBRARY.md"
 LINE_CHARS = 78
 
-_ROLE = re.compile(r":\w+:`~?([^`]*?)`")
+_ROLE = re.compile(r":\w+:`(?:~[^`]*\.)?~?([^`]*?)`")
 _SENTENCE_END = re.compile(r"(?<=\.)\s")
 
 VERBS = (
@@ -19,11 +19,13 @@ VERBS = (
     "zoom",
     "status",
     "machine",
+    "review_comments",
     "make_image",
     "mark_damage",
     "set_landmarks",
     "landmark_triangulation",
     "submit",
+    "export_maps",
 )
 JOB = ("atlas", "sections", "section", "pictures", "write", "writing", "folder", "context")
 SECTION = (
@@ -262,10 +264,9 @@ def library_text(folder: str) -> str:
         "# LangSlice library",
         "",
         f'`import langslice; job = langslice.open_job(r"{folder}")`. What each public name is '
-        "for, one line each; `help(name)` gives the arguments and the rest. Written from the "
-        "library by `init` and `launch`.",
+        "for, one line each; `help(name)` gives the arguments and the rest.",
         "",
-        "## Verbs: methods of `job` (`job.look(...)`), the tools' arguments, plus these",
+        "## Verbs: methods of `job` (`job.look(...)`), with the tools' arguments",
         "",
         *verbs,
         "",
