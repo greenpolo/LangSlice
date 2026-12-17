@@ -1,11 +1,11 @@
 """What the in-tree engines share on top of a section and its atlas plane: the section image as
-pixels on the fit grid, the section's deformation and placement in native pixels, the marked
+pixels on the fixed image grid, the section's deformation and placement in native pixels, the marked
 damage on the plane, and the ``inputs`` / ``estimated`` blocks every fit reply carries.
 
-A section's fixed image is ``section.image(name)`` (the fit grid in the section's millimetres),
-its placement ``section.transform(plane)`` (millimetres to atlas micrometres) and the moving
-image ``job.atlas.reslice(plane, name)`` (the plane's native pixels in atlas micrometres); the
-helpers here only read those in the pixels an engine works in. A reply names what the fit used
+A section's fixed image is ``section.image(name)`` (the fixed image grid in the section's
+millimetres), its placement ``section.transform(plane)`` (millimetres to atlas micrometres) and the
+moving image ``job.atlas.reslice(plane, name)`` (the plane's native pixels in atlas micrometres);
+the helpers here only read those in the pixels an engine works in. A reply names what the fit used
 and nothing about how well it did.
 """
 
@@ -65,18 +65,19 @@ def resolved_name(section: Section, asked: str) -> str:
 
 
 def fixed_image(section: Section, name: str) -> np.ndarray:
-    """A section image as a registration's fixed image reads it: grey 0..255 on the fit grid."""
+    """A section image as a registration's fixed image reads it: grey 0..255 on the fixed image
+    grid."""
     return np.asarray(section.image(name).array, np.float64)
 
 
 def section_rgb(section: Section, name: str) -> np.ndarray:
-    """The section image *name* on the fit grid as RGB ``uint8`` (three equal planes)."""
+    """The section image *name* on the fixed image grid as RGB ``uint8`` (three equal planes)."""
     grey = np.asarray(section.image(name).array).astype(np.uint8)
     return np.repeat(grey[..., None], 3, axis=2)
 
 
 def applied_map(section: Section) -> np.ndarray | None:
-    """The section's registration with its deformation as native pixels of every fit-grid
+    """The section's registration with its deformation as native pixels of every fixed image grid
     pixel (``section.native_xy()``); None while it holds no deformation."""
     if not section.deformation:
         return None
@@ -84,9 +85,9 @@ def applied_map(section: Section) -> np.ndarray | None:
 
 
 def placed_matrix(section: Section) -> np.ndarray:
-    """3x3: native atlas pixels to fit-grid pixels under the section's linear placement (the
-    inverse of ``section.fit_to_native``)."""
-    return np.linalg.inv(np.vstack([section.fit_to_native, [0.0, 0.0, 1.0]]))
+    """3x3: native atlas pixels to fixed image grid pixels under the section's linear placement (the
+    inverse of ``section.fixed_to_moving``)."""
+    return np.linalg.inv(np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]]))
 
 
 @dataclass(frozen=True)

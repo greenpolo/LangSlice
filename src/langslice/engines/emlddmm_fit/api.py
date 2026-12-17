@@ -82,10 +82,10 @@ def emlddmm(
     is the section's map on the stack's found plane, a deformation held there (``at_position_mm``,
     ``at_angles``) that moves the section when written (the stack's angles go in the same
     ``job.write(..., angles=)``). *mask* weights each section's pixels in the fit (a
-    ``SectionMask`` or a fit-grid array, bool or 0..1; a dict ``{section id: mask}`` gives each
-    section its own); None weights every pixel alike. *match_sd*, *background_sd*, *artifact_sd*,
-    *background_mean* and *artifact_mean* set emlddmm's pixel classes (``sigmaM``, ``sigmaB``,
-    ``sigmaA``, ``muB``, ``muA``; None is its own). One fit over the whole stack, in the
+    ``SectionMask`` or a fixed image grid array, bool or 0..1; a dict ``{section id: mask}`` gives
+    each section its own); None weights every pixel alike. *match_sd*, *background_sd*,
+    *artifact_sd*, *background_mean* and *artifact_mean* set emlddmm's pixel classes (``sigmaM``,
+    ``sigmaB``, ``sigmaA``, ``muB``, ``muA``; None is its own). One fit over the whole stack, in the
     engine service; a section left out of the stack is in ``.failed``.
     """
     if fit not in FITS:
@@ -198,7 +198,7 @@ def emlddmm(
                 settings=settings,
                 engine_settings=chosen,
                 engine_version=VERSION,
-                start="current" if section.applied is not None else "linear",
+                initial_transform="current" if section.applied is not None else "linear",
             )
         )
     return _proposals(made, stack.refused)

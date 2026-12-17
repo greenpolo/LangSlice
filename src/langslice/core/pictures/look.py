@@ -28,7 +28,7 @@ from langslice.core.pictures.captions import (
     view_angles_label,
 )
 from langslice.core.pictures.frame import Rendered
-from langslice.core.pictures.layer import Layer, painted
+from langslice.core.pictures.layer import PaintLayer, painted
 from langslice.core.pictures.modes import LOOK_MODES
 from langslice.core.pictures.options import (
     Look,
@@ -52,7 +52,7 @@ from langslice.core.sections import images as images_
 from langslice.core.sections.channels import colour_words
 from langslice.core.sections.native import framed_window
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
-from langslice.core.stack.section import Angles, Section
+from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.core.workspace import Workspace
 
@@ -163,7 +163,7 @@ def restored(state: Stack, held: dict[str, Any]) -> Stack:
     return out
 
 
-def image_text(ws: Workspace, record: Section, name: str) -> str:
+def image_text(ws: Workspace, record: SectionRecord, name: str) -> str:
     """What section image *name* of *record* is, for a caption."""
     if images_.kind_of(ws, record, name) == images_.RAW:
         return "raw channel, as the file holds it"
@@ -179,7 +179,7 @@ def image_text(ws: Workspace, record: Section, name: str) -> str:
 
 def image_words(
     ws: Workspace,
-    record: Section,
+    record: SectionRecord,
     names: Sequence[str],
     image: str,
 ) -> tuple[str, str]:
@@ -190,7 +190,7 @@ def image_words(
     return image, f"section image {image} ({image_text(ws, record, image)})"
 
 
-def _orientation(record: Section) -> str:
+def _orientation(record: SectionRecord) -> str:
     turns = []
     if record.rotation_deg:
         turns.append(f"rotated {record.rotation_deg}")
@@ -199,7 +199,7 @@ def _orientation(record: Section) -> str:
     return f" ({', '.join(turns)})" if turns else ""
 
 
-def _registration_words(request: Look, record: Section) -> str:
+def _registration_words(request: Look, record: SectionRecord) -> str:
     """``, registration 3 (not held)``: the registration a picture draws, empty if none is named."""
     named = request.registration_of(record.id)
     if named is None:
@@ -208,11 +208,11 @@ def _registration_words(request: Look, record: Section) -> str:
     return f", registration {number} ({'held' if held else 'not held'})"
 
 
-def _where(record: Section) -> str:
+def _where(record: SectionRecord) -> str:
     return f"at {record.position_mm:.2f} mm{angles_label(record.angles)}"
 
 
-def _records(state: Stack, ids: Sequence[str]) -> list[Section]:
+def _records(state: Stack, ids: Sequence[str]) -> list[SectionRecord]:
     if not ids:
         return sorted(state.slices, key=lambda record: record.index_original)
     records = [state.by_id(str(name)) for name in ids]
@@ -256,14 +256,14 @@ def _recipe(
 def _marks(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     request: Look,
     image: Image.Image,
     frame: Frame,
     warp: DeformableRecord | None = None,
 ) -> list[dict[str, Any]]:
     """*record*'s landmarks and requested script layers painted on *image*; the layers' notes."""
-    layers: list[Layer] = [Landmarks(state, record, warp)]
+    layers: list[PaintLayer] = [Landmarks(state, record, warp)]
     if request.layers:
         layers.append(ScriptLayers(state, record, request.layers, ws, warp))
     notes = painted(image, frame, layers)
@@ -273,7 +273,7 @@ def _marks(
 def _section_picture(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     request: Look,
     long_edge: int,
     base: tuple[int, int] | None,
@@ -356,7 +356,7 @@ def _section_picture(
 def overlay_layers(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     request: Look,
     *,
     store: RecordStore | None = None,
@@ -388,7 +388,7 @@ def atlas_image(ws: Workspace, state: Stack, position_mm: float, long_edge: int)
 def _overlay_picture(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     request: Look,
     long_edge: int,
     base: tuple[int, int] | None,
@@ -628,7 +628,7 @@ def _positioning(
     request.atlas_channels(ws)
     shown_words: dict[str, str] = {}
 
-    def look_of(record: Section) -> Any:
+    def look_of(record: SectionRecord) -> Any:
         names, image = request.shown_images(ws, record)
         shown_words.setdefault(record.id, image_words(ws, record, names, image)[0])
         return request.section_look(ws, record)
@@ -794,7 +794,7 @@ candidate positions, every tile at one scale (the atlas's micrometres per
 pixel, the section at its registered size)."""
 
 
-def section_size(record: Section) -> float:
+def section_size(record: SectionRecord) -> float:
     """The section's registered size over its physical size (1 without a transform); a mirrored
     transform's negative scale counts by its size."""
     held = record.transform.physical if record.transform is not None else None

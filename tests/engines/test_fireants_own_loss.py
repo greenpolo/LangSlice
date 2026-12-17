@@ -11,7 +11,7 @@ import pytest
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.registration import FixedGrid, RegistrationInputs
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.engines import FireantsSyNRegistration, StainPreparation
+from langslice.engines import FireantsSyNRegistration, StainPreprocessing
 from langslice.engines.fireants import _batched, _channel_loss, import_fireants
 from tests.allen_slab import (
     PIXELS_TO_PLANE,
@@ -85,7 +85,7 @@ def _prepared() -> RegistrationInputs:
         @ AffineTransform(PIXELS_TO_PLANE)
         @ AffineTransform(np.diag([1.0 / step, 1.0 / step, 1.0]))
     )
-    return StainPreparation(spacing_um=40.0)(
+    return StainPreprocessing(spacing_um=40.0)(
         RegistrationInputs(
             fixed=Image.from_spacing(gray, (step, step)),
             moving=Image(np.asarray(planes.sample("template")), on_um),

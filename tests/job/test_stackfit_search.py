@@ -60,8 +60,8 @@ def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> Non
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
-        truth = np.stack([section.fit_to_native for section in sections])
-        moved = sections[0].fit_to_native.copy()
+        truth = np.stack([section.fixed_to_moving for section in sections])
+        moved = sections[0].fixed_to_moving.copy()
         moved[:, 2] += [8.0, -6.0]
         assert job.write([sections[0].transform_from(moved)]).ok
         sections = job.sections
@@ -78,7 +78,7 @@ def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> Non
         assert fits.best().tolist() == [0, 1, 2]
         rivals = np.where(np.eye(3, dtype=bool), np.inf, fits.loss).min(axis=1)
         assert (fits.loss.min(axis=1) < 0.4 * rivals).all()
-        assert float(np.abs(fits.linear[0, 0, :, 2] - truth[0, :, 2]).max()) < 2.0
+        assert float(np.abs(fits.affine[0, 0, :, 2] - truth[0, :, 2]).max()) < 2.0
         backwards = fits.proposals([2, 1, 0])
         assert [proposal.position_mm for proposal in backwards[::2]] == pytest.approx(
             TRUTH_MM[::-1]
@@ -153,7 +153,7 @@ def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section("s1.png")
-        width, height = section.fit_size
+        width, height = section.fixed_size
         pieces = SectionMask.pieces(section, min_area_mm2=0.05)
         whole = SectionMask.tissue(section)
         assert len(pieces) == 1 and pieces[0].section_id == section.id
@@ -185,8 +185,8 @@ def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended(
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section("s1.png")
-        width, height = section.fit_size
-        held = section.fit_to_native
+        width, height = section.fixed_size
+        held = section.fixed_to_moving
         shifted = held.copy()
         shifted[:, 2] += [4.0, -3.0]
         left = np.zeros((height, width), np.float32)
@@ -281,12 +281,12 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         for proposal in (whole, sized):
             assert proposal.matrix is not None
             assert np.all(np.isfinite(proposal.matrix))
-        physical = section.fit_um_per_px / float(np.sqrt(np.prod(section.plane.px_um)))
+        physical = section.spacing_um / float(np.sqrt(np.prod(section.plane.px_um)))
         assert np.isclose(np.sqrt(abs(np.linalg.det(sized.matrix[:2, :2]))), 1.1 * physical)
         assert job.write([whole]).ok
 
-        flat = ellipse(section.fit_size, (100.0, 90.0), (60.0, 25.0))
-        upright = ellipse(section.fit_size, (100.0, 90.0), (25.0, 60.0))
+        flat = ellipse(section.fixed_size, (100.0, 90.0), (60.0, 25.0))
+        upright = ellipse(section.fixed_size, (100.0, 90.0), (25.0, 60.0))
         first_plane = plane_of(section.position_mm)
         cortex = in_region(plane_labels(first_plane), "CTX")
         on_cortex = section.initial_transform(["CTX"], tissue=flat)
@@ -356,7 +356,7 @@ def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
         with pytest.raises(RefusedError) as refused:
             stackfit.fit_at_planes(
-                sections, images, sampler, positions_mm=[0.1, 0.2], loss=broadcast
+                sections, images, sampler, positions_mm=[0.1, 0.2], metric=broadcast
             )
         assert refused.value.code is RefusalCode.BAD_ARGUMENT
         assert "[:, None]" in refused.value.message
@@ -487,29 +487,34 @@ def test_a_fit_started_from_earlier_fits_keeps_them_and_a_zero_map_starts_on_the
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
         options = {"positions_mm": [0.6, 1.0], "settings": replace(SEARCH, iterations=30)}
         first = stackfit.fit_at_planes(sections, images, sampler, **options)
-        held = first.linear.copy()
+        held = first.affine.copy()
         held[0, 1] = 0.0
         still = replace(SEARCH, iterations=0)
         again = stackfit.fit_at_planes(
-            sections, images, sampler, positions_mm=[0.6, 1.0], settings=still, start=held
+            sections,
+            images,
+            sampler,
+            positions_mm=[0.6, 1.0],
+            settings=still,
+            initial_transform=held,
         )
         cold = stackfit.fit_at_planes(
             sections, images, sampler, positions_mm=[0.6, 1.0], settings=still
         )
         for k, section in enumerate(sections[1:], start=1):
-            prior = section.fit_um_per_px / float(np.sqrt(np.prod(section.plane.px_um)))
-            resized = prior / np.sqrt(np.abs(np.linalg.det(first.linear[k, :, :, :2])))
-            for kept, started, ratio in zip(first.linear[k], again.linear[k], resized, strict=True):
+            prior = section.spacing_um / float(np.sqrt(np.prod(section.plane.px_um)))
+            resized = prior / np.sqrt(np.abs(np.linalg.det(first.affine[k, :, :, :2])))
+            for kept, started, ratio in zip(first.affine[k], again.affine[k], resized, strict=True):
                 assert np.allclose(started[:, :2], ratio * kept[:, :2], rtol=1e-4)
             most = int(np.argmax(np.abs(1.0 - resized)))
-            kept, started = first.linear[k, most], again.linear[k, most]
+            kept, started = first.affine[k, most], again.affine[k, most]
             centre = np.append(
                 np.linalg.solve((1.0 - resized[most]) * kept[:, :2], started[:, 2] - kept[:, 2]),
                 1.0,
             )
-            for kept, started in zip(first.linear[k], again.linear[k], strict=True):
+            for kept, started in zip(first.affine[k], again.affine[k], strict=True):
                 assert np.allclose(started @ centre, kept @ centre, atol=0.5)
-        assert np.allclose(again.linear[0, 1], cold.linear[0, 1], atol=1e-3)
+        assert np.allclose(again.affine[0, 1], cold.affine[0, 1], atol=1e-3)
 
 
 @pytest.mark.slow
@@ -589,7 +594,7 @@ def test_one_depth_with_several_pitches_is_one_candidate_per_pitch() -> None:
         assert np.allclose(fits.positions_mm, 0.15)
         assert np.allclose(fits.pitch_deg, [[-2.0, 0.0, 2.0]] * 3)
         assert np.allclose(fits.yaw_deg, 0.0)
-        assert fits.linear.shape == (3, 3, 2, 3) and np.isfinite(fits.linear).all()
+        assert fits.affine.shape == (3, 3, 2, 3) and np.isfinite(fits.affine).all()
         yawed = stackfit.fit_at_planes(
             sections,
             images,
@@ -659,7 +664,7 @@ def test_a_held_start_keeps_where_the_section_lies_and_a_brain_start_recentres()
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section("s1.png")
-        moved = section.fit_to_native.copy()
+        moved = section.fixed_to_moving.copy()
         moved[:, 2] += [25.0, -15.0]
         assert job.write([section.transform_from(moved)]).ok
         sections = [job.section("s1.png")]
@@ -678,7 +683,7 @@ def test_a_held_start_keeps_where_the_section_lies_and_a_brain_start_recentres()
                 positions_mm=[sections[0].position_mm],
                 settings=replace(SEARCH, iterations=0, start_from=start),
             )
-            matrix = fits.linear[0, 0]
+            matrix = fits.affine[0, 0]
             found[start] = matrix[:, :2] @ centre + matrix[:, 2]
         assert np.abs(found["held"] - lies).max() < 0.5
         assert np.abs(found["brain"] - lies).max() > 5.0

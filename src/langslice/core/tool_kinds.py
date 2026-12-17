@@ -5,5 +5,5 @@ from __future__ import annotations
 from typing import Literal
 
 Kind = Literal["read", "write"]
-Group = Literal["Common", "Positioning", "Linear", "Nonlinear"]
-GROUPS: tuple[Group, ...] = ("Common", "Positioning", "Linear", "Nonlinear")
+Group = Literal["Common", "Nonlinear"]
+GROUPS: tuple[Group, ...] = ("Common", "Nonlinear")

@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class ToolBox:
     """The tools of one run over its job, and what only the tools keep: the submission, the
-    opening-read gate, the observers and the verbs.
+    observers and the verbs.
     """
 
     job: Job

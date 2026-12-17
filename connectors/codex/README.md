@@ -76,10 +76,10 @@ plugin cannot set.
 | `skills/setup` (`langslice:setup`) | main session, once | finds `langslice`, puts its folder on PATH, copies the agents and the rules into `~/.codex/`, adds the MCP server to `config.toml` |
 | `skills/register-brain` (`langslice:register-brain`) | main session | prepares the job from the user's choices, launches one registration agent, checks results and exports; never registers itself |
 | `agents/register.toml` | registers its brains of a project | LangSlice's MCP tools, plus Python-library scripts of its own in the job folder, workspace-write sandbox |
-| `rules/langslice.rules` | sandboxing | allows `langslice job` commands outside the sandbox, forbids `curl` |
+| `rules/langslice.rules` | sandboxing | allows `langslice job`, `project` and `window` commands outside the sandbox, forbids `curl` |
 
 The role split is the same as in Claude Code: the main session owns setup,
-checking and import/export; each agent file has the same fixed
+checking and import/export; the agent file has fixed
 `developer_instructions`, and the job statement comes in the launch message
 (`langslice job <folder> launch`), which the main session passes on
 unchanged. Ask Codex to spawn the agent by name, for example "have register
@@ -92,8 +92,7 @@ register the job in /data/M04".
 - Its launch message has a paragraph on scripts: the job's own Python (made by `launch`), how to install a package
   into it and how a script opens the job
   ([`docs/agents/cli.md`](../../docs/agents/cli.md)). `AGENTS.md` in the job folder
-  is its reference card. Create the job with `init --viewer codex`, so these
-  pictures are sized for Codex's `view_image` (2048 px).
+  is its reference card.
 
 ## Sandboxing, and the gaps
 
@@ -113,8 +112,8 @@ register the job in /data/M04".
   that must read images outside the workspace needs such a rule.
 - The main session sees LangSlice's MCP tools as well; the `register-brain`
   skill keeps it from registering.
-- The MCP server holds one open job, and `start_job` switches it: run one
-  `register` agent at a time in a session.
+- One MCP server holds every brain its agents open with `start_job`; each
+  tool takes `brain` once more than one is open.
 - No equivalent of `omitClaudeMd` was found, so a project `AGENTS.md` still
   reaches the agents. `[[skills.config]]` with `enabled = false` can disable
   a skill per agent file.

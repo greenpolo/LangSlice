@@ -16,7 +16,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
+  job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
   registration.json     its public rendering
@@ -351,7 +351,7 @@ and never applied, is deleted after the section's next write. It holds:
   `parent` (the folder name of the record this step was fitted on, a sibling
   in the same `deformable/` folder, or null), `placement` (position,
   plane, angles, `atlas_to_section`: native atlas-plane pixel centres to
-  fit-grid pixel centres, `section_mm_per_px`; LangSlice reads these keys
+  fixed image grid pixel centres, `section_mm_per_px`; LangSlice reads these keys
   only, an older record's `atlas_name` and `source` are not read), `section_size` (the fit
   grid, `[width, height]`: the oriented section render the fit ran on, not
   the image file), `settings`, `field_convention`, `fields` (how the
@@ -370,22 +370,22 @@ and never applied, is deleted after the section's next write. It holds:
 
 | Path | Content |
 |---|---|
-| `coordinateTransformations/field/s0` | `fields` `section_grid` only. float16 `(2, rows, cols)`: `(dy, dx)` in mm on the fit grid. A section point `p = (row, col) * section_mm_per_px` corresponds to the placed atlas point `p + field[:, row, col]`. Stored as float16 (rounding under 0.25 µm on displacements below 0.5 mm; LangSlice reads it as float32) |
+| `coordinateTransformations/field/s0` | `fields` `section_grid` only. float16 `(2, rows, cols)`: `(dy, dx)` in mm on the fixed image grid. A section point `p = (row, col) * section_mm_per_px` corresponds to the placed atlas point `p + field[:, row, col]`. Stored as float16 (rounding under 0.25 µm on displacements below 0.5 mm; LangSlice reads it as float32) |
 | `coordinateTransformations/inverse_field/s0` | `fields` `section_grid` only. The same for the inverse, on the placed-atlas grid: placed point `q` corresponds to section point `q + inverse_field(q)`; absent when the record has none |
 | `coordinateTransformations/step_field/s0`, `.../step_inverse_field/s0` | `fields` `engine_grid` only. float32 `(2, rows, cols)`: the engine's own forward and inverse fields of this step, `(dy, dx)` in mm on its working grid (`engine.working_grid`), as it produced them |
 | `warped_labels/s0` | uint32 `(rows, cols)`: the leaf atlas ids under the composed warp |
 | `footprint/s0` | bool `(rows, cols)`: the placed atlas footprint |
 | `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own sorting left out; absent otherwise |
-| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own tissue sorting (P(match)) on the fit grid; absent when the engine estimated none |
+| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own tissue sorting (P(match)) on the fixed image grid; absent when the engine estimated none |
 
-The record's fields (forward and inverse, `(rows, cols)` on the fit grid)
+The record's fields (forward and inverse, `(rows, cols)` on the fixed image grid)
 are what `fields` says:
 
 | `fields` | Stored | The fields are |
 |---|---|---|
-| `engine_grid` | the engine's step on its working grid, float32 | that step resized bilinearly onto the fit grid (OpenCV `INTER_LINEAR`, pixel centres on pixel centres) and, with a `parent`, composed with the parent's fields (forward: `u(p) = w(p) + u_parent(p + w(p))`; inverse: `v(q) = v_parent(q) + v_w(q + v_parent(q))`, both sampled bilinearly), then rounded to float16 precision |
-| `landmark_mesh` | nothing: the mesh is `engine.native_parameters` (`source_xy`, `target_xy` in fit-grid pixels, the four fixed corners first, and `simplices`) | the mesh's piecewise-affine map and its inverse on the same triangles at every fit-grid pixel, composed with the parent's as above, then rounded to float16 precision |
-| `section_grid` | the fields themselves, float16 on the fit grid | read as stored: a map made elsewhere (a script's, whose fields are the whole map even with a `parent`), a restricted fit (`settings.structures`: its tapered step's inverse takes seconds to compute), and a fit whose working grid is the fit grid |
+| `engine_grid` | the engine's step on its working grid, float32 | that step resized bilinearly onto the fixed image grid (OpenCV `INTER_LINEAR`, pixel centres on pixel centres) and, with a `parent`, composed with the parent's fields (forward: `u(p) = w(p) + u_parent(p + w(p))`; inverse: `v(q) = v_parent(q) + v_w(q + v_parent(q))`, both sampled bilinearly), then rounded to float16 precision |
+| `landmark_mesh` | nothing: the mesh is `engine.native_parameters` (`source_xy`, `target_xy` in fixed image grid pixels, the four fixed corners first, and `simplices`) | the mesh's piecewise-affine map and its inverse on the same triangles at every fixed image grid pixel, composed with the parent's as above, then rounded to float16 precision |
+| `section_grid` | the fields themselves, float16 on the fixed image grid | read as stored: a map made elsewhere (a script's, whose fields are the whole map even with a `parent`), a restricted fit (`settings.structures`: its tapered step's inverse takes seconds to compute), and a fit whose working grid is the fixed image grid |
 
 LangSlice reads format 3 only; a record of another format is refused,
 naming its `record.json`.

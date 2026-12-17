@@ -16,7 +16,7 @@ Where everything is:
 - ``help(job)``: the job's things and its tools. The things, for a method of
   your own: ``job.atlas`` (planes through the atlas at any depths and angles,
   regions by name, its volumes), ``job.sections`` and ``job.section(name)``
-  (a section's facts, images, fit grid, atlas plane and points, and the
+  (a section's facts, images, fixed image grid, atlas plane and points, and the
   proposals it makes: a transform, a deformation or a position of your own,
   not written), ``job.write`` (proposals written as one write) and
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
@@ -94,15 +94,15 @@ LIBRARY: dict[str, str] = {
     "RegionSet": "langslice.core.atlas.regions",
     "RegistrationInputs": "langslice.core.geometry.registration",
     "RegistrationResult": "langslice.core.geometry.registration",
-    "Regrid": "langslice.engines",
+    "ResampleToSpacing": "langslice.engines",
     "RescaleMovingIntensity": "langslice.engines",
     "Section": "langslice.job.section",
     "SectionMask": "langslice.job.masks",
     "SlicePlane": "langslice.core.atlas.planes",
     "StackLDDMMRegistration": "langslice.engines",
-    "StainPreparation": "langslice.engines",
-    "StalignPreparation": "langslice.engines",
-    "StalignSorting": "langslice.engines",
+    "StainPreprocessing": "langslice.engines",
+    "StalignMixture": "langslice.engines",
+    "StalignPreprocessing": "langslice.engines",
     "SlideTissueLevels": "langslice.engines",
     "AreaAverage": "langslice.engines",
     "SquaredDeviationChannel": "langslice.engines",

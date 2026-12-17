@@ -4,7 +4,7 @@ One model holds where every section is cut and how it lies in its plane, as
 the job stores them: a position along the slicing axis per section (a straight
 depth line, ``start_mm + spacing_mm * k``, plus an offset of each section from
 it), the stack's cutting angles ``(pitch_deg, yaw_deg)`` and each section's
-in-plane map from its fit-grid pixels to native atlas pixels (2x3). It starts
+in-plane map from its fixed image grid pixels to native atlas pixels (2x3). It starts
 from the job's placement; the loss and the loop are the script's, and nothing
 is written until ``job.write(model.proposals(), angles=model.angles)``.
 """
@@ -40,7 +40,7 @@ class StackPlacement(torch.nn.Module):
     angles_deg
         ``(2,)``: the stack's pitch and yaw.
     matrix, shift
-        ``(n, 2, 2)`` and ``(n, 2)``: each section's fit-grid to native-pixel
+        ``(n, 2, 2)`` and ``(n, 2)``: each section's fixed image grid to native-pixel
         map, apart (``linear`` puts them together): a shift is in native
         pixels and wants a far larger step than the matrix.
     """
@@ -59,7 +59,7 @@ class StackPlacement(torch.nn.Module):
         self.spacing_mm = _parameter(spacing, device)
         self.offset_mm = _parameter(held - (start + spacing * k), device)
         self.angles_deg = _parameter(np.asarray(first.angles, dtype=np.float64), device)
-        held_linear = np.stack([s.fit_to_native for s in self.sections])
+        held_linear = np.stack([s.fixed_to_moving for s in self.sections])
         self.matrix = _parameter(held_linear[:, :, :2], device)
         self.shift = _parameter(held_linear[:, :, 2], device)
         self.start_matrix = self.matrix.detach().clone()
@@ -76,7 +76,7 @@ class StackPlacement(torch.nn.Module):
 
     @property
     def linear(self) -> torch.Tensor:
-        """``(n, 2, 3)``: each section's fit-grid to native-pixel map."""
+        """``(n, 2, 3)``: each section's fixed image grid to native-pixel map."""
         return torch.cat([self.matrix, self.shift[..., None]], dim=-1)
 
     @property
@@ -89,13 +89,13 @@ class StackPlacement(torch.nn.Module):
         return plane_to_um(self.frame, self.positions_mm, self.angles_deg[0], self.angles_deg[1])
 
     def native(self, fit_xy: torch.Tensor) -> torch.Tensor:
-        """``(n, ..., 2)``: fit-grid pixels *fit_xy* in native atlas pixels."""
+        """``(n, ..., 2)``: fixed image grid pixels *fit_xy* in native atlas pixels."""
         flat = fit_xy.reshape(fit_xy.shape[0], -1, 2)
         moved = flat @ self.matrix.transpose(1, 2) + self.shift[:, None, :]
         return moved.reshape(fit_xy.shape)
 
     def points(self, fit_xy: torch.Tensor, native: torch.Tensor | None = None) -> torch.Tensor:
-        """``(n, ..., 3)``: fit-grid pixels *fit_xy* (``StackImages.fit_xy``)
+        """``(n, ..., 3)``: fixed image grid pixels *fit_xy* (``StackImages.fit_xy``)
         in atlas micrometres. *native* replaces the in-plane map with native
         pixels of the script's own (a warp added to :meth:`native`).
         """

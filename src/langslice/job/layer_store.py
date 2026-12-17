@@ -11,7 +11,7 @@ from typing import Any
 
 from langslice.core.pictures.section_layers import Layer, save_layer
 from langslice.core.stack.images import LayerRef
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.files import write_json_atomic
@@ -37,7 +37,7 @@ def read_manifest(layout: JobLayout, maker: str) -> dict[str, Any]:
 
 def register_layer(
     layout: JobLayout,
-    record: Section,
+    record: SectionRecord,
     maker: str,
     call: str,
     layer: Layer,

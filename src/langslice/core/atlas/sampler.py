@@ -8,7 +8,7 @@ points and to whatever placed them.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -104,7 +104,8 @@ class AtlasSampler:
         self.clip_mm = SAMPLING.clip_mm
         ids, indices = compact_annotation(atlas)
         self._ids = torch.as_tensor(np.asarray(ids, dtype=np.int64), device=self.device)
-        self._indices = self._put(np.asarray(indices, dtype=np.float32), mode="nearest")
+        self._annotation = np.asarray(indices)
+        self._indices: torch.Tensor | None = None
         inside = (np.asarray(indices) != _background_index(ids)).astype(np.float32)
         excluded = np.asarray(list(exclude), dtype=np.int64)
         kept = None
@@ -112,39 +113,47 @@ class AtlasSampler:
             kept = ~np.isin(np.asarray(ids, dtype=np.int64), excluded)[np.asarray(indices)]
             inside = inside * kept
         self.image_names = tuple(images)
-        stack = []
-        for name in images:
-            volume = np.asarray(read_image(name), dtype=np.float32)
-            if kept is not None:
-                volume = volume * kept
-            stack.append(self._put(volume / _scale(volume, inside)))
-        stack.append(self._smoothed(self._put(inside)))
-        self.region_names = tuple(regions)
-        distance_volumes = [
-            self._put(self._distance(atlas, name, find_regions(name), indices, ids))
-            for name in regions
-        ]
-        self._distances = torch.cat(distance_volumes, dim=1) if distance_volumes else None
         self.class_names = () if classes is None else tuple(classes.names)
-        if classes is not None:
-            stack.append(self._class_volumes(classes, ids, indices))
-        self._volumes = torch.cat(stack, dim=1)
+
+        def channels() -> Iterator[torch.Tensor]:
+            for name in images:
+                volume = np.asarray(read_image(name), dtype=np.float32)
+                if kept is not None:
+                    volume = volume * kept
+                yield self._put(volume / _scale(volume, inside))
+            yield self._smoothed(self._put(inside))
+            if classes is not None:
+                yield from self._class_volumes(classes, ids, indices)
+
+        count = len(self.image_names) + 1 + (0 if classes is None else len(classes.entries))
+        self._volumes = _stacked(channels(), count)
+        self.region_names = tuple(regions)
+        self._distances = (
+            _stacked(
+                (
+                    self._put(self._distance(atlas, name, find_regions(name), indices, ids))
+                    for name in regions
+                ),
+                len(self.region_names),
+            )
+            if self.region_names
+            else None
+        )
         self.shape = tuple(int(n) for n in self._volumes.shape[-3:])
         self.to_grid = self._to_grid()
 
-    def _class_volumes(self, classes: RegionSet, ids: Any, indices: np.ndarray) -> torch.Tensor:
-        """``(1, K, D, H, W)``: each class's share of every coarsened voxel."""
+    def _class_volumes(
+        self, classes: RegionSet, ids: Any, indices: np.ndarray
+    ) -> Iterator[torch.Tensor]:
+        """``(1, 1, D, H, W)`` for each class in turn: its share of every coarsened voxel."""
         class_of_index = np.asarray(
             classes.member_of(np.asarray(ids, dtype=np.int64)), dtype=np.int16
         )
         labelled = torch.as_tensor(
             class_of_index[np.asarray(indices)].astype(np.int16), device=self.device
         )
-        channels = [
-            self._put_tensor((labelled == k).to(torch.float32))
-            for k in range(1, len(classes.entries) + 1)
-        ]
-        return torch.cat(channels, dim=1)
+        for k in range(1, len(classes.entries) + 1):
+            yield self._put_tensor((labelled == k).to(torch.float32))
 
     def __repr__(self) -> str:
         return (
@@ -238,13 +247,36 @@ class AtlasSampler:
         return AtlasSample(images, inside, distances, classes)
 
     def labels(self, points_um: torch.Tensor) -> torch.Tensor:
-        """The atlas region id at each point (nearest voxel; 0 outside)."""
+        """The atlas region id at each point (nearest voxel; 0 outside). The
+        first call puts the annotation on the device; a sampler never asked for
+        labels holds no copy of it there.
+        """
         with torch.no_grad():
+            if self._indices is None:
+                self._indices = self._put(self._annotation.astype(np.float32), mode="nearest")
             grid = self._grid(points_um).reshape(1, -1, 1, 1, 3)
             index = F.grid_sample(
                 self._indices, grid, mode="nearest", align_corners=True, padding_mode="zeros"
             ).reshape(points_um.shape[:-1])
             return self._ids[index.round().long().clamp(0, len(self._ids) - 1)]
+
+
+def _stacked(pieces: Iterable[torch.Tensor], count: int) -> torch.Tensor:
+    """*pieces* ``(1, c, D, H, W)``, *count* channels in all, as one
+    ``(1, count, D, H, W)`` tensor. Each piece is copied in as it comes, so the
+    pieces are never held alongside the whole.
+    """
+    whole: torch.Tensor | None = None
+    at = 0
+    for piece in pieces:
+        if whole is None:
+            whole = piece.new_empty((1, count, *piece.shape[2:]))
+        whole[:, at : at + int(piece.shape[1])] = piece
+        at += int(piece.shape[1])
+        del piece
+    if whole is None or at != count:
+        raise ValueError(f"expected {count} channels, got {at}")
+    return whole
 
 
 def _background_index(ids: Any) -> int:

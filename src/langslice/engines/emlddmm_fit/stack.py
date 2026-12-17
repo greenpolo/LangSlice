@@ -65,14 +65,15 @@ class _Section:
         return self.view.id
 
     def registered(self, pts: np.ndarray) -> np.ndarray:
-        """Carry fit-grid pixels ``(..., 2)`` through the current registration to native pixels."""
+        """Carry fixed image grid pixels ``(..., 2)`` through the current registration to native
+        pixels."""
         if self.applied is not None:
             return sample_pixels(self.applied, pts).astype(np.float64)
         inv = np.linalg.inv(self.placed)
         return np.asarray(pts, np.float64) @ inv[:2, :2].T + inv[:2, 2]
 
     def unregistered(self, p: np.ndarray) -> np.ndarray:
-        """Carry native atlas pixels to the fit-grid pixels the registration sends there."""
+        """Carry native atlas pixels to the fixed image grid pixels the registration sends there."""
         lin = self.placed[:2, :2]
         g = p @ lin.T + self.placed[:2, 2]
         if self.applied is None:
@@ -100,7 +101,8 @@ class _Section:
 class Ask:
     """What a call asks of the stack: the ``names`` of its sections, ``slot_um``,
     the ``section_image``, ``atlas_image`` and further ``extra_images``, whether every section must
-    have a transform (``need_transform``) and each masked section's fit-grid weights (``masks``).
+    have a transform (``need_transform``) and each masked section's fixed image grid weights
+    (``masks``).
     """
 
     names: list[str]
@@ -499,9 +501,9 @@ def build_stack(ctx: ToolContext, ask: Ask) -> Stack:
 
 @dataclass(frozen=True)
 class Lattice:
-    """Where one section's map is read: a ``shape`` ``(rows, cols)`` lattice of fit-grid ``pixels``
-    (x, y), carried through the section's current registration to ``native`` atlas pixels and to
-    ``points`` on the stack, ``(n, 2)`` (row, col) um.
+    """Where one section's map is read: a ``shape`` ``(rows, cols)`` lattice of fixed image grid
+    ``pixels`` (x, y), carried through the section's current registration to ``native`` atlas pixels
+    and to ``points`` on the stack, ``(n, 2)`` (row, col) um.
     """
 
     shape: tuple[int, int]
@@ -523,7 +525,7 @@ def lattice_of(placed: Placed) -> Lattice:
 
 
 def expand(native: np.ndarray, w: int, h: int) -> np.ndarray:
-    """A map read on the lattice ``(nh, nw, 2)`` as a full fit-grid map ``(h, w, 2)``."""
+    """A map read on the lattice ``(nh, nw, 2)`` as a full fixed image grid map ``(h, w, 2)``."""
     nh, nw = native.shape[:2]
     xs = (np.arange(w) * (nw - 1) / max(w - 1, 1)).astype(np.float32)
     ys = (np.arange(h) * (nh - 1) / max(h - 1, 1)).astype(np.float32)
@@ -532,7 +534,8 @@ def expand(native: np.ndarray, w: int, h: int) -> np.ndarray:
 
 
 def weights_on_grid(stack: Stack, placed: Placed, stack_weights: np.ndarray) -> np.ndarray:
-    """One slot of the fit's matching weights as a float16 weight map on the section's fit grid."""
+    """One slot of the fit's matching weights as a float16 weight map on the section's fixed image
+    grid."""
     section = placed.section
     w, h = section.size
     gxy = np.stack(np.meshgrid(np.arange(w), np.arange(h)), -1).astype(np.float64)

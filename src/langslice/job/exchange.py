@@ -37,12 +37,12 @@ class Exchange:
         *,
         format: str = "tif",
     ) -> dict[str, Path]:
-        """Write what an engine outside LangSlice registers, into *folder*: on the fit grid
+        """Write what an engine outside LangSlice registers, into *folder*: on the fixed image grid
         (``section.image``'s pixels), ``section`` (RGB), ``stain`` (the preprocessed
         image the native fits read, gray) and ``placed_template`` / ``placed_annotation``
         (the atlas plane drawn on that grid at the section's current placement, so the two
         images already overlap where the placement puts them); on the native atlas grid
-        ``template`` and ``annotation``; and ``frame.json`` (the sizes, the fit grid's
+        ``template`` and ``annotation``; and ``frame.json`` (the sizes, the fixed image grid's
         millimetres per pixel, ``section_to_plane`` and ``identity_section_to_plane``,
         ``native_to_um``, the files). *format* is the images' suffix (``tif``, or
         ``nii.gz``, ``nii``, ``mha``, ``nrrd`` through SimpleITK); every image has spacing
@@ -66,8 +66,8 @@ class Exchange:
 
         record = self._records.get(section)
         here = self._section(record.id)
-        width, height = here.fit_size
-        placed = np.linalg.inv(np.vstack([here.fit_to_native, [0.0, 0.0, 1.0]]))
+        width, height = here.fixed_size
+        placed = np.linalg.inv(np.vstack([here.fixed_to_moving, [0.0, 0.0, 1.0]]))
         atlas = Atlas(self._run, self._records)
         template = np.asarray(atlas.reslice(here.slice_plane, "template").array, np.float32)
         annotation = np.asarray(atlas.reslice(here.slice_plane, "annotation").array)
@@ -103,7 +103,7 @@ class Exchange:
             "section": record.id,
             "fit_size": [int(width), int(height)],
             "native_size": [int(annotation.shape[1]), int(annotation.shape[0])],
-            "fit_mm_per_px": linear.fit_mm_per_px,
+            "fit_mm_per_px": linear.spacing_mm,
             "section_to_plane": linear.placement.section_to_plane.matrix.tolist(),
             "identity_section_to_plane": identity.placement.section_to_plane.matrix.tolist(),
             "native_to_um": here.plane.pixel_to_um().tolist(),
@@ -133,17 +133,17 @@ class Exchange:
         spacing: float = 1.0,
     ) -> np.ndarray:
         """An outside engine's answer as the full map ``section.deformation_from`` takes
-        (``(H, W, 2)`` native atlas pixels of every fit-grid pixel centre).
+        (``(H, W, 2)`` native atlas pixels of every fixed image grid pixel centre).
 
         *source*: a displacement-field image file (``.nii.gz``, ``.mha``, ``.nrrd``...), a
         transform file (``.mat``, ``.txt``, ``.tfm``, ``.h5``: ANTs' and ITK's), a
         ``SimpleITK`` transform or vector image, or a float array ``(H, W, 2)`` of
-        displacements ``(dx, dy)`` in fit-grid pixels. Read in ITK's convention: it maps
+        displacements ``(dx, dy)`` in fixed image grid pixels. Read in ITK's convention: it maps
         each FIXED image point to the MOVING point it corresponds to. *fixed* says which
         image was fixed: ``section`` (the section's ``stain`` or ``section`` of
-        :meth:`write_frame`) or ``atlas`` (then the map is inverted, on the fit grid).
+        :meth:`write_frame`) or ``atlas`` (then the map is inverted, on the fixed image grid).
         *atlas* says which atlas image the engine used: ``placed`` (``placed_template``, on
-        the fit grid) or ``native`` (``template``; with *fixed* ``section`` only).
+        the fixed image grid) or ``native`` (``template``; with *fixed* ``section`` only).
         *spacing* is the images' spacing per pixel when they were not
         :meth:`write_frame`'s.
         """
@@ -153,11 +153,11 @@ class Exchange:
         if fixed == "atlas" and atlas == "native":
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
-                "a field with the atlas fixed is read on the fit grid: "
+                "a field with the atlas fixed is read on the fixed image grid: "
                 "register against placed_template (atlas='placed')",
             )
         record = self._records.get(section)
-        width, height = self._section(record.id).fit_size
+        width, height = self._section(record.id).fixed_size
         try:
             points = mapped_points(source, (width, height), spacing=float(spacing))
             if fixed == "atlas":
@@ -167,7 +167,7 @@ class Exchange:
         if atlas == "native":
             return points
         placed = linear_frame(self._reach, record)
-        to_native = placed.placement.pixels_to_plane(placed.fit_mm_per_px)
+        to_native = placed.placement.pixels_to_plane(placed.spacing_mm)
         return np.stack(
             [
                 to_native[0, 0] * points[..., 0]
@@ -199,7 +199,7 @@ class Exchange:
 
         _check_images(fixed, atlas)
         record = self._records.get(section)
-        size = self._section(record.id).fit_size
+        size = self._section(record.id).fixed_size
         try:
             matrix = linear_matrix(source, (int(size[0]), int(size[1])), spacing=float(spacing))
         except (ValueError, RuntimeError) as exc:
@@ -210,7 +210,7 @@ class Exchange:
             matrix = np.linalg.inv(matrix)
         if atlas == "placed":
             placed = linear_frame(self._reach, record)
-            matrix = placed.placement.pixels_to_plane(placed.fit_mm_per_px) @ matrix
+            matrix = placed.placement.pixels_to_plane(placed.spacing_mm) @ matrix
         return matrix_proposal(self._reach, record, matrix[:2], note=note)
 
     def read_registration(

@@ -38,7 +38,7 @@ def test_the_placement_starts_where_the_job_holds_the_sections() -> None:
         fit_xy = torch.tensor([[[10.0, 12.0], [40.0, 30.0]]] * len(sections))
         points = model.points(fit_xy).detach().numpy()
         for section, held in zip(sections, points, strict=True):
-            expected = section.to_atlas_um(fit_xy[0].numpy(), grid="fit")
+            expected = section.to_atlas_um(fit_xy[0].numpy(), grid="fixed")
             assert np.allclose(held, expected, atol=0.5)
 
 
@@ -49,7 +49,7 @@ def test_gradients_reach_every_part_of_the_placement() -> None:
         sampler = job.atlas.sampler(device="cpu", images=("template",))
         model = stackfit.StackPlacement(job.sections)
         model.angles_deg.data += 1.0
-        width, height = job.sections[0].fit_size
+        width, height = job.sections[0].fixed_size
         fit_xy = torch.rand(len(POSITIONS), 12, 12, 2) * torch.tensor([width, height])
         sampler(model.points(fit_xy))["template"].sum().backward()
         for part in (model.offset_mm, model.angles_deg, model.matrix, model.shift):
@@ -89,7 +89,7 @@ def test_a_written_fit_puts_the_sections_where_the_model_has_them() -> None:
             strict=True,
         ):
             assert section.position_mm == pytest.approx(float(position), abs=1e-4)
-            assert np.allclose(section.fit_to_native, linear, atol=1e-3)
+            assert np.allclose(section.fixed_to_moving, linear, atol=1e-3)
 
 
 @pytest.mark.slow

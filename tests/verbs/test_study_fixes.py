@@ -125,7 +125,7 @@ def test_a_point_read_off_a_picture_lands_on_the_section_it_was_drawn_from() -> 
         shown = job.pictures.show(saved.gridded(50))[0]
         atlas = shown.atlas_um()
         sought = np.array([[120.0, 90.0], [200.0, 150.0]])
-        wanted = section.to_atlas_um(sought, grid="fit")
+        wanted = section.to_atlas_um(sought, grid="fixed")
         pixels = []
         for target in wanted:
             gap = np.linalg.norm(atlas - target.reshape(1, 1, 3), axis=2)

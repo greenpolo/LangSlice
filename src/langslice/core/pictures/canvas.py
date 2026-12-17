@@ -33,7 +33,7 @@ from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.atlas_plane import template_picture
 from langslice.core.pictures.captions import ScaleBar, caption, scale_bar
 from langslice.core.pictures.frame import AtlasView, Frame, section_view
-from langslice.core.pictures.layer import CasedLines, Layer, painted
+from langslice.core.pictures.layer import CasedLines, PaintLayer, painted
 from langslice.core.pictures.lines import (
     REGION_CONTEXT_ALPHA,
     border_words,
@@ -55,7 +55,7 @@ from langslice.core.sections.renders import (
 )
 from langslice.core.space import Plane
 from langslice.core.stack.deformable_record import DeformableRecord
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
@@ -327,7 +327,7 @@ def compose_view(layers: PlacementLayers) -> Image.Image:
     """The finished picture of *layers*: cased atlas borders, scale bar, then caption band."""
     image = layers.section.convert("RGB").copy()
     core = layers.border_color
-    drawn: list[Layer] = []
+    drawn: list[PaintLayer] = []
     if core is not None:
         drawn += [
             CasedLines(layers.borders, layers.borders_casing, core, layers.context_alpha),
@@ -339,8 +339,9 @@ def compose_view(layers: PlacementLayers) -> Image.Image:
     return caption(image, layers.caption, min_width=layers.caption_width)
 
 
-def knob_words(params: Any, sep: str = "  ") -> str:
-    """An in-plane transform's knobs for a caption (``rot 0.3  scale 0.990/1.086  shift ...``)."""
+def affine_parameter_words(params: Any, sep: str = "  ") -> str:
+    """An in-plane transform's affine parameters for a caption (``rot 0.3  scale 0.990/1.086  shift
+    ...``)."""
     parts = [
         f"rot {float(params['rotation_deg']):.1f}",
         f"scale {float(params['scale_x']):.3f}/{float(params['scale_y']):.3f}",
@@ -394,7 +395,7 @@ def _blend_screen(
 
 logger = logging.getLogger(__name__)
 
-IDENTITY_KNOBS: dict[str, float] = {
+IDENTITY_AFFINE_PARAMETERS: dict[str, float] = {
     "rotation_deg": 0.0,
     "scale_x": 1.0,
     "scale_y": 1.0,
@@ -404,7 +405,7 @@ IDENTITY_KNOBS: dict[str, float] = {
 WARPED_PLACEMENT_MODES = ("overlay", "section")
 
 
-def canvas_label(label: str, look: Look, ws: Workspace, record: Section) -> str:
+def canvas_label(label: str, look: Look, ws: Workspace, record: SectionRecord) -> str:
     """A physical picture's caption head: what of the section, and any atlas image under it."""
     under = ""
     opacity = look.opacity(ws)
@@ -416,7 +417,7 @@ def canvas_label(label: str, look: Look, ws: Workspace, record: Section) -> str:
 def _shown_render(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     section: Any,
     um_per_px: float,
     look: Look,
@@ -440,7 +441,7 @@ def _shown_render(
 def canvas_layers(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     section: Any,
     um_per_px: float,
     position: float,
@@ -640,7 +641,7 @@ def canvas_layers(
         coverage=coverage,
     )
 
-    knobs = matrix_label if isinstance(params, np.ndarray) else knob_words(params)
+    parameters = matrix_label if isinstance(params, np.ndarray) else affine_parameter_words(params)
 
     content = content_edge(edge, box, zoomed)
     screen, factor = _to_screen(drawn, box, content)
@@ -666,7 +667,7 @@ def canvas_layers(
     )
     text = (
         f"{head} @ {position_mm:.3f} mm  pitch {pitch_deg:.2f} yaw {yaw_deg:.2f}\n"
-        f"{knobs}  canvas {geometry.um_per_px:.2f} um/px"
+        f"{parameters}  canvas {geometry.um_per_px:.2f} um/px"
     ).strip()
     if mode != "overlay" or zoomed or abs(float(factor) - 1.0) > 0.02:
         where = f"  zoom {[round(float(v)) for v in zoom_px]} px" if zoom_px else ""
@@ -764,7 +765,7 @@ def compose_canvas(layers: PlacementLayers, mode: str, **facts: Any) -> Picture:
 
 def _file_detail(
     ws: Workspace,
-    record: Section,
+    record: SectionRecord,
     look: SectionLook,
     size: tuple[int, int],
     warp_record: DeformableRecord | None,
@@ -800,19 +801,25 @@ def _file_detail(
     return detail
 
 
-def transform_words(section: Section, kind: str, *, warp: bool = False, index: bool = False) -> str:
+def transform_words(
+    section: SectionRecord, kind: str, *, warp: bool = False, index: bool = False
+) -> str:
     """The placement a picture of *section* is drawn under, for its caption."""
     words = f"{kind} transform"
     transform = section.transform
-    knobs = {}
+    parameters = {}
     if kind != "identity" and transform is not None and transform.physical is not None:
-        knobs = transform.physical.to_json()
-    if knobs and all(key in knobs for key in IDENTITY_KNOBS):
-        words += f" ({knob_words(knobs, ', ')})" if index else f" {knob_words(knobs)}"
+        parameters = transform.physical.to_json()
+    if parameters and all(key in parameters for key in IDENTITY_AFFINE_PARAMETERS):
+        words += (
+            f" ({affine_parameter_words(parameters, ', ')})"
+            if index
+            else f" {affine_parameter_words(parameters)}"
+        )
     return words + (" + deformation" if warp else "")
 
 
-def orientation_words(record: Section) -> str:
+def orientation_words(record: SectionRecord) -> str:
     """The section's quarter turn and mirror for a caption, empty when it has neither."""
     words = (f" turned {record.rotation_deg}" if record.rotation_deg else "") + (
         " flipped" if record.flip else ""
@@ -821,20 +828,20 @@ def orientation_words(record: Section) -> str:
 
 
 def stored_placement(
-    section: Section,
+    section: SectionRecord,
     rendered: Image.Image,
 ) -> tuple[Any, str]:
     """``(params or matrix, kind)`` of the section's in-plane transform (identity without one)."""
     transform = section.transform
     if transform is not None and len(transform.params) == 6:
         return (denormalized_affine(transform.params, rendered.size), transform.kind or "stored")
-    return dict(IDENTITY_KNOBS), "identity"
+    return dict(IDENTITY_AFFINE_PARAMETERS), "identity"
 
 
 def current_warp(
     store: RecordStore,
     state: Stack,
-    section: Section,
+    section: SectionRecord,
 ) -> DeformableRecord | None:
     """The section's applied deformation record from *store*, or None."""
     if section.deformation is None:
@@ -849,7 +856,7 @@ def current_warp(
 def placement_layers(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     position: float,
     look: Look,
     *,

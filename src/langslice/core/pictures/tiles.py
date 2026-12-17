@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from langslice.core.pictures.canvas import PlacementLayers
     from langslice.core.pictures.frame import Frame
     from langslice.core.sections.images import SectionLook
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
 
 __all__ = ["REACH", "Pyramid", "Region", "SectionTiles", "Tile", "TileBox", "TileReach"]
@@ -110,7 +110,7 @@ class SectionTiles:
     def __init__(
         self,
         ws: Workspace,
-        record: Section,
+        record: SectionRecord,
         layers: PlacementLayers,
         look: SectionLook,
         fill: tuple[int, int, int],
@@ -260,7 +260,7 @@ class SectionTiles:
         return rgb, inside
 
 
-def _pyramid(ws: Workspace, record: Section, layers: PlacementLayers) -> Pyramid:
+def _pyramid(ws: Workspace, record: SectionRecord, layers: PlacementLayers) -> Pyramid:
     """The pyramid of *record*'s overlay *layers*: deep enough to show every pixel of its file."""
     width, height = layers.frame.size
     centre = np.array([[width / 2.0, height / 2.0]])

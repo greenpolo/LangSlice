@@ -83,7 +83,7 @@ def _dated(*rows: tuple[date, float, float, float]) -> ModelPrice:
     return ModelPrice(tuple((since, Rate(i, c, o)) for since, i, c, o in rows))
 
 
-DEFAULT_REVIEW_MODEL = "gpt-6.1-sol"
+DEFAULT_MODEL = "gpt-6.1-sol"
 
 _ANTHROPIC_PRICES = {
     "claude-fable-5-1": _rate(10, 0.25, 50, 12.5),
@@ -186,7 +186,7 @@ def provider(name: str) -> Provider:
 
 
 __all__ = [
-    "DEFAULT_REVIEW_MODEL",
+    "DEFAULT_MODEL",
     "KEY_PROVIDERS",
     "PROVIDERS",
     "ModelPrice",

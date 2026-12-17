@@ -61,12 +61,12 @@ def _fixed_image(value: Any, section: Section) -> Image:
         layers = [first.array, *(section.image(name).array for name in value[1:])]
         return first.with_array(np.stack(layers, axis=-1))
     array = np.asarray(value)
-    step = section.mm_per_px
-    width, height = section.fit_size
+    step = section.spacing_mm
+    width, height = section.fixed_size
     if array.shape[:2] != (height, width):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            f"a fixed array is on the fit grid, ({height}, {width}); got {array.shape}",
+            f"a fixed array is on the fixed image grid, ({height}, {width}); got {array.shape}",
         )
     return Image.from_spacing(array, (step, step))
 
@@ -129,11 +129,11 @@ def _initial(value: Any, section: Section, plane: SlicePlane) -> Transform:
         return value
     if isinstance(value, str) and value == "current":
         return section.transform(deformation=True)
-    return section.transform(plane, start=value)
+    return section.transform(plane, initial_transform=value)
 
 
 def _fixed_mask(value: Any, section: Section) -> Any:
-    """A section mask as its weights on the fit grid; an ``Image`` or None as it is."""
+    """A section mask as its weights on the fixed image grid; an ``Image`` or None as it is."""
     from langslice.job.masks import as_section_mask
 
     if value is None or isinstance(value, Image):
@@ -196,14 +196,14 @@ def matched_fraction(
     of the section image *fixed*'s variance that the atlas image *moving*,
     read under the proposal at its plane and mapped into the section's
     intensities by a gain and an offset per channel (least squares), explains,
-    over every fit-grid pixel: 1 is a perfect match, 0 none."""
+    over every fixed image grid pixel: 1 is a perfect match, 0 none."""
 
     def score(proposal: Proposal) -> float:
         section = proposal.section
         native = _atlas(section).reslice(plane_of(proposal), moving)
         under = native.values(proposal.map).reshape(-1, 1 if native.array.ndim == 2 else -1)
-        width, height = section.fit_size
-        step = section.mm_per_px
+        width, height = section.fixed_size
+        step = section.spacing_mm
         rows, cols = np.mgrid[0:height, 0:width].astype(np.float64)
         points = np.stack([cols * step, rows * step], -1)
         seen = section.image(fixed).values_at(points).reshape(height * width, -1)
@@ -262,33 +262,34 @@ def register(
     candidate plane, as proposals not written. *method* is a registration method (any object
     with a ``register(fixed, moving, ...)`` method, a solver of your own included), or like every
     slot a dict of them by section id or a callable ``f(section, plane)`` making one (a method
-    that keeps state per fit, ``StalignSorting``'s, or holds a section's own landmarks).
+    that keeps state per fit, ``StalignMixture``'s, or holds a section's own landmarks).
 
     The stages, each a public call: *fixed* is a section image's name (``section.image(name)``), a
-    list of names (stacked as channels), an ``Image`` or a fit-grid array; *moving* an atlas image's
-    name, ``annotation``, a volume on the atlas grid (each through ``job.atlas.reslice(plane,
-    image=...)``) or an ``Image``;
+    list of names (stacked as channels), an ``Image`` or a fixed image grid array; *moving* an atlas
+    image's name, ``annotation``, a volume on the atlas grid (each through
+    ``job.atlas.reslice(plane, image=...)``) or an ``Image``;
     *channels* adds pairs of a section image and an atlas image as further channels
     (``(section_image, atlas_image[, weight])`` or a dict with ``metric`` and ``normalize`` too;
     :mod:`langslice.engines.channels`), each at its weight and metric; *preprocess* runs the
     caller's steps in order, each a callable of a
     :class:`~langslice.core.geometry.registration.RegistrationInputs` that returns one
-    (``Regrid``, ``RescaleMovingIntensity``, ``MaskMovingImage``, ``FootprintMasks``,
-    ``WindowFixedIntensity``, ``EdgeChannel``; ``StainPreparation()`` is LangSlice's stain-fit
+    (``ResampleToSpacing``, ``RescaleMovingIntensity``, ``MaskMovingImage``, ``FootprintMasks``,
+    ``WindowFixedIntensity``, ``EdgeChannel``; ``StainPreprocessing()`` is LangSlice's stain-fit
     preparation, those six in order; none runs by default); ``method.register(...)`` fits with
     *initial_transform* (the section's placement at the plane by default,
-    ``section.transform(plane)``; a ``Transform``, a transform proposal or a fit-grid-to-native
+    ``section.transform(plane)``; a ``Transform``, a transform proposal or a fixed image
+    grid-to-native
     matrix, or ``"current"`` for its placement and deformation), *fixed_mask* (a ``SectionMask``,
-    a fit-grid array or an ``Image``), *moving_mask* (an ``AtlasMask``, a native-plane array or an
-    ``Image``), *metric*, *regularizer* and *weights*, each as the method takes it (no mask by
+    a fixed image grid array or an ``Image``), *moving_mask* (an ``AtlasMask``, a native-plane array
+    or an ``Image``), *metric*, *regularizer* and *weights*, each as the method takes it (no mask by
     default: every pixel is compared). *weights*, and a *metric* given as a sequence, hold one
     entry for the first pair and one for each of *channels*, in order (``BAD_ARGUMENT`` for
     another count); a channel a preprocessing step adds carries its own (``EdgeChannel``'s
     weight, the first pair's metric). Then ``section.proposal_from(result, plane, taper=)``
     makes the proposal (*taper* weighs a deformation the method added, ``SectionMask.taper``; a
-    restricted fit is ``fixed_mask=SectionMask.from_regions(s, r).grow(300)``,
-    ``moving_mask=AtlasMask.from_regions(r).grow(300)``,
-    ``taper=SectionMask.from_regions(s, r).grow(300).taper(300)``). Every slot takes a dict
+    restricted fit is ``fixed_mask=SectionMask.from_regions(s, r).dilate(300)``,
+    ``moving_mask=AtlasMask.from_regions(r).dilate(300)``,
+    ``taper=SectionMask.from_regions(s, r).dilate(300).taper(300)``). Every slot takes a dict
     ``{section id: value}`` for one per section, and a callable ``f(section, plane)`` for one
     made per section and plane (called once per candidate).
 

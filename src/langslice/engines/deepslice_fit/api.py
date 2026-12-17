@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import fnmatch
 import statistics
-import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
@@ -24,6 +23,7 @@ from langslice.job.imports.readers import RegistrationEntry, RegistrationFile
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Failed, Proposals
 from langslice.runtime import executor
+from langslice.runtime.files import scratch_folder
 
 ATLASES = ("allen_mouse_*um", "ccfv3augmented_mouse_25um")
 """The atlases DeepSlice's networks were trained on (name patterns)."""
@@ -62,7 +62,7 @@ def deepslice(
     signed = -float(interval) if ordered and interval else None
 
     weights = engine.fetched_weights(weights_folder_of(ENGINE, weights_folder))
-    with tempfile.TemporaryDirectory(prefix="langslice-deepslice-") as folder:
+    with scratch_folder("langslice-deepslice-") as folder:
         images = tuple(
             (section, _written(context, section, Path(folder), long_edge)) for section in run
         )

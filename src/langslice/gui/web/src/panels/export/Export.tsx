@@ -119,7 +119,7 @@ export function Export({ brain }: { brain: string }) {
                       <p className="note-path">{breakable(displayPath(mine.path || '', home))}</p>
                       <p className="note-message">
                         {mine.message} ({mine.seconds} s)
-                        {!!mine.skipped && <> Left out {mine.skipped}; abba_export.json says why.</>}
+                        {!!mine.skipped && <> Left out {mine.skipped}.</>}
                       </p>
                       <div className="note-actions">
                         <button type="button" className="button" onClick={() => {

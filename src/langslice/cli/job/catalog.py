@@ -28,7 +28,7 @@ CLI_VERBS = frozenset({"status", "machine", "export_maps", "review_comments"})
 
 JOB_COMMANDS: dict[str, str] = {
     "init": "Create the job for a folder of section images (the job flags of "
-    "`langslice linear run`, plus --notes TEXT and --viewer claude|codex|openai; "
+    "`langslice linear run`, plus --notes TEXT; "
     "a job already in the folder is continued).",
     "launch": "The exact prompt that launches the registering subagent "
     "(`result.prompt`, `result.role` is `register`): pass the prompt unchanged as its "
@@ -76,7 +76,7 @@ class Declared:
 
     def __init__(self, job: str | None) -> None:
         self.folder: str | None = None
-        self.variant = DescriptionFacts(auto=True, door="cli", uncapped=True)
+        self.variant = DescriptionFacts(auto=True, uncapped=True)
         self.verbs: tuple[str, ...] | None = None
         if job:
             self._open(job)
@@ -91,7 +91,6 @@ class Declared:
                 opened.spec,
                 auto=True,
                 door="cli",
-                brain_scale=opened.ctx.brain_scale,
             )
             self.verbs = tuple(opened.listed_verbs())
         finally:

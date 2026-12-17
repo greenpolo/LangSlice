@@ -33,15 +33,15 @@ DEPTH_TOLERANCE_MM = 0.025
 """How near a found depth must come to the cut plane: half a slab voxel (a bent section's best
 linear fit lies 13 to 19 um behind its plane)."""
 TRUE_PLACEMENT = np.array([[5 / 6, 0.0, 3.0 + 1 / 12], [0.0, 5 / 6, 1 / 12]])
-"""The map from a slab job section's fit-grid pixels to native atlas pixels
+"""The map from a slab job section's fixed image grid pixels to native atlas pixels
 under no field: the section drawn at 25 um, shrunk by 0.6 and put on the
 atlas plane at half scale three pixels across."""
 
 
 def truth_and_tissue(job: Any) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """Where each fit-grid pixel of the slab job's sections really sits in the
+    """Where each fixed image grid pixel of the slab job's sections really sits in the
     atlas, and per section the pixels well inside its tissue."""
-    truth = true_native_map(job.section(SECTION).fit_size)
+    truth = true_native_map(job.section(SECTION).fixed_size)
     return truth, {
         name: tissue_pixels(truth, plane_of(position)) for name, position in POSITIONS.items()
     }
@@ -117,7 +117,7 @@ def test_each_section_can_take_its_own_mask() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section(SECTION)
-        width, height = section.fit_size
+        width, height = section.fixed_size
         left = SectionMask.from_polygon(
             section, [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
         )
@@ -225,7 +225,7 @@ def test_lddmm_through_the_stages_bends_nearer_the_truth_and_a_zero_taper_keeps_
         made = engines.register(job.section(SECTION), method)
         assert len(made) == 1 and made[0].deformation is not None
         assert mean_error_px(made[0].map, truth, inside[SECTION]) < 0.6 * linear
-        still = np.zeros(job.section(SECTION).fit_size[::-1])
+        still = np.zeros(job.section(SECTION).fixed_size[::-1])
         held = engines.register(job.section(SECTION), method, taper=still)
         assert mean_error_px(held[0].map, truth, inside[SECTION]) == pytest.approx(linear, abs=1e-6)
 

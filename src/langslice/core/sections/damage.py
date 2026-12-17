@@ -28,7 +28,7 @@ from langslice.core.space import Plane
 if TYPE_CHECKING:
     from langslice.core.pictures.frame import Frame
     from langslice.core.stack.record_store import RecordStore
-    from langslice.core.stack.section import Section
+    from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
@@ -82,7 +82,7 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
 
 
 def side_pair_refusal(
-    state: Stack, workspace: Workspace, section: Section, names: Sequence[str]
+    state: Stack, workspace: Workspace, section: SectionRecord, names: Sequence[str]
 ) -> RefusedError | None:
     """Refuse a side the section's current placement does not have.
 
@@ -102,7 +102,7 @@ def side_pair_refusal(
         return None
     placement = frame.placement
     sides = sides_for(
-        names, placement.on(workspace.atlas), placement.plane_to_pixels(frame.fit_mm_per_px)
+        names, placement.on(workspace.atlas), placement.plane_to_pixels(frame.spacing_mm)
     )
     pair = None if sides is None else sides.shown_names
     for name in names:
@@ -125,7 +125,7 @@ def side_pair_refusal(
 
 
 def exclusions(
-    record: Section,
+    record: SectionRecord,
     restrict_to: Sequence[str] = (),
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """``(restrict_to, exclude)`` one fit of *record* runs with.
@@ -148,7 +148,9 @@ def exclusions(
     return restrict, tuple(excluded)
 
 
-def marked_area(ws: Workspace, record: Section, frame: Frame, size: tuple[int, int]) -> np.ndarray:
+def marked_area(
+    ws: Workspace, record: SectionRecord, frame: Frame, size: tuple[int, int]
+) -> np.ndarray:
     """Bool mask of *record*'s marked regions on a picture of *size* whose content is *frame*."""
     width, height = size
     entries = list(record.damaged_regions)
@@ -168,7 +170,7 @@ class DamageHatch:
     """*record*'s marked regions as a picture layer of diagonal hatch lines."""
 
     ws: Workspace
-    record: Section
+    record: SectionRecord
 
     def paint(self, image: Image.Image, frame: Frame) -> None:
         mask = marked_area(self.ws, self.record, frame, image.size)
@@ -193,7 +195,7 @@ def beside(left: Image.Image, right: Image.Image) -> Image.Image:
 def damage_picture(
     ws: Workspace,
     state: Stack,
-    record: Section,
+    record: SectionRecord,
     *,
     store: RecordStore | None = None,
     long_edge: int | None = None,

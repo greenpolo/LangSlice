@@ -58,7 +58,7 @@ Node. The user's page is `docs/developers/gui.md`.
   `forms/looking.py`: what the person is looking at, for the agent to read).
   `dialogs/pick` opens the system's file dialog for a page in a browser and
   changes nothing; it is a POST for the token and Origin checks. Every other
-  endpoint is GET. A key is never sent back to the page.
+  endpoint is GET.
 - The window never lists a folder itself: the folder, image and table
   choices are the operating system's dialogs (pywebview's, or the server's
   `dialogs.py` for a browser). The only folder the server reads for the page

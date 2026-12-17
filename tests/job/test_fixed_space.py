@@ -31,12 +31,12 @@ def test_every_array_of_a_fixed_space_is_on_one_grid_and_square_spaces_stack() -
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         full = section.fixed_space()
-        width, height = section.fit_size
+        width, height = section.fixed_size
         assert full.shape == (height, width)
         assert full.fixed["preprocessed"].shape == full.shape
         assert full.moving["nissl"].shape == full.shape
         assert full.labels.dtype == np.int64 and full.labels.shape == full.shape
-        assert full.spacing_mm == pytest.approx(section.mm_per_px)
+        assert full.spacing_mm == pytest.approx(section.spacing_mm)
         small = section.fixed_space(size=64)
         assert max(small.shape) == 64
         squares = [job.section(name).fixed_space(size=48, square=True) for name in POSITIONS]
@@ -52,7 +52,7 @@ def test_the_identity_fit_is_the_placement_the_section_has() -> None:
         proposal = space.proposal(affine=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
         assert proposal.deformation is None
         assert proposal.matrix is not None
-        held = section.fit_to_native
+        held = section.fixed_to_moving
         assert np.allclose(np.asarray(proposal.matrix)[:2], np.asarray(held)[:2], atol=1e-6)
 
 

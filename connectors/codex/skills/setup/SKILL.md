@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up LangSlice in Codex once the LangSlice plugin is installed: find the langslice program (on PATH, in conda or in a uv venv), put its folder on PATH, copy LangSlice's two registration agents and its command rules into Codex's folder, and add LangSlice's MCP server to Codex's config.toml. Use when the user asks to set up LangSlice, connect LangSlice, or install LangSlice's agents.
+description: Set up LangSlice in Codex once the LangSlice plugin is installed: find the langslice program (on PATH, in conda or in a uv venv), put its folder on PATH, copy LangSlice's registration agent and its command rules into Codex's folder, and add LangSlice's MCP server to Codex's config.toml. Use when the user asks to set up LangSlice, connect LangSlice, or install LangSlice's agents.
 ---
 
 # Set up LangSlice in Codex

@@ -17,7 +17,7 @@ from langslice.core.sections.renders import (
     PREVIEW_LONG_EDGE,
     canvas_um_per_px,
 )
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 def calibrate(
-    state: Stack, ctx: Workspace, record: Section, section: Image.Image
+    state: Stack, ctx: Workspace, record: SectionRecord, section: Image.Image
 ) -> tuple[float, str]:
     """``(canvas micrometres per pixel, source)``, never failing.
 
@@ -46,7 +46,7 @@ def calibrate(
 def physical_params(
     matrix: np.ndarray, *, pivot: tuple[float, float], um_per_px: float
 ) -> dict[str, float]:
-    """A 2x3 in canvas pixels as the knobs, about *pivot*.
+    """A 2x3 in canvas pixels as the affine parameters, about *pivot*.
 
     The inverse of
     :func:`langslice.core.geometry.affine.physical_affine_matrix`: rotation,

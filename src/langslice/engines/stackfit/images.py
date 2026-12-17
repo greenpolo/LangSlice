@@ -44,7 +44,7 @@ class StackImages:
     outline loss counts neither there. ``digests`` holds each section as read,
     which the search's proposals carry, so a write refuses a section that
     changed while the search ran. ``fit_xy`` ``(n, H, W, 2)`` is each pixel's
-    fit-grid position and ``rasters`` the image of each (``section.raster``), the
+    fixed image grid position and ``rasters`` the image of each (``section.raster``), the
     grid a deformation is proposed on.
     """
 
@@ -76,11 +76,11 @@ class StackImages:
         """Read *sections* at *um_per_px*, their image *image*, onto *device*.
 
         *tissue* is each section's tissue, if the caller has one: a dict
-        ``{section id: mask}`` (a ``SectionMask`` or a fit-grid array; a
+        ``{section id: mask}`` (a ``SectionMask`` or a fixed image grid array; a
         section without an entry compares every observed pixel), a function
         ``(section, raster) -> (H, W)`` weights on the raster, or None: no
         mask, every observed pixel compared, and the default loss then reads
-        the whole section (:func:`~langslice.engines.stackfit.search.default_loss`).
+        the whole section (:func:`~langslice.engines.stackfit.search.default_metric`).
         A stack read some other way is built directly with a tensor per field.
         """
         rasters = [section.raster(image, um_per_px=um_per_px) for section in sections]
@@ -109,7 +109,7 @@ class StackImages:
                 background[i, 0, :h, :w] = (soft < 0.5) & seen
             valid[i, 0, :h, :w] = 1.0
             xy1 = np.stack([x, y, np.ones_like(x)], axis=-1).astype(np.float64)
-            to_px = 1.0 / section.mm_per_px
+            to_px = 1.0 / section.spacing_mm
             to_fit = np.diag([to_px, to_px, 1.0]) @ raster.affine
             fit_xy[i, :h, :w] = (xy1 @ to_fit.T)[..., :2]
         return cls(

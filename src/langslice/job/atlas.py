@@ -280,7 +280,7 @@ class Atlas:
         found, back = np.unique(held, return_inverse=True)
         named = self.tree.acronym
         words = np.array([named.get(int(region), "") for region in found.tolist()], dtype=object)
-        return words[back].reshape(held.shape)
+        return words[back.reshape(-1)].reshape(held.shape)
 
     @property
     def brainglobe(self) -> Any:

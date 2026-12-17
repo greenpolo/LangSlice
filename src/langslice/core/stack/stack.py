@@ -19,7 +19,7 @@ from langslice.core.stack.section import (
     FLAT,
     Angles,
     MixedAngles,
-    Section,
+    SectionRecord,
 )
 
 
@@ -91,19 +91,19 @@ class Stack(Shape):
     spec: Object = Field(default_factory=dict[str, Any])
     interval_breaks: list[Whole] = Field(default_factory=list[int])
     notes: list[str] = Field(default_factory=list[str])
-    slices: list[Section] = Field(default_factory=list[Section])
+    slices: list[SectionRecord] = Field(default_factory=list[SectionRecord])
     submitted: Flag = False
     debrief: str = ""
 
-    def in_order(self) -> list[Section]:
+    def in_order(self) -> list[SectionRecord]:
         """Return the sections sorted by their corrected order."""
         return sorted(self.slices, key=lambda section: section.index_corrected)
 
-    def by_id(self, section_id: str) -> Section | None:
+    def by_id(self, section_id: str) -> SectionRecord | None:
         """Return the section with filename *section_id*, or None."""
         return next((s for s in self.slices if s.id == section_id), None)
 
-    def resolve(self, ref: object) -> Section | None:
+    def resolve(self, ref: object) -> SectionRecord | None:
         """Return the section a reference names, or None.
 
         Sections are named by filename only, never by a number. *ref* is a
@@ -162,7 +162,7 @@ class Stack(Shape):
         if len(planes) > 1:
             raise MixedAngles(
                 "The sections of this stack have different cutting angles; "
-                "read each section's own (Section.angles)."
+                "read each section's own (SectionRecord.angles)."
             )
         return next(iter(planes), FLAT)
 

@@ -195,7 +195,9 @@ def error_um(job: Any, cut: Cut, proposal: Any = None, step_px: int = 8) -> dict
     found = (
         section.to_atlas_um(points, grid="file")
         if proposal is None
-        else proposal.section.map_points(points, src="file", dst="atlas_um", proposal=proposal)
+        else proposal.section.transform_points(
+            points, src="file", dst="atlas_um", proposal=proposal
+        )
     )
     found = np.asarray(found, dtype=np.float64)
     true_um = np.stack(

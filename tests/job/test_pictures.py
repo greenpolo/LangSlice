@@ -37,8 +37,8 @@ def test_a_mirrored_transform_keeps_its_size_in_the_planes_picture() -> None:
     from langslice.core.pictures.look import section_size
 
     def held(scale_x: float, scale_y: float) -> Any:
-        knobs = SimpleNamespace(scale_x=scale_x, scale_y=scale_y)
-        return SimpleNamespace(transform=SimpleNamespace(physical=knobs))
+        parameters = SimpleNamespace(scale_x=scale_x, scale_y=scale_y)
+        return SimpleNamespace(transform=SimpleNamespace(physical=parameters))
 
     assert section_size(held(1.2, 1.2)) == pytest.approx(1.2)
     assert section_size(held(1.2, -1.2)) == pytest.approx(1.2)
@@ -49,8 +49,8 @@ def test_a_mirrored_transform_keeps_its_size_in_the_planes_picture() -> None:
 def test_raster_without_pixel_size_uses_the_fit_scale() -> None:
     with slab_job(positions=POSITIONS, pixel_size_um=None) as job:
         section = job.section("s0.png")
-        width, height = section.fit_size
-        raster = section.raster(um_per_px=section.fit_um_per_px)
+        width, height = section.fixed_size
+        raster = section.raster(um_per_px=section.spacing_um)
         assert raster.array.shape[:2] == (height, width)
-        coarser = section.raster(um_per_px=2 * section.fit_um_per_px)
+        coarser = section.raster(um_per_px=2 * section.spacing_um)
         assert abs(max(coarser.array.shape[:2]) - max(width, height) / 2) <= 1

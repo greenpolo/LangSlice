@@ -236,7 +236,7 @@ title; an engine's progress comes as `progress` items with `done` and
 `total`.
 
 The window is neutral around the pictures, with one accent colour for what
-is happening now; it is light or dark as the slides' glass is (above). The agent's own words are set in a serif face, the
+is happening now; it is light or dark as the slides' glass is. The agent's own words are set in a serif face, the
 window's own in a sans-serif face.
 
 The viewer changes nothing of the registration: it writes only the review
@@ -263,7 +263,7 @@ Shift+drag a box, or press **Comment** (`C`) and drag one, then type a comment.
 section's registration changes, earlier comments fade and are marked
 *revised*. Use × to remove a comment. **Copy review prompt** copies
 `Address my review comments in "<job folder>".` for your agent. The agent can
-use `langslice job FOLDER review_comments` to see the annotated images.
+use `langslice job FOLDER review-comments` to see the annotated images.
 
 The **Export** panel on the right writes the shown brain's registration as a
 file for another program, under the job's `exports/` folder:
