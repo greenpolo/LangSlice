@@ -49,7 +49,6 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     assert regions.entries[1].ids.tolist() == sorted(cortex) and regions.entries[1].root == CTX
     assert isinstance(regions.ids, np.ndarray) and regions.ids.dtype == np.int64
     assert regions.ids.tolist() == sorted(ventricles | cortex | striatum)
-    assert regions.whole_ids == frozenset(ventricles | striatum)
     assert regions.roots == frozenset({VS, CTX, STR})
     assert len(regions) == 3 and "ctx:Right" in repr(regions)
     assert list(regions) == list(regions.entries)

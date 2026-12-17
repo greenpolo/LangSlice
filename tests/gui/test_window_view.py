@@ -15,7 +15,7 @@ from langslice.gui.forms.looking import Looking, ViewError, says
 from langslice.gui.server import GuiServer
 from langslice.gui.watch.jobs import JobList
 from langslice.gui.watch.projects import ProjectList
-from langslice.job.folder.window import WindowView, current_view, on_project, read_view
+from langslice.job.folder.window import WindowView, current_view, read_view
 from langslice.job.project import new_project
 
 GONE_PID = 2_000_000_000
@@ -39,7 +39,6 @@ def test_the_window_file_says_where_the_person_is(tmp_path: Path) -> None:
     written = read_view(path)
     assert written == made and written.open and written.pid == os.getpid()
     assert (written.page, written.step, written.name) == ("setup", "agents", "Exp12")
-    assert on_project(written, folder)
     assert written.says == "On the Agents step of Exp12. Brain F38 is open."
     run = looking.report(
         {"page": "run", "project": 0, "job": 0, "brain": "F38", "shown": ["s001", "s002"]},

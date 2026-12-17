@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import contextlib
-import logging
 import os
-from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 from langslice.core.jsonable import JsonObject
@@ -17,8 +14,6 @@ from langslice.job.state_file import stack_from_json, write_checkpoint
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
-
-logger = logging.getLogger(__name__)
 
 
 Stamp = tuple[int, int, int] | None
@@ -65,7 +60,6 @@ class Checkpoints:
         self._lock = lock
         self._persist = persist
         self._derived_due = False
-        self._observers: list[Callable[[Stack], None]] = []
         lock.before_release.append(self._write_derived)
 
     @property
@@ -97,7 +91,6 @@ class Checkpoints:
             write_checkpoint(self.state, self.path)
             self.stamp = file_stamp(self.path)
             self._derived_due = True
-        self.notify()
 
     def _write_derived(self) -> None:
         """``registration.json`` and the landmark files, when a checkpoint owes them."""
@@ -106,20 +99,3 @@ class Checkpoints:
         self._derived_due = False
         formats.write_registration(self._layout, self.state, self.workspace)
         formats.write_landmarks(self._layout, self.state)
-
-    def notify(self) -> None:
-        """Call every observer with the state."""
-        for observer in list(self._observers):
-            try:
-                observer(self.state)
-            except Exception:
-                logger.exception("Job observer raised; ignoring")
-
-    @contextlib.contextmanager
-    def observe(self, fn: Callable[[Stack], None]) -> Iterator[None]:
-        """Call *fn* with the state after every checkpoint and reload, while open."""
-        self._observers.append(fn)
-        try:
-            yield
-        finally:
-            self._observers.remove(fn)

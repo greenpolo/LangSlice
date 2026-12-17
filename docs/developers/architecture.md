@@ -37,7 +37,7 @@ it. The core, the job, the engines and the verbs raise it, and each interface tu
 its own answer once: the tool reply `{"status": "error", "error": code, ...}`,
 the agent CLI's envelope with its exit code, the MCP text block, the
 library's reply. `connectors/` contains code installed in another
-program: the Claude Desktop, Claude Code, Antigravity and Codex setups.
+program: the Claude Code, Antigravity and Codex plugins.
 
 ## One job through every interface
 

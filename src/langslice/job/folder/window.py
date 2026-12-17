@@ -86,12 +86,3 @@ def current_view(path: Path | None = None) -> WindowView | None:
     if view is None:
         return None
     return view.model_copy(update={"open": view.open and process_alive(view.pid)})
-
-
-def on_project(view: WindowView, folder: str | os.PathLike[str]) -> bool:
-    """Whether *view* shows the project in *folder*."""
-    if not view.project:
-        return False
-    return os.path.normcase(os.path.realpath(view.project)) == os.path.normcase(
-        os.path.realpath(folder)
-    )
