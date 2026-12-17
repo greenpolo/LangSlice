@@ -191,7 +191,7 @@ def section_outlines(placed: Placed, record: SectionRecord) -> SectionOutlines:
         if not on_side:
             continue
         trace = _Tracer(ontology, grid, side, scale)
-        regions += trace.under(0, _tree(ontology, on_side))
+        regions += trace.outlines(_tree(ontology, on_side))
     return SectionOutlines(
         section_id=record.id,
         file_size=frame.file_size,
@@ -270,17 +270,21 @@ class _KeyedGrid:
 
     @classmethod
     def of(cls, labels: np.ndarray, left: np.ndarray) -> _KeyedGrid:
-        """The grid of *labels* with the pixels in *left* on the left."""
+        """The grid of *labels* with the pixels in *left* on the left, keyed once per run of
+        pixels of one region and side."""
         flat = labels.ravel()
+        side = left.ravel()
         starts = np.empty(flat.shape, dtype=bool)
         starts[0] = True
         np.not_equal(flat[1:], flat[:-1], out=starts[1:])
-        ids = np.unique(flat[starts])
-        keys = np.searchsorted(ids, flat).astype(np.min_scalar_type(2 * len(ids) + 1))
-        keys *= 2
-        keys += left.ravel()
-        keys += 1
-        keys = keys.reshape(labels.shape)
+        starts[1:] |= side[1:] != side[:-1]
+        first = np.flatnonzero(starts)
+        ids = np.unique(flat[first])
+        run_keys = np.searchsorted(ids, flat[first]) * 2 + side[first] + 1
+        keys = np.repeat(
+            run_keys.astype(np.min_scalar_type(2 * len(ids) + 1)),
+            np.diff(first, append=flat.size),
+        ).reshape(labels.shape)
         found = ndimage.find_objects(keys, max_label=2 * len(ids))
         boxes = np.zeros((len(found), 4), dtype=np.intp)
         for index, box in enumerate(found):
@@ -308,41 +312,78 @@ class _KeyedGrid:
         return self.ids[boxes[:, 1] > boxes[:, 0]]
 
 
+@dataclass(frozen=True)
+class _Pixels:
+    """The pixels of some regions on one side: *mask* over rows ``top:bottom`` and columns
+    ``left:right`` of the grid."""
+
+    top: int
+    bottom: int
+    left: int
+    right: int
+    mask: np.ndarray
+
+
 @dataclass
 class _Tracer:
-    """The regions of one hemisphere of *grid*: a region is traced in the window its pixels
-    span on that side."""
+    """The regions of one hemisphere of *grid*. A region's pixels are those of its own id
+    and of its subregions, put together from the subregions' masks, so every mask is made
+    in the window its pixels span on that side."""
 
     ontology: Ontology
     grid: _KeyedGrid
     side: str
     scale: tuple[float, float]
 
-    def polygons(self, sid: int) -> list[Polygon]:
-        """The outlines of region *sid* and its subregions on this side."""
-        held = [
-            self.grid.place[found]
-            for found in (sid, *self.ontology.descendants(sid))
-            if found in self.grid.place
-        ]
-        if not held:
-            return []
-        spans = self.grid.side_boxes(self.side)[held]
-        row_start, column_start = int(spans[:, 0].min()), int(spans[:, 2].min())
-        row_stop, column_stop = int(spans[:, 1].max()), int(spans[:, 3].max())
-        if row_stop <= row_start:
-            return []
-        table = np.zeros(2 * len(self.grid.ids) + 1, dtype=bool)
-        table[1 + 2 * np.asarray(held) + self.grid.left_bit(self.side)] = True
-        window = self.grid.keys[row_start:row_stop, column_start:column_stop]
-        return rings(table[window], self.scale, (column_start, row_start))
+    def _own(self, sid: int) -> _Pixels | None:
+        """The pixels of region *sid*'s own id on this side, if it has any."""
+        index = self.grid.place.get(sid)
+        if index is None:
+            return None
+        top, bottom, left, right = (int(v) for v in self.grid.side_boxes(self.side)[index])
+        if bottom <= top:
+            return None
+        key = 1 + 2 * index + self.grid.left_bit(self.side)
+        return _Pixels(top, bottom, left, right, self.grid.keys[top:bottom, left:right] == key)
 
-    def under(self, parent: int, tree: dict[int, list[int]]) -> list[RegionOutline]:
-        """The outlines of *parent*'s children in *tree*, each holding its own."""
+    def pixels(
+        self, sid: int, tree: dict[int, list[int]], found: dict[int, list[Polygon]]
+    ) -> _Pixels | None:
+        """The pixels of region *sid* and its subregions in *tree*, with the polygons of each
+        of them added to *found*."""
+        parts = [
+            held
+            for child in tree.get(sid, [])
+            if (held := self.pixels(child, tree, found)) is not None
+        ]
+        own = self._own(sid)
+        if own is not None:
+            parts.append(own)
+        if not parts:
+            found[sid] = []
+            return None
+        if len(parts) == 1:
+            whole = parts[0]
+        else:
+            top, left = min(part.top for part in parts), min(part.left for part in parts)
+            bottom, right = max(part.bottom for part in parts), max(part.right for part in parts)
+            mask = np.zeros((bottom - top, right - left), dtype=bool)
+            for part in parts:
+                mask[part.top - top : part.bottom - top, part.left - left : part.right - left] |= (
+                    part.mask
+                )
+            whole = _Pixels(top, bottom, left, right, mask)
+        found[sid] = rings(whole.mask, self.scale, (whole.left, whole.top))
+        return whole
+
+    def under(
+        self, parent: int, tree: dict[int, list[int]], polygons: dict[int, list[Polygon]]
+    ) -> list[RegionOutline]:
+        """The outlines of *parent*'s children in *tree*, each holding its own, from the
+        *polygons* each region has."""
         found: list[RegionOutline] = []
         for sid in tree.get(parent, []):
-            polygons = self.polygons(sid)
-            if not polygons:
+            if not polygons[sid]:
                 continue
             found.append(
                 RegionOutline(
@@ -352,8 +393,15 @@ class _Tracer:
                     name=self.ontology.name[sid],
                     side=self.side,
                     colour=self.ontology.colour[sid],
-                    polygons=polygons,
-                    children=self.under(sid, tree),
+                    polygons=polygons[sid],
+                    children=self.under(sid, tree, polygons),
                 )
             )
         return found
+
+    def outlines(self, tree: dict[int, list[int]]) -> list[RegionOutline]:
+        """The outlines of every region in *tree* on this side, the top regions first."""
+        polygons: dict[int, list[Polygon]] = {}
+        for sid in tree.get(0, []):
+            self.pixels(sid, tree, polygons)
+        return self.under(0, tree, polygons)
