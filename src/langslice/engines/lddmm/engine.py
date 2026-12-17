@@ -561,11 +561,10 @@ def _descend(
 ) -> tuple[Any, AffineTransform | None, dict[str, Any]]:
     """STalign's gradient descent of the energy from the chosen steps."""
     import torch
-    import torch.nn.functional as F
 
     from langslice.engines.graphs import run_steps
     from langslice.engines.stackfit import losses
-    from langslice.engines.stackfit.velocity import inverse_flow
+    from langslice.engines.stackfit.velocity import bilinear_read, inverse_flow
 
     device = velocity.whitened_velocity.device
     dtype = velocity.whitened_velocity.dtype
@@ -621,14 +620,10 @@ def _descend(
             placed = (lifted @ into[:dims, :dims].T + into[:dims, dims])[None]
         moved = velocity.transform_points(placed)
         unit = ((moved - origin) / reach * 2.0 - 1.0).reshape(sampled_shape)
-        read = F.grid_sample(
-            source, unit, mode="bilinear", padding_mode="border", align_corners=True
-        ).reshape(1, -1, height, width)
+        read = bilinear_read(source, unit).reshape(1, -1, height, width)
         weight = observed * pixel_weight
         if moving_held is not None:
-            landed = F.grid_sample(
-                moving_held, unit, mode="bilinear", padding_mode="border", align_corners=True
-            ).reshape(1, 1, height, width)
+            landed = bilinear_read(moving_held, unit).reshape(1, 1, height, width)
             weight = weight * (landed.detach() >= 0.5).to(dtype)
         matched = losses.intensity_matched(
             read,

@@ -30,11 +30,13 @@ from langslice.engines.stackfit.model import StackPlacement
 
 @dataclass(frozen=True)
 class _Flow:
-    """How fields flow. A 2-D flow on the GPU with a gradient to its one field splits its points
-    into at most *stripes* interleaved sets (from *stripe_points* points), each reading its own
-    copy of the field, while those copies take at most *stripe_bytes*: the gradient then sums
-    into separate copies instead of every point adding into the same few grid nodes at once,
-    which made ``grid_sample``'s backward 20 times slower than its forward.
+    """How fields flow. A 2-D flow with a gradient to its one field splits its points into
+    interleaved sets (from *stripe_points* points), each reading its own copy of the field, while
+    those copies take at most *stripe_bytes*. On the GPU, at most *stripes* sets: the gradient
+    then sums into separate copies instead of every point adding into the same few grid nodes at
+    once, which made ``grid_sample``'s backward 20 times slower than its forward. On the CPU, one
+    set per torch thread, since the CPU's ``grid_sample`` and its backward run one image's points
+    on one thread (:func:`bilinear_read` splits a plain read the same way).
     """
 
     steps: int = 5
@@ -154,8 +156,10 @@ def _stripes(
     """How many interleaved sets :func:`flow` splits *points_um* into (:data:`FLOW`); 1 keeps
     them whole.
     """
+    kind = velocity_um.device.type
+    most = FLOW.stripes if kind == "cuda" else torch.get_num_threads() if kind == "cpu" else 1
     if (
-        velocity_um.device.type != "cuda"
+        most <= 1
         or not (torch.is_grad_enabled() and velocity_um.requires_grad)
         or low_um.requires_grad
         or high_um.requires_grad
@@ -165,7 +169,35 @@ def _stripes(
     ):
         return 1
     copy = math.prod(int(n) for n in velocity_um.shape[2:]) * velocity_um.element_size()
-    return max(1, min(FLOW.stripes, FLOW.stripe_bytes // max(1, copy)))
+    return max(1, min(most, FLOW.stripe_bytes // max(1, copy)))
+
+
+def bilinear_read(image: torch.Tensor, unit: torch.Tensor) -> torch.Tensor:
+    """``(1, channels, *shape)``: *image* ``(1, channels, *grid)`` read at *unit* ``(1, *shape,
+    d)``, ``grid_sample``'s normalized coordinates (bilinear, border padding, corners aligned).
+    On the CPU the points are split into one batch per torch thread, since the CPU's
+    ``grid_sample`` and its backward run one image's points on one thread; each point reads the
+    same pixels either way.
+    """
+    count = math.prod(int(n) for n in unit.shape[1:-1])
+    batches = torch.get_num_threads() if image.device.type == "cpu" else 1
+    if batches <= 1 or count < FLOW.stripe_points or int(image.shape[0]) != 1:
+        return F.grid_sample(
+            image, unit, mode="bilinear", padding_mode="border", align_corners=True
+        )
+    dims, channels = int(unit.shape[-1]), int(image.shape[1])
+    per = -(-count // batches)
+    flat = F.pad(unit.reshape(count, dims), (0, 0, 0, per * batches - count))
+    grid = flat.reshape(batches, per, *(1,) * (dims - 1), dims)
+    read = F.grid_sample(
+        image.expand(batches, *image.shape[1:]),
+        grid,
+        mode="bilinear",
+        padding_mode="border",
+        align_corners=True,
+    )
+    held = read.reshape(batches, channels, per).transpose(0, 1).reshape(channels, -1)[:, :count]
+    return held.reshape(1, channels, *unit.shape[1:-1])
 
 
 class VelocityField(torch.nn.Module):

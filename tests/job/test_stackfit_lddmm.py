@@ -100,14 +100,27 @@ def test_the_flow_is_stalign_s_position_field() -> None:
     assert float((held - theirs)[inner].abs().max()) < 0.05
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="the split flow runs on the GPU")
-def test_the_flow_split_into_interleaved_sets_moves_and_differentiates_as_one() -> None:
+DEVICES = [
+    "cpu",
+    pytest.param(
+        "cuda",
+        marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU"),
+    ),
+]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_flow_split_into_interleaved_sets_moves_and_differentiates_as_one(
+    device: str,
+) -> None:
     generator = torch.Generator().manual_seed(0)
-    velocity = (torch.randn(1, 5, 2, 20, 30, generator=generator, dtype=torch.float64) * 3).cuda()
+    velocity = (torch.randn(1, 5, 2, 20, 30, generator=generator, dtype=torch.float64) * 3).to(
+        device
+    )
     box = torch.tensor([290.0, 190.0], dtype=torch.float64)
-    points = (torch.rand(1, 70001, 2, generator=generator, dtype=torch.float64) * box).cuda()
-    pull = torch.randn(1, 70001, 2, generator=generator, dtype=torch.float64).cuda()
-    low, high = torch.zeros(2, dtype=torch.float64).cuda(), box.cuda()
+    points = (torch.rand(1, 70001, 2, generator=generator, dtype=torch.float64) * box).to(device)
+    pull = torch.randn(1, 70001, 2, generator=generator, dtype=torch.float64).to(device)
+    low, high = torch.zeros(2, dtype=torch.float64).to(device), box.to(device)
 
     def moved_and_gradients() -> tuple[torch.Tensor, ...]:
         held_points = points.clone().requires_grad_(True)
@@ -115,11 +128,43 @@ def test_the_flow_split_into_interleaved_sets_moves_and_differentiates_as_one() 
         moved = flow(held_points, held_velocity, low, high)
         return (moved.detach(), *torch.autograd.grad(moved, (held_points, held_velocity), pull))
 
-    split = moved_and_gradients()
-    with mock.patch.object(velocity_module, "FLOW", replace(velocity_module.FLOW, stripes=1)):
+    with mock.patch.object(torch, "get_num_threads", return_value=4):
+        split = moved_and_gradients()
+    whole_flow = replace(velocity_module.FLOW, stripe_points=1 << 30)
+    with mock.patch.object(velocity_module, "FLOW", whole_flow):
         whole = moved_and_gradients()
+    assert torch.equal(split[0], whole[0])
     for ours, theirs in zip(split, whole, strict=True):
         assert float((ours - theirs).abs().max()) < 1e-12
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dims", [2, 3])
+def test_a_read_split_over_threads_reads_and_differentiates_as_one(device: str, dims: int) -> None:
+    generator = torch.Generator().manual_seed(1)
+    grid = (3, 40, 50) if dims == 2 else (3, 9, 40, 50)
+    shape = (300, 251) if dims == 2 else (1, 300, 251)
+    image = torch.randn(1, *grid, generator=generator, dtype=torch.float64).to(device)
+    unit = (torch.rand(1, *shape, dims, generator=generator, dtype=torch.float64) * 2.2 - 1.1).to(
+        device
+    )
+    pull = torch.randn(1, 3, *shape, generator=generator, dtype=torch.float64).to(device)
+
+    def read_and_gradients() -> tuple[torch.Tensor, ...]:
+        held_image = image.clone().requires_grad_(True)
+        held_unit = unit.clone().requires_grad_(True)
+        read = velocity_module.bilinear_read(held_image, held_unit)
+        return (read.detach(), *torch.autograd.grad(read, (held_image, held_unit), pull))
+
+    with mock.patch.object(torch, "get_num_threads", return_value=7):
+        split = read_and_gradients()
+    plain = F.grid_sample(image, unit, mode="bilinear", padding_mode="border", align_corners=True)
+    assert torch.equal(split[0], plain)
+    with mock.patch.object(torch, "get_num_threads", return_value=1):
+        whole = read_and_gradients()
+    assert torch.equal(split[0], whole[0])
+    assert torch.equal(split[2], whole[2])
+    assert float((split[1] - whole[1]).abs().max()) < 1e-10
 
 
 def test_a_fit_of_the_velocities_recovers_a_known_bend_of_a_real_plate_without_folding() -> None:
