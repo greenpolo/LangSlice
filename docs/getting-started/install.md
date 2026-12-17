@@ -60,10 +60,16 @@ In the desktop app instead:
 
 1. Open the **Code** tab and select a folder.
 
-   ```{image} img/claude-code-tab.png
-   :alt: The Claude app on the Code tab, with the Code button at the top left and the Local and Select folder buttons above the message box marked.
+   ```{image} img/claude-code-button.png
+   :alt: The top of the Claude app's sidebar, with the Code button at the top marked.
    :class: ls-shot
-   :width: 420px
+   :width: 180px
+   ```
+
+   ```{image} img/claude-code-folder.png
+   :alt: The Code tab's message box, with the Local and Select folder buttons above it marked.
+   :class: ls-shot
+   :width: 470px
    ```
 
 2. **Customize ‣ Plugins ‣ Add ‣ Add marketplace ‣ Add from a repository**.
@@ -71,6 +77,7 @@ In the desktop app instead:
    ```{image} img/claude-plugins-add-menu.png
    :alt: The Customize page with Customize, the Plugins tab, the Add button and the menu item Add marketplace marked.
    :class: ls-shot
+   :width: 100%
    ```
 
 3. Enter `greenpolo/LangSlice`, **Sync**, and install **LangSlice**.
@@ -78,7 +85,7 @@ In the desktop app instead:
    ```{image} img/claude-marketplace-url.png
    :alt: The Add marketplace window with a warning to add only trusted marketplaces, and the URL field marked.
    :class: ls-shot
-   :width: 480px
+   :width: 430px
    ```
 :::
 
