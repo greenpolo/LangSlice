@@ -16,6 +16,7 @@ from langslice.gui.server import GuiServer
 from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.projects import ProjectList, ProjectWatch, changes, chosen_folder
 from langslice.job.project import (
+    SEARCH_OFF,
     Project,
     add_images,
     assign,
@@ -228,6 +229,9 @@ def test_the_server_makes_edits_and_shows_only_listed_images(tmp_path: Path) -> 
         assert code == 200 and not isinstance(unsorted, int) and unsorted[1] == "image/jpeg"
         assert server.post(base + "projects/0/edit", {**headers, "Origin": "x"}, b"{}") == 403
         assert {atlas["species"] for atlas in choices()["atlases"]} >= {"Mouse", "Rat"}
+        lines = {engine["name"]: engine["line"] for engine in choices()["engines"]}
+        assert lines["Position and angle search"] == SEARCH_OFF
+        assert lines["STalign"] == "Do not use STalign in this project."
     finally:
         server.close()
 

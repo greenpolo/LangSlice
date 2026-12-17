@@ -13,7 +13,6 @@ import json
 import logging
 import os
 import pickle
-import queue
 import secrets
 import subprocess
 import sys
@@ -145,15 +144,27 @@ class _PoolTask:
     held: frozenset[slots.Resource]
 
 
+@dataclass
+class _Waiting:
+    """A worker's dispatcher waiting for the task it is handed (None: stop)."""
+
+    ready: threading.Event = field(default_factory=threading.Event)
+    task: _PoolTask | None = None
+
+
 class WorkerPool(Executor):
     """*workers* LangSlice worker processes that run the tasks they are sent, one at a time each.
 
-    A worker that dies breaks the pool (``BrokenProcessPool``).
+    A task goes to the idle worker that finished last, so tasks sent one after another stay in
+    one worker, which has already loaded the slow library they use, and the others are started
+    on it only when tasks overlap. A worker that dies breaks the pool (``BrokenProcessPool``).
     """
 
     def __init__(self, workers: int, cost: Cost = ONE_CORE) -> None:
         self._cost = cost
-        self._tasks: queue.Queue[_PoolTask | None] = queue.Queue()
+        self._handing = threading.Lock()
+        self._backlog: deque[_PoolTask | None] = deque()
+        self._waiting: list[_Waiting] = []
         self._broken = threading.Event()
         self._closed = False
         self._lock = threading.Lock()
@@ -198,7 +209,7 @@ class WorkerPool(Executor):
             if self._closed:
                 raise RuntimeError("cannot submit to a pool that was shut down")
             future: Future[Any] = Future()
-            self._tasks.put(_PoolTask(future, fn, args, kwargs, slots.held()))
+            self._give(_PoolTask(future, fn, args, kwargs, slots.held()))
             return future
 
     def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
@@ -210,16 +221,36 @@ class WorkerPool(Executor):
         if cancel_futures:
             self._drain(None)
         for _ in self._threads:
-            self._tasks.put(None)
+            self._give(None)
         if wait:
             for thread in self._threads:
                 thread.join()
         self._kill()
 
+    def _give(self, task: _PoolTask | None) -> None:
+        """Hand *task* to the dispatcher that began waiting last, or queue it when none waits."""
+        with self._handing:
+            if self._waiting:
+                waiting = self._waiting.pop()
+                waiting.task = task
+                waiting.ready.set()
+            else:
+                self._backlog.append(task)
+
+    def _next(self) -> _PoolTask | None:
+        """The oldest queued task, or the one handed to this dispatcher once it waits."""
+        with self._handing:
+            if self._backlog:
+                return self._backlog.popleft()
+            waiting = _Waiting()
+            self._waiting.append(waiting)
+        waiting.ready.wait()
+        return waiting.task
+
     def _serve(self, connection: Any) -> None:
         """One worker's dispatcher: hand it the queued tasks, one at a time."""
         while True:
-            task = self._tasks.get()
+            task = self._next()
             if task is None:
                 connection.close()
                 return
@@ -253,11 +284,10 @@ class WorkerPool(Executor):
     def _drain(self, error: BaseException | None) -> None:
         """Fail or cancel the queued tasks; the stop marks of :meth:`shutdown` stay queued."""
         stops = 0
-        while True:
-            try:
-                task = self._tasks.get_nowait()
-            except queue.Empty:
-                break
+        with self._handing:
+            queued = list(self._backlog)
+            self._backlog.clear()
+        for task in queued:
             if task is None:
                 stops += 1
             elif error is None:
@@ -265,7 +295,7 @@ class WorkerPool(Executor):
             elif task.future.set_running_or_notify_cancel():
                 task.future.set_exception(error)
         for _ in range(stops):
-            self._tasks.put(None)
+            self._give(None)
 
     def _kill(self) -> None:
         for process in self._processes:
