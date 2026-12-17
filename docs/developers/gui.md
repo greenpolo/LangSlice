@@ -275,6 +275,10 @@ another program, under the job's `exports/` folder:
   annotations, written back into the QuPath project the section came from,
   or into `exports/qupath/project.qpproj`, with the script that loads them
   ([QuPath](../qupath.md)).
+- **Run viewer (.zip)**: `exports/viewer/<job name>.zip`, every section's
+  image at full resolution with its atlas borders, and the viewer page
+  beside it as `exports/viewer/index.html`
+  ([the viewer zip](../reference/file_formats.md#viewer-the-run-viewer-zip)).
 
 The menu lists the formats of LangSlice's export registry
 (`job/exports/formats.py`, those with `menu` set, `GET exports`), so a

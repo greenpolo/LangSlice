@@ -31,7 +31,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, history step, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request)
+  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
   layers/               the layers a script left through job.context (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
@@ -785,6 +785,87 @@ pixels left out, and scaled to the file's full-resolution pixels: a pixel
 corner of the working grid at `(x, y)` is written at `((x + 0.5) * fx, (y +
 0.5) * fy)`, `fx` and `fy` the file's width and height over the grid's. Rings
 are closed; holes follow their outer ring.
+
+### `viewer/`: the run viewer zip
+
+Written only on request, by the window's **Export ‣ Run viewer (.zip)** or
+the library's `job.export("viewer")`: `viewer/<job name>.zip` (the job's
+name is its image folder's, or its own folder's for a job elsewhere) and,
+when the package holds the page, `viewer/index.html`, the page that opens
+it. Options: `sections` (ids; every section when empty), `compare` (other
+job folders of the same images), `finest_um` (the level-0 pixel size asked
+for: the file is reduced by the power of two that brings its pixel nearest
+to it, never enlarged; None keeps the file's own) and `quality` (JPEG, 88).
+
+A plain ZIP (ZIP64 when large) whose JPEG entries are stored and JSON
+entries deflated, every name ASCII:
+
+```text
+run.json                                    the job, the levels, the layers, the regions, the sections
+sections/<k>/thumb.jpg                      k: 000, 001 ... in stack order
+sections/<k>/borders.json                   a placed section's borders
+sections/<k>/tiles/<level>/<col>_<row>.jpg  image mode rgb
+sections/<k>/tiles/<level>/<col>_<row>_<c>.jpg  image mode channels, c the channel
+```
+
+Everything of a section is in its display pixels: the image file turned by
+`rotation_deg`, then flipped (`flip`), as LangSlice shows it, x right and y
+down, pixel `(i, j)` covering `[i, i + 1) x [j, j + 1)`. Level 0 is the
+file's own pixels (`size` `[W, H]`); level `L` is level 0 reduced `2^L` times
+by area averaging, `ceil(W / 2^L)` by `ceil(H / 2^L)`, down to the first
+level that fits in one tile. Tile `(col, row)` of a level covers level
+pixels `[col * 512, (col + 1) * 512)` by `[row * 512, (row + 1) * 512)`,
+cut at the level's edge and extended by one pixel on every side that is not
+the edge (`run.json` `tile`: `size` 512, `overlap` 1). Image mode `rgb`
+(every section an 8-bit colour file) writes colour tiles; mode `channels`
+(anything else, a single grey channel included) writes one greyscale tile
+per channel, the file's intensities stretched to 0 to 255 as its working
+planes are, with no colour or contrast in them. A TIFF LangSlice can cut
+is read a window at a time; any other file is decoded once. The thumbnail
+is the section at a long edge of 384 pixels, its channels drawn in their
+colours between `image.channels`' limits.
+
+`run.json`: `format` (`langslice-viewer`), `version` (1), `title` (the
+job's name), `created`, `langslice` (the version), `atlas` (`name`,
+`resolution_um`), `plane`, `tile`, `image` (`mode`, and per channel `name`,
+`color` as LangSlice's overlay draws it and `limits`, the median over the
+sections of LangSlice's automatic limits, in tile values), `levels` (the
+detail levels, coarse to fine: `key`, `label`, `depth`; at depth `d` each
+region is drawn as its ancestor at depth `d`, and the last level, `leaf`,
+`depth` null, draws the regions themselves; a depth is kept when it draws
+the atlas's annotated regions differently from the next finer level kept,
+at most six levels, the root's depth left out), `layers` (`key`, `label`),
+`regions` (`{"<id>": [acronym, name, [r, g, b], parent id or 0, depth]}`:
+every region drawn and every region above it) and `sections`, each with
+`key`, `id`, `file` (the image file's name), `size`, `levels`, `um_per_px`
+(level 0's, null when the pixel size is unknown), `position_mm` (null when
+not finite), `pitch_deg`, `yaw_deg`, `rotation_deg`, `flip`, `stage`
+(`warped`, `linear`, `positioned` or `unplaced`), `layers` (the layers it
+has borders in), `damage` (its damage note) and, in mode `channels`,
+`channel_limits` (its own automatic limits).
+
+The layers: `final` (Registration), the job's registration as it stands,
+its applied warp included; `linear` (Before warp), the same without the
+warp, for a section with one; and `j1`, `j2` ... for the jobs in `compare`,
+labelled with their names, each section matched by image file name and
+placed as that job places it. A section with no placement (`unplaced`) has
+tiles and a thumbnail but no `borders.json`; `facts["unplaced"]` says why.
+
+`borders.json`: `{"layers": {"<layer>": [<level>, ...]}, "left":
+{"<layer>": [ring, ...]}}`, one `<level>` per `run.json` level in its order,
+each `[[id, [ring, ...]], ...]`; `left` outlines the animal's left
+hemisphere. A ring is a flat `[x0, y0, x1, y1, ...]` in level-0 display
+pixels, rounded to 0.1, closed without repeating its first point; a region's
+rings are filled even-odd. The labels are LangSlice's maps of the section
+(its frame and its warp, as `export_maps` places them) on a grid of the
+image file of a third of an atlas voxel a pixel (never finer than the
+file's pixels, at most 4096 on the long edge). Each region's pixels are
+contoured with marching squares at 0.5 on the mask padded by one empty
+pixel, so two neighbouring regions run through the same points; only
+exactly collinear points are dropped, and rings of fewer than three points
+or under two grid pixels of area are left out. A grid pixel centre `(c, r)`
+lies at file coordinate `((c + 0.5) * file_w / grid_w, (r + 0.5) * file_h /
+grid_h)`, then turned and flipped into the display.
 
 ### `spend.json`
 

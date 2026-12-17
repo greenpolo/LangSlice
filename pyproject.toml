@@ -41,6 +41,9 @@ dependencies = [
     "numpy",
     "opencv-python-headless",
     "scipy",
+    # Marching squares (skimage.measure.find_contours) traces the run viewer's region borders
+    # (langslice.job.exports.viewer_borders), so neighbouring regions share one line.
+    "scikit-image",
     # Sets numpy's and SciPy's OpenBLAS, already loaded, to one thread when LangSlice is imported
     # (langslice/__init__.py): several Python threads in its threaded
     # routines at once crash the process on Windows.
@@ -150,6 +153,7 @@ include = ["langslice*"]
 langslice = [
     "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
     "gui/static/*",
+    "job/exports/*.html",
     "engines/deepslice_fit/LICENSE",
 ]
 

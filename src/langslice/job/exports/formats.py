@@ -12,6 +12,7 @@ from langslice.job.exports.exporter import Exporter
 from langslice.job.exports.public_files import Maps, Registration
 from langslice.job.exports.quint import Quint
 from langslice.job.exports.qupath import QuPath
+from langslice.job.exports.viewer import Viewer
 
 EXPORTERS: tuple[Exporter, ...] = (
     Abba(
@@ -29,6 +30,7 @@ EXPORTERS: tuple[Exporter, ...] = (
     Quint("visualign", "VisuAlign (.json)", "The placement and each warp as VisuAlign markers."),
     DmcBrainmap(),
     QuPath(),
+    Viewer(),
     Maps(),
     Registration(),
 )

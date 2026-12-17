@@ -241,6 +241,13 @@ class JobHandle:
         - ``qupath``: each section's atlas regions as QuPath annotations, in the
           QuPath project its image came from or in ``exports/qupath/project.qpproj``.
           ``sections`` (ids; every placed section when empty).
+        - ``viewer``: ``exports/viewer/<job name>.zip`` for the run viewer page
+          (copied beside it as ``index.html``): each section's image at full
+          resolution as JPEG tiles and its atlas borders as rings, in display pixels.
+          ``sections`` (ids; every section when empty), ``compare`` (other job
+          folders of the same images, each a layer of borders), ``finest_um`` (the
+          level-0 pixel size asked for; None for the file's own) and ``quality``
+          (JPEG, 88).
         - ``maps``: each section's maps in ``sections/<name>/``.
           ``sections`` (filenames; every section when empty) and
           ``full_resolution``.

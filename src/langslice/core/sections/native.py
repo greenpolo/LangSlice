@@ -109,6 +109,35 @@ def _stride(pixels: int, step: int) -> int:
     return stride
 
 
+def _paged(handle: Any) -> bool | None:
+    """How :func:`read_region` cuts an open TIFF's first series: True for one plane per page,
+    False for one page (grey or colour), None when it cannot cut it and decodes it whole."""
+    if not handle.series:
+        return None
+    series = handle.series[0]
+    axes = series.axes
+    count = len(handle.pages)
+    if axes in ("YX", "YXS"):
+        return False
+    if len(axes) == 3 and axes.endswith("YX") and count > 1 and series.shape[0] == count:
+        return True
+    return None
+
+
+def windowed(path: str | Path) -> bool:
+    """Whether :func:`read_region` reads *path* a window at a time (a TIFF whose first series
+    it can cut, strips or tiles, at any pyramid level) rather than decoding it whole."""
+    if Path(path).suffix.lower() not in (".tif", ".tiff"):
+        return False
+    import tifffile
+
+    try:
+        with tifffile.TiffFile(path) as handle:
+            return _paged(handle) is not None
+    except IMAGE_FAILURES:
+        return False
+
+
 def _read_tiff_region(
     path: str | Path,
     box: tuple[int, int, int, int],
@@ -118,17 +147,12 @@ def _read_tiff_region(
     import zarr
 
     with tifffile.TiffFile(path) as handle:
-        if not handle.series:
+        many = _paged(handle)
+        if many is None:
             return None
         series = handle.series[0]
         axes = series.axes
         count = len(handle.pages)
-        if axes in ("YX", "YXS"):
-            many = False
-        elif len(axes) == 3 and axes.endswith("YX") and count > 1 and series.shape[0] == count:
-            many = True
-        else:
-            return None
         levels = list(series.levels)
         full = (int(series.shape[axes.index("X")]), int(series.shape[axes.index("Y")]))
         chosen, downsample = 0, 1.0
@@ -461,5 +485,6 @@ __all__ = [
     "section_pixels",
     "unorient",
     "window_planes",
+    "windowed",
     "working_look",
 ]

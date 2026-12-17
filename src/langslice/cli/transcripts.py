@@ -110,7 +110,7 @@ def transcript_path(hook: dict[str, Any]) -> Path | None:
 def job_folders(text: str, cwd: Path, also: list[str] | tuple[str, ...] = ()) -> list[Path]:
     """The job folders *text* names, then those of *also*, each a job folder or the image folder
     beside one, in the order first named."""
-    from langslice.verbs.jobs import NoJob, find
+    from langslice.job.folder.opening import NoJob, find
 
     names = [
         next(group for group in match.groups() if group is not None)

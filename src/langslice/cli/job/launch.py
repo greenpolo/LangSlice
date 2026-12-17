@@ -69,7 +69,7 @@ def facts(opened: Any) -> dict[str, Any]:
 def start_folder(session: Session) -> str:
     """The folder a brain's ``start_job`` names: its image folder, or its job folder when the job
     sits elsewhere (``--job-dir``) or the image folder finds another job."""
-    from langslice.verbs.jobs import find
+    from langslice.job.folder.opening import find
 
     try:
         if Path(find(str(session.ctx.image_folder))) == Path(session.job.folder):

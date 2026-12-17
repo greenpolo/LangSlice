@@ -8,11 +8,12 @@ from pathlib import Path
 import pytest
 
 import langslice
+from langslice.job.folder.opening import read_spec
 from langslice.job.job import Job
 from langslice.job.library_patch import LIBRARY_ENV, SUBPACKAGES, library_patch, release_root
 from langslice.job.submit import submit
 from langslice.verbs.descriptions.door_text import folder_slots, scripting
-from langslice.verbs.jobs import create, read_spec
+from langslice.verbs.jobs import create
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM
 
