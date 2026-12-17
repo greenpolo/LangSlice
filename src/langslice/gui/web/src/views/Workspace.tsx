@@ -1,6 +1,6 @@
 import { commonPrefix } from '../ui/names';
 import { motion } from 'motion/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { EASE_OUT } from '../ui/motion';
 import { Icon } from '../ui/Icon';
 import { Select } from '../ui/controls';
@@ -16,14 +16,14 @@ import { Journal } from './Journal';
 
 const PAGE = 4;
 
-export function Workspace({ focus, review, lightbox, onPictures, onReview }: {
-  focus: Focus; review: ReactNode; lightbox: boolean;
+export function Workspace({ focus, lightbox, onPictures, onReview }: {
+  focus: Focus; lightbox: boolean;
   onPictures: (numbers: number[], start: number) => void; onReview: (section: string) => void;
 }) {
   const run = useRun();
   const [stageRef, box] = useBox<HTMLDivElement>();
   const [cursor, setCursor] = useState({ group: '', page: 0 });
-  const space = useStageMode() === '3d' && !review && run.job !== null;
+  const space = useStageMode() === '3d' && run.job !== null;
   const pages = Math.max(1, Math.ceil(focus.ids.length / PAGE));
   const group = JSON.stringify(focus.ids);
   const page = group === cursor.group ? cursor.page : 0;
@@ -38,7 +38,7 @@ export function Workspace({ focus, review, lightbox, onPictures, onReview }: {
   useEffect(() => { look({ shown: onPage, section: selected }); }, [onScreen, selected]);
   useEffect(() => lookAway, []);
   useEffect(() => {
-    if (review || lightbox) return;
+    if (lightbox) return;
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest('input, textarea, select, dialog')) return;
       if (e.key.toLowerCase() === 'r' && onPage.length) onReview(onPage[0]);
@@ -53,7 +53,7 @@ export function Workspace({ focus, review, lightbox, onPictures, onReview }: {
         <Journal onPictures={onPictures} onSection={focus.pick} />
       </Speaker>
       <section className="workspace-main" aria-label="Brain sections">
-        {!review && <div className="viewer-controls">
+        <div className="viewer-controls">
           <Select aria-label="Sections to display" className="section-picker"
             value={focus.following ? '/follow' : selected}
             onChange={e => e.target.value === '/follow' ? focus.follow() : focus.pick(e.target.value)}>
@@ -69,7 +69,7 @@ export function Workspace({ focus, review, lightbox, onPictures, onReview }: {
               <button className="ghost-button" aria-label="Next page" onClick={() => setCursor({ group, page: (page + 1) % pages })}><Icon name="arrow" size={15} /></button>
             </span>
           )}
-          <button className={'ghost-button review-button' + (done ? ' ready' : '')} disabled={!onPage.length} title="Review sections (R)" onClick={() => onReview(onPage[0])}>
+          <button className={'ghost-button review-button' + (done ? ' ready' : '')} disabled={!onPage.length} title="Open these sections in Review & export (R)" onClick={() => onReview(onPage[0])}>
             Review{open > 0 && <span className="badge">{open}</span>}
           </button>
           <div className="segments" role="group" aria-label="View">
@@ -81,21 +81,21 @@ export function Workspace({ focus, review, lightbox, onPictures, onReview }: {
               </button>;
             })}
           </div>
-        </div>}
-        {!review && <Progress rows={run.rows} tasks={run.header.tasks} />}
+        </div>
+        <Progress rows={run.rows} tasks={run.header.tasks} />
         {space && run.job !== null ? (
           <SpaceStage job={run.job} rows={run.rows} strip={run.strip} shown={shown} box={box} sideRef={stageRef}
             onPick={focus.pick} focus={shown.length === run.rows.length ? [] : shown} />
         ) : (
           <motion.div className="stage" ref={stageRef} initial={justSwitched() ? STAGE_IN : false} animate={STAGE_SHOWN}
             transition={{ duration: 0.24, ease: EASE_OUT }}>
-            {review ?? (run.job !== null && <Stage job={run.job} shown={shown} rows={run.rows} box={box} onPick={focus.pick} detailed />)}
-            {!review && !shown.length && <p className="stage-loading" role="status">
+            {run.job !== null && <Stage job={run.job} shown={shown} rows={run.rows} box={box} onPick={focus.pick} detailed />}
+            {!shown.length && <p className="stage-loading" role="status">
               {!run.loaded ? 'Loading registration…' : !run.rows.length ? 'No sections in this job.' : 'Loading sections…'}
             </p>}
           </motion.div>
         )}
-        {!space && !review && (
+        {!space && (
           <CuttingAxis job={run.job} rows={run.rows} axis={run.axis} strip={run.strip} focus={focus.ids}
             shown={shown} done={done} onPick={focus.pick} atlas />
         )}

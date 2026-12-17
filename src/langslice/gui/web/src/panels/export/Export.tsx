@@ -1,13 +1,13 @@
-// The Export menu in the top bar: the shown job's registration as a file for another
-// program, in the formats the server lists (GET exports, the export registry), written by
-// the server under the job's exports/ folder (gui/forms/export.py). It starts an export, polls its state while it runs, then
-// says where the file is, with Open folder and Copy path.
-//
-// The menu is a WAI-ARIA menu button: Enter, Space or the down arrow open it on its first
-// item, the up arrow on its last; the arrows, Home and End move between the items; Esc
-// closes it and gives the focus back to the button; Tab or a click outside closes it.
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+// The Review tab's Export panel: the shown brain's registration as a file for another
+// program, one row per format the server lists (GET exports, the export registry), each
+// with its one sentence. A row's Export button asks the server to write the file under the
+// job's exports/ folder (gui/forms/export.py); the row then says it is being written, and
+// once it is, where it is, with Open folder and Copy path, or why nothing was written.
+import { AnimatePresence, motion } from 'motion/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRun } from '../../data/run';
+import { displayPath } from '../../data/projects';
+import { DUR, EASE_OUT } from '../../ui/motion';
 import './export.css';
 
 type Format = { name: string; label: string; about: string; slow: string };
@@ -28,19 +28,13 @@ async function post(resource: string, body?: object) {
   return answer;
 }
 
-export function Export() {
+export function Export({ brain }: { brain: string }) {
   const job = useRun(s => s.job);
   const home = useRun(s => s.home);
-  const [open, setOpen] = useState(false);
   const [note, setNote] = useState<State | null>(null);
   const [copied, setCopied] = useState(false);
   const asked = useRef(false);
   const timer = useRef(0);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const items = useRef<(HTMLButtonElement | null)[]>([]);
-  const firstFocus = useRef(0);
-  const menuId = useId();
   const currentJob = useRef<number | null>(job);
   const [formats, setFormats] = useState<Format[]>([]);
   useEffect(() => {
@@ -49,9 +43,6 @@ export function Export() {
       .then(answer => setFormats(answer.formats || []))
       .catch(() => setFormats([]));
   }, []);
-  const count = formats.length;
-
-  const shown = (path: string) => (home && path.toLowerCase().startsWith(home.toLowerCase()) ? '~' + path.slice(home.length) : path);
 
   const poll = useCallback(async (index: number) => {
     clearTimeout(timer.current);
@@ -73,17 +64,16 @@ export function Export() {
     currentJob.current = job;
     asked.current = false;
     setNote(null);
-    setOpen(false);
     if (job !== null) poll(job);
     return () => clearTimeout(timer.current);
   }, [job, poll]);
 
   async function start(kind: string) {
-    close(true);
     if (job === null) return;
     const index = job;
     asked.current = true;
     setCopied(false);
+    setNote({ state: 'running', format: kind });
     try {
       const result = await post(`jobs/${index}/export`, { format: kind });
       if (index !== currentJob.current) return;
@@ -91,141 +81,68 @@ export function Export() {
       poll(index);
     } catch (error) {
       if (index !== currentJob.current) return;
-      setNote({ state: 'failed', format: '', message: (error as Error).message });
+      setNote({ state: 'failed', format: kind, message: (error as Error).message });
     }
   }
 
-  function openMenu(first: number) {
-    firstFocus.current = first;
-    setNote(null);
-    setOpen(true);
-  }
-  function close(refocus: boolean) {
-    setOpen(false);
-    if (refocus) button.current?.focus();
-  }
-
-  // Focus the item asked for once the menu is drawn.
-  useEffect(() => {
-    if (!open) return;
-    const at = firstFocus.current < 0 ? count - 1 : firstFocus.current;
-    items.current[at]?.focus();
-  }, [open, count]);
-
-  // A click outside closes the menu (and leaves a note open: it is closed by its own button).
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
-  }, [open]);
-
-  // Esc closes the note too.
-  useEffect(() => {
-    if (!note || note.state === 'idle') return;
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !open) setNote(null); };
-    document.addEventListener('keydown', esc);
-    return () => document.removeEventListener('keydown', esc);
-  }, [note, open]);
-
-  function onButtonKey(e: React.KeyboardEvent) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); openMenu(0); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); openMenu(-1); }
-  }
-  function onMenuKey(e: React.KeyboardEvent) {
-    const at = items.current.indexOf(document.activeElement as HTMLButtonElement);
-    const go = (i: number) => { e.preventDefault(); items.current[(i + count) % count]?.focus(); };
-    if (e.key === 'ArrowDown') go(at + 1);
-    else if (e.key === 'ArrowUp') go(at - 1);
-    else if (e.key === 'Home') go(0);
-    else if (e.key === 'End') go(count - 1);
-    else if (e.key === 'Escape') { e.preventDefault(); close(true); }
-    else if (e.key === 'Tab') setOpen(false);
-  }
-
   const running = note?.state === 'running';
-  const format = formats.find(f => f.name === note?.format);
-  const name = format?.label || 'export';
   return (
-    <div className={'export' + (job === null ? ' off' : '')} ref={root}>
-      <button
-        ref={button}
-        type="button"
-        className={'bar-button' + (open ? ' open' : '')}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        disabled={running || job === null || count === 0}
-        title="Export this brain’s registration"
-        onClick={() => (open ? close(false) : openMenu(0))}
-        onKeyDown={onButtonKey}
-      >
-        {running && <span className="busy-dot" aria-hidden="true" />}
-        Export
-        <span className="chevron" aria-hidden="true" />
-      </button>
-      {/* Always drawn, so it can leave as it came: CSS moves it (see export.css). */}
-      <div id={menuId} className="pop menu" role="menu" aria-label="Export as" data-open={open || undefined}
-        inert={!open} onKeyDown={onMenuKey}>
-            {formats.map((f, i) => (
-              <button
-                key={f.name}
-                ref={el => { items.current[i] = el; }}
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                className="menu-item"
-                onClick={() => start(f.name)}
-              >
-                <span className="menu-item-name">{f.label}</span>
-                <span className="menu-item-about">{f.about}</span>
+    <section className="export-panel" aria-labelledby="export-title">
+      <header className="export-head">
+        <h2 id="export-title" className="export-title">Export</h2>
+        <p className="export-lead">Writes {brain ? <b>{brain}</b> : 'this brain'}’s registration as a file another program opens, in the brain’s <code className="literal">exports</code> folder.</p>
+      </header>
+      <ul className="export-list">
+        {formats.map(f => {
+          const mine = note?.format === f.name ? note : null;
+          return (
+            <li key={f.name} className={'export-row' + (mine ? ' ' + mine.state : '')}>
+              <div className="export-text">
+                <span className="export-name">{f.label}</span>
+                <span className="export-about">{f.about}</span>
+              </div>
+              <button type="button" className="button export-go" disabled={running || job === null}
+                aria-label={`Export ${f.label}`} onClick={() => start(f.name)}>
+                {mine?.state === 'running' ? <span className="busy-dot" aria-hidden="true" /> : 'Export'}
               </button>
-        ))}
-      </div>
-      {!open && note && note.state !== 'idle' && (
-        <div className={'pop note ' + note.state} role="status">
-            {note.state === 'running' && (
-              <>
-                <p className="note-title">Exporting {name}…</p>
-                {format?.slow && <p className="note-message">{format.slow}</p>}
-                <span className="note-progress" aria-hidden="true"><span /></span>
-              </>
-            )}
-            {note.state === 'done' && (
-              <>
-                <p className="note-title">Saved {name}</p>
-                <p className="note-path">{breakable(shown(note.path || ''))}</p>
-                <p className="note-message">
-                  {note.message} · {note.seconds} s
-                  {!!note.skipped && <> · Skipped {note.skipped}. See abba_export.json for details.</>}
-                </p>
-                <div className="note-actions">
-                  <button type="button" className="button" onClick={() => {
-                    if (job !== null) post(`jobs/${job}/export/reveal`).catch(e => setNote({ state: 'failed', format: '', message: e.message }));
-                  }}>Open folder</button>
-                  <button type="button" className="button" onClick={() => {
-                    navigator.clipboard?.writeText(note.path || '').then(() => setCopied(true));
-                  }}>
-                    <span className="swap" data-on={copied || undefined}>
-                      <span>Copy path</span><span aria-hidden={!copied}>Copied</span>
-                    </span>
-                  </button>
-                  <button type="button" className="button quiet" onClick={() => setNote(null)}>Close</button>
-                </div>
-              </>
-            )}
-            {note.state === 'failed' && (
-              <>
-                <p className="note-title">Couldn’t export {name}</p>
-                <p className="note-message">{note.message}</p>
-                <div className="note-actions">
-                  <button type="button" className="button quiet" onClick={() => setNote(null)}>Close</button>
-                </div>
-              </>
-            )}
-        </div>
-      )}
-    </div>
+              <AnimatePresence initial={false}>
+                {mine && mine.state !== 'idle' && (
+                  <motion.div className="export-note" role="status" key={mine.state}
+                    initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0, transition: { duration: DUR.quick } }}
+                    transition={{ duration: DUR.disclose, ease: EASE_OUT }}>
+                    {mine.state === 'running' && <>
+                      <p className="note-message">Writing the file…{f.slow ? ' ' + f.slow : ''}</p>
+                      <span className="note-progress" aria-hidden="true"><span /></span>
+                    </>}
+                    {mine.state === 'done' && <>
+                      <p className="note-path">{breakable(displayPath(mine.path || '', home))}</p>
+                      <p className="note-message">
+                        {mine.message} ({mine.seconds} s)
+                        {!!mine.skipped && <> Left out {mine.skipped}; abba_export.json says why.</>}
+                      </p>
+                      <div className="note-actions">
+                        <button type="button" className="button" onClick={() => {
+                          if (job !== null) post(`jobs/${job}/export/reveal`).catch(e => setNote({ state: 'failed', format: f.name, message: e.message }));
+                        }}>Open folder</button>
+                        <button type="button" className="button" onClick={() => {
+                          navigator.clipboard?.writeText(mine.path || '').then(() => setCopied(true));
+                        }}>
+                          <span className="swap" data-on={copied || undefined}>
+                            <span>Copy path</span><span aria-hidden={!copied}>Copied</span>
+                          </span>
+                        </button>
+                      </div>
+                    </>}
+                    {mine.state === 'failed' && <p className="note-message failed">{mine.message}</p>}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
