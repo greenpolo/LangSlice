@@ -23,6 +23,9 @@ CLAUDE.local.md
 *.log
 out/
 tmp/
+_local/
+references/
+archive/
 
 # Large imaging data
 *.nii
