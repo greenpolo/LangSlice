@@ -43,6 +43,15 @@ def _service_pids(folder: Path) -> list[int]:
     ]
 
 
+def _running(pid: int) -> bool:
+    """Whether *pid* is a live process: a service that ended but that this test process started
+    and has not reaped stays a zombie on Linux, which ``psutil.pid_exists`` still counts."""
+    try:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+
+
 def test_the_service_ends_after_a_lost_gpu_and_the_next_task_runs_in_a_new_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -56,9 +65,9 @@ def test_the_service_ends_after_a_lost_gpu_and_the_next_task_runs_in_a_new_one(
         with pytest.raises(RuntimeError, match="illegal instruction"):
             executor.run(functools.partial(exec, LOST))
         deadline = time.monotonic() + 30.0
-        while psutil.pid_exists(first) and time.monotonic() < deadline:
+        while _running(first) and time.monotonic() < deadline:
             time.sleep(0.2)
-        assert not psutil.pid_exists(first)
+        assert not _running(first)
         second = executor.run(os.getpid)
         started.append(second)
         assert second not in (first, os.getpid())
