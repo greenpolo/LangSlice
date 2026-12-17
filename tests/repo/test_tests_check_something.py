@@ -15,7 +15,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 ANY_EXCEPTION = {"Exception", "BaseException"}
 REFUSAL = "RefusedError"
-CHECKERS = {"raises", "warns", "approx"}
+CHECKERS = {"raises", "warns"}
 
 
 def python_files() -> list[Path]:
@@ -54,26 +54,50 @@ def raises_calls(node: ast.AST) -> Iterator[ast.Call]:
             yield call
 
 
-def checking_helpers(trees: dict[Path, ast.Module]) -> set[str]:
-    """The names of the tests' own functions that assert, or that call one
-    that does: a test may leave its checking to one of them."""
+def module_of(path: Path) -> str:
+    """The dotted module a test file is imported as (``tests.slab_job``)."""
+    return ".".join(("tests", *path.relative_to(TESTS).with_suffix("").parts))
+
+
+def visible_names(path: Path, tree: ast.Module) -> dict[str, tuple[str, str]]:
+    """The functions a file can call by a bare name: its own, and those it
+    imports from the tests' modules, each as (module, name)."""
+    own = module_of(path)
+    seen = {function.name: (own, function.name) for function in functions(tree)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("tests"):
+            for alias in node.names:
+                seen[alias.asname or alias.name] = (node.module, alias.name)
+    return seen
+
+
+def checking_helpers(trees: dict[Path, ast.Module]) -> dict[Path, set[str]]:
+    """Per file, the names it calls that are the tests' own functions that
+    assert, or that call one that does: a test may leave its checking to one
+    of them. A name counts only where it resolves to that function, in the
+    file itself or through an import from the tests' modules."""
     bodies = {
-        function.name: function
-        for tree in trees.values()
+        (module_of(path), function.name): function
+        for path, tree in trees.items()
         for function in functions(tree)
         if not function.name.startswith("test_")
     }
-    checking = {name for name, body in bodies.items() if asserts_of(body)}
+    scopes = {module_of(path): visible_names(path, tree) for path, tree in trees.items()}
+    checking = {key for key, body in bodies.items() if asserts_of(body)}
     grew = True
     while grew:
         more = {
-            name
-            for name, body in bodies.items()
-            if name not in checking and called_names(body) & checking
+            key
+            for key, body in bodies.items()
+            if key not in checking
+            and any(scopes[key[0]].get(name) in checking for name in called_names(body))
         }
         grew = bool(more)
         checking |= more
-    return checking
+    return {
+        path: {name for name, key in scopes[module_of(path)].items() if key in checking}
+        for path in trees
+    }
 
 
 def only_presence(check: ast.Assert) -> bool:
@@ -135,7 +159,7 @@ def findings(trees: dict[Path, ast.Module]) -> list[str]:
             name = f"{where}::{function.name}"
             checks = asserts_of(function)
             called = called_names(function)
-            if not checks and not called & (CHECKERS | helpers):
+            if not checks and not called & (CHECKERS | helpers[path]):
                 found.append(f"{name} asserts nothing")
             if checks and all(only_presence(check) for check in checks) and not called & CHECKERS:
                 found.append(f"{name} asserts only that values exist or have a type")
@@ -180,6 +204,20 @@ def test_the_check_passes_a_test_that_checks() -> None:
         "def test_it():\n    both(run())\n"
     )
     assert findings(helped) == []
+    elsewhere = {
+        TESTS / "sample.py": ast.parse("def test_it():\n    ok(run())\n"),
+        TESTS / "other.py": ast.parse("def ok(reply):\n    assert reply == 1\n"),
+    }
+    assert findings(elsewhere) == ["sample.py::test_it asserts nothing"]
+    imported = {
+        TESTS / "sample.py": ast.parse(
+            "from tests.other import ok\n\ndef test_it():\n    ok(run())\n"
+        ),
+        TESTS / "other.py": ast.parse("def ok(reply):\n    assert reply == 1\n"),
+    }
+    assert findings(imported) == []
+    approx = parsed("def test_it():\n    pytest.approx(run())\n")
+    assert findings(approx) == ["sample.py::test_it asserts nothing"]
     read = parsed(
         "def test_it():\n"
         "    with pytest.raises(RefusedError) as refused:\n        run()\n"

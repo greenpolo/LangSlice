@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
-
 from langslice.job.looking.machine import compact_process
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
 ENDS = [
@@ -24,10 +22,9 @@ def test_status_is_one_line_until_something_is_placed() -> None:
         assert len(job.status()["rows"]) == 3
 
 
-@pytest.mark.slow
 def test_set_landmarks_answers_with_the_pairs_it_changed_not_the_table() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         picture = job.look(mode="overlay", sections=[SECTION])["pictures"][0]["id"]
 
         def pair(atlas: tuple[float, float], section: tuple[float, float]) -> dict[str, object]:

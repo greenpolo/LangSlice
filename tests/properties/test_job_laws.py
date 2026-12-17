@@ -202,9 +202,6 @@ def test_the_rows_follow_the_positions(order: list[str], given_places: list[floa
         assert abs(row["delta_to_next_mm"] - (following["position_mm"] - row["position_mm"])) < 1e-6
 
 
-PROPERTIES = ("position", "angles", "orientation", "affine", "damage")
-
-
 def attempts(job: Any, section: str) -> dict[str, Callable[[], str]]:
     """One write per property: a call that would change it, answering its outcome."""
     return {

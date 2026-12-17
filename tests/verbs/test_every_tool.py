@@ -1,8 +1,7 @@
 """Every tool of a job runs once on the job on the Allen slab.
 
 One job with every task on is taken through the tools in the order a
-registration uses them. Each call is checked for its status (``ok``, or the
-refusal code a wrong argument must give) and for the one effect it must have on
+registration uses them. Each call must answer ``ok`` and have its one effect on
 the job (the damage a section carries, the landmark pairs it holds, the image
 made, the picture saved, the files written). The placements and fits between
 the tools are a script's writes. It pins no pixel and no wording: it is the net
@@ -27,9 +26,8 @@ pytestmark = pytest.mark.slow
 
 SECTIONS = list(POSITIONS)
 FIRST = SECTIONS[0]
-OK = "ok"
 Effect = Callable[[Any, dict[str, Any]], None]
-Call = tuple[str, dict[str, Any], str, Effect]
+Call = tuple[str, dict[str, Any], Effect]
 
 
 def row(job: Any, name: str) -> dict[str, Any]:
@@ -104,36 +102,33 @@ def pairs(picture: int) -> list[dict[str, Any]]:
 
 def looking() -> list[Call]:
     return [
-        ("status", {}, OK, sections_listed),
-        ("machine", {}, OK, nothing),
-        ("look", {"mode": "section", "sections": SECTIONS}, OK, pictures_saved),
-        ("look", {"mode": "atlas", "positions_mm": [0.1, 0.15, 0.2]}, OK, pictures_saved),
+        ("status", {}, sections_listed),
+        ("machine", {}, nothing),
+        ("look", {"mode": "section", "sections": SECTIONS}, pictures_saved),
+        ("look", {"mode": "atlas", "positions_mm": [0.1, 0.15, 0.2]}, pictures_saved),
         (
             "look",
             {"mode": "atlas", "positions_mm": [0.15], "atlas_layers": ["borders"]},
-            OK,
             pictures_saved,
         ),
-        ("look", {"mode": "positioning", "sections": SECTIONS}, OK, pictures_saved),
-        ("look", {"mode": "overlay", "sections": SECTIONS, "sheet": True}, OK, pictures_saved),
-        ("look", {"mode": "overlay", "sections": [FIRST]}, OK, pictures_saved),
-        ("zoom", {"box": [30.0, 30.0, 110.0, 90.0]}, OK, pictures_saved),
-        ("zoom", {"region": "root"}, OK, pictures_saved),
-        ("make_image", {"name": "inv", "invert": True, "clahe_clip": 2.0}, OK, image_made),
+        ("look", {"mode": "positioning", "sections": SECTIONS}, pictures_saved),
+        ("look", {"mode": "overlay", "sections": SECTIONS, "sheet": True}, pictures_saved),
+        ("look", {"mode": "overlay", "sections": [FIRST]}, pictures_saved),
+        ("zoom", {"box": [30.0, 30.0, 110.0, 90.0]}, pictures_saved),
+        ("zoom", {"region": "root"}, pictures_saved),
+        ("make_image", {"name": "inv", "invert": True, "clahe_clip": 2.0}, image_made),
         (
             "make_image",
             {"name": "soft", "gamma": 0.5, "sections": [FIRST], "view": False},
-            OK,
             image_made_for_one,
         ),
-        ("make_image", {"name": "soft", "delete": True}, OK, image_deleted),
+        ("make_image", {"name": "soft", "delete": True}, image_deleted),
         (
             "mark_damage",
             {"section": FIRST, "regions": ["root"], "note": "tear"},
-            OK,
             damage_is(("root",)),
         ),
-        ("mark_damage", {"section": FIRST, "regions": []}, OK, damage_is(())),
+        ("mark_damage", {"section": FIRST, "regions": []}, damage_is(())),
     ]
 
 
@@ -162,30 +157,24 @@ def after_fits() -> list[Call]:
         (
             "look",
             {"mode": "overlay", "sections": [FIRST], "warp": "none"},
-            OK,
             overlay_without_warp,
         ),
         (
             "look",
             {"mode": "overlay", "sections": [FIRST], "registrations": {FIRST: 1}},
-            OK,
             overlay_of_registration,
         ),
-        ("review_comments", {}, OK, no_comments),
-        ("export_maps", {"sections": [FIRST]}, OK, files_written),
-        ("status", {}, OK, sections_listed),
-        ("submit", {"summary": "Every tool.", "notes": [], "interval_breaks": []}, OK, nothing),
+        ("review_comments", {}, no_comments),
+        ("export_maps", {"sections": [FIRST]}, files_written),
+        ("status", {}, sections_listed),
+        ("submit", {"summary": "Every tool.", "notes": [], "interval_breaks": []}, nothing),
     ]
 
 
-def outcome(reply: dict[str, Any]) -> str:
-    return OK if reply["status"] == OK else str(reply["error"])
-
-
 def run(job: Any, calls: list[Call], called: set[str]) -> None:
-    for tool, arguments, expected, effect in calls:
+    for tool, arguments, effect in calls:
         reply = getattr(job, tool)(**arguments)
-        assert outcome(reply) == expected, (tool, arguments, reply)
+        assert reply["status"] == "ok", (tool, arguments, reply)
         effect(job, reply)
         called.add(tool)
 
@@ -218,14 +207,12 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
             (
                 "set_landmarks",
                 {"section": FIRST, "pairs": pairs(picture)},
-                OK,
                 landmarks_are("L1", "L2", "L3"),
             ),
-            ("landmark_triangulation", {"section": FIRST}, OK, triangulated),
+            ("landmark_triangulation", {"section": FIRST}, triangulated),
             (
                 "set_landmarks",
                 {"section": FIRST, "delete": ["L1"], "view": False},
-                OK,
                 landmarks_are("L2", "L3"),
             ),
         ]

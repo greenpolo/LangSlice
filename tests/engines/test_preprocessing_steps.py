@@ -10,7 +10,7 @@ import pytest
 
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.registration import RegistrationInputs, channels
-from langslice.core.geometry.transforms import AffineTransform
+from langslice.core.geometry.transforms import AffineTransform, DisplacementField
 from langslice.engines import (
     EdgeChannel,
     FootprintMasks,
@@ -134,3 +134,17 @@ def test_footprint_margin_reports_tissue_it_leaves_out() -> None:
     wide = FootprintMasks(margin_um=3000.0)(placed)
     assert wide.report["fixed_mask_left_out"]["fraction"] == 0.0
     assert "warnings" not in wide.report
+
+
+def test_resampling_refuses_a_warped_start_naming_the_linear_placement() -> None:
+    """Pairs round 3: ResampleToSpacing under a warped initial transform says it needs the
+    linear placement."""
+    field = Image(np.zeros((4, 4, 2)), np.eye(3))
+    warped = DisplacementField(field) @ AffineTransform.identity(2)
+    raw = RegistrationInputs(
+        fixed=Image.from_spacing(np.zeros((20, 20), np.float32), (0.1, 0.1)),
+        moving=Image.from_spacing(np.zeros((20, 20), np.float32), (0.1, 0.1)),
+        initial_transform=warped,
+    )
+    with pytest.raises(ValueError, match="linear placement"):
+        ResampleToSpacing(40.0)(raw)

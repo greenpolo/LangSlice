@@ -15,5 +15,11 @@ prefix_rule(
     pattern = ["langslice", ["project", "window"]],
     decision = "allow",
     justification = "LangSlice project and window commands may run without a prompt",
-    match = ["langslice project /data/exp12 show", "langslice window"],
+    match = ["langslice project /data/exp12 status", "langslice window"],
+)
+
+prefix_rule(
+    pattern = ["curl"],
+    decision = "forbidden",
+    justification = "A registration agent has no reason to fetch from the network",
 )

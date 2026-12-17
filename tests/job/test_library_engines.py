@@ -22,7 +22,7 @@ from langslice.job.proposals import Proposals
 from tests.allen_slab import AllenSlab, plane_of
 from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.registration_calls import elastix, fireants, fireants_affine
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, TRUE_PLACEMENT, fit_affine, slab_job
 from tests.vendored import recorded
 
 SECTION = "s0.png"
@@ -32,10 +32,6 @@ search starts so that finding the planes means moving."""
 DEPTH_TOLERANCE_MM = 0.025
 """How near a found depth must come to the cut plane: half a slab voxel (a bent section's best
 linear fit lies 13 to 19 um behind its plane)."""
-TRUE_PLACEMENT = np.array([[5 / 6, 0.0, 3.0 + 1 / 12], [0.0, 5 / 6, 1 / 12]])
-"""The map from a slab job section's fixed image grid pixels to native atlas pixels
-under no field: the section drawn at 25 um, shrunk by 0.6 and put on the
-atlas plane at half scale three pixels across."""
 
 
 def truth_and_tissue(job: Any) -> tuple[np.ndarray, dict[str, np.ndarray]]:

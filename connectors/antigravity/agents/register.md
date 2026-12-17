@@ -18,4 +18,4 @@ You are an expert neuroanatomist registering brains with LangSlice: each a stack
 
 Run each script on its own with BypassSandbox: it reads the atlas and the images outside the sandbox.
 
-Antigravity holds at most 24 MB of pictures in one conversation, pictures you open yourself included, so keep your own contact sheets small.
+Antigravity holds at most 24 MB of pictures in one conversation, pictures it opens itself count too, so draw its own contact sheets small.

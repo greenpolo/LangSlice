@@ -19,6 +19,10 @@ from tests.allen_slab import SMOOTH_FIELD, AllenSlab, plane_of, render_section
 SECTION_SHRINK = 0.6
 PIXEL_SIZE_UM = 25.0 / SECTION_SHRINK
 POSITIONS = {"s0.png": 0.6, "s1.png": 1.0, "s2.png": 1.4}
+TRUE_PLACEMENT = np.array([[5 / 6, 0.0, 3.0 + 1 / 12], [0.0, 5 / 6, 1 / 12]])
+"""The map from a slab job section's fixed image grid pixels to native atlas pixels
+under no field: the section drawn at 25 um, shrunk by 0.6 and put on the
+atlas plane at half scale three pixels across."""
 
 
 def written_lines(job: Any) -> list[tuple[str, dict[str, Any]]]:
@@ -88,5 +92,14 @@ def fit_affine(job: Any, names: Iterable[str], **options: Any) -> Any:
     from tests.registration_calls import elastix
 
     written = job.write(elastix([job.section(name) for name in names], **options))
+    assert written.ok and all(row["status"] == "ok" for row in written.rows), written
+    return written
+
+
+def place_affine(job: Any, names: Iterable[str]) -> Any:
+    """Write the sections *names* their true in-plane transform
+    (:data:`TRUE_PLACEMENT`) as a script writes a fit, for a test that needs a
+    written transform and not the fit that finds it."""
+    written = job.write([job.section(name).transform_from(TRUE_PLACEMENT) for name in names])
     assert written.ok and all(row["status"] == "ok" for row in written.rows), written
     return written
