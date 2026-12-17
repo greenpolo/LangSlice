@@ -1,7 +1,9 @@
 # Tutorial
 
+:::{container} ls-credit
 Pictured sections: Allen Mouse Brain Connectivity Atlas, Allen Institute for
 Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org)).
+:::
 
 ## Before you start
 
@@ -82,7 +84,7 @@ name. Or choose **New brain** and drag images into it.
 ```{image} img/window/make-brains.webp
 :alt: The Make brains sheet set to Group by filename, listing four new brains, M12_cFos, M14_cFos, M17_cFos and M20_cFos, with their image counts.
 :class: ls-shot
-:width: 440px
+:width: 420px
 ```
 
 Drag images to reorder them or move them between brains. Right-click an image
@@ -92,6 +94,7 @@ agent should know, such as torn sections.
 ```{image} img/window/move-images.webp
 :alt: Brain M12_cFos open with sections 12 to 14 selected and being dragged onto the row of brain M17_cFos; a New brain drop zone shows below the brains.
 :class: ls-shot
+:width: 100%
 ```
 
 **2. Registration.** Atlas, plane, spacing, which steps to run, and
@@ -100,13 +103,15 @@ instructions for every agent.
 ```{image} img/window/registration.webp
 :alt: The Registration step, with the atlas, cutting plane, section thickness, interval and pixel size, the three registration steps all ticked, and the instructions for all agents.
 :class: ls-shot
+:width: 100%
 ```
 
 **3. Agents.** Give each brain to an agent. Agents run in parallel.
 
 ```{image} img/window/agents.webp
-:alt: The Agents step, with all brains assigned: Agent 1 and Agent 2 as cards at the top, each showing 2 brains and 48 sections with Model and Effort set to Session default, and an empty Unassigned area below.
+:alt: The Agents step, with all brains assigned: Agent 1 and Agent 2 as cards at the top, with 2 brains and 28 sections and 2 brains and 20 sections, Model and Effort set to Session default, and an empty Unassigned area below.
 :class: ls-shot
+:width: 100%
 ```
 
 **4. Review run.** **Copy prompt** and send it in a new conversation with
@@ -115,6 +120,7 @@ your agent.
 ```{image} img/window/review-run.webp
 :alt: The Review run step, with the atlas, steps and each agent's brains listed, and the project prompt with a Copy prompt button.
 :class: ls-shot
+:width: 100%
 ```
 
 ## Watch and check
@@ -124,6 +130,7 @@ your agent.
 ```{image} img/window/run-finished.webp
 :alt: The Run page of a finished project with two agents: agent-a and agent-b to choose from at the top left, the sections agent-a worked on last with their atlas borders, its latest words in a bubble with Submitted under it, the pictures it looked at in a tray at the bottom right, and the Placed, Aligned and Warped bars of its brains Mouse-01 and Mouse-02 along the foot.
 :class: ls-shot
+:width: 100%
 ```
 
 The agent can be wrong. Check that borders follow internal anatomy, not just
@@ -135,18 +142,19 @@ prompt** and send it to the agent.
 ```{image} img/window/review.webp
 :alt: Review of section M14_cFos_s043, with a box drawn on the upper left cortex and the comment "The cortex outline sits outside the tissue here." being typed.
 :class: ls-shot
+:width: 100%
 ```
 
 ## Get the results
 
+The **Export** panel of **Review & export** writes the brain for the program
+you take it to, into `brains/<brain>/exports/`:
+
 ```{image} img/window/export.webp
 :alt: The Export panel, with ABBA project, QuickNII and VisuAlign under Adjust the registration by hand, and QuPath project, Fiji ROI sets, napari OME-Zarr, PyNutil, DMC-BrainMap and Region maps under Analyse, each with a line on what it opens in.
 :class: ls-shot ls-aside
-:width: 250px
+:width: 220px
 ```
-
-The **Export** panel of **Review & export** writes the brain for the program
-you take it to, into `brains/<brain>/exports/`:
 
 - **Adjust the registration by hand** in [ABBA](abba.md), QuickNII or
   VisuAlign ([QUINT](quint.md)), or [VERSO](verso.md) from the VisuAlign file.

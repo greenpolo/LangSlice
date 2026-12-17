@@ -63,7 +63,7 @@ In the desktop app instead:
    ```{image} img/claude-code-tab.png
    :alt: The Claude app on the Code tab, with the Code button at the top left and the Local and Select folder buttons above the message box marked.
    :class: ls-shot
-   :width: 540px
+   :width: 420px
    ```
 
 2. **Customize ‣ Plugins ‣ Add ‣ Add marketplace ‣ Add from a repository**.
@@ -78,6 +78,7 @@ In the desktop app instead:
    ```{image} img/claude-marketplace-url.png
    :alt: The Add marketplace window with a warning to add only trusted marketplaces, and the URL field marked.
    :class: ls-shot
+   :width: 480px
    ```
 :::
 
@@ -124,6 +125,7 @@ In the ChatGPT desktop app instead:
    ```{image} img/codex-add-marketplace-form.png
    :alt: The Add plugin marketplace form with the Source field marked; Git ref and Sparse paths below it are left as they are.
    :class: ls-shot
+   :width: 400px
    ```
 :::
 

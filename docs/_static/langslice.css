@@ -112,7 +112,7 @@ html[data-theme="dark"] {
   --pst-color-link-higher-contrast: var(--ls-name);
   --pst-color-inline-code: var(--ls-violet);
   --pst-color-inline-code-links: var(--ls-lavender);
-  --pst-color-target: var(--ls-wash);
+  --pst-color-target: transparent;
   --pst-color-table: var(--ls-text);
   --pst-color-table-outer-border: transparent;
   --pst-color-table-inner-border: var(--ls-line);
@@ -287,6 +287,13 @@ samp {
 .bd-article a code.literal,
 .bd-article a code.docutils {
   color: inherit;
+}
+
+/* a long path or registry key breaks where it must rather than running off a phone's edge */
+.bd-article code.literal,
+.bd-article code.literal .pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* in headings and titles a literal is part of the name */
@@ -500,8 +507,25 @@ kbd,
 }
 
 /* ---- The page itself ---- */
+/* the breadcrumb, the page and Previous / Next start at one left edge */
 .bd-main .bd-content .bd-article-container {
-  max-width: 44rem;
+  max-width: 42rem;
+}
+
+.bd-main .bd-content .bd-article-container .bd-article {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.bd-header-article .header-article-items {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.prev-next-area a.left-prev,
+.prev-next-area a.right-next {
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .bd-breadcrumbs {
@@ -535,6 +559,10 @@ ul.bd-breadcrumbs li.breadcrumb-item.breadcrumb-home + li.breadcrumb-item::befor
   content: none;
 }
 
+ul.bd-breadcrumbs li.breadcrumb-item.breadcrumb-home + li.breadcrumb-item .ellipsis {
+  margin-left: 0;
+}
+
 /* Code blocks: a panel one step up from the ground, edged in violet, never wider than the page. */
 .bd-article div.highlight,
 .bd-article div[class*="highlight-"] {
@@ -559,6 +587,18 @@ ul.bd-breadcrumbs li.breadcrumb-item.breadcrumb-home + li.breadcrumb-item::befor
   padding: 0.9rem 1.1rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* commands and code keep one line per line and scroll sideways, so a wrapped line never reads as a second
+   command; prose for an agent (text) wraps */
+.bd-article div.highlight-bash div.highlight pre,
+.bd-article div.highlight-shell div.highlight pre,
+.bd-article div.highlight-console div.highlight pre,
+.bd-article div.highlight-powershell div.highlight pre,
+.bd-article div.highlight-python div.highlight pre {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
 }
 
 /* Copy buttons (sphinx-copybutton): a square on the block's edge; copied is a state, so pink. The message for
@@ -783,30 +823,58 @@ button.copybtn svg {
 
 /* Screenshots of the LangSlice window and the AI apps: drawn dark already, so the theme neither backs them
    with white nor dims them. A whole window fills the text's width; a sheet or panel is given its width in
-   the page (:width:), so its type reads at about the size of the window's. */
+   the page (:width:), so its type reads at about the size of its neighbours'. A picture with a width set
+   links to its full-size file (Sphinx's scaled-image link), drawn as a block no wider than the picture. A
+   picture belongs to the text above it: little room between them, more below the picture. */
 html[data-theme] .bd-content .bd-article img.ls-shot {
   display: block;
-  margin: 1.5rem 0 1.75rem;
+  margin: 0.75rem 0 2.25rem;
   background: none;
   filter: none;
   border: 1px solid var(--ls-line);
   border-radius: 0;
 }
 
-/* in a numbered step the picture belongs to the step: less room above, the next step clear below */
-html[data-theme] .bd-content .bd-article li img.ls-shot {
-  margin: 0.75rem 0 1.5rem;
+.bd-content .bd-article a.image-reference {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  text-decoration: none;
 }
 
-/* A tall panel stands beside the text it illustrates on a wide page, and under it on a narrow one. */
+.bd-content .bd-article a.image-reference:hover img {
+  border-color: var(--ls-tract);
+}
+
+.bd-article p:has(+ img.ls-shot),
+.bd-article p:has(+ a.image-reference) {
+  margin-bottom: 0.5rem;
+}
+
+/* in a numbered step the picture belongs to the step: less room above, the next step clear below */
+html[data-theme] .bd-content .bd-article li img.ls-shot {
+  margin: 0.5rem 0 1.75rem;
+}
+
+/* A tall panel stands beside the text it illustrates on a wide page, and centred under it on a narrow one. */
+html[data-theme] .bd-content .bd-article a.ls-aside,
+html[data-theme] .bd-content .bd-article img.ls-aside:not(a > img) {
+  margin: 0.5rem auto 2rem;
+}
+
+html[data-theme] .bd-content .bd-article a.ls-aside > img.ls-shot {
+  margin: 0;
+}
+
 @media (min-width: 720px) {
-  html[data-theme] .bd-content .bd-article img.ls-shot.ls-aside {
+  html[data-theme] .bd-content .bd-article a.ls-aside,
+  html[data-theme] .bd-content .bd-article img.ls-aside:not(a > img) {
     float: right;
     margin: 0.35rem 0 1.5rem 2rem;
   }
 }
 
-.bd-article section:has(img.ls-aside)::after {
+.bd-article section:has(.ls-aside)::after {
   content: "";
   display: block;
   clear: both;
@@ -918,7 +986,8 @@ html[data-theme] .bd-content .sd-tab-set .sd-tab-content > :last-child {
   display: none;
 }
 
-.prev-next-area a .prev-next-info {
+.prev-next-area a .prev-next-info,
+.prev-next-area p {
   margin: 0;
 }
 
@@ -1270,6 +1339,13 @@ html[data-theme] .bd-content .bd-article img.ls-brain__photo {
   to { clip-path: inset(0 0 0 0); }
 }
 
+/* The tutorial's credit for its pictures: a quiet line under the title */
+.bd-article .ls-credit p {
+  color: var(--ls-muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
 /* The lead */
 .ls-lead p {
   max-width: 40rem;
@@ -1287,9 +1363,10 @@ html[data-theme] .bd-content .bd-article img.ls-brain__photo {
   line-height: 1.65;
 }
 
-/* the front page is wide for the hero; its sections keep the measure of every other page */
-section#langslice > section {
-  max-width: 44rem;
+/* the front page is wide for the hero; its sections and Previous / Next keep the measure of every other page */
+section#langslice > section,
+.bd-article-container:has(.ls-hero) .prev-next-footer {
+  max-width: 40rem;
 }
 
 .ls-hero ~ .admonition,
