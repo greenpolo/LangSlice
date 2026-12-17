@@ -79,14 +79,14 @@ def choices() -> dict[str, Any]:
 def _text(fields: dict[str, Any], key: str) -> str:
     value = fields.get(key)
     if not isinstance(value, str) or not value:
-        raise EditError(f"The edit needs {key} as a text.")
+        raise EditError(f"The edit needs {key} as a string.")
     return value
 
 
 def _texts(fields: dict[str, Any], key: str) -> list[str]:
     value = fields.get(key)
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise EditError(f"The edit needs {key} as a list of texts.")
+        raise EditError(f"The edit needs {key} as a list of strings.")
     return list(value)
 
 
@@ -122,7 +122,7 @@ def _add(project: Project, fields: dict[str, Any]) -> Project:
         return project
     brain = fields.get("brain") or ""
     if not isinstance(brain, str):
-        raise EditError("The edit's brain must be a text.")
+        raise EditError("The edit's brain must be a string.")
     return projects.add_images(project, paths, brain)
 
 
