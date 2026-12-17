@@ -128,6 +128,12 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 - Look at the pictures the brain saved (`views/`, paths in `artifacts`) {look_with},
   and tell the user in plain words what looks right and what does not. If a
   picture and a number disagree, say so.
+- Check that the subagent kept to what was asked. Nothing in LangSlice refuses
+  a write for a step left out of `tasks` or for the user's instructions: they
+  reach the subagent as sentences, and you hold it to them. Each section's
+  `BRAIN_FOLDER/sections/<name>/history.jsonl` lists every registration it
+  held, so a kept position or transform that changed shows there. If one did,
+  tell the user and relaunch with a brief to put it back.
 - Changes the user asks for go through another subagent run on the brain's
   agent (step 2), with your brief of what to change after the launch prompt.
 - Comments the user left in the LangSlice window (its Review: a box drawn on
