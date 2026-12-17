@@ -36,7 +36,7 @@ def _grid_points(width: int, height: int) -> np.ndarray:
     return np.stack([x, y], axis=-1)
 
 
-def _on_fit(section: Section, points: Any, grid: CoordinateSpace | str | Grid) -> np.ndarray:
+def _on_fixed(section: Section, points: Any, grid: CoordinateSpace | str | Grid) -> np.ndarray:
     return np.asarray(
         section.transform_points(points, src=grid, dst=CoordinateSpace.FIXED), dtype=np.float64
     )
@@ -206,7 +206,7 @@ class SectionMask:
         grid: CoordinateSpace | str | Grid = CoordinateSpace.FIXED,
     ) -> SectionMask:
         """Inside a polygon whose vertices are pixels of *grid*."""
-        inside = polygon_mask(_shape(section), _on_fit(section, points, grid))
+        inside = polygon_mask(_shape(section), _on_fixed(section, points, grid))
         return cls(section.id, inside.astype(np.float32), section.spacing_um, "polygon")
 
     @classmethod
@@ -398,7 +398,7 @@ class SectionMask:
                     RefusalCode.BAD_ARGUMENT,
                     "strokes off the fixed image grid need the mask's section to carry them over",
                 )
-            lines = [_on_fit(section, line, grid) for line in lines]
+            lines = [_on_fixed(section, line, grid) for line in lines]
         try:
             return brush_mask(self.shape, lines, float(radius_um) / self.um_per_px).astype(
                 np.float32
@@ -812,8 +812,6 @@ def masks_picture(
     section: Section,
     mask: SectionMask | None = None,
     atlas_mask: AtlasMask | None = None,
-    *,
-    planes: AtlasPlanes | None = None,
 ) -> Picture:
     """The section beside its native atlas plane, each hatched where a fit with *mask* and
     *atlas_mask* leaves it out; not saved.
@@ -830,7 +828,7 @@ def masks_picture(
             )
         )
         left = hatched(left, shown > 0)
-    plane = section.plane if planes is None else planes
+    plane = section.plane
     template = np.asarray(plane.sample("template"), dtype=np.float32).reshape(plane.grid_shape)
     top = float(np.percentile(template, 99.5)) or 1.0
     right = Image.fromarray((np.clip(template / top, 0, 1) * 255).astype(np.uint8)).convert("RGB")

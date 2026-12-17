@@ -38,7 +38,7 @@ def _by_brain(sections: Sequence[Section]) -> list[tuple[JobLayout, list[str]]]:
 
 @dataclass
 class Work:
-    """One engine or search call as the window sees it (see the module text)."""
+    """One engine or search call as the window sees it."""
 
     engine: str
     kind: str

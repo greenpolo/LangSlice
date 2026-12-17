@@ -18,23 +18,21 @@ def _write_positions(
     job: Job,
     workspace: Workspace,
     positions: Iterable[tuple[object, float]],
-) -> tuple[list[tuple[str, float]], list[tuple[str, float, float]], list[str]]:
-    """Write each pair into the state, clamped; ``(written, clamped, unknown)``."""
+) -> tuple[list[tuple[str, float]], list[tuple[str, float, float]]]:
+    """Write each pair of a known section into the state, clamped; ``(written, clamped)``."""
     low, high = workspace.position_range
     written: list[tuple[str, float]] = []
     clamped: list[tuple[str, float, float]] = []
-    unknown: list[str] = []
     for ref, requested in positions:
         record = job.state.resolve(ref)
         if record is None:
-            unknown.append(str(ref))
             continue
         value = min(high, max(low, requested))
         if value != requested:
             clamped.append((record.id, requested, value))
         record.set_position(value)
         written.append((record.id, value))
-    return written, clamped, unknown
+    return written, clamped
 
 
 def _write_angles(job: Job, workspace: Workspace, pitch_deg: float, yaw_deg: float) -> None:
@@ -71,7 +69,6 @@ def order_by_position(job: Job) -> list[str]:
 
 
 def checked_request(
-    job: Job,
     positions: Sequence[tuple[str, float]],
     angles: tuple[float, float] | None = None,
 ) -> None:
@@ -98,9 +95,9 @@ def position_sections(
     and the stack's cutting angles ``(pitch_deg, yaw_deg)`` (None: kept); ONE write. Afterwards
     the stack runs in the order of the positions. Refused as :func:`checked_request` refuses.
     """
-    checked_request(job, positions, angles)
+    checked_request(positions, angles)
     before = job.snapshot()
-    written, clamped, _unknown = _write_positions(job, workspace, positions)
+    written, clamped = _write_positions(job, workspace, positions)
     if angles is not None:
         _write_angles(job, workspace, *angles)
     if written:

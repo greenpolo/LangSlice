@@ -376,7 +376,7 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
     from langslice.cli.linear import spec_from_args
     from langslice.core.sections.discovery import discover_slices
     from langslice.job.converting import has_slides
-    from langslice.job.host_inputs import InputsChanged
+    from langslice.job.supplied_inputs import InputsChanged
     from langslice.verbs.jobs import (
         NoJob,
         create,

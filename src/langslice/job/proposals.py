@@ -113,7 +113,9 @@ class Proposals(Sequence["Proposal"]):
 
     @classmethod
     def load(cls, path: str | os.PathLike[str], job: Any) -> Proposals:
-        """The batch :meth:`save` kept in *path*, its proposals bound to *job*
+        """Load a batch :meth:`save` wrote, bound to *job*.
+
+        The batch :meth:`save` kept in *path*, its proposals bound to *job*
         (``langslice.open_job(...)``) again, ready to draw and to ``job.write``; a folder
         of saved batches (an engine call's progress) reads as one batch, its files in name
         order. A batch saved from another job is refused (``BAD_ARGUMENT``). Read only

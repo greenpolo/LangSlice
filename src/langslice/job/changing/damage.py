@@ -42,9 +42,9 @@ class DamageRegions:
 
 
 def _user_note(job: Job, record: SectionRecord) -> str:
-    """The note the host gave with its mark ("" for none, or no mark)."""
+    """The note supplied with the job's mark ("" for none, or no mark)."""
     marks = job.spec.inputs.get("damaged") or {}
-    return str(marks.get(record.id) or "").strip() if record.id in job.host_damaged else ""
+    return str(marks.get(record.id) or "").strip() if record.id in job.supplied_damaged else ""
 
 
 def _joined_note(user: str, agent: str) -> str:
@@ -66,8 +66,8 @@ def mark_damage(
 
     *regions* are atlas region entries (acronyms or ids, ``"<acronym>:left"`` for one side),
     checked against the atlas and stored normalized. They replace the section's regions; empty
-    clears them and the agent's note. A note the host gave stays first, the agent's after it,
-    and clearing leaves the host's note. The same mark again writes nothing (``written`` False).
+    clears them and the agent's note. A supplied note stays first, the agent's after it,
+    and clearing leaves the supplied note. The same mark again writes nothing (``written`` False).
 
     With *picture_edge* (its long edge), the result carries the picture of the marked regions on
     the section and on the atlas; a picture that fails is ``render_failed``, the write standing.
@@ -93,7 +93,7 @@ def mark_damage(
             sides = side_pair_refusal(state, workspace, record, names)
             if sides is not None:
                 raise sides
-        by_user = record.id in job.host_damaged
+        by_user = record.id in job.supplied_damaged
         user = _user_note(job, record)
         agent = str(note or "").strip() if names else ""
         after = (names, _joined_note(user, agent) if by_user else agent)

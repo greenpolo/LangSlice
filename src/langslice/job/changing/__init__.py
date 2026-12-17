@@ -1,1 +1,1 @@
-"""The changing tools: positions, transforms, damage, masks, images."""
+"""Writes to a job: positions, damage, made images, warps and restored registrations."""

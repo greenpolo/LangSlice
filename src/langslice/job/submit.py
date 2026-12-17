@@ -53,7 +53,7 @@ def submit(
     interval_breaks: Sequence[Any] = (),
     workspace: Workspace | None = None,
 ) -> Submitted:
-    """End the run: ONE write. Nothing is refused: what the registration holds is what it is.
+    """End the run: ONE write. What the registration holds is submitted as it is.
 
     The write: the interval breaks (*interval_breaks*: the filenames of the sections
     after each gap, :func:`clean_breaks`; kept as corrected indices, sorted, unique),
