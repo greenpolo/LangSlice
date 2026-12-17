@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.calibration import calibrate
 from langslice.core.geometry.landmarks import Landmarks
 from langslice.core.geometry.landmarks import context as landmark_context
@@ -61,7 +62,6 @@ if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.record_store import RecordStore
 
-MODES: tuple[str, ...] = LOOK_MODES
 RENDERER = "look"
 WARP_CHOICES: tuple[str, ...] = ("applied", "none")
 FROM_FILE = " from the image file"
@@ -288,7 +288,7 @@ def _section_picture(
         try:
             picture, scale = framed_window(ws, record, look_, tuple(request.zoom), long_edge)
             enlarged = FROM_FILE + (f" (file pixels enlarged x{scale:.1f})" if scale > 1.05 else "")
-        except Exception:
+        except IMAGE_FAILURES:
             logger.warning(
                 "zoom of %s: the image file could not be read; drawn from its working copy",
                 record.id,
@@ -390,7 +390,6 @@ def _overlay_picture(
     state: Stack,
     record: SectionRecord,
     request: Look,
-    long_edge: int,
     base: tuple[int, int] | None,
     store: RecordStore | None,
 ) -> Picture:
@@ -417,7 +416,7 @@ def _overlay_picture(
     shown = frame.size
     um = canvas.um_per_px
     base = base or shown
-    short, full = image_words(ws, record, names, picked)
+    _short, full = image_words(ws, record, names, picked)
     drawn = placed.facts.get("deformation_drawn")
     warp_words = (
         "deformation drawn: the section is warped onto the atlas, which keeps its place"
@@ -717,8 +716,8 @@ def look(
     picture's content size and scale when the request zooms; without them the unzoomed picture is
     measured first. *zoom_edge* is a positioning zoom's long edge.
     """
-    if request.mode not in MODES:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"mode must be one of {', '.join(MODES)}")
+    if request.mode not in LOOK_MODES:
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"mode must be one of {', '.join(LOOK_MODES)}")
     if request.warp not in WARP_CHOICES:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT, f"warp must be one of {', '.join(WARP_CHOICES)}"
@@ -783,9 +782,7 @@ def look(
     records = _records(state, request.sections)
     if request.mode == "section":
         return [_section_picture(ws, state, record, request, long_edge, base) for record in records]
-    return [
-        _overlay_picture(ws, state, record, request, long_edge, base, store) for record in records
-    ]
+    return [_overlay_picture(ws, state, record, request, base, store) for record in records]
 
 
 MAX_PLANES = 15
@@ -907,7 +904,6 @@ def _base_um(recipe: dict[str, Any]) -> float | None:
 
 __all__ = [
     "Look",
-    "MODES",
     "RENDERER",
     "atlas_image",
     "changed_since",

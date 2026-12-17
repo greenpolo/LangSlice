@@ -65,7 +65,6 @@ PositionSource = Literal["initial", "input", "written"]
 INITIAL: PositionSource = "initial"
 INPUT: PositionSource = "input"
 WRITTEN: PositionSource = "written"
-POSITION_SOURCES: tuple[PositionSource, ...] = (INITIAL, INPUT, WRITTEN)
 
 
 class SectionRecord(Shape):
@@ -147,7 +146,7 @@ class SectionRecord(Shape):
         return SectionRecord.from_json({**self.to_json(), **fields})
 
     def set_position(self, position_mm: float, *, source: PositionSource = WRITTEN) -> None:
-        """Set the atlas position in millimetres and who set it (:data:`POSITION_SOURCES`)."""
+        """Set the atlas position in millimetres and who set it."""
         self.position_mm = float(position_mm)
         self.position_source = source
 

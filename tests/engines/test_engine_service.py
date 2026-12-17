@@ -162,14 +162,15 @@ def test_a_second_open_reads_the_brain_scale_from_the_disk_cache(
         metadata = {"version": "1.0"}
         resolution = (100.0, 100.0, 100.0)
         shape = (4, 4, 4)
+        annotation = None
 
     measured: list[int] = []
 
-    def volume(_atlas: object) -> float:
+    def volume(_annotation: object, _resolution: object) -> float:
         measured.append(1)
         return brain_size.REFERENCE_VOLUME_MM3
 
-    monkeypatch.setattr(brain_size, "brain_volume_mm3", volume)
+    monkeypatch.setattr(brain_size, "annotated_volume_mm3", volume)
     first = brain_size.brain_scale(Atlas())
     monkeypatch.setattr(brain_size, "_scales", {})
     assert brain_size.brain_scale(Atlas()) == first == 1.0

@@ -80,7 +80,7 @@ def section_view(
 
 @dataclass(frozen=True, eq=False)
 class Frame:
-    """Where one picture's content pixels are (module text)."""
+    """Where one picture's content pixels are."""
 
     size: tuple[int, int]
     origin: tuple[int, int] = (0, 0)
