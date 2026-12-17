@@ -12,8 +12,8 @@ IDENTITY_PARAMS = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
 
 
 def pixel_center_map(
-    source_size: tuple[int, int],
-    target_size: tuple[int, int],
+    source_size: tuple[float, float],
+    target_size: tuple[float, float],
     offset: tuple[float, float] = (0.0, 0.0),
 ) -> np.ndarray:
     """3x3 map of pixel centres from one grid onto a resized (and shifted) grid.
