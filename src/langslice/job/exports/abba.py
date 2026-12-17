@@ -40,7 +40,7 @@ from langslice.core.maps.tps_landmarks import (
 )
 from langslice.core.maps.tps_landmarks import Placed as PlacedPairs
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.exports.exporter import Placed, Written, nothing_placed
+from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file, write_json_atomic
 
@@ -1074,7 +1074,7 @@ class Abba:
     name: str
     label: str
     about: str
-    menu: bool = True
+    group: ExportGroup | None = ExportGroup.ADJUST
     slow: str = ""
     warps: bool = True
     landmarks: int = MAX_POINTS

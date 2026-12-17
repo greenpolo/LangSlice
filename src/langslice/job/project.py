@@ -66,8 +66,15 @@ BRAIN_FACTS = (
     "notes",
     "cells",
 )
-ExportProgram = Literal["quint", "dmc-brainmap", "abba", "qupath"]
-EXPORT_PROGRAMS: tuple[ExportProgram, ...] = ("quint", "dmc-brainmap", "abba", "qupath")
+ExportProgram = Literal["quint", "dmc-brainmap", "abba", "qupath", "fiji", "napari"]
+EXPORT_PROGRAMS: tuple[ExportProgram, ...] = (
+    "quint",
+    "dmc-brainmap",
+    "abba",
+    "qupath",
+    "fiji",
+    "napari",
+)
 
 
 class ProjectCells(Strict):
@@ -148,7 +155,8 @@ class Project(Strict):
     ``transform`` aligns in plane, ``nonlinear`` warps); ``instructions`` is the
     person's own text to the agents, given as written; ``exports`` are the programs the
     person will open the results in (:data:`EXPORT_PROGRAMS`: the QUINT tools and
-    VERSO, DMC-BrainMap, ABBA, QuPath), which the main agent prepares once a brain is checked.
+    VERSO, DMC-BrainMap, ABBA, QuPath, Fiji, napari), which the main agent prepares once a
+    brain is checked.
     ``unsorted`` are image files added to the project but put in no brain yet (the
     window's **Add images**); no agent registers them. ``revision`` counts the writes
     (:func:`write_project`).

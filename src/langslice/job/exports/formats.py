@@ -8,7 +8,9 @@ from typing import Any
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.exports.abba import Abba
 from langslice.job.exports.dmc_brainmap import DmcBrainmap
-from langslice.job.exports.exporter import Exporter
+from langslice.job.exports.exporter import Exporter, ExportGroup
+from langslice.job.exports.fiji import Fiji
+from langslice.job.exports.napari import Napari
 from langslice.job.exports.public_files import Maps, Registration
 from langslice.job.exports.quint import Quint
 from langslice.job.exports.qupath import QuPath
@@ -17,28 +19,42 @@ EXPORTERS: tuple[Exporter, ...] = (
     Abba(
         "abba",
         "ABBA project (.abba)",
-        "Opens in ABBA (Fiji) with File > Load State, each section with its affine and its warp.",
+        "Opens in ABBA (Fiji) with File > Load State, with each section's placement and warp.",
         slow="Each warp becomes landmark pairs; a large brain can take a minute.",
     ),
     Quint(
         "quicknii",
         "QuickNII (.json)",
-        "Opens in QuickNII with each section's linear placement, no warp.",
+        "Opens in QuickNII with each section's placement, without its warp.",
     ),
     Quint(
         "visualign",
         "VisuAlign (.json)",
-        "Opens in VisuAlign with each section's placement and its warp as markers.",
+        "Opens in VisuAlign with each section's placement, its warp as markers to move.",
+    ),
+    QuPath(),
+    Fiji(),
+    Napari(),
+    Quint(
+        "pynutil",
+        "PyNutil (visualign.json)",
+        "Opens in PyNutil with your cell segmentations to count cells per region, warps included.",
+        group=ExportGroup.ANALYSE,
+        opens="visualign",
     ),
     DmcBrainmap(),
-    QuPath(),
     Maps(),
     Registration(),
 )
+GROUPS: dict[ExportGroup, str] = {
+    ExportGroup.ADJUST: "Adjust the registration by hand",
+    ExportGroup.ANALYSE: "Analyse",
+}
+"""The window's Export panel's groups, in its order, each with its heading."""
 STACK_FORMATS = ("quicknii", "registration")
 """What ``submit`` and ``export_maps`` write of the stack: both QUINT files
 with their images, ``registration.json`` and the layers' copy."""
-LISTED_IN_REGISTRATION = frozenset({"quicknii", "visualign", "maps"})
+LISTED_IN_REGISTRATION = frozenset({"quicknii", "visualign", "pynutil", "maps"})
 """The formats whose files ``registration.json`` lists or describes (its
 ``exports`` and each section's maps): writing one of them alone writes
 ``registration.json`` again."""
@@ -58,7 +74,7 @@ def exporter(name: str, **options: Any) -> Exporter:
     if not options:
         return found
     assert dataclasses.is_dataclass(found) and not isinstance(found, type)
-    fixed = {"name", "label", "about", "menu", "slow"}
+    fixed = {"name", "label", "about", "group", "slow", "opens"}
     known = {item.name for item in dataclasses.fields(found)} - fixed
     unknown = sorted(set(options) - known)
     if unknown:

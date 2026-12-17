@@ -5,6 +5,8 @@ from __future__ import annotations
 import io
 import json
 import tempfile
+import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,10 +19,12 @@ import pytest
 from PIL import Image
 
 from langslice.core.pictures.tiles import Pyramid
+from langslice.gui.forms.export import Exports, ExportStatus
 from langslice.gui.pictures.render import RenderPool
 from langslice.gui.pictures.tiles import TILE_PX, NoTile, tile_box
 from langslice.gui.server import GuiServer
 from langslice.gui.watch.jobs import JobList
+from langslice.job.exports.exporter import Progress, Written
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, write_sections
 
@@ -158,3 +162,28 @@ def test_a_tile_box_follows_openseadragon_s_levels() -> None:
     for level, col, row in ((13, 0, 0), (10, 2, 0), (12, 0, 5), (-1, 0, 0)):
         with pytest.raises(NoTile):
             tile_box(pyramid, level, col, row)
+
+
+def test_a_running_export_says_how_many_sections_it_has_written(tmp_path: Path) -> None:
+    """The Export panel reads how far a running export is from its state."""
+    halfway = threading.Event()
+    finish = threading.Event()
+
+    def run(_folder: Path, _kind: str, _landmarks: int, progress: Progress) -> Written:
+        progress(1, 3)
+        halfway.set()
+        finish.wait(5)
+        progress(3, 3)
+        return Written(path=str(tmp_path), sections=["a", "b", "c"])
+
+    exports = Exports(run)
+    exports.start(tmp_path, "fiji")
+    assert halfway.wait(5)
+    running = exports.state(tmp_path)
+    assert running.state == ExportStatus.RUNNING and (running.done, running.total) == (1, 3)
+    finish.set()
+    for _ in range(100):
+        if exports.state(tmp_path).state == ExportStatus.DONE:
+            break
+        time.sleep(0.05)
+    assert exports.state(tmp_path).state == ExportStatus.DONE

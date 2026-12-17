@@ -1,6 +1,6 @@
 # ABBA
 
-1. On **Run**, choose **Export ‣ ABBA project (.abba)**.
+1. On **Review & export**, choose **Export ‣ ABBA project (.abba)**.
 2. In ABBA, **File ‣ Load State** and pick `brains/<brain>/exports/<brain>.abba`.
 
 Sections open with their alignment and warp.

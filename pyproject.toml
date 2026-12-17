@@ -46,6 +46,9 @@ dependencies = [
     # Codecs for compressed TIFFs (LZW, Deflate, JPEG and others): tifffile
     # reads them only through imagecodecs.
     "imagecodecs",
+    # ImageJ ROI sets (.zip) of a section's atlas regions, the Fiji export
+    # (langslice.job.exports.fiji).
+    "roifile",
     # Windowed and pyramid-level TIFF reads (langslice.core.sections.native) go through
     # tifffile's zarr store; a deformation record's arrays are an OME-Zarr
     # store (langslice.core.stack.ome_warp).

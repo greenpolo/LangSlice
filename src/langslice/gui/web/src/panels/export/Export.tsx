@@ -1,6 +1,6 @@
 // The Review tab's Export panel: the shown brain's registration as a file for another
-// program, one row per format the server lists (GET exports, the export registry), each
-// with its one sentence. A row's Export button asks the server to write the file under the
+// program, the formats in the groups the server lists (GET exports, the export registry's
+// groups: where the person takes the registration), each format a row with its one sentence. A row's Export button asks the server to write the file under the
 // job's exports/ folder (gui/forms/export.py); the row then says it is being written, and
 // once it is, where it is, with Open folder and Copy path, or why nothing was written.
 import { AnimatePresence, motion } from 'motion/react';
@@ -11,11 +11,13 @@ import { DUR, EASE_OUT } from '../../ui/motion';
 import './export.css';
 
 type Format = { name: string; label: string; about: string; slow: string };
+type Group = { name: string; title: string; formats: Format[] };
 const POLL_MS = 700;
 
 type State = {
   state: 'idle' | 'running' | 'done' | 'failed'; format?: string; path?: string;
-  message?: string; skipped?: number; seconds?: number;
+  message?: string; skipped?: number; seconds?: number; started?: number;
+  done?: number; total?: number;
 };
 
 async function post(resource: string, body?: object) {
@@ -36,12 +38,12 @@ export function Export({ brain }: { brain: string }) {
   const asked = useRef(false);
   const timer = useRef(0);
   const currentJob = useRef<number | null>(job);
-  const [formats, setFormats] = useState<Format[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
   useEffect(() => {
     fetch('exports', { cache: 'no-store' })
-      .then(r => (r.ok ? r.json() : { formats: [] }))
-      .then(answer => setFormats(answer.formats || []))
-      .catch(() => setFormats([]));
+      .then(r => (r.ok ? r.json() : { groups: [] }))
+      .then(answer => setGroups(answer.groups || []))
+      .catch(() => setGroups([]));
   }, []);
 
   const poll = useCallback(async (index: number) => {
@@ -90,10 +92,13 @@ export function Export({ brain }: { brain: string }) {
     <section className="export-panel" aria-labelledby="export-title">
       <header className="export-head">
         <h2 id="export-title" className="export-title">Export</h2>
-        <p className="export-lead">Writes {brain ? <b>{brain}</b> : 'this brain'}’s registration as a file another program opens, in the brain’s <code className="literal">exports</code> folder.</p>
+        <p className="export-lead">Writes {brain ? <b>{brain}</b> : 'this brain'}’s registration for another program.</p>
       </header>
+      {groups.map(group => (
+      <section key={group.name} className="export-group" aria-labelledby={`export-${group.name}`}>
+      <h3 id={`export-${group.name}`} className="export-group-title">{group.title}</h3>
       <ul className="export-list">
-        {formats.map(f => {
+        {group.formats.map(f => {
           const mine = note?.format === f.name ? note : null;
           return (
             <li key={f.name} className={'export-row' + (mine ? ' ' + mine.state : '')}>
@@ -112,8 +117,15 @@ export function Export({ brain }: { brain: string }) {
                     exit={{ opacity: 0, height: 0, transition: { duration: DUR.quick } }}
                     transition={{ duration: DUR.disclose, ease: EASE_OUT }}>
                     {mine.state === 'running' && <>
-                      <p className="note-message">Writing the file…{f.slow ? ' ' + f.slow : ''}</p>
-                      <span className="note-progress" aria-hidden="true"><span /></span>
+                      <p className="note-message">{mine.total
+                        ? `Writing section ${Math.min((mine.done ?? 0) + 1, mine.total)} of ${mine.total}…`
+                        : 'Writing the file…'}{f.slow ? ' ' + f.slow : ''}{elapsed(mine.started)}</p>
+                      {mine.total
+                        ? <span className="note-progress counted" role="progressbar" aria-valuemin={0}
+                            aria-valuemax={mine.total} aria-valuenow={mine.done ?? 0}>
+                            <span style={{ width: `${(100 * (mine.done ?? 0)) / mine.total}%` }} />
+                          </span>
+                        : <span className="note-progress" aria-hidden="true"><span /></span>}
                     </>}
                     {mine.state === 'done' && <>
                       <p className="note-path">{breakable(displayPath(mine.path || '', home))}</p>
@@ -142,8 +154,17 @@ export function Export({ brain }: { brain: string }) {
           );
         })}
       </ul>
+      </section>
+      ))}
     </section>
   );
+}
+
+// How long a running export has taken, once it is long enough to wonder about.
+function elapsed(started?: number) {
+  if (!started) return '';
+  const seconds = Math.floor(Date.now() / 1000 - started);
+  return seconds >= 3 ? ` ${seconds} s` : '';
 }
 
 // A path that may break only after a separator, never inside a name.

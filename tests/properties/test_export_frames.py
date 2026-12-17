@@ -14,6 +14,7 @@ import json
 import math
 import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -629,18 +630,27 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             assert np.allclose(held.affine_mm[:2, :2], affine[:2, :2])
 
 
+def heard_by(heard: list[tuple[int, int]]) -> Callable[[int, int], None]:
+    """A progress that keeps each ``(done, total)`` it hears in *heard*."""
+    return lambda done, total: heard.append((done, total))
+
+
 def test_the_export_menu_writes_every_format_it_offers() -> None:
     """The window's Export menu writes each of its formats through the
     script's ``job.export``: every one names a file that is there, with
-    every placed section in it."""
+    every placed section in it, and the formats that write their sections one
+    by one count them from none to all."""
     from langslice.gui.forms.export import MENU, run_export
 
     with placed_job(tasks=["position", "transform"]) as job:
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
         for name in sorted(MENU):
-            written = run_export(Path(job.folder), name, 100)
+            heard: list[tuple[int, int]] = []
+            written = run_export(Path(job.folder), name, 100, heard_by(heard))
             assert Path(written.path).exists(), name
             assert written.sections == SECTIONS and not written.skipped, name
+            if name in {"qupath", "fiji", "napari"}:
+                assert heard == [(n, 3) for n in range(4)], name
 
 
 def test_one_format_written_alone_refreshes_the_registration_files_exports() -> None:
@@ -652,7 +662,7 @@ def test_one_format_written_alone_refreshes_the_registration_files_exports() -> 
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
         registration = Path(job.folder) / "registration.json"
         assert json.loads(registration.read_text(encoding="utf-8"))["exports"] == {}
-        written = run_export(Path(job.folder), "quicknii", 100)
+        written = run_export(Path(job.folder), "quicknii", 100, lambda _done, _total: None)
         assert str(registration) in {path for path, _kind in written.files}
         exports = json.loads(registration.read_text(encoding="utf-8"))["exports"]
         assert set(exports) == {"quicknii", "visualign"}
