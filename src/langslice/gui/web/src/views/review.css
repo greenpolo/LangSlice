@@ -51,29 +51,13 @@
 .review-stage { position: relative; flex: 1; min-height: 0; margin: 0 20px; border-radius: var(--radius); overflow: hidden; background: var(--picture); }
 .review-hint { flex: none; margin: 8px 20px 12px; color: var(--faint); font-size: var(--size-xs); }
 
-/* The deep-zoom picture and what is laid over it. */
+/* The deep-zoom picture and what is laid over it: the comment boxes, the layer that draws a
+   new one and the composer take the pointer; the stage under them takes the rest. */
 .deep { position: absolute; inset: 0; touch-action: none; }
-.deep-host { position: absolute; inset: 0; }
-.deep-host .openseadragon-canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.deep-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.deep-draw { position: absolute; inset: 0; cursor: crosshair; }
-.deep.drawing .deep-host { cursor: crosshair; }
-.deep-problem { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; color: var(--muted); text-align: center; }
-
-.region-tip {
-  position: absolute; left: 0; top: 0; z-index: 3; max-width: 320px; padding: 3px 8px;
-  background: var(--panel); border: 1px solid var(--tract); border-radius: var(--radius-sm);
-  color: var(--text); font-size: var(--size-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  pointer-events: none;
-}
-.region-tip b { color: var(--name); font-weight: var(--weight-strong); margin-right: 4px; }
-
-.scale-bar {
-  position: absolute; left: 12px; bottom: 12px; z-index: 2; display: flex; flex-direction: column; gap: 4px;
-  padding: 6px 8px 4px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--panel) 82%, transparent);
-  color: var(--text); font-size: var(--size-xs); font-variant-numeric: tabular-nums; pointer-events: none;
-}
-.scale-line { height: 2px; border-radius: 1px; background: currentColor; transition: width 120ms linear; }
+.deep-draw { position: absolute; inset: 0; cursor: crosshair; pointer-events: auto; }
+.deep .composer { pointer-events: auto; }
+.deep.drawing .dz-surface { cursor: crosshair; }
+.deep-problem { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; color: var(--muted); text-align: center; pointer-events: none; }
 
 @media (max-width: 1180px) {
   .review-tab { grid-template-columns: 200px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }

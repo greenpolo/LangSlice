@@ -107,11 +107,8 @@ def test_the_tile_routes_serve_only_the_listed_job_s_sections(served: Served) ->
     assert served.get("jobs/0/tiles/s1.png/0/0_0.png") == 404
     stranger = served.server.answer("/not-the-token/jobs/0/tiles/s1.png", served.host)
     assert stranger == 404
-    region = served.get("jobs/0/tiles/s1.png/region?x=0.5&y=0.5")
-    assert not isinstance(region, int) and json.loads(region[0])["acronym"]
-    off = served.get("jobs/0/tiles/s1.png/region?x=0.01&y=0.01")
-    assert not isinstance(off, int) and json.loads(off[0]) == {}
-    assert served.get("jobs/0/tiles/s1.png/region?x=left&y=0.5") == 400
+    assert served.get(f"jobs/0/tiles/s1.png/{top}/0_0.webp") == 404
+    assert served.get("jobs/0/tiles/elsewhere.png/outlines") == 404
 
 
 def test_a_deeper_tile_holds_the_same_section_at_more_pixels(served: Served) -> None:
@@ -131,23 +128,39 @@ def test_a_deeper_tile_holds_the_same_section_at_more_pixels(served: Served) -> 
         assert np.abs(shrunk.astype(np.float64) - same).mean() < 3.0
 
 
-def test_borders_are_drawn_at_each_tile_s_resolution(served: Served) -> None:
+def _outlines(served: Served) -> dict[str, Any]:
+    for _ in range(600):
+        answer = served.get("jobs/0/tiles/s1.png/outlines")
+        if not (isinstance(answer, tuple) and len(answer) == 3 and answer[2] == 503):
+            assert not isinstance(answer, int), answer
+            return json.loads(answer[0])
+        time.sleep(0.05)
+    raise AssertionError("The outlines were never drawn.")
+
+
+def test_the_borders_are_vector_rings_on_the_pyramid_s_full_size_pixels(served: Served) -> None:
     pyramid = _pyramid(served)
-    top = pyramid["max_level"]
-    below = round(np.log2(pyramid["width"] / pyramid["base"][0]))
-    whole_level = top - below
-    whole = served.picture(f"jobs/0/tiles/s1.png/{whole_level}/0_0.webp")[..., 3] > 128
-    step = 2 ** (top - whole_level)
-    col = row = step // 2
-    deep = served.picture(f"jobs/0/tiles/s1.png/{top}/{col}_{row}.webp")
-    assert deep.shape == (TILE_PX, TILE_PX, 4)
-    lines = deep[..., 3] > 128
-    x0, y0 = col * TILE_PX // step, row * TILE_PX // step
-    same = whole[y0 : y0 + TILE_PX // step, x0 : x0 + TILE_PX // step]
-    assert 0 < lines.mean() < 0.7 * same.mean()
-    rows = ("".join("1" if on else "0" for on in line) for line in lines)
-    runs = [len(run) for row_text in rows for run in row_text.split("0") if run]
-    assert np.median(runs) <= 3
+    outlines = _outlines(served)
+    assert outlines["key"] == pyramid["key"] and outlines["unit"] == 0.25
+    assert outlines["layers"] == [{"key": "final", "label": "Registration"}]
+    levels = outlines["borders"]["layers"]["final"]
+    assert len(levels) == len(outlines["levels"]) >= 1
+    ids = {int(region) for region in outlines["regions"]}
+    finest = levels[-1]
+    assert finest
+    corners = []
+    for region, rings in finest:
+        assert region in ids
+        for ring in rings:
+            steps = np.asarray(ring, dtype=np.float64).reshape(-1, 2)
+            points = np.cumsum(steps, axis=0) * outlines["unit"]
+            corners.append((points.min(axis=0), points.max(axis=0)))
+    low = np.min([c[0] for c in corners], axis=0)
+    high = np.max([c[1] for c in corners], axis=0)
+    assert (
+        (low >= -1.0).all() and high[0] <= pyramid["width"] + 1 and high[1] <= pyramid["height"] + 1
+    )
+    assert high[0] - low[0] > 0.2 * pyramid["width"]
 
 
 def test_a_tile_box_follows_openseadragon_s_levels() -> None:

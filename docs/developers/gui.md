@@ -257,11 +257,13 @@ sections in stack order, each with its position and a badge counting its open
 comments. Opened without a project, the tab shows the job open in the viewer.
 
 The section zooms from the whole section down to its image file's own pixels.
-Drag to pan; scroll, pinch or double-click to zoom. `←` and `→` (or `↑` and
+Drag to pan; scroll, pinch or double-click to zoom (Shift+double-click zooms
+out; with the picture focused, `+` and `-` zoom too). `←` and `→` (or `↑` and
 `↓`) step through the sections, with Shift through the brains; a section opens
 at the place you were zoomed into, so one place can be compared across
 sections. **Borders** (`B`) shows or hides the atlas borders and the slider
-sets their opacity; **Names** (`N`) names the atlas region under the pointer;
+sets their opacity; **Names** (`N`) names the atlas region under the pointer,
+with the regions it lies in, and outlines it;
 **Fit** (`0`) shows the whole section. The scale bar is in micrometres.
 
 Shift+drag a box, or press **Comment** (`C`) and drag one, then type a comment.
@@ -330,8 +332,8 @@ cutting angles for the whole stack.
 ## How it works
 
 The page is built from `src/langslice/gui/web/` (React, TypeScript,
-Motion) by `npx vite build` into `static/index.html`, `ui.js` and `ui.css`,
-which are committed, so installing LangSlice needs no Node.
+Motion) by `npx vite build` into `static/index.html`, `ui.js`, `ui.css` and
+`ui-outlines.js` (the worker that reads Review's border rings), which are committed, so installing LangSlice needs no Node.
 
 The window is a page served by `langslice gui` on `127.0.0.1` under a random
 address, reachable only from this computer. The agent viewer watches the job folder's files
@@ -351,15 +353,19 @@ Review's pictures are tiles (`gui/pictures/tiles.py`, drawn by
 pyramid: its overlay's content at the overlay's 1,024-pixel scale, enlarged by
 powers of two until a pixel is no larger than an image file pixel, cut into
 512-pixel tiles at every level as OpenSeadragon counts them.
-`GET jobs/<n>/tiles/<section>/<level>/<col>_<row>.jpg` is a tile's pixels and
-`.webp` the atlas borders over it, with alpha; `region?x=&y=` names the atlas
-structure at a place. Each tile is placed through the overlay's `Frame`,
+`GET jobs/<n>/tiles/<section>/<level>/<col>_<row>.jpg` is a tile's pixels.
+Each tile is placed through the overlay's `Frame`,
 deformation included: from the overlay itself while the tile is no finer than
 it, from the section's working copy while that is fine enough, and beyond that
 from the image file, a window at a time from the coarsest pyramid level of a
 TIFF that is fine enough (another file type is decoded whole for each such
-tile). The borders are the overlay's atlas outlines drawn again at each tile's
-resolution. The routes serve only the sections of the jobs the window lists,
+tile). `GET jobs/<n>/tiles/<section>/outlines` gives the atlas borders as
+vector rings on the pyramid's full-size pixels (`gui/pictures/outlines.py`):
+the atlas plane's region outlines, traced as every other LangSlice picture
+traces them, at each of the run viewer's detail levels, with the regions they
+name, in the run viewer zip's `borders.json` encoding. The page strokes them
+at the screen's resolution, so they stay sharp at any zoom, and finds the
+region under the pointer in them. The routes serve only the sections of the jobs the window lists,
 and keep the most recent tiles in memory.
 
 The project pages read the project file whenever it changes and write it

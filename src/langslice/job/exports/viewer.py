@@ -382,7 +382,7 @@ class Viewer:
                     {"key": layer.key, "label": layer.label}
                     for layer in self._run_layers(layers, listed)
                 ],
-                "regions": _regions(ontology, drawn),
+                "regions": region_table(ontology, drawn),
                 "sections": [plan.entry for plan in plans],
             }
             archive.put_json("run.json", run)
@@ -579,7 +579,7 @@ class Viewer:
         return {"unit": OUTLINES.unit, "layers": layers, "left": left}, drawn
 
 
-def _regions(ontology: Ontology, drawn: Iterable[int]) -> dict[str, list[Any]]:
+def region_table(ontology: Ontology, drawn: Iterable[int]) -> dict[str, list[Any]]:
     """``run.json``'s regions: every id drawn and every region above it."""
     held: set[int] = set()
     for sid in drawn:

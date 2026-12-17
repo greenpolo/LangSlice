@@ -25,13 +25,14 @@ from langslice.core.pictures.look import (
     snapshot,
 )
 from langslice.core.pictures.options import Look
-from langslice.core.pictures.tiles import Region, SectionTiles, TileBox
+from langslice.core.pictures.tiles import SectionTiles, TileBox
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.record_store import RecordStore
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.gui.pictures.drawing import draw_atlas, draw_cutout, draw_thumb, raw_channels
+from langslice.gui.pictures.outlines import overlay_outlines
 from langslice.gui.pictures.parts import (
     Part,
     draw_parts,
@@ -49,8 +50,6 @@ from langslice.gui.pictures.space import (
 from langslice.gui.pictures.tiles import (
     BASE_EDGE_PX,
     TiledSection,
-    TileLayer,
-    border_tile,
     is_bright,
     tile_box,
     tiled_section,
@@ -255,6 +254,7 @@ class JobRenderer:
         self._tiled: OrderedDict[tuple[str, str], tuple[_Opened, SectionTiles]] = OrderedDict()
         self._tiles: OrderedDict[_Key, bytes] = OrderedDict()
         self._tiling = threading.Lock()
+        self._outlines: OrderedDict[tuple[str, str], dict[str, object]] = OrderedDict()
 
     def opened_atlas(self) -> object | None:
         """The job's atlas when the job has been read for drawing already; None before."""
@@ -389,31 +389,35 @@ class JobRenderer:
         um_per_px = held.layers.um_per_px
         return tiled_section(section_id, key, held.pyramid, um_per_px, is_bright(held.fill))
 
-    def tile(self, section_id: str, level: int, col: int, row: int, layer: TileLayer) -> bytes:
-        """One tile of a section's pyramid (:mod:`.tiles`): its pixels as a JPEG, or the atlas
-        borders over them as a WebP with alpha."""
+    def tile(self, section_id: str, level: int, col: int, row: int) -> bytes:
+        """One tile of a section's pyramid (:mod:`.tiles`): its pixels as a JPEG."""
         state = self._state()
         key = render_key(state, section_id)
         held = self._section_tiles(state, section_id, key)
         box = tile_box(held.pyramid, level, col, row)
-        name = (f"tile-{layer}-{level}-{col}-{row}", section_id, 0, key)
+        name = (f"tile-{level}-{col}-{row}", section_id, 0, key)
         still = self._still(render_key, section_id, key)
-        opened = self._open()
-        if layer == TileLayer.BORDERS:
-            bright = is_bright(held.fill)
-            draw = partial(_borders_of, held, box, bright)
-            return self._picture(
-                name, opened, draw, current=still, encode=encode_cutout, kept=self._tiles
-            )
         pixels = partial(_pixels_of, held, box)
-        return self._picture(name, opened, pixels, current=still, kept=self._tiles)
+        return self._picture(name, self._open(), pixels, current=still, kept=self._tiles)
 
-    def region(self, section_id: str, x: float, y: float) -> Region | None:
-        """The atlas structure at fractions *x*, *y* of a section's overlay; None off the atlas."""
+    def outlines(self, section_id: str) -> dict[str, object]:
+        """A section's atlas borders as vector rings over its pyramid (:mod:`.outlines`), with
+        its registration's render ``key``."""
         state = self._state()
-        held = self._section_tiles(state, section_id, render_key(state, section_id))
-        width, height = held.pyramid.base
-        return held.region_at((x * width - 0.5, y * height - 0.5))
+        key = render_key(state, section_id)
+        held = self._section_tiles(state, section_id, key)
+        with self._tiling:
+            found = self._outlines.get((section_id, key))
+            if found is not None:
+                self._outlines.move_to_end((section_id, key))
+                return found
+        made: dict[str, object] = {"section": section_id, "key": key}
+        made.update(overlay_outlines(self._open().workspace.atlas, held))
+        with self._tiling:
+            self._outlines[(section_id, key)] = made
+            while len(self._outlines) > KEPT_TILED:
+                self._outlines.popitem(last=False)
+        return made
 
     def _section_tiles(self, state: Stack, section_id: str, key: str) -> SectionTiles:
         """The tiles of a section under its registration *key*, its layers drawn on first use."""
@@ -633,10 +637,6 @@ def _drawn_tiles(opened: _Opened, state: Stack, section: SectionRecord) -> Secti
 
 def _pixels_of(tiles: SectionTiles, box: TileBox) -> Image.Image:
     return Image.fromarray(tiles.pixels(box).rgb, "RGB")
-
-
-def _borders_of(tiles: SectionTiles, box: TileBox, bright: bool) -> Image.Image:
-    return border_tile(tiles.borders(box), bright)
 
 
 def _drawn_safely(draw: Callable[[], Image.Image], key: _Key) -> Image.Image:
