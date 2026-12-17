@@ -201,7 +201,7 @@ little else.
 - **Agents.** With two agents or more, a row of pills at the top names them;
   the stage follows the one chosen, else the first one working, and moves to
   the brain that agent is on. Without a project, the stage moves to the next
-  listed job that runs once the shown one stops.
+  listed job that runs once the shown one is submitted or fails.
 
 The person can take the view. A section clicked opens deep-zoomable under its
 current registration, with its atlas borders (`B`) and their opacity, the
@@ -210,7 +210,8 @@ agent writes it, and **Review** opens it in **Review & export**
 ([below](#review-and-export)). A picture clicked in the tray's layout fills the
 stage (scroll to zoom, drag to pan); a brain clicked in the foot shows all its
 sections. **Return to agent view** or `Esc` gives the stage back. While the
-view is taken, the stage doesn't move to another brain.
+view is taken, or after the person chose a brain, the stage doesn't move to
+another brain until they return. The bubble is hidden while the view is taken.
 
 The log lists messages, reasoning summaries, tool calls and pictures.
 Expand a call to see its name and inputs. Repeated calls can share one
