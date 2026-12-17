@@ -1217,7 +1217,7 @@ returns a `langslice.job.exports.exporter.Written`: `path` (the file or
 folder to open), `message`, `files` (`(path, kind)`), `sections` (written),
 `skipped` (`{"id", "reason"}` per section left out), `written`, `seconds`
 and `facts`, the format's own. `progress=`, a function of `(done, total)`,
-is called as the QuPath, Fiji and napari exports write their sections, from
+is called as the QuPath, Fiji, napari and maps exports write their sections, from
 `(0, total)` to `(total, total)`. The formats:
 
 - `"abba"`: an ABBA 0.25 project, `exports/<image folder>.abba` (File ‣ Load
@@ -1238,8 +1238,9 @@ is called as the QuPath, Fiji and napari exports write their sections, from
   image file's full-resolution pixels (`sections=[...]`);
   `facts["images"]` maps each set to its image file.
 - `"napari"`: an OME-Zarr image per section with its atlas label image,
-  `exports/napari/<name>.ome.zarr` (`sections=[...]`);
-  `facts["downsample"]` names each section written below full resolution.
+  `exports/napari/<name>.ome.zarr` (`sections=[...]`), several sections at a
+  time as memory allows; `facts["downsample"]` names each section written below
+  full resolution.
 - `"dmc_brainmap"`: a DMC-BrainMap animal folder,
   `exports/dmc_brainmap/<animal>/`, linear placements only (`channel="dapi"`,
   `section_image="preprocessed"`); `facts["warps_left_out"]` names each

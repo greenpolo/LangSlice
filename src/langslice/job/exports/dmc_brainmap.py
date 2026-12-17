@@ -8,6 +8,7 @@ import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -23,6 +24,7 @@ from langslice.core.space import atlas_space_context
 from langslice.core.stack.record_store import applied
 from langslice.job.exports.exporter import ExportGroup, Placed, Written
 from langslice.job.folder.layout import section_dirname
+from langslice.runtime import executor
 from langslice.runtime.files import write_json_atomic
 
 if TYPE_CHECKING:
@@ -44,6 +46,7 @@ PAIR_GRIDS = (5, 9, 17)
 DEPTH_GRID = 33
 DECIMALS = 4
 ANGLE_MARGIN = 0.01
+SECTION_COST = executor.Cost(cpu=0)
 
 _AXIS_NAMES: dict[str, str] = {
     "a": "ap",
@@ -392,9 +395,9 @@ def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
 def _row(
     state: Stack,
     workspace: Workspace,
-    section: SectionRecord,
     frame: DmcFrame,
     section_image: str,
+    section: SectionRecord,
 ) -> _Row:
     """Read a section's resized image and registration, or why it has none."""
     siblings = [other.id for other in state.slices]
@@ -513,10 +516,11 @@ class DmcBrainmap:
         folder = out / DMC_FOLDER / animal
         channel_folder = folder / "sharpy_track" / self.channel
         logger.info("Writing %d sections for DMC-BrainMap", len(state.slices))
-        rows = [
-            _row(state, workspace, section, frame, self.section_image)
-            for section in state.in_order()
-        ]
+        rows = executor.map(
+            partial(_row, state, workspace, frame, self.section_image),
+            state.in_order(),
+            cost=SECTION_COST,
+        )
         names = sorted([row.filename for row in rows if row.image is not None], key=natural_key)
         files = [
             folder / "params.json",

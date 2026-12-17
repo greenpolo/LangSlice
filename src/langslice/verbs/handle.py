@@ -258,8 +258,8 @@ class JobHandle:
           ``full_resolution``.
         - ``registration``: ``registration.json`` and the layers' copy.
 
-        *progress*, when given, is called ``(done, total)`` as the QuPath, Fiji
-        and napari exports write their sections.
+        *progress*, when given, is called ``(done, total)`` as the QuPath, Fiji,
+        napari and maps exports write their sections.
 
         Returns the :class:`~langslice.job.exports.exporter.Written`: the file
         to open (``path``), every file, the sections written and skipped with

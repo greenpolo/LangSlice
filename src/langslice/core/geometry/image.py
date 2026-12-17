@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import functools
+import math
+import operator
 from dataclasses import dataclass
 from itertools import product
 from typing import Any
@@ -9,6 +12,26 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 from numpy.lib.mixins import NDArrayOperatorsMixin
+
+
+@dataclass(frozen=True)
+class InsideTest:
+    """How :meth:`Image.contains` avoids solving for every point's index.
+
+    The index of a point is estimated with the inverse of the linear part, whose error is a few
+    units of the last place times the linear part's condition number (at most *max_condition*,
+    else every point is solved for). A point whose estimate lies further than *slack* (times
+    the largest index the points can reach) from every edge of the grid is on the same side of
+    them as the solved index, which is the same number to within that error; the other points
+    are solved for, *solved_at_once* at a time, so that each solve stays a small one.
+    """
+
+    slack: float = 1e-9
+    max_condition: float = 1e3
+    solved_at_once: int = 8192
+
+
+INSIDE_TEST = InsideTest()
 
 
 @dataclass(frozen=True, eq=False)
@@ -151,24 +174,87 @@ class Image(NDArrayOperatorsMixin):
         """``(..., d)``: the index of physical points ``(..., D)``; with
         ``D > d`` the index of each point's projection onto the image (least
         squares)."""
-        held = np.asarray(points, dtype=np.float64) - self.affine[:-1, -1]
+        return self._index_of(np.asarray(points, dtype=np.float64) - self.affine[:-1, -1])
+
+    def _index_of(self, held: np.ndarray) -> np.ndarray:
+        """:meth:`physical_to_index` of points already taken from the origin."""
         linear = self.affine[:-1, :-1]
         if linear.shape[0] == linear.shape[1]:
+            if np.array_equal(linear, np.eye(linear.shape[0])):
+                return held
             return np.linalg.solve(linear, held.reshape(-1, linear.shape[0]).T).T.reshape(
                 held.shape
             )
         return held @ np.linalg.pinv(linear).T
 
+    @functools.cached_property
+    def _estimating_inverse(self) -> np.ndarray | None:
+        """The inverse of the linear part when it is square and conditioned well enough for
+        :meth:`contains` to estimate an index with it (:class:`InsideTest`), else None."""
+        linear = self.affine[:-1, :-1]
+        if linear.shape[0] != linear.shape[1]:
+            return None
+        try:
+            if np.linalg.cond(linear) > INSIDE_TEST.max_condition:
+                return None
+            return np.linalg.inv(linear)
+        except np.linalg.LinAlgError:
+            return None
+
     def contains(self, points: npt.ArrayLike) -> np.ndarray:
         """``(...)`` bool: each physical point's index lies within the grid's
-        pixels (``-0.5 <= i < n - 0.5`` on every axis)."""
-        return self.contains_index(self.physical_to_index(points))
+        pixels (``-0.5 <= i < n - 0.5`` on every axis), as :meth:`contains_index` of
+        :meth:`physical_to_index` says: a point whose index an estimate puts clear of every
+        edge is decided by the estimate, and only the others are solved for
+        (:class:`InsideTest`)."""
+        held = np.asarray(points, dtype=np.float64) - self.affine[:-1, -1]
+        inverse = self._estimating_inverse
+        flat = held.reshape(-1, held.shape[-1])
+        reach = 0.0
+        if inverse is not None and len(flat) > 1:
+            reach = float(np.abs(inverse).sum(axis=1).max()) * max(-flat.min(), flat.max())
+        if inverse is None or len(flat) < 2 or not np.isfinite(reach):
+            return self.contains_index(self._index_of(held))
+        slack = INSIDE_TEST.slack * (1.0 + reach + max(self.size))
+        spread: np.ndarray | None = None
+        for axis, extent in enumerate(self.size):
+            estimate = inverse[axis, 0] * flat[:, 0]
+            for column in range(1, flat.shape[1]):
+                estimate += inverse[axis, column] * flat[:, column]
+            estimate -= (extent - 1) / 2.0
+            np.abs(estimate, out=estimate)
+            estimate -= extent / 2.0
+            spread = estimate if spread is None else np.maximum(spread, estimate, out=spread)
+        assert spread is not None
+        inside = spread < -slack
+        unsure = ~(inside | (spread > slack))
+        if unsure.any():
+            chosen = flat[unsure]
+            chunk = INSIDE_TEST.solved_at_once
+            inside[unsure] = np.concatenate(
+                [
+                    self._solved_inside(chosen[start : start + chunk])
+                    for start in range(0, len(chosen), chunk)
+                ]
+            )
+        return inside.reshape(held.shape[:-1])
+
+    def _solved_inside(self, points: np.ndarray) -> np.ndarray:
+        """:meth:`contains` of *points* ``(n, D)`` from their solved index. A single point is
+        solved with another routine than several are and can come out a unit in the last
+        place apart, so it is solved with a copy of itself."""
+        held = np.concatenate([points, points]) if len(points) == 1 else points
+        return self.contains_index(self._index_of(held))[: len(points)]
 
     def contains_index(self, index: npt.ArrayLike) -> np.ndarray:
         """``(...)`` bool: :meth:`contains` for an index."""
         held = np.asarray(index, dtype=np.float64)
-        size = np.asarray(self.size, dtype=np.float64)
-        return np.all((held >= -0.5) & (held < size - 0.5), axis=-1)
+        inside = None
+        for axis, extent in enumerate(self.size):
+            along = held[..., axis]
+            within = (along >= -0.5) & (along < extent - 0.5)
+            inside = within if inside is None else inside & within
+        return np.asarray(inside)
 
     def values(self, index: npt.ArrayLike, *, order: int = 1, fill: Any = 0.0) -> np.ndarray:
         """The pixels at a continuous index ``(..., d)``, ``(..., *components)``.
@@ -181,31 +267,95 @@ class Image(NDArrayOperatorsMixin):
         held = np.asarray(index, dtype=np.float64)
         if held.shape[-1:] != (self.dimension,):
             raise ValueError(f"an index of this image is (..., {self.dimension})")
-        size = np.asarray(self.size)
         if order == 0:
-            nearest = np.rint(held).astype(np.int64)
-            inside = np.all((nearest >= 0) & (nearest < size), axis=-1)
-            gathered = self.array[_axes(np.clip(nearest, 0, size - 1))]
-            if fill is None:
-                return np.asarray(gathered)
-            out = np.asarray(gathered).copy()
-            out[~inside] = fill
-            return out
+            return self._nearest_values(held, fill)
         if order != 1:
             raise ValueError("order is 0 (nearest) or 1 (linear)")
-        clamped = np.clip(held, 0.0, size - 1.0)
-        low = np.clip(np.floor(clamped), 0, np.maximum(size - 2, 0)).astype(np.int64)
-        high = np.minimum(low + 1, size - 1)
-        step = clamped - low
-        out = np.zeros(held.shape[:-1] + np.shape(self.array)[self.dimension :], dtype=np.float64)
-        for corner in product((0, 1), repeat=self.dimension):
-            pick = np.where(np.asarray(corner, dtype=bool), high, low)
-            weight = np.prod(np.where(np.asarray(corner, dtype=bool), step, 1.0 - step), axis=-1)
-            value = np.asarray(self.array[_axes(pick)], dtype=np.float64)
-            out += weight.reshape(weight.shape + (1,) * (value.ndim - weight.ndim)) * value
+        return self._linear_values(held, fill)
+
+    @property
+    def _components(self) -> tuple[int, ...]:
+        """The shape of one pixel's value (empty for a scalar)."""
+        return tuple(int(n) for n in np.shape(self.array)[self.dimension :])
+
+    def _pixels(self, position: np.ndarray) -> np.ndarray:
+        """``(n, prod(components))``: the pixels at flat *position* ``(n,)`` of the grid in
+        numpy's order, a fresh array. A grid that is not one block of memory (a view, a
+        broadcast) is read by index instead of being copied whole."""
+        width = math.prod(self._components)
+        if self.array.flags.c_contiguous:
+            return self.array.reshape(-1, width).take(position, axis=0)
+        return self.array[np.unravel_index(position, self.shape)].reshape(-1, width)
+
+    def _nearest_values(self, held: np.ndarray, fill: Any) -> np.ndarray:
+        """:meth:`values` of order 0."""
+        position: np.ndarray | int = 0
+        outside: np.ndarray | None = None
+        stride = 1
+        for axis, extent in enumerate(self.size):
+            nearest = np.rint(held[..., axis]).astype(np.int64)
+            off = (nearest < 0) | (nearest >= extent)
+            outside = off if outside is None else outside | off
+            position = position + np.clip(nearest, 0, extent - 1) * stride
+            stride *= extent
+        gathered = self._pixels(np.reshape(position, -1)).reshape(
+            held.shape[:-1] + self._components
+        )
+        if fill is not None:
+            gathered[outside] = fill
+        return gathered
+
+    def _linear_values(self, held: np.ndarray, fill: Any) -> np.ndarray:
+        """:meth:`values` of order 1: each corner's pixels weighted by the product of the axes'
+        weights, added in the corners' order (the pixel at the lower edge for an axis one
+        pixel long)."""
+        steps: list[np.ndarray] = []
+        remaining: list[np.ndarray] = []
+        bumps: list[int] = []
+        position: np.ndarray | float = 0.0
+        stride = 1
+        for axis, extent in enumerate(self.size):
+            clamped = np.clip(held[..., axis], 0.0, extent - 1.0)
+            low = np.clip(np.floor(clamped), 0, max(extent - 2, 0))
+            steps.append(clamped - low)
+            remaining.append(1.0 - steps[-1])
+            position = position + low * stride
+            bumps.append(stride if extent >= 2 else 0)
+            stride *= extent
+        base = np.reshape(position, -1).astype(np.int64)
+        weighted = (
+            self._weighted_corner(corner, base, bumps, steps, remaining)
+            for corner in product((0, 1), repeat=self.dimension)
+        )
+        first = next(weighted)
+        total = np.add(first, 0.0, out=first)
+        for term in weighted:
+            total += term
+        out = np.reshape(total, held.shape[:-1] + self._components)
         if fill is not None:
             out[~self.contains_index(held)] = fill
         return out
+
+    def _weighted_corner(
+        self,
+        corner: tuple[int, ...],
+        base: np.ndarray,
+        bumps: list[int],
+        steps: list[np.ndarray],
+        remaining: list[np.ndarray],
+    ) -> np.ndarray:
+        """``(n, prod(components))``: the pixels at *corner* (0 the lower pixel of an axis, 1 the
+        upper) of each point whose lower corner is flat position *base*, each times its
+        weight, the product of the axes' weights in axis order."""
+        offset = sum(bump for up, bump in zip(corner, bumps, strict=True) if up)
+        factors = [
+            step if up else rest for up, step, rest in zip(corner, steps, remaining, strict=True)
+        ]
+        weight = np.reshape(functools.reduce(operator.mul, factors), -1)
+        value = np.asarray(self._pixels(base + offset), dtype=np.float64)
+        for column in range(value.shape[1]):
+            np.multiply(value[:, column], weight, out=value[:, column])
+        return value
 
     def values_at(self, points: npt.ArrayLike, *, order: int = 1, fill: Any = 0.0) -> np.ndarray:
         """:meth:`values` at physical points ``(..., D)``."""
@@ -229,11 +379,6 @@ def homogeneous(linear: npt.ArrayLike, shift: npt.ArrayLike) -> np.ndarray:
     matrix[:-1, -1] = np.asarray(shift, dtype=np.float64)
     matrix[-1, -1] = 1.0
     return matrix
-
-
-def _axes(index: np.ndarray) -> tuple[np.ndarray, ...]:
-    """An index ``(..., d)`` in index order as numpy's axis tuple."""
-    return tuple(index[..., axis] for axis in range(index.shape[-1] - 1, -1, -1))
 
 
 def _repeated(kind: type[Image], shape: tuple[int, ...], value: np.ndarray, affine: Any) -> Image:

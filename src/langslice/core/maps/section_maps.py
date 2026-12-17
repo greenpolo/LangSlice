@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -29,6 +30,8 @@ from langslice.core.geometry.transforms import (
 from langslice.core.sections.reading import prepared_size, working_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.record_store import FIT_LONG_EDGE
+from langslice.runtime import executor, slots
+from langslice.runtime.machine import cpu_cores
 
 if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
@@ -37,7 +40,6 @@ if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
 
 SWAP = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-BLOCK_ROWS = 256
 MARKER_DIVISIONS = 36
 MARKER_MIN_SPACING_PX = 32
 MARKER_JITTER = 0.2
@@ -95,15 +97,21 @@ def volume_grid(shape: Any, resolution_um: Any) -> Image:
     return Image.grid(tuple(int(n) for n in shape), homogeneous(linear, np.zeros(dims)))
 
 
-def warp_transform(warp: DeformableRecord, fixed_size: tuple[int, int]) -> Transform:
-    """A deformation record as the transform from fixed image grid pixels to native atlas pixels."""
+def warp_transform(
+    warp: DeformableRecord, fixed_size: tuple[int, int], *, with_inverse: bool = True
+) -> Transform:
+    """A deformation record as the transform from fixed image grid pixels to native atlas pixels.
+
+    Without *with_inverse* the transform has no inverse, which spares converting the record's
+    inverse field for a caller that only moves points forward.
+    """
     size = (int(warp.section_size[0]), int(warp.section_size[1]))
     to_px = 1.0 / warp.mm_per_px
     grid = Image.grid((size[1], size[0]), np.eye(3))
-    inverse = warp.inverse_field_mm
+    inverse = warp.inverse_field_mm if with_inverse else None
     field = DisplacementField(
-        grid.with_array(np.asarray(warp.field_mm, dtype=np.float64) * to_px),
-        None if inverse is None else grid.with_array(np.asarray(inverse, np.float64) * to_px),
+        grid.with_array(np.multiply(warp.field_mm, to_px, dtype=np.float64)),
+        None if inverse is None else grid.with_array(np.multiply(inverse, to_px, dtype=np.float64)),
     )
     return CompositeTransform(
         (
@@ -158,13 +166,15 @@ class SectionFrame:
             spacing_mm=self.spacing_mm,
         )
 
-    def to_native(self, warp: DeformableRecord | None = None) -> Transform:
+    def to_native(
+        self, warp: DeformableRecord | None = None, *, with_inverse: bool = True
+    ) -> Transform:
         """The section's millimetres to native atlas-plane pixels: the linear
-        placement, or through *warp*, the applied deformation."""
+        placement, or through *warp*, the applied deformation (:func:`warp_transform`)."""
         if warp is None:
             return self.placement.section_to_plane
         to_fit = AffineTransform(np.linalg.inv(millimetres(self.spacing_mm)))
-        return warp_transform(warp, self.fixed_size) @ to_fit
+        return warp_transform(warp, self.fixed_size, with_inverse=with_inverse) @ to_fit
 
     def file_to_native(self) -> np.ndarray:
         """3x3 on ``[x, y, 1]``: file pixel centres to native plane pixel centres,
@@ -454,6 +464,270 @@ class SectionMaps:
     residual: np.ndarray | None
 
 
+@dataclass(frozen=True)
+class MapTiles:
+    """How a section's maps are cut into tiles, each computed on one thread.
+
+    *pixels* is the most a tile holds: small enough that the arrays of its arithmetic are not
+    each a fresh run of the system's pages (several times slower than a cached one), large
+    enough that a thread works for a while between the points where it gives the interpreter's
+    lock up and waits to get it back (on tiles of 16K pixels more threads are no faster than
+    one). *columns* is the widest a tile is: the matrix products of a row of a tile are
+    ``columns`` by 3 by 3, below the size at which the linear algebra library hands a product
+    to threads of its own, so many callers can compute maps at once, which that library does
+    not survive for large products. *workers* is the most tiles in flight: beyond it threads
+    only wait for the lock.
+    """
+
+    pixels: int = 1 << 16
+    columns: int = 1 << 13
+    workers: int = 8
+
+
+MAP_TILES = MapTiles()
+
+
+def tile_boxes(width: int, height: int) -> list[tuple[int, int, int, int]]:
+    """The ``(row start, row stop, column start, column stop)`` of each tile of a *width* by
+    *height* grid, whole rows where a row fits in a tile. Together they cover every pixel once,
+    so the arrays they fill start unwritten."""
+    columns = max(1, min(width, MAP_TILES.columns, MAP_TILES.pixels))
+    rows = max(1, MAP_TILES.pixels // columns)
+    return [
+        (r0, min(height, r0 + rows), c0, min(width, c0 + columns))
+        for r0 in range(0, height, rows)
+        for c0 in range(0, width, columns)
+    ]
+
+
+def run_tiles(fill: Callable[[tuple[int, int, int, int]], None], boxes: Sequence[Any]) -> None:
+    """Call *fill* on each of *boxes*, on up to ``MAP_TILES.workers`` of the machine's free
+    cores at once. A tile writes its own pixels, so their order does not matter. A caller that
+    already holds a core's turn (:mod:`langslice.runtime.slots`) shares the cores out itself,
+    and its tiles run one by one.
+    """
+    if "cpu" in slots.held() or len(boxes) <= 1:
+        for box in boxes:
+            fill(box)
+        return
+    each = executor.Cost(cpu=-(-cpu_cores() // MAP_TILES.workers))
+    with executor.turns(executor.Cost(cpu=executor.workers_for(len(boxes), each))):
+        executor.map(fill, boxes, cost=each)
+
+
+@dataclass(frozen=True)
+class _FieldAxis:
+    """Where the points of one grid axis fall along one axis of a displacement field, as
+    :meth:`~langslice.core.geometry.image.Image.values` reads it linearly: ``position`` each
+    point's field coordinate, ``low`` the field pixel at or below it (clamped to the field),
+    ``step`` and ``rest`` the weights of the pixel above and of ``low``, ``bump`` the step to the
+    pixel above (0 on an axis one pixel long)."""
+
+    position: np.ndarray
+    low: np.ndarray
+    step: np.ndarray
+    rest: np.ndarray
+    bump: int
+
+    @classmethod
+    def of(cls, position: np.ndarray, extent: int) -> _FieldAxis:
+        """The axis of *position* on a field axis *extent* pixels long."""
+        clamped = np.clip(position, 0.0, extent - 1.0)
+        low = np.clip(np.floor(clamped), 0, max(extent - 2, 0))
+        step = clamped - low
+        return cls(position, low.astype(np.intp), step, 1.0 - step, 1 if extent >= 2 else 0)
+
+
+@dataclass(frozen=True)
+class _SeparableWarp:
+    """A grid's points through a 2-D displacement field when every transform before it maps
+    each grid axis onto one field axis: each grid column then reads the same field column (row
+    when *swapped*, after an odd number of quarter turns) and each grid row the same field row,
+    so a tile's displacements are gathered from 1-D lookups (:class:`_FieldAxis`) instead of
+    from each point's own index, and added in :meth:`Image.values`'s order, so the points are
+    the same numbers as moving the grid through the transforms one by one."""
+
+    x: _FieldAxis
+    y: _FieldAxis
+    swapped: bool
+    field_x: np.ndarray
+    field_y: np.ndarray
+    post: AffineTransform
+
+    def native(self, r0: int, r1: int, c0: int, c1: int) -> np.ndarray:
+        """Native atlas-plane points ``(r1 - r0, c1 - c0, 2)`` of the tile ``[r0:r1, c0:c1]``."""
+        rows, cols = slice(r0, r1), slice(c0, c1)
+        along_x, along_y = (rows, cols) if self.swapped else (cols, rows)
+        x_low = self.x.low[along_x]
+        y_low = self.y.low[along_y]
+        x_rest = self.x.rest[None, along_x]
+        x_step = self.x.step[None, along_x]
+        y_rest = self.y.rest[along_y, None]
+        y_step = self.y.step[along_y, None]
+        weights = (x_rest * y_rest, x_rest * y_step, x_step * y_rest, x_step * y_step)
+        start = int(x_low.min())
+        stop = int(x_low.max()) + self.x.bump + 1
+        x_at = x_low - start
+        x_up = x_at + self.x.bump
+        y_up = y_low + self.y.bump
+        moved: list[np.ndarray] = []
+        for plane in (self.field_x, self.field_y):
+            lower = plane[y_low, start:stop]
+            upper = plane[y_up, start:stop]
+            total = lower[:, x_at] * weights[0]
+            total += 0.0
+            total += upper[:, x_at] * weights[1]
+            total += lower[:, x_up] * weights[2]
+            total += upper[:, x_up] * weights[3]
+            moved.append(total)
+        warped_x = self.x.position[None, along_x] + moved[0]
+        warped_y = self.y.position[along_y, None] + moved[1]
+        warped = np.empty((r1 - r0, c1 - c0, 2), dtype=np.float64)
+        warped[..., 0] = warped_x.T if self.swapped else warped_x
+        warped[..., 1] = warped_y.T if self.swapped else warped_y
+        return self.post.transform_points(warped)
+
+
+def _quarter_turned(matrix: np.ndarray) -> bool | None:
+    """Whether the affine *matrix* (3x3) swaps the two axes (True) or keeps each on itself
+    (False); None when it mixes them."""
+    if matrix[0, 1] == 0.0 and matrix[1, 0] == 0.0:
+        return False
+    if matrix[0, 0] == 0.0 and matrix[1, 1] == 0.0:
+        return True
+    return None
+
+
+def _separable_warp(to_native: Transform, width: int, height: int) -> _SeparableWarp | None:
+    """*to_native* as a :class:`_SeparableWarp` over a *width* by *height* grid: affines that
+    each keep or swap the axes, an identity-gridded 2-D displacement field and one affine; None
+    for any other transform."""
+    if not isinstance(to_native, CompositeTransform) or len(to_native.transforms) < 2:
+        return None
+    *before, field_step, post = to_native.transforms
+    if not isinstance(field_step, DisplacementField) or not isinstance(post, AffineTransform):
+        return None
+    field = field_step.field
+    if field.dimension != 2 or not np.array_equal(field.affine, np.eye(3)):
+        return None
+    swapped = False
+    along_cols = np.column_stack([np.arange(width, dtype=np.float64), np.zeros(width)])
+    along_rows = np.column_stack([np.zeros(height), np.arange(height, dtype=np.float64)])
+    for step in before:
+        if not isinstance(step, AffineTransform) or step.matrix.shape != (3, 3):
+            return None
+        turned = _quarter_turned(step.matrix)
+        if turned is None:
+            return None
+        swapped ^= turned
+        along_cols = step.transform_points(along_cols)
+        along_rows = step.transform_points(along_rows)
+    values = np.asarray(field.array, dtype=np.float64)
+    field_rows, field_cols = values.shape[:2]
+    x_position, y_position = (
+        (along_rows[:, 0], along_cols[:, 1]) if swapped else (along_cols[:, 0], along_rows[:, 1])
+    )
+    return _SeparableWarp(
+        x=_FieldAxis.of(x_position, field_cols),
+        y=_FieldAxis.of(y_position, field_rows),
+        swapped=swapped,
+        field_x=np.ascontiguousarray(values[..., 0]),
+        field_y=np.ascontiguousarray(values[..., 1]),
+        post=post,
+    )
+
+
+class GridSampler:
+    """A section's grid of *size* ``(width, height)`` moved to native atlas-plane pixels tile by
+    tile, through *warp* when given: through a :class:`_SeparableWarp` when the transform has
+    that shape, else point by point."""
+
+    def __init__(self, frame: SectionFrame, warp: DeformableRecord | None, size: tuple[int, int]):
+        width, height = int(size[0]), int(size[1])
+        self.grid = frame.grid((width, height))
+        self.to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(
+            self.grid.affine
+        )
+        self.cols = np.arange(width, dtype=np.float64)
+        self.rows = np.arange(height, dtype=np.float64)
+        self._separable = _separable_warp(self.to_native, width, height)
+
+    @property
+    def separable(self) -> bool:
+        """Whether the grid moves through a :class:`_SeparableWarp`."""
+        return self._separable is not None
+
+    def native(self, r0: int, r1: int, c0: int, c1: int) -> np.ndarray:
+        """Native atlas-plane points ``(r1 - r0, c1 - c0, 2)`` of the tile ``[r0:r1, c0:c1]``."""
+        if self._separable is not None:
+            return self._separable.native(r0, r1, c0, c1)
+        return self.to_native.transform_points(self.grid.index_grid(r0, r1)[:, c0:c1])
+
+
+@dataclass(frozen=True)
+class SectionLabels:
+    """One section's labels on one grid (the file resized to ``grid_size``), without its
+    coordinates: ``labels`` (rows, cols) uint32 atlas ids, 0 outside the atlas volume, and
+    ``left`` (rows, cols) bool, the pixels in the animal's left hemisphere, as
+    :class:`SectionMaps` places them."""
+
+    section_id: str
+    grid_size: tuple[int, int]
+    um_per_px: float
+    labels: np.ndarray
+    left: np.ndarray
+
+
+def section_labels(
+    workspace: Workspace,
+    frame: SectionFrame,
+    warp: DeformableRecord | None,
+    *,
+    size: tuple[int, int] | None = None,
+) -> SectionLabels:
+    """The section's :class:`SectionLabels` on its working copy's grid, or with *size*
+    ``(width, height)`` on the file resized to it: the labels and hemispheres of
+    :func:`section_maps`, without holding its coordinates. Each tile's hemispheres are found as
+    it is placed when the atlas splits them at the midline (:attr:`AtlasPlanes.splits_at_midline`);
+    otherwise the coordinates are kept and every pixel is split at once, as the split depends on
+    all of them."""
+    width, height = (int(n) for n in (size or frame.working_size))
+    sampler = GridSampler(frame, warp, (width, height))
+    resolution = np.asarray(frame.atlas["resolution_um"], dtype=np.float64)
+    hemispheres = AtlasPlanes.at(workspace.atlas, "coronal", 0.0)
+    by_tile = hemispheres.splits_at_midline
+    coords = None if by_tile else np.empty((height, width, 3), dtype=np.float32)
+    labels = np.empty((height, width), dtype=np.uint32)
+    left = np.zeros((height, width), dtype=bool)
+
+    def fill(box: tuple[int, int, int, int]) -> None:
+        r0, r1, c0, c1 = box
+        um, ids = frame.place(sampler.native(r0, r1, c0, c1))
+        labels[r0:r1, c0:c1] = ids
+        if coords is not None:
+            coords[r0:r1, c0:c1] = um
+            return
+        inside = ids > 0
+        if inside.any():
+            points = um[inside].astype(np.float32)
+            voxels = np.divide(points, resolution, dtype=np.float64).T
+            left[r0:r1, c0:c1][inside] = hemispheres.left_of_voxels(voxels)
+
+    run_tiles(fill, tile_boxes(width, height))
+    inside = labels > 0
+    if coords is not None and inside.any():
+        points = np.compress(inside.ravel(), coords.reshape(-1, 3), axis=0)
+        voxels = np.divide(points, resolution, dtype=np.float64).T
+        left[inside] = hemispheres.left_of_voxels(voxels)
+    return SectionLabels(
+        section_id=frame.section_id,
+        grid_size=(width, height),
+        um_per_px=frame.grid_um_per_px((width, height)),
+        labels=labels,
+        left=left,
+    )
+
+
 def section_maps(
     workspace: Workspace,
     frame: SectionFrame,
@@ -461,30 +735,40 @@ def section_maps(
     *,
     full_resolution: bool = False,
     size: tuple[int, int] | None = None,
+    with_residual: bool = True,
 ) -> SectionMaps:
     """The section's coordinate, label and residual maps (:class:`SectionMaps`) on
     its working copy's grid, with *full_resolution* on the file's own pixels, or
-    with *size* ``(width, height)`` on the file resized to it.
+    with *size* ``(width, height)`` on the file resized to it. Without *with_residual* the
+    residual is left out (None, as without a deformation), which a caller that reads only the
+    coordinates and labels does not pay for.
     """
     if size is None:
         size = frame.file_size if full_resolution else frame.working_size
     else:
         full_resolution = tuple(size) == frame.file_size
     width, height = int(size[0]), int(size[1])
-    grid = frame.grid((width, height))
-    to_native = frame.to_native(warp) @ AffineTransform(grid.affine)
-    back = (frame.to_native() @ AffineTransform(grid.affine)).inverse()
-    coords = np.full((height, width, 3), np.nan, dtype=np.float32)
-    labels = np.zeros((height, width), dtype=np.uint32)
-    residual = np.zeros((height, width, 2), dtype=np.float32) if warp is not None else None
-    for r0 in range(0, height, BLOCK_ROWS):
-        r1 = min(height, r0 + BLOCK_ROWS)
-        index = grid.index_grid(r0, r1)
-        native = to_native.transform_points(index)
-        coords[r0:r1], labels[r0:r1] = frame.place(native)
-        if residual is not None:
-            moved = back.transform_points(native) - index
-            residual[r0:r1] = moved[..., ::-1].astype(np.float32)
+    sampler = GridSampler(frame, warp, (width, height))
+    back = (
+        (frame.to_native() @ AffineTransform(sampler.grid.affine)).inverse()
+        if warp is not None and with_residual
+        else None
+    )
+    coords = np.empty((height, width, 3), dtype=np.float32)
+    labels = np.empty((height, width), dtype=np.uint32)
+    residual = np.empty((height, width, 2), dtype=np.float32) if back is not None else None
+
+    def fill(box: tuple[int, int, int, int]) -> None:
+        r0, r1, c0, c1 = box
+        native = sampler.native(r0, r1, c0, c1)
+        coords[r0:r1, c0:c1], labels[r0:r1, c0:c1] = frame.place(native)
+        if residual is not None and back is not None:
+            moved = back.transform_points(native)
+            moved[..., 0] -= sampler.cols[None, c0:c1]
+            moved[..., 1] -= sampler.rows[r0:r1, None]
+            residual[r0:r1, c0:c1] = moved[..., ::-1].astype(np.float32)
+
+    run_tiles(fill, tile_boxes(width, height))
     return SectionMaps(
         section_id=frame.section_id,
         grid_size=(width, height),
@@ -548,7 +832,7 @@ def residual_markers(
     """
     grid_x, grid_y = marker_grid(frame.file_size)
     to_file = AffineTransform(frame.grid().affine)
-    native = (frame.to_native(warp) @ to_file).transform_points(
+    native = (frame.to_native(warp, with_inverse=False) @ to_file).transform_points(
         np.column_stack([grid_x, grid_y]) - 0.5
     )
     linear = (frame.to_native() @ to_file).inverse().transform_points(native)

@@ -19,15 +19,21 @@ at a lower pyramid level; ``facts["downsample"]`` names each). Below it, levels 
 size of the one above, image levels by 2x2 means and label levels by taking every second pixel,
 with ``scale`` in micrometres and the ``translation`` that places each level's pixel centres.
 
+Sections are written several at a time, as many as fit :class:`NapariWork`'s share of the
+machine's memory, each store chunk by chunk (see :func:`_write_levels`).
+
 napari opens it with the napari-ome-zarr plugin: drag the ``.ome.zarr`` folder onto the
 window. The label layer opens hidden; show it in the layer list.
 """
 
 from __future__ import annotations
 
+import json
 import math
+import threading
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -36,10 +42,20 @@ import numpy as np
 
 import langslice
 from langslice.core.atlas.ontology import ontology_of
-from langslice.core.maps.section_maps import placement_problem, section_frame, section_maps
+from langslice.core.failures import IMAGE_FAILURES
+from langslice.core.maps.section_maps import placement_problem, section_frame, section_labels
+from langslice.core.sections.native import file_size as header_size
 from langslice.core.sections.native import read_region
-from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
-from langslice.job.exports.region_outlines import SIDES, left_of
+from langslice.job.exports.exporter import (
+    ExportGroup,
+    Placed,
+    Progress,
+    Written,
+    nothing_placed,
+    sections_cost,
+)
+from langslice.job.exports.region_outlines import SIDES
+from langslice.runtime import executor
 from langslice.runtime.files import remove_tree
 
 if TYPE_CHECKING:
@@ -67,6 +83,21 @@ class NapariGrid:
 
 
 GRID = NapariGrid()
+
+
+@dataclass(frozen=True)
+class NapariWork:
+    """How many sections are written at once: a section holds about ``bytes_per_grid_px`` bytes
+    for each pixel of its grid (the maps, the numbering, the image and its levels) or
+    ``bytes_per_file_px`` for each pixel of its file (decoded whole), whichever is more, and the
+    sections written at once fit in memory
+    (:func:`~langslice.job.exports.exporter.sections_cost`)."""
+
+    bytes_per_grid_px: int = 100
+    bytes_per_file_px: int = 8
+
+
+WORK = NapariWork()
 
 
 @dataclass(frozen=True)
@@ -123,13 +154,31 @@ def section_image(
 
 
 def _halved_image(channels: np.ndarray) -> np.ndarray:
-    """Each channel's 2x2 means (an odd last row or column left out), in its sample type."""
+    """Each channel's 2x2 means (an odd last row or column left out), in its sample type, whole
+    numbers rounded half to even."""
     rows, cols = channels.shape[1] // 2, channels.shape[2] // 2
-    blocks = channels[:, : 2 * rows, : 2 * cols].reshape(len(channels), rows, 2, cols, 2)
-    means = blocks.mean(axis=(2, 4), dtype=np.float64)
-    if np.issubdtype(channels.dtype, np.integer):
+    cut = channels[:, : 2 * rows, : 2 * cols]
+    integer = np.issubdtype(channels.dtype, np.integer)
+    if integer and channels.dtype.itemsize <= 2:
+        return _halved_small_integers(cut)
+    means = cut.reshape(len(channels), rows, 2, cols, 2).mean(axis=(2, 4), dtype=np.float64)
+    if integer:
         means = np.rint(means)
     return means.astype(channels.dtype)
+
+
+def _halved_small_integers(cut: np.ndarray) -> np.ndarray:
+    """:func:`_halved_image` of samples of at most 16 bits, from each block's integer sum: a
+    quarter of it rounds up at a remainder of 3, and at 2 when the quotient is odd (so the
+    result is even), all in one pass of integers instead of a float mean."""
+    wide = np.uint16 if cut.dtype == np.uint8 else np.int32
+    total = np.add(cut[:, 0::2, 0::2], cut[:, 0::2, 1::2], dtype=wide)
+    total += cut[:, 1::2, 0::2]
+    total += cut[:, 1::2, 1::2]
+    total += (total >> 2) & 1
+    total += 1
+    total >>= 2
+    return total.astype(cut.dtype)
 
 
 def _levels(base: np.ndarray, halve: Any) -> list[np.ndarray]:
@@ -203,19 +252,59 @@ def _omero(image: SectionImage) -> dict[str, Any]:
     return {"channels": channels, "rdefs": {"model": "color"}}
 
 
-def _write_levels(group: Any, levels: list[np.ndarray]) -> None:
+def _write_json(path: Path, value: Any) -> None:
+    """*value* as the JSON file *path*, its folders made, the way a Zarr store spells it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(json.dumps(value, indent=2).encode("utf-8"))
+
+
+def _write_group(folder: Path, attributes: dict[str, Any]) -> None:
+    """A Zarr v2 group at *folder* holding *attributes*."""
+    _write_json(folder / ".zgroup", {"zarr_format": 2})
+    _write_json(folder / ".zattrs", attributes)
+
+
+def _write_levels(group: Path, levels: list[np.ndarray]) -> None:
+    """Each of *levels* ``(c, rows, cols)`` as the Zarr v2 array ``group/<index>``: chunks of one
+    channel and at most :attr:`NapariGrid.chunk_px` pixels a side, edge chunks padded with zeros,
+    Blosc-compressed, a chunk of zeros left out (it reads as the fill value).
+
+    The store is written chunk by chunk here, not through the ``zarr`` package, whose calls take
+    turns on one event loop and so run the sections written at once one at a time.
+    """
     from numcodecs import Blosc
 
     for index, level in enumerate(levels):
+        folder = group / str(index)
         chunks = (1, min(GRID.chunk_px, level.shape[1]), min(GRID.chunk_px, level.shape[2]))
         shuffle = Blosc.BITSHUFFLE if level.dtype.itemsize == 1 else Blosc.SHUFFLE
-        group.create_array(
-            str(index),
-            data=np.ascontiguousarray(level),
-            chunks=chunks,
-            compressors=Blosc(cname="zstd", clevel=5, shuffle=shuffle),
-            chunk_key_encoding={"name": "v2", "separator": "/"},
+        codec = Blosc(cname="zstd", clevel=5, shuffle=shuffle)
+        _write_json(
+            folder / ".zarray",
+            {
+                "shape": list(level.shape),
+                "chunks": list(chunks),
+                "dtype": level.dtype.str,
+                "fill_value": level.dtype.type(0).item(),
+                "order": "C",
+                "filters": None,
+                "dimension_separator": "/",
+                "compressor": codec.get_config(),
+                "zarr_format": 2,
+            },
         )
+        _write_json(folder / ".zattrs", {})
+        for channel in range(level.shape[0]):
+            for row in range(0, level.shape[1], chunks[1]):
+                for col in range(0, level.shape[2], chunks[2]):
+                    block = level[channel, row : row + chunks[1], col : col + chunks[2]]
+                    if not block.any():
+                        continue
+                    chunk = np.zeros(chunks, dtype=level.dtype)
+                    chunk[0, : block.shape[0], : block.shape[1]] = block
+                    key = folder / str(channel) / str(row // chunks[1]) / str(col // chunks[2])
+                    key.parent.mkdir(parents=True, exist_ok=True)
+                    key.write_bytes(codec.encode(chunk))
 
 
 @dataclass(frozen=True)
@@ -230,15 +319,25 @@ class RegionValues:
 
 def region_values(regions: np.ndarray, left: np.ndarray) -> RegionValues:
     """Number each (atlas id, hemisphere) of *regions* from 1, in the order of the ids, left
-    before right; 0 stays 0."""
-    keys = np.where(regions > 0, regions.astype(np.int64) * 2 + (~left).astype(np.int64), 0)
-    present, compact = np.unique(keys, return_inverse=True)
-    kept = present[present > 0]
-    numbers = np.zeros(len(present), dtype=np.int64)
-    numbers[present > 0] = np.arange(1, len(kept) + 1)
+    before right; 0 stays 0.
+
+    Each pixel is its id's place among the ids present, twice that or one more for the right
+    hemisphere; the numbers are counted over those few places, not sorted over the pixels.
+    """
+    ids = np.unique(regions)
+    places = np.searchsorted(ids, regions)
+    places *= 2
+    places += ~left
+    present = np.bincount(places.ravel(), minlength=2 * len(ids)) > 0
+    if ids[0] == 0:
+        present[:2] = False
+    kept = np.flatnonzero(present)
+    numbers = np.cumsum(present)
+    numbers[~present] = 0
     dtype = np.uint16 if len(kept) <= np.iinfo(np.uint16).max else np.uint32
-    values = numbers[compact.reshape(regions.shape)].astype(dtype)
-    return RegionValues(values, kept // 2, kept % 2 == 0)
+    return RegionValues(
+        numbers.astype(dtype)[places], ids[kept // 2].astype(np.int64), kept % 2 == 0
+    )
 
 
 def _image_label(placed: Placed, numbered: RegionValues) -> dict[str, Any]:
@@ -275,41 +374,93 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> SectionI
 
     ``ValueError`` when its applied record or image file cannot be read.
     """
-    import zarr
-
     frame = section_frame(placed.state, placed.workspace, record)
     warp, _stored = placed.warp(record)
     image = section_image(placed, record, frame.file_size)
     size = (image.channels.shape[2], image.channels.shape[1])
-    maps = section_maps(placed.workspace, frame, warp, size=size)
-    numbered = region_values(maps.labels, left_of(placed.workspace, maps))
+    labelled = section_labels(placed.workspace, frame, warp, size=size)
+    numbered = region_values(labelled.labels, labelled.left)
     if path.exists():
         remove_tree(path)
-    root = zarr.open_group(str(path), mode="w", zarr_format=2)
     image_levels = _levels(image.channels, _halved_image)
-    root.attrs.put(
+    _write_group(
+        path,
         {
             "multiscales": _multiscales(
-                record.id, len(image_levels), maps.um_per_px, centred_levels=True
+                record.id, len(image_levels), labelled.um_per_px, centred_levels=True
             ),
             "omero": _omero(image),
-        }
+        },
     )
-    _write_levels(root, image_levels)
-    labels = root.create_group("labels")
-    labels.attrs.put({"labels": [REGIONS_LABEL]})
+    _write_levels(path, image_levels)
+    _write_group(path / "labels", {"labels": [REGIONS_LABEL]})
     levels = _levels(numbered.values[None], lambda above: above[:, ::2, ::2])
-    group = labels.create_group(REGIONS_LABEL)
-    group.attrs.put(
+    regions = path / "labels" / REGIONS_LABEL
+    _write_group(
+        regions,
         {
             "multiscales": _multiscales(
-                REGIONS_LABEL, len(levels), maps.um_per_px, centred_levels=False
+                REGIONS_LABEL, len(levels), labelled.um_per_px, centred_levels=False
             ),
             "image-label": _image_label(placed, numbered),
-        }
+        },
     )
-    _write_levels(group, levels)
+    _write_levels(regions, levels)
     return image
+
+
+def _load_atlas(placed: Placed) -> None:
+    """Load the atlas and its ontology here, once, before the sections written at once ask for
+    them (each would load its own)."""
+    ontology_of(placed.workspace.atlas)
+
+
+def _section_bytes(placed: Placed, record: SectionRecord) -> int:
+    """The memory writing *record*'s section holds at most (:class:`NapariWork`); 0 when its file
+    does not say its size (writing it then fails with its own reason)."""
+    try:
+        file_size = header_size(placed.workspace.image_path(record.id))
+    except IMAGE_FAILURES:
+        return 0
+    (width, height), _factor = grid_size(file_size)
+    return max(
+        width * height * WORK.bytes_per_grid_px,
+        file_size[0] * file_size[1] * WORK.bytes_per_file_px,
+    )
+
+
+def _section_cost(placed: Placed, records: list[SectionRecord]) -> executor.Cost:
+    """The cores each section holds while it is written, so as many sections run at once as
+    fit in memory (:class:`NapariWork`)."""
+    return sections_cost(max(_section_bytes(placed, record) for record in records))
+
+
+class _Counted:
+    """Tells *progress* ``(done, total)`` as sections finish on any thread, one count at a time."""
+
+    def __init__(self, progress: Progress, total: int) -> None:
+        self._progress = progress
+        self._total = total
+        self._done = 0
+        self._lock = threading.Lock()
+
+    def one_more(self) -> None:
+        """Count one finished section and tell *progress*."""
+        with self._lock:
+            self._done += 1
+            self._progress(self._done, self._total)
+
+
+def _written(
+    placed: Placed, paths: dict[str, Path], counted: _Counted, record: SectionRecord
+) -> SectionImage | OSError | ValueError:
+    """:func:`write_section` of *record*, or the error it could not be written with."""
+    try:
+        return write_section(placed, record, paths[record.id])
+    except (OSError, ValueError) as exc:
+        return exc
+    finally:
+        counted.one_more()
 
 
 @dataclass(frozen=True)
@@ -367,18 +518,20 @@ class Napari:
         written: list[str] = []
         downsample: dict[str, int] = {}
         placed.progress(0, len(records))
-        for done, record in enumerate(records, 1):
-            try:
-                image = write_section(placed, record, paths[record.id])
-            except (OSError, ValueError) as exc:
-                skipped.append({"id": record.id, "reason": str(exc)})
-                placed.progress(done, len(records))
+        _load_atlas(placed)
+        images = executor.map(
+            partial(_written, placed, paths, _Counted(placed.progress, len(records))),
+            records,
+            cost=_section_cost(placed, records),
+        )
+        for record, image in zip(records, images, strict=True):
+            if isinstance(image, (OSError, ValueError)):
+                skipped.append({"id": record.id, "reason": str(image)})
                 continue
             files.append((str(paths[record.id]), "napari_ome_zarr"))
             written.append(record.id)
             if image.downsample > 1:
                 downsample[record.id] = image.downsample
-            placed.progress(done, len(records))
         message = f"{len(written)} sections"
         if downsample:
             message += (

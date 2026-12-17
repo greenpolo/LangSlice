@@ -35,13 +35,14 @@ import numpy as np
 from langslice import __version__
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.maps.section_maps import placement_problem, section_frame
+from langslice.core.maps.section_maps import SectionFrame, placement_problem, section_frame
 from langslice.core.pictures.layers import atlas_facts
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.channels import auto_limits, channel_colors
 from langslice.core.sections.reading import RGB_CHANNEL_NAMES
+from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.section import SectionRecord
-from langslice.job.exports.exporter import ExportGroup, Placed, Written
+from langslice.job.exports.exporter import ExportGroup, Placed, Written, sections_cost
 from langslice.job.exports.viewer_borders import (
     OUTLINES,
     DetailLevel,
@@ -63,8 +64,8 @@ from langslice.job.exports.viewer_tiles import (
 from langslice.job.folder.layout import JOB_DIRNAME
 from langslice.job.folder.opening import NoJob, context, find, read_spec
 from langslice.job.project import safe_name
+from langslice.runtime import executor
 from langslice.runtime.files import atomic_file
-from langslice.runtime.machine import io_threads
 
 Result = TypeVar("Result")
 
@@ -73,8 +74,8 @@ Result = TypeVar("Result")
 class ViewerZip:
     """The zip's fixed facts: ``run.json``'s format name and version, the folder under the
     exports and the page's file names (in the package, and beside the zip), the thumbnail's
-    long edge, and the most blocks or tracings worked on at once (each holds a few tens of
-    megabytes)."""
+    long edge, and the memory budget per section in flight so concurrent sections fit in
+    :func:`~langslice.job.exports.exporter.sections_cost`."""
 
     format_name: str = "langslice-viewer"
     version: int = 2
@@ -83,6 +84,9 @@ class ViewerZip:
     page_file: str = "index.html"
     thumb_long_edge_px: int = 384
     max_workers: int = 4
+    bytes_per_file_px: int = 24
+    min_section_bytes: int = 64 * 1024 * 1024
+    windowed_section_bytes: int = 256 * 1024 * 1024
 
 
 VIEWER_ZIP = ViewerZip()
@@ -138,8 +142,8 @@ def compared(placed: Placed, folder: str, number: int) -> Layer:
 
 @dataclass
 class Plan:
-    """One section as it goes into the zip: its key, its pixels and pyramid, the work that
-    traces its layers, and its record in ``run.json``."""
+    """One section as it goes into the zip: its key, its pixels and pyramid, and its record in
+    ``run.json``."""
 
     key: str
     record: SectionRecord
@@ -147,37 +151,102 @@ class Plan:
     pyramid: Pyramid
     limits: list[tuple[float, float]]
     entry: dict[str, Any]
-    tracings: list[tuple[str, Future[Traced]]] = field(
-        default_factory=list[tuple[str, Future[Traced]]]
-    )
 
 
-def _trace_layer(
-    layer: Layer,
-    record: SectionRecord,
+@dataclass(frozen=True)
+class _SectionBuilt:
+    """One section's encoded zip entries, border payload and metadata ready for the archive."""
+
+    entries: list[tuple[str, bytes]]
+    thumb: bytes
+    borders_json: bytes | None
+    drawn: set[int]
+    stage: str
+    layers: list[str]
+    unplaced_reason: str
+
+
+def _trace_with(
+    atlas: object,
+    frame: SectionFrame,
+    warp: DeformableRecord | None,
     ontology: Ontology,
     levels: list[DetailLevel],
     to_level0: np.ndarray,
     file_size: tuple[int, int],
-    file_name: str,
-    without_warp: bool,
-) -> Callable[[], Traced] | None:
-    """The work that traces *record*'s borders as *layer* places it (None when the layer does
-    not place it); ``ValueError`` or ``OSError`` when its frame or warp cannot be read."""
-    held = record if layer.key == "final" else layer.by_file.get(file_name)
-    if held is None or placement_problem(layer.placed.state, held) is not None:
-        return None
-    workspace = layer.placed.workspace
-    frame = section_frame(layer.placed.state, workspace, held)
-    warp = None if without_warp else layer.placed.warp(held)[0]
+) -> Traced:
+    """Trace one layer's borders from an already-loaded *frame* and *warp*."""
     scale = np.diag([file_size[0] / frame.file_size[0], file_size[1] / frame.file_size[1], 1.0])
-    atlas = workspace.atlas
+    grid = label_grid(atlas, frame, warp)
+    return trace(ontology, grid, levels, to_level0 @ scale @ grid.to_file(frame.file_size))
 
-    def work() -> Traced:
-        grid = label_grid(atlas, frame, warp)
-        return trace(ontology, grid, levels, to_level0 @ scale @ grid.to_file(frame.file_size))
 
-    return work
+def _section_border_tasks(
+    plan: Plan,
+    layers: list[Layer],
+    ontology: Ontology,
+    levels: list[DetailLevel],
+) -> tuple[str, list[tuple[str, Callable[[], Traced]]], str]:
+    """Build the tracing callables for *plan*'s layers, loading ``final``'s frame and warp once.
+
+    Returns ``(stage, [(layer_key, callable), ...], unplaced_reason)``.
+    """
+    record, pyramid = plan.record, plan.pyramid
+    unit = 1.0 / (1 << pyramid.skip)
+    to_level0 = np.diag([unit, unit, 1.0]) @ pyramid.orientation.to_display
+    file_size = pyramid.orientation.file_size
+    name = str(plan.entry["file"])
+    final = layers[0]
+    problem = placement_problem(final.placed.state, record)
+    if problem is not None:
+        return "unplaced", [], problem
+    try:
+        frame = section_frame(final.placed.state, final.placed.workspace, record)
+        warp = final.placed.warp(record)[0]
+    except (OSError, ValueError) as exc:
+        return "unplaced", [], str(exc)
+    stage = (
+        "warped" if warp is not None else "linear" if record.transform is not None else "positioned"
+    )
+    atlas = final.placed.workspace.atlas
+    tasks: list[tuple[str, Callable[[], Traced]]] = [
+        (
+            "final",
+            partial(_trace_with, atlas, frame, warp, ontology, levels, to_level0, file_size),
+        )
+    ]
+    if warp is not None:
+        tasks.append(
+            (
+                "linear",
+                partial(_trace_with, atlas, frame, None, ontology, levels, to_level0, file_size),
+            )
+        )
+    for layer in layers[1:]:
+        held = layer.by_file.get(name)
+        if held is None or placement_problem(layer.placed.state, held) is not None:
+            continue
+        try:
+            other_frame = section_frame(layer.placed.state, layer.placed.workspace, held)
+            other_warp = layer.placed.warp(held)[0]
+        except (OSError, ValueError):
+            continue
+        tasks.append(
+            (
+                layer.key,
+                partial(
+                    _trace_with,
+                    layer.placed.workspace.atlas,
+                    other_frame,
+                    other_warp,
+                    ontology,
+                    levels,
+                    to_level0,
+                    file_size,
+                ),
+            )
+        )
+    return stage, tasks, ""
 
 
 def _ordered(
@@ -201,6 +270,21 @@ def _jpeg(planes: np.ndarray, quality: int) -> bytes:
     if not done:
         raise ValueError("a tile could not be encoded as JPEG")
     return encoded.tobytes()
+
+
+def _section_bytes(source: Source) -> int:
+    """Estimated peak memory for one viewer section in flight."""
+    if source.is_windowed:
+        return VIEWER_ZIP.windowed_section_bytes
+    pixels = source.file_size[0] * source.file_size[1]
+    return max(VIEWER_ZIP.min_section_bytes, pixels * VIEWER_ZIP.bytes_per_file_px)
+
+
+def _open_source(placed: Placed, record: SectionRecord) -> tuple[SectionRecord, Source | Exception]:
+    try:
+        return record, Source.open(placed.workspace, record.id)
+    except IMAGE_FAILURES as exc:
+        return record, exc
 
 
 @dataclass
@@ -285,19 +369,29 @@ class Viewer:
         layers += [compared(placed, item, number) for number, item in enumerate(folders, 1)]
         skipped: list[dict[str, str]] = []
         sources: list[tuple[SectionRecord, Source]] = []
-        for record in records:
-            try:
-                sources.append((record, Source.open(placed.workspace, record.id)))
-            except IMAGE_FAILURES as exc:
-                skipped.append({"id": record.id, "reason": f"the image cannot be read: {exc}"})
+        opened = executor.map(partial(_open_source, placed), records, cost=executor.Cost(cpu=0))
+        for record, result in opened:
+            if isinstance(result, Exception):
+                skipped.append({"id": record.id, "reason": f"the image cannot be read: {result}"})
+            else:
+                sources.append((record, result))
         if not sources:
             raise RefusedError(
                 RefusalCode.PRECONDITION,
                 "no section's image could be read; each skipped section's reason is under skipped",
                 skipped=skipped,
             )
-        workers = max(1, min(VIEWER_ZIP.max_workers, io_threads()))
+        cost = sections_cost(max(_section_bytes(source) for _record, source in sources))
+        items = max(
+            len(sources),
+            max(
+                len(Pyramid.of(Orientation.of(s.file_size, 0, False), 0).blocks())
+                for _, s in sources
+            ),
+        )
+        workers = min(VIEWER_ZIP.max_workers, executor.workers_for(items, cost))
         with (
+            executor.turns(executor.Cost(cpu=workers)),
             ThreadPoolExecutor(workers, thread_name_prefix="langslice-viewer") as pool,
             atomic_file(path, "wb") as handle,
         ):
@@ -338,28 +432,49 @@ class Viewer:
             and all(held.dtype == "uint8" for held in source.ranges.values())
             for _record, source in sources
         )
-        plans: list[Plan] = []
-        unplaced: list[dict[str, str]] = []
-        for index, (record, source) in enumerate(sources):
-            plan = self._plan(placed, record, source, f"{index:03d}", rgb)
-            reason = self._start_tracing(plan, layers, ontology, levels, pool)
-            if reason:
-                unplaced.append({"id": record.id, "reason": reason})
-            plans.append(plan)
+        plans = list(
+            pool.map(
+                lambda item: self._plan(placed, item[1][0], item[1][1], f"{item[0]:03d}", rgb),
+                enumerate(sources),
+            )
+        )
         channels = self._channels(plans, rgb)
         drawn: set[int] = set()
+        unplaced: list[dict[str, str]] = []
         stamp = time.localtime()[:6]
         with zipfile.ZipFile(handle, "w", allowZip64=True) as zipped:
             archive = Archive(zipped, (stamp[0], stamp[1], stamp[2], stamp[3], stamp[4], stamp[5]))
-            for plan in plans:
-                thumb = self._tiles(archive, plan, rgb, pool, workers)
-                archive.put(
-                    f"sections/{plan.key}/thumb.jpg", _jpeg(self._look(thumb, channels, rgb), 92)
-                )
-                borders = self._borders(plan)
-                if borders is not None:
-                    archive.put_json(f"sections/{plan.key}/borders.json", borders[0])
-                    drawn |= borders[1]
+            if len(plans) < workers:
+                for plan in plans:
+                    self._write_section_parallel(
+                        archive,
+                        plan,
+                        layers,
+                        ontology,
+                        levels,
+                        channels,
+                        rgb,
+                        pool,
+                        workers,
+                        drawn,
+                        unplaced,
+                    )
+            else:
+                calls = [
+                    partial(self._build_section, plan, layers, ontology, levels, channels, rgb)
+                    for plan in plans
+                ]
+                for plan, built in zip(plans, _ordered(pool, calls, workers), strict=True):
+                    for name, data in built.entries:
+                        archive.put(name, data)
+                    archive.put(f"sections/{plan.key}/thumb.jpg", built.thumb)
+                    if built.borders_json is not None:
+                        archive.put(f"sections/{plan.key}/borders.json", built.borders_json)
+                        drawn |= built.drawn
+                    plan.entry["stage"] = built.stage
+                    plan.entry["layers"] = built.layers
+                    if built.unplaced_reason:
+                        unplaced.append({"id": plan.record.id, "reason": built.unplaced_reason})
             listed = {key for plan in plans for key in plan.entry["layers"]}
             run = {
                 "format": VIEWER_ZIP.format_name,
@@ -391,6 +506,79 @@ class Viewer:
             "layers": [layer.key for layer in self._run_layers(layers, listed)],
             "unplaced": unplaced,
         }
+
+    def _build_section(
+        self,
+        plan: Plan,
+        layers: list[Layer],
+        ontology: Ontology,
+        levels: list[DetailLevel],
+        channels: list[dict[str, Any]],
+        rgb: bool,
+    ) -> _SectionBuilt:
+        """Encode one section's tiles, thumbnail and borders on a worker thread."""
+        entries, thumb_source = self._tiles_serial(plan, rgb)
+        thumb = _jpeg(self._look(thumb_source, channels, rgb), 92)
+        stage, tasks, unplaced_reason = _section_border_tasks(plan, layers, ontology, levels)
+        if not tasks:
+            return _SectionBuilt(entries, thumb, None, set(), stage, [], unplaced_reason)
+        drawn: set[int] = set()
+        traced_layers: dict[str, Any] = {}
+        left: dict[str, Any] = {}
+        for key, call in tasks:
+            traced = call()
+            traced_layers[key] = traced.levels
+            left[key] = traced.left
+            drawn |= traced.drawn
+        borders_json = json.dumps(
+            {"unit": OUTLINES.unit, "layers": traced_layers, "left": left}, separators=(",", ":")
+        ).encode("ascii")
+        return _SectionBuilt(
+            entries,
+            thumb,
+            borders_json,
+            drawn,
+            stage,
+            [key for key, _call in tasks],
+            unplaced_reason,
+        )
+
+    def _write_section_parallel(
+        self,
+        archive: Archive,
+        plan: Plan,
+        layers: list[Layer],
+        ontology: Ontology,
+        levels: list[DetailLevel],
+        channels: list[dict[str, Any]],
+        rgb: bool,
+        pool: ThreadPoolExecutor,
+        workers: int,
+        drawn: set[int],
+        unplaced: list[dict[str, str]],
+    ) -> None:
+        """Write one section with its blocks and border layers spread across *pool*."""
+        stage, tasks, unplaced_reason = _section_border_tasks(plan, layers, ontology, levels)
+        tracings = [(key, pool.submit(call)) for key, call in tasks]
+        plan.entry["stage"] = stage
+        plan.entry["layers"] = [key for key, _call in tasks]
+        if unplaced_reason:
+            unplaced.append({"id": plan.record.id, "reason": unplaced_reason})
+        with plan.source.loaded():
+            thumb = self._tiles(archive, plan, rgb, pool, workers)
+        archive.put(f"sections/{plan.key}/thumb.jpg", _jpeg(self._look(thumb, channels, rgb), 92))
+        if tracings:
+            traced_layers: dict[str, Any] = {}
+            left: dict[str, Any] = {}
+            for key, future in tracings:
+                traced = future.result()
+                traced_layers[key] = traced.levels
+                left[key] = traced.left
+                drawn |= traced.drawn
+            archive.put_json(
+                f"sections/{plan.key}/borders.json",
+                {"unit": OUTLINES.unit, "layers": traced_layers, "left": left},
+            )
 
     @staticmethod
     def _run_layers(layers: list[Layer], listed: set[str]) -> list[Layer]:
@@ -429,62 +617,6 @@ class Viewer:
             entry["channel_limits"] = [[round(lo, 2), round(hi, 2)] for lo, hi in limits]
         return Plan(key, record, source, pyramid, limits, entry)
 
-    @staticmethod
-    def _start_tracing(
-        plan: Plan,
-        layers: list[Layer],
-        ontology: Ontology,
-        levels: list[DetailLevel],
-        pool: ThreadPoolExecutor,
-    ) -> str:
-        """Submit the tracing of each layer that places *plan*'s section; why its own
-        registration places it nowhere ("" when it does)."""
-        record, pyramid = plan.record, plan.pyramid
-        unit = 1.0 / (1 << pyramid.skip)
-        to_level0 = np.diag([unit, unit, 1.0]) @ pyramid.orientation.to_display
-        file_size = pyramid.orientation.file_size
-        name = str(plan.entry["file"])
-        final = layers[0]
-        problem = placement_problem(final.placed.state, record)
-        if problem is not None:
-            return problem
-        try:
-            own = _trace_layer(final, record, ontology, levels, to_level0, file_size, name, False)
-            warp = final.placed.warp(record)[0]
-            plain = (
-                None
-                if warp is None
-                else _trace_layer(final, record, ontology, levels, to_level0, file_size, name, True)
-            )
-        except (OSError, ValueError) as exc:
-            return str(exc)
-        stage = (
-            "warped"
-            if warp is not None
-            else "linear"
-            if record.transform is not None
-            else "positioned"
-        )
-        plan.entry["stage"] = stage
-        works: list[tuple[str, Callable[[], Traced] | None]] = [("final", own), ("linear", plain)]
-        for layer in layers[1:]:
-            try:
-                works.append(
-                    (
-                        layer.key,
-                        _trace_layer(
-                            layer, record, ontology, levels, to_level0, file_size, name, False
-                        ),
-                    )
-                )
-            except (OSError, ValueError):
-                continue
-        for key, work in works:
-            if work is not None:
-                plan.tracings.append((key, pool.submit(work)))
-        plan.entry["layers"] = [key for key, _work in plan.tracings]
-        return ""
-
     def _channels(self, plans: list[Plan], rgb: bool) -> list[dict[str, Any]]:
         if rgb:
             return []
@@ -500,16 +632,10 @@ class Viewer:
             )
         return out
 
-    def _tiles(
-        self,
-        archive: Archive,
-        plan: Plan,
-        rgb: bool,
-        pool: ThreadPoolExecutor,
-        workers: int,
-    ) -> np.ndarray:
-        """Write *plan*'s tiles; its image at the thumbnail's level."""
-        pyramid, key, quality = plan.pyramid, plan.key, int(self.quality)
+    def _tile_encoder(
+        self, key: str, rgb: bool
+    ) -> Callable[[int, int, int, np.ndarray], list[tuple[str, bytes]]]:
+        quality = int(self.quality)
 
         def encode(level: int, col: int, row: int, planes: np.ndarray) -> list[tuple[str, bytes]]:
             stem = f"sections/{key}/tiles/{level}/{col}_{row}"
@@ -520,6 +646,45 @@ class Viewer:
                 for channel in range(planes.shape[0])
             ]
 
+        return encode
+
+    def _tiles_serial(self, plan: Plan, rgb: bool) -> tuple[list[tuple[str, bytes]], np.ndarray]:
+        """Encode *plan*'s tiles on the current thread; return ``(entries, thumb_source)``."""
+        pyramid = plan.pyramid
+        encode = self._tile_encoder(plan.key, rgb)
+        top = pyramid.block_levels
+        thumb_level = pyramid.thumb_level(VIEWER_ZIP.thumb_long_edge_px)
+        keep_from = min(top, thumb_level)
+        whole: dict[int, np.ndarray] = {}
+        entries: list[tuple[str, bytes]] = []
+        with plan.source.loaded():
+            for at in pyramid.blocks():
+                done = block(plan.source, pyramid, at, keep_from, encode)
+                entries += done.entries
+                for level, (x0, y0, part) in done.kept.items():
+                    if level not in whole:
+                        width, height = pyramid.level_size(level)
+                        whole[level] = np.zeros((part.shape[0], height, width), dtype=np.uint8)
+                    whole[level][:, y0 : y0 + part.shape[1], x0 : x0 + part.shape[2]] = part
+        thumb_source = whole.get(thumb_level)
+        for level, planes, more in upper_levels(pyramid, whole[top], encode):
+            entries += more
+            if level == thumb_level:
+                thumb_source = as_bytes(planes)
+        assert thumb_source is not None
+        return entries, thumb_source
+
+    def _tiles(
+        self,
+        archive: Archive,
+        plan: Plan,
+        rgb: bool,
+        pool: ThreadPoolExecutor,
+        workers: int,
+    ) -> np.ndarray:
+        """Write *plan*'s tiles across *pool*; its image at the thumbnail's level."""
+        pyramid = plan.pyramid
+        encode = self._tile_encoder(plan.key, rgb)
         top = pyramid.block_levels
         thumb_level = pyramid.thumb_level(VIEWER_ZIP.thumb_long_edge_px)
         keep_from = min(top, thumb_level)
@@ -563,20 +728,6 @@ class Viewer:
             stretched = np.clip((plane - low) / max(high - low, 1e-6), 0.0, 1.0)
             total += stretched[None] * np.asarray(channel["color"], dtype=np.float32)[:, None, None]
         return as_bytes(total)
-
-    @staticmethod
-    def _borders(plan: Plan) -> tuple[dict[str, Any], set[int]] | None:
-        if not plan.tracings:
-            return None
-        drawn: set[int] = set()
-        layers: dict[str, Any] = {}
-        left: dict[str, Any] = {}
-        for key, future in plan.tracings:
-            traced = future.result()
-            layers[key] = traced.levels
-            left[key] = traced.left
-            drawn |= traced.drawn
-        return {"unit": OUTLINES.unit, "layers": layers, "left": left}, drawn
 
 
 def region_table(ontology: Ontology, drawn: Iterable[int]) -> dict[str, list[Any]]:

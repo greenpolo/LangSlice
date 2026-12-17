@@ -9,6 +9,8 @@ Fields are kept at float16 precision, which :func:`at_storage_precision` applies
 
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -283,9 +285,93 @@ def write(directory: str | Path, record: DeformableRecord) -> Path:
     return path
 
 
+def _field_from_planes(planes: np.ndarray) -> np.ndarray:
+    """Stored ``(2, rows, cols)`` ``(dy, dx)`` as float32 ``(rows, cols, 2)`` ``(dx, dy)``."""
+    out = np.empty((planes.shape[1], planes.shape[2], 2), dtype=np.float32)
+    out[..., 0] = planes[1]
+    out[..., 1] = planes[0]
+    return out
+
+
 def _field(root: Any, group: str) -> np.ndarray:
-    planes = np.asarray(root[f"{group}/{LEVEL}"][...])
-    return np.ascontiguousarray(np.stack([planes[1], planes[0]], axis=-1), dtype=np.float32)
+    return _field_from_planes(np.asarray(root[f"{group}/{LEVEL}"][...]))
+
+
+def _fast_array(array_dir: Path, *, copy: bool = True) -> np.ndarray | None:
+    """Read a single-chunk little-endian Blosc Zarr v3 array directly without Zarr's event loop.
+
+    Returns the array, or None when *array_dir* cannot be read by the direct path (caller falls
+    back to ``zarr``).
+    """
+    import imagecodecs
+
+    meta_file = array_dir / "zarr.json"
+    if not meta_file.is_file():
+        return None
+    try:
+        meta = json.loads(meta_file.read_bytes())
+    except (OSError, ValueError):
+        return None
+    if meta.get("zarr_format") != 3 or meta.get("node_type") != "array":
+        return None
+    if meta.get("storage_transformers"):
+        return None
+    shape = meta.get("shape")
+    grid = meta.get("chunk_grid") or {}
+    if grid.get("name") != "regular":
+        return None
+    chunk_shape = (grid.get("configuration") or {}).get("chunk_shape")
+    if not isinstance(shape, list) or shape != chunk_shape:
+        return None
+    encoding = meta.get("chunk_key_encoding") or {}
+    if encoding.get("name") != "default":
+        return None
+    separator = (encoding.get("configuration") or {}).get("separator", "/")
+    codecs = meta.get("codecs") or []
+    if len(codecs) != 2 or codecs[0].get("name") != "bytes" or codecs[1].get("name") != "blosc":
+        return None
+    endian = (codecs[0].get("configuration") or {}).get("endian")
+    if endian is not None and endian != sys.byteorder:
+        return None
+    try:
+        dtype = np.dtype(meta["data_type"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    dims = tuple(int(n) for n in shape)
+    chunk_key = "c" if not dims else separator.join(["c", *("0" for _ in dims)])
+    chunk_file = array_dir / chunk_key
+    if not chunk_file.is_file():
+        return np.full(dims, meta.get("fill_value", 0), dtype=dtype)
+    try:
+        decoded = imagecodecs.blosc_decode(chunk_file.read_bytes(), numthreads=1)
+        view = np.frombuffer(decoded, dtype=dtype).reshape(dims)
+    except (OSError, ValueError):
+        return None
+    return view.copy() if copy else view
+
+
+def _read_direct(path: Path) -> dict[str, np.ndarray | None] | None:
+    """Read every stored array of *path* directly; None if any existing array needs ``zarr``."""
+    arrays: dict[str, np.ndarray | None] = {}
+    for key, group in FIELD_GROUPS.items():
+        array_dir = path / group / LEVEL
+        if not (array_dir / "zarr.json").is_file():
+            arrays[key] = None
+            continue
+        planes = _fast_array(array_dir, copy=False)
+        if planes is None:
+            return None
+        arrays[key] = _field_from_planes(planes)
+    for attribute, name in IMAGE_GROUPS.items():
+        array_dir = path / name / LEVEL
+        if not (array_dir / "zarr.json").is_file():
+            arrays[attribute] = None
+            continue
+        found = _fast_array(array_dir, copy=True)
+        if found is None:
+            return None
+        arrays[attribute] = found
+    return arrays
 
 
 def read(directory: str | Path) -> dict[str, np.ndarray | None]:
@@ -295,11 +381,14 @@ def read(directory: str | Path) -> dict[str, np.ndarray | None]:
     then ``labels``, ``footprint``, ``left_out`` and ``weights``.
     ``FileNotFoundError`` without the store.
     """
-    import zarr
-
     path = Path(directory) / WARP_STORE
     if not (path / "zarr.json").exists():
         raise FileNotFoundError(f"{path} does not exist")
+    direct = _read_direct(path)
+    if direct is not None:
+        return direct
+    import zarr
+
     root: Any = zarr.open_group(str(path), mode="r")
     members = {name for name, _ in root.members(max_depth=None)}
     arrays: dict[str, np.ndarray | None] = {}

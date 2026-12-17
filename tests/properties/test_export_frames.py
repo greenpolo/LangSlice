@@ -649,7 +649,7 @@ def test_the_export_menu_writes_every_format_it_offers() -> None:
             written = run_export(Path(job.folder), name, 100, heard_by(heard))
             assert Path(written.path).exists(), name
             assert written.sections == SECTIONS and not written.skipped, name
-            if name in {"qupath", "fiji", "napari"}:
+            if name in {"qupath", "fiji", "napari", "maps"}:
                 assert heard == [(n, 3) for n in range(4)], name
 
 
