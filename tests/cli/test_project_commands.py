@@ -30,11 +30,13 @@ def test_the_main_agent_builds_and_prepares_a_project(tmp_path: Path) -> None:
     assert made["unassigned"] == ["F1"]
     _result(call(folder, "set", ["--thickness-um", "40", "--instructions", "Keep it calm."]))
     _result(call(folder, "set", ["--brain", "F1", "--stain", "DAPI"]))
+    _result(call(folder, "set", ["--programs", "codex"]))
     shown = _result(call(folder, "assign", ["F1", "--agent", "agent-1", "--model", "opus"]))
     assert shown["unassigned"] == [] and shown["problems"] == []
     project = read_project(folder)
     assert project.thickness_um == 40 and project.instructions == "Keep it calm."
     assert project.brains["F1"].stain == "DAPI" and project.agents["agent-1"].model == "opus"
+    assert project.programs == ["codex"]
     prepared = _result(call(folder, "prepare", [], atlas_loader=lambda _name: AllenSlab()))
     assert prepared["brains"]["F1"]["sections"] == 3 and prepared["failed"] == {}
     assert (Path(folder) / "brains" / "F1" / "state.json").is_file()

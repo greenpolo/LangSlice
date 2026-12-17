@@ -297,6 +297,10 @@
 .drop-target.ready { cursor: pointer; }
 .drop-target.ready:hover { border-style: solid; }
 .sheet.remove-agent { width: min(450px, 94vw); }
+.agents-tools { display: flex; align-items: center; gap: 8px; }
+.sheet.choose-programs { width: min(460px, 94vw); }
+.choose-programs .program-ticks { display: grid; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
+.choose-programs .sheet-foot { justify-content: end; }
 .remove-agent .sheet-foot { justify-content: end; }
 @container (max-width: 940px) {
   .brain-pool { padding: 12px; }

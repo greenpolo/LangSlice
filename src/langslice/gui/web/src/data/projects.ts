@@ -18,15 +18,21 @@ export type Cells = {
   channel: string; marker: string; folder: string; table: string; section_column: string;
   units: 'px' | 'um'; pixel_size_um: number | null;
 };
-export type ExportProgram = 'quint' | 'dmc-brainmap' | 'abba' | 'qupath';
+export type ExportProgram = 'quint' | 'dmc-brainmap' | 'abba' | 'qupath' | 'fiji' | 'napari';
 export type Agent = { brains: string[]; model: string; effort: string };
+export type AgentProgram = 'claude-code' | 'codex' | 'antigravity';
+export type Model = { name: string; label: string; efforts: string[] };
+export type Program = {
+  name: AgentProgram; label: string; command: string; found: boolean; listed: boolean;
+  efforts: string[]; models: Model[];
+};
 export type ProjectFile = {
   format: number; revision: number; name: string; atlas: string; plane: Plane;
   thickness_um: number | null; interval_um: number | null; pixel_size_um: number | null;
-  tasks: Task[]; instructions: string; exports: ExportProgram[];
+  tasks: Task[]; instructions: string; exports: ExportProgram[]; programs: AgentProgram[];
   brains: Record<string, Brain>; agents: Record<string, Agent>; unsorted: string[];
 };
-export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness_um' | 'interval_um' | 'pixel_size_um' | 'tasks' | 'instructions'>;
+export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness_um' | 'interval_um' | 'pixel_size_um' | 'tasks' | 'instructions' | 'programs'>;
 export type Mark = { kind: string; name: string; at: number; images: string[] };
 export type ImageRow = { path: string; section: string; exists: boolean };
 export type ProjectView = {
@@ -104,6 +110,7 @@ export type ProjectsState = {
   view: ProjectView | null;
   run: RunView | null;
   choices: Choices | null;
+  programs: Program[] | null;
   synced: boolean;
   saving: number;
   failure: string;
@@ -113,7 +120,7 @@ export type ProjectsState = {
 const LIST_MS = 2000, VIEW_MS = 800, RUN_MS = 1500, MARK_MS = 8000;
 
 let state: ProjectsState = {
-  list: null, home: '', index: null, view: null, run: null, choices: null, synced: false, saving: 0, failure: '', marked: {},
+  list: null, home: '', index: null, view: null, run: null, choices: null, programs: null, synced: false, saving: 0, failure: '', marked: {},
 };
 const listeners = new Set<() => void>();
 function set(patch: Partial<ProjectsState>) {
@@ -240,6 +247,7 @@ export function startProjects() {
   pollView();
   pollRun();
   getJson('projects/choices').then(choices => set({ choices })).catch(() => {});
+  getJson('projects/models').then(menu => set({ programs: menu.programs })).catch(() => set({ programs: [] }));
 }
 
 export type AddImages = { op: 'add'; paths: string[]; brain?: string; group?: 'folder' | 'unsorted' };

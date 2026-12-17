@@ -13,7 +13,7 @@ import secrets
 import sys
 import threading
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, is_dataclass
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from langslice.gui.dialogs import PICKS, DialogError, choose
 from langslice.gui.forms.export import ExportError, Exports, export_menu, reveal
 from langslice.gui.forms.looking import Looking, ViewError
+from langslice.gui.forms.models import model_menu
 from langslice.gui.forms.projects import EditError, choices, edit, preview_add
 from langslice.gui.pictures.files import FileThumbs, ThumbError, edge_of
 from langslice.gui.pictures.parts import Part
@@ -36,6 +37,7 @@ from langslice.gui.pictures.render import (
     UnknownSection,
     edge_px,
 )
+from langslice.gui.pictures.tiles import NoTile, TileLayer
 from langslice.gui.watch.comments import CommentRow, CommentWatch
 from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.pointing import first_paragraph, pointed
@@ -71,6 +73,10 @@ _SHELL = re.compile(r"jobs/(\d+)/shell")
 _RENDER = re.compile(r"jobs/(\d+)/render/(overlay|thumb|cutout)/([^/]+)")
 _ATLAS = re.compile(r"jobs/(\d+)/render/atlas/(\d+)")
 _EXPORT = re.compile(r"jobs/(\d+)/export(/reveal)?")
+_TILED = re.compile(r"jobs/(\d+)/tiles/([^/]+)")
+_TILE = re.compile(r"jobs/(\d+)/tiles/([^/]+)/(\d+)/(\d+)_(\d+)\.(jpg|webp)")
+_REGION = re.compile(r"jobs/(\d+)/tiles/([^/]+)/region")
+TILE_TYPES = {TileLayer.PIXELS: "image/jpeg", TileLayer.BORDERS: CUTOUT_TYPE}
 _PROJECT = re.compile(r"projects/(\d+)(/run|/thumb)?")
 _PROJECT_EDIT = re.compile(r"projects/(\d+)/edit")
 PROJECT_POSTS = frozenset({"projects/new"})
@@ -140,6 +146,9 @@ class GuiServer:
             (_RENDER, self._render),
             (_ATLAS, self._atlas),
             (_EXPORT, self._export_state),
+            (_TILE, self._tile),
+            (_REGION, self._region),
+            (_TILED, self._tiled),
         )
         owner = self
 
@@ -206,12 +215,14 @@ class GuiServer:
             if resource == "jobs":
                 return self._json({"jobs": self.jobs.listing(), "home": str(Path.home())})
             if resource == "exports":
-                return self._json({"formats": export_menu()})
+                return self._json({"groups": export_menu()})
             if resource == "projects":
                 listed = self.projects.listing(self.jobs)
                 return self._json({"projects": listed, "home": str(Path.home())})
             if resource == "projects/choices":
                 return self._json(choices())
+            if resource == "projects/models":
+                return self._json(model_menu())
             if resource == "projects/folder":
                 return self._folder(query)
             project = _PROJECT.fullmatch(resource)
@@ -415,6 +426,48 @@ class GuiServer:
         edge = edge_px(_int(query, "edge", DEFAULT_EDGE_PX))
         return self._drawn(partial(renderer.atlas_thumb, int(match[2]), edge))
 
+    def _tiled(
+        self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
+    ) -> Answer:
+        """A section's deep-zoom pyramid for the Review tab."""
+        renderer = self._renderer(watcher)
+        section = unquote(match[2])
+        return self._drawn_json(partial(renderer.tiled, section))
+
+    def _tile(
+        self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
+    ) -> Answer:
+        """One tile of a section's pyramid: its pixels (``.jpg``) or its borders (``.webp``)."""
+        renderer = self._renderer(watcher)
+        layer = TileLayer(match[6])
+        draw = partial(
+            renderer.tile, unquote(match[2]), int(match[3]), int(match[4]), int(match[5]), layer
+        )
+        return self._drawn(draw, TILE_TYPES[layer])
+
+    def _region(
+        self, watcher: JobWatcher, match: re.Match[str], query: dict[str, list[str]]
+    ) -> Answer:
+        """The atlas structure at ``x``, ``y`` (fractions of a section's overlay), ``{}`` off it."""
+        renderer = self._renderer(watcher)
+        x, y = float(query.get("x", [""])[0]), float(query.get("y", [""])[0])
+        found = partial(renderer.region, unquote(match[2]), x, y)
+        return self._drawn_json(lambda: asdict(region) if (region := found()) else {})
+
+    def _drawn_json(self, made: Callable[[], object]) -> Answer:
+        """Answer with what *made* returns as JSON, or why it could not be made."""
+        try:
+            value = made()
+        except (UnknownSection, NoTile):
+            return 404
+        except RenderError as exc:
+            return self._error(exc, 409)
+        except RenderBusy as exc:
+            return self._error(exc, 503)
+        return self._json(
+            asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
+        )
+
     def _export_state(
         self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
     ) -> Answer:
@@ -423,14 +476,14 @@ class GuiServer:
         return self._json(asdict(self.exports.state(watcher.folder)))
 
     def _export_post(self, resource: str, request: object) -> Answer:
-        """Start a listed job's export, or open its exports folder."""
+        """Start a listed job's export, or open the folder its last export wrote."""
         match = _EXPORT.fullmatch(resource)
         watcher = None if match is None else self.jobs.get(int(match[1]))
         if match is None or watcher is None:
             return 404
         try:
             if match[2]:
-                reveal(watcher.folder)
+                reveal(watcher.folder, self.exports.state(watcher.folder).path)
                 return self._json({"opened": True})
             fields = cast("dict[str, object]", request)
             kind = fields.get("format") if isinstance(request, dict) else None
@@ -448,7 +501,7 @@ class GuiServer:
         """Answer with a drawn picture of content type *kind*, or why there is none."""
         try:
             return draw(), kind
-        except UnknownSection:
+        except (UnknownSection, NoTile):
             return 404
         except RenderError as exc:
             return self._error(exc, 409)

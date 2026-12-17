@@ -31,7 +31,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, history step, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), viewer/ (the run viewer's zip and page, on request)
+  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
   layers/               the layers a script left through job.context (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
@@ -117,8 +117,8 @@ they are asked, in a folder the person chose (`langslice.job.project`):
 
 The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
 `thickness_um`, `interval_um` and `pixel_size_um` (the project's; a brain may
-set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
-`unsorted`.
+set its own), `tasks`, `instructions`, `exports`, `programs`, `brains`,
+`agents` and `unsorted`.
 
 - `revision` counts the writes. The LangSlice window and `langslice project`
   both write the file, whole and in one step, and a write made from an older
@@ -146,8 +146,11 @@ set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
 - `tasks`: the steps asked for, of `position`, `transform`, `nonlinear`.
   `instructions`: the person's own text to the agents. `exports`: the
   programs the person will open the results in, of `quint` (the QUINT tools
-  and VERSO), `dmc-brainmap`, `abba` and `qupath`; the main agent prepares
-  their files once a brain is checked.
+  and VERSO), `dmc-brainmap`, `abba`, `qupath`, `fiji` and `napari`; the main
+  agent prepares their files once a brain is checked. `programs`: the programs
+  the person runs agents in, of `claude-code`, `codex` and `antigravity`, whose
+  models the window offers for each agent; the main agent sets its own, and
+  with none set the window offers those it finds installed.
 
 Each launch gives each agent it starts its own copy of LangSlice's library,
 made anew from the LangSlice that runs, in `<agent folder>/library/langslice/`
@@ -672,8 +675,7 @@ the image file's pixels.
 
 ### `<image folder>.abba` and `abba_export.json`
 
-Written only on request, by the window's **Export ‣ ABBA project** (or
-**ABBA project, linear only**, without warps) or the library's `job.export("abba", landmarks=)` (`job/exports/abba.py`): an ABBA 0.25
+Written only on request, by the window's **Export ‣ ABBA project** or the library's `job.export("abba", landmarks=, warps=)` (`job/exports/abba.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
 a zip of the three files ABBA's own save writes:
@@ -785,6 +787,44 @@ pixels left out, and scaled to the file's full-resolution pixels: a pixel
 corner of the working grid at `(x, y)` is written at `((x + 0.5) * fx, (y +
 0.5) * fy)`, `fx` and `fy` the file's width and height over the grid's. Rings
 are closed; holes follow their outer ring.
+
+### `fiji/`
+
+Written only on request, by the window's **Export ‣ Fiji ROI sets (.zip)** or
+the library's `job.export("fiji")` (`sections`: the section ids to write;
+every placed section when empty), `job/exports/fiji.py`.
+`fiji/<name>.zip` (`<name>` as for `sections/<name>/`) is an ImageJ ROI set
+of the section's regions, traced as for `qupath/`, on the pixels of its image
+file at full resolution. Each region of each hemisphere is one ROI, its zip
+entry `<label>.roi` and its name `Left: <acronym>` or `Right: <acronym>`,
+outlined in the atlas colour and listed after the region above it (`root`
+first). A region in one piece without holes is a polygon ROI with subpixel
+coordinates; any other is a composite ROI of its pieces and holes (filled
+even-odd). Each ROI carries the properties `id`, `parent_id`, `acronym`,
+`name` and `hemisphere`. `facts["images"]` names each set's image file.
+
+### `napari/`
+
+Written only on request, by the window's **Export ‣ napari OME-Zarr
+(.ome.zarr)** or the library's `job.export("napari")` (`sections` as above),
+`job/exports/napari.py`. `napari/<name>.ome.zarr` is one OME-Zarr 0.4 image
+(Zarr v2, Blosc zstd, `/` chunk keys, chunks of 1,024 pixels a side): the
+section's image file as stored (its channels and sample type; `omero` gives
+the channel colours and, for samples wider than 8 bits, a display range from
+the 0.5 and 99.5 percentiles), with
+one label image, `labels/regions` (axes `c`, `y`, `x`, one channel). Each
+atlas region on each hemisphere (the animal's) is one value, 1 up in the
+order of the atlas ids, left before right (uint16, uint32 past 65,535 values;
+0 outside the atlas). Its `image-label` metadata gives each value its atlas
+colour and the properties `index` (the value), `id` (the atlas id),
+`acronym`, `name` and `hemisphere`.
+
+The image and the label image share one grid: the file's own pixels while
+its long edge is at most 8,192 pixels, else the file halved until it is
+(`facts["downsample"]` names each such section). Below it, levels each half
+the size of the one above, until the long edge is at most 512 pixels: image levels
+by 2x2 means, label levels by taking every second pixel. `scale` is in
+micrometres; `translation` places each level's pixel centres.
 
 ### `viewer/`: the run viewer zip
 

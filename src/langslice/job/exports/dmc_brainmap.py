@@ -21,7 +21,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.images import image_plane
 from langslice.core.space import atlas_space_context
 from langslice.core.stack.record_store import applied
-from langslice.job.exports.exporter import Placed, Written
+from langslice.job.exports.exporter import ExportGroup, Placed, Written
 from langslice.job.folder.layout import section_dirname
 from langslice.runtime.files import write_json_atomic
 
@@ -485,8 +485,11 @@ class DmcBrainmap:
 
     name: str = "dmc_brainmap"
     label: str = "DMC-BrainMap (folder)"
-    about: str = "An animal folder DMC-BrainMap reads, each section with its registration."
-    menu: bool = True
+    about: str = (
+        "Opens in DMC-BrainMap (napari) to count cells per region, with each section's "
+        "placement but not its warp."
+    )
+    group: ExportGroup | None = ExportGroup.ANALYSE
     slow: str = ""
     channel: str = "dapi"
     section_image: str = "preprocessed"

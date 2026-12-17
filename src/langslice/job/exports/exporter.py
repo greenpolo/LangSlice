@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -24,7 +26,7 @@ class Written:
     Attributes
     ----------
     path
-        The file or folder another program opens; blank for the maps.
+        The file or folder another program opens (the maps: the job's sections folder).
     message
         What it holds, for people.
     files
@@ -51,13 +53,23 @@ class Written:
     facts: dict[str, Any] = field(default_factory=dict)
 
 
+Progress = Callable[[int, int], None]
+
+
+def quiet(_done: int, _total: int) -> None:
+    """The progress of an export nobody follows."""
+
+
 @dataclass(frozen=True)
 class Placed:
-    """The stack one export reads: *state* a copy taken under the job lock."""
+    """The stack one export reads: *state* a copy taken under the job lock. A format that
+    writes its sections one by one calls ``progress(done, total)`` before the first and after
+    each."""
 
     job: Job
     workspace: Workspace
     state: Stack
+    progress: Progress = quiet
 
     @property
     def persist(self) -> bool:
@@ -77,13 +89,22 @@ class Placed:
         return loaded, None if loaded is None or held is None else held.record or None
 
 
+class ExportGroup(StrEnum):
+    """Where a format takes the registration, which groups it in the window's Export panel:
+    another registration program, to adjust it by hand, or a program the sections are
+    analysed in."""
+
+    ADJUST = "adjust"
+    ANALYSE = "analyse"
+
+
 class Exporter(Protocol):
     """One format: its name, what people read of it, and its writer.
 
-    ``menu`` says whether the window's Export menu offers it, ``slow`` what people are told
-    while a format that takes minutes is written. :meth:`write` writes the format from
-    *placed* under the exports folder *out* (the maps and ``registration.json`` belong to the
-    job folder).
+    ``group`` says where the window's Export panel lists it (None: not listed), ``slow`` what
+    people are told while a format that takes minutes is written. :meth:`write` writes the
+    format from *placed* under the exports folder *out* (the maps and ``registration.json``
+    belong to the job folder).
     """
 
     @property
@@ -96,7 +117,7 @@ class Exporter(Protocol):
     def about(self) -> str: ...
 
     @property
-    def menu(self) -> bool: ...
+    def group(self) -> ExportGroup | None: ...
 
     @property
     def slow(self) -> str: ...
@@ -104,11 +125,11 @@ class Exporter(Protocol):
     def write(self, placed: Placed, out: Path) -> Written: ...
 
 
-def placed(job: Job, workspace: Workspace) -> Placed:
+def placed(job: Job, workspace: Workspace, progress: Progress = quiet) -> Placed:
     """The job's stack as it stands, copied under the lock (after a sync)."""
     with job.writing():
         state = copy.deepcopy(job.state)
-    return Placed(job, workspace, state)
+    return Placed(job, workspace, state, progress)
 
 
 def nothing_placed(skipped: list[dict[str, str]] | None = None) -> RefusedError:

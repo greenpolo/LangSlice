@@ -460,12 +460,16 @@ def section_maps(
     warp: DeformableRecord | None,
     *,
     full_resolution: bool = False,
+    size: tuple[int, int] | None = None,
 ) -> SectionMaps:
     """The section's coordinate, label and residual maps (:class:`SectionMaps`) on
-    its working copy's grid, or with *full_resolution* on the file's own
-    pixels.
+    its working copy's grid, with *full_resolution* on the file's own pixels, or
+    with *size* ``(width, height)`` on the file resized to it.
     """
-    size = frame.file_size if full_resolution else frame.working_size
+    if size is None:
+        size = frame.file_size if full_resolution else frame.working_size
+    else:
+        full_resolution = tuple(size) == frame.file_size
     width, height = int(size[0]), int(size[1])
     grid = frame.grid((width, height))
     to_native = frame.to_native(warp) @ AffineTransform(grid.affine)

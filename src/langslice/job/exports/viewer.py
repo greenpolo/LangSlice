@@ -41,7 +41,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.channels import auto_limits, channel_colors
 from langslice.core.sections.reading import RGB_CHANNEL_NAMES
 from langslice.core.stack.section import SectionRecord
-from langslice.job.exports.exporter import Placed, Written
+from langslice.job.exports.exporter import ExportGroup, Placed, Written
 from langslice.job.exports.viewer_borders import (
     DetailLevel,
     Traced,
@@ -243,10 +243,10 @@ class Viewer:
     name: str = "viewer"
     label: str = "Run viewer (.zip)"
     about: str = (
-        "Every section's image at full resolution with its atlas borders, for the LangSlice "
-        "run viewer page beside it."
+        "Opens in the LangSlice run viewer: each section deep-zoomable under its atlas "
+        "borders, its warp included."
     )
-    menu: bool = True
+    group: ExportGroup | None = ExportGroup.ANALYSE
     slow: str = "Every section's image is written at full resolution; a big slide takes minutes."
     sections: tuple[str, ...] = ()
     compare: tuple[str, ...] = ()

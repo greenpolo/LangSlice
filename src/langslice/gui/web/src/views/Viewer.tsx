@@ -1,9 +1,9 @@
 import { AnimatePresence } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
 import { useRun } from '../data/run';
+import { go } from '../data/nav';
 import { Workspace } from './Workspace';
 import { Lightbox } from './Lightbox';
-import { Review } from './Review';
 import type { Focus } from './focus';
 
 const NONE: string[] = [];
@@ -13,9 +13,8 @@ export function Viewer({ onInspect }: { onInspect?: (active: boolean) => void })
   const agentFocus = useRun(s => s.focus);
   const done = useRun(s => s.status === 'Submitted');
   const [picked, setPicked] = useState<string | null>(null);
-  const [review, setReview] = useState<string | null | false>(false);
   const [pictures, setPictures] = useState<{ numbers: number[]; start: number } | null>(null);
-  const inspecting = review !== false || pictures !== null || picked !== null;
+  const inspecting = pictures !== null || picked !== null;
   useEffect(() => {
     onInspect?.(inspecting);
     return () => onInspect?.(false);
@@ -32,10 +31,7 @@ export function Viewer({ onInspect }: { onInspect?: (active: boolean) => void })
           ? rows.map(r => r.id)
           : [...new Set(agentFocus.filter(id => rows.some(r => r.id === id)))]
     : [];
-  const pick = useCallback((id: string) => {
-    setPicked(id);
-    setReview(current => current === false ? false : id);
-  }, []);
+  const pick = useCallback((id: string) => setPicked(id), []);
   const follow = useCallback(() => setPicked(null), []);
   const all = rows.map(r => r.id);
   const ids = picked === null ? agentIds : picked ? [picked] : all;
@@ -44,8 +40,7 @@ export function Viewer({ onInspect }: { onInspect?: (active: boolean) => void })
     <div className="viewer">
       <Workspace focus={focus} lightbox={!!pictures}
         onPictures={(numbers, start) => setPictures({ numbers, start })}
-        onReview={id => setReview(id)}
-        review={review === false ? null : <Review key={review} start={review} onClose={() => setReview(false)} />} />
+        onReview={id => go({ tab: 'review', section: id })} />
       <AnimatePresence>
         {pictures && <Lightbox numbers={pictures.numbers} start={pictures.start} onClose={() => setPictures(null)} />}
       </AnimatePresence>

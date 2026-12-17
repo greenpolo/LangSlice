@@ -54,6 +54,7 @@ PROJECT_SETTINGS = (
     "tasks",
     "instructions",
     "exports",
+    "programs",
 )
 BRAIN_FACTS = (
     "atlas",
@@ -66,8 +67,17 @@ BRAIN_FACTS = (
     "notes",
     "cells",
 )
-ExportProgram = Literal["quint", "dmc-brainmap", "abba", "qupath"]
-EXPORT_PROGRAMS: tuple[ExportProgram, ...] = ("quint", "dmc-brainmap", "abba", "qupath")
+ExportProgram = Literal["quint", "dmc-brainmap", "abba", "qupath", "fiji", "napari"]
+EXPORT_PROGRAMS: tuple[ExportProgram, ...] = (
+    "quint",
+    "dmc-brainmap",
+    "abba",
+    "qupath",
+    "fiji",
+    "napari",
+)
+AgentProgram = Literal["claude-code", "codex", "antigravity"]
+AGENT_PROGRAMS: tuple[AgentProgram, ...] = ("claude-code", "codex", "antigravity")
 
 
 class ProjectCells(Strict):
@@ -148,7 +158,10 @@ class Project(Strict):
     ``transform`` aligns in plane, ``nonlinear`` warps); ``instructions`` is the
     person's own text to the agents, given as written; ``exports`` are the programs the
     person will open the results in (:data:`EXPORT_PROGRAMS`: the QUINT tools and
-    VERSO, DMC-BrainMap, ABBA, QuPath), which the main agent prepares once a brain is checked.
+    VERSO, DMC-BrainMap, ABBA, QuPath, Fiji, napari), which the main agent prepares once a
+    brain is checked. ``programs`` are the programs the person runs agents in
+    (:data:`AGENT_PROGRAMS`), whose models the window offers for each agent; the main agent
+    sets its own, and with none set the window offers those it finds installed.
     ``unsorted`` are image files added to the project but put in no brain yet (the
     window's **Add images**); no agent registers them. ``revision`` counts the writes
     (:func:`write_project`).
@@ -165,6 +178,7 @@ class Project(Strict):
     tasks: list[Task] = Field(default_factory=lambda: list(ALL_TASKS))
     instructions: str = ""
     exports: list[ExportProgram] = Field(default_factory=list)
+    programs: list[AgentProgram] = Field(default_factory=list)
     brains: dict[str, ProjectBrain] = Field(default_factory=dict)
     agents: dict[str, ProjectAgent] = Field(default_factory=dict)
     unsorted: list[str] = Field(default_factory=list)
