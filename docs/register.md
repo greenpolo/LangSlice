@@ -126,8 +126,10 @@ your agent.
 ```
 
 The agent can be wrong. Check that borders follow internal anatomy, not just
-the outline. In **Review** (`r`), box what is wrong, type a comment, then
-**Copy review prompt** and send it to the agent.
+the outline. **Review & export** shows each section with its atlas borders,
+zoomable down to the image file's own pixels; hover to name a region. Shift+drag
+a box over what is wrong, type a comment and press `Enter`, then **Copy review
+prompt** and send it to the agent.
 
 ```{image} img/window/review.webp
 :alt: Review of section M14_cFos_s043, with a box drawn on the upper left cortex and the comment "The cortex outline sits outside the tissue here." being typed.
@@ -136,18 +138,25 @@ the outline. In **Review** (`r`), box what is wrong, type a comment, then
 
 ## Get the results
 
-**Export** writes the brain for [ABBA](abba.md), [QUINT](quint.md),
-[QuPath](qupath.md) or [DMC-BrainMap](dmc-brainmap.md) into
-`brains/<brain>/exports/`.
+The **Export** panel of **Review & export** writes the brain for the program
+you take it to, into `brains/<brain>/exports/`:
+
+- **Adjust the registration by hand** in [ABBA](abba.md), QuickNII or
+  VisuAlign ([QUINT](quint.md)), or [VERSO](verso.md) from the VisuAlign file.
+- **Analyse** in [QuPath](qupath.md), [Fiji](fiji.md), [napari](napari.md),
+  [PyNutil](quint.md#count-cells-with-pynutil) (the VisuAlign file) or
+  [DMC-BrainMap](dmc-brainmap.md). **Region maps** give each section's
+  `labels.tif` (region per pixel), `coords.tif` (atlas coordinates per
+  pixel) and, with cell tables, `cells_ccf.csv` (each cell's region), in
+  `brains/<brain>/sections/<section>/`, for Python or any other program.
 
 ```{image} img/window/export.webp
-:alt: The Export menu open, listing ABBA project, ABBA project linear only, QuickNII, VisuAlign and DMC-BrainMap, each with a line on what it holds.
+:alt: The Export panel, with ABBA project, QuickNII and VisuAlign under Adjust the registration by hand, and QuPath project, Fiji ROI sets, napari OME-Zarr, PyNutil, DMC-BrainMap and Region maps under Analyse, each with a line on what it opens in.
 :class: ls-shot
+:width: 340px
 ```
 
-Ask your agent for region maps ("write the region maps for M14_cFos"). Each
-section gets `labels.tif` (region per pixel), `coords.tif` (atlas coordinates
-per pixel) and, with cell tables, `cells_ccf.csv` (each cell's region).
+Your agent can write any of them too ("export M14_cFos for Fiji").
 
 To start from a QuickNII, VisuAlign, DeepSlice or ABBA registration, give
 your agent the file.

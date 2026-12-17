@@ -18,7 +18,7 @@ export type Cells = {
   channel: string; marker: string; folder: string; table: string; section_column: string;
   units: 'px' | 'um'; pixel_size_um: number | null;
 };
-export type ExportProgram = 'quint' | 'dmc-brainmap' | 'abba' | 'qupath';
+export type ExportProgram = 'quint' | 'dmc-brainmap' | 'abba' | 'qupath' | 'fiji' | 'napari';
 export type Agent = { brains: string[]; model: string; effort: string };
 export type ProjectFile = {
   format: number; revision: number; name: string; atlas: string; plane: Plane;
