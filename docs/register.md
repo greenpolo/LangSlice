@@ -121,7 +121,7 @@ your agent.
 **Run** shows what each agent is doing.
 
 ```{image} img/window/run.webp
-:alt: The Run page, with the four brains across the top, Agent 1 warping five sections of M14_cFos with FireANTs on the left above its activity log, and the sections it is working on with their atlas outlines in the middle.
+:alt: The Run page of a two-brain project: the script the agent is running in a code panel on the left, the five mouse sections it is warping on the right with their atlas borders and the regions it names outlined, its latest words in a bubble below, the pictures it looked at in a tray at the bottom right, and each brain's Placed, Aligned and Warped bars along the foot.
 :class: ls-shot
 ```
 
