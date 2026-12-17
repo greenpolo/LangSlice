@@ -37,7 +37,7 @@ from langslice.job.folder.layout import (
     JobLayout,
     held_image_folder,
 )
-from langslice.job.state_file import viewer_stack
+from langslice.job.state_file import read_stack
 from langslice.job.steps.history import SectionHistories
 
 POLL_S = 0.25
@@ -628,7 +628,7 @@ class JobWatcher:
             return
         try:
             fields = cast("dict[str, Any]", data)
-            state = viewer_stack(fields)
+            state = read_stack(fields)
             if self._histories is None:
                 self._histories = SectionHistories(JobLayout(self.folder))
             records = {r.id: r for r in state.slices}

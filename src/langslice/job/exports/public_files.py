@@ -3,7 +3,7 @@
 ``docs/reference/file_formats.md`` describes every field. ``state.json`` stays the
 job's one working source; what is written here is derived from it, in
 public units, for scripts and other programs, and is never read back as
-input:"""
+input."""
 
 from __future__ import annotations
 
@@ -285,7 +285,7 @@ def registration_document(
     workspace: Workspace | None,
     layout: JobLayout,
 ) -> dict[str, Any]:
-    """``registration.json`` for *state* (see the module text)."""
+    """``registration.json`` for *state*."""
     atlas: dict[str, Any] | None = None
     if workspace is not None:
         try:
@@ -771,7 +771,7 @@ class Maps:
 
 @dataclass(frozen=True)
 class Registration:
-    """``registration.json`` and the layers' copy (see the module text)."""
+    """``registration.json`` and the layers' copy."""
 
     name: str = "registration"
     label: str = "registration.json"

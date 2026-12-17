@@ -1,4 +1,4 @@
-"""What a host supplies for a job: its inputs, applied to a new stack."""
+"""What is known when a job is made (``JobSpec.inputs``), applied to its new stack."""
 
 from __future__ import annotations
 
@@ -30,8 +30,8 @@ def _named(spec: JobSpec, key: str) -> set[str]:
     return {str(name) for name in spec.inputs.get(key) or []}
 
 
-def host_damaged_ids(spec: JobSpec) -> set[str]:
-    """Sections the host gave a damage note (``inputs.damaged``), kept first in ``damage_note``."""
+def supplied_damaged_ids(spec: JobSpec) -> set[str]:
+    """Sections given a damage note (``inputs.damaged``), kept first in ``damage_note``."""
     return _named(spec, "damaged")
 
 
@@ -43,12 +43,12 @@ def _section(state: Stack, key: str, name: object) -> SectionRecord:
     return section
 
 
-def _host_affine(given: object) -> StoredAffine:
+def _supplied_affine(given: object) -> StoredAffine:
     return StoredAffine.from_json(copy.deepcopy(cast("JsonObject", given)))
 
 
-def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
-    """Write the host's answers for the tasks that are switched off.
+def apply_supplied_inputs(state: Stack, spec: JobSpec) -> None:
+    """Write the supplied answers for the tasks that are switched off.
 
     Order arrives as a list of filenames, positions as a filename -> mm mapping, angles
     as ``{"pitch": deg, "yaw": deg}`` for the whole stack or a filename -> that mapping
@@ -56,7 +56,7 @@ def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
     ``{"flip": bool, "rotation_deg": 0|90|180|270}`` mapping (a missing key leaves that
     part as it is), damage as a filename -> note mapping, damage marks as a filename ->
     region entries mapping (normalized as ``mark_damage`` stores them), and transforms
-    as filename -> stored transform dictionaries. Anything the host supplies for a task
+    as filename -> stored transform dictionaries. Anything supplied for a task
     that IS on is applied too, as a starting point. A ``damaged`` note becomes the
     section's ``damage_note`` (shown in status, so the agent can mark the regions it
     names), stays first in it and does not make the section damaged. What is not
@@ -76,7 +76,7 @@ def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
         for index, record in enumerate([r for r in known if r is not None] + tail):
             record.index_corrected = index
             record.position_mm = spacing[index]
-        state.notes.append(f"inputs: order set by the host ({len(order)} sections)")
+        state.notes.append(f"inputs: order supplied ({len(order)} sections)")
 
     positions = inputs.get("positions") or {}
     if positions:
@@ -85,22 +85,18 @@ def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
             record = _section(state, "positions", cast("object", name))
             record.set_position(float(cast("float", value)), source=INPUT)
             applied += 1
-        state.notes.append(f"inputs: {applied} position(s) set by the host")
+        state.notes.append(f"inputs: {applied} position(s) supplied")
 
     stack_angles, section_angles = supplied_angles(inputs.get("angles"))
     if stack_angles is not None:
         pitch, yaw = stack_angles
         state.set_angles((pitch, yaw))
-        state.notes.append(
-            f"inputs: cutting angles set by the host (pitch {pitch:.2f}, yaw {yaw:.2f})"
-        )
+        state.notes.append(f"inputs: cutting angles supplied (pitch {pitch:.2f}, yaw {yaw:.2f})")
     if section_angles:
         for name, (pitch, yaw) in section_angles.items():
             record = _section(state, "angles", name)
             record.angles = (pitch, yaw)
-        state.notes.append(
-            f"inputs: cutting angles of {len(section_angles)} section(s) set by the host"
-        )
+        state.notes.append(f"inputs: cutting angles of {len(section_angles)} section(s) supplied")
 
     orientation = inputs.get("orientation") or {}
     if orientation:
@@ -132,7 +128,7 @@ def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
                         f"of {list(ROTATIONS)}"
                     )
                 record.rotation_deg = int(rotation % 360)
-        state.notes.append(f"inputs: {len(orientation)} orientation(s) set by the host")
+        state.notes.append(f"inputs: {len(orientation)} orientation(s) supplied")
 
     transforms = inputs.get("transforms") or {}
     if transforms:
@@ -140,8 +136,8 @@ def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
             record = _section(state, "transforms", cast("object", name))
             if not isinstance(value, dict):
                 raise ValueError(f"inputs.transforms[{name!r}] must be a transform dictionary")
-            record.transform = _host_affine(cast("object", value))
-        state.notes.append(f"inputs: {len(transforms)} transform(s) set by the host")
+            record.transform = _supplied_affine(cast("object", value))
+        state.notes.append(f"inputs: {len(transforms)} transform(s) supplied")
 
     _apply_damage(state, spec)
 
@@ -153,18 +149,18 @@ def _apply_damage(state: Stack, spec: JobSpec) -> None:
         record = _section(state, "damaged_regions", name)
         record.damaged_regions = normalized_entries(regions)
     if marks:
-        state.notes.append(f"inputs: damage regions of {len(marks)} section(s) from the host")
+        state.notes.append(f"inputs: damage regions of {len(marks)} section(s) supplied")
 
     notes = cast("dict[object, object]", inputs.get("damaged") or {})
     for name, note in notes.items():
         record = _section(state, "damaged", name)
         record.damage_note = str(note or "")
     if notes:
-        state.notes.append(f"inputs: {len(notes)} damage note(s) from the host")
+        state.notes.append(f"inputs: {len(notes)} damage note(s) supplied")
 
 
 def check_damaged_regions(state: Stack, spec: JobSpec, workspace: Workspace) -> None:
-    """Check the host's damage marks against the atlas and the placements.
+    """Check the supplied damage marks against the atlas and the placements.
 
     Every entry of ``inputs.damaged_regions`` must name a region of the atlas, and a
     side one the section's placement has, as ``mark_damage`` checks the agent's (a

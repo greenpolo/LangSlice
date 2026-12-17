@@ -445,9 +445,9 @@ def rename_brain(project: Project, old: str, new: str) -> Project:
     """
     if new in project.brains and new != old:
         raise ValueError(f"a brain is already called {new}")
-    brains = {(new if name == old else name): b for name, b in project.brains.items()}
     if old not in project.brains:
         raise KeyError(old)
+    brains = {(new if name == old else name): b for name, b in project.brains.items()}
     agents = {
         name: agent.model_copy(update={"brains": [new if b == old else b for b in agent.brains]})
         for name, agent in project.agents.items()
