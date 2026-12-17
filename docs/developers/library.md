@@ -278,7 +278,8 @@ its inverse computed by LangSlice and its folding (the share of pixels with a
 Jacobian determinant of 0 or less) in the record's diagnostics.
 `unfold=True` smooths a folding displacement field around its folds only, with widening Gaussians
 until every Jacobian determinant is at least 5% of the median. A space made
-before a write is stale after it (`STALE_INPUT` at `job.write`).
+before a write is stale after it (`STALE_INPUT` at `job.write`). `section.deformation_from(native_xy, unfold=True)` does the same for a
+full map of your own.
 
 ### A worked example
 

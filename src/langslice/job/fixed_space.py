@@ -12,20 +12,14 @@ import numpy as np
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial, resampled
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
+from langslice.core.geometry.unfolding import folds
+from langslice.core.geometry.unfolding import unfold as unfold_points
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.core.stack.deformable_record import map_folds
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import SlicePlane
     from langslice.job.proposal import Proposal
     from langslice.job.section import Section
-
-UNFOLD_SIGMAS_PX = (1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0)
-"""The Gaussian widths, in pixels of the space, that ``proposal(unfold=True)`` smooths a folding
-displacement field with in turn."""
-UNFOLD_MIN_JACOBIAN = 0.05
-"""The least Jacobian determinant, against the field's median, an unfolded field keeps; a
-pixel below it counts as folded."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -158,12 +152,8 @@ class FixedSpace:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "give affine, displacement_field or both")
         points = self.transformed_points(affine, displacement_field)
         unfolded_sigma = None
-        if (
-            unfold
-            and displacement_field is not None
-            and map_folds(points)["min_area_ratio"] < UNFOLD_MIN_JACOBIAN
-        ):
-            points, unfolded_sigma = _unfolded(self, affine, displacement_field)
+        if unfold and displacement_field is not None and folds(points):
+            points, unfolded_sigma = unfold_points(points, self.transformed_points(affine))
         spacing = self.spacing_mm
         if displacement_field is None:
             to_mm = self.reference.affine
@@ -199,40 +189,6 @@ class FixedSpace:
             digest=self.digest,
             taper=taper,
         )
-
-
-def _jacobian_ratio(points: np.ndarray) -> np.ndarray:
-    """Each pixel's Jacobian determinant of *points* ``(H, W, 2)``, against the median's size."""
-    dx_dy, dx_dx = np.gradient(points[..., 0])
-    dy_dy, dy_dx = np.gradient(points[..., 1])
-    determinant = dx_dx * dy_dy - dx_dy * dy_dx
-    return determinant / (float(np.median(np.abs(determinant))) or 1.0)
-
-
-def _unfolded(space: FixedSpace, affine: Any, displacement_field: Any) -> tuple[np.ndarray, float]:
-    """The transformed points with *displacement_field* smoothed only around its folds: at each
-    of the widening Gaussians in turn, the field near the pixels whose Jacobian determinant is
-    below :data:`UNFOLD_MIN_JACOBIAN` blends toward its smoothed self, the rest kept as it is,
-    until no pixel folds; the last width tried. (Made by an agent in its own library copy,
-    dogfood round 2026-12-17: a whole-field blur also flattened warps far from any fold.)"""
-    import cv2
-
-    field = np.asarray(displacement_field, dtype=np.float32).copy()
-    points = space.transformed_points(affine, field)
-    sigma = 0.0
-    for sigma in UNFOLD_SIGMAS_PX:
-        folded = (_jacobian_ratio(points) < UNFOLD_MIN_JACOBIAN).astype(np.float32)
-        if not folded.any():
-            break
-        reach = int(np.ceil(3 * sigma))
-        near = cv2.dilate(folded, np.ones((2 * reach + 1, 2 * reach + 1), np.uint8))
-        weight = cv2.GaussianBlur(near, (0, 0), sigma)[..., None]
-        smooth = np.stack(
-            [cv2.GaussianBlur(field[..., k], (0, 0), sigma) for k in range(2)], axis=-1
-        )
-        field = field + (smooth - field) * weight
-        points = space.transformed_points(affine, field)
-    return points, float(sigma)
 
 
 def _resliced(section: Section, plane: SlicePlane, name: str) -> Image:
