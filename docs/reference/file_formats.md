@@ -117,8 +117,8 @@ they are asked, in a folder the person chose (`langslice.job.project`):
 
 The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
 `thickness_um`, `interval_um` and `pixel_size_um` (the project's; a brain may
-set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
-`unsorted`.
+set its own), `tasks`, `instructions`, `exports`, `programs`, `brains`,
+`agents` and `unsorted`.
 
 - `revision` counts the writes. The LangSlice window and `langslice project`
   both write the file, whole and in one step, and a write made from an older
@@ -146,8 +146,11 @@ set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
 - `tasks`: the steps asked for, of `position`, `transform`, `nonlinear`.
   `instructions`: the person's own text to the agents. `exports`: the
   programs the person will open the results in, of `quint` (the QUINT tools
-  and VERSO), `dmc-brainmap`, `abba`, `qupath`, `fiji` and `napari`; the main agent prepares
-  their files once a brain is checked.
+  and VERSO), `dmc-brainmap`, `abba`, `qupath`, `fiji` and `napari`; the main
+  agent prepares their files once a brain is checked. `programs`: the programs
+  the person runs agents in, of `claude-code`, `codex` and `antigravity`, whose
+  models the window offers for each agent; the main agent sets its own, and
+  with none set the window offers those it finds installed.
 
 Each launch gives each agent it starts its own copy of LangSlice's library,
 made anew from the LangSlice that runs, in `<agent folder>/library/langslice/`

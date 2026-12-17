@@ -35,7 +35,8 @@ COMMANDS = {
     "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N or JSON] "
     "[--stain TEXT] [--registration FILE] [--notes TEXT] [--cells JSON] (the last four per "
     "brain) [--tasks position,transform,nonlinear] [--instructions TEXT] "
-    "[--exports quint,dmc-brainmap,abba,qupath,fiji,napari]",
+    "[--exports quint,dmc-brainmap,abba,qupath,fiji,napari] "
+    "[--programs claude-code,codex,antigravity]",
     "assign": "give a brain to an agent (made when new): assign BRAIN --agent NAME "
     "[--model M] [--effort E]",
     "prepare": "make or continue each brain's job folder from the project",
@@ -88,6 +89,7 @@ def _parser(command: str) -> argparse.ArgumentParser:
         p.add_argument("--tasks")
         p.add_argument("--instructions")
         p.add_argument("--exports")
+        p.add_argument("--programs")
     elif command == "launch":
         p.add_argument("--agent", default="")
     elif command == "assign":
@@ -153,6 +155,8 @@ def _set(project: Project, args: argparse.Namespace) -> Project:
         asked["instructions"] = args.instructions
     if args.exports is not None:
         asked["exports"] = _listed(args.exports)
+    if args.programs is not None:
+        asked["programs"] = _listed(args.programs)
     return projects.set_project(project, **asked)
 
 

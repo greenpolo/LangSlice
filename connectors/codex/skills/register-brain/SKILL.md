@@ -52,7 +52,8 @@ window to look.
   and no project: find the images (look in the folders they name or
   describe; ask where they are only when you cannot find them), make the
   project in the experiment's own folder unless they name another (`new`),
-  `add` the images or folders (without `--brain` they
+  `set --programs codex` (the window then offers this program's models
+  for each agent), `add` the images or folders (without `--brain` they
   are grouped into proposed brains by the name before the section number,
   else by folder). Slide files that hold several sections (`.czi`, `.nd2`,
   `.lif`, `.vsi`, `.svs`, `.ndpi`, OME-Zarr, multi-image OME-TIFF) and QuPath

@@ -141,7 +141,13 @@ Changes made by an agent are highlighted briefly.
    one, or drag it to another agent or back to **Unassigned**, which leaves it
    out. **Add agent** creates another session. The default model and effort
    are the current session’s. Removing an agent leaves its brains
-   unassigned.
+   unassigned. The models offered are those of the project's agent programs
+   (Claude Code, Codex, Antigravity), which the main agent sets to its own;
+   with none set, those of the programs found installed (`claude`, `codex`,
+   `agy`). An installed Codex or Antigravity is asked for its models
+   (`codex debug models`, `agy models`); otherwise the window offers the ones
+   it knew at release. With no program set or found, the step asks which
+   agent the user uses; **Models from** changes the choice.
 4. **Review run.** Check the atlas, steps and assignments, the brains no
    agent has and the unsorted images, which the run leaves out. **Copy prompt**
    copies the instruction to send in Claude Code, Codex or Antigravity.
