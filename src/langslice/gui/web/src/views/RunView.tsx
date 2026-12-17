@@ -23,7 +23,8 @@ import { agentLabel } from '../panels/start/Agents';
 import { Stage, useBox, useDirector, type Box } from '../stage/Stage';
 import { Icon } from '../ui/Icon';
 import { DUR, EASE_OUT, LAYOUT_SPRING } from '../ui/motion';
-import { DeepZoom } from './DeepZoom';
+import { DeepZoomStage, type DeepZoomHandle } from '../stage/deepzoom/DeepZoomStage';
+import { useSectionTiles } from '../stage/sectionTiles';
 import { Journal } from './Journal';
 import './run.css';
 
@@ -443,19 +444,20 @@ function Sections({ job, box, onSection }: { job: number; box: Box | null; onSec
 // a fit (0). Review & export opens it with the review tools.
 function TakenSection({ job, id }: { job: number; id: string }) {
   const rows = useRun(s => s.rows);
-  const comments = useRun(s => s.comments);
   const row = rows.find(r => r.id === id);
   const [borders, setBorders] = useState(true);
   const [opacity, setOpacity] = useState(OPACITY.initial);
   const [names, setNames] = useState(true);
-  const [fit, setFit] = useState(0);
+  const zoom = useRef<DeepZoomHandle>(null);
+  const { source, outlines, problem } = useSectionTiles(job, id, row?.render_key);
+  const fit = () => zoom.current?.fit(true);
   useEffect(() => { look({ section: id, shown: [id] }); }, [id]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest('input, textarea, select, dialog')) return;
       if (e.key === 'b' || e.key === 'B') setBorders(v => !v);
       else if (e.key === 'n' || e.key === 'N') setNames(v => !v);
-      else if (e.key === '0') setFit(n => n + 1);
+      else if (e.key === '0') zoom.current?.fit(true);
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -471,15 +473,15 @@ function TakenSection({ job, id }: { job: number; id: string }) {
           <input type="range" className="opacity" min={OPACITY.min} max={1} step={0.05} value={opacity} disabled={!borders}
             aria-label="Border opacity" onChange={e => setOpacity(Number(e.target.value))} />
           <button type="button" className="ghost-button" aria-pressed={names} onClick={() => setNames(v => !v)} title="Region names on hover (N)">Names</button>
-          <button type="button" className="ghost-button" onClick={() => setFit(n => n + 1)} title="Fit the section (0)">Fit</button>
+          <button type="button" className="ghost-button" onClick={fit} title="Fit the section (0)">Fit</button>
           <button type="button" className="ghost-button" onClick={() => go({ tab: 'review', section: id })}>Review</button>
         </span>
       </header>
       <div className="taken-zoom">
-        {row
-          ? <DeepZoom job={job} id={id} renderKey={row.render_key} comments={comments.filter(c => c.section === id)}
-            borders={borders} opacity={opacity} names={names} commenting={false} fit={fit} onCommented={() => undefined} />
-          : <p className="stage-loading" role="status">Loading the section…</p>}
+        {problem
+          ? <p className="stage-loading" role="status">{problem}</p>
+          : <DeepZoomStage ref={zoom} source={source} outlines={outlines} borders={borders} opacity={opacity}
+            names={names} label={`Section ${short(id)}`} />}
       </div>
     </motion.div>
   );

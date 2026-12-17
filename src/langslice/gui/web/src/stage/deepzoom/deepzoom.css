@@ -1,0 +1,26 @@
+/* The deep-zoom stage: the picture's and the borders' canvases stacked in the surface that
+   takes the gestures, the parent's overlays above it (they take the pointer only where they
+   ask to), the region tip and the scale bar. */
+.dz { position: relative; width: 100%; height: 100%; overflow: hidden; touch-action: none; }
+.dz-surface { position: absolute; inset: 0; cursor: grab; outline: none; }
+.dz-surface.dragging { cursor: grabbing; }
+.dz-surface:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.dz-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.dz-over { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+
+.dz-tip {
+  position: absolute; left: 0; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 1px;
+  max-width: 340px; padding: 4px 9px 5px; background: var(--panel); border: 1px solid var(--tract);
+  border-radius: var(--radius-sm); color: var(--text); font-size: var(--size-sm); pointer-events: none;
+}
+.dz-tip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dz-tip-name b { color: var(--name); font-weight: var(--weight-strong); margin-right: 4px; }
+.dz-tip-path { color: var(--muted); font-size: var(--size-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dz-tip-path .shown { color: var(--text); }
+
+.dz-scale {
+  position: absolute; left: 12px; bottom: 12px; z-index: 2; display: flex; flex-direction: column; gap: 4px;
+  padding: 6px 8px 4px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--text); font-size: var(--size-xs); font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.dz-scale-line { height: 2px; border-radius: 1px; background: currentColor; transition: width 120ms linear; }

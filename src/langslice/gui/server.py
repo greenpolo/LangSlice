@@ -37,7 +37,7 @@ from langslice.gui.pictures.render import (
     UnknownSection,
     edge_px,
 )
-from langslice.gui.pictures.tiles import NoTile, TileLayer
+from langslice.gui.pictures.tiles import NoTile
 from langslice.gui.watch.comments import CommentRow, CommentWatch
 from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.pointing import first_paragraph, pointed
@@ -73,9 +73,8 @@ _RENDER = re.compile(r"jobs/(\d+)/render/(overlay|thumb)/([^/]+)")
 _ATLAS = re.compile(r"jobs/(\d+)/render/atlas/(\d+)")
 _EXPORT = re.compile(r"jobs/(\d+)/export(/reveal)?")
 _TILED = re.compile(r"jobs/(\d+)/tiles/([^/]+)")
-_TILE = re.compile(r"jobs/(\d+)/tiles/([^/]+)/(\d+)/(\d+)_(\d+)\.(jpg|webp)")
-_REGION = re.compile(r"jobs/(\d+)/tiles/([^/]+)/region")
-TILE_TYPES = {TileLayer.PIXELS: "image/jpeg", TileLayer.BORDERS: CUTOUT_TYPE}
+_TILE = re.compile(r"jobs/(\d+)/tiles/([^/]+)/(\d+)/(\d+)_(\d+)\.jpg")
+_OUTLINES = re.compile(r"jobs/(\d+)/tiles/([^/]+)/outlines")
 _PROJECT = re.compile(r"projects/(\d+)(/run|/thumb)?")
 _PROJECT_EDIT = re.compile(r"projects/(\d+)/edit")
 PROJECT_POSTS = frozenset({"projects/new"})
@@ -145,7 +144,7 @@ class GuiServer:
             (_ATLAS, self._atlas),
             (_EXPORT, self._export_state),
             (_TILE, self._tile),
-            (_REGION, self._region),
+            (_OUTLINES, self._outlines),
             (_TILED, self._tiled),
         )
         owner = self
@@ -425,22 +424,19 @@ class GuiServer:
     def _tile(
         self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
     ) -> Answer:
-        """One tile of a section's pyramid: its pixels (``.jpg``) or its borders (``.webp``)."""
+        """One tile of a section's pyramid, its pixels as a JPEG."""
         renderer = self._renderer(watcher)
-        layer = TileLayer(match[6])
         draw = partial(
-            renderer.tile, unquote(match[2]), int(match[3]), int(match[4]), int(match[5]), layer
+            renderer.tile, unquote(match[2]), int(match[3]), int(match[4]), int(match[5])
         )
-        return self._drawn(draw, TILE_TYPES[layer])
+        return self._drawn(draw)
 
-    def _region(
-        self, watcher: JobWatcher, match: re.Match[str], query: dict[str, list[str]]
+    def _outlines(
+        self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
     ) -> Answer:
-        """The atlas structure at ``x``, ``y`` (fractions of a section's overlay), ``{}`` off it."""
+        """A section's atlas borders as vector rings over its pyramid, for the Review tab."""
         renderer = self._renderer(watcher)
-        x, y = float(query.get("x", [""])[0]), float(query.get("y", [""])[0])
-        found = partial(renderer.region, unquote(match[2]), x, y)
-        return self._drawn_json(lambda: asdict(region) if (region := found()) else {})
+        return self._drawn_json(partial(renderer.outlines, unquote(match[2])))
 
     def _drawn_json(self, made: Callable[[], object]) -> Answer:
         """Answer with what *made* returns as JSON, or why it could not be made."""

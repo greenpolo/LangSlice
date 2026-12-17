@@ -29,18 +29,21 @@ Node. The user's page is `docs/developers/gui.md`.
 - `pictures/`: the pictures the window shows, drawn from the core's layers
   (`render.py` queues and keeps them; the overlay as parts `parts.py`; the
   thumbnails and the dark and paper looks `drawing.py`), Review's deep-zoom
-  tiles (`tiles.py`, over `core/pictures/tiles.py`), and the thumbnails of a
-  project's image files (`files.py`).
+  tiles (`tiles.py`, over `core/pictures/tiles.py`) and the atlas borders over
+  them as vector rings (`outlines.py`), and the thumbnails of a project's
+  image files (`files.py`).
 - `forms/`: the Setup page's edits and choices (`projects.py`), the models
   of the agent programs the Agents step offers (`models.py`), what the
   person is looking at, written for the agent (`looking.py`), and the
   exports.
 - `web/src/`: `data/` (the polled stores, `run.ts` for jobs and `projects.ts`
   for projects, and the picture loader), `ui/`
-  (controls, motion, the sheet dialog, the window's CSS), `stage/` (the
-  section pictures and the grid of a brain's sections), `views/` (Viewer and
-  the Run tab `RunView`, Journal, the lightbox, ReviewTab and its
-  OpenSeadragon viewer DeepZoom), `panels/` (Projects, Start, Export).
+  (controls, motion, the sheet dialog, the window's CSS), `stage/` (what the views share: the
+  section pictures, the grid of a brain's sections, and `deepzoom/`, the deep-zoom stage: a
+  framework-free engine (WebGL2 tiles, camera, gestures, the border rings packed in a worker
+  and stroked as vectors, the region under the pointer) and its React wrapper
+  `DeepZoomStage`), `views/` (Viewer, the Run tab `RunView`, Journal, the lightbox, ReviewTab
+  and its section viewer DeepZoom, on the deep-zoom stage), `panels/` (Projects, Start, Export).
 - The page computes nothing the library knows: a project's problems,
   section names and handoff line, the export formats and a brain's progress
   all come from the server.

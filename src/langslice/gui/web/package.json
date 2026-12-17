@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "The LangSlice window's page, built into ../static (index.html, ui.js, ui.css).",
+  "description": "The LangSlice window's page, built into ../static (index.html, ui.js, ui-outlines.js, ui.css).",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "motion": "14.14.0",
-    "openseadragon": "6.1.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

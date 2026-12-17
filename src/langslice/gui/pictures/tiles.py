@@ -3,32 +3,21 @@
 The page asks for a section's pyramid (``GET jobs/<n>/tiles/<section>``), then for each tile it
 shows at a level of it, as OpenSeadragon counts levels: level ``max_level`` is the pyramid's full
 size, each level below it half the one above, every level cut into :data:`TILE_PX` squares from its
-top left. A tile is the section's pixels (JPEG) or the atlas borders over them (WebP with alpha),
-both drawn by :class:`langslice.core.pictures.tiles.SectionTiles`."""
+top left. A tile is the section's pixels as a JPEG, drawn by
+:class:`langslice.core.pictures.tiles.SectionTiles`; the atlas borders over them are vector rings
+(:mod:`langslice.gui.pictures.outlines`) the page draws itself."""
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
-from enum import StrEnum
-
-import numpy as np
-from PIL import Image
+from dataclasses import dataclass
 
 from langslice.core.pictures.tiles import Pyramid, TileBox
 from langslice.core.sections.tissue import SLIDE
-from langslice.gui.pictures.drawing import PAGE, STAGE, BorderInk, Rgb
-from langslice.gui.pictures.parts import border_layer
+from langslice.gui.pictures.drawing import Rgb
 
 TILE_PX = 512
 BASE_EDGE_PX = 1024
-
-
-class TileLayer(StrEnum):
-    """What a tile shows, by the extension the page asks for."""
-
-    PIXELS = "jpg"
-    BORDERS = "webp"
 
 
 @dataclass(frozen=True)
@@ -99,10 +88,3 @@ def tile_box(pyramid: Pyramid, level: int, col: int, row: int) -> TileBox:
 def is_bright(fill: Rgb) -> bool:
     """Whether a slide of ground *fill* is bright."""
     return sum(fill) / 3 > SLIDE.bright_median
-
-
-def border_tile(coverage: np.ndarray, bright: bool) -> Image.Image:
-    """The borders' *coverage* as RGBA in the window's border ink, at full strength: the page sets
-    their opacity."""
-    ink: BorderInk = PAGE.lines if bright else STAGE.ink
-    return border_layer(coverage, replace(ink, strength=1.0, small_floor=1.0))
