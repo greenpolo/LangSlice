@@ -28,21 +28,6 @@ logger = logging.getLogger(__name__)
 
 OPEN_MAX_VIEW_EDGE = 1 << 15
 
-VIEWER_KEY = "viewer"
-
-
-def job_viewer(layout: JobLayout) -> str:
-    """The job's viewer for the agent CLI's pictures (``job.json`` ``viewer``), else
-    :data:`langslice.core.pictures.opening.DEFAULT_VIEWER`.
-    """
-    from langslice.core.pictures.opening import DEFAULT_VIEWER, VIEWER_LIMITS
-
-    try:
-        held = (read_job_file(layout) or {}).get(VIEWER_KEY)
-    except (OSError, ValueError):
-        held = None
-    return held if held in VIEWER_LIMITS else DEFAULT_VIEWER
-
 
 class NoJob(LookupError):
     """The folder holds no job (and is no image folder with one beside it)."""
@@ -114,7 +99,6 @@ class Opened:
 
     job: Job
     door: str = "library"
-    viewer: str | None = None
     _box: ToolBox | None = field(default=None, repr=False)
 
     @property
@@ -129,12 +113,13 @@ class Opened:
 
     @property
     def max_view_edge(self) -> int:
-        """Largest picture a call may ask for: the viewer's, or :data:`OPEN_MAX_VIEW_EDGE`."""
-        if self.viewer is None:
-            return OPEN_MAX_VIEW_EDGE
-        from langslice.core.pictures.opening import VIEWER_LIMITS
+        """Largest picture a call may ask for: Claude's on the agent CLI, else
+        :data:`OPEN_MAX_VIEW_EDGE`."""
+        if self.door == "cli":
+            from langslice.core.pictures.opening import CLAUDE_MAX_VIEW_EDGE
 
-        return VIEWER_LIMITS[self.viewer][1]
+            return CLAUDE_MAX_VIEW_EDGE
+        return OPEN_MAX_VIEW_EDGE
 
     def tools(self) -> ToolBox:
         """The verbs this job's spec has, as the tool door builds them, with the gates off, the
@@ -162,7 +147,7 @@ class Opened:
 
 
 def _opened(job: Job, door: str) -> Opened:
-    return Opened(job, door=door, viewer=job_viewer(job.layout) if door == "cli" else None)
+    return Opened(job, door=door)
 
 
 def open_folder(
@@ -176,7 +161,7 @@ def open_folder(
     """Open the job *path* names (:func:`find`) as it stands on disk.
 
     *persist* False opens it read-only: nothing is written, the reference card included. *door*
-    ``cli`` words the declarations for the CLI and caps its pictures at the job's viewer's.
+    ``cli`` words the declarations for the CLI and caps its pictures at Claude's size.
     """
     folder = find(path)
     spec = read_spec(folder)

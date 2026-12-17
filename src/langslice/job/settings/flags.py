@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -84,13 +84,6 @@ COMMAND_ONLY: tuple[Flag, ...] = (
         help="The user's notes for this job (job.json), which every door "
         "gives the registration agent",
     ),
-    Flag(
-        flag="--viewer",
-        dest="viewer",
-        group="init",
-        help="Which model reads the pictures (job.json; default claude): it "
-        "sets their largest size",
-    ),
 )
 
 
@@ -154,40 +147,22 @@ def all_flags(group: FlagGroup) -> list[Flag]:
     return [*own, *(flag for flag in COMMAND_ONLY if flag.group == group)]
 
 
-def add_flags(
-    parser: argparse.ArgumentParser,
-    group: FlagGroup,
-    *,
-    choices: Mapping[str, Sequence[str]] | None = None,
-) -> None:
-    """Add one group's flags to a command's parser.
-
-    *group* says which commands' flags (:data:`FlagGroup`); *choices* gives the values of a flag
-    that the command knows and the spec does not, by spelling (``--viewer``'s viewers).
-    """
-    known = choices or {}
+def add_flags(parser: argparse.ArgumentParser, group: FlagGroup) -> None:
+    """Add one group's flags (:data:`FlagGroup`) to a command's parser."""
     for flag in all_flags(group):
-        values = _values(known.get(flag.flag), flag)
-        _add(parser, flag, values)
+        _add(parser, flag, _values(flag))
 
 
-def flag_rows(
-    groups: Sequence[FlagGroup],
-    *,
-    choices: Mapping[str, Sequence[str]] | None = None,
-) -> list[dict[str, Any]]:
+def flag_rows(groups: Sequence[FlagGroup]) -> list[dict[str, Any]]:
     """Return the flags of some groups as data, from the walk :func:`add_flags` reads.
 
     Per flag: ``flag``, ``help``, ``default``, ``choices``, ``takes_value`` and ``metavar``.
     """
-    known = choices or {}
     rows: list[dict[str, Any]] = []
     for group in groups:
         for flag in all_flags(group):
             switch = flag.switch
-            values = (
-                None if switch or flag.action == "append" else _values(known.get(flag.flag), flag)
-            )
+            values = None if switch or flag.action == "append" else _values(flag)
             rows.append(
                 {
                     "flag": flag.flag,
@@ -279,10 +254,9 @@ def _default(flag: Flag) -> Any:
     return flag.default
 
 
-def _values(listed: Sequence[str] | None, flag: Flag) -> list[str] | None:
+def _values(flag: Flag) -> list[str] | None:
     """Return the values argparse accepts for a flag; None: any."""
-    chosen = listed if listed is not None else flag.choices
-    return None if chosen is None else list(chosen)
+    return None if flag.choices is None else list(flag.choices)
 
 
 def _add(parser: argparse.ArgumentParser, flag: Flag, values: list[str] | None) -> None:

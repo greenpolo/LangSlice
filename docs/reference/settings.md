@@ -55,7 +55,7 @@ and discards its work.
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
 | [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
 | [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
-| [`notes`, `viewer`](#notes-and-viewer) | none, `claude` | Saved in `job.json` beside the spec |
+| [`notes`](#notes) | none | Saved in `job.json` beside the spec |
 
 ## Atlas and plane
 
@@ -260,7 +260,6 @@ placement.
 | `image_resolution` | `auto` | `--image-resolution` | Long edge of the pictures the agent is shown: `low` 256 px opening tiles and 512 px later pictures; `medium` 384 and 768; `high` 512 and 1024; `auto` opens at 512 and draws later pictures at 1024 unless the agent chooses each picture's size (`resolution`), from 128 px up to its model's largest image. |
 | `preprocess` | `auto` | `--preprocess auto|none` | How each section's `preprocessed` image is made: `auto` blends the channels with local contrast enhancement; `none` takes the file as read, in gray. |
 | `force_view` | off | `--force-view` | The tools that change the registration always return their picture: their `view` argument is not offered. |
-| `host_preprocessing` | none | (hosts only) | `{"mode": "auto"}`: the automatic blend for snapshots sent one page per channel; none: the file through `preprocess`. |
 
 None of these changes your image files. Picture size changes only what the
 agent sees. `preprocessed` is the image the agent sees first
@@ -288,17 +287,11 @@ chooses the model.
 | `job_dir` | `<images>/langslice` | `--job-dir PATH` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
 | `resume` | on | `--no-resume` | Continue the job in the folder. Off: start over. |
 
-## Notes and viewer
+## Notes
 
-Two keys of `job.json` sit beside the spec rather than in it.
-
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `notes` | none | `--notes TEXT` (`init` only) | Your notes for the job, given to the registration agent by every door. |
-| `viewer` | `claude` | `--viewer claude|codex|openai` (`init` only) | Which model reads the agent CLI's pictures; it sets their largest size (2000 px for Claude, 2048 px for Codex and OpenAI). |
-
-Write your instructions for the agent in `notes`. Give `--viewer codex` when
-a Codex agent works through the command line.
+`notes` in `job.json` sits beside the spec rather than in it: your notes for
+the job, given to the registration agent by every door (`--notes TEXT`,
+`init` only).
 
 ## The machine
 

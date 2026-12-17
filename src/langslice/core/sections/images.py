@@ -243,9 +243,6 @@ def compact_recipe(recipe: Mapping[str, Any]) -> dict[str, Any]:
 
 def opening_source(settings: ImageSettings) -> dict[str, Any]:
     """The ``source`` of the opening ``preprocessed`` entry for a job of *settings*."""
-    host = settings.host_preprocessing
-    if host is not None:
-        return {"opening": "host", "settings": dict(host)}
     if settings.preprocess == "auto":
         return {"opening": "adaptive"}
     return {"opening": "plain"}
@@ -269,7 +266,7 @@ def opening_render(ws: Workspace, section_id: str) -> Image.Image:
     source, _factor = ws.working_source(section_id)
     image = source
     settings = ws.settings
-    if settings.preprocess == "auto" and settings.host_preprocessing is None:
+    if settings.preprocess == "auto":
         image = adaptive_preprocess(source)
     return image.convert("L")
 
