@@ -664,6 +664,70 @@ class GridSampler:
         return self.to_native.transform_points(self.grid.index_grid(r0, r1)[:, c0:c1])
 
 
+@dataclass(frozen=True)
+class SectionLabels:
+    """One section's labels on one grid (the file resized to ``grid_size``), without its
+    coordinates: ``labels`` (rows, cols) uint32 atlas ids, 0 outside the atlas volume, and
+    ``left`` (rows, cols) bool, the pixels in the animal's left hemisphere, as
+    :class:`SectionMaps` places them."""
+
+    section_id: str
+    grid_size: tuple[int, int]
+    um_per_px: float
+    labels: np.ndarray
+    left: np.ndarray
+
+
+def section_labels(
+    workspace: Workspace,
+    frame: SectionFrame,
+    warp: DeformableRecord | None,
+    *,
+    size: tuple[int, int] | None = None,
+) -> SectionLabels:
+    """The section's :class:`SectionLabels` on its working copy's grid, or with *size*
+    ``(width, height)`` on the file resized to it: the labels and hemispheres of
+    :func:`section_maps`, without holding its coordinates. Each tile's hemispheres are found as
+    it is placed when the atlas splits them at the midline (:attr:`AtlasPlanes.splits_at_midline`);
+    otherwise the coordinates are kept and every pixel is split at once, as the split depends on
+    all of them."""
+    width, height = (int(n) for n in (size or frame.working_size))
+    sampler = GridSampler(frame, warp, (width, height))
+    resolution = np.asarray(frame.atlas["resolution_um"], dtype=np.float64)
+    hemispheres = AtlasPlanes.at(workspace.atlas, "coronal", 0.0)
+    by_tile = hemispheres.splits_at_midline
+    coords = None if by_tile else np.empty((height, width, 3), dtype=np.float32)
+    labels = np.empty((height, width), dtype=np.uint32)
+    left = np.zeros((height, width), dtype=bool)
+
+    def fill(box: tuple[int, int, int, int]) -> None:
+        r0, r1, c0, c1 = box
+        um, ids = frame.place(sampler.native(r0, r1, c0, c1))
+        labels[r0:r1, c0:c1] = ids
+        if coords is not None:
+            coords[r0:r1, c0:c1] = um
+            return
+        inside = ids > 0
+        if inside.any():
+            points = um[inside].astype(np.float32)
+            voxels = np.divide(points, resolution, dtype=np.float64).T
+            left[r0:r1, c0:c1][inside] = hemispheres.left_of_voxels(voxels)
+
+    run_tiles(fill, tile_boxes(width, height))
+    inside = labels > 0
+    if coords is not None and inside.any():
+        points = np.compress(inside.ravel(), coords.reshape(-1, 3), axis=0)
+        voxels = np.divide(points, resolution, dtype=np.float64).T
+        left[inside] = hemispheres.left_of_voxels(voxels)
+    return SectionLabels(
+        section_id=frame.section_id,
+        grid_size=(width, height),
+        um_per_px=frame.grid_um_per_px((width, height)),
+        labels=labels,
+        left=left,
+    )
+
+
 def section_maps(
     workspace: Workspace,
     frame: SectionFrame,
