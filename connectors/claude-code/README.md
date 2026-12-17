@@ -4,8 +4,8 @@ Registers histology sections to a BrainGlobe atlas from Claude Code, on the
 user's own Claude subscription (LangSlice never handles Claude credentials).
 The plugin is skills for the normal Claude Code session plus registration
 subagents that each register the brains a project gives them. It bundles LangSlice's MCP
-server (`.mcp.json`: the `langslice` executable with `mcp`, the server
-Claude Desktop uses, [`docs/agents/mcp.md`](../../docs/agents/mcp.md)), and
+server (`.mcp.json`: `langslice mcp`,
+[`docs/agents/mcp.md`](../../docs/agents/mcp.md)), and
 the skills use the `langslice job` command line to set a job up and check it
 ([`docs/agents/cli.md`](../../docs/agents/cli.md)). A registration subagent
 never runs `langslice job`: it registers with the MCP tools and scripts of
@@ -16,7 +16,7 @@ its own.
 LangSlice itself must be installed first (the conda environment of
 `environment.yml`). Claude Code must then find `langslice` on PATH: the MCP server runs `langslice mcp`, the hook runs
 `langslice`, and the skills run `langslice job`.
-Claude Desktop reads PATH from the login shell (`$SHELL -ilc`) on macOS and
+The Claude desktop app reads PATH from the login shell (`$SHELL -ilc`) on macOS and
 Linux, and from the user and system environment variables on Windows.
 
 In the Claude desktop app: Customize > Plugins > Add > Add marketplace >
