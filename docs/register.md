@@ -8,7 +8,7 @@ Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org))
 You talk to one agent, the **main agent**, in Claude Code, Antigravity or
 Codex. It sets the project up with you, starts the registration, checks the
 results and exports them. The registration itself is done by **LangSlice
-agents**: subagents the main agent launches, each registering its brains in its
+agents**: [subagents](https://code.claude.com/docs/en/sub-agents) the main agent launches, each registering its brains in its
 own folder, several at once.
 
 <figure class="ls-diagram">
