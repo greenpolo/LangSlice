@@ -156,7 +156,7 @@ export function chooseJob(index: number) {
   chosen = true;
   select(index);
 }
-function select(index: number) {
+function select(index: number | null) {
   if (state.job === index) return;
   watch = { cursor: 0, gen: 0, sv: -1 };
   claims = new Map(); loose = new Map();
@@ -164,6 +164,7 @@ function select(index: number) {
     job: index, status: '', sentence: '', model: '', rows: [], loaded: false, focus: null,
     focusCall: null, focusAt: 0, calls: [], words: null, axis: null, strip: null, unreadable: null, comments: [], log: [], seen: [], header: {},
   });
+  if (index === null) return;
   const params = new URLSearchParams(location.hash.slice(1));
   params.set('job', String(index));
   history.replaceState(null, '', '#' + params.toString());
@@ -172,6 +173,7 @@ function select(index: number) {
 }
 function pickJob(all: Job[]) {
   const jobs = allowed ? all.filter(j => allowed!.has(j.index)) : all;
+  if (allowed && state.job !== null && !allowed.has(state.job)) select(null);
   if (!jobs.length) return;
   const known = (i: number) => jobs.some(j => j.index === i);
   if (state.job === null && named !== null && known(named)) { chosen = true; select(named); return; }

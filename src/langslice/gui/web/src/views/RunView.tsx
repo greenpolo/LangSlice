@@ -16,7 +16,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { look, lookAway } from '../data/looking';
-import { go } from '../data/nav';
 import { naturalCompare, useProjects } from '../data/projects';
 import { chooseJob, short, useRun, type Call, type Job, type Progress, type Row } from '../data/run';
 import { agentLabel } from '../panels/start/Agents';
@@ -26,6 +25,7 @@ import { DUR, EASE_OUT, LAYOUT_SPRING } from '../ui/motion';
 import { DeepZoomStage, type DeepZoomHandle } from '../stage/deepzoom/DeepZoomStage';
 import { useSectionTiles } from '../stage/sectionTiles';
 import { Journal } from './Journal';
+import { openReview } from './ReviewTab';
 import './run.css';
 
 const DWELL_MS = 2200;     // a group of pictures stays at least this long before the next
@@ -47,7 +47,14 @@ const TRAY_H = 172;        // the seen tray's height with its margin, kept clear
 // chose is not left for the agent's until they return to the agent view.
 let carried: Taken = null;
 let personChose = false;
-export const takeCarried = (): Taken => { const t = carried; carried = null; return t; };
+// A Viewer that starts with nothing carried (the person came back from another tab) shows
+// the agent's view, so it follows the agent again.
+export const takeCarried = (): Taken => {
+  const t = carried;
+  carried = null;
+  if (!t) personChose = false;
+  return t;
+};
 
 export function RunView({ taken, onTake, onPictures }: {
   taken: Taken; onTake: (taken: Taken) => void; onPictures: (items: Shown[], start: number) => void;
@@ -115,7 +122,7 @@ export function RunView({ taken, onTake, onPictures }: {
           <motion.aside key="sheet" className="activity-sheet" aria-label="Activity"
             initial={{ x: '102%' }} animate={{ x: 0 }} exit={{ x: '102%' }} transition={{ duration: DUR.enter, ease: EASE_OUT }}>
             <button type="button" className="ghost-button sheet-close" aria-label="Close activity" onClick={() => setSheet(false)}><Icon name="close" size={15} /></button>
-            <Journal onPictures={onPictures} onSection={id => go({ tab: 'review', section: id })} />
+            <Journal onPictures={onPictures} onSection={id => openReview(job, id)} />
           </motion.aside>
         )}
       </AnimatePresence>
@@ -414,7 +421,7 @@ function Voice({ voiceRef, scene }: { voiceRef: (el: HTMLDivElement | null) => v
 function doingLine(scene: Scene, done: boolean, sentence: string): { text: string; clock?: string; error?: string; busy: boolean } {
   if (done) return { text: 'Submitted', busy: false };
   const e = scene.editor;
-  if (e?.diff) return { text: `Changing ${e.file || 'a file'}`, busy: true };
+  if (e?.diff && e.running) return { text: `Changing ${e.file || 'a file'}`, busy: true };
   if (e?.running) return { text: `Running ${e.file || 'a script'}`, clock: clock((scene.now - (e.seenAt ?? scene.now)) / 1000), busy: true };
   const n = scene.pictures.length;
   const lookedAt = scene.groupAt && scene.now - scene.groupAt < LOOKING_MS && (!scene.running || (scene.running.seenAt ?? 0) <= scene.groupAt)
@@ -422,7 +429,7 @@ function doingLine(scene: Scene, done: boolean, sentence: string): { text: strin
   if (n && lookedAt) return { text: n === 1 ? 'Looking at a picture' : `Looking at ${n} pictures`, busy: true };
   const r = scene.running;
   if (r) return { text: r.title, clock: clock((scene.now - (r.seenAt ?? scene.now)) / 1000), busy: true };
-  if (e) return { text: `Ran ${e.file || 'a script'}`, error: e.failed ? 'it failed' : undefined, busy: false };
+  if (e) return { text: e.diff ? `Changed ${e.file || 'a file'}` : `Ran ${e.file || 'a script'}`, error: e.failed ? 'it failed' : undefined, busy: false };
   return { text: sentence || 'Waiting for the agent', busy: false };
 }
 
@@ -510,7 +517,7 @@ function TakenSection({ job, id }: { job: number; id: string }) {
             aria-label="Border opacity" onChange={e => setOpacity(Number(e.target.value))} />
           <button type="button" className="ghost-button" aria-pressed={names} onClick={() => setNames(v => !v)} title="Region names on hover (N)">Names</button>
           <button type="button" className="ghost-button" onClick={fit} title="Fit the section (0)">Fit</button>
-          <button type="button" className="ghost-button" onClick={() => go({ tab: 'review', section: id })}>Review</button>
+          <button type="button" className="ghost-button" onClick={() => openReview(job, id)}>Review</button>
         </span>
       </header>
       <div className="taken-zoom">
@@ -602,7 +609,7 @@ export function FollowJobs({ taken }: { taken: boolean }) {
     const before = was.current;
     was.current = { job, status };
     if (!before || before.job !== job) left.current = false;
-    else if (before.status !== 'Submitted' && before.status !== 'Failed' && (status === 'Submitted' || status === 'Failed')) left.current = true;
+    else if (before.status && before.status !== 'Submitted' && before.status !== 'Failed' && (status === 'Submitted' || status === 'Failed')) left.current = true;
     if (taken || personChose || !jobs || !left.current) return;
     const next = shownJobs(jobs).filter(j => j.index !== job && j.status === 'Running')
       .sort((a, b) => (b.changed_at ?? 0) - (a.changed_at ?? 0))[0];

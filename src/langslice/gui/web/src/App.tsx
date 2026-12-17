@@ -49,9 +49,9 @@ export function App() {
   const standalone = (page === 'viewer' || page === 'review') && !projectMode;
   const tabs = projectMode ? (['start', 'viewer', 'review'] as const) : standalone ? (['viewer', 'review'] as const) : [];
   const started = run && Object.values(run.brains).some(b => b.job !== null);
-  const projectJobs = projectIndex !== null && run
+  const projectJobs = projectIndex === null ? null : run
     ? Object.values(run.brains).flatMap(b => (b.job == null ? [] : [b.job])).sort((a, b) => a - b).join(',')
-    : null;
+    : '';
   useEffect(() => { onlyJobs(projectJobs === null ? null : projectJobs.split(',').filter(Boolean).map(Number)); }, [projectJobs]);
   const showViewer = page === 'viewer' && (standalone || (run && Object.values(run.brains).some(b => b.job !== null && b.job === job)));
   const [inspecting, setInspecting] = useState(false);

@@ -290,6 +290,50 @@ def test_the_pictures_a_claude_agent_saw_are_kept(tmp_path: Path) -> None:
     assert words.seen.get(1) is not None
 
 
+def _claude_turn(call: str, given: dict[str, object], text: str = "") -> str:
+    content: list[dict[str, object]] = [{"type": "text", "text": text}] if text else []
+    tool = "start_job" if "image_folder" in given else "place"
+    content.append(
+        {"type": "tool_use", "id": call, "name": f"mcp__langslice__{tool}", "input": given}
+    )
+    stamp = "2026-12-13T10:00:05.000Z"
+    message = {"model": "claude-opus-5-5", "content": content}
+    return _line({"type": "assistant", "timestamp": stamp, "message": message})
+
+
+def _claude_result(call: str, text: str) -> str:
+    block = {"type": "tool_result", "tool_use_id": call, "content": text}
+    stamp = "2026-12-13T10:00:05.000Z"
+    return _line({"type": "user", "timestamp": stamp, "message": {"content": [block]}})
+
+
+def test_a_claude_brain_goes_by_the_name_start_job_gave_it(tmp_path: Path) -> None:
+    one, two = _job(tmp_path / "a", "mouse1"), _job(tmp_path / "b", "mouse1")
+    projects = tmp_path / "projects" / "p"
+    projects.mkdir(parents=True)
+    lines = [
+        _claude_turn("t0", {"image_folder": str(one)}),
+        _claude_result("t0", "Brain mouse1 opened: 3 sections"),
+        _claude_turn("t1", {"image_folder": str(two)}),
+        _claude_result("t1", "Brain mouse1-2 opened: 3 sections"),
+        _claude_turn("t2", {"brain": "mouse1-2"}, "On the second brain."),
+        _claude_result("t2", "placed"),
+        _claude_turn("t3", {"brain": "mouse1"}, "Back on the first."),
+        _claude_result("t3", "placed"),
+    ]
+    (projects / "session.jsonl").write_text("".join(lines), encoding="utf-8")
+    for job, said, ended in (
+        (one, "Back on the first.", "t3"),
+        (two, "On the second brain.", "t2"),
+    ):
+        records = TranscriptWords(tmp_path / "projects", clock=lambda: 100.0).read(
+            job, None, until=2e9
+        )
+        assert [r["text"] for r in records if r["kind"] == "model" and "text" in r] == [said]
+        ends = [r["id"] for r in records if r["kind"] == "agent_call_end"]
+        assert ended in ends and ({"t2", "t3"} - {ended}).isdisjoint(ends)
+
+
 def test_a_gpt_model_id_reads_as_its_name() -> None:
     assert shown_model("gpt-6.3-astra") == "GPT-6.3 Astra"
     assert shown_model("Claude Opus 5.5") == "Claude Opus 5.5"

@@ -24,6 +24,13 @@ const OPACITY = { initial: 0.85, min: 0.15 };
 // agent from brain to brain, so coming back here returns to the brain and section left.
 const kept = { job: null as number | null, section: '', borders: true, names: true, opacity: OPACITY.initial };
 
+// Open this tab on a section of a job (the Run tab's Review): what the person asked for wins
+// over the brain reviewed last.
+export function openReview(job: number | null, section: string) {
+  if (job !== null) Object.assign(kept, { job, section });
+  go({ tab: 'review', section });
+}
+
 export function ReviewTab({ projectMode }: { projectMode: boolean }) {
   const nav = useNav();
   const job = useRun(s => s.job);

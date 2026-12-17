@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -24,6 +23,7 @@ from langslice.gui.watch.transcripts import (
     EARLY_S,
     LATE_S,
     MAX_CANDIDATES,
+    OPENED,
     SEARCH_S,
     brain_names,
     first_call_at,
@@ -46,7 +46,6 @@ CALLS = frozenset({"custom_tool_call", "function_call"})
 OUTPUTS = frozenset({"custom_tool_call_output", "function_call_output"})
 FAILED_WORDS = ("Script failed", "Error:", "error:")
 COMMAND_MAX = 4000
-OPENED = re.compile(r"Brain (.+?) opened: ")
 
 
 def session_roots(job_folder: Path) -> list[Path]:

@@ -64,7 +64,7 @@ export function geometry(n: number, box: Box, aspect = ASPECT): Geometry {
     const left = (box.width - (inLine * w + (inLine - 1) * GAP)) / 2;
     places.push({ x: Math.round(left + (i % best.cols) * (w + GAP)), y: Math.round(top + line * (tileH + GAP)) });
   }
-  return { cols: best.cols, width: w, height: h, edge: snapEdge(w), named, places };
+  return { cols: best.cols, width: w, height: h, edge: snapEdge(Math.max(w, h)), named, places };
 }
 
 export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
