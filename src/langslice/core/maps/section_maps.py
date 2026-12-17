@@ -522,10 +522,13 @@ def section_maps(
     *,
     full_resolution: bool = False,
     size: tuple[int, int] | None = None,
+    with_residual: bool = True,
 ) -> SectionMaps:
     """The section's coordinate, label and residual maps (:class:`SectionMaps`) on
     its working copy's grid, with *full_resolution* on the file's own pixels, or
-    with *size* ``(width, height)`` on the file resized to it.
+    with *size* ``(width, height)`` on the file resized to it. Without *with_residual* the
+    residual is left out (None, as without a deformation), which a caller that reads only the
+    coordinates and labels does not pay for.
     """
     if size is None:
         size = frame.file_size if full_resolution else frame.working_size
@@ -537,7 +540,11 @@ def section_maps(
     back = (frame.to_native() @ AffineTransform(grid.affine)).inverse()
     coords = np.empty((height, width, 3), dtype=np.float32)
     labels = np.empty((height, width), dtype=np.uint32)
-    residual = np.empty((height, width, 2), dtype=np.float32) if warp is not None else None
+    residual = (
+        np.empty((height, width, 2), dtype=np.float32)
+        if warp is not None and with_residual
+        else None
+    )
 
     def fill(box: tuple[int, int, int, int]) -> None:
         r0, r1, c0, c1 = box
