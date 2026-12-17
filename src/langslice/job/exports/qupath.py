@@ -301,8 +301,8 @@ class QuPath:
     name: str = "qupath"
     label: str = "QuPath project (.qpproj)"
     about: str = (
-        "Each section's atlas regions on its image in QuPath: run Automate > Project scripts > "
-        "LangSlice regions for the project."
+        "Each section's atlas regions as QuPath annotations, to measure per region; load them "
+        "with Automate > Project scripts > LangSlice regions."
     )
     menu: bool = True
     slow: str = ""

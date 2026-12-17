@@ -485,7 +485,7 @@ class DmcBrainmap:
 
     name: str = "dmc_brainmap"
     label: str = "DMC-BrainMap (folder)"
-    about: str = "An animal folder DMC-BrainMap reads, each section with its registration."
+    about: str = "An animal folder that DMC-BrainMap opens, each section with its registration."
     menu: bool = True
     slow: str = ""
     channel: str = "dapi"

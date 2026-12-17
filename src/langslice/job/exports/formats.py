@@ -17,16 +17,24 @@ EXPORTERS: tuple[Exporter, ...] = (
     Abba(
         "abba",
         "ABBA project (.abba)",
-        "Open in ABBA with File > Load State: each section with its affine and its warp.",
+        "Opens in ABBA (Fiji) with File > Load State, each section with its affine and its warp.",
         slow="Each warp becomes landmark pairs; this can take a few minutes.",
     ),
     AbbaLinear(
         "abba_linear",
         "ABBA project, linear only (.abba)",
-        "Open in ABBA with File > Load State: each section with its affine, no warp.",
+        "The same ABBA project without the warps, to place your own landmarks in ABBA.",
     ),
-    Quint("quicknii", "QuickNII (.json)", "The linear placement of each section, with its image."),
-    Quint("visualign", "VisuAlign (.json)", "The placement and each warp as VisuAlign markers."),
+    Quint(
+        "quicknii",
+        "QuickNII (.json)",
+        "Opens in QuickNII with each section's linear placement, no warp.",
+    ),
+    Quint(
+        "visualign",
+        "VisuAlign (.json)",
+        "Opens in VisuAlign with each section's placement and its warp as markers.",
+    ),
     DmcBrainmap(),
     QuPath(),
     Maps(),
