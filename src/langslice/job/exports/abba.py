@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import io
 import json
 import logging
@@ -9,8 +11,10 @@ import math
 import statistics
 import time
 import zipfile
+from collections.abc import Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from xml.sax.saxutils import escape
@@ -40,6 +44,7 @@ from langslice.core.maps.tps_landmarks import (
 )
 from langslice.core.maps.tps_landmarks import Placed as PlacedPairs
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.stack.record_store import applied
 from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file, write_json_atomic
@@ -67,6 +72,8 @@ MIN_GRID_SIDE = 4
 TOLERANCE_MM = 0.005
 SCREEN_SIDE = 65
 MIN_REGION_FRACTION = 0.01
+FIT_COST = executor.ONE_CORE
+READ_COST = executor.Cost(cpu=0)
 
 
 @dataclass(frozen=True)
@@ -980,16 +987,20 @@ def _frames(
 
 def _prepare(
     placed: Placed,
-    framed: tuple[SectionRecord, SectionFrame],
     angles: tuple[float, float],
     warps: bool,
-) -> _Section:
-    """Carry one section's placement and file into ABBA's terms."""
+    framed: tuple[SectionRecord, SectionFrame],
+) -> _Section | OSError | ValueError:
+    """Carry one section's placement and file into ABBA's terms, or give its error."""
     section, frame = framed
-    placement = abba_placement(frame, *angles)
-    path = Path(placed.workspace.image_path(section.id))
-    channels, rgb = image_channels(path)
-    record = placed.warp(section)[0] if warps else None
+    try:
+        placement = abba_placement(frame, *angles)
+        path = Path(placed.workspace.image_path(section.id))
+        channels, rgb = image_channels(path)
+        record = placed.warp(section)[0] if warps else None
+    except (OSError, ValueError) as exc:
+        logger.warning("Not exported to ABBA: %s", section.id, exc_info=True)
+        return exc
     size = (int(frame.file_size[0]), int(frame.file_size[1]))
     item = AbbaSlice(
         path=path.resolve(),
@@ -1013,19 +1024,29 @@ class _Warped:
     errors: dict[str, dict[str, float]]
 
 
-def _with_warps(prepared: list[_Section], landmarks: int) -> _Warped:
-    """Add each deformation's warp step, placed in worker processes."""
+def _lean(record: DeformableRecord) -> DeformableRecord:
+    """The part of a record a fit reads, which is what travels to a worker process: its forward
+    field, footprint and placement, without the inverse field, the labels or the parent record,
+    more than half of what the record holds."""
+    return replace(
+        record,
+        inverse_field_mm=None,
+        labels=record.labels[:0],
+        parent=None,
+        left_out=None,
+        weights=None,
+    )
+
+
+def _with_warps(prepared: list[_Section], landmarks: int, workers: _FitWorkers) -> _Warped:
+    """Add each deformation's warp step, placed by *workers*."""
     skipped: list[dict[str, str]] = []
     errors: dict[str, dict[str, float]] = {}
     warped = [(entry, entry.record) for entry in prepared if entry.record is not None]
-    tasks = [(entry.frame, record, entry.placement, landmarks) for entry, record in warped]
-    placed = dict(
-        zip(
-            [entry.section.id for entry, _ in warped],
-            executor.map(_placed_pairs, tasks, processes=True),
-            strict=True,
-        )
-    )
+    fits = [
+        _Fit(entry.frame, _lean(record), entry.placement, landmarks) for entry, record in warped
+    ]
+    placed = dict(zip([entry.section.id for entry, _ in warped], workers.fit(fits), strict=True))
     slices: list[AbbaSlice] = []
     for entry in prepared:
         pairs = placed.get(entry.section.id)
@@ -1045,14 +1066,88 @@ def _with_warps(prepared: list[_Section], landmarks: int) -> _Warped:
     return _Warped(slices, skipped, errors)
 
 
-def _placed_pairs(
-    task: tuple[SectionFrame, DeformableRecord, AbbaPlacement, int],
-) -> WarpLandmarks | OSError | ValueError:
+@dataclass(frozen=True)
+class _Fit:
+    """One section's landmark fit, as it is sent to a worker process."""
+
+    frame: SectionFrame
+    record: DeformableRecord
+    placement: AbbaPlacement
+    landmarks: int
+
+
+_Fitted = WarpLandmarks | OSError | ValueError
+
+
+def _placed_pairs(fit: _Fit) -> _Fitted:
     """:func:`warp_pairs` of one section in a worker process, or its error."""
     try:
-        return warp_pairs(*task)
+        return warp_pairs(fit.frame, fit.record, fit.placement, fit.landmarks)
     except (OSError, ValueError) as exc:
         return exc
+
+
+def _import_here() -> None:
+    """Do nothing: a worker sent this has imported this module to find it."""
+
+
+def _start_workers(count: int) -> executor.WorkerPool | None:
+    """Start *count* worker processes and have each import this module; None if none start."""
+    try:
+        pool = executor.WorkerPool(count, FIT_COST)
+    except OSError as exc:
+        logger.warning("no worker processes (%s): working here", exc)
+        return None
+    for _ in range(count):
+        pool.submit(_import_here)
+    return pool
+
+
+class _FitWorkers:
+    """The worker processes of the landmark fits, started when the export begins.
+
+    Starting them and having each import this module takes as long as reading the sections, so they
+    start in the background and the first fit is sent once both are done. The workers' cores are
+    taken once, whole, for as long as they run: a turn each, taken as every fit is sent, waits its
+    turn at the machine's slots one after another. A single fit, or workers that do not start,
+    fit in this process."""
+
+    def __init__(self, fits: int) -> None:
+        count = executor.workers_for(fits, FIT_COST)
+        self._started: Future[executor.WorkerPool | None] | None = None
+        with contextlib.ExitStack() as stack:
+            if count > 1:
+                stack.enter_context(executor.turns(executor.Cost(cpu=count)))
+                starter = stack.enter_context(ThreadPoolExecutor(1, thread_name_prefix="abba"))
+                self._started = starter.submit(
+                    contextvars.copy_context().run, _start_workers, count
+                )
+                stack.callback(self._stop)
+            self._exit = stack.pop_all()
+
+    def __enter__(self) -> _FitWorkers:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._exit.close()
+
+    def _stop(self) -> None:
+        pool = None if self._started is None else self._started.result()
+        if pool is not None:
+            pool.shutdown(cancel_futures=True)
+
+    def fit(self, fits: Sequence[_Fit]) -> list[_Fitted]:
+        """Place each section's landmarks, in order; the first error a fit raises is raised."""
+        pool = None if self._started is None else self._started.result()
+        if pool is None:
+            return [self._fit_here(fit) for fit in fits]
+        futures = [pool.submit(_placed_pairs, fit) for fit in fits]
+        return [future.result() for future in futures]
+
+    @staticmethod
+    def _fit_here(fit: _Fit) -> _Fitted:
+        with executor.turns(FIT_COST):
+            return _placed_pairs(fit)
 
 
 @dataclass(frozen=True)
@@ -1091,19 +1186,23 @@ class Abba:
         started = time.perf_counter()
         state = placed.state
         _check_stack(placed.workspace, state)
-        framed, skipped = _frames(placed.workspace, state)
-        if not framed:
-            raise nothing_placed(skipped)
-        first = framed[0][1]
-        angles = rotations(first.placement.plane.pitch_deg, first.placement.plane.yaw_deg)
-        prepared: list[_Section] = []
-        for entry in framed:
-            try:
-                prepared.append(_prepare(placed, entry, angles, self.warps))
-            except (OSError, ValueError) as exc:
-                logger.warning("Not exported to ABBA: %s", entry[0].id, exc_info=True)
-                skipped.append({"id": entry[0].id, "reason": str(exc)})
-        warped = _with_warps(prepared, self.landmarks)
+        fits = sum(applied(state, section) is not None for section in state.in_order())
+        with _FitWorkers(fits if self.warps else 0) as workers:
+            framed, skipped = _frames(placed.workspace, state)
+            if not framed:
+                raise nothing_placed(skipped)
+            first = framed[0][1]
+            angles = rotations(first.placement.plane.pitch_deg, first.placement.plane.yaw_deg)
+            read = executor.map(
+                partial(_prepare, placed, angles, self.warps), framed, cost=READ_COST
+            )
+            prepared: list[_Section] = []
+            for entry, section in zip(framed, read, strict=True):
+                if isinstance(section, Exception):
+                    skipped.append({"id": entry[0].id, "reason": str(section)})
+                else:
+                    prepared.append(section)
+            warped = _with_warps(prepared, self.landmarks, workers)
         skipped += warped.skipped
         errors, slices = warped.errors, warped.slices
         if not slices:
