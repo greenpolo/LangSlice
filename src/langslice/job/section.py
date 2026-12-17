@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from langslice.core.stack.deformation import DeformationRef
     from langslice.core.stack.images import LayerRef
     from langslice.job.context import ToolContext
-    from langslice.job.fit_grid import FitGrid
+    from langslice.job.fixed_space import FixedSpace
     from langslice.job.history import Registration
     from langslice.job.picture import Picture
     from langslice.job.proposal import Proposal
@@ -316,26 +316,34 @@ class Section:
         return self.mm_per_px * 1000.0
 
     @plain_numbers
-    def grid(
+    def fixed_space(
         self,
         *,
         size: int | None = None,
         square: bool = False,
-        images: Sequence[str] = ("preprocessed",),
-        atlas: Sequence[str] = ("nissl",),
-        start: str = "linear",
-    ) -> FitGrid:
-        """The section and its atlas on one grid as plain arrays, for a fit of your own
-        (:class:`~langslice.job.fit_grid.FitGrid`): the section images *images* and the atlas
-        images *atlas* (with its region ids, ``labels``), the atlas read through the section's
-        linear placement (*start* ``linear``) or with its deformation too (``current``).
-        The grid covers the whole section: its fit grid, or *size* pixels on the long edge
-        (on both with *square*, the short side padded, so grids of several sections stack
-        into one batch). ``grid.mask(m)`` puts a mask on it and ``grid.proposal(affine=,
-        displacement=)`` turns your fit back into a proposal of the section."""
-        from langslice.job.fit_grid import make_grid
+        fixed: Sequence[str] = ("preprocessed",),
+        moving: Sequence[str] = ("nissl",),
+        initial_transform: str | None = None,
+    ) -> FixedSpace:
+        """The section's fixed image space with the atlas resampled into it, as plain arrays for
+        a registration of your own (:class:`~langslice.job.fixed_space.FixedSpace`): the
+        section images *fixed* and the atlas images *moving*, with the atlas's label image
+        (``labels``), the atlas resampled through the initial transform: the section's linear
+        placement (None) or with its deformation too (``"current"``). The space covers the
+        whole section: its fit grid, or *size* pixels on the long edge (on both with *square*,
+        the short side padded, so the spaces of several sections stack into one batch).
+        ``space.mask(m)`` resamples a mask into it and ``space.proposal(affine=,
+        displacement_field=)`` turns your registration into a proposal of the section."""
+        from langslice.job.fixed_space import make_fixed_space
 
-        return make_grid(self, size=size, square=square, images=images, atlas=atlas, start=start)
+        return make_fixed_space(
+            self,
+            size=size,
+            square=square,
+            fixed=fixed,
+            moving=moving,
+            initial_transform=initial_transform,
+        )
 
     def tissue_mask(
         self,

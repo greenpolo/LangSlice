@@ -43,7 +43,7 @@ SECTION = (
     "map_points",
     "coverage",
     "tissue_mask",
-    "grid",
+    "fixed_space",
     "overlay",
     "initial_transform",
     "transform",
@@ -138,7 +138,7 @@ STACKFIT = (
     "CandidateFits",
     "StackImages",
 )
-FIT_GRID = ("shape", "spacing_mm", "origin_mm", "mask", "points", "proposal")
+FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "proposal")
 IMAGE = ("size", "spacing", "values_at", "with_array")
 TRANSFORMS = ("AffineTransform", "DisplacementField", "CompositeTransform", "resample")
 
@@ -171,24 +171,29 @@ def group(title: str, owner: Any, names: Iterable[str]) -> list[str]:
     return [f"## {title}", "", *(entry(owner, name) for name in names), ""]
 
 
-OWN_FIT_EXAMPLE = """## Worked example: a fit in your own code
+OWN_FIT_EXAMPLE = """## Worked example: a registration in your own code
 
-Every section and its atlas on one 256-pixel grid, fitted together by an
-optimiser of your own: `A` holds each section's affine (2x3) and `u` its flow
-(256, 256, 2), both in grid pixels, the atlas read at `A @ (x, y, 1) + u`
-(torch's `grid_sample` with `affine_grid` plus a flow). LangSlice converts the
-result to the section's frames, computes its inverse and unfolds it.
+Every section's fixed image space at 256 pixels, the atlas resampled into it,
+registered together by an optimiser of your own: `A` holds each section's
+affine (2x3) and `u` its displacement field (256, 256, 2), both in pixels of
+the space, the moving image sampled at `A @ (x, y, 1) + u` (torch's
+`grid_sample` with `affine_grid` plus a displacement field). LangSlice
+composes the result with the section's placement, computes its inverse and
+unfolds it.
 
 ```python
 import numpy as np
 import langslice
 
 job = langslice.open_job(r"{folder}")
-grids = [section.grid(size=256, square=True) for section in job.sections]
-fixed = np.stack([g.images["preprocessed"] for g in grids])
-moving = np.stack([g.atlas["nissl"] for g in grids])
-A, u = my_fit(fixed, moving)
-proposals = [g.proposal(affine=a, displacement=f, unfold=True) for g, a, f in zip(grids, A, u)]
+spaces = [section.fixed_space(size=256, square=True) for section in job.sections]
+fixed = np.stack([space.fixed["preprocessed"] for space in spaces])
+moving = np.stack([space.moving["nissl"] for space in spaces])
+A, u = my_registration(fixed, moving)
+proposals = [
+    space.proposal(affine=a, displacement_field=f, unfold=True)
+    for space, a, f in zip(spaces, A, u)
+]
 print(job.pictures.show(proposals[0].picture())[0].path)
 job.write(proposals)
 ```
@@ -242,7 +247,7 @@ def library_text(folder: str) -> str:
     from langslice.core.geometry.image import Image
     from langslice.engines import stackfit
     from langslice.job.atlas import Atlas
-    from langslice.job.fit_grid import FitGrid
+    from langslice.job.fixed_space import FixedSpace
     from langslice.job.masks import AtlasMask, SectionMask
     from langslice.job.pictures import Pictures
     from langslice.job.proposal import Proposal
@@ -274,9 +279,9 @@ def library_text(folder: str) -> str:
         ),
         *group("langslice.Proposals (what the engines return)", Proposals, PROPOSALS),
         *group(
-            "section.grid(...): `images`, `atlas` (dicts of arrays) and `labels` on one grid",
-            FitGrid,
-            FIT_GRID,
+            "section.fixed_space(...): `fixed`, `moving` (dicts of arrays) and `labels`",
+            FixedSpace,
+            FIXED_SPACE,
         ),
         *group("langslice.SectionMask (a mask on a section's fit grid)", SectionMask, SECTION_MASK),
         *group("langslice.AtlasMask (a mask on the atlas plane)", AtlasMask, ATLAS_MASK),
