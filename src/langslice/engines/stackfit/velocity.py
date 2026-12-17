@@ -26,6 +26,7 @@ import torch.nn.functional as F
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
 from langslice.engines.stackfit.model import StackPlacement
+from langslice.runtime.slots import making_fft_plans
 
 
 @dataclass(frozen=True)
@@ -285,6 +286,21 @@ class VelocityField(torch.nn.Module):
             "root_kernel",
             kernel_spectrum(grid, tuple(reversed(spacing)), kernel_um, power, device, held),
         )
+        self._make_fft_plans()
+
+    def _make_fft_plans(self) -> None:
+        """On a GPU, run the field's FFTs once, forward and backward, before any descent does.
+
+        cuFFT makes the plan of each FFT size at its first use, and one made while another
+        thread captures a CUDA graph fails and loses that capture
+        (:func:`langslice.runtime.slots.making_fft_plans`): fits on several threads lost sections
+        that way in their first steps. The plans made here are the ones :meth:`velocity` and its
+        gradient use from then on.
+        """
+        if not self.whitened_velocity.is_cuda:
+            return
+        with making_fft_plans(self.whitened_velocity.device), torch.enable_grad():
+            torch.autograd.grad(self.velocity().sum(), self.whitened_velocity)
 
     @classmethod
     def per_section(
