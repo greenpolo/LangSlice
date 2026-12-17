@@ -122,7 +122,7 @@ class Opened:
         return OPEN_MAX_VIEW_EDGE
 
     def tools(self) -> ToolBox:
-        """The verbs this job's spec has, as the tool door builds them, with the gates off, the
+        """The verbs this job's spec has, as the tool door builds them, the
         pictures sized by the caller and the scripting verbs added. Calls are logged in
         ``logs/events.jsonl`` under the job's door (``cli``, ``mcp`` or ``library``).
         """
