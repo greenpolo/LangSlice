@@ -321,6 +321,7 @@ class Section:
         *,
         size: int | None = None,
         square: bool = False,
+        box: Any = None,
         fixed: Sequence[str] = ("preprocessed",),
         moving: Sequence[str] = ("nissl",),
         initial_transform: str | None = None,
@@ -330,8 +331,9 @@ class Section:
         section images *fixed* and the atlas images *moving*, with the atlas's label image
         (``labels``), the atlas resampled through the initial transform: the section's linear
         placement (None) or with its deformation too (``"current"``). The space covers the
-        whole section: its fixed image grid, or *size* pixels on the long edge (on both with
-        *square*, the short side padded, so the spaces of several sections stack into one batch).
+        whole section, or *box* ``(x0, y0, x1, y1)`` in fixed image pixels: at the fixed image
+        grid's spacing, or *size* pixels on the long edge (on both with *square*, the short
+        side padded, so the spaces of several sections stack into one batch).
         ``space.mask(m)`` resamples a mask into it and ``space.proposal(affine=,
         displacement_field=)`` turns your registration into a proposal of the section."""
         from langslice.job.fixed_space import make_fixed_space
@@ -340,6 +342,7 @@ class Section:
             self,
             size=size,
             square=square,
+            box=box,
             fixed=fixed,
             moving=moving,
             initial_transform=initial_transform,
