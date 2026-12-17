@@ -55,7 +55,7 @@ and discards its work.
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
 | [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
 | [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
-| [`notes`, `viewer`](#notes-and-viewer) | none, `claude` | Saved in `job.json` beside the spec |
+| [`notes`](#notes) | none | Saved in `job.json` beside the spec |
 
 ## Atlas and plane
 
@@ -290,17 +290,11 @@ chooses the model.
 | `job_dir` | `<images>/langslice` | `--job-dir PATH` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
 | `resume` | on | `--no-resume` | Continue the job in the folder. Off: start over. |
 
-## Notes and viewer
+## Notes
 
-Two keys of `job.json` sit beside the spec rather than in it.
-
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `notes` | none | `--notes TEXT` (`init` only) | Your notes for the job, given to the registration agent by every door. |
-| `viewer` | `claude` | `--viewer claude|codex|openai` (`init` only) | Which model reads the agent CLI's pictures; it sets their largest size (2000 px for Claude, 2048 px for Codex and OpenAI). |
-
-Write your instructions for the agent in `notes`. Give `--viewer codex` when
-a Codex agent works through the command line.
+`notes` in `job.json` sits beside the spec rather than in it: your notes for
+the job, given to the registration agent by every door (`--notes TEXT`,
+`init` only).
 
 ## The machine
 

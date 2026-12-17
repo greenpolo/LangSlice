@@ -61,11 +61,8 @@ def resolution_range(opened: Any) -> dict[str, int]:
 
 
 def facts(opened: Any) -> dict[str, Any]:
-    """The CLI job's viewer and ``look`` resolution range, as ``init`` reports them."""
-    return {
-        "viewer": opened.viewer or "claude",
-        "resolution": resolution_range(opened),
-    }
+    """The CLI job's ``look`` resolution range, as ``init`` reports it."""
+    return {"resolution": resolution_range(opened)}
 
 
 def start_folder(session: Session) -> str:

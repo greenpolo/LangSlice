@@ -28,7 +28,7 @@ CLI_VERBS = frozenset({"status", "machine", "export_maps", "review_comments"})
 
 JOB_COMMANDS: dict[str, str] = {
     "init": "Create the job for a folder of section images (the job flags of "
-    "`langslice linear run`, plus --notes TEXT and --viewer claude|codex|openai; "
+    "`langslice linear run`, plus --notes TEXT; "
     "a job already in the folder is continued).",
     "launch": "The exact prompt that launches the registering subagent "
     "(`result.prompt`, `result.role` is `register`): pass the prompt unchanged as its "

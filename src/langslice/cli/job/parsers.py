@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import typing
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from langslice.cli.job.envelope import Envelope
@@ -34,26 +34,17 @@ class JobParser(argparse.ArgumentParser):
         )
 
 
-def choices_of(command: str) -> Mapping[str, Sequence[str]]:
-    """The values of the flags of *command* that the command knows and the spec does not."""
-    from langslice.core.pictures.opening import VIEWER_LIMITS
-
-    if command == "init":
-        return {"--viewer": sorted(VIEWER_LIMITS)}
-    return {}
-
-
 def flag_parser(command: str) -> JobParser:
     """The parser of the flags of *command* (``init`` or ``launch``)."""
     parser = JobParser(prog=f"langslice job FOLDER {command}", add_help=False)
     for group in FLAG_GROUPS[command]:
-        add_flags(parser, group, choices=choices_of(command))
+        add_flags(parser, group)
     return parser
 
 
 def flag_rows_of(command: str) -> list[dict[str, Any]]:
     """The flags of *command* as data, the ones :func:`flag_parser` adds."""
-    return flag_rows(FLAG_GROUPS[command], choices=choices_of(command))
+    return flag_rows(FLAG_GROUPS[command])
 
 
 def verb_parser(verb: str) -> JobParser:

@@ -447,17 +447,11 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
     try:
         from langslice.cli.job import launch as launches
         from langslice.job.folder.layout import write_job_file
-        from langslice.verbs.jobs import VIEWER_KEY, job_viewer
 
         layout = opened.job.layout
         state = opened.job.state
-        settings = {
-            **({NOTES_KEY: args.notes} if args.notes is not None else {}),
-            **({VIEWER_KEY: args.viewer} if args.viewer else {}),
-        }
-        if settings:
-            write_job_file(layout, **settings)
-            opened.viewer = job_viewer(layout)
+        if args.notes is not None:
+            write_job_file(layout, **{NOTES_KEY: args.notes})
         listed_verbs = opened.listed_verbs()
         result = {
             "job_folder": str(layout.folder),
