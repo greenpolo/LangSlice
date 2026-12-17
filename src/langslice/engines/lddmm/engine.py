@@ -602,7 +602,7 @@ def _descend(
     reach = reach.clamp_min(1e-12)
     pixel_weight = torch.full_like(observed, float(method.starting_weight))
     optimizer = torch.optim.SGD(velocity.parameters(), lr=step)
-    energies: list[tuple[float, float]] = []
+    energies: dict[str, tuple[Any, Any]] = {}
     with gpu_turn(device) as turn:
         for iteration in range(int(method.iterations)):
             optimizer.zero_grad()
@@ -667,7 +667,8 @@ def _descend(
                         affine_rates[1] / STEPS.affine_slowdown * gradient[:, dims]
                     )
                     moving_to_fixed.grad = None
-            energies.append((float(matching.detach()), float(smoothness.detach())))
+            energies.setdefault("first", (matching.detach(), smoothness.detach()))
+            energies["last"] = (matching.detach(), smoothness.detach())
             due = iteration - method.mixture_start
             if method.mixture is not None and due >= 0 and due % method.mixture_every == 0:
                 residual = (matched - fixed_t).detach()
@@ -690,8 +691,8 @@ def _descend(
         "regularizer": None if regularizer is None else _named(regularizer),
         "affine_learning_rate": list(affine_rates) if method.refit_affine else None,
         "landmarks": 0 if pairs is None else len(pairs.fixed_points),
-        "energy_first": list(energies[0]) if energies else None,
-        "energy_last": list(energies[-1]) if energies else None,
+        "energy_first": [float(part) for part in energies["first"]] if energies else None,
+        "energy_last": [float(part) for part in energies["last"]] if energies else None,
         "device": f"{device} {str(dtype).replace('torch.', '')}",
         "gpu_wait_s": round(turn.waited_s, 1),
     }
