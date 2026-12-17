@@ -1,17 +1,23 @@
 """``stackfit``'s LDDMM pieces: a velocity field is STalign's flow and kernel
-(as recorded in ``tests/vendored.py``), it bends without folding, and a fit
+(as recorded in ``tests/vendored.py``), its points split into interleaved sets on
+the GPU move and differentiate as when whole, it bends without folding, and a fit
 of it recovers a known bend of a real Nissl plate; the mixture weights take
 a missing piece of the plate out of a fit; the intensity match is exact for
 a gain and an offset. The fits on the plates against the atlas are in ``tests/real``."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+from unittest import mock
+
 import numpy as np
+import pytest
 import torch
 import torch.nn.functional as F
 from PIL import Image
 
 from langslice.engines import stackfit
+from langslice.engines.stackfit import velocity as velocity_module
 from langslice.engines.stackfit.velocity import flow
 from tests.allen_plates import FOLDER
 from tests.vendored import recorded
@@ -92,6 +98,28 @@ def test_the_flow_is_stalign_s_position_field() -> None:
     held = ours.reshape(30, 45, 2).permute(2, 0, 1).flip(0)
     inner = (slice(None), slice(5, -5), slice(5, -5))
     assert float((held - theirs)[inner].abs().max()) < 0.05
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="the split flow runs on the GPU")
+def test_the_flow_split_into_interleaved_sets_moves_and_differentiates_as_one() -> None:
+    generator = torch.Generator().manual_seed(0)
+    velocity = (torch.randn(1, 5, 2, 20, 30, generator=generator, dtype=torch.float64) * 3).cuda()
+    box = torch.tensor([290.0, 190.0], dtype=torch.float64)
+    points = (torch.rand(1, 70001, 2, generator=generator, dtype=torch.float64) * box).cuda()
+    pull = torch.randn(1, 70001, 2, generator=generator, dtype=torch.float64).cuda()
+    low, high = torch.zeros(2, dtype=torch.float64).cuda(), box.cuda()
+
+    def moved_and_gradients() -> tuple[torch.Tensor, ...]:
+        held_points = points.clone().requires_grad_(True)
+        held_velocity = velocity.clone().requires_grad_(True)
+        moved = flow(held_points, held_velocity, low, high)
+        return (moved.detach(), *torch.autograd.grad(moved, (held_points, held_velocity), pull))
+
+    split = moved_and_gradients()
+    with mock.patch.object(velocity_module, "FLOW", replace(velocity_module.FLOW, stripes=1)):
+        whole = moved_and_gradients()
+    for ours, theirs in zip(split, whole, strict=True):
+        assert float((ours - theirs).abs().max()) < 1e-12
 
 
 def test_a_fit_of_the_velocities_recovers_a_known_bend_of_a_real_plate_without_folding() -> None:
