@@ -47,12 +47,12 @@ SCRIPT_OPEN = (
     "one fails, change that step, not the pipeline."
 )
 SCRIPT_SEARCHES = (
-    "- A search never overrules a clear reading of the anatomy. Two small ones help after "
-    "your own reading: `stackfit.search_depths` over a few positions around your path and "
-    "`stackfit.fit_at_planes` at a few pitches or yaws at your depths (about half a minute, "
-    "pictures to judge by eye). One over the whole axis or many angles costs sections times "
-    "positions times angles on the shared GPU and usually takes half an hour or more: keep it "
-    "for a section you cannot place by eye."
+    "- The stack searches (`stackfit.search_depths`, `search_angles`, `refine_stack`) are for "
+    "sections imaged like the atlas image, such as two-photon sections against a two-photon "
+    "template. On stained histology they do not set depths or angles: place by eye, and use "
+    "`stackfit.fit_at_planes` at a few depths, pitches or yaws only to make pictures to compare "
+    "by eye, judging the pictures, not the scores. One over the whole axis or many angles costs "
+    "sections times positions times angles on the shared GPU, half an hour or more."
 )
 SCRIPT_LEAVE_OUT = (
     "- Tissue the sections lack pulls a search toward planes without it, so leave it out with "

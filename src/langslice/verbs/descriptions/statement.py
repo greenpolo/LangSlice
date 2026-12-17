@@ -136,8 +136,12 @@ BEFORE_FITTING = (
     "clears the section's deformation."
 )
 READ_BY_EYE = (
-    "- Read depths by eye: lost tissue, an unlike stain or a tilt pulls a search's score, and "
-    "you know which structure belongs at which depth. Structures that appear, vanish or change "
+    "- Read depths by eye. A search scores how much a section looks like the atlas image, so it "
+    "places only sections imaged like that image: on two-photon sections against Allen's "
+    "two-photon template, 86 to 97% of sections scored best within 300 um of their true depth. "
+    "On stained sections placed by curators (DAB, DAPI) 9 to 79% did, a whole search shifted the "
+    "stack by up to 0.3 mm, and reading by eye placed sections as well (December 2026 tests). "
+    "You know which structure belongs at which depth. Structures that appear, vanish or change "
     "shape within a few sections pin key sections; set them along the whole stack, the middle "
     "as well as the ends, and place the rest by section number: an evenly cut series falls "
     "near one line, a step about twice its neighbours' marks a missing section, and a section "
@@ -146,10 +150,11 @@ READ_BY_EYE = (
 )
 ANGLES_BY_EYE = (
     "- Read the cutting angles from the anatomy too: a tilted section meets different depths "
-    "in different parts (top against bottom for pitch, left against right for yaw). A search's "
-    "scores often barely differ across several degrees, so choose angles by their pictures and "
-    "keep no searched angle the pictures do not show. With one hemisphere "
-    "in view, yaw trades against depth."
+    "in different parts (top against bottom for pitch, left against right for yaw). On stained "
+    "sections a 3-degree tilt changed a search's score an eighth as much as on two-photon "
+    "sections, and some scored the tilt better than the true angles (December 2026 tests), so "
+    "choose angles by their pictures and keep no searched angle the pictures do not show. With "
+    "one hemisphere in view, yaw trades against depth."
 )
 TURNED = (
     "- A turned or mirrored section looks more like its neighbours than like the atlas: set "
