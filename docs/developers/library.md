@@ -1238,6 +1238,11 @@ is called as the QuPath, Fiji, napari and maps exports write their sections, fro
   `exports/dmc_brainmap/<animal>/`, linear placements only (`channel="dapi"`,
   `section_image="preprocessed"`); `facts["warps_left_out"]` names each
   section whose applied deformation was left out.
+- `"viewer"`: the job as one ZIP for the run viewer page,
+  `exports/viewer/<job name>.zip`, with the page beside it as
+  `exports/viewer/index.html` (`sections=[...]`, `compare=[other job folders]`,
+  `finest_um=None`, `quality=88`); `facts`: `tiles`, `layers` and `unplaced`
+  ([the viewer zip](../reference/file_formats.md#viewer-the-run-viewer-zip)).
 - `"maps"`: each section's maps in `sections/<name>/` (`sections=[...]`,
   `full_resolution=False`), what `export_maps` writes before the stack's
   files.

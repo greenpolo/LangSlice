@@ -32,6 +32,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.folder.layout import JOB_DIRNAME
+from langslice.job.folder.opening import NoJob, find, read_spec
 from langslice.job.job import Job
 from langslice.job.project import safe_name
 from langslice.job.settings.spec import JobSpec
@@ -45,7 +46,7 @@ from langslice.verbs.descriptions.description import PICTURE_SIZE_NAME, Descript
 from langslice.verbs.descriptions.door_text import read_notes
 from langslice.verbs.descriptions.render import declaration
 from langslice.verbs.events import EventLog, plain
-from langslice.verbs.jobs import NoJob, Opened, create, find, read_spec
+from langslice.verbs.jobs import Opened, create
 from langslice.verbs.pipeline import ToolBox
 from langslice.verbs.served import SERVED
 

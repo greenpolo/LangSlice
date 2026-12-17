@@ -259,8 +259,8 @@ def python(folder: str, rest: list[str]) -> int:
     the call is logged. A call that cannot start the script prints the envelope of its refusal and
     returns its exit code."""
     from langslice.cli.job.envelope import emit
+    from langslice.job.folder.opening import NoJob, find
     from langslice.verbs.call_log import log_call
-    from langslice.verbs.jobs import NoJob, find
 
     try:
         layout = JobLayout(find(folder))

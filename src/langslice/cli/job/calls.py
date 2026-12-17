@@ -134,7 +134,7 @@ def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> E
     if name == "env":
         from langslice.cli.job import environment as jobenv
         from langslice.job.folder.layout import JobLayout
-        from langslice.verbs.jobs import NoJob, find
+        from langslice.job.folder.opening import NoJob, find
 
         try:
             layout = JobLayout(find(folder))
@@ -161,8 +161,8 @@ def record(
     It holds the verb, arguments, outcome and message, artifact paths, and ``reply``, the envelope
     as printed, kept in ``logs/replies/``."""
     from langslice.job.folder.layout import JobLayout
+    from langslice.job.folder.opening import NoJob, find
     from langslice.verbs.call_log import log_call, save_reply
-    from langslice.verbs.jobs import NoJob, find
 
     try:
         layout = JobLayout(find(folder))
@@ -194,7 +194,8 @@ def record(
 
 
 def _open(folder: str, *, persist: bool, atlas_loader: Any) -> Opened:
-    from langslice.verbs.jobs import NoJob, open_folder
+    from langslice.job.folder.opening import NoJob
+    from langslice.verbs.jobs import open_folder
 
     try:
         return open_folder(
@@ -363,14 +364,9 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
     from langslice.cli.linear import spec_from_args
     from langslice.core.sections.discovery import discover_slices
     from langslice.job.converting import has_slides
+    from langslice.job.folder.opening import NoJob, find, read_spec
     from langslice.job.host_inputs import InputsChanged
-    from langslice.verbs.jobs import (
-        NoJob,
-        create,
-        find,
-        read_spec,
-        with_registration,
-    )
+    from langslice.verbs.jobs import create, with_registration
 
     args = flag_parser("init").parse_args(rest)
     images = Path(folder).expanduser().resolve()
@@ -471,7 +467,7 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
     """``launch``: the prompt that launches the registering agent, saved in ``logs/launches/``."""
     from langslice.cli.job import launch as launches
     from langslice.job.folder.layout import JobLayout
-    from langslice.verbs.jobs import NoJob, find
+    from langslice.job.folder.opening import NoJob, find
 
     flag_parser("launch").parse_args(rest)
     try:

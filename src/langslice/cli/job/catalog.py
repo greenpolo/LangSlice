@@ -120,7 +120,7 @@ class Declared:
 
 def _job_of(folder: str) -> str | None:
     """The job *folder* names, or None when it holds none."""
-    from langslice.verbs.jobs import NoJob, find
+    from langslice.job.folder.opening import NoJob, find
 
     try:
         return str(find(folder))
@@ -135,8 +135,8 @@ def _names(given: list[str]) -> list[str]:
 
 def schema(folder: str, given: list[str]) -> Envelope:
     """``langslice job FOLDER schema [VERB ...]``: one verb's entry, several, or every verb's."""
+    from langslice.job.folder.opening import NoJob
     from langslice.job.settings.tool_table import TOOLS
-    from langslice.verbs.jobs import NoJob
 
     names = _names(given)
     commands = command_names()
