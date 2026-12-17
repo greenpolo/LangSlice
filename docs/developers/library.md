@@ -1035,6 +1035,9 @@ transform maps fixed points to moving points (ITK's convention):
      `metric(moving, fixed, weight)`, `regularizer` a callable of the
      velocity field. `refit_affine=True` and landmark pairs on an atlas plane
      fit in the plane's micrometres, the section taken at the atlas's scale.
+     On a GPU with the default metric and no regularizer each step after the
+     first three is one CUDA graph launch; the mixture weighting runs between
+     launches.
      `StalignMixture("classic" or "em", spreads=(1, 2, 5))` is STalign's
      EM mixture weighting as a `mixture`, one per fit (give `register` a method per section,
      `method=lambda section, plane: LDDMMRegistration(mixture=StalignMixture(...))`).

@@ -227,6 +227,22 @@ def test_lddmm_through_the_stages_bends_nearer_the_truth_and_a_zero_taper_keeps_
 
 
 @pytest.mark.slow
+def test_lddmm_fits_on_several_threads_each_capture_their_graph_and_match_one_at_a_time() -> None:
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    with slab_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = [job.section(name) for name in POSITIONS] * 3
+        method = engines.LDDMMRegistration(kernel_um=300.0, iterations=30, device="cuda")
+        apart = engines.register(sections, method, at_once=1)
+        together = engines.register(sections, method, at_once=4)
+        assert not together.failed and len(together) == len(sections)
+        for alone, beside in zip(apart, together, strict=True):
+            assert np.allclose(alone.map, beside.map, atol=1e-3)
+
+
+@pytest.mark.slow
 def test_stalign_both_proposes_the_whole_map_and_refuses_a_bent_section() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])

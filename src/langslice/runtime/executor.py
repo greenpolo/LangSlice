@@ -651,10 +651,7 @@ def let_go_idle(now: float | None = None) -> int:
         for key in idle:
             del _KEPT[key]
     if idle:
-        torch = sys.modules.get("torch")
-        if torch is not None:
-            with contextlib.suppress(Exception):
-                torch.cuda.empty_cache()
+        slots.release_cached_gpu_memory()
     return len(idle)
 
 
