@@ -92,9 +92,9 @@ Node. The user's page is `docs/developers/gui.md`.
 - Nothing in the window is model-facing. The line it gives to copy is the
   person's to send, and its labels (`gui/labels.py`) are for people. What the
   person writes in the instructions and a brain's notes is kept as written.
-- The viewer draws from the same layers and the one tissue mask as everything
-  else (`core.pictures`, `core.sections.tissue`); it adds no segmentation and no
-  registration arithmetic of its own.
+- The viewer draws from the same layers as everything else (`core.pictures`)
+  and shows each image file whole: it masks nothing out, and adds no
+  segmentation and no registration arithmetic of its own.
 - Look: neutral graphite around greyscale pictures with one accent colour; the
   agent's words in a serif face, the window's in a sans-serif face
   (`static/tokens.css`). Motion values live in `web/src/ui/motion.ts` and

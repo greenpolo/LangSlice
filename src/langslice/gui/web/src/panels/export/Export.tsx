@@ -52,8 +52,10 @@ export function Export({ brain }: { brain: string }) {
       const r = await fetch(`jobs/${index}/export`, { cache: 'no-store' });
       if (!r.ok || index !== currentJob.current) return;
       const state: State = await r.json();
-      // An export finished before this page opened is not news.
-      if (state.state !== 'running' && !asked.current) return;
+      // An export finished before this page opened is not news; one seen running is, so its
+      // end is shown even when the panel was opened again while it ran.
+      if (state.state === 'running') asked.current = true;
+      else if (!asked.current) return;
       setNote(state);
       if (state.state === 'running') timer.current = window.setTimeout(() => poll(index), POLL_MS);
     } catch {

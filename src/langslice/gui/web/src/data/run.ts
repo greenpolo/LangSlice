@@ -140,6 +140,17 @@ let named: number | null = (() => {
   return Number.isInteger(n) && location.hash.includes('job=') ? n : null;
 })();
 let chosen = false;
+// The jobs the window may show by itself: an open project's brains, so another project's
+// job (the newest on the computer) is neither polled nor gives the window its look; null
+// without a project.
+let allowed: Set<number> | null = null;
+
+export function onlyJobs(indices: number[] | null) {
+  const next = indices ? new Set(indices) : null;
+  if (JSON.stringify(next && [...next]) === JSON.stringify(allowed && [...allowed])) return;
+  allowed = next;
+  if (state.jobs) pickJob(state.jobs);
+}
 
 export function chooseJob(index: number) {
   chosen = true;
@@ -159,7 +170,8 @@ function select(index: number) {
   lastStrip = 0;
   fetchStrip();
 }
-function pickJob(jobs: Job[]) {
+function pickJob(all: Job[]) {
+  const jobs = allowed ? all.filter(j => allowed!.has(j.index)) : all;
   if (!jobs.length) return;
   const known = (i: number) => jobs.some(j => j.index === i);
   if (state.job === null && named !== null && known(named)) { chosen = true; select(named); return; }

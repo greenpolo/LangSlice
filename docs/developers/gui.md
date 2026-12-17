@@ -268,7 +268,9 @@ comments, to their own file, and the exported files.
 registration, one at a time, with the atlas borders over them. The left
 column chooses the brain (the project's brains that have a job) and lists its
 sections in stack order, each with its position and a badge counting its open
-comments. Opened without a project, the tab shows the job open in the viewer.
+comments. Coming back from **Run**, which follows the agent, the tab returns to
+the brain and section you left, with the borders and names as you set them.
+Opened without a project, the tab shows the job open in the viewer.
 
 The section zooms from the whole section down to its image file's own pixels.
 Drag to pan; scroll, pinch or double-click to zoom (Shift+double-click zooms
