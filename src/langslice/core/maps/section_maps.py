@@ -39,7 +39,6 @@ if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
 
 SWAP = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-BLOCK_PIXELS = 1 << 15
 MARKER_DIVISIONS = 36
 MARKER_MIN_SPACING_PX = 32
 MARKER_JITTER = 0.2
@@ -456,17 +455,46 @@ class SectionMaps:
     residual: np.ndarray | None
 
 
-def run_blocks(fill: Callable[[int], None], starts: Sequence[int]) -> None:
-    """Call *fill* on each of *starts*, on the machine's free cores at once. Its blocks write
-    their own rows, so their order does not matter. A caller that already holds a core's turn
-    (:mod:`langslice.runtime.slots`) shares the cores out itself, and its blocks run one by one.
+@dataclass(frozen=True)
+class MapTiles:
+    """The tiles a section's maps are computed in, each *pixels* pixels at most.
+
+    A tile is small enough that the arrays of its arithmetic stay in the allocator's cache and
+    in the processor's, which makes the same arithmetic several times faster than on the few
+    large blocks it would take, and every matrix product and solve in it stays below the size
+    at which the linear algebra library hands one to its own threads: several tiles run at
+    once, and that library fails when threads call its large routines together.
     """
-    if "cpu" in slots.held() or len(starts) <= 1:
-        for start in starts:
-            fill(start)
+
+    pixels: int = 1 << 14
+
+
+MAP_TILES = MapTiles()
+
+
+def tile_boxes(width: int, height: int) -> list[tuple[int, int, int, int]]:
+    """The ``(row start, row stop, column start, column stop)`` of each tile of a *width* by
+    *height* grid, whole rows where a row fits in a tile."""
+    columns = max(1, min(width, MAP_TILES.pixels))
+    rows = max(1, MAP_TILES.pixels // columns)
+    return [
+        (r0, min(height, r0 + rows), c0, min(width, c0 + columns))
+        for r0 in range(0, height, rows)
+        for c0 in range(0, width, columns)
+    ]
+
+
+def run_tiles(fill: Callable[[tuple[int, int, int, int]], None], boxes: Sequence[Any]) -> None:
+    """Call *fill* on each of *boxes*, on the machine's free cores at once. A tile writes its own
+    pixels, so their order does not matter. A caller that already holds a core's turn
+    (:mod:`langslice.runtime.slots`) shares the cores out itself, and its tiles run one by one.
+    """
+    if "cpu" in slots.held() or len(boxes) <= 1:
+        for box in boxes:
+            fill(box)
         return
-    with executor.turns(executor.Cost(cpu=executor.workers_for(len(starts), executor.ONE_CORE))):
-        executor.map(fill, starts)
+    with executor.turns(executor.Cost(cpu=executor.workers_for(len(boxes), executor.ONE_CORE))):
+        executor.map(fill, boxes)
 
 
 def section_maps(
@@ -492,18 +520,17 @@ def section_maps(
     coords = np.full((height, width, 3), np.nan, dtype=np.float32)
     labels = np.zeros((height, width), dtype=np.uint32)
     residual = np.zeros((height, width, 2), dtype=np.float32) if warp is not None else None
-    rows = max(1, BLOCK_PIXELS // width)
 
-    def fill(r0: int) -> None:
-        r1 = min(height, r0 + rows)
-        index = grid.index_grid(r0, r1)
+    def fill(box: tuple[int, int, int, int]) -> None:
+        r0, r1, c0, c1 = box
+        index = grid.index_grid(r0, r1)[:, c0:c1]
         native = to_native.transform_points(index)
-        coords[r0:r1], labels[r0:r1] = frame.place(native)
+        coords[r0:r1, c0:c1], labels[r0:r1, c0:c1] = frame.place(native)
         if residual is not None:
             moved = back.transform_points(native) - index
-            residual[r0:r1] = moved[..., ::-1].astype(np.float32)
+            residual[r0:r1, c0:c1] = moved[..., ::-1].astype(np.float32)
 
-    run_blocks(fill, range(0, height, rows))
+    run_tiles(fill, tile_boxes(width, height))
     return SectionMaps(
         section_id=frame.section_id,
         grid_size=(width, height),
