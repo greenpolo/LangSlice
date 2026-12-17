@@ -46,11 +46,17 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import placement_problem, section_frame, section_maps
 from langslice.core.sections.native import file_size as header_size
 from langslice.core.sections.native import read_region
-from langslice.job.exports.exporter import ExportGroup, Placed, Progress, Written, nothing_placed
+from langslice.job.exports.exporter import (
+    ExportGroup,
+    Placed,
+    Progress,
+    Written,
+    nothing_placed,
+    sections_cost,
+)
 from langslice.job.exports.region_outlines import SIDES, left_of
 from langslice.runtime import executor
 from langslice.runtime.files import remove_tree
-from langslice.runtime.machine import GIB, cpu_cores, machine_memory_gib, sharers
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -84,12 +90,11 @@ class NapariWork:
     """How many sections are written at once: a section holds about ``bytes_per_grid_px`` bytes
     for each pixel of its grid (the maps, the numbering, the image and its levels) or
     ``bytes_per_file_px`` for each pixel of its file (decoded whole), whichever is more, and the
-    sections written at once take at most ``memory_fraction`` of this process's share of the
-    machine's memory."""
+    sections written at once fit in memory
+    (:func:`~langslice.job.exports.exporter.sections_cost`)."""
 
     bytes_per_grid_px: int = 100
     bytes_per_file_px: int = 8
-    memory_fraction: float = 0.5
 
 
 WORK = NapariWork()
@@ -373,7 +378,7 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> SectionI
     warp, _stored = placed.warp(record)
     image = section_image(placed, record, frame.file_size)
     size = (image.channels.shape[2], image.channels.shape[1])
-    maps = section_maps(placed.workspace, frame, warp, size=size)
+    maps = section_maps(placed.workspace, frame, warp, size=size, with_residual=False)
     numbered = region_values(maps.labels, left_of(placed.workspace, maps))
     if path.exists():
         remove_tree(path)
@@ -425,15 +430,9 @@ def _section_bytes(placed: Placed, record: SectionRecord) -> int:
 
 
 def _section_cost(placed: Placed, records: list[SectionRecord]) -> executor.Cost:
-    """The cores each section holds while it is written: all of them in turn for the sections that
-    fill the memory :class:`NapariWork` allows, so as many sections run at once as fit in it."""
-    biggest = max(_section_bytes(placed, record) for record in records)
-    total_gib = machine_memory_gib()
-    if not biggest or total_gib is None:
-        return executor.ONE_CORE
-    allowed = total_gib * GIB * WORK.memory_fraction / sharers()
-    at_once = max(1, int(allowed // biggest))
-    return executor.Cost(cpu=max(1, math.ceil(cpu_cores() / at_once)))
+    """The cores each section holds while it is written, so as many sections run at once as
+    fit in memory (:class:`NapariWork`)."""
+    return sections_cost(max(_section_bytes(placed, record) for record in records))
 
 
 class _Counted:

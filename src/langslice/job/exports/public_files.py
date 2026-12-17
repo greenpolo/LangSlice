@@ -810,7 +810,8 @@ class Maps:
 
         A section without a placement, or whose files cannot be read, is skipped with its reason.
         Each section's deformation is read ahead and its files are written while the next
-        section's maps are computed.
+        section's maps are computed; ``placed.progress`` hears of each section once its files
+        are written or it is skipped.
         """
         from langslice.core.pictures.layers import atlas_facts
 
@@ -828,6 +829,14 @@ class Maps:
                 ready.append(record)
             else:
                 outcomes[record.id] = SectionOutcome(skipped={"id": record.id, "reason": problem})
+        finished = 0
+
+        def one_more() -> None:
+            nonlocal finished
+            finished += 1
+            placed.progress(finished, len(ready))
+
+        placed.progress(finished, len(ready))
         with (
             ThreadPoolExecutor(1, thread_name_prefix="maps-read") as reader,
             ThreadPoolExecutor(1, thread_name_prefix="maps-write") as writer,
@@ -838,11 +847,13 @@ class Maps:
                     outcomes[record.id] = SectionOutcome(
                         skipped={"id": record.id, "reason": loaded}
                     )
+                    one_more()
                     continue
                 if not placed.persist:
                     outcomes[record.id] = SectionOutcome(
                         files=_listed_files(placed, record, loaded.warp), done=True
                     )
+                    one_more()
                     continue
                 try:
                     maps = compute_maps(
@@ -856,14 +867,19 @@ class Maps:
                     outcomes[record.id] = SectionOutcome(
                         skipped={"id": record.id, "reason": str(exc)}
                     )
+                    one_more()
                     continue
                 cells, unread = placed_cells(workspace, state, record, loaded.frame, loaded.warp)
                 if writing is not None:
                     writing.result()
+                    one_more()
                 writing = writer.submit(
                     _write_section, placed, record, loaded.stored, maps, cells, unread, facts
                 )
                 outcomes[record.id] = writing
+            if writing is not None:
+                writing.result()
+                one_more()
         files: list[tuple[str, str]] = []
         done: list[str] = []
         skipped: list[dict[str, str]] = []

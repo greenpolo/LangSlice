@@ -1210,7 +1210,7 @@ returns a `langslice.job.exports.exporter.Written`: `path` (the file or
 folder to open), `message`, `files` (`(path, kind)`), `sections` (written),
 `skipped` (`{"id", "reason"}` per section left out), `written`, `seconds`
 and `facts`, the format's own. `progress=`, a function of `(done, total)`,
-is called as the QuPath, Fiji and napari exports write their sections, from
+is called as the QuPath, Fiji, napari and maps exports write their sections, from
 `(0, total)` to `(total, total)`. The formats:
 
 - `"abba"`: an ABBA 0.25 project, `exports/<image folder>.abba` (File ‣ Load

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -10,6 +11,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.runtime import executor
+from langslice.runtime.machine import GIB, cpu_cores, machine_memory_gib, sharers
+
+SECTIONS_MEMORY_FRACTION = 0.5
 
 if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
@@ -123,6 +128,18 @@ class Exporter(Protocol):
     def slow(self) -> str: ...
 
     def write(self, placed: Placed, out: Path) -> Written: ...
+
+
+def sections_cost(section_bytes: int) -> executor.Cost:
+    """The cores each section of an export holds while it runs on threads, when the largest
+    section holds *section_bytes* of memory: all the cores, shared by as many sections as fit in
+    :data:`SECTIONS_MEMORY_FRACTION` of this process's share of the machine's memory."""
+    total_gib = machine_memory_gib()
+    if section_bytes <= 0 or total_gib is None:
+        return executor.ONE_CORE
+    allowed = total_gib * GIB * SECTIONS_MEMORY_FRACTION / sharers()
+    at_once = max(1, int(allowed // section_bytes))
+    return executor.Cost(cpu=max(1, math.ceil(cpu_cores() / at_once)))
 
 
 def placed(job: Job, workspace: Workspace, progress: Progress = quiet) -> Placed:

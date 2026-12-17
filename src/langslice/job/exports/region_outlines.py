@@ -23,8 +23,11 @@ from scipy import ndimage
 
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import SectionMaps, section_frame, section_maps
 from langslice.core.pictures.layers import atlas_facts
+from langslice.core.sections.reading import working_size
+from langslice.job.exports.exporter import sections_cost
 from langslice.runtime import executor
 
 if TYPE_CHECKING:
@@ -211,6 +214,23 @@ class Outlined(Generic[_T]):
     reason: str = ""
 
 
+OUTLINE_BYTES_PER_WORKING_PX = 64
+
+
+def _outline_bytes(placed: Placed, record: SectionRecord) -> int:
+    """The memory tracing *record* holds at most: its maps, keys and masks on its working
+    grid, about :data:`OUTLINE_BYTES_PER_WORKING_PX` per pixel; 0 when its file's header does
+    not say its size."""
+    try:
+        sized = working_size(placed.workspace.image_path(record.id))
+    except IMAGE_FAILURES:
+        return 0
+    if sized is None:
+        return 0
+    (width, height), _factor = sized
+    return width * height * OUTLINE_BYTES_PER_WORKING_PX
+
+
 def outline_sections(
     placed: Placed,
     records: list[SectionRecord],
@@ -223,6 +243,7 @@ def outline_sections(
     written, whichever finishes first. An error of *write* is raised once every section is done.
     """
     total = len(records)
+    cost = sections_cost(max(_outline_bytes(placed, record) for record in records))
     lock = threading.Lock()
     finished = 0
     placed.progress(0, total)
@@ -241,7 +262,7 @@ def outline_sections(
             placed.progress(finished, total)
         return outcome
 
-    return executor.map(work, records)
+    return executor.map(work, records, cost=cost)
 
 
 def _tree(ontology: Ontology, present: list[int]) -> dict[int, list[int]]:
