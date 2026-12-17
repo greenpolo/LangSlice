@@ -23,7 +23,6 @@ from skimage import measure
 
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.core.maps.section_maps import BLOCK_ROWS
 
 if TYPE_CHECKING:
     from langslice.core.atlas.ontology import Ontology
@@ -41,11 +40,12 @@ class Outlines:
     quarter of its decimal coordinates). ``smooth_voxels`` is the
     Gaussian's width in atlas voxels that weighs the voxels around a grid point (small enough
     that a region one voxel wide keeps its voxels); ``chunk_points`` how many grid points are
-    weighed at once."""
+    weighed at once, and ``block_rows`` how many rows of the label grid are placed at once."""
 
     grid_px_per_voxel: float = 3.0
     smooth_voxels: float = 0.7
     chunk_points: int = 65536
+    block_rows: int = 256
     max_grid_px: int = 4096
     min_points: int = 3
     min_area_px: float = 2.0
@@ -172,8 +172,8 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
     hemispheres = AtlasPlanes.at(atlas, "coronal", 0.0)
     labels = np.zeros((height, width), dtype=np.uint32)
     left = np.zeros((height, width), dtype=bool)
-    for r0 in range(0, height, BLOCK_ROWS):
-        r1 = min(height, r0 + BLOCK_ROWS)
+    for r0 in range(0, height, OUTLINES.block_rows):
+        r1 = min(height, r0 + OUTLINES.block_rows)
         native = to_native.transform_points(grid.index_grid(r0, r1))
         um, ids = frame.place(native)
         ids = np.where(ids > 0, smooth_ids(frame.plane.array, native), 0)
