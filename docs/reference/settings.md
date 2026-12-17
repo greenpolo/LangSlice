@@ -48,9 +48,9 @@ and discards its work.
 | [`plane`](#plane) | `coronal` | Cutting plane |
 | [`tasks`](#tasks) | all three, minus what `inputs` settles | What the agent does |
 | [`inputs`](#inputs) | none | What is already known per section |
-| [`position.*`](#position-settings) | | Section thickness and interval, spacing rule, guidance, notes |
+| [`position.*`](#position-settings) | | Section thickness, interval and start, guidance, notes |
 | [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, notes |
-| [`nonlinear.*`](#nonlinear-settings) | | Required deformation, notes |
+| [`nonlinear.*`](#nonlinear-settings) | | Notes |
 | [`facts`](#facts) | none | Free-text facts for the agent |
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
 | [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
@@ -253,8 +253,6 @@ mark, a mirrored section can be told only from an oblique cutting angle.
 The agent gives a section a deformation where it improves on the linear
 placement.
 
-## Agent mode
-
 ## Pictures
 
 | Key | Default | Flag | What it does |
@@ -279,7 +277,7 @@ chooses the model.
 |---|---|---|---|
 | `model` | `gpt-6.1-sol`, or the model saved in `~/.langslice/settings.json` | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
 | `reasoning` | the provider's, or the effort saved with that model | `--reasoning low|medium|high|xhigh|max` | Reasoning effort, for models that expose one. |
-| `debrief` | on, on every door | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
+| `debrief` | on | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
 
 ## Folders
 
