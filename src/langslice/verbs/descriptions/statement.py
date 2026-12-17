@@ -66,10 +66,7 @@ How to work:
 {method}
 
 Run facts{of_every}:
-{facts}
-
-Constraints{on_every}:
-{constraints}"""
+{facts}"""
 
 ONE_BRAIN = (
     "You are an expert neuroanatomist registering {count} {plane} histology "
@@ -81,7 +78,6 @@ SEVERAL_BRAINS = (
 )
 FOR_EACH_BRAIN = ", for each brain"
 OF_EVERY_BRAIN = " of every brain"
-ON_EVERY_BRAIN = " on every brain"
 
 BRAIN_FACTS = """\
 Brain {name}: {count} {plane} sections, to the {atlas} atlas ({species}).{own}"""
@@ -111,9 +107,9 @@ TASK_NOTE_TITLES: dict[str, str] = {
 }
 TASK_NOTES = "{title} notes from the user:"
 
-NO_LIMITS = (
-    "- There is no limit on time, tokens or tool calls: only the quality of "
-    "the registration counts."
+ENOUGH = (
+    "- Stop refining a section once its visible structures lie on their atlas regions: a change "
+    "the pictures do not show is not worth its time."
 )
 
 
@@ -283,7 +279,7 @@ class StatementFacts:
 
 def statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
     """Return the statement of a run over one brain or several: what to do and how, the facts
-    and constraints every brain shares, once (from the first brain's settings: a project asks
+    every brain shares, once (from the first brain's settings: a project asks
     every brain for the same steps), then each brain's own (:data:`BRAIN_FACTS`). One brain's
     facts open the statement (:data:`ONE_BRAIN`).
 
@@ -298,9 +294,8 @@ def statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
         The statement, the same for every door.
     """
     first = brains[0][1]
-    each = [_facts_and_constraints(facts) for _name, facts in brains]
-    shared_facts = [line for line in each[0][0] if all(line in held for held, _c in each)]
-    shared_rules = [line for line in each[0][1] if all(line in held for _f, held in each)]
+    each = [_facts(facts) for _name, facts in brains]
+    shared_facts = [line for line in each[0] if all(line in held for held in each)]
     several = len(brains) > 1
     if several:
         opening = SEVERAL_BRAINS.format(
@@ -323,15 +318,12 @@ def statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
             method="\n".join(_method(first.spec)),
             of_every=OF_EVERY_BRAIN if several else "",
             facts="\n".join(shared_facts),
-            on_every=ON_EVERY_BRAIN if several else "",
-            constraints="\n".join(shared_rules),
         )
     ]
     if not several:
         return parts[0]
-    for (name, facts), (shown, rules) in zip(brains, each, strict=True):
+    for (name, facts), shown in zip(brains, each, strict=True):
         own = [line for line in shown if line not in shared_facts]
-        own += [line for line in rules if line not in shared_rules]
         parts.append(
             BRAIN_FACTS.format(
                 name=name,
@@ -345,8 +337,8 @@ def statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
     return "\n\n".join(parts)
 
 
-def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]:
-    """The run facts and the constraints of one brain's run."""
+def _facts(facts: StatementFacts) -> list[str]:
+    """The run facts of one brain's run."""
     spec, state = facts.spec, facts.state
     shown = [
         *run_facts(
@@ -364,8 +356,7 @@ def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]
         ),
         *borrowed_nissl_facts(facts.atlas_channels),
     ]
-    constraints = [NO_LIMITS]
-    return shown, constraints
+    return shown
 
 
 def positions_on(spec: JobSpec) -> bool:
@@ -386,7 +377,7 @@ def _job(spec: JobSpec) -> list[str]:
 
 
 def _method(spec: JobSpec) -> list[str]:
-    method = [look()]
+    method = [look(), ENOUGH]
     fits = spec.has("transform") or spec.has("nonlinear")
     if positions_on(spec):
         method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
