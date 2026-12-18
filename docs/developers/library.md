@@ -474,7 +474,8 @@ atlas image), read only; `um` averages an image to about that voxel size
 (`parent`, `depth`, `acronym`, `name`, `colour` by id; `children`,
 `descendants`, `ancestors`, `leaves`, `at_depth`), `job.atlas.acronyms(ids)`
 names every id of a label image at once, and `job.atlas.brainglobe` is
-BrainGlobe's own atlas object for anything LangSlice does not wrap.
+BrainGlobe's own atlas object for anything LangSlice does not wrap (its first
+read imports `brainglobe_atlasapi`, a second or two).
 
 ### Masks: what a fit compares
 

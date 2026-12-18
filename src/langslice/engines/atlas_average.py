@@ -26,7 +26,7 @@ class AveragedImage:
 
 
 def averaged_image(source: Any, image: str) -> AveragedImage:
-    """Read one image of the atlas object *source* (``ctx.atlas.brainglobe``: its ``template``,
+    """Read one image of the atlas object *source* (``ctx.atlas.held``: its ``template``,
     another of its images, one added with ``add_image``, or ``nissl``) at :data:`ATLAS_UM`.
 
     Blocks of whole voxels are averaged; a partial block at an axis's far edge is dropped.
