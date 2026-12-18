@@ -506,10 +506,17 @@ def canvas_layers(
         if window
         else None
     )
+    fill = _background_color(shown)
+    pasted, padding = shown, (0, 0)
     if warp_record is not None:
-        from langslice.core.stack.record_fields import warp_section_image
+        from langslice.core.stack.record_fields import warp_padding, warp_section_image
 
-        shown = warp_section_image(shown, warp_record)
+        margin = warp_padding(warp_record, shown.size)
+        pasted = warp_section_image(shown, warp_record, margin, fill)
+        padding = margin[:2]
+        shown = pasted.crop(
+            (margin[0], margin[1], margin[0] + shown.width, margin[1] + shown.height)
+        )
     atlas = ws.atlas
     position_mm = position
     plane = state.plane
@@ -534,9 +541,11 @@ def canvas_layers(
         pitch_deg,
         yaw_deg,
     )
-    fill = _background_color(shown)
     canvas = Image.new("RGB", geometry.size, fill)
-    canvas.paste(shown.convert("RGB"), geometry.section_offset)
+    canvas.paste(
+        pasted.convert("RGB"),
+        (geometry.section_offset[0] - padding[0], geometry.section_offset[1] - padding[1]),
+    )
 
     section_matrix, matrix = placement_matrices(
         shown.size,
