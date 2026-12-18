@@ -23,11 +23,8 @@ _STEP_NAMES = {"fit_section": "section_image", "fit_atlas": "atlas_image"}
 
 
 def step_method(step: JsonObject) -> str:
-    """The method a deformation step names, else ``trace_borders`` (traced) or ``fireants_syn``."""
-    method = step.get("method")
-    if method:
-        return str(method)
-    return "trace_borders" if step.get("trace") else "fireants_syn"
+    """The method a deformation step names, else ``deformation``."""
+    return str(step.get("method") or "deformation")
 
 
 def step_settings(step: JsonObject) -> dict[str, Any]:

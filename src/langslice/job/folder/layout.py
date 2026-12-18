@@ -11,7 +11,7 @@ import os
 import re
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -46,52 +46,6 @@ REVIEW_FILE = "review.json"
 
 JOB_FORMAT_VERSION = 7
 FORMAT_KEY = "format_version"
-
-
-@dataclass(frozen=True)
-class ImageModelSettings:
-    """Name what a format-1 job's settings said of the image model (format 2 has none)."""
-
-    nonlinear_keys: tuple[str, ...] = ("provider", "image_model", "image_prompt")
-    tool: str = "trace_borders"
-    tool_lists: tuple[str, ...] = ("enabled", "disabled")
-    profile_key: str = "image_model"
-    no_provider: str = "none"
-
-
-FORMAT_1 = ImageModelSettings()
-
-
-def settings_1_to_2(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-1 job's settings as format 2, without the image model's keys."""
-    settings = dict(spec)
-    nonlinear = settings.get("nonlinear")
-    if isinstance(nonlinear, Mapping):
-        settings["nonlinear"] = {
-            key: value for key, value in nonlinear.items() if key not in FORMAT_1.nonlinear_keys
-        }
-    for name in FORMAT_1.tool_lists:
-        held = settings.get(name)
-        if isinstance(held, list):
-            settings[name] = [item for item in held if item != FORMAT_1.tool]
-    return settings
-
-
-def image_model_named(spec: Mapping[str, Any]) -> list[str]:
-    """List what a format-1 job's settings asked of an image model; empty when none."""
-    named: list[str] = []
-    nonlinear = spec.get("nonlinear")
-    if isinstance(nonlinear, Mapping):
-        for key in FORMAT_1.nonlinear_keys:
-            value = nonlinear.get(key)
-            if value is not None and value != FORMAT_1.no_provider:
-                named.append(
-                    f"nonlinear.{key} {value}" if key != "image_prompt" else f"nonlinear.{key}"
-                )
-    enabled = spec.get("enabled")
-    if isinstance(enabled, list) and FORMAT_1.tool in enabled:
-        named.append(f"enabled {FORMAT_1.tool}")
-    return named
 
 
 _UNSAFE = re.compile(r"[\x00-\x1f/\\:*?\"<>|]")
@@ -412,139 +366,10 @@ class JobLayout:
             pass
 
 
-PICTURE_HALVES = {
-    "left": "shown_left",
-    "right": "shown_right",
-    "top": "shown_top",
-    "bottom": "shown_bottom",
-}
-
-
-def entries_2_to_3(entries: Any) -> Any:
-    """Return a format-2 list of region entries as format 3 (``left`` -> ``shown_left`` etc.)."""
-    if not isinstance(entries, list):
-        return entries
-    renamed: list[Any] = []
-    for entry in entries:
-        region, colon, side = str(entry).rpartition(":")
-        half = PICTURE_HALVES.get(side.strip().lower())
-        renamed.append(f"{region}:{half}" if colon and half else entry)
-    return renamed
-
-
-def settings_2_to_3(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-2 job's settings as format 3: damaged-region sides renamed."""
-    settings = dict(spec)
-    inputs = settings.get("inputs")
-    if isinstance(inputs, Mapping) and isinstance(inputs.get("damaged_regions"), Mapping):
-        marks = {name: entries_2_to_3(held) for name, held in inputs["damaged_regions"].items()}
-        settings["inputs"] = {**inputs, "damaged_regions": marks}
-    return settings
-
-
-TOOLS_GONE_AT_5 = frozenset(
-    {
-        "grep_atlas",
-        "grep_atlas_view",
-        "list_files",
-        "search_files",
-        "read_file",
-        "position_sections",
-        "interactive_transform",
-        "make_mask",
-        "note",
-        "undo",
-        "redo",
-        "elastix_affine",
-        "fireants_syn",
-        "deepslice_place",
-        "stalign_lddmm",
-        "stalign_plane_search",
-        "spomialign",
-        "emlddmm_stack",
-        "emlddmm_plane",
-    }
-)
-"""The tools a format-4 job could name that format 5 no longer has: the job
-methods a script already has in the library, the file tools, and the engine
-tools, whose engines a script calls through ``langslice.engines``."""
-
-
-def settings_4_to_5(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-4 job's settings as format 5: removed tools and ``enabled`` dropped."""
-    settings = {key: value for key, value in spec.items() if key != "enabled"}
-    disabled = settings.get("disabled")
-    if isinstance(disabled, list):
-        settings["disabled"] = [name for name in disabled if name not in TOOLS_GONE_AT_5]
-    transform = settings.get("transform")
-    if isinstance(transform, Mapping):
-        settings["transform"] = {
-            key: value for key, value in transform.items() if key != "max_parallel"
-        }
-    return settings
-
-
-@dataclass(frozen=True)
-class KeptAtSix:
-    """How a format-5 job's ``frozen`` properties read at format 6: as facts of the job
-    (``JobSpec.facts``), since format 6 has no frozen properties."""
-
-    every: str = "*"
-    words: tuple[tuple[str, str], ...] = (
-        ("position", "position"),
-        ("angles", "cutting angles"),
-        ("orientation", "orientation (flip and quarter turn)"),
-        ("affine", "in-plane transform"),
-        ("deformation", "deformation"),
-        ("damage", "damage marks"),
-    )
-    sentence: str = (
-        "Keep the {properties} of {sections} as the job gave them: the person checked them."
-    )
-
-
-KEPT_AT_6 = KeptAtSix()
-
-
-def kept_facts(frozen: Mapping[str, Any]) -> list[str]:
-    """The facts a format-5 ``frozen`` mapping stands for, in :attr:`KeptAtSix.words` order."""
-    facts: list[str] = []
-    for key, held in frozen.items():
-        props = [
-            words for name, words in KEPT_AT_6.words if isinstance(held, list) and name in held
-        ]
-        if not props:
-            continue
-        listed = ", ".join(props[:-1]) + " and " + props[-1] if len(props) > 1 else props[0]
-        who = "every section" if key == KEPT_AT_6.every else str(key)
-        facts.append(KEPT_AT_6.sentence.format(properties=listed, sections=who))
-    return facts
-
-
-def settings_5_to_6(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-5 job's settings as format 6: ``disabled`` gone, ``frozen`` read as facts."""
-    settings = {key: value for key, value in spec.items() if key not in ("disabled", "frozen")}
-    frozen = spec.get("frozen")
-    if isinstance(frozen, Mapping):
-        held = settings.get("facts")
-        facts = [str(fact) for fact in held] if isinstance(held, list) else []
-        settings["facts"] = [*facts, *kept_facts(frozen)]
-    return settings
-
-
-REMOVED_SETTINGS = ("plugins", "plugin_config", "out", "agent_mode")
-
-
-def settings_6_to_7(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-6 job's settings as format 7, without settings LangSlice no longer has."""
-    return {key: value for key, value in spec.items() if key not in REMOVED_SETTINGS}
-
-
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
-    An older file is returned at the current format through the ``settings_N_to_M`` steps;
-    nothing is written. Raises ``ValueError`` for a folder written by a newer LangSlice.
+    Raises ``ValueError`` for a folder written by an older or a newer LangSlice.
     """
     try:
         data = json.loads(layout.job_file.read_text(encoding="utf-8"))
@@ -560,19 +385,11 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
             f"This job folder was written by a newer LangSlice (format {version}; this "
             f"version reads up to {JOB_FORMAT_VERSION}). Update LangSlice to open it."
         )
-    if version < 2:
-        data = {key: value for key, value in data.items() if key != FORMAT_1.profile_key}
-        if isinstance(data.get("spec"), Mapping):
-            data["spec"] = settings_1_to_2(data["spec"])
-    if version < 3 and isinstance(data.get("spec"), Mapping):
-        data["spec"] = settings_2_to_3(data["spec"])
-    if version < 5 and isinstance(data.get("spec"), Mapping):
-        data["spec"] = settings_4_to_5(data["spec"])
-    if version < 6 and isinstance(data.get("spec"), Mapping):
-        data["spec"] = settings_5_to_6(data["spec"])
-    if version < 7 and isinstance(data.get("spec"), Mapping):
-        data["spec"] = settings_6_to_7(data["spec"])
-    data[FORMAT_KEY] = JOB_FORMAT_VERSION
+    if version < JOB_FORMAT_VERSION:
+        raise ValueError(
+            f"{layout.job_file} was made by a LangSlice older than 0.3.0 (format {version}; "
+            f"this version reads format {JOB_FORMAT_VERSION}). Start a new job in another folder."
+        )
     return data
 
 

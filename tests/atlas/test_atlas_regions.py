@@ -27,8 +27,6 @@ from langslice.core.atlas.regions import (
 )
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.folder.layout import entries_2_to_3, settings_2_to_3
-from langslice.job.state_file import STATE_FORMAT_VERSION, checkpoint_of, state_8_to_9
 from tests.allen_slab import CTX, STR, VL, VS, AllenSlab, ids_of
 
 ATLAS = AllenSlab()
@@ -143,30 +141,3 @@ def test_a_pictures_halves_follow_the_placement() -> None:
         sides_for(["CTX:left"], AtlasPlanes.at(ATLAS, "sagittal", 3.0))
     assert on_sagittal.value.code == RefusalCode.PRECONDITION
     assert sides_for(["CTX"], TILTED) is None
-
-
-def test_a_side_stored_as_a_picture_half_keeps_its_meaning() -> None:
-    assert entries_2_to_3(["CTX:left", "HY", "TH:Bottom", "12:right", "VS:top"]) == [
-        "CTX:shown_left",
-        "HY",
-        "TH:shown_bottom",
-        "12:shown_right",
-        "VS:shown_top",
-    ]
-    spec = {"atlas": "a", "inputs": {"damaged_regions": {"s1.png": ["root:right"]}}}
-    assert settings_2_to_3(spec)["inputs"]["damaged_regions"] == {"s1.png": ["root:shown_right"]}
-    assert settings_2_to_3({"atlas": "a"}) == {"atlas": "a"}
-    older = {
-        "plane": "coronal",
-        "slices": [{"id": "s1.png", "damaged_regions": ["CTX:left"]}, {"id": "s2.png"}],
-        "spec": spec,
-    }
-    fields = state_8_to_9(older)
-    assert fields["slices"][0]["damaged_regions"] == ["CTX:shown_left"]
-    assert fields["slices"][1] == {"id": "s2.png"}
-    assert older["slices"][0]["damaged_regions"] == ["CTX:left"]
-    read = checkpoint_of({"format_version": 8, **older})
-    assert read.migrations == ("state_8_to_9", "state_9_to_10")
-    assert read.fields["spec"]["inputs"]["damaged_regions"]["s1.png"] == ["root:shown_right"]
-    current = checkpoint_of({"format_version": STATE_FORMAT_VERSION, **older})
-    assert current.fields["slices"][0]["damaged_regions"] == ["CTX:left"]

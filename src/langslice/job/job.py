@@ -40,7 +40,6 @@ from langslice.job.host_inputs import (
 )
 from langslice.job.settings.spec import JobSpec
 from langslice.job.state_file import (
-    Checkpoint,
     read_checkpoint,
     stack_from_json,
     stack_to_json,
@@ -90,16 +89,6 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
     )
     workspace.progress(f"[ingest] {len(names)} sections from {workspace.image_folder}")
     return state
-
-
-def _log_migrated(layout: JobLayout, read: Checkpoint | None) -> None:
-    if read is not None and read.upgraded:
-        layout.log_event("migrated", migrations=list(read.migrations))
-
-
-def _say_dropped(workspace: Workspace, read: Checkpoint | None) -> None:
-    if read is not None and read.notice:
-        workspace.progress(f"[job] {read.notice}")
 
 
 class Job:
@@ -183,7 +172,6 @@ class Job:
         with lock.held():
             state = None
             resumed = False
-            read: Checkpoint | None = None
             if spec.resume:
                 read = read_checkpoint(str(layout.state_file))
                 state = None if read is None else state_from_file(read.fields, layout.state_file)
@@ -194,7 +182,6 @@ class Job:
             if state is not None:
                 resumed = True
                 workspace.progress(f"[ingest] resuming from {layout.state_file}")
-                _say_dropped(workspace, read)
                 state.spec = spec.to_dict()
                 state.image_folder = str(images)
                 state.submitted = False
@@ -214,7 +201,6 @@ class Job:
             if not resumed:
                 job.journal.record_opening()
             job.checkpoints.write()
-        _log_migrated(layout, read)
         layout.log_event("open", resumed=resumed)
         recent.remember(layout.folder, images, spec.atlas)
         return job
@@ -246,7 +232,6 @@ class Job:
         if read is None:
             raise FileNotFoundError(f"No job state in {layout.folder}")
         state = state_from_file(read.fields, layout.state_file)
-        _say_dropped(workspace, read)
         job = cls(
             state,
             spec,
@@ -256,24 +241,24 @@ class Job:
             views=None if persist else DiscardedViews(layout),
             workspace=workspace,
         )
-        if section_images.ensure_opening(workspace, layout, job.state) or read.upgraded:
+        if section_images.ensure_opening(workspace, layout, job.state):
             if persist and os.access(layout.folder, os.W_OK):
-                job._write_upgrade_if_writable()
+                job._write_opening_if_writable()
         return job
 
-    def _write_upgrade_if_writable(self) -> None:
-        """:meth:`_write_upgrade`, kept in memory where the folder refuses it."""
+    def _write_opening_if_writable(self) -> None:
+        """:meth:`_write_opening`, kept in memory where the folder refuses it."""
         try:
-            self._write_upgrade()
+            self._write_opening()
         except PermissionError as exc:
             logger.warning(
-                "%s cannot be written (%s); the job is upgraded in memory",
+                "%s cannot be written (%s); the opening images are kept in memory",
                 self.layout.folder,
                 exc.strerror,
             )
 
-    def _write_upgrade(self) -> None:
-        """Write the state at the current format, re-read under the lock; nothing if no upgrade."""
+    def _write_opening(self) -> None:
+        """Write the state with the opening images made, re-read under the lock; nothing if none."""
         workspace = self.workspace
         assert workspace is not None
         with self.lock.held():
@@ -281,11 +266,10 @@ class Job:
             if read is not None:
                 self.state.replace_with(state_from_file(read.fields, self.checkpoints.path))
             made = section_images.ensure_opening(workspace, self.layout, self.state)
-            if read is None or read.upgraded or made:
+            if read is None or made:
                 self.checkpoints.write()
             else:
                 self.checkpoints.stamp = file_stamp(self.checkpoints.path)
-        _log_migrated(self.layout, read)
 
     @property
     def workspace(self) -> Workspace | None:
