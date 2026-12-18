@@ -213,7 +213,7 @@ def _blend_template(
     if patch.size == 0:
         return
     window = canvas[y0 : y0 + patch.shape[0], x0 : x0 + patch.shape[1]]
-    lit = patch.max(axis=2) > 0
+    lit = (patch[..., 0] | patch[..., 1] | patch[..., 2]) > 0
     window[lit] = (window[lit] * (1.0 - opacity) + patch[lit] * opacity).astype(np.uint8)
 
 
