@@ -195,9 +195,7 @@ little else.
   row is short. The agent's words keep the height of a full bubble from their
   first line, so longer words do not move the sections.
 - **The editor.** While the agent runs one of its own scripts, or writes or
-  changes a file, a glass editor (a Liquid Glass UI card: WebGL2 glass that
-  bends and frosts what is behind it, the plain card without WebGL2) opens on
-  the left with the code (a change as
+  changes a file, a glass editor opens on the left with the code (a change as
   its removed and added lines), and the rows beside it move right. It is one
   of two widths: narrow when the code's longest line fits, else as wide as the
   bubble's column (at most about a third of the stage; longer lines wrap). It
