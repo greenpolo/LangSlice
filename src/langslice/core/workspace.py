@@ -1,78 +1,74 @@
-"""The core workspace: one job's sections and atlas, and their caches.
-
-:class:`Workspace` is everything the core operations (renders, atlas sections,
-fits, deformations, the image-correction handoff) need that is not stack state:
-the few settings the core reads (:class:`ImageSettings`), the image folder,
-the atlas, each section's working copy, raw channels and pixel size, and the
-render caches. It knows nothing of the agent: no model, no message images,
-and nothing of the job's form beyond its :class:`ImageSettings`. The agent
-driver wraps it (:class:`langslice.doors.agent.engine.EngineContext` adds the
-model and the cache of encoded message images), and every core module takes
-a ``Workspace``, so a script can build one and call them without the agent
-framework loaded.
-"""
+"""The core workspace: one job's sections and atlas, and their caches."""
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import json
 import logging
 import os
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
 from langslice.core.atlas.load import get_position_range_mm, load_atlas
-from langslice.core.geometry.pixel_frames import Rendered
+from langslice.core.pictures.frame import Rendered
 from langslice.core.sections.reading import (
     channel_planes,
-    host_preprocess,
-    normalize_image,
     read_pixel_size_um,
     read_working_image,
     read_working_pages,
 )
 from langslice.core.space import Plane, atlas_space_context, slice_axis_ends
+from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
     from langslice.core.sections.cells import CellChannel
 
 logger = logging.getLogger(__name__)
 
-HostPreprocessing = Mapping[str, str | bool | float | Sequence[float]]
-
 
 @dataclass(frozen=True)
 class ImageSettings:
-    """The settings of a job the core reads, and only those.
-
-    The job makes one from its form and hands it to the workspace; the core
-    knows nothing else of the job's settings (its tasks, what is frozen or
-    disabled).
-    """
+    """The settings of a job the core reads, and only those."""
 
     atlas: str
     plane: Plane
     preprocess: str
-    host_preprocessing: HostPreprocessing | None
     supplied_pixel_size: object
     stack_pixel_size_um: float | None
     file_pixel_sizes_um: Mapping[str, float]
     channel_names: tuple[str, ...] | None
     picture_level: str
-    settings_text: str
     missing_transform: str
     cell_channels: tuple[CellChannel, ...] = ()
 
 
+@dataclass(frozen=True)
+class KeptFiles:
+    """What a job keeps of its sections' images as files, under *folder* of the job folder.
+
+    Names hold what each file keeps and its image's size and time; *version* changes every name.
+    """
+
+    folder: str = "cache/renders"
+    version: int = 1
+
+
+KEPT_FILES = KeptFiles()
+
+
 @dataclass
 class Workspace:
-    """One job's sections and atlas: everything a core operation needs that
-    is not stack state."""
+    """One job's sections and atlas: what a core operation needs that is not stack state."""
 
     settings: ImageSettings
     image_folder: str
+    images: dict[str, str] = field(default_factory=dict)
     emit: Callable[[str], None] | None = None
     atlas_loader: Callable[[str], Any] = load_atlas
     render_cache: dict[tuple[str, bool, int, int, str], Image.Image] = field(
@@ -86,9 +82,7 @@ class Workspace:
         default_factory=dict, repr=False
     )
     intensity_cache: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
-    frame_cache: OrderedDict[str, tuple[tuple[Any, ...], Any]] = field(
-        default_factory=OrderedDict, repr=False
-    )
+    frame_cache: OrderedDict[tuple[Any, ...], Any] = field(default_factory=OrderedDict, repr=False)
     plane_cache: OrderedDict[tuple[float, str, float, float, bool], Rendered] = field(
         default_factory=OrderedDict, repr=False
     )
@@ -106,8 +100,8 @@ class Workspace:
         logger.info(message)
 
     def image_path(self, slice_id: str) -> str:
-        """Absolute path of a section image. Ids are folder-relative names."""
-        return os.path.join(self.image_folder, slice_id)
+        """The file of a section image: the job's listed one, else its name in the image folder."""
+        return self.images.get(slice_id) or os.path.join(self.image_folder, slice_id)
 
     def working_source(self, slice_id: str) -> tuple[Image.Image, float]:
         """``(working copy, file pixels per working pixel)`` of one section.
@@ -116,15 +110,53 @@ class Workspace:
         """
         cached = self.source_cache.get(slice_id)
         if cached is None:
-            settings = self.settings.host_preprocessing
-            if settings is not None:
-                pages, factor = read_working_pages(self.image_path(slice_id))
-                blended = host_preprocess(pages, settings).convert("L")
-                cached = (normalize_image(blended), factor)
-            else:
-                cached = read_working_image(self.image_path(slice_id))
+            cached = read_working_image(self.image_path(slice_id))
             self.source_cache[slice_id] = cached
         return cached
+
+    def kept_file(self, slice_id: str, what: object, suffix: str) -> Path | None:
+        """The file keeping *what* (JSON-able) of *slice_id*; None without a job folder or image."""
+        if self.job_folder is None:
+            return None
+        try:
+            held = os.stat(self.image_path(slice_id))
+        except OSError:
+            return None
+        settings = self.settings
+        named = json.dumps(
+            [
+                KEPT_FILES.version,
+                slice_id,
+                what,
+                held.st_size,
+                held.st_mtime_ns,
+                settings.preprocess,
+                repr(settings.channel_names),
+            ],
+            sort_keys=True,
+            default=str,
+        )
+        digest = hashlib.sha256(named.encode("utf-8")).hexdigest()[:32]
+        return Path(self.job_folder) / KEPT_FILES.folder / f"{digest}{suffix}"
+
+    def channel_names(self, slice_id: str) -> tuple[str, ...]:
+        """One section's raw channel names, from the kept file when an earlier process read them."""
+        cached = self.channel_cache.get(slice_id)
+        if cached is not None:
+            return cached[0]
+        path = self.kept_file(slice_id, "channel names", ".json")
+        if path is not None and path.exists():
+            try:
+                names = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                names = None
+            if isinstance(names, list) and all(isinstance(name, str) for name in names):
+                return tuple(names)
+        names = tuple(str(name) for name in self.section_channels(slice_id)[0])
+        if path is not None:
+            with contextlib.suppress(OSError), atomic_file(path) as handle:
+                handle.write(json.dumps(list(names)).encode("utf-8"))
+        return names
 
     def section_channels(self, slice_id: str) -> tuple[tuple[str, ...], list[Any]]:
         """``(names, raw 8-bit planes)`` of one section at working size.
@@ -150,10 +182,7 @@ class Workspace:
 
     @property
     def brain_scale(self) -> float:
-        """The atlas brain's size next to the adult mouse's
-        (:func:`langslice.core.atlas.brain_size.brain_scale`): what the
-        deformable
-        fits and the positioning ruler multiply their distances by."""
+        """The atlas brain's size next to the adult mouse's, which distances are multiplied by."""
         from langslice.core.atlas.brain_size import brain_scale
 
         return brain_scale(self.atlas)
@@ -172,13 +201,8 @@ class Workspace:
     def calibration(self, slice_id: str) -> tuple[float | None, str]:
         """``(micrometres per pixel of the FILE, source)`` for one section.
 
-        The host's pixel size wins when it is given — that is what
-        ``--pixel-size-um`` is for — for the whole stack or per file
-        (``ImageSettings.file_pixel_sizes_um`` over its
-        ``stack_pixel_size_um``); otherwise the file's own tags answer
-        (:func:`langslice.core.sections.reading.read_pixel_size_um`). ``(None,
-        "")`` when nothing says; the caller then reports the section as
-        uncalibrated.
+        The host's pixel size wins when given, per file over the whole stack;
+        otherwise the file's own tags answer. ``(None, "")`` when nothing says.
         """
         host = self.settings.file_pixel_sizes_um.get(slice_id, self.settings.stack_pixel_size_um)
         if host is not None:

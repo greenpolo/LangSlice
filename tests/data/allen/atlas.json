@@ -1,0 +1,10 @@
+{
+ "source": "Allen Mouse Brain Common Coordinate Framework v3 (CCFv3, 2017), as BrainGlobe packages it (allen_mouse_25um v1.2): a 2 mm coronal slab of the average template and the annotation, 50 um voxels",
+ "citation": "Wang Q, Ding SL, Li Y, et al. (2020) The Allen Mouse Brain Common Coordinate Framework: A 3D Reference Atlas. Cell 181(4):936-953.e20, doi:10.1016/j.cell.2020.04.007. Allen Institute for Brain Science, Allen Mouse Brain Atlas, atlas.brain-map.org. Claudi F, Petrucco L, Tyson AL, et al. (2020) BrainGlobe Atlas API: a common interface for neuroanatomical atlases. Journal of Open Source Software 5(54):2668",
+ "terms": "Allen Institute Terms of Use (alleninstitute.org/terms-of-use): noncommercial use, with citation",
+ "file": "atlas_50um_slab.npz",
+ "made": "coronal planes 200 to 279 of allen_mouse_25um (5.0 to 7.0 mm from the anterior edge of the volume), every voxel of the whole coronal plane: template = smoothed by [0.25, 0.5, 0.25] along each axis and read at the annotation's voxels (every second voxel, from plane 200), divided by 290 (its 99.8th centile over the whole brain), times 255, rounded to uint8; annotation = every second voxel along each axis, uint32 Allen structure ids; structures = BrainGlobe's structure table (id, acronym, name, structure_id_path, rgb_triplet) as JSON",
+ "orientation": "asr",
+ "resolution_um": [50.0, 50.0, 50.0],
+ "first_plane_mm": 5.0
+}

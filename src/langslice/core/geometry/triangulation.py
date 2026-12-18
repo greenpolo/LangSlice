@@ -8,9 +8,9 @@ from scipy.spatial import Delaunay
 
 class DegenerateMesh(ValueError):
     """Input no triangulation can use; ``vertices`` are the offending vertex
-    indices (groups of repeated points, or collapsed triangles) into the
-    mesh's vertex list, and ``repeated`` is True for repeated points and False
-    for collapsed triangles."""
+    indices into the mesh's vertex list, and ``repeated`` is True for repeated
+    points, False for collapsed triangles.
+    """
 
     def __init__(self, message: str, vertices: list[list[int]], *, repeated: bool) -> None:
         super().__init__(message)
@@ -22,17 +22,16 @@ class PiecewiseAffine:
     """Map corresponding vertices through a Delaunay mesh of source pixels.
 
     The inverse uses the very same triangles, so a different destination
-    Delaunay diagonal cannot change the registration. Outside the mesh the
-    map is undefined (NaN).
+    Delaunay diagonal cannot change the registration. Outside the mesh the map
+    is undefined (NaN).
 
     Like VisuAlign, a *folded* triangle (its target winds the other way from
     its source, or collapses) is accepted: the forward map is unchanged. Where
-    target triangles overlap, the inverse takes the first containing triangle
-    with the unfolded triangles tried before the folded ones, each group in
-    simplex order, so the choice is deterministic and a fold never overrides
-    sound anatomy. Repeated section points, section points so close together
-    that the triangulation leaves one out (it would then miss its target), and
-    zero-area source triangles are refused (:class:`DegenerateMesh`).
+    target triangles overlap, the inverse takes the first containing triangle,
+    unfolded ones tried before folded ones, each group in simplex order, so a
+    fold never overrides sound anatomy. Repeated section points, points so
+    close that the triangulation leaves one out, and zero-area source triangles
+    are refused (:class:`DegenerateMesh`).
     """
 
     def __init__(

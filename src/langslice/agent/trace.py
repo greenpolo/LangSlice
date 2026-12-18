@@ -1,0 +1,206 @@
+"""Full-content JSONL traces for linear agent sessions."""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from google.genai import types
+
+from langslice.agent.adk_plugins import part_summary
+from langslice.agent.models import env_value
+from langslice.agent.spend import SpendWarning
+from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
+
+logger = logging.getLogger(__name__)
+
+TRACE_DIR_ENV = "LANGSLICE_TRACE_DIR"
+
+
+def model_name(model: Any) -> str:
+    """The model's name; ``str(LiteLlm(...))`` can print credentials, ``.model`` is just a name."""
+    if isinstance(model, str):
+        return model
+    name = getattr(model, "model", None)
+    return name if isinstance(name, str) else type(model).__name__
+
+
+def model_record(event: Any) -> dict[str, Any] | None:
+    """One ADK event's model turn: ``text``, ``thought`` summary, ``function_calls`` and token
+    ``usage``.
+
+    None for an event with none of them."""
+    if getattr(event, "partial", False):
+        return None
+    text: list[str] = []
+    thought: list[str] = []
+    calls: list[dict[str, Any]] = []
+    for part in getattr(getattr(event, "content", None), "parts", None) or []:
+        if getattr(part, "function_response", None) is not None:
+            continue
+        call = getattr(part, "function_call", None)
+        if call is not None:
+            calls.append(
+                {
+                    "name": getattr(call, "name", None),
+                    "args": dict(getattr(call, "args", None) or {}),
+                }
+            )
+            continue
+        part_text = getattr(part, "text", None)
+        if isinstance(part_text, str) and part_text:
+            (thought if getattr(part, "thought", False) else text).append(part_text)
+    usage = getattr(event, "usage_metadata", None)
+    if not (text or thought or calls or usage is not None):
+        return None
+    record: dict[str, Any] = {}
+    if text:
+        record["text"] = "\n".join(text)
+    if thought:
+        record["thought"] = "\n".join(thought)
+    if calls:
+        record["function_calls"] = calls
+    if usage is not None:
+        record["usage"] = {
+            "input_tokens": getattr(usage, "prompt_token_count", None),
+            "cached_tokens": getattr(usage, "cached_content_token_count", None),
+            "output_tokens": getattr(usage, "candidates_token_count", None),
+        }
+    return record
+
+
+def _describe_parts(parts: Any) -> list[dict[str, Any]]:
+    """Text parts verbatim; media parts as descriptors labelled by the text above."""
+    described: list[dict[str, Any]] = []
+    label: str | None = None
+    for part in parts or []:
+        text = getattr(part, "text", None)
+        if isinstance(text, str):
+            described.append({"kind": "text", "text": text})
+            label = text
+            continue
+        summary = part_summary(part)
+        summary["label"] = label
+        described.append(summary)
+    return described
+
+
+class SessionTrace:
+    """Append-only JSONL record of one linear agent session."""
+
+    def __init__(
+        self,
+        trace_dir: str | Path,
+        run_label: str,
+        *,
+        agent: Any,
+    ) -> None:
+        self._steps = 0
+        safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in run_label)
+        self.path = Path(trace_dir) / f"{safe}_{uuid.uuid4().hex[:8]}.jsonl"
+        instruction = getattr(agent, "instruction", "")
+        self._write(
+            {
+                "kind": "session",
+                "run_label": run_label,
+                "agent": getattr(agent, "name", ""),
+                "model": model_name(getattr(agent, "model", "")),
+                "system_instruction": (
+                    instruction if isinstance(instruction, str) else "<dynamic instruction>"
+                ),
+            }
+        )
+
+    def _write(self, record: dict[str, Any]) -> None:
+        record["at"] = datetime.now().isoformat(timespec="seconds")
+        try:
+            line = json.dumps(record, default=str) + "\n"
+        except Exception:
+            logger.warning("Could not encode a trace record", exc_info=True)
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(line)
+        except Exception:
+            logger.warning("Could not write trace record to %s", self.path, exc_info=True)
+
+    def seed(self, message: types.Content) -> None:
+        self._write({"kind": "seed", "parts": _describe_parts(message.parts)})
+
+    def spend(self, warning: SpendWarning, *, turn: int) -> None:
+        """An operator spend warning (:mod:`langslice.agent.spend`)."""
+        self._write({"kind": "spend", "turn": turn, **warning.record()})
+
+    def nudge(self, text: str, *, turn: int) -> None:
+        self._write({"kind": "nudge", "turn": turn, "text": text})
+
+    def event(self, event: Any, *, turn: int) -> None:
+        """Record one ADK event: a model turn, tool results, or both."""
+        if getattr(event, "partial", False):
+            return
+        for part in getattr(getattr(event, "content", None), "parts", None) or []:
+            response = getattr(part, "function_response", None)
+            if response is not None:
+                self._write(self._tool_record(response, turn))
+        record = model_record(event)
+        if record is not None:
+            self._steps += 1
+            self._write(
+                {
+                    "kind": "model",
+                    "turn": turn,
+                    "step": self._steps,
+                    "author": getattr(event, "author", None),
+                    **record,
+                }
+            )
+
+    @staticmethod
+    def _tool_record(response: Any, turn: int) -> dict[str, Any]:
+        payload = getattr(response, "response", None)
+        if isinstance(payload, dict):
+            payload = {k: v for k, v in payload.items() if k != TOOL_MEDIA_PARTS_KEY}
+        media = [part_summary(part) for part in getattr(response, "parts", None) or []]
+        record: dict[str, Any] = {
+            "kind": "tool_result",
+            "turn": turn,
+            "name": getattr(response, "name", None),
+            "response": payload,
+        }
+        if media:
+            record["media"] = media
+        return record
+
+    def summary(
+        self,
+        *,
+        tool_calls: int,
+        turns: int,
+        submitted: bool,
+        tokens: dict[str, int] | None = None,
+        spend: dict[str, Any] | None = None,
+    ) -> None:
+        record: dict[str, Any] = {
+            "kind": "summary",
+            "tool_calls": tool_calls,
+            "turns": turns,
+            "submitted": submitted,
+        }
+        if tokens is not None:
+            record["tokens"] = tokens
+        if spend is not None:
+            record["spend"] = spend
+        self._write(record)
+
+
+def open_trace(run_label: str, *, agent: Any) -> SessionTrace | None:
+    """A trace for this session, or ``None`` when tracing is off."""
+    trace_dir = env_value(TRACE_DIR_ENV)
+    if trace_dir is None:
+        return None
+    return SessionTrace(trace_dir, run_label, agent=agent)

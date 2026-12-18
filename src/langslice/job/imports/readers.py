@@ -1,83 +1,19 @@
-"""Linear registrations made elsewhere, read as LangSlice placements.
+"""Linear registrations made elsewhere, read as plain data.
 
-A user who already registered a stack linearly (QuickNII, VisuAlign, DeepSlice,
-or an earlier LangSlice job) brings that registration and runs only the
-nonlinear step on top. This module reads the file, matches its entries to the
-job's section files and returns each section's placement in LangSlice's own
-terms (position, cutting angles, flip, quarter turn, the six normalized
-numbers, the pixel size they are relative to), through the exact inverse of the
-geometry the job draws with
-(:func:`langslice.core.maps.imported.placement_from_pixel_map`). It reads and
-returns plain data only: nothing is written to the job or its state.
+A user who already registered a stack linearly brings that registration and runs only the
+nonlinear step on top. This module reads the file; :mod:`langslice.job.imports.placements` turns
+its entries into LangSlice placements, through the exact inverse of the geometry the job draws
+with (:func:`langslice.core.maps.imported.placement_from_pixel_map`). Nothing is written to the
+job.
 
-Formats (``read_registration`` tells them apart by extension and content):
-
-- ``quicknii-json`` / ``visualign-json``: the QUINT JSON QuickNII, VisuAlign
-  and DeepSlice write (``target``, ``aligner``, ``slices``: ``filename``,
-  ``anchoring`` ``[ox, oy, oz, ux, uy, uz, vx, vy, vz]``, ``width``,
-  ``height``, ``nr``, ``markers``); VisuAlign when any slice carries markers.
-  The same file :func:`langslice.core.exports.quint.job_export` writes.
-- ``quicknii-xml``: QuickNII's XML (``<series><slice filename= nr= width=
-  height= anchoring="ox=...&oy=...&..."/>``), also what DeepSlice's
-  ``write_QuickNII_XML`` and its older releases wrote (width and height
-  ``-999``: not given; ``nr`` as ``4.0``; bare ``&`` in the attribute,
-  escaped before parsing as DeepSlice's own reader does).
-- ``deepslice-csv``: DeepSlice's ``save_predictions`` CSV (``Filenames``,
-  ``ox`` ... ``vz``, and ``width``, ``height``, ``nr`` when present; an
-  unnamed pandas index column is ignored). No target: DeepSlice's mouse
-  target (``ABA_Mouse_CCFv3_2017_25um.cutlas``).
-- ``langslice-registration``: a job folder's ``registration.json``
-  (:mod:`langslice.job.exports.public_files`): each placed section's
-  ``pixel_to_atlas_um`` on its image size.
-
-Matching the file's entries to the job's section files (:func:`match_sections`),
-first rule that finds anything wins, per entry:
-
-1. ``exact`` — the entry's file name (its last path component; ``/`` and
-   ``\\`` both separate) equals a section file's name;
-2. ``stem`` — the names without their extensions are equal, ignoring case
-   (a registration made on PNG copies of TIFF scans);
-3. ``export copy`` — the entry's stem, without a final ``_sNNN``, equals the
-   section file's stem, ignoring case (the PNG copies a LangSlice export
-   names, :mod:`langslice.core.exports.quint_images`);
-4. ``section number`` — both names carry exactly one QuickNII/DeepSlice
-   section number ``_sNNN`` (``_s`` then digits) and the numbers are equal.
-
-An entry that matches two sections under its rule, or two entries that
-match one section, is refused (:class:`AmbiguousMatch`, naming them);
-entries matching nothing are listed under ``unmatched``, sections no entry
-names under ``missing``.
-
-Geometry. A QuickNII anchoring places the image by fractions of its width
-and height from its top-left corner, so it applies to the job's file at any
-resolution (a registration made on a downsampled copy carries over); an
-image of another aspect ratio is placed by the same fractions and said
-(``problems``). QuickNII coordinates are voxel edges on the target's grid:
-the Allen CCFv3 target is the 25 um volume whatever the job's Allen
-resolution (:func:`langslice.core.exports.quint.from_target_grid`), and the axes
-are
-mapped as the exporter maps them (:func:`langslice.core.exports.quint.quicknii_points_to_atlas_um`).
-A registration whose target is not the job atlas's is refused.
-``registration.json`` of the same atlas is used in micrometres directly; of
-another atlas with the same QuickNII target (another Allen resolution), it
-goes through that target.
-
-The pixel size. The six numbers are relative to the pixel size the job will map
-each file at: the job's own (``inputs.pixel_size_um`` or the file's tags,
-:meth:`langslice.core.workspace.Workspace.calibration`) when it has one;
-otherwise the median, over the matched sections, of the size each imported map
-implies (:func:`langslice.core.maps.imported.implied_pixel_size_um`),
-``pixel_size_source`` ``"imported"``. Such a job must then be given that pixel
-size (``ImportResult.pixel_size_um``) for the placements to hold: the job is
-otherwise uncalibrated.
-
-VisuAlign markers (``[x, y, nx, ny]`` in the pixels of the slice's ``width`` x
-``height``: the anchored atlas point ``(x, y)`` moved to the section point
-``(nx, ny)``) are returned raw and rescaled to the job file's continuous pixel
-coordinates (top-left corner at 0,
-:func:`langslice.core.maps.section_maps.residual_markers`'s convention). They
-are not turned into a deformation record: that needs VisuAlign's own
-interpolation between markers, which LangSlice does not have.
+A QuickNII anchoring places the image by fractions of its width and height, so it applies to
+the job's file at any resolution; an image of another aspect ratio is placed by the same
+fractions and said (``problems``). QuickNII coordinates are voxel edges on the target's grid
+(the Allen CCFv3 target is the 25 um volume whatever the job's resolution), and a registration
+whose target is not the job atlas's is refused. VisuAlign markers
+(``[x, y, nx, ny]``: the anchored atlas point ``(x, y)`` moved to the section point
+``(nx, ny)``) are returned raw and rescaled to the job file's pixel coordinates, never turned
+into a deformation record, which needs VisuAlign's own interpolation between markers.
 """
 
 from __future__ import annotations
@@ -103,11 +39,9 @@ DEEPSLICE_DEFAULT_TARGET = "ABA_Mouse_CCFv3_2017_25um.cutlas"
 class RegistrationEntry:
     """One section of a registration file as written there.
 
-    ``anchoring`` (QuickNII formats): the nine numbers in the target's voxel
-    space. ``pixel_to_atlas_um`` (``registration.json``): the file pixel ->
-    atlas micrometre matrix, for an image of ``size``. ``size`` is the
-    registered image's ``(width, height)``, None when the file does not give
-    it. ``markers`` are VisuAlign's, as written.
+    ``anchoring`` (QuickNII formats) is the nine numbers in the target's voxel space;
+    ``pixel_to_atlas_um`` (``registration.json``) the file pixel -> atlas micrometre matrix for
+    an image of ``size`` (width, height; None when not given). ``markers`` are VisuAlign's.
     """
 
     filename: str
@@ -311,8 +245,14 @@ def _deepslice_csv(path: str, raw: str) -> RegistrationFile:
 
 
 def read_registration(path: str | os.PathLike[str]) -> RegistrationFile:
-    """Read a registration file (see the module text for the formats).
-    ``ValueError`` for a file that is none of them."""
+    """Read a registration file, telling its format by extension and content.
+
+    Formats: ``quicknii-json`` / ``visualign-json`` (the QUINT JSON that QuickNII, VisuAlign and
+    DeepSlice write; VisuAlign when any slice has markers), ``quicknii-xml``, ``deepslice-csv``
+    (no target is given: DeepSlice's mouse target), and ``langslice-registration`` (a job
+    folder's ``registration.json``, each section's ``pixel_to_atlas_um``). ``ValueError`` for a
+    file that is none of them.
+    """
     text_path = str(path)
     raw = Path(text_path).read_text(encoding="utf-8-sig")
     suffix = Path(text_path).suffix.lower()

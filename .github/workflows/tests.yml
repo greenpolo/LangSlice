@@ -2,69 +2,45 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  lint:
-    name: ruff + basedpyright + import layers
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-
-      - name: Install LangSlice + dev extras (locked)
-        run: |
-          python -m pip install --upgrade pip uv
-          uv sync --locked --python "$(command -v python)" --extra dev
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-
-      - name: ruff check
-        run: python -m ruff check .
-
-      - name: ruff format
-        run: python -m ruff format --check .
-
-      - name: basedpyright
-        run: python -m basedpyright
-
-      - name: import layers (import-linter)
-        run: lint-imports
-
-  pytest:
-    name: pytest (${{ matrix.os }}, Python ${{ matrix.python-version }})
+  checks:
+    name: ${{ matrix.check }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, python-version: "3.11"}
-          - {os: windows-latest, python-version: "3.11"}
+          - {os: ubuntu-latest, check: lint}
+          - {os: ubuntu-latest, check: pytest}
+          - {os: windows-latest, check: pytest}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
+      - uses: ./.github/actions/setup-venv
 
-      - name: Install LangSlice + dev extras
+      - name: ruff, basedpyright, import layers
+        if: matrix.check == 'lint'
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          uv run --no-sync python -m ruff check .
+          uv run --no-sync python -m ruff format --check .
+          uv run --no-sync python -m basedpyright
+          uv run --no-sync lint-imports
 
-      - name: Run pytest
-        run: python -m pytest
+      - name: pytest
+        if: matrix.check == 'pytest'
+        shell: bash
+        run: uv run --no-sync python -m pytest -n auto --ignore=tests/repo/test_import_layers.py --durations=10 -o faulthandler_timeout=240

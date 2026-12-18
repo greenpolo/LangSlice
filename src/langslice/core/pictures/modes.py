@@ -1,8 +1,3 @@
-"""The names of ``look``'s pictures, with no imports.
+"""The names of ``look``'s pictures, with no imports, so the doors can list the modes cheaply."""
 
-The renderers live in :mod:`langslice.core.pictures.look`; the names are
-here alone so the doors can list the modes without
-loading the renderers.
-"""
-
-LOOK_MODES: tuple[str, ...] = ("section", "atlas", "overlay", "positioning")
+LOOK_MODES: tuple[str, ...] = ("section", "atlas", "overlay", "positioning", "planes")

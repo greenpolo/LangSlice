@@ -1,22 +1,4 @@
-"""Review comments: boxes a person drew on sections in the LangSlice window.
-
-A person flips through a job's sections in the window, draws a box on a
-part that is misaligned and types a short comment. The comments live in
-``review.json`` in the job folder, beside the state but not in it: they are
-the person's notes on the registration, so no undo step takes them back and
-no write of the agent's changes them. The window is their only writer; the
-``review_comments`` tool reads them for the agent.
-
-Each comment holds the section (its filename), the box as fractions of the
-section's overlay picture (``[x0, y0, x1, y1]``, the picture ``look`` mode
-``overlay`` draws, without its caption band; mode ``section`` for a
-section with no position), the text, when it was written and the section's
-key then (:func:`section_key`). Its id is a number the file never hands out
-twice: ``review.json`` keeps the last one given (``last_id``), so a deleted
-comment's number does not come back for another. A comment is *open* while the section's key
-is the one it was written on, and *revised* once the section has changed
-since: the agent has worked on it.
-"""
+"""Review comments: boxes a person drew on sections in the LangSlice window."""
 
 from __future__ import annotations
 
@@ -28,7 +10,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 
 from langslice.core.pictures.look import snapshot
-from langslice.core.shared_files import write_json_atomic
+from langslice.runtime.files import write_json_atomic
 
 if TYPE_CHECKING:
     from langslice.core.stack.stack import Stack
@@ -70,67 +52,25 @@ class Comment:
 
 
 def section_key(state: Stack, section_id: str) -> str:
-    """Digest everything a picture of one section depends on.
-
-    Parameters
-    ----------
-    state
-        The job's stack.
-    section_id
-        The section's filename.
-
-    Returns
-    -------
-    str
-        :data:`KEY_DIGITS` hex digits of the section's look snapshot: it
-        changes exactly when what an overlay of the section depends on
-        changes.
-    """
+    """A digest of everything a picture of one section depends on."""
     text = json.dumps(snapshot(state, [section_id]), sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:KEY_DIGITS]
 
 
 def revised(comment: Comment, state: Stack) -> bool:
-    """Say whether a comment's section has changed since it was written.
-
-    Parameters
-    ----------
-    comment
-        The comment, with the section key it was written on.
-    state
-        The job's stack as it stands.
-
-    Returns
-    -------
-    bool
-        True when the section's key is no longer the comment's, or the
-        section is gone.
-    """
+    """Whether a comment's section has changed since it was written, or is gone."""
     if state.by_id(comment.section) is None:
         return True
     return section_key(state, comment.section) != comment.key
 
 
 def read_comments(layout: JobLayout) -> list[Comment]:
-    """Read the job's review comments, oldest first.
-
-    Parameters
-    ----------
-    layout
-        The job folder.
-
-    Returns
-    -------
-    list of Comment
-        Every comment ``review.json`` holds; none when it is missing or
-        does not read, and an entry that does not read is left out.
-    """
+    """The job's review comments in *layout*, oldest first; unreadable entries are left out."""
     return _read(layout)[0]
 
 
 def _read(layout: JobLayout) -> tuple[list[Comment], int]:
-    """``(the comments, the last id handed out)``: the file's ``last_id``, or the
-    highest comment number when it has none or a lower one."""
+    """``(the comments, the last id handed out)``: ``last_id``, or the highest comment number."""
     try:
         text = layout.review_file.read_text(encoding="utf-8")
         data = cast("object", json.loads(text))
@@ -158,32 +98,10 @@ def add_comment(
     box: object,
     text: object,
 ) -> Comment:
-    """Keep a new comment on a section.
+    """Keep a new comment on *section*; *box* is ``[x0, y0, x1, y1]`` as fractions of the overlay.
 
-    Parameters
-    ----------
-    layout
-        The job folder.
-    state
-        The job's stack as it stands (the section's key is read from it).
-    section
-        The section's filename.
-    box
-        ``[x0, y0, x1, y1]``, fractions of the overlay picture; the corners
-        in either order.
-    text
-        What the person wrote.
-
-    Returns
-    -------
-    Comment
-        The comment as kept.
-
-    Raises
-    ------
-    ReviewError
-        When the section is not the job's, the box is not four fractions
-        or is too small, or the text is empty.
+    ``ReviewError`` when the section is not the job's, the box is not four fractions
+    or is too small, or the text is empty.
     """
     if state.by_id(section) is None:
         raise ReviewError(f"This job has no section {section}.")
@@ -206,20 +124,7 @@ def add_comment(
 
 
 def remove_comment(layout: JobLayout, comment_id: str) -> bool:
-    """Remove one comment.
-
-    Parameters
-    ----------
-    layout
-        The job folder.
-    comment_id
-        The comment's id.
-
-    Returns
-    -------
-    bool
-        Whether a comment had that id.
-    """
+    """Remove comment *comment_id*; whether a comment had that id."""
     with _WRITING:
         comments, last = _read(layout)
         kept = [c for c in comments if c.id != str(comment_id)]

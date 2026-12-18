@@ -1,0 +1,430 @@
+"""The job statement every door gives a registration agent, in one place.
+
+The statement frames the work and reports what the agent cannot see for
+itself. It says what a good registration is and how it is judged
+(:data:`GOAL`), the few working principles that hold for every run ("How to
+work:") and the facts of this run that no tool call shows sooner. One builder
+(:func:`statement`) words it for any number of brains: one brain is a run of one, whose
+facts go in the opening sentence; several share what they have in common and each brain's
+own facts follow. Each tool is described once, by its own description
+(:mod:`~langslice.verbs.descriptions.render`): the statement neither lists
+nor describes the tools. ``position.playbook`` adds a step-by-step
+positioning method for models that do not find one on their own. It names
+no atlas region and no absolute position, only kinds of structure as
+examples: the same text runs against every BrainGlobe atlas, species and
+plane.
+
+:data:`STATEMENT` is the whole statement with its slots, its run facts from
+:mod:`~langslice.verbs.descriptions.run_facts`. Every door says the same
+statement and adds only what it must say differently
+(:mod:`~langslice.verbs.descriptions.door_text`): the ADK agent the user's
+notes, with the opening pictures and the status table as parts of their own;
+the launch prompt (``langslice job FOLDER launch``, ``langslice project
+FOLDER launch``) each brain's ``show_stack`` pages, notes and status.
+
+The ADK agent's system prompt is :data:`SYSTEM_PROMPT`, the same for every
+job. The user's own words are never changed.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import cast
+
+from langslice.core.atlas.images import default_image
+from langslice.core.pictures.opening import DEFAULT_IMAGE_LIMIT
+from langslice.core.pictures.options import available_atlas_channels
+from langslice.core.pictures.sizes import AUTO_RESOLUTION
+from langslice.core.stack.stack import Stack
+from langslice.core.workspace import Workspace
+from langslice.job.settings.spec import JobSpec
+from langslice.verbs.descriptions.run_facts import (
+    Channels,
+    borrowed_nissl_facts,
+    channel_facts,
+    run_facts,
+    section_channels,
+)
+
+SYSTEM_PROMPT = (
+    "You are an expert neuroanatomist registering one brain with LangSlice: "
+    "a stack of histology sections from one brain, placed in a BrainGlobe "
+    "atlas. The first message gives the job: what to do, the tools, and the "
+    "facts about this stack and atlas. Work the job with the tools and "
+    "finish with `submit`."
+)
+
+STATEMENT = """\
+{opening}
+
+{goal}
+
+Your job{each}: {job}.{task_notes}
+
+How to work:
+{method}
+
+Run facts{of_every}:
+{facts}"""
+
+ONE_BRAIN = (
+    "You are an expert neuroanatomist registering {count} {plane} histology "
+    "sections of one brain to the {atlas} atlas ({species})."
+)
+SEVERAL_BRAINS = (
+    "You are an expert neuroanatomist registering {count} brains, each a stack of "
+    "histology sections cut from one brain, to their BrainGlobe atlases: {names}."
+)
+FOR_EACH_BRAIN = ", for each brain"
+OF_EVERY_BRAIN = " of every brain"
+
+BRAIN_FACTS = """\
+Brain {name}: {count} {plane} sections, to the {atlas} atlas ({species}).{own}"""
+
+GOAL = (
+    "The goal is that every visible structure of each section lies on its "
+    "region in the atlas: the section's outline on the atlas outline, and "
+    "every distinct internal structure (cell layers, fibre tracts, ventricles, "
+    "dense nuclei) on its own atlas region. A person will judge your work by "
+    "exactly that, looking at the atlas borders drawn over each section."
+)
+
+JOB_POSITIONS_AND_ANGLES = (
+    "place each section along the slicing axis and give the sections their cutting "
+    "angles (one plane for the stack, or one per block where the brain was cut in parts)"
+)
+JOB_TRANSFORM_AND_ORIENTATION = (
+    "align each section in plane, turning or mirroring any section that is turned or mirrored"
+)
+JOB_SOME_DEFORMATIONS = "warp a section onto the atlas where that improves on its linear alignment"
+JOB_REVIEW = "review the stack"
+
+TASK_NOTE_TITLES: dict[str, str] = {
+    "position": "Positioning",
+    "transform": "In-plane alignment",
+    "nonlinear": "Nonlinear deformation",
+}
+TASK_NOTES = "{title} notes from the user:"
+
+ENOUGH = (
+    "- Stop refining a section once its visible structures lie on their atlas regions: a change "
+    "the pictures do not show is not worth its time."
+)
+
+
+def look() -> str:
+    """The first working principle: looking is the test."""
+    return (
+        "- Judge a registration by eye, as people do: by how well visibly distinct internal "
+        "structures line up with their atlas borders. Zoom in on those structures and align "
+        "them. A fit's numbers can rate a wrong registration as good: overlap and similarity "
+        "scores such as Dice, IoU or image correlation are poor stand-ins for accuracy (Rohlfing "
+        "2012, IEEE Transactions on Medical Imaging 31:153)."
+    )
+
+
+WRONG_PLANE = (
+    "- A distinct structure that the section shows and the atlas at its place does not (or the "
+    "reverse) means its position or cutting angle is wrong."
+)
+BEFORE_FITTING = (
+    " Fix that before fitting: a fit cannot repair a wrong plane, and changing the plane later "
+    "clears the section's deformation."
+)
+READ_BY_EYE = (
+    "- Read depths by eye. A search scores how much a section looks like the atlas image, so it "
+    "places only sections imaged like that image: on two-photon sections against Allen's "
+    "two-photon template, 86 to 97% of sections scored best within 300 um of their true depth. "
+    "On stained sections placed by curators (DAB, DAPI) 9 to 79% did, a whole search shifted the "
+    "stack by up to 0.3 mm, and reading by eye placed sections as well (December 2026 tests). "
+    "You know which structure belongs at which depth. Structures that appear, vanish or change "
+    "shape within a few sections pin key sections; set them along the whole stack, the middle "
+    "as well as the ends, and place the rest by section number: an evenly cut series falls "
+    "near one line, a step about twice its neighbours' marks a missing section, and a section "
+    "whose anatomy disagrees with the line is a key section of its own. In our experience the "
+    "ends and the hardest-to-read sections are where a line goes wrong."
+)
+ANGLES_BY_EYE = (
+    "- Read the cutting angles from the anatomy too: a tilted section meets different depths "
+    "in different parts (top against bottom for pitch, left against right for yaw). On stained "
+    "sections a 3-degree tilt changed a search's score an eighth as much as on two-photon "
+    "sections, and some scored the tilt better than the true angles (December 2026 tests), so "
+    "choose angles by their pictures and keep no searched angle the pictures do not show. With "
+    "one hemisphere in view, yaw trades against depth."
+)
+TURNED = (
+    "- A turned or mirrored section looks more like its neighbours than like the atlas: set "
+    "it beside a neighbour already right; comparing with neighbours is more reliable than a "
+    "search over every orientation. A mirrored section fits at the stack's yaw with the sign "
+    "reversed."
+)
+DAMAGE = (
+    "- Registration matches images, so the atlas a fit compares should look like the section. "
+    "A section that lost a large part (a hemisphere, torn-away cortex) still has the whole "
+    "atlas drawn on it, and the missing part pulls fits and searches: an affine shrinks the "
+    "atlas onto what is left and pulls the surviving tissue into the gap. `mark_damage` the "
+    "lost regions before the first fit, since marking later does not undo a pulled fit; "
+    "`register` (Elastix, FireANTs) and a fit of your own leave them out only through "
+    "`moving_mask=~AtlasMask.damage(section)`. "
+    "Generally a coarse mark (a whole region on one side) does as well as the lost "
+    "subregions, small losses (a frayed edge, a nick) move no fit, and marking a region that "
+    "is mostly there makes the fit worse. A moved but intact piece, a tear or a hole is not a "
+    "loss: marking it throws away tissue that can still be placed."
+)
+LANDMARKS = (
+    "- A warp can leave one structure beside its outline, or a flap of tissue drooping. "
+    "`set_landmarks` with anchors (pairs whose two ends are one point) on the tissue around "
+    "it, then `landmark_triangulation`, moves that tissue and leaves the rest, "
+    "often where whole-section warps, B-splines included, cannot."
+)
+PIECES = (
+    "- A piece of tissue that came off whole (a cut-off cerebellum, a drifted hippocampus) can "
+    "be fitted on its own against its own regions and joined back with "
+    "`section.pieces_deformation` (LIBRARY.md ends with the example); the ground between "
+    "pieces can fold, so judge it by the overlay."
+)
+NARRATE = (
+    "- Before each step, write one plain sentence on what you are about to do, to which "
+    "sections and why, without tool names: a scientist who does not know the tools follows "
+    "the run by these sentences."
+)
+
+
+def playbook() -> list[str]:
+    """The step-by-step positioning method."""
+    return [
+        "- Start from the opening stack and identify anatomical progression, "
+        "possible interleaved series, missing sections and uncertain "
+        "orientations. Form initial position hypotheses from the anatomy.",
+        "- Use `look` in mode positioning to compare sections "
+        "with candidate atlas positions and their neighbours. "
+        "Use section or atlas views and `zoom` when you need more detail.",
+        "- Write supported placements (`section.placed_at` through `job.write`), in groups that "
+        "you can assess together. Revisit uncertain sections as their neighbours "
+        "become clearer; the nominal interval informs the search but does not "
+        "replace anatomical evidence.",
+        "- Review the whole stack in positioning mode after "
+        "changes. Check both sides of an apparent gap before reporting an "
+        "interval break. Complete the enabled alignment and deformation tasks "
+        "before submitting.",
+    ]
+
+
+@dataclass(frozen=True)
+class StatementFacts:
+    """What the job statement reports of one run."""
+
+    spec: JobSpec
+    state: Stack
+    species: str
+    position_range: tuple[float, float]
+    axis_ends: tuple[str, str]
+    channels: Channels | None
+    atlas_channels: tuple[str, ...]
+    nissl_image: str
+    max_resolution: int | None
+
+    @classmethod
+    def from_run(
+        cls,
+        spec: JobSpec,
+        state: Stack,
+        workspace: Workspace,
+        *,
+        max_resolution: int | None = None,
+        auto: bool | None = None,
+    ) -> StatementFacts:
+        """Return the facts of a run of ``spec`` on ``state``.
+
+        Parameters
+        ----------
+        spec
+            The job's settings.
+        state
+            The stack as the run starts.
+        workspace
+            The run's workspace: the atlas and the section files.
+        max_resolution
+            The largest picture the driver model takes; None: the OpenAI
+            lanes' (``core.pictures.opening.DEFAULT_IMAGE_LIMIT``).
+        auto
+            Whether the caller sizes each picture; None: the spec's image
+            resolution is ``"auto"``.
+
+        Returns
+        -------
+        StatementFacts
+            What the statement reports.
+        """
+        if auto is None:
+            auto = spec.image_resolution == AUTO_RESOLUTION
+        if not auto:
+            max_resolution = None
+        elif max_resolution is None:
+            max_resolution = DEFAULT_IMAGE_LIMIT[0]
+        atlas = cast("object", workspace.atlas)
+        return cls(
+            spec=spec,
+            state=state,
+            species=workspace.species,
+            position_range=workspace.position_range,
+            axis_ends=workspace.axis_ends,
+            channels=section_channels(workspace, state),
+            atlas_channels=available_atlas_channels(workspace),
+            nissl_image=default_image(atlas),
+            max_resolution=max_resolution,
+        )
+
+
+def statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
+    """Return the statement of a run over one brain or several: what to do and how, the facts
+    every brain shares, once (from the first brain's settings: a project asks
+    every brain for the same steps), then each brain's own (:data:`BRAIN_FACTS`). One brain's
+    facts open the statement (:data:`ONE_BRAIN`).
+
+    Parameters
+    ----------
+    brains
+        Each brain's name and the facts of its run, in order.
+
+    Returns
+    -------
+    str
+        The statement, the same for every door.
+    """
+    first = brains[0][1]
+    each = [_facts(facts) for _name, facts in brains]
+    shared_facts = [line for line in each[0] if all(line in held for held in each)]
+    several = len(brains) > 1
+    if several:
+        opening = SEVERAL_BRAINS.format(
+            count=len(brains), names=", ".join(name for name, _facts in brains)
+        )
+    else:
+        opening = ONE_BRAIN.format(
+            count=len(first.state.slices),
+            plane=first.state.plane,
+            atlas=first.state.atlas,
+            species=first.species,
+        )
+    parts = [
+        STATEMENT.format(
+            opening=opening,
+            goal=GOAL,
+            each=FOR_EACH_BRAIN if several else "",
+            job="; ".join(_job(first.spec)) or JOB_REVIEW,
+            task_notes=_block(task_notes(first.spec)),
+            method="\n".join(_method(first.spec)),
+            of_every=OF_EVERY_BRAIN if several else "",
+            facts="\n".join(shared_facts),
+        )
+    ]
+    if not several:
+        return parts[0]
+    for (name, facts), shown in zip(brains, each, strict=True):
+        own = [line for line in shown if line not in shared_facts]
+        parts.append(
+            BRAIN_FACTS.format(
+                name=name,
+                count=len(facts.state.slices),
+                plane=facts.state.plane,
+                atlas=facts.state.atlas,
+                species=facts.species,
+                own=_block(own),
+            )
+        )
+    return "\n\n".join(parts)
+
+
+def _facts(facts: StatementFacts) -> list[str]:
+    """The run facts of one brain's run."""
+    spec, state = facts.spec, facts.state
+    shown = [
+        *run_facts(
+            spec,
+            state,
+            position_range=facts.position_range,
+            axis_ends=facts.axis_ends,
+        ),
+        *channel_facts(
+            spec,
+            facts.channels,
+            facts.atlas_channels,
+            max_resolution=facts.max_resolution,
+            nissl_image=facts.nissl_image,
+        ),
+        *borrowed_nissl_facts(facts.atlas_channels),
+    ]
+    return shown
+
+
+def positions_on(spec: JobSpec) -> bool:
+    """Whether positions or cutting angles are asked: the Positioning task, or the
+    stack's cutting angles left to the agent (``transform.angles``)."""
+    return bool(spec.has("position") or (spec.has("transform") and spec.transform.angles))
+
+
+def _job(spec: JobSpec) -> list[str]:
+    jobs: list[str] = []
+    if spec.has("position"):
+        jobs.append(JOB_POSITIONS_AND_ANGLES)
+    if spec.has("transform"):
+        jobs.append(JOB_TRANSFORM_AND_ORIENTATION)
+    if spec.has("nonlinear"):
+        jobs.append(JOB_SOME_DEFORMATIONS)
+    return jobs
+
+
+def _method(spec: JobSpec) -> list[str]:
+    method = [look(), ENOUGH]
+    fits = spec.has("transform") or spec.has("nonlinear")
+    if positions_on(spec):
+        method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
+    if spec.has("position"):
+        method.append(READ_BY_EYE)
+        method.append(ANGLES_BY_EYE)
+    if spec.has("transform"):
+        method.append(TURNED)
+    if spec.has("position") and spec.position.playbook:
+        method += playbook()
+    method += [DAMAGE, LANDMARKS]
+    if spec.has("nonlinear"):
+        method.append(PIECES)
+    method += [NARRATE]
+    return method
+
+
+def _block(lines: Sequence[str]) -> str:
+    """Return ``lines`` each after a line break: a block that follows text."""
+    return "".join(f"\n{line}" for line in lines)
+
+
+def task_notes(spec: JobSpec) -> list[str]:
+    """Return the user's notes for each task that is on, under its name.
+
+    Parameters
+    ----------
+    spec
+        The job's settings, which hold each task's ``notes``.
+
+    Returns
+    -------
+    list of str
+        Per task with a note, a blank line, its heading and one ``- `` line
+        per non-empty line of the note, verbatim.
+    """
+    notes = {
+        "position": spec.position.notes,
+        "transform": spec.transform.notes,
+        "nonlinear": spec.nonlinear.notes,
+    }
+    lines: list[str] = []
+    for task, title in TASK_NOTE_TITLES.items():
+        if not spec.has(task):
+            continue
+        body = [line.strip() for line in notes[task].splitlines() if line.strip()]
+        if body:
+            lines += ["", TASK_NOTES.format(title=title)]
+            lines += [f"- {line}" for line in body]
+    return lines

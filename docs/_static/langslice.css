@@ -1,14 +1,45 @@
 /* LangSlice docs: the look of the ASCII card (figure-factory/projects/langslice-readme), on
-   pydata-sphinx-theme. Language, microscopy and anatomy: every word is set in one monospace
-   face, on the black of a fluorescence image, in the colours of the logo, and each colour keeps
-   the job it has in the card:
+   pydata-sphinx-theme. Language, microscopy and anatomy: prose is set in Inter for reading, and what
+   you type or the machine prints (code, commands, the card's typed section, small labels) in JetBrains
+   Mono, on the dark grey of the LangSlice window, in the colours of the logo. Each colour keeps the job
+   it has in the card:
      off-white  names (headings, bold text), as the card's region acronyms
      lavender   signal you can follow (links), as the stained tissue
      violet     literal text you type (code)
      pink       boundaries and state (where you are, focus, hover), as the card's region borders
-   No glow, no gradients, no shadows. The page is dark in either colour mode. */
+   Body text is a soft grey on the ground (10.5:1), not white on black. No glow, no gradients, no
+   shadows. The page is dark in either colour mode. */
 
-/* ---- JetBrains Mono (SIL OFL 1.1, fonts/OFL.txt), subset to the characters the docs use ---- */
+/* ---- Inter (SIL OFL 1.1, fonts/Inter-OFL.txt) for prose and JetBrains Mono (SIL OFL 1.1,
+   fonts/JetBrainsMono-OFL.txt) for code, each subset to Latin-1, punctuation and arrows ---- */
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
 @font-face {
   font-family: "JetBrains Mono";
   src: url("fonts/JetBrainsMono-Regular.woff2") format("woff2");
@@ -30,13 +61,6 @@
   font-style: normal;
   font-display: swap;
 }
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("fonts/JetBrainsMono-ExtraBold.woff2") format("woff2");
-  font-weight: 800;
-  font-style: normal;
-  font-display: swap;
-}
 
 /* ---- Tokens ---- */
 :root,
@@ -44,29 +68,33 @@ html[data-theme="light"],
 html[data-theme="dark"] {
   color-scheme: dark;
 
-  --ls-ground: #000000;
-  --ls-name: #dce3ff;      /* logo off-white */
-  --ls-text: #c3cae6;      /* body text, 12.9:1 on black */
-  --ls-muted: #8890b8;     /* captions, the page's own furniture, 6.7:1 */
-  --ls-lavender: #8fa0f5;  /* logo lavender */
-  --ls-violet: #a98bf0;    /* logo violet */
-  --ls-pink: #ff3daa;      /* logo pink */
-  --ls-yellow: #f2d16b;    /* warnings only, 13:1 */
-  --ls-line: #262a40;      /* hairlines: panels, tables */
-  --ls-tract: #3e4260;     /* the card's fibre-tract colour: tree lines, rules */
-  --ls-wash: #0a0b14;      /* hover only */
+  /* contrast on the ground in brackets (WCAG 2) */
+  --ls-ground: #16171c;    /* the page: a dark grey, as in the LangSlice window, not black */
+  --ls-panel: #1c1e24;     /* code, notes, cards: one step up from the ground */
+  --ls-name: #e4e6ee;      /* headings and bold text (14.4:1) */
+  --ls-text: #c4c7d2;      /* body text (10.6:1) */
+  --ls-muted: #9599a8;     /* captions, the page's own furniture (6.3:1) */
+  --ls-lavender: #9cabf7;  /* logo lavender, a step lighter for links in running text (8.2:1) */
+  --ls-violet: #b49cf2;    /* logo violet, a step lighter for code (7.7:1) */
+  --ls-pink: #ff3daa;      /* logo pink (5.5:1) */
+  --ls-yellow: #f2d16b;    /* warnings only (12:1) */
+  --ls-line: #2b2e37;      /* hairlines: panels, tables */
+  --ls-tract: #424656;     /* the card's fibre-tract colour: tree lines, rules */
+  --ls-wash: #20222a;      /* hover only */
+  --ls-chip: #23252d;      /* behind a literal in running text (violet 6.5:1 on it) */
 
+  --ls-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --ls-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas,
     "DejaVu Sans Mono", monospace;
 
-  --pst-font-family-base: var(--ls-mono);
-  --pst-font-family-heading: var(--ls-mono);
+  --pst-font-family-base: var(--ls-sans);
+  --pst-font-family-heading: var(--ls-sans);
   --pst-font-family-monospace: var(--ls-mono);
-  --pst-font-size-base: 0.9375rem;
+  --pst-font-size-base: 1rem;
 
   --pst-color-background: var(--ls-ground);
-  --pst-color-on-background: var(--ls-ground);
-  --pst-color-surface: var(--ls-ground);
+  --pst-color-on-background: var(--ls-panel);
+  --pst-color-surface: var(--ls-panel);
   --pst-color-on-surface: var(--ls-line);
   --pst-color-text-base: var(--ls-text);
   --pst-color-text-muted: var(--ls-muted);
@@ -84,7 +112,7 @@ html[data-theme="dark"] {
   --pst-color-link-higher-contrast: var(--ls-name);
   --pst-color-inline-code: var(--ls-violet);
   --pst-color-inline-code-links: var(--ls-lavender);
-  --pst-color-target: var(--ls-wash);
+  --pst-color-target: transparent;
   --pst-color-table: var(--ls-text);
   --pst-color-table-outer-border: transparent;
   --pst-color-table-inner-border: var(--ls-line);
@@ -111,15 +139,24 @@ html {
   scrollbar-color: var(--ls-tract) var(--ls-ground);
 }
 
+/* 17px Inter at 1.7 on a measure of about 80 characters; cv05 gives the l a tail so l, I and 1 differ */
 body {
   background: var(--ls-ground);
   color: var(--ls-text);
-  font-family: var(--ls-mono);
-  font-size: var(--pst-font-size-base);
-  line-height: 1.75;
-  font-variant-ligatures: none;
+  font-family: var(--ls-sans);
+  font-size: 1.0625rem;
+  font-feature-settings: "cv05" 1;
+  line-height: 1.7;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+pre,
+code,
+kbd,
+samp {
+  font-variant-ligatures: none;
+  font-feature-settings: normal;
 }
 
 ::selection {
@@ -139,36 +176,38 @@ body {
 .bd-article h3,
 .bd-article h4 {
   color: var(--ls-name);
-  font-family: var(--ls-mono);
-  letter-spacing: 0;
+  font-family: var(--ls-sans);
 }
 
 .bd-article h1 {
-  font-size: 2.125rem;
-  font-weight: 800;
+  font-size: 2.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   line-height: 1.2;
   margin: 0 0 1.5rem;
 }
 
 .bd-article h2 {
-  font-size: 1.375rem;
-  font-weight: 700;
-  line-height: 1.35;
-  margin: 3.25rem 0 1rem;
-  padding-top: 1.5rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.3;
+  margin: 3rem 0 1rem;
+  padding-top: 1.75rem;
   border-top: 1px solid var(--ls-line);
 }
 
 .bd-article h3 {
-  font-size: 1.0625rem;
-  font-weight: 700;
-  line-height: 1.45;
+  font-size: 1.1875rem;
+  font-weight: 600;
+  letter-spacing: -0.006em;
+  line-height: 1.4;
   margin: 2.25rem 0 0.75rem;
 }
 
 .bd-article h4 {
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font-size: 1rem;
+  font-weight: 600;
   margin: 1.75rem 0 0.5rem;
 }
 
@@ -180,13 +219,17 @@ body {
 .bd-article strong,
 .bd-article b {
   color: var(--ls-name);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .bd-article p,
 .bd-article li,
 .bd-article dd {
-  line-height: 1.75;
+  line-height: 1.7;
+}
+
+.bd-article p {
+  margin-bottom: 1.1rem;
 }
 
 /* Links: lavender with a quiet underline; pink when you are on one. */
@@ -196,7 +239,7 @@ body {
   text-decoration: underline;
   text-decoration-color: var(--ls-tract);
   text-decoration-thickness: 1px;
-  text-underline-offset: 0.25em;
+  text-underline-offset: 0.22em;
 }
 
 .bd-content a:hover {
@@ -204,35 +247,40 @@ body {
   text-decoration-color: var(--ls-pink);
 }
 
-/* Lists: plain ASCII markers, a short indent. */
+/* Lists: a short indent, quiet markers. */
 .bd-article ul,
 .bd-article ol {
-  padding-left: 2.6ch;
+  padding-left: 1.4rem;
+}
+
+.bd-article li + li {
+  margin-top: 0.3rem;
 }
 
 .bd-article .admonition ul,
 .bd-article .admonition ol {
-  padding-left: 2.2ch;
+  padding-left: 1.25rem;
 }
 
 .bd-article ul > li::marker {
-  content: "- ";
   color: var(--ls-muted);
 }
 
 .bd-article ol > li::marker {
   color: var(--ls-muted);
-  font-weight: 700;
+  font-weight: 600;
 }
 
-/* Inline literals: violet, no box (the whole page is already monospace). */
+/* Inline literals: mono in violet on a faint chip, a little smaller than the prose around them. */
 .bd-article code.literal,
 .bd-article code.docutils {
-  background: none;
+  background: var(--ls-chip);
   border: 0;
-  padding: 0;
+  border-radius: 3px;
+  padding: 0.1em 0.3em;
   color: var(--ls-violet);
-  font-size: 1em;
+  font-family: var(--ls-mono);
+  font-size: 0.875em;
   font-weight: 400;
 }
 
@@ -241,16 +289,39 @@ body {
   color: inherit;
 }
 
+/* a long path or registry key breaks where it must rather than running off a phone's edge; the spaces
+   between words collapse as in prose, so a wrapped literal leaves no blank at the line's end */
+.bd-article code.literal {
+  white-space: normal;
+}
+
+.bd-article code.literal .pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* in headings and titles a literal is part of the name */
+.bd-article h1 code.literal,
+.bd-article h2 code.literal,
+.bd-article h3 code.literal,
+.bd-article h4 code.literal {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ls-name);
+  font-weight: inherit;
+}
+
 kbd,
 .bd-article kbd {
-  background: none;
+  background: var(--ls-panel);
   border: 1px solid var(--ls-tract);
-  border-radius: 0;
+  border-radius: 3px;
   box-shadow: none;
   color: var(--ls-name);
   font-family: var(--ls-mono);
-  font-size: 0.85em;
-  padding: 0 0.4ch;
+  font-size: 0.8em;
+  padding: 0.05em 0.4em;
 }
 
 /* ---- Top bar ---- */
@@ -275,8 +346,8 @@ kbd,
   border: 1px solid var(--ls-line) !important;
   border-radius: 0 !important;
   color: var(--ls-muted) !important;
-  font-family: var(--ls-mono);
-  font-size: 0.8125rem;
+  font-family: var(--ls-sans);
+  font-size: 0.875rem;
 }
 
 .search-button-field:hover {
@@ -306,11 +377,15 @@ kbd,
 .bd-sidebar-secondary {
   background: var(--ls-ground);
   border: 0;
-  font-family: var(--ls-mono);
+  font-family: var(--ls-sans);
 }
 
 .bd-sidebar-primary {
   border-right: 1px solid var(--ls-line);
+}
+
+dialog#pst-secondary-sidebar-modal {
+  border-left: 1px solid var(--ls-line);
 }
 
 @media (min-width: 960px) {
@@ -322,15 +397,20 @@ kbd,
 
 .ls-nav,
 .bd-sidebar-secondary .section-nav {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   line-height: 1.45;
 }
 
-.ls-nav p.caption {
-  margin: 1.75rem 0 0.45rem;
+/* the side columns' headings are small mono labels, as the card labels its regions */
+.ls-nav p.caption,
+.bd-sidebar-secondary .onthispage {
+  margin: 1.75rem 0 0.5rem;
   color: var(--ls-name);
-  font-size: 0.8125rem;
+  font-family: var(--ls-mono);
+  font-size: 0.6875rem;
   font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .ls-nav p.caption:first-child {
@@ -348,7 +428,7 @@ kbd,
 
 .ls-nav ul ul,
 .bd-sidebar-secondary .section-nav li > ul {
-  margin-left: 1.4ch;
+  margin-left: 0.9rem;
 }
 
 .ls-nav li,
@@ -361,7 +441,7 @@ kbd,
 .bd-sidebar-secondary .section-nav li.toc-entry > a.nav-link {
   display: block;
   margin: 0;
-  padding: 0.24rem 0 0.24rem 1.5ch;
+  padding: 0.28rem 0 0.28rem 0.9rem;
   border-left: 1px solid var(--ls-line);
   box-shadow: none;
   color: var(--ls-muted);
@@ -385,18 +465,15 @@ kbd,
 .bd-sidebar-secondary .section-nav li.toc-entry > a.nav-link.active,
 .bd-sidebar-secondary .section-nav li.toc-entry > a.nav-link[aria-current="true"] {
   color: var(--ls-name);
-  font-weight: 700;
+  font-weight: 600;
   background: none;
   box-shadow: none;
   border-left: 2px solid var(--ls-pink);
-  padding-left: calc(1.5ch - 1px);
+  padding-left: calc(0.9rem - 1px);
 }
 
 .bd-sidebar-secondary .onthispage {
-  color: var(--ls-name);
-  font-size: 0.8125rem;
-  font-weight: 700;
-  margin-bottom: 0.5rem;
+  margin-top: 0;
 }
 
 .bd-sidebar-secondary .onthispage i,
@@ -424,7 +501,7 @@ kbd,
 
 .bd-sidebar-secondary .editthispage a {
   color: var(--ls-muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   text-decoration: none;
 }
 
@@ -438,12 +515,29 @@ kbd,
 }
 
 /* ---- The page itself ---- */
+/* the breadcrumb, the page and Previous / Next start at one left edge */
 .bd-main .bd-content .bd-article-container {
-  max-width: 47rem;
+  max-width: 42rem;
+}
+
+.bd-main .bd-content .bd-article-container .bd-article {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.bd-header-article .header-article-items {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.prev-next-area a.left-prev,
+.prev-next-area a.right-next {
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .bd-breadcrumbs {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   margin-bottom: 1rem;
 }
 
@@ -473,31 +567,57 @@ ul.bd-breadcrumbs li.breadcrumb-item.breadcrumb-home + li.breadcrumb-item::befor
   content: none;
 }
 
-/* Code blocks: black, edged, never wider than the page. */
+ul.bd-breadcrumbs li.breadcrumb-item.breadcrumb-home + li.breadcrumb-item .ellipsis {
+  margin-left: 0;
+}
+
+/* a breadcrumb of the page alone only repeats its title */
+ul.bd-breadcrumbs:not(:has(li.breadcrumb-item:nth-child(3))) {
+  display: none;
+}
+
+/* Code blocks: a panel one step up from the ground, edged in violet, never wider than the page. */
 .bd-article div.highlight,
 .bd-article div[class*="highlight-"] {
-  background: var(--ls-ground);
+  background: var(--ls-panel);
   border-radius: 0;
 }
 
+.bd-article div[class*="highlight-"] {
+  margin: 1.25rem 0 1.5rem;
+}
+
 .bd-article div.highlight pre {
-  background: var(--ls-ground);
+  background: var(--ls-panel);
   border: 1px solid var(--ls-line);
   border-left: 2px solid var(--ls-violet);
   border-radius: 0;
   box-shadow: none;
   color: var(--ls-name);
+  font-family: var(--ls-mono);
   font-size: 0.875rem;
-  line-height: 1.6;
+  line-height: 1.65;
   padding: 0.9rem 1.1rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* Copy buttons (sphinx-copybutton): a black square on the block's edge; copied is a state, so pink. The message for
+/* commands and code keep one line per line and scroll sideways, so a wrapped line never reads as a second
+   command; prose for an agent (text) wraps */
+.bd-article div.highlight-bash div.highlight pre,
+.bd-article div.highlight-shell div.highlight pre,
+.bd-article div.highlight-console div.highlight pre,
+.bd-article div.highlight-powershell div.highlight pre,
+.bd-article div.highlight-python div.highlight pre {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+
+/* Copy buttons (sphinx-copybutton): a square on the block's edge; copied is a state, so pink. The message for
    an agent on the Installation page shows its button always: copying it is what that block is for. */
 html[data-theme] .bd-article div.highlight button.copybtn {
-  background: var(--ls-ground);
+  background: var(--ls-panel);
   border: 1px solid var(--ls-line);
   border-radius: 0;
   color: var(--ls-muted);
@@ -523,7 +643,7 @@ html[data-theme] .bd-article div.highlight button.copybtn.success {
 }
 
 /* syntax: the same colour roles */
-html[data-theme] body .highlight { background: var(--ls-ground); }
+html[data-theme] body .highlight { background: var(--ls-panel); }
 html[data-theme] body .highlight .c,
 html[data-theme] body .highlight .c1,
 html[data-theme] body .highlight .cm,
@@ -572,7 +692,7 @@ html[data-theme] body .highlight .err { color: var(--ls-pink); border: 0; }
 
 /* the copy button */
 button.copybtn {
-  background: var(--ls-ground);
+  background: var(--ls-panel);
   border: 1px solid var(--ls-line);
   border-radius: 0;
   color: var(--ls-muted);
@@ -587,16 +707,16 @@ button.copybtn svg {
   stroke: currentColor;
 }
 
-/* Notes and warnings: a black panel; the left edge says which kind. */
+/* Notes and warnings: a panel; the left edge says which kind. */
 .bd-article .admonition,
 .bd-article div.admonition {
   --ls-role: var(--ls-lavender);
-  background: var(--ls-ground);
+  background: var(--ls-panel);
   border: 1px solid var(--ls-line);
   border-left: 2px solid var(--ls-role);
   border-radius: 0;
   box-shadow: none;
-  padding: 0.9rem 1.2rem 0.4rem;
+  padding: 0.95rem 1.25rem 0.35rem;
   margin: 1.75rem 0;
 }
 
@@ -619,13 +739,21 @@ button.copybtn svg {
   --ls-role: var(--ls-violet);
 }
 
+/* the kind is a small mono label, as in the side columns */
 .bd-article .admonition > .admonition-title {
   background: none;
   color: var(--ls-role);
-  font-size: 0.875rem;
+  font-family: var(--ls-mono);
+  font-size: 0.6875rem;
   font-weight: 700;
-  margin: 0 0 0.4rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 0 0 0.45rem;
   padding: 0;
+}
+
+.bd-article .admonition p {
+  margin-bottom: 0.75rem;
 }
 
 .bd-article .admonition > .admonition-title::before,
@@ -642,13 +770,13 @@ button.copybtn svg {
 /* Tables: no fill, a stronger line under the head. */
 .bd-article table.table {
   border: 0;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   line-height: 1.55;
 }
 
 .bd-article table.table th {
   color: var(--ls-name);
-  font-weight: 700;
+  font-weight: 600;
   border-bottom: 1px solid var(--ls-tract);
   background: none;
 }
@@ -677,33 +805,97 @@ button.copybtn svg {
   margin-bottom: 1.5rem;
 }
 
-/* Pictures: edged so a light screenshot does not bleed into the black. */
+/* Pictures: edged so a screenshot's own dark does not bleed into the ground, never wider than the text,
+   with the same room above and below. */
 .bd-article figure img,
 .bd-article img.align-center,
 .bd-article p > img {
   border: 1px solid var(--ls-line);
 }
 
+.bd-article img {
+  max-width: 100%;
+  height: auto;
+}
+
+.bd-article figure {
+  margin: 1.75rem 0 2rem;
+}
+
 .bd-article figure figcaption,
 .bd-article figure .caption {
   color: var(--ls-muted);
-  font-size: 0.8125rem;
-  line-height: 1.6;
-  margin-top: 0.6rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  margin-top: 0.75rem;
 }
 
 .bd-article figure figcaption .caption-number {
   color: var(--ls-name);
 }
 
-/* Screenshots of the AI apps: drawn dark already, so the theme neither backs them with white nor dims them. */
+/* Screenshots of the LangSlice window and the AI apps: drawn dark already, so the theme neither backs them
+   with white nor dims them. A whole window fills the text's width; a sheet or panel is given its width in
+   the page (:width:), so its type reads at about the size of its neighbours'. A picture with a width set
+   links to its full-size file (Sphinx's scaled-image link), drawn as a block no wider than the picture. A
+   picture belongs to the text above it: little room between them, more below the picture. */
 html[data-theme] .bd-content .bd-article img.ls-shot {
   display: block;
-  margin: 0.75rem 0 0.5rem;
+  margin: 0.75rem 0 2.25rem;
   background: none;
   filter: none;
   border: 1px solid var(--ls-line);
   border-radius: 0;
+}
+
+.bd-content .bd-article a.image-reference {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  text-decoration: none;
+}
+
+.bd-content .bd-article a.image-reference:hover img {
+  border-color: var(--ls-tract);
+}
+
+.bd-article p:has(+ img.ls-shot),
+.bd-article p:has(+ a.image-reference) {
+  margin-bottom: 0.5rem;
+}
+
+/* in a numbered step the picture belongs to the step: less room above, the next step clear below */
+html[data-theme] .bd-content .bd-article li img.ls-shot {
+  margin: 0.5rem 0 1.75rem;
+}
+
+/* two pictures of one step stay together */
+html[data-theme] .bd-content .bd-article li a.image-reference:has(+ a.image-reference) > img.ls-shot {
+  margin-bottom: 0.75rem;
+}
+
+/* A tall panel stands beside the text it illustrates on a wide page, and centred under it on a narrow one. */
+html[data-theme] .bd-content .bd-article a.ls-aside,
+html[data-theme] .bd-content .bd-article img.ls-aside:not(a > img) {
+  margin: 0.5rem auto 2rem;
+}
+
+html[data-theme] .bd-content .bd-article a.ls-aside > img.ls-shot {
+  margin: 0;
+}
+
+@media (min-width: 720px) {
+  html[data-theme] .bd-content .bd-article a.ls-aside,
+  html[data-theme] .bd-content .bd-article img.ls-aside:not(a > img) {
+    float: right;
+    margin: 0.35rem 0 1.5rem 2rem;
+  }
+}
+
+.bd-article section:has(.ls-aside)::after {
+  content: "";
+  display: block;
+  clear: both;
 }
 
 /* Tabs (sphinx-design; one per AI app on the Installation page): a row of names on a hairline. The open tab is
@@ -734,7 +926,7 @@ html[data-theme] .bd-content .sd-tab-set > input:checked + label {
   border-bottom: 2px solid var(--ls-pink);
   border-radius: 0;
   color: var(--ls-name);
-  font-weight: 700;
+  font-weight: 600;
   transform: none;
 }
 
@@ -769,7 +961,7 @@ html[data-theme] .bd-content .sd-tab-set .sd-tab-content > :last-child {
 /* Glossary and definition lists. */
 .bd-article dl:not(.field-list) > dt {
   color: var(--ls-name);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .bd-article dl:not(.field-list) > dd {
@@ -812,7 +1004,8 @@ html[data-theme] .bd-content .sd-tab-set .sd-tab-content > :last-child {
   display: none;
 }
 
-.prev-next-area a .prev-next-info {
+.prev-next-area a .prev-next-info,
+.prev-next-area p {
   margin: 0;
 }
 
@@ -828,7 +1021,7 @@ html[data-theme] .bd-content .sd-tab-set .sd-tab-content > :last-child {
 .prev-next-area a p.prev-next-title {
   color: var(--ls-name);
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -864,7 +1057,7 @@ html[data-theme] .bd-content .sd-tab-set .sd-tab-content > :last-child {
 }
 
 #pst-search-dialog[open]::backdrop {
-  background: #000;
+  background: #0b0c0f;
   opacity: 0.8;
 }
 
@@ -891,7 +1084,7 @@ html[data-theme] .bd-content .sd-tab-set .sd-tab-content > :last-child {
 .bd-search input.form-control {
   background: var(--ls-ground);
   color: var(--ls-name);
-  font-family: var(--ls-mono);
+  font-family: var(--ls-sans);
 }
 
 .bd-search input.form-control::placeholder {
@@ -930,6 +1123,36 @@ dialog#pst-secondary-sidebar-modal {
   background: var(--ls-ground);
 }
 
+/* "Back to top" and the keyboard's "Skip to main content" are quiet panels, pink only under the pointer */
+#pst-back-to-top,
+.skip-link {
+  background: var(--ls-panel);
+  border: 1px solid var(--ls-line);
+  box-shadow: none;
+  color: var(--ls-muted);
+  font-family: var(--ls-sans);
+  font-size: 0.8125rem;
+}
+
+#pst-back-to-top:hover {
+  background: var(--ls-panel);
+  border-color: var(--ls-pink);
+  color: var(--ls-pink);
+  text-decoration: none;
+}
+
+.skip-link {
+  border-width: 0 0 1px;
+}
+
+.skip-link a {
+  color: var(--ls-muted) !important;
+}
+
+.skip-link a:hover {
+  color: var(--ls-pink) !important;
+}
+
 /* ---- Tools page: under each group, one card per tool. A link to a tool (tools.html#fireants-syn) lands
    on its card and edges it in pink. ---- */
 section#tools > section {
@@ -945,6 +1168,7 @@ section#tools > section > :not(section) {
 section#tools > section > section {
   margin: 0;
   padding: 0.85rem 1rem 0.1rem;
+  background: var(--ls-panel);
   border: 1px solid var(--ls-line);
 }
 
@@ -981,8 +1205,17 @@ section#langslice > h1 {
   white-space: nowrap;
 }
 
+/* The front page is wider, but starts where every other page's column starts: centred with the 17rem
+   "On this page" column beside it where that column shows, alone where it does not. */
 .bd-main .bd-content .bd-article-container:has(.ls-hero) {
   max-width: 82rem;
+  margin-left: max(0px, calc((100% - 42rem) / 2));
+}
+
+@media (min-width: 1200px) {
+  .bd-main .bd-content .bd-article-container:has(.ls-hero) {
+    margin-left: max(0px, calc((100% - 59rem) / 2));
+  }
 }
 
 .ls-hero {
@@ -1028,6 +1261,8 @@ section#langslice > h1 {
 /* one character cell per column: the stage's font size makes --cols columns fill the width */
 .ls-brain__stage {
   position: relative;
+  background: var(--ls-ground);
+  font-family: var(--ls-mono);
   font-size: calc(100cqi / (var(--cols) * 0.6));
   line-height: 1;
   height: calc(var(--rows) * 1em);
@@ -1056,6 +1291,7 @@ section#langslice > h1 {
 }
 
 /* the left hemisphere: the section's own image, with its atlas borders on it */
+/* drawn on black, it is lightened onto the ground so its black meets the page's grey with no edge */
 .bd-article .ls-brain__photo {
   position: absolute;
   display: block;
@@ -1063,6 +1299,7 @@ section#langslice > h1 {
   margin: 0;
   border: 0;
   pointer-events: none;
+  mix-blend-mode: lighten;
 }
 
 /* the theme backs every image with white and dims it in dark mode, for pictures drawn on white; the section's
@@ -1140,6 +1377,7 @@ html[data-theme] .bd-content .bd-article img.ls-brain__photo {
   min-height: 1.75em;
   margin-top: 0.75rem;
   color: var(--ls-muted);
+  font-family: var(--ls-mono);
   font-size: 0.8125rem;
   text-align: right;
 }
@@ -1158,13 +1396,26 @@ html[data-theme] .bd-content .bd-article img.ls-brain__photo {
   to { clip-path: inset(0 0 0 0); }
 }
 
+/* The tutorial's credit for its pictures: a quiet line under the title */
+.bd-article .ls-credit p {
+  color: var(--ls-muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
 /* The lead */
 .ls-lead p {
-  max-width: 62ch;
+  max-width: 40rem;
   margin: 2.5rem 0 0;
   color: var(--ls-name);
-  font-size: 1.0625rem;
-  line-height: 1.7;
+  font-size: 1.1875rem;
+  line-height: 1.6;
+}
+
+/* the front page is wide for the hero; its sections and Previous / Next keep the measure of every other page */
+section#langslice > section,
+.bd-article-container:has(.ls-hero) .prev-next-footer {
+  max-width: 40rem;
 }
 
 .ls-hero ~ .admonition,
@@ -1195,4 +1446,35 @@ section#langslice > .admonition {
   .ls-brain__lines path {
     transition: none;
   }
+}
+
+.bd-content .bd-article figure.ls-diagram {
+  margin: 1.5rem 0;
+  max-width: 40rem;
+}
+
+.bd-content .bd-article figure.ls-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* on a phone the diagram stacks, so its words stay at reading size */
+.bd-content .bd-article figure.ls-diagram svg.ls-diagram-tall {
+  display: none;
+  max-width: 22rem;
+}
+
+@media (max-width: 600px) {
+  .bd-content .bd-article figure.ls-diagram svg.ls-diagram-wide {
+    display: none;
+  }
+
+  .bd-content .bd-article figure.ls-diagram svg.ls-diagram-tall {
+    display: block;
+  }
+}
+
+.bd-content .bd-article figure.ls-diagram .ls-diagram-main {
+  stroke: var(--pst-color-primary);
 }

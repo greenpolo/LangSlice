@@ -5,36 +5,32 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import replace
-from typing import cast
 
 import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.borders import (
-    HIGHLIGHT_WIDTH,
-    annotation_slice,
     region_outlines,
 )
 from langslice.core.atlas.images import TEMPLATE
-from langslice.core.atlas.load import get_reference_slice
+from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.geometry.pixel_frames import Rendered
-from langslice.core.pictures.canvas import (
-    REGION_CONTEXT_ALPHA,
+from langslice.core.pictures.atlas_plane import template_picture
+from langslice.core.pictures.frame import Rendered, atlas_frame, section_frame
+from langslice.core.pictures.lines import (
     border_words,
     draw_polys,
     line_coverage,
-    region_polys,
-    regions_left,
     resolve_border_color,
     zoom_box,
 )
-from langslice.core.pictures.options import BORDERS, DisplayOptions
+from langslice.core.pictures.options import BORDERS, Look, zoom_fractions
 from langslice.core.sections.channels import channel_colors
-from langslice.core.sections.images import Look
+from langslice.core.sections.images import SectionLook
 from langslice.core.sections.reading import mask_box
-from langslice.core.sections.renders import file_fraction_map, render_slice
-from langslice.core.stack.section import Angles, Section
+from langslice.core.sections.renders import render_slice
+from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, plane_angles
 from langslice.core.workspace import Workspace
 
@@ -51,16 +47,10 @@ def _image_plane(
     angles: Angles,
 ) -> np.ndarray:
     """The atlas image *kind* on the native plane grid, percentile-stretched to 0..1."""
-    from langslice.core.geometry.oblique import sample_oblique_plane
 
     values = np.asarray(
-        sample_oblique_plane(
-            ctx.atlas,
-            position_mm,
-            state.plane,
-            *angles,
-            volume=kind,
-            order=1,
+        AtlasPlanes.at(ctx.atlas, state.plane, position_mm, angles[0], angles[1]).sample(
+            kind, order=1
         ),
         dtype=np.float32,
     )
@@ -86,30 +76,14 @@ def atlas_image_picture(
     *,
     angles: Angles | None = None,
 ) -> Image.Image | None:
-    """The atlas images *kinds* on the native plane grid; None for the template alone.
-
-    At *angles* (:func:`langslice.core.stack.stack.plane_angles`: a section's
-    own, or the stack's when None).
-
-    ``template`` alone is left to the renderers' own reference path (the pixels
-    every earlier picture showed). Any other atlas image is stretched inside
-    the atlas anatomy. Two images are added in their two colours
-    (:func:`langslice.core.sections.channels.channel_colors`); no image is a
-    black plane (the lines alone).
-    """
+    """The atlas images *kinds* on the native plane grid at *angles*; None is the template alone."""
     images = tuple(kind for kind in kinds if kind != BORDERS)
     if images == (TEMPLATE,):
         return None
     plane = state.plane
     pitch, yaw = plane_angles(state, angles)
     labels = np.asarray(
-        annotation_slice(
-            ctx.atlas,
-            position_mm,
-            plane=plane,
-            pitch_deg=pitch,
-            yaw_deg=yaw,
-        )
+        AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw).sample(ANNOTATION)
     )
     shape = labels.shape
     if not images:
@@ -118,9 +92,7 @@ def atlas_image_picture(
     def gray(kind: str) -> np.ndarray:
         if kind != TEMPLATE:
             return _image_plane(ctx, state, kind, position_mm, labels, (pitch, yaw))
-        reference = get_reference_slice(
-            ctx.atlas, position_mm, plane=plane, pitch_deg=pitch, yaw_deg=yaw
-        )
+        reference = template_picture(AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw))
         if reference.size != (shape[1], shape[0]):
             reference = reference.resize((shape[1], shape[0]), Image.Resampling.BILINEAR)
         return np.asarray(reference.convert("L"), dtype=np.float32) / 255.0
@@ -133,40 +105,6 @@ def atlas_image_picture(
     return Image.fromarray(np.clip(total, 0, 255).astype(np.uint8), mode="RGB")
 
 
-def regions_in_plane(
-    ctx: Workspace,
-    state: Stack,
-    position_mm: float,
-    options: DisplayOptions,
-    *,
-    angles: Angles | None = None,
-) -> list[str]:
-    """The highlighted regions with at least one pixel in the plane at
-    *position_mm* and *angles* (the stack's when None); a region with a side
-    (``"CTX:left"``) counts only that side of the atlas picture, as it is
-    drawn."""
-    from langslice.core.atlas.sides import restrict, split_side
-
-    if not options.regions:
-        return []
-    pitch, yaw = plane_angles(state, angles)
-    labels = np.asarray(
-        annotation_slice(
-            ctx.atlas,
-            position_mm,
-            plane=state.plane,
-            pitch_deg=pitch,
-            yaw_deg=yaw,
-        )
-    )
-    left = regions_left(ctx.atlas, options.regions, position_mm, state.plane, pitch, yaw, np.eye(2))
-    return [
-        name
-        for name, ids in options.regions
-        if restrict(np.isin(labels, list(ids)), split_side(name)[1], left).any()
-    ]
-
-
 def _crop_fraction(whole: Rendered, zoom: tuple[float, ...]) -> Rendered:
     box = zoom_box(list(zoom), whole.image.size)
     return whole.cropped(whole.image.crop(box), box)
@@ -174,37 +112,32 @@ def _crop_fraction(whole: Rendered, zoom: tuple[float, ...]) -> Rendered:
 
 def framed_section(
     ctx: Workspace,
-    state: Stack,
-    record: Section,
-    options: DisplayOptions,
-    *,
-    long_edge: int | None = None,
-    look: Look | str = "options",
+    record: SectionRecord,
+    look: SectionLook,
+    long_edge: int,
+    zoom_px: tuple[float, ...] = (),
 ) -> Rendered:
-    """One section as corrected, the whole image, in the call's look and zoom,
-    with the map from its pixels to the section's image file.
+    """One section as corrected, the whole image, in *look* at *long_edge*, with its frame.
 
-    *long_edge* None is the call's picture size (``options.long_edge``);
-    *look* overrides the options'. A zoom renders the section
-    larger (never past its working copy) and crops the requested fraction,
-    so it magnifies.
+    *zoom_px* (pixels of the unzoomed picture) renders the section larger (never past its working
+    copy) and crops that window.
     """
-    long_edge = long_edge or options.long_edge
-    drawn: Look = options.look(state, record) if look == "options" else cast(Look, look)
-    whole = render_slice(ctx, record, long_edge=long_edge, look=drawn)
-    if options.full_view:
-        return Rendered(whole, pixel_to_file_fraction=file_fraction_map(record, whole.size))
-    window = options.window(whole.size)
+    whole = render_slice(ctx, record, long_edge=long_edge, look=look)
+    if not zoom_px:
+        return Rendered(
+            whole, section_frame(record.id, record.rotation_deg, record.flip, whole.size)
+        )
+    window = zoom_fractions(zoom_px, whole.size)
     x0, y0, x1, y1 = window
     extent = max(abs(x1 - x0), abs(y1 - y0), 1e-3)
     larger = render_slice(
         ctx,
         record,
         long_edge=int(math.ceil(long_edge / min(1.0, extent))),
-        look=drawn,
+        look=look,
     )
     return _crop_fraction(
-        Rendered(larger, pixel_to_file_fraction=file_fraction_map(record, larger.size)),
+        Rendered(larger, section_frame(record.id, record.rotation_deg, record.flip, larger.size)),
         tuple(window),
     )
 
@@ -213,35 +146,30 @@ def framed_atlas(
     ctx: Workspace,
     state: Stack,
     position_mm: float,
-    options: DisplayOptions,
+    look: Look,
     *,
-    long_edge: int | None = None,
+    long_edge: int,
+    zoom_px: tuple[float, ...] = (),
     um_per_px: float | None = None,
     angles: Angles | None = None,
 ) -> Rendered:
-    """The atlas at *position_mm*, framed to its anatomy, with the call's lines,
-    and the map from its pixels to the native plane's; its ``border_word`` says
-    the lines drawn.
+    """The atlas at *position_mm*, framed to its anatomy, with *look*'s atlas layers and lines, and
+    its frame.
 
-    At *angles*: a section's own for a picture beside that section, the
-    stack's view angles for a picture without a section; None, the stack's
-    one angle.
-
-    At most *long_edge* (None: ``options.long_edge``) and never upsampled past
-    the plane's own voxels, unless *um_per_px*: then drawn at exactly that many
-    micrometres per pixel, lines included, for a picture that puts the atlas
-    beside a section drawn at the same scale
-    (:mod:`langslice.core.pictures.scale`).
+    At *angles*: a section's own for a picture beside that section, the stack's view angles for one
+    without. At most *long_edge* and never upsampled past the plane's own voxels, unless
+    *um_per_px*: then drawn at exactly that scale. *zoom_px* is a window in pixels of the unzoomed
+    picture.
     """
     from langslice.core.atlas.borders import atlas_um_per_px
-    from langslice.core.atlas.planes import (
+    from langslice.core.pictures.atlas_plane import (
         atlas_mask,
         atlas_plane,
         atlas_sized,
     )
     from langslice.core.pictures.scale import resized
 
-    edge = int(long_edge or options.long_edge)
+    edge = int(long_edge)
 
     def sized(picture: Image.Image) -> Image.Image:
         if um_per_px is not None:
@@ -249,30 +177,19 @@ def framed_atlas(
         return atlas_sized(picture, edge)
 
     pitch, yaw = plane_angles(state, angles)
-    if options.atlas_images == ("template",) and not options.lines and options.full_view:
+    lines = look.borders(ctx)
+    if look.atlas_picture_layers(ctx) == ("template",) and not lines and not zoom_px:
         whole = atlas_plane(ctx, state, position_mm, frame=True, angles=(pitch, yaw))
         return whole.cropped(sized(whole.image))
     plane = state.plane
     labels = np.asarray(
-        annotation_slice(
-            ctx.atlas,
-            position_mm,
-            plane=plane,
-            pitch_deg=pitch,
-            yaw_deg=yaw,
-        )
+        AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw).sample(ANNOTATION)
     )
     picture = atlas_image_picture(
-        ctx, state, options.atlas_channels, position_mm, angles=(pitch, yaw)
+        ctx, state, look.atlas_channels(ctx), position_mm, angles=(pitch, yaw)
     )
     if picture is None:
-        picture = get_reference_slice(
-            ctx.atlas,
-            position_mm,
-            plane=plane,
-            pitch_deg=pitch,
-            yaw_deg=yaw,
-        )
+        picture = template_picture(AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw))
     native = (labels.shape[1], labels.shape[0])
     if picture.size != native:
         picture = picture.resize(native, Image.Resampling.BILINEAR)
@@ -284,41 +201,37 @@ def framed_atlas(
         )
         mask = labels > 0
     box = mask_box(picture.size, mask) or (0, 0, picture.width, picture.height)
-    if not options.full_view:
+    if zoom_px:
         whole = sized(picture.crop(box)).size
-        inner = zoom_box(options.window(whole), (box[2] - box[0], box[3] - box[1]))
+        inner = zoom_box(list(zoom_fractions(zoom_px, whole)), (box[2] - box[0], box[3] - box[1]))
         box = (box[0] + inner[0], box[1] + inner[1], box[0] + inner[2], box[1] + inner[3])
     cropped = picture.crop(box)
-    shown = Rendered(picture, pixel_to_native=np.eye(3)).cropped(sized(cropped).convert("RGB"), box)
-    if not options.lines:
+    whole_plane = Rendered(
+        picture, atlas_frame(plane, SlicePlane(float(position_mm), pitch, yaw), picture.size)
+    )
+    shown = whole_plane.cropped(sized(cropped).convert("RGB"), box)
+    if not lines:
         return shown
     factor = shown.image.width / float(cropped.width)
     canvas = np.asarray(shown.image, dtype=np.uint8).copy()
-    context: list[np.ndarray] = []
-    if options.borders:
-        context = region_outlines(
-            ctx.atlas, position_mm, depth=options.depth, plane=plane, pitch_deg=pitch, yaw_deg=yaw
-        )
+    context = region_outlines(
+        ctx.atlas, position_mm, depth=look.depth, plane=plane, pitch_deg=pitch, yaw_deg=yaw
+    )
     origin = (box[0], box[1])
-    region_lines: list[np.ndarray] = []
-    if options.regions:
-        left = regions_left(ctx.atlas, options.regions, position_mm, plane, pitch, yaw, np.eye(2))
-        region_lines = region_polys(labels, options.regions, left)
-    drawn_polys = context + region_lines
     coverage = (
         line_coverage(
             canvas.shape[:2],
-            drawn_polys,
-            thickness=options.border_thickness,
+            context,
+            thickness=look.border_thickness,
             origin=origin,
             factor=factor,
         )
-        if drawn_polys
+        if context
         else None
     )
     core, _ = resolve_border_color(
-        options.border_color,
-        options.border_thickness,
+        look.border_color,
+        look.border_thickness,
         rgb=canvas,
         coverage=coverage,
     )
@@ -327,46 +240,32 @@ def framed_atlas(
             canvas,
             context,
             core,
-            thickness=options.border_thickness,
-            origin=origin,
-            factor=factor,
-            alpha=REGION_CONTEXT_ALPHA if options.regions else 1.0,
-        )
-    if region_lines:
-        draw_polys(
-            canvas,
-            region_lines,
-            core,
-            thickness=options.border_thickness * HIGHLIGHT_WIDTH,
+            thickness=look.border_thickness,
             origin=origin,
             factor=factor,
         )
     return replace(
         shown,
         image=Image.fromarray(canvas, mode="RGB"),
-        border_word=border_words(core) if drawn_polys else "",
+        border_word=border_words(core) if context else "",
     )
 
 
 def atlas_caption(
+    ws: Workspace,
     state: Stack,
     position_mm: float,
-    options: DisplayOptions,
+    look: Look,
     *,
     angles: Angles | None = None,
     median: bool = False,
 ) -> str:
-    """The label burned into an atlas picture drawn at *angles* (the stack's
-    when None); *median*: drawn at the median of differing sections' angles,
-    which the label says
-    (:func:`langslice.core.pictures.captions.view_angles_label`)."""
+    """The label burned into an atlas picture at *angles*; *median*: median of differing angles."""
     from langslice.core.pictures.captions import view_angles_label
 
     shown = view_angles_label(plane_angles(state, angles), median=median)
-    name = options.atlas_name()
+    name = look.atlas_name(ws)
     extra = "" if name == TEMPLATE else f" {name}"
-    if options.regions:
-        extra += " regions " + ",".join(name for name, _ids in options.regions)
     return f"atlas {position_mm:.2f} mm{shown}{extra}"
 
 
@@ -375,5 +274,4 @@ __all__ = [
     "atlas_image_picture",
     "framed_atlas",
     "framed_section",
-    "regions_in_plane",
 ]

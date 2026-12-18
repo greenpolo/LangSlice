@@ -1,0 +1,235 @@
+"""The shapes of the toolbox's arguments, and the one check that refuses strays."""
+
+from __future__ import annotations
+
+import inspect
+import types
+import typing
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
+
+from pydantic import ConfigDict, with_config
+from typing_extensions import TypedDict, is_typeddict
+
+from langslice.core.refusal import RefusalCode, RefusedError
+
+if TYPE_CHECKING:
+    from langslice.core.stack.stack import Stack
+
+
+@with_config(ConfigDict(extra="forbid"))
+class CuttingAngles(TypedDict, total=False):
+    """Cutting angles for the whole stack, as ``look`` takes them."""
+
+    pitch_deg: float
+    yaw_deg: float
+
+
+@with_config(ConfigDict(extra="forbid"))
+class LandmarkPoint(TypedDict):
+    """Pixel centre of a returned saved picture (whole image's top-left)."""
+
+    picture: int
+    x: float
+    y: float
+
+
+@with_config(ConfigDict(extra="forbid"))
+class LandmarkPair(TypedDict, total=False):
+    """New pair or partial endpoint update of a stable pair ID."""
+
+    id: str
+    atlas: LandmarkPoint
+    section: LandmarkPoint
+
+
+def _typed_dict(annotation: Any) -> tuple[Any, bool] | None:
+    """``(typed dict, is a list of them)`` for an annotation, else None."""
+    if is_typeddict(annotation):
+        return annotation, False
+    origin = typing.get_origin(annotation)
+    if origin in (list, tuple):
+        args = typing.get_args(annotation)
+        if args and is_typeddict(args[0]):
+            return args[0], True
+    if origin is typing.Union or origin is types.UnionType:
+        for arg in typing.get_args(annotation):
+            found = _typed_dict(arg)
+            if found is not None:
+                return found
+    return None
+
+
+def _keys(typed: Any) -> list[str]:
+    return list(typing.get_type_hints(typed))
+
+
+def parameters(func: Callable[..., Any]) -> dict[str, Any]:
+    """The tool's arguments as the model sees them, ``{name: annotation}``, without ADK's
+    ``tool_context``.
+    """
+    signature = inspect.signature(func, eval_str=True)
+    return {
+        name: parameter.annotation
+        for name, parameter in signature.parameters.items()
+        if name != "tool_context"
+        and parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
+    }
+
+
+def _note(key: str, typed: Any, params: dict[str, Any], *, top_level: bool) -> str:
+    """Where a stray key belongs, when it belongs somewhere else."""
+    if not top_level and key in params:
+        return f"`{key}` is a top-level argument of this tool, not a key here."
+    for name, annotation in params.items():
+        found = _typed_dict(annotation)
+        if found is None or found[0] is typed:
+            continue
+        if key in _keys(found[0]):
+            inside = f"each `{name}` entry" if found[1] else f"`{name}`"
+            return f"`{key}` belongs inside {inside}."
+    return ""
+
+
+def _is_index(value: Any) -> bool:
+    """A whole number sent where a section reference (text) is typed."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _text_typed(annotation: Any) -> bool:
+    return annotation is str
+
+
+def _text_list_typed(annotation: Any) -> bool:
+    return typing.get_origin(annotation) in (list, tuple) and typing.get_args(annotation)[:1] == (
+        str,
+    )
+
+
+def _without_nulls(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: item for key, item in value.items() if item is not None}
+    return value
+
+
+def normalize_arguments(func: Callable[..., Any], args: Mapping[str, Any]) -> dict[str, Any]:
+    """*args* as the native tools read them, in a shape *func*'s schema accepts.
+
+    A whole number in a text argument (``id``, ``section``) or a list of text (``slices``)
+    becomes its text, so the tool's own ``NOT_FOUND`` says that sections are named by filename.
+    A null inside a typed-dict argument (``cutting_angles``, each ``sections`` dict) means "not
+    given" and is dropped; a null object argument is its default. Nothing else changes: unknown
+    keys are :func:`argument_refusal`'s.
+    """
+    params = parameters(func)
+    out = dict(args)
+    for name, annotation in params.items():
+        if name not in out:
+            continue
+        value = out[name]
+        found = _typed_dict(annotation)
+        if found is not None:
+            many = found[1]
+            if value is None and not many:
+                del out[name]
+            elif many and isinstance(value, (list, tuple)):
+                out[name] = [_without_nulls(item) for item in value]
+            else:
+                out[name] = _without_nulls(value)
+        elif _text_typed(annotation) and _is_index(value):
+            out[name] = str(value)
+        elif _text_list_typed(annotation) and isinstance(value, (list, tuple)):
+            out[name] = [str(item) if _is_index(item) else item for item in value]
+    return out
+
+
+def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> RefusedError | None:
+    """The ``BAD_ARGUMENT`` refusal (``tool``, ``problems``, ``message``) for unknown or misplaced
+    arguments, or None when all are known.
+
+    Checks the top-level names against *func*'s signature, and every key of a typed-dict
+    argument (``cutting_angles``) or list of them (``sections``). A value of the wrong kind is
+    left to the tool.
+    """
+    params = parameters(func)
+    problems: list[dict[str, Any]] = []
+    stray = [key for key in args if key not in params and key != "tool_context"]
+    if stray:
+        notes = [text for key in stray if (text := _note(key, None, params, top_level=True))]
+        problems.append(
+            {
+                "argument": "(top level)",
+                "unknown": stray,
+                "accepted": list(params),
+                **({"notes": notes} if notes else {}),
+            }
+        )
+
+    def check_value(name: str, annotation: Any, values: Any) -> None:
+        found = _typed_dict(annotation)
+        if found is None:
+            return
+        typed, many = found
+        accepted = _keys(typed)
+        items = (
+            list(enumerate(values))
+            if many and isinstance(values, (list, tuple))
+            else [(None, values)]
+            if not many
+            else []
+        )
+        for index, value in items:
+            if not isinstance(value, Mapping):
+                continue
+            location = name if index is None else f"{name}[{index}]"
+            for key, child in typing.get_type_hints(typed).items():
+                if key in value:
+                    check_value(f"{location}.{key}", child, value[key])
+            unknown = [key for key in value if key not in accepted]
+            if not unknown:
+                continue
+            notes = [
+                text for key in unknown if (text := _note(key, typed, params, top_level=False))
+            ]
+            problems.append(
+                {
+                    "argument": location,
+                    "unknown": unknown,
+                    "accepted": accepted,
+                    **({"notes": notes} if notes else {}),
+                }
+            )
+
+    for name, annotation in params.items():
+        if name in args:
+            check_value(name, annotation, args[name])
+    if not problems:
+        return None
+    name = getattr(func, "__name__", "this tool")
+    message = " ".join(
+        f"Unknown key(s) in {problem['argument']}: {', '.join(problem['unknown'])}; "
+        f"accepted: {', '.join(problem['accepted'])}."
+        + ("".join(f" {text}" for text in problem.get("notes", [])))
+        for problem in problems
+    )
+    return RefusedError(
+        RefusalCode.BAD_ARGUMENT,
+        tool=name,
+        problems=problems,
+        message=f"{name}: {message} Nothing was done.",
+    )
+
+
+def asked_angles(state: Stack, given: Mapping[str, Any] | None) -> tuple[float, float] | None:
+    """``cutting_angles`` as ``(pitch_deg, yaw_deg)`` (a left-out one keeps the stack's own); None
+    when none is given.
+    """
+    if not given:
+        return None
+    pitch, yaw = state.view_angles
+    try:
+        return float(given.get("pitch_deg", pitch)), float(given.get("yaw_deg", yaw))
+    except (TypeError, ValueError):
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, "cutting_angles takes numbers pitch_deg and yaw_deg."
+        ) from None

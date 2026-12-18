@@ -43,11 +43,10 @@ uv run python -m pytest
 uv run python -m langslice version
 ```
 
-`pytest` runs in a few seconds: one registration from start to export on a
-small synthetic brain (`tests/test_smoke.py`), the state records, the import
+`pytest` runs in about a minute on six workers (`-n 6`): one registration from start to export on a
+slab of the Allen atlas kept in the repository (`tests/verbs/test_every_tool.py`), the state records, the import
 graph and layers, the comment and waiver rule
-(`tests/test_no_comments_or_waivers.py`), the Markdown file kinds and the
-connectors' skill copies (`tests/test_connector_skills.py`). A change to pictures is judged by running a real
+(`tests/repo/test_no_comments_or_waivers.py`), and the Markdown file kinds. A change to pictures is judged by running a real
 brain and looking at the pictures.
 
 ## The style

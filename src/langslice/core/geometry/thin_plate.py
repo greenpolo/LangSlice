@@ -1,14 +1,4 @@
-"""The exact interpolating 2D thin-plate spline, in millimetres.
-
-The kernel is r² log(r), as in BigWarp's
-``jitk.spline.ThinPlateR2LogRSplineKernelTransform``;
-:mod:`langslice.core.maps.abba` fits the deformation's pull-back with it to
-place and validate the landmark pairs ABBA will build. Squared distances
-are expanded as ``|x|² + |s|² - 2 x·s`` so that evaluating the spline at
-many points is a few matrix products; on the unit-scaled coordinates used
-here that costs about 1e-15 of precision. No state or image mutations
-occur here.
-"""
+"""The exact interpolating 2D thin-plate spline, in millimetres."""
 
 from __future__ import annotations
 
@@ -30,7 +20,6 @@ def _points(value: ArrayLike) -> FloatArray:
 
 
 def _squared(points: FloatArray, landmarks: FloatArray) -> FloatArray:
-    """Squared distances from each point to each landmark."""
     squared = points @ (-2.0 * landmarks.T)
     squared += (points[:, 0] ** 2 + points[:, 1] ** 2)[:, None]
     squared += (landmarks[:, 0] ** 2 + landmarks[:, 1] ** 2)[None, :]
@@ -38,13 +27,12 @@ def _squared(points: FloatArray, landmarks: FloatArray) -> FloatArray:
 
 
 def _centre(points: FloatArray) -> FloatArray:
-    """Average N points."""
     means = [np.mean(points[:, 0]), np.mean(points[:, 1])]
     return np.array(means, dtype=np.float64)
 
 
 def _span(points: FloatArray) -> float:
-    """Measure the longer side of the points' bounding box."""
+    """The longer side of the points' bounding box."""
     width = float(np.max(points[:, 0]) - np.min(points[:, 0]))
     height = float(np.max(points[:, 1]) - np.min(points[:, 1]))
     return max(width, height)
@@ -68,18 +56,16 @@ class ThinPlateKernel:
 
     Parameters
     ----------
-    source
-        N-by-2 landmarks the spline maps from.
-    target
-        N-by-2 points it maps them to.
+    source, target
+        N-by-2 landmarks the spline maps from and to.
     max_points
         The most landmarks accepted.
 
     Raises
     ------
     ValueError
-        When the landmarks are too few or too many, repeated, collinear,
-        or ill-conditioned.
+        When the landmarks are too few or too many, repeated, collinear, or
+        ill-conditioned.
     """
 
     def __init__(self, source: ArrayLike, target: ArrayLike, *, max_points: int) -> None:
@@ -134,17 +120,8 @@ class ThinPlateKernel:
         return np.stack(columns, axis=-1) + self.affine[1:].T
 
     def forward(self, points_mm: ArrayLike) -> FloatArray:
-        """Map physical source points to targets, in bounded memory blocks.
-
-        Parameters
-        ----------
-        points_mm
-            N-by-2 points on the source side.
-
-        Returns
-        -------
-        FloatArray
-            N-by-2 points on the target side.
+        """Map N-by-2 physical source points to target points, in bounded memory
+        blocks.
         """
         points = (_points(points_mm) - self.origin) / self.scale
         result = np.empty_like(points)
@@ -154,17 +131,8 @@ class ThinPlateKernel:
         return result * self.scale + self.origin
 
     def jacobian(self, points_mm: ArrayLike) -> FloatArray:
-        """Differentiate the spline at physical source points.
-
-        Parameters
-        ----------
-        points_mm
-            N-by-2 points on the source side.
-
-        Returns
-        -------
-        FloatArray
-            N-by-2-by-2 derivatives (output coordinate, input coordinate).
+        """Derivatives of the spline at N-by-2 physical source points: N-by-2-by-2
+        (output coordinate, input coordinate).
         """
         points = (_points(points_mm) - self.origin) / self.scale
         result = np.empty((len(points), 2, 2), dtype=np.float64)

@@ -1,0 +1,471 @@
+"""A result that is not written yet: the :class:`Proposal`."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from langslice.core.geometry.affine import IDENTITY_PARAMS
+from langslice.core.jsonable import to_jsonable
+from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.stack.affine import (
+    Calibration,
+    PhysicalAffine,
+    StoredAffine,
+    fit_images_read,
+)
+from langslice.core.stack.deformation import DeformationRef
+from langslice.job.caller import SCRIPT_CALLER, script_provenance
+from langslice.job.section import Section, linear_frame, section_of
+from langslice.job.stale import section_inputs
+
+if TYPE_CHECKING:
+    from langslice.core.stack.section import SectionRecord
+    from langslice.job.changing.warps import MappedWarp
+    from langslice.job.picture import Picture
+    from langslice.job.section import Reach
+
+
+@dataclass(frozen=True)
+class Stored:
+    """What a :class:`Proposal` holds as the job would store it: the in-plane ``transform``
+    and the deformation as an unsaved record (``warp``); each None when absent.
+    """
+
+    transform: StoredAffine | None = None
+    warp: MappedWarp | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """One section's position, in-plane transform or deformation as LangSlice
+    would store it, not written (``job.write([proposal])`` writes it).
+
+    A section makes its proposals (``section.placed_at(position_mm)``,
+    ``transform_from(matrix)``, ``deformation_from(native_xy)``, ``proposal_from(result)``),
+    and so do the engines (``langslice.register(section, method)``).
+
+    Attributes
+    ----------
+    id
+        The section's filename.
+    digest
+        The digest of the section the proposal was computed from (the
+        ``section.digest`` it was made with, else the section when the proposal was
+        made). A write refuses the proposal (``STALE_INPUT``) when the section has
+        changed since.
+    position_mm
+        The position proposed, atlas millimetres along the slicing axis; None when
+        the proposal moves nothing along the slicing axis.
+    at_position_mm, at_angles
+        A candidate plane the proposal is drawn and read at (:meth:`at`), millimetres
+        and ``(pitch_deg, yaw_deg)``; None for the section's own. A write writes the
+        position too.
+    stored
+        The transform and deformation as the job would store them, which a write and a
+        picture read. A script reads :attr:`transform` and :attr:`deformation`, which
+        give them as a section gives its own (``section.affine``,
+        ``section.deformation``).
+    """
+
+    id: str
+    digest: str
+    _at: Reach = field(repr=False, compare=False)
+    position_mm: float | None = None
+    stored: Stored = field(default_factory=lambda: Stored(), repr=False)
+    at_position_mm: float | None = None
+    at_angles: tuple[float, float] | None = None
+    _native_xy: np.ndarray | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def reach(self) -> Reach:
+        """How the proposal reaches the job its section belongs to."""
+        return self._at
+
+    @property
+    def section(self) -> Section:
+        """The section the proposal is for, as it stands now."""
+        return section_of(self._at, self._at.records.get(self.id))
+
+    @property
+    def native_xy_held(self) -> np.ndarray | None:
+        """The pixel map a deformation proposal was made from; None for one that keeps none."""
+        return self._native_xy
+
+    @property
+    def transform(self) -> StoredAffine | None:
+        """The in-plane transform proposed, as ``section.affine`` gives a section's:
+        ``params`` (the six normalized numbers), ``physical`` (affine parameters), ``mirrored``,
+        ``note``
+        and, from a native fit, the ``fit`` it ran at; None without one.
+        """
+        return self.stored.transform
+
+    @property
+    def deformation(self) -> DeformationRef | None:
+        """The deformation proposed, as ``section.deformation`` will give it once written: its
+        ``key`` and its one step (``steps``); its numbers are :attr:`summary` and its pixel map
+        :attr:`map`. None without one.
+        """
+        return None if self.stored.warp is None else drawn_reference(self.stored.warp)
+
+    @property
+    def summary(self) -> dict[str, Any]:
+        """The deformation's numbers (``displacement_mm`` max and median over the placed
+        atlas footprint, ``fold_fraction``, ``flags``); empty without a deformation.
+        """
+        return {} if self.stored.warp is None else copy.deepcopy(self.stored.warp.numbers)
+
+    @property
+    def inverse_consistency_mm(self) -> dict[str, float]:
+        """How far the deformation and the inverse LangSlice computed for it disagree, in
+        millimetres (``max``, ``median``); empty without a deformation.
+        """
+        if self.stored.warp is None:
+            return {}
+        held = self.stored.warp.record.diagnostics.get("inverse_consistency_mm") or {}
+        return {name: round(float(value), 4) for name, value in held.items()}
+
+    @property
+    def meta(self) -> dict[str, Any]:
+        """The facts the engine or script that made the deformation recorded with it (an
+        engine's own are named in its docstring, such as ``off_plane_um``); empty without
+        a deformation or without any.
+        """
+        if self.stored.warp is None:
+            return {}
+        held = self.stored.warp.record.provenance.get("script")
+        if held is None:
+            return {}
+        return copy.deepcopy(dict(held.get("meta") or {}))
+
+    @property
+    def note(self) -> str:
+        """The note the proposal's transform or deformation carries."""
+        if self.stored.warp is not None:
+            return str(self.stored.warp.step.get("note") or "")
+        return "" if self.stored.transform is None else str(self.stored.transform.note or "")
+
+    def at(
+        self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
+    ) -> Proposal:
+        """The proposal at a candidate plane: *position_mm* and/or *angles* ``(pitch_deg,
+        yaw_deg)``, which :attr:`matrix`, :attr:`map` and :meth:`picture` then use in
+        place of the section's own. A write writes that position and those angles for the
+        section too, so what is written is what the picture showed.
+        """
+        if self.stored.warp is not None:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                "a deformation holds on the plane it was made on: make it at a candidate "
+                "plane with section.deformation_from(..., position_mm=, angles=)",
+            )
+        return replace(
+            self,
+            at_position_mm=self.at_position_mm if position_mm is None else float(position_mm),
+            at_angles=self.at_angles if angles is None else (float(angles[0]), float(angles[1])),
+        )
+
+    @property
+    def plane_mm(self) -> float | None:
+        """The position the proposal is drawn at: its candidate plane's, else the one it
+        proposes; None for the section's own.
+        """
+        return self.position_mm if self.at_position_mm is None else self.at_position_mm
+
+    @property
+    def matrix(self) -> np.ndarray:
+        """The section's linear placement under the proposal, as the 2x3 map from fixed image grid
+        pixels (``section.image()``) to native atlas pixels: the form
+        ``section.transform_from`` takes, and what ``section.native_xy(matrix)`` takes to
+        put the atlas on the section's grid. It holds at the candidate plane (:meth:`at`),
+        else at the position proposed, else at the section's own, with the transform
+        proposed (else the section's).
+        """
+        reach = self._at
+        record = reach.records.get(self.id)
+        held = self.stored.transform or record.transform
+        params = list(IDENTITY_PARAMS) if held is None else [float(v) for v in held.params]
+        return placement_matrix(
+            reach, record, params, position_mm=self.plane_mm, angles=self.at_angles
+        )
+
+    @property
+    def map(self) -> np.ndarray:
+        """``(H, W, 2)`` float: the native atlas pixel ``[x, y]`` under each fixed image grid pixel
+        centre with the proposal applied. A deformation's whole map (placement and
+        deformation composed, the array ``section.deformation_from`` took); otherwise
+        :attr:`matrix` over the fixed image grid.
+        """
+        if self._native_xy is not None:
+            return np.asarray(self._native_xy, dtype=np.float64)
+        reach = self._at
+        width, height = linear_frame(reach, reach.records.get(self.id), IDENTITY_PARAMS).fixed_size
+        to_native = self.matrix
+        y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+        return np.stack(
+            [
+                to_native[0, 0] * x + to_native[0, 1] * y + to_native[0, 2],
+                to_native[1, 0] * x + to_native[1, 1] * y + to_native[1, 2],
+            ],
+            axis=-1,
+        )
+
+    def picture(self, *, resolution: int | None = None) -> Picture:
+        """The overlay ``look`` draws of the section with the proposal applied
+        (``section.overlay(proposal)``): nothing is saved or written."""
+        from langslice.job.pictures import overlay_picture
+
+        return overlay_picture(self._at, self.id, self, resolution)
+
+
+def drawn_reference(warp: MappedWarp) -> DeformationRef:
+    """The deformation a section holds while a proposal's *warp* is drawn, with no record folder."""
+    return DeformationRef(key=warp.key, linear_key=warp.linear_key, steps=(dict(warp.step),))
+
+
+DEGENERATE_DET = 1e-9
+
+
+def is_invertible(matrix: Any) -> bool:
+    """Whether the 2x2 or 3x3 *matrix* is finite with determinant >= ``DEGENERATE_DET``."""
+    m = np.asarray(matrix, dtype=np.float64)
+    return bool(np.isfinite(m).all() and abs(np.linalg.det(m[:2, :2])) >= DEGENERATE_DET)
+
+
+def digest_now(reach: Reach, record: SectionRecord) -> str:
+    """The digest of *record* as it stands (:func:`langslice.job.stale.section_inputs`)."""
+    return section_inputs(reach.run.state, record, deformation=True)
+
+
+def is_stale(reach: Reach, proposal: Proposal) -> bool:
+    """Whether *proposal*'s section changed since its digest was taken."""
+    record = reach.run.state.by_id(proposal.id)
+    if record is None:
+        return False
+    state = reach.run.state
+    now = {section_inputs(state, record, deformation=flag) for flag in (False, True)}
+    return proposal.digest not in now
+
+
+def position_proposal(reach: Reach, record: SectionRecord, position_mm: float) -> Proposal:
+    """*record* placed at *position_mm*, as a proposal."""
+    value = float(position_mm)
+    if not np.isfinite(value):
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "position_mm must be finite")
+    return Proposal(id=record.id, digest=digest_now(reach, record), _at=reach, position_mm=value)
+
+
+def placement_matrix(
+    reach: Reach,
+    record: SectionRecord,
+    params: Sequence[float],
+    *,
+    position_mm: float | None = None,
+    angles: Sequence[float] | None = None,
+) -> np.ndarray:
+    """The 2x3 map from *record*'s fixed image grid pixels to native pixels for the numbers
+    *params*."""
+    frame = linear_frame(reach, record, params, position_mm=position_mm, angles=angles)
+    return frame.placement.pixels_to_plane(frame.spacing_mm)[:2]
+
+
+def matrix_proposal(
+    reach: Reach,
+    record: SectionRecord,
+    matrix: Any,
+    *,
+    note: str = "",
+    images: Sequence[str] = (),
+    digest: str | None = None,
+    position_mm: float | None = None,
+    angles: Sequence[float] | None = None,
+    fit: Mapping[str, Any] | None = None,
+) -> Proposal:
+    """The 2x3 map *matrix* (fixed image grid to native atlas pixels) as the transform LangSlice
+    stores: a refinement of the section's current placement, held at the candidate plane when
+    *position_mm* and/or *angles* are given; ``BAD_ARGUMENT`` for a degenerate map.
+    """
+    from langslice.core.geometry.affine import pixel_center_map
+    from langslice.core.geometry.linear_placement import params_after_grid_step
+
+    frame = linear_frame(reach, record, IDENTITY_PARAMS, position_mm=position_mm, angles=angles)
+    given = np.asarray(matrix, dtype=np.float64)
+    if given.shape == (3, 3):
+        if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                "3x3 matrix must be affine with bottom row [0, 0, 1]",
+            )
+        m = given
+    elif given.size == 6:
+        m = np.vstack([given.reshape(2, 3), [0.0, 0.0, 1.0]])
+    else:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            "matrix is the 2x3 or 3x3 map from fixed image grid pixels to native atlas pixels",
+        )
+    if not is_invertible(m):
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
+    step = frame.placement.plane_to_pixels(frame.spacing_mm) @ m
+    params = params_after_grid_step(
+        IDENTITY_PARAMS,
+        frame.render_size,
+        pixel_center_map(frame.render_size, frame.fixed_size),
+        step,
+    )
+    made = params_proposal(reach, record, params, note=note, images=images, digest=digest, fit=fit)
+    if position_mm is None and angles is None:
+        return made
+    return made.at(position_mm=position_mm, angles=angles)
+
+
+def params_proposal(
+    reach: Reach,
+    record: SectionRecord,
+    params: Sequence[float],
+    *,
+    note: str = "",
+    images: Sequence[str] = (),
+    digest: str | None = None,
+    fit: Mapping[str, Any] | None = None,
+) -> Proposal:
+    """The six normalized numbers *params* as the transform LangSlice stores, with the affine
+    parameters about the section's pivot, its calibration, mirroring and the *images* the method
+    read.
+    """
+    from langslice.core.geometry.affine import decompose_affine, denormalized_affine
+    from langslice.core.geometry.calibration import calibrate, physical_params
+    from langslice.core.pictures.canvas import canvas_geometry
+    from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
+
+    values = [float(v) for v in params]
+    if len(values) != 6 or not np.isfinite(values).all():
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, "a transform is six finite numbers [a, b, tx, c, d, ty]"
+        )
+    workspace, state = reach.run.workspace, reach.run.state
+    rendered = render_slice(workspace, record, long_edge=PREVIEW_LONG_EDGE)
+    um_per_px, source = calibrate(state, workspace, record, rendered)
+    try:
+        geometry = canvas_geometry(
+            rendered.size,
+            um_per_px,
+            workspace.atlas,
+            record.position_mm,
+            state.plane,
+            record.pitch_deg,
+            record.yaw_deg,
+        )
+    except ValueError as exc:
+        raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+    in_section = denormalized_affine(values, rendered.size)
+    ox, oy = (float(v) for v in geometry.section_offset)
+    shift = np.array([[1.0, 0.0, ox], [0.0, 1.0, oy], [0.0, 0.0, 1.0]])
+    back = np.array([[1.0, 0.0, -ox], [0.0, 1.0, -oy], [0.0, 0.0, 1.0]])
+    on_canvas = (shift @ np.vstack([in_section, [0.0, 0.0, 1.0]]) @ back)[:2]
+    canvas_w, canvas_h = geometry.size
+    parameters_now = None if record.transform is None else record.transform.physical
+    held_pivot = None if parameters_now is None else parameters_now.pivot
+    pivot = (float(held_pivot[0]), float(held_pivot[1])) if held_pivot else (0.5, 0.5)
+    parameters = physical_params(
+        on_canvas, pivot=(canvas_w * pivot[0], canvas_h * pivot[1]), um_per_px=um_per_px
+    )
+    scale = round(float(um_per_px), 4)
+    affine = StoredAffine(
+        kind=SCRIPT_CALLER,
+        params=tuple(values),
+        physical=PhysicalAffine(
+            rotation_deg=parameters["rotation_deg"],
+            scale_x=parameters["scale_x"],
+            scale_y=parameters["scale_y"],
+            translate_x_mm=parameters["translate_x_mm"],
+            translate_y_mm=parameters["translate_y_mm"],
+            shear=parameters["shear"],
+            pivot=pivot,
+        ),
+        calibration=Calibration(section_um_per_px=scale, source=source),
+        mirrored=bool(decompose_affine(values)["mirrored"]),
+        note=str(note or "").strip(),
+        fit_images=fit_images_read(images),
+    )
+    if fit is not None:
+        affine = StoredAffine.from_json({**affine.to_json(), "fit": dict(fit)})
+    return Proposal(
+        id=record.id,
+        digest=digest_now(reach, record) if digest is None else str(digest),
+        _at=reach,
+        stored=Stored(transform=affine),
+    )
+
+
+def map_proposal(
+    reach: Reach,
+    record: SectionRecord,
+    native_xy: Any,
+    *,
+    note: str = "",
+    meta: Mapping[str, Any] | None = None,
+    weights: Any = None,
+    provenance: Mapping[str, Any] | None = None,
+    start: str = "linear",
+    settings: Mapping[str, Any] | None = None,
+    engine_settings: Mapping[str, Any] | None = None,
+    engine_version: str = "",
+    digest: str | None = None,
+    position_mm: float | None = None,
+    angles: tuple[float, float] | None = None,
+) -> Proposal:
+    """The full map *native_xy* as the deformation LangSlice stores: the residual over the
+    section's linear placement (moved to a candidate plane if given), with its inverse.
+    """
+    import json
+
+    from langslice.job.changing import warps
+
+    call = reach.call
+    call.begin()
+    try:
+        plain_meta = to_jsonable(dict(meta or {}), strict=True)
+        json.dumps(plain_meta)
+    except (TypeError, ValueError) as exc:
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"meta is JSON values: {exc}") from exc
+    text = str(note or "").strip()
+    given = to_jsonable(dict(provenance or {}), strict=True)
+    fitted_with = to_jsonable(dict(settings or {}), strict=True)
+    engine = to_jsonable(dict(engine_settings or {}), strict=True)
+    taken = digest_now(reach, record) if digest is None else str(digest)
+    warp = warps.warp_from_map(
+        reach.run.job,
+        reach.run.workspace,
+        record.id,
+        native_xy,
+        method=SCRIPT_CALLER,
+        step={"note": text} if text else {},
+        provenance={
+            **script_provenance(call.id, text, plain_meta),
+            "input": "full map: fit-grid pixel centres to native atlas pixels",
+            **given,
+        },
+        weights=weights,
+        start=str(start),
+        settings=fitted_with or None,
+        engine_settings=engine,
+        engine_version=str(engine_version or ""),
+        position_mm=position_mm,
+        angles=angles,
+    )
+    return Proposal(
+        id=record.id,
+        digest=taken,
+        _at=reach,
+        position_mm=None if position_mm is None else float(position_mm),
+        stored=Stored(warp=warp),
+        at_position_mm=None if position_mm is None else float(position_mm),
+        at_angles=None if angles is None else (float(angles[0]), float(angles[1])),
+        _native_xy=np.asarray(native_xy),
+    )

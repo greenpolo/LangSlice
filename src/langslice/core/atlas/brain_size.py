@@ -1,23 +1,4 @@
-"""How big an atlas's brain is next to the adult mouse's: one factor per atlas.
-
-The deformable fit's distances (its working pixels, margins, smoothing and
-neighbourhoods) and the positioning ruler's margins were tuned on adult
-mouse sections. A rat brain or a developing mouse brain is a different size,
-so those distances are multiplied by :func:`brain_scale`: the cube root of
-the atlas brain's volume over the adult Allen mouse's. The volume is the
-annotated (non-zero) part of the annotation volume, counted on a grid of
-about :data:`SAMPLE_UM` (:func:`annotated_volume_mm3`); the cube root of a
-volume is a length that ignores how the volume is padded, oriented or
-stretched along one axis.
-
-The factor is rounded to :data:`SCALE_STEP`, so every atlas of the adult
-CCFv3 brain, at any voxel size (``allen_mouse_10um`` to ``_100um``,
-``ccfv3augmented_mouse_25um``), is exactly 1 and its fits are the ones
-tuned on it (unrounded, 0.98 to 1.01 across them). Measured factors,
-unrounded in brackets: ``whs_sd_rat_39um`` 1.70 (1.69; its annotation
-includes some spinal cord and cranial nerve), ``swc_female_rat_50um`` 1.40
-(1.42), DeMBA P4 0.70 (0.72), P10 0.90 (0.91), P14 0.95 (0.97).
-"""
+"""How big an atlas's brain is next to the adult mouse's: one factor per atlas."""
 
 from __future__ import annotations
 
@@ -36,8 +17,7 @@ _scales: dict[tuple[Any, ...], float] = {}
 
 
 def annotated_volume_mm3(annotation: Any, resolution_um: Any) -> float:
-    """The volume of the non-zero voxels of *annotation*, in cubic millimetres,
-    counted every ``SAMPLE_UM`` (at least every voxel) along each axis."""
+    """Cubic millimetres of the non-zero voxels of *annotation*, sampled every ``SAMPLE_UM``."""
     resolution = np.asarray(resolution_um, dtype=np.float64)
     steps = [max(1, int(SAMPLE_UM // float(r))) for r in resolution]
     sampled = np.asarray(annotation)[tuple(slice(None, None, k) for k in steps)]
@@ -46,8 +26,7 @@ def annotated_volume_mm3(annotation: Any, resolution_um: Any) -> float:
 
 
 def brain_volume_mm3(atlas: Any) -> float:
-    """*atlas*'s annotated volume (:func:`annotated_volume_mm3`), kept in the
-    atlas disk cache (``core.atlas.disk_cache``) once measured."""
+    """*atlas*'s annotated volume, kept in the atlas disk cache once measured."""
     measured = cached_volume(
         atlas,
         "brain_volume_mm3",
@@ -59,8 +38,7 @@ def brain_volume_mm3(atlas: Any) -> float:
 
 
 def scale_for_volume(volume_mm3: float) -> float:
-    """The factor of a brain of *volume_mm3*: the cube root of its ratio to
-    :data:`REFERENCE_VOLUME_MM3`, rounded to :data:`SCALE_STEP` (never 0)."""
+    """Cube root of *volume_mm3* over :data:`REFERENCE_VOLUME_MM3`, to the nearest step."""
     if not math.isfinite(volume_mm3) or volume_mm3 <= 0:
         raise ValueError(f"An atlas brain volume must be positive, got {volume_mm3!r}")
     ratio = (volume_mm3 / REFERENCE_VOLUME_MM3) ** (1.0 / 3.0)
@@ -68,8 +46,11 @@ def scale_for_volume(volume_mm3: float) -> float:
 
 
 def brain_scale(atlas: Any) -> float:
-    """How many times the adult mouse brain's linear size *atlas*'s brain is
-    (module text): 1.0 for the adult CCFv3 brain. Measured once per atlas."""
+    """How many times the adult mouse brain's linear size *atlas*'s brain is (1.0
+    for the adult CCFv3 brain).
+
+    Measured once per atlas and kept in the atlas disk cache.
+    """
     metadata = getattr(atlas, "metadata", None)
     key = (
         getattr(atlas, "atlas_name", None),

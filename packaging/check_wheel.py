@@ -14,17 +14,16 @@ def check(path: str) -> None:
                     or not (parts[0] == "langslice"
                             or parts[0].endswith(".dist-info"))):
                 raise ValueError(f"Unexpected wheel path: {name}")
-            if any(part.startswith(".env") or part in {"__pycache__", "openai_auth.json"}
+            if any(part.startswith(".env") or part == "__pycache__"
                    for part in parts):
                 raise ValueError(f"Private or generated file in wheel: {name}")
         required = {
-            "langslice/doors/credentials.py", "langslice/tools/bookkeeping/abba_export.py",
-            "langslice/hosts/gui/static/index.html",
-            "langslice/hosts/gui/static/ui.css", "langslice/hosts/gui/static/ui.js",
+            "langslice/providers/credentials.py", "langslice/job/exports/abba.py",
+            "langslice/gui/static/index.html",
+            "langslice/gui/static/ui.css", "langslice/gui/static/ui.js",
+            "langslice/gui/static/ui-outlines.js",
             # the vendored engines' licences ship with their code
-            "langslice/engines/deepslice/LICENSE",
-            "langslice/_vendor/stalign/LICENSE", "langslice/_vendor/emlddmm/LICENSE",
-            "langslice/_vendor/emlddmm/NOTICE", "langslice/_vendor/emlddmm/emlddmm.py",
+            "langslice/engines/deepslice_fit/LICENSE",
         }
         if not required.issubset(names):
             raise ValueError(f"Missing runtime files: {sorted(required - names)}")

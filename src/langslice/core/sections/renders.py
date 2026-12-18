@@ -1,28 +1,26 @@
-"""Sections as the run sees them: the renders every picture and fit start from.
-
-Every path that shows or measures a section goes through :func:`render_slice`, so the
-pixels the agent judges are the pixels a fit is computed on. Corrections are
-applied in one order everywhere: ROTATE first, then FLIP left-right. Renders
-are cached on the workspace (``render_cache``, ``render_scale``) and shared:
-read them, never mutate them.
-"""
+"""Sections as the run sees them: the renders every picture and fit start from."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from langslice.core.sections import channels, images
-from langslice.core.sections.images import PREPROCESSED, Look
+from langslice.core.sections.images import PREPROCESSED, SectionLook
 from langslice.core.sections.reading import (
-    prepare_image_for_vlm,
+    prepared_size,
     read_working_image,
 )
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
+from langslice.runtime.files import atomic_file
 
 PREVIEW_LONG_EDGE = 512
 
@@ -33,10 +31,8 @@ _ROTATE_OPS = {
 }
 
 
-def drawn_look(record: Section, look: Look) -> dict[str, Any]:
-    """*look* with the section image it draws resolved on *record*: None is
-    ``{"image": "preprocessed"}``, and a made image carries its file's digest
-    (``{"image", "digest"}``)."""
+def drawn_look(record: SectionRecord, look: SectionLook) -> dict[str, Any]:
+    """*look* resolved on *record*: None is ``preprocessed``, made images add their ``digest``."""
     if look is not None and "image" not in look:
         return look
     name = PREPROCESSED if look is None else str(look["image"])
@@ -46,57 +42,53 @@ def drawn_look(record: Section, look: Look) -> dict[str, Any]:
     return {"image": name, "digest": entry.digest}
 
 
-def look_token(ctx: Workspace, record: Section, look: Look) -> str:
-    """The render-cache slot of a look on *record* (a made image's is its
-    file's digest)."""
+def look_token(record: SectionRecord, look: SectionLook) -> str:
+    """The render-cache slot of a look on *record*."""
     return json.dumps(drawn_look(record, look), sort_keys=True)
 
 
 def render_cache_key(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     *,
     long_edge: int,
-    look: Look = None,
+    look: SectionLook = None,
 ) -> tuple[str, bool, int, int, str]:
     """The key a render is cached under: the section plus everything it shows."""
-    return (record.id, record.flip, record.rotation_deg, long_edge, look_token(ctx, record, look))
+    return (record.id, record.flip, record.rotation_deg, long_edge, look_token(record, look))
 
 
 def render_slice(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     *,
     long_edge: int = PREVIEW_LONG_EDGE,
-    look: Look = None,
+    look: SectionLook = None,
 ) -> Image.Image:
     """One section as the run sees it: one of its section images, sized and oriented.
 
-    *look* None is the section's ``preprocessed`` image
-    (:mod:`langslice.core.sections.images`). ``{"image": name}`` is any section
-    image alone, in gray: a raw channel as the file holds it, a made one (the
-    opening ``preprocessed`` included) its file, each held at the working
-    copy's size and resized here. ``{"overlay": [raw names]}`` is several raw
-    channels in their colours
-    (:func:`langslice.core.sections.channels.composite`); ``{"file": True}``
-    the working copy as read, in colour (a plugin's raw raster). Every look is
-    drawn at the SAME size, so geometry never depends on the image drawn.
-    Display only: the user's file is never touched. The whole image frame is
-    always drawn.
+    *look* None is the section's ``preprocessed`` image. ``{"image": name}`` is
+    any section image alone, in gray; ``{"overlay": [raw names]}`` is several
+    raw channels in their colours; ``{"file": True}`` the working copy as read,
+    in colour. Every look is drawn at the same size, so geometry never depends
+    on the image drawn, and the whole image frame is always drawn.
 
-    *long_edge* is a ceiling, never a target: a source smaller than it is
-    returned at its own size (nothing is upsampled).
-
-    Renders are cached on *ctx*, so the returned image is shared: read it,
+    *long_edge* is a ceiling, never a target: a smaller source is returned at
+    its own size. Renders are cached on *ctx*, so the returned image is shared:
     never mutate it in place.
     """
     key = render_cache_key(ctx, record, long_edge=long_edge, look=look)
     cached = ctx.render_cache.get(key)
     if cached is not None:
         return cached
+    stored = _render_file(ctx, key, long_edge)
+    kept = None if stored is None else _kept_render(stored)
+    if kept is not None:
+        ctx.render_scale[key], ctx.render_cache[key] = kept
+        return kept[1]
 
     source, file_px_per_px = ctx.working_source(record.id)
-    size = prepare_image_for_vlm(source, max_long_edge=long_edge).size
+    size = prepared_size(source.size, max_long_edge=long_edge)
     ctx.render_scale[key] = file_px_per_px * source.width / float(size[0])
     prepped = _look_image(ctx, record, drawn_look(record, look), size)
     rotate = _ROTATE_OPS.get(int(record.rotation_deg) % 360)
@@ -105,21 +97,51 @@ def render_slice(
     if record.flip:
         prepped = prepped.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     ctx.render_cache[key] = prepped
+    if stored is not None:
+        _keep(stored, prepped, ctx.render_scale[key])
     return prepped
 
 
-def file_fraction_map(
-    record: Section,
-    size: tuple[int, int],
-    box: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0),
-) -> np.ndarray:
-    """3x3 from the pixel centres of a *size* picture of *record*'s section
-    (turned and flipped as the renders are) showing the *box* of the whole
-    picture, to fractions of the section's image file."""
-    from langslice.core.fits.landmarks import orientation
-    from langslice.core.geometry.affine import pixel_fraction_map
+@dataclass(frozen=True)
+class _RenderFiles:
+    """Renders up to *largest_edge* pixels are kept as files, the scale in PNG text *scale_key*."""
 
-    return orientation(record) @ pixel_fraction_map(size, box)
+    largest_edge: int = 2048
+    scale_key: str = "langslice_scale"
+
+
+RENDER_FILES = _RenderFiles()
+
+
+def _render_file(
+    ctx: Workspace, key: tuple[str, bool, int, int, str], long_edge: int
+) -> Path | None:
+    """The file render *key* is kept in; None for no job folder, a large render or a bad image."""
+    if long_edge > RENDER_FILES.largest_edge:
+        return None
+    return ctx.kept_file(key[0], ["render", *key[1:]], ".png")
+
+
+def _kept_render(path: Path) -> tuple[float, Image.Image] | None:
+    """``(scale, render)`` from the kept file *path*; None when missing or unreadable."""
+    try:
+        with Image.open(path) as held:
+            held.load()
+            return float(held.info[RENDER_FILES.scale_key]), held.copy()
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def _keep(path: Path, image: Image.Image, scale: float) -> None:
+    info = PngImagePlugin.PngInfo()
+    info.add_text(RENDER_FILES.scale_key, repr(float(scale)))
+    held = io.BytesIO()
+    try:
+        image.save(held, format="PNG", pnginfo=info, compress_level=1)
+    except (OSError, ValueError):
+        return
+    with contextlib.suppress(OSError), atomic_file(path) as handle:
+        handle.write(held.getvalue())
 
 
 def _gray(plane: Any) -> Image.Image:
@@ -129,11 +151,10 @@ def _gray(plane: Any) -> Image.Image:
 
 def _look_image(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     look: dict[str, Any],
     size: tuple[int, int],
 ) -> Image.Image:
-    """*look* (resolved, :func:`drawn_look`) drawn unoriented at *size*, RGB."""
 
     def framed(image: Image.Image) -> Image.Image:
         if image.size != size:
@@ -154,15 +175,14 @@ def _look_image(
 
 def canvas_um_per_px(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     *,
     long_edge: int = PREVIEW_LONG_EDGE,
 ) -> tuple[float | None, str]:
     """``(micrometres per pixel of the RENDER, source)`` for one section.
 
-    The render is a downsample of the file, so the file's pixel size times
-    the downsample factor is the working canvas's. ``(None, "")`` when
-    neither the file nor the host supplies one.
+    The file's pixel size times the render's downsample factor; ``(None, "")``
+    when neither the file nor the host supplies one.
     """
     from_file, source = ctx.calibration(record.id)
     if from_file is None:
@@ -175,22 +195,21 @@ def canvas_um_per_px(
 
 def shown_section(
     ctx: Workspace,
-    record: Section,
+    record: SectionRecord,
     section: Image.Image,
     um_per_px: float,
-    look: Look = None,
+    look: SectionLook = None,
     *,
     long_edge: int = PREVIEW_LONG_EDGE,
 ) -> tuple[Image.Image, float, tuple[float, float]]:
     """The render a PICTURE of *section* is drawn from, *long_edge* at most.
 
     *section* is the :data:`PREVIEW_LONG_EDGE` working frame every fit and
-    every written transform is computed on, and *um_per_px* its calibration.
-    At the working frame's own size with the default *look* this returns them
-    unchanged with factors ``(1.0, 1.0)``; otherwise a render of the same
-    section in *look* at *long_edge* (never upsampled past the working copy),
-    its micrometres per pixel, and the ``(fx, fy)`` that carry working-frame
-    pixels onto it. Nothing computed is drawn from here.
+    transform is computed on, *um_per_px* its calibration. At that size with
+    the default *look* they come back with factors ``(1.0, 1.0)``; otherwise a
+    render of the section in *look* at *long_edge* (never upsampled past the
+    working copy), its micrometres per pixel, and the ``(fx, fy)`` carrying
+    working-frame pixels onto it.
     """
     if long_edge == PREVIEW_LONG_EDGE and look is None:
         return section, um_per_px, (1.0, 1.0)

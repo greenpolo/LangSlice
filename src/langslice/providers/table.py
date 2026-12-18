@@ -1,16 +1,4 @@
-"""The provider table: what each provider is, in one place.
-
-A provider is an ACCESS METHOD, a vendor plus how you authenticate, never a
-product name. :data:`PROVIDERS` holds one :class:`Provider` per access method
-with everything any reader needs: its label in the window, the sign-in or the
-environment variables and key file that make it connected, the prefix of its
-``--model`` strings, the agent models it offers with their default,
-and the list price of each model. Every other place (the window's Settings,
-the saved-settings reader, the key setup, the model resolver, the usage meter)
-reads this table and keeps no list of its own.
-
-A new provider is one entry here and its transport in this package.
-"""
+"""The provider table: what each provider is, in one place."""
 
 from __future__ import annotations
 
@@ -21,9 +9,8 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Rate:
-    """USD per million tokens. ``cache_write`` is what an input token that is
-    not a cache read costs when the provider bills it as a cache write
-    (None: it is plain input)."""
+    """USD per million tokens. ``cache_write`` is what an input token that is not a cache read costs
+    when the provider bills it as a cache write (None: it is plain input)."""
 
     input: float
     cached: float
@@ -33,10 +20,8 @@ class Rate:
 
 @dataclass(frozen=True)
 class ModelPrice:
-    """The list price of one model: its rates by the date they start
-    (``since``, oldest first; the first row applies before any date), and
-    optionally another rate for a request whose prompt passes ``long_over``
-    tokens."""
+    """The list price of one model: its rates by the date they start (``since``, oldest first; the
+    first row applies before any date), and optionally another rate past ``long_over`` tokens."""
 
     rates: tuple[tuple[date, Rate], ...]
     long_over: int | None = None
@@ -55,66 +40,34 @@ class ModelPrice:
 
 @dataclass(frozen=True)
 class Provider:
-    """One access method and everything the program says about it.
+    """One way the built-in agent reaches a model.
 
-    Attributes
-    ----------
-    name
-        The canonical name (``openai-oauth``, ``openai-api``,
-        ``anthropic-api``, ``gemini-api``).
-    label
-        What the window's Settings calls it.
-    signin
-        True when a login makes it connected (``langslice login``); False when
-        an API key does.
-    key_env
-        The environment variables that hold its API key, the first being
-        the one saved keys are loaded into.
-    key_file
-        A file under ``~/.langslice`` that also holds its key, or None.
-    model_prefix
-        What its ``--model`` strings start with (``""``: none).
-    thoughts_separate
-        Whether its usage reports thinking tokens apart from the answer's, so
-        they are billed as output on top of it.
-    agent_models, agent_default
-        The agent models offered (bare ids) and the default, None for none.
-    prices
-        The list price of each priced model (bare id); empty when the provider
-        is not billed per token here.
+    - ``name``: the canonical name.
+    - ``key_env``: the environment variables that hold its API key; saved keys load into the
+      first.
+    - ``key_file``: a file under ``~/.langslice`` that also holds the key.
+    - ``model_prefix``: what its ``--model`` strings start with.
+    - ``thoughts_separate``: whether its usage reports thinking tokens apart from the answer's,
+      so they are billed as output on top of it.
+    - ``prices``: each priced model's list price; empty when it is not billed per token here.
     """
 
     name: str
-    label: str
-    signin: bool = False
     key_env: tuple[str, ...] = ()
     key_file: str | None = None
     model_prefix: str = ""
     thoughts_separate: bool = False
-    agent_models: tuple[str, ...] = ()
-    agent_default: str | None = None
     prices: dict[str, ModelPrice] = field(default_factory=dict)
-
-    @property
-    def kind(self) -> str:
-        """``signin`` or ``key``: how the window asks for its credential."""
-        return "signin" if self.signin else "key"
 
     def key_file_path(self) -> Path | None:
         """Where its key file is, read at call time."""
         return None if self.key_file is None else Path.home() / ".langslice" / self.key_file
 
     def model_string(self, name: str) -> str:
-        """*name* (a model id, or a ``--model`` string already) as
-        ``langslice linear run --model`` takes it."""
+        """*name* (a model id or a ``--model`` string) as ``linear run --model`` takes it."""
         name = name.strip()
         prefix = self.model_prefix
         return name if not prefix or name.startswith(prefix) else prefix + name
-
-    def model_name(self, model: str) -> str:
-        """A ``--model`` string of this provider as its bare model id."""
-        prefix = self.model_prefix
-        return model[len(prefix) :] if prefix and model.startswith(prefix) else model
 
     def price(self, model: str) -> ModelPrice | None:
         """The price of *model*, or None when the table has none."""
@@ -132,15 +85,7 @@ def _dated(*rows: tuple[date, float, float, float]) -> ModelPrice:
     return ModelPrice(tuple((since, Rate(i, c, o)) for since, i, c, o in rows))
 
 
-_OAUTH_AGENT_MODELS = (
-    "gpt-6.1-sol",
-    "gpt-6-astra",
-    "gpt-6-sol",
-    "gpt-6-luna",
-    "gpt-5.6-sol",
-    "gpt-5.6-terra",
-    "gpt-5.6-luna",
-)
+DEFAULT_MODEL = "gpt-6.1-sol"
 
 _ANTHROPIC_PRICES = {
     "claude-fable-5-1": _rate(10, 0.25, 50, 12.5),
@@ -199,43 +144,28 @@ _GEMINI_PRICES = {
 
 PROVIDERS: tuple[Provider, ...] = (
     Provider(
-        name="openai-oauth",
-        label="ChatGPT account",
-        signin=True,
-        model_prefix="openai-oauth/",
-        agent_models=_OAUTH_AGENT_MODELS,
-        agent_default=_OAUTH_AGENT_MODELS[0],
-    ),
-    Provider(
         name="openai-api",
-        label="OpenAI API key",
         key_env=("OPENAI_API_KEY",),
-        agent_models=tuple(_OPENAI_PRICES),
-        agent_default=_OAUTH_AGENT_MODELS[0],
         prices=_OPENAI_PRICES,
     ),
     Provider(
         name="anthropic-api",
-        label="Claude (Anthropic) API key",
         key_env=("ANTHROPIC_API_KEY",),
         key_file="anthropic_api_key",
         model_prefix="anthropic-api/",
         thoughts_separate=True,
-        agent_models=tuple(_ANTHROPIC_PRICES),
         prices=_ANTHROPIC_PRICES,
     ),
     Provider(
         name="gemini-api",
-        label="Gemini API key",
         key_env=("GEMINI_API_KEY", "GOOGLE_API_KEY"),
         model_prefix="gemini-api/",
         thoughts_separate=True,
-        agent_models=tuple(_GEMINI_PRICES),
         prices=_GEMINI_PRICES,
     ),
 )
 
-KEY_PROVIDERS: tuple[Provider, ...] = tuple(p for p in PROVIDERS if p.key_env)
+REASONING_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 
 def canonical_provider(name: str) -> str:
@@ -258,7 +188,8 @@ def provider(name: str) -> Provider:
 
 
 __all__ = [
-    "KEY_PROVIDERS",
+    "DEFAULT_MODEL",
+    "REASONING_EFFORTS",
     "PROVIDERS",
     "ModelPrice",
     "Provider",

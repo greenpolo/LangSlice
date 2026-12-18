@@ -142,6 +142,8 @@ Read the file (it may be missing or empty) and keep everything in it as it is.
   ```text
   mcp(langslice_mcp/*)
   command(langslice job)
+  command(langslice project)
+  command(langslice window)
   read_url(*)
   read_file(FOLDER)      one rule for each folder from step 3
   ```
@@ -152,9 +154,10 @@ Read the file (it may be missing or empty) and keep everything in it as it is.
 - Write the file back and read it again: it must parse as JSON.
 
 What the rules do: `mcp(langslice_mcp/*)` lets an agent call LangSlice's tools
-without asking, all the `register` agent needs. `command(langslice job)` lets
-`langslice job` run outside the sandbox, where it can read the atlas and the
-images; the main session sets jobs up and checks them through it. `read_url(*)` gives
+without asking, all the `register` agent needs. The `command(langslice ...)`
+rules let `langslice job`, `project` and `window` run outside the sandbox,
+where they can read the atlas and the images; the main session sets projects
+and jobs up and checks them through them. `read_url(*)` gives
 commands in the sandbox the web. The `read_file` rules let a script in the
 sandbox import LangSlice and read the atlases.
 
@@ -163,12 +166,11 @@ sandbox import LangSlice and read the atlases.
 Tell the user:
 
 1. What you changed, in one or two lines.
-2. Quit Antigravity completely and open it again: Antigravity reads PATH and
-   its settings file when it starts.
-3. In a new conversation, send: "Call LangSlice's start_job tool with no
-   arguments and tell me what it says." LangSlice answers that no job is
-   named yet and asks for an image folder; that answer means LangSlice is
-   connected. If the tools are still missing, see
+2. "Quit Antigravity completely and open it again." Say only that;
+   Antigravity reads PATH and its settings file when it starts, which the user
+   need not hear.
+3. In a new conversation, ask: "Do you have LangSlice's start_job tool?"
+   Yes means LangSlice is connected. If not, see
    https://langslice.readthedocs.io/en/latest/troubleshooting.html#the-app-cannot-start-langslice.
 4. To register, ask Antigravity to register the brain in an image folder (the
    `register-brain` skill).

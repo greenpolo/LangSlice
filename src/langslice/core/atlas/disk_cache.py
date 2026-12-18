@@ -1,22 +1,4 @@
-"""Volumes derived from an atlas, kept on disk between processes.
-
-BrainGlobe keeps what it downloads (``~/.brainglobe``) and nothing derived from
-it, so every LangSlice process rebuilt the same volumes from the same atlas:
-the template's cubic spline coefficients (``core.geometry.oblique``) and the
-annotation as dense indices into its sorted ids. :func:`cached_volume` keeps
-each one as a ``.npy`` file the first time it is built and opens it
-memory-mapped afterwards: nothing is read until a plane touches it, and
-processes reading the same file share the operating system's copy.
-
-Where: ``LANGSLICE_ATLAS_CACHE`` (a folder, or ``off``), else
-``~/.langslice/atlas-cache``; one folder per atlas name, BrainGlobe version
-and :data:`FORMAT`, so a new atlas version or a change in what is stored is
-never matched against an old file; the first write of a version
-removes its folders of an older format. Atlases without a version (test and host
-fakes) and atlases past :data:`MAX_VOXELS` are not cached on disk. The cache
-only ever saves time: a file that cannot be written or read is built in
-memory, as without a cache, and a warning is logged.
-"""
+"""Volumes derived from an atlas, kept on disk between processes."""
 
 from __future__ import annotations
 
@@ -31,12 +13,13 @@ from typing import Any
 
 import numpy as np
 
-from langslice.core.shared_files import atomic_file
+from langslice.runtime.files import atomic_file
 
 logger = logging.getLogger(__name__)
 
 ENV = "LANGSLICE_ATLAS_CACHE"
 _OFF = {"", "0", "off", "none", "false", "no"}
+_ON = {"1", "on", "true", "yes"}
 
 FORMAT = 1
 
@@ -46,7 +29,7 @@ MAX_VOXELS = 500_000_000
 def cache_root() -> Path | None:
     """The cache folder, or None when the disk cache is off."""
     value = os.environ.get(ENV)
-    if value is None:
+    if value is None or value.strip().lower() in _ON:
         return Path.home() / ".langslice" / "atlas-cache"
     if value.strip().lower() in _OFF:
         return None
@@ -69,9 +52,7 @@ def atlas_folder(atlas: Any) -> Path | None:
 
 
 def _remove_older_formats(folder: Path) -> None:
-    """Delete the ``format<N>`` folders beside *folder* (this atlas version's
-    cache) other than *folder* itself: files of a :data:`FORMAT` nothing reads
-    any more. Only folders named ``format<digits>`` are touched."""
+    """Delete the ``format<digits>`` folders beside *folder* other than *folder* itself."""
     parent = folder.parent
     if not parent.is_dir():
         return
@@ -85,9 +66,9 @@ def cached_volume(atlas: Any, name: str, build: Callable[[], np.ndarray]) -> np.
     """The volume *name* of *atlas*: read memory-mapped from the cache, else
     *build* () and saved there. Read only either way.
 
-    *name* says what the array is (``template_spline3``); its file is written
+    *name* says what the array is (``template_spline3``); the file is written
     under a temporary name and renamed into place, so a reader never sees a
-    partial file and two processes building it at once both end well.
+    partial file.
     """
     folder = atlas_folder(atlas)
     if folder is None:

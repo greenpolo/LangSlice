@@ -2,7 +2,7 @@
 
 The style is small on purpose. ruff formats and lints at 100 columns,
 basedpyright checks types in standard mode, import-linter holds the layer
-order, and `tests/test_no_comments_or_waivers.py` holds the one rule of
+order, and `tests/repo/test_no_comments_or_waivers.py` holds the one rule of
 our own. None has a baseline: a finding is fixed in the code.
 
 ## No comments, no waivers
@@ -25,7 +25,6 @@ class GlareFilter:
     surround_ring_px: int = 6
 ```
 
-- Code copied from other labs (`src/langslice/_vendor`) stays as published.
 
 ## Design before rules
 
@@ -39,7 +38,7 @@ class GlareFilter:
   field sampler, one provider table.
 - A typed object crosses a function boundary, not a `dict[str, Any]`.
   Untrusted input is checked once, where it enters.
-- Compose (`job.undo`, `job.traces`); do not split one object into mixin
+- Compose (`job.journal`, `job.traces`); do not split one object into mixin
   base classes.
 - Catch the exceptions a call is known to raise, by name.
 

@@ -1,0 +1,68 @@
+"""Pictures as message images: the one place core pictures become ``types.Part``."""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Any
+
+from google.genai import types
+from PIL import Image
+
+from langslice.agent.view_options import image_limit
+from langslice.core.pictures.jpeg import JPEG_QUALITY, encode_jpeg
+from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
+from langslice.core.pictures.opening import opening_items
+from langslice.core.pictures.picture import picture_of
+from langslice.core.stack.stack import Stack
+
+if TYPE_CHECKING:
+    from langslice.core.workspace import Workspace
+
+
+def image_to_part(img: Image.Image, *, quality: int = JPEG_QUALITY) -> types.Part:
+    """One PIL image as a JPEG ``types.Part``."""
+    return types.Part.from_bytes(mime_type="image/jpeg", data=encode_jpeg(img, quality=quality))
+
+
+def items_to_parts(items: Sequence[Any]) -> list[types.Part]:
+    """Texts and pictures, in order, as message parts (a part passes through)."""
+    return [
+        item
+        if isinstance(item, types.Part)
+        else types.Part.from_text(text=item)
+        if isinstance(item, str)
+        else image_to_part(held.image if (held := picture_of(item)) is not None else item)
+        for item in items
+    ]
+
+
+def package_result(result: Any) -> Any:
+    """A tool's result as ADK takes it: its media list as message parts, in order; the rest as it
+    is."""
+    if not isinstance(result, dict):
+        return result
+    media = result.get(TOOL_MEDIA_PARTS_KEY)
+    if not isinstance(media, list):
+        return result
+    return {**result, TOOL_MEDIA_PARTS_KEY: items_to_parts(media)}
+
+
+def packaged(tool: Callable[..., Any]) -> Callable[..., Any]:
+    """*tool* for the ADK agent: same name, docstring and signature, its pictures packaged."""
+
+    @functools.wraps(tool)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        return package_result(tool(*args, **kwargs))
+
+    return run
+
+
+def packaged_tools(tools: Sequence[Callable[..., Any]]) -> list[Callable[..., Any]]:
+    """Every tool of a toolbox, :func:`packaged`."""
+    return [packaged(tool) for tool in tools]
+
+
+def opening_parts(state: Stack, ctx: Workspace, model: str) -> list[types.Part]:
+    """The opening strips as message parts, sized for *model* (:func:`image_limit`)."""
+    return items_to_parts(opening_items(state, ctx, limit=image_limit(model)))

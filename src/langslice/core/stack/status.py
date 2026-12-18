@@ -12,17 +12,10 @@ from typing import Any
 from langslice.core.jsonable import JsonObject
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.section import INITIAL, Section
+from langslice.core.stack.section import INITIAL, SectionRecord
 from langslice.core.stack.stack import Stack
 
 PER_SECTION = "per section"
-
-
-def mask_rows(state: Stack, section: Section) -> list[dict[str, Any]]:
-    """``[{name, kind, stale}]`` of *section*'s masks."""
-    from langslice.core.sections.masks import mask_rows as rows
-
-    return rows(state, section)
 
 
 _STEP_FACTS = ("method", "start", "note", "trace", "settings", "include", "exclude")
@@ -30,8 +23,7 @@ _STEP_NAMES = {"fit_section": "section_image", "fit_atlas": "atlas_image"}
 
 
 def step_method(step: JsonObject) -> str:
-    """The method a deformation step names (a step saved before steps named
-    one: ``trace_borders`` for a traced fit, else ``fireants_syn``)."""
+    """The method a deformation step names, else ``trace_borders`` (traced) or ``fireants_syn``."""
     method = step.get("method")
     if method:
         return str(method)
@@ -39,10 +31,7 @@ def step_method(step: JsonObject) -> str:
 
 
 def step_settings(step: JsonObject) -> dict[str, Any]:
-    """The settings a deformation step was made with, by the tools' names: a
-    plugin's or a script's ``settings`` as it gave them, a native fit's own
-    (``section_image``, ``atlas_image``, ``mask``, ``smoothness_um``, ...,
-    and ``restrict_to`` when it fitted by regions)."""
+    """A step's settings by the tools' names: a script's as given, or a native fit's own."""
     given = step.get("settings")
     if isinstance(given, Mapping):
         return dict(given)
@@ -56,10 +45,11 @@ def step_settings(step: JsonObject) -> dict[str, Any]:
 
 
 def deformation_entry(deformation: DeformationRef | None) -> dict[str, Any] | None:
-    """What a status row and a registration listing say of a deformation:
-    ``method`` (its last step's), ``steps`` (every step's method, first
-    first) and ``settings`` (the last step's, :func:`step_settings`); None
-    without one."""
+    """What a status row says of a deformation; None without one.
+
+    ``method`` and ``settings`` are the last step's, ``steps`` every step's
+    method, first first.
+    """
     if deformation is None:
         return None
     steps = deformation.steps
@@ -73,10 +63,11 @@ def deformation_entry(deformation: DeformationRef | None) -> dict[str, Any] | No
 
 
 def transform_entry(transform: StoredAffine | None) -> dict[str, Any] | None:
-    """What a status row and a registration listing say of a transform: its
-    ``kind``, the knobs ``interactive_transform`` takes (``rotation_deg``,
-    ``scale_x``, ``scale_y``, ``shear``, ``translate_x_mm``, ``translate_y_mm``
-    and their ``pivot``) and ``mirrored``; None without one."""
+    """What a status row says of a transform; None without one.
+
+    ``kind``, the affine parameters (``rotation_deg``, ``scale_x``, ``scale_y``, ``shear``,
+    ``translate_x_mm``, ``translate_y_mm``, ``pivot``) and ``mirrored``.
+    """
     if transform is None:
         return None
     entry: dict[str, Any] = {"kind": transform.kind}
@@ -87,16 +78,13 @@ def transform_entry(transform: StoredAffine | None) -> dict[str, Any] | None:
     return entry
 
 
-def angles_dict(section: Section) -> dict[str, float]:
-    """The section's ``{"pitch", "yaw"}`` in degrees, as floats."""
+def angles_dict(section: SectionRecord) -> dict[str, float]:
     pitch, yaw = section.angles
     return {"pitch": pitch, "yaw": yaw}
 
 
 def stack_angles_entry(state: Stack) -> dict[str, float] | str:
-    """What a status reply says under ``cutting_angles_deg``: the stack's
-    ``{"pitch", "yaw"}``, or :data:`PER_SECTION` when the sections differ
-    (their rows carry them)."""
+    """A status reply's ``cutting_angles_deg``: ``{"pitch", "yaw"}``, or :data:`PER_SECTION`."""
     if state.mixed_angles:
         return PER_SECTION
     pitch, yaw = state.stack_angles
@@ -104,29 +92,20 @@ def stack_angles_entry(state: Stack) -> dict[str, float] | str:
 
 
 def status_rows(state: Stack) -> list[dict[str, Any]]:
-    """One row per section in corrected order. The ``ls`` of the environment.
+    """One row per section in corrected order, as data only: no verdict.
 
-    ``position_source`` says who set ``position_mm``: ``initial`` (the
-    job's start and spacing, set by no one), ``input`` (the host) or
-    ``written`` (a tool or a script). ``delta_to_next_mm`` is the SIGNED
-    distance to the next section in corrected order, null for the last.
-    ``mirrored`` (in ``transform``) comes off the recorded transform. Data
-    only: no comparison against the nominal interval, no verdict.
-    ``transform`` is the section's transform (:func:`transform_entry`: its
-    kind and knobs) and ``deformation`` the deformation it holds
-    (:func:`deformation_entry`: its method, its steps'
-    methods and its settings). ``damaged_regions``
-    are the section's marked regions (``damaged``: it has some); a
-    ``damage_note`` may stand alone (a host's note). When the sections'
-    cutting angles differ (a registration supplied per section), each row
-    also carries its own ``cutting_angles_deg``; a single-angle stack's rows
-    do not (the stack's angle is reported once, beside them). A section with
-    landmark pairs carries ``landmarks``: their ``total``, ``pending`` (not in
-    the landmark warp applied now) and ``stale`` (placed against another atlas
-    plane) counts. A section tool plugins left layers on carries ``layers``
-    (name, kind, frame and tool of each); other sections do not.
+    ``position_source`` says who set ``position_mm``: ``initial`` (the job's
+    start and spacing), ``input`` (the host) or ``written`` (a tool or a
+    script). ``delta_to_next_mm`` is the signed distance to the next section in
+    corrected order, null for the last. ``damaged_regions`` are the marked
+    regions (``damaged``: it has some); a ``damage_note`` may stand alone. When
+    the sections' cutting angles differ, each row also carries its own
+    ``cutting_angles_deg``. A section with landmark pairs carries
+    ``landmarks``: their ``total``, ``pending`` (not in the landmark warp
+    applied now) and ``stale`` (placed against another atlas plane) counts. A
+    section with layers carries ``layers`` (name, kind, frame and tool of each).
     """
-    from langslice.core.fits.landmarks import landmark_counts
+    from langslice.core.geometry.landmarks import landmark_counts
 
     ordered = state.in_order()
     mixed = state.mixed_angles
@@ -170,7 +149,6 @@ def status_rows(state: Stack) -> list[dict[str, Any]]:
                     if section.layers
                     else {}
                 ),
-                **({"masks": mask_rows(state, section)} if section.masks else {}),
                 "caveats": list(section.caveats),
             }
         )
@@ -192,25 +170,22 @@ ROW_FIELDS: tuple[str, ...] = (
     "deformation",
     "landmarks",
     "caveats",
-    "frozen",
     "damage_by_user",
     "registration",
 )
 ROW_DEFAULTS: dict[str, Any] = {
     "caveats": [],
     "damaged_regions": [],
-    "frozen": [],
     "damage_by_user": False,
 }
 ROW_KEYS: tuple[str, ...] = ("rows", "changed")
 
 
 def uniform_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rows (whole or compacted) with every field of :data:`ROW_FIELDS`:
-    null where a row has no value (or its :data:`ROW_DEFAULTS` value), then
-    any other field a row carries. One schema for every row, so a script can
-    read any field of any row (the last section's ``delta_to_next_mm`` is
-    null, not missing)."""
+    """Rows with every :data:`ROW_FIELDS` field, null or default if missing, then any others.
+
+    One schema for every row, so a script can read any field of any row.
+    """
     extra = list(dict.fromkeys(key for row in rows for key in row if key not in ROW_FIELDS))
 
     def filled(row: dict[str, Any], key: str) -> Any:
@@ -226,9 +201,7 @@ def uniform_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def with_uniform_rows(reply: Any) -> Any:
-    """A tool reply with its status rows (:data:`ROW_KEYS`) made uniform
-    (:func:`uniform_rows`); anything else as it is. For the doors a script
-    reads (the agent CLI, the library)."""
+    """A tool reply with its status rows (:data:`ROW_KEYS`) made uniform; anything else as it is."""
     if not isinstance(reply, dict):
         return reply
     return {
@@ -238,27 +211,20 @@ def with_uniform_rows(reply: Any) -> Any:
 
 
 def _status_rows(value: Any) -> bool:
-    """*value* is a list of status rows: dicts with no field outside
-    :data:`ROW_FIELDS` (``grep_atlas``'s region rows, under the same key, are
-    not)."""
-    fields = {*ROW_FIELDS, "layers", "masks"}
+    """Whether *value* is a list of status rows."""
+    fields = {*ROW_FIELDS, "layers"}
     return isinstance(value, list) and all(
         isinstance(row, dict) and set(row) <= fields for row in value
     )
 
 
 def compact_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rows without their null and empty fields, for a tool payload.
-
-    Null transform fields and empty lists on every row of every result
-    would be a large share of the text a model pays for. Absent means null;
-    ``status_text`` keeps the full rows.
-    """
+    """Rows without their null and empty fields, for a tool payload: absent means null."""
     return [{k: v for k, v in row.items() if v is not None and v != [] and v != ""} for row in rows]
 
 
 def status_text(state: Stack) -> str:
-    """The status rows as one line per section, for a text message."""
+    """The status rows as one line per section."""
     lines = [
         "filename  position_mm  delta_to_next_mm  flags  "
         "transform(kind, mirrored)  deformation(methods)"
@@ -298,7 +264,6 @@ def status_text(state: Stack) -> str:
 
 
 def _damage_flag(regions: list[str], note: str) -> str:
-    """``damaged``, its regions in brackets, then its note: ``damaged
-    [CTX:left, OB]: torn``."""
+    """``damaged [CTX:left, OB]: torn``: the word, its regions in brackets, then its note."""
     head = "damaged" + (f" [{', '.join(regions)}]" if regions else "")
     return f"{head}: {note}" if note else head

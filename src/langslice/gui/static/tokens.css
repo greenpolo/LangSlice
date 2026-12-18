@@ -1,0 +1,144 @@
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("jetbrains-mono-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("jetbrains-mono-italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("jetbrains-mono-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  --ground: #121316;
+  --panel: #1b1d22;
+  --picture: #000000;
+  --wash: #25282e;
+  --selected: #30333c;
+
+  --line: #303239;
+  --tract: #484c57;
+
+  --name: #f5f5f7;
+  --text: #d1d2d9;
+  --muted: #a5a8b4;
+  --faint: #858997;
+
+  --lavender: #b4bcff;
+  --violet: #b4aec9;
+  --pink: #d97c8e;
+  --green: #86bfa0;
+
+  --running: var(--lavender);
+  --waiting: var(--muted);
+  --submitted: var(--green);
+  --failed: var(--pink);
+
+  --clawd: #d77757;
+
+  --focus: var(--lavender);
+  --idle-handle: var(--stage-line);
+
+  --stage: var(--ground);
+  --stage-text: var(--muted);
+  --stage-line: var(--tract);
+  --stage-focus: var(--focus);
+
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", "Helvetica Neue",
+    Roboto, Arial, sans-serif;
+  --serif: "Sitka Text", "Iowan Old Style", Charter, "Bitstream Charter", Cambria, Georgia, serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas,
+    "DejaVu Sans Mono", monospace;
+  --size-xs: 12px;
+  --size-sm: 13px;
+  --size-md: 14px;
+  --size-lg: 15px;
+  --size-xl: 17px;
+  --size-voice-lg: 23px;
+  --size-voice: 21px;
+  --weight-strong: 600;
+  --leading: 1.5;
+  --leading-prose: 1.6;
+
+  --radius: 10px;
+  --radius-sm: 8px;
+  --radius-lg: 14px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --rule: 2px;
+  --bar-height: 60px;
+  --tint: color-mix(in srgb, var(--lavender) 12%, transparent);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-press: 140ms;
+  --dur-quick: 200ms;
+  --dur-enter: 420ms;
+  --dur-morph: 480ms;
+  --dur-glide: 820ms;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #f3f3f1;
+  --panel: #ffffff;
+  --wash: #eaeae7;
+  --selected: #dfdfdb;
+  --line: #dadad6;
+  --tract: #b4b4af;
+  --name: #17171a;
+  --text: #38383c;
+  --muted: #68686d;
+  --faint: #72727a;
+  --lavender: #4f5bb5;
+  --violet: #62589f;
+  --pink: #bd3f5a;
+  --green: #2b8457;
+  --picture: #fbfaf7;
+  --stage: #fbfaf7;
+  --stage-text: #68686d;
+  --stage-line: #b4b4af;
+  --stage-focus: #4f5bb5;
+}
+
+html {
+  background: var(--ground);
+  scrollbar-color: var(--tract) var(--ground);
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: var(--size-md);
+  line-height: var(--leading);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--lavender);
+  color: var(--ground);
+}
+
+:focus-visible {
+  outline: 2px solid var(--lavender);
+  outline-offset: 2px;
+}

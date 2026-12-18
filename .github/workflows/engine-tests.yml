@@ -1,0 +1,54 @@
+name: engine tests
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest-slow:
+    name: pytest -m slow, shard ${{ matrix.shard }} of 4 (nightly and by hand)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-venv
+
+      - name: Run this shard's slow test files
+        run: |
+          uv run --no-sync python -m pytest -m slow --collect-only -q --ignore=tests/real \
+            | grep '::' | cut -d: -f1 | sort -u > files.txt
+          awk -v n=4 -v k=${{ matrix.shard }} '(NR - 1) % n == k' files.txt > mine.txt
+          cat mine.txt
+          if test -s mine.txt; then
+            xargs -a mine.txt uv run --no-sync python -m pytest -m slow --durations=15
+          fi
+
+  real-tissue:
+    name: real-tissue tests (nightly and by hand)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-venv
+
+      - name: Keep the atlas between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.brainglobe
+          key: brainglobe-allen_mouse_25um-ccfv3augmented_mouse_25um
+
+      - name: Install the atlas the real-tissue tests read
+        run: uv run --no-sync python -c "from brainglobe_atlasapi import BrainGlobeAtlas as A; A('allen_mouse_25um'); A('ccfv3augmented_mouse_25um')"
+
+      - name: Run the real-tissue tests
+        run: uv run --no-sync python -m pytest -m slow --durations=15 tests/real

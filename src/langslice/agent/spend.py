@@ -1,0 +1,190 @@
+"""What a run has used and spent, told to the operator, never to the model."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from langslice.providers.table import Provider, find
+
+FIRST_DOLLAR_WARNING = 5.0
+_OPENAI_LITELLM_PREFIX = "openai/"
+
+
+@dataclass(frozen=True)
+class SpendWarning:
+    """One warning for the operator: its text and the numbers it states (``usd``, ``threshold``)."""
+
+    text: str
+    usd: float | None = None
+    threshold: float | None = None
+
+    def record(self) -> dict[str, Any]:
+        """The warning as the trace and the live stream carry it."""
+        out: dict[str, Any] = {"text": self.text}
+        if self.usd is not None:
+            out["usd"] = self.usd
+        if self.threshold is not None:
+            out["threshold"] = self.threshold
+        return out
+
+
+@dataclass(frozen=True)
+class Counted:
+    """What one model call added to the meter: its one-line report and the warnings it triggered."""
+
+    line: str
+    warnings: list[SpendWarning]
+
+
+def billing_of(model: Any) -> tuple[Provider | None, str]:
+    """``(provider, model id)`` for the model an agent runs on."""
+    if isinstance(model, str):
+        return find("gemini-api"), model.removeprefix("models/")
+    name = getattr(model, "model", None)
+    name = name if isinstance(name, str) else type(model).__name__
+    declared = getattr(model, "provider", None)
+    billed = find(declared) if isinstance(declared, str) else None
+    if billed is not None and billed.name == "openai-api":
+        name = name.removeprefix(_OPENAI_LITELLM_PREFIX)
+    return billed, name
+
+
+def _int(value: Any) -> int:
+    try:
+        return max(int(value), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+class UsageMeter:
+    """The tokens and cost of one session, counted call by call."""
+
+    def __init__(self, model: Any, *, today: date | None = None) -> None:
+        self.provider, self.model = billing_of(model)
+        self.today = today
+        self.calls = 0
+        self.uncached = 0
+        self.cached = 0
+        self.output = 0
+        self.reasoning = 0
+        self.latest_input = 0
+        self.peak_input = 0
+        self.usd = 0.0
+        self.priced = False
+        self._unpriced_said = False
+        self._next_usd = FIRST_DOLLAR_WARNING
+
+    @property
+    def input(self) -> int:
+        """Cumulative input tokens over every call, cached ones included."""
+        return self.uncached + self.cached
+
+    def add(self, usage: Any) -> Counted:
+        """Count one model call: its one-line report and the warnings it triggers."""
+        prompt = _int(getattr(usage, "prompt_token_count", None))
+        cached = min(_int(getattr(usage, "cached_content_token_count", None)), prompt)
+        candidates = _int(getattr(usage, "candidates_token_count", None))
+        thoughts = _int(getattr(usage, "thoughts_token_count", None))
+        self.calls += 1
+        self.uncached += prompt - cached
+        self.cached += cached
+        self.output += candidates
+        self.reasoning += thoughts
+        self.latest_input = prompt
+        self.peak_input = max(self.peak_input, prompt)
+        warnings: list[SpendWarning] = []
+        if self.provider is not None and self.provider.prices:
+            warnings += self._dollars(prompt, cached, candidates, thoughts)
+        elif self.provider is None and not self._unpriced_said:
+            self._unpriced_said = True
+            warnings.append(
+                SpendWarning(
+                    f"[spend] no price table for {self.model}: no dollar estimate for this "
+                    "run (tokens are still logged)"
+                )
+            )
+        line = (
+            f"call {self.calls}: request_input={prompt} (cached {cached}) out={candidates}; "
+            f"cumulative_input={self.input} peak_input={self.peak_input}"
+        )
+        return Counted(line, warnings)
+
+    def _dollars(
+        self, prompt: int, cached: int, candidates: int, thoughts: int
+    ) -> list[SpendWarning]:
+        assert self.provider is not None
+        price = self.provider.price(self.model)
+        if price is None:
+            if self._unpriced_said:
+                return []
+            self._unpriced_said = True
+            return [
+                SpendWarning(
+                    f"[spend] no known price for {self.provider.name}/{self.model}: no dollar "
+                    "estimate for this run (tokens are still logged)"
+                )
+            ]
+        rate = price.rate(today=self.today or date.today(), prompt_tokens=prompt)
+        self.priced = True
+        output = candidates + (thoughts if self.provider.thoughts_separate else 0)
+        plain = rate.cache_write if rate.cache_write is not None else rate.input
+        self.usd += ((prompt - cached) * plain + cached * rate.cached + output * rate.output) / 1e6
+        out = []
+        while self.usd >= self._next_usd:
+            step = self._next_usd
+            self._next_usd *= 2
+            out.append(
+                SpendWarning(
+                    f"[spend] this run's estimated API cost is ${self.usd:.2f} "
+                    f"(passed ${step:g}; {self.provider.name}/{self.model}, list prices)",
+                    usd=round(self.usd, 4),
+                    threshold=step,
+                )
+            )
+        return out
+
+    def tokens(self) -> dict[str, int]:
+        """The token counts the trace summary and the live stream carry."""
+        return {
+            "calls": self.calls,
+            "input": self.input,
+            "latest_input": self.latest_input,
+            "peak_input": self.peak_input,
+            "cached": self.cached,
+            "output": self.output,
+            "reasoning": self.reasoning,
+        }
+
+    def totals(self) -> str:
+        """The run's token total line for the operator's log."""
+        return (
+            f"{self.calls} calls, cumulative_input={self.input} (cached {self.cached}), "
+            f"out={self.output}, peak_input={self.peak_input}"
+        )
+
+    def summary(self) -> dict[str, Any]:
+        """The run's final account: tokens by kind, the dollar estimate when the model is priced."""
+        return {
+            "provider": self.provider.name if self.provider else None,
+            "model": self.model,
+            "tokens": {
+                "input_uncached": self.uncached,
+                "input_cached": self.cached,
+                "output": self.output,
+                "reasoning": self.reasoning,
+            },
+            "usd_estimate": round(self.usd, 4) if self.priced else None,
+            "note": (
+                "usd_estimate is list prices times the reported tokens (output = "
+                "candidates, plus thinking tokens where the provider reports them apart)"
+            ),
+        }
+
+    def line(self) -> str:
+        """The run-total line for the operator's log."""
+        detail = (
+            f"~${self.usd:.2f} at list prices" if self.priced else "no cost meter for this model"
+        )
+        return "[spend] run total: " + detail

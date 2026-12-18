@@ -1,3 +1,5 @@
+import contextlib
+import weakref
 from dataclasses import dataclass
 from typing import Literal
 
@@ -8,24 +10,20 @@ Plane = Literal["coronal", "sagittal", "horizontal"]
 PLANES: tuple[Plane, ...] = ("coronal", "sagittal", "horizontal")
 
 
-def as_plane(text: str) -> Plane:
-    """Return *text* as a cutting plane, checked once where it comes in.
+def shown_transposed(plane: Plane) -> bool:
+    """Tell whether a plane is shown with its two in-plane atlas axes exchanged.
 
-    Parameters
-    ----------
-    text
-        The plane as a job file or a caller wrote it.
-
-    Returns
-    -------
-    Plane
-        The same word, now one of :data:`PLANES`.
-
-    Raises
-    ------
-    ValueError
-        When *text* is not a cutting plane; the message names the three.
+    A plane cut flat off the volume has the lower atlas axis down its rows:
+    a coronal plane shows dorsal up and a horizontal plane nose up, each with
+    the midline down the picture. A sagittal plane would stand on its nose,
+    so its axes are exchanged and it lies with the anterior-posterior axis
+    across. True for a sagittal plane.
     """
+    return plane == "sagittal"
+
+
+def as_plane(text: str) -> Plane:
+    """Return *text* as a cutting plane; ``ValueError`` names the three when it is none."""
     for plane in PLANES:
         if text == plane:
             return plane
@@ -57,7 +55,28 @@ def _resolution3d_um(resolution: object) -> tuple[float, float, float]:
     return float(resolution[0]), float(resolution[1]), float(resolution[2])
 
 
+_context_cache: weakref.WeakKeyDictionary[object, AtlasSpaceContext] = weakref.WeakKeyDictionary()
+
+
 def atlas_space_context(atlas: object) -> AtlasSpaceContext:
+    """The axes, shape and resolution of *atlas*, worked out once for an atlas object.
+
+    The shape is the template's, and a BrainGlobe atlas's template is a file opened at each
+    read, while one picture asks for the context some thirty times. The context is kept while
+    the atlas object lives; an object that cannot be a weak key is asked every time.
+    ``ValueError`` for an atlas whose anterior-posterior axis does not run anterior to
+    posterior.
+    """
+    try:
+        return _context_cache[atlas]
+    except (KeyError, TypeError):
+        context = _space_context(atlas)
+    with contextlib.suppress(TypeError):
+        _context_cache[atlas] = context
+    return context
+
+
+def _space_context(atlas: object) -> AtlasSpaceContext:
     atlas_name = str(getattr(atlas, "atlas_name", "unknown"))
     orientation = str(getattr(atlas, "orientation", ""))
     shape = _shape3d(getattr(atlas, "template", None))
@@ -74,7 +93,7 @@ def atlas_space_context(atlas: object) -> AtlasSpaceContext:
     if ap_axis_letter != "a":
         raise ValueError(
             f"Atlas '{atlas_name}' orientation '{space.origin_string}' is not supported. "
-            + "LangSlice currently requires AP axis to increase from anterior to posterior."
+            + "LangSlice requires the AP axis to increase from anterior to posterior."
         )
     return AtlasSpaceContext(
         atlas_name=atlas_name,
@@ -112,9 +131,7 @@ _AXIS_ENDS = {
 def slice_axis_ends(context: AtlasSpaceContext, plane: Plane) -> tuple[str, str]:
     """(low, high) anatomical ends of the axis normal to *plane*.
 
-    Positions along that axis are measured from index 0, so the first name is
-    what 0 mm sits at and the second is what positions increase toward. A
-    coronal plane on a supported atlas always answers ("anterior",
-    "posterior") — :func:`atlas_space_context` refuses any other AP order.
+    Positions are measured from index 0: the first name is what 0 mm sits at,
+    the second what positions increase toward.
     """
     return _AXIS_ENDS[context.space.origin[slice_axis_index(context, plane)]]

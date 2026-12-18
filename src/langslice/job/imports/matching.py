@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from langslice.core.exports.quint_images import base_name, section_number
+from langslice.job.exports.quint import base_name, section_number
 
 COPY_NUMBER = re.compile(r"_s\d+$")
 
@@ -48,9 +48,14 @@ def match_sections(
     names: Sequence[str],
     section_ids: Iterable[str],
 ) -> dict[int, tuple[str, str]]:
-    """Entry index -> ``(section id, rule)`` (see the module text for the
-    rules). :class:`AmbiguousMatch` when an entry matches two sections under
-    its rule, or two entries match one section."""
+    """Entry index -> ``(section id, rule)``; the first rule that finds anything wins.
+
+    Rules, on the entry's last path component: ``exact`` name; ``stem`` (names without
+    extension, ignoring case); ``export copy`` (stem without a final ``_sNNN``); ``section
+    number`` (both carry exactly one ``_sNNN`` and the numbers are equal).
+    :class:`AmbiguousMatch` when an entry matches two sections under its rule, or two entries
+    match one section.
+    """
     ids = list(section_ids)
     matched: dict[int, tuple[str, str]] = {}
     for index, name in enumerate(names):

@@ -1,0 +1,64 @@
+"""In-plane transforms: their calibration and the arithmetic every route shares."""
+
+from __future__ import annotations
+
+import numpy as np
+from PIL import Image
+
+from langslice.core.atlas.borders import atlas_um_per_px
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.geometry.affine import (
+    decompose_affine,
+)
+from langslice.core.sections.renders import (
+    PREVIEW_LONG_EDGE,
+    canvas_um_per_px,
+)
+from langslice.core.stack.section import SectionRecord
+from langslice.core.stack.stack import Stack
+from langslice.core.workspace import Workspace
+
+
+def calibrate(
+    state: Stack, ctx: Workspace, record: SectionRecord, section: Image.Image
+) -> tuple[float, str]:
+    """``(canvas micrometres per pixel, source)``, never failing.
+
+    The file's tags or the supplied pixel size first (``"file"`` / ``"host"``). Without
+    either, the section image's width is mapped onto the width of the atlas plane's
+    native grid at the section's position and angles, reported as ``"uncalibrated"``.
+    """
+    known, source = canvas_um_per_px(ctx, record, long_edge=PREVIEW_LONG_EDGE)
+    if known is not None:
+        return known, source
+    width = AtlasPlanes.at(
+        ctx.atlas, state.plane, record.position_mm, record.pitch_deg, record.yaw_deg
+    ).grid_shape[1]
+    return width * atlas_um_per_px(ctx.atlas) / float(section.width), "uncalibrated"
+
+
+def physical_params(
+    matrix: np.ndarray, *, pivot: tuple[float, float], um_per_px: float
+) -> dict[str, float]:
+    """A 2x3 in canvas pixels as the affine parameters, about *pivot*.
+
+    The inverse of
+    :func:`langslice.core.geometry.affine.physical_affine_matrix`: rotation,
+    scales and ``shear`` come out of the linear part (the convention of
+    :func:`~langslice.core.geometry.affine.decompose_affine`), and the shift is
+    what is left of the translation once the pivot's own displacement is taken
+    out.
+    """
+    values = np.asarray(matrix, dtype=np.float64).reshape(2, 3)
+    linear, offset = values[:, :2], values[:, 2]
+    centre = np.asarray(pivot, dtype=np.float64)
+    shift = offset - centre + linear @ centre
+    parts = decompose_affine(values)
+    return {
+        "rotation_deg": round(float(parts["rotation_deg"]), 3),
+        "scale_x": round(float(parts["scale_x"]), 4),
+        "scale_y": round(float(parts["scale_y"]), 4),
+        "translate_x_mm": round(float(shift[0]) * um_per_px / 1000.0, 4),
+        "translate_y_mm": round(float(shift[1]) * um_per_px / 1000.0, 4),
+        "shear": round(float(parts["shear"]), 4),
+    }

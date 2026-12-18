@@ -1,9 +1,7 @@
 """The one JPEG encoding every picture a model receives goes through.
 
-The doors send pictures as JPEG (the ADK agent's message parts,
-:mod:`langslice.doors.agent.media`; MCP image blocks); the job saves the same
-bytes (:class:`langslice.job.pictures.ViewStore`) by calling the same function
-on the same picture. Pure Pillow, deterministic for a given picture.
+The doors send pictures as JPEG and the job saves the same bytes by calling the same function on
+the same picture. Pure Pillow, deterministic for a given picture.
 """
 
 from __future__ import annotations

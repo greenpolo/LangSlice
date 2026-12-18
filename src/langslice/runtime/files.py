@@ -1,0 +1,129 @@
+"""Files another process may hold open: replaced, locked and removed again."""
+
+from __future__ import annotations
+
+import contextlib
+import functools
+import json
+import os
+import shutil
+import stat
+import tempfile
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import IO, Any, TypeVar
+
+Result = TypeVar("Result")
+
+RETRY_S = 1.0
+RETRY_POLL_S = 0.02
+
+
+def retried(operation: Callable[[], Result]) -> Result:
+    """Run *operation* (no arguments), again after a ``PermissionError`` for up to
+    :data:`RETRY_S`."""
+    deadline = time.monotonic() + RETRY_S
+    while True:
+        try:
+            return operation()
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(RETRY_POLL_S)
+
+
+def replace_file(source: str | os.PathLike[str], target: str | os.PathLike[str]) -> None:
+    """Rename *source* over *target*, retried while another process has it."""
+    retried(functools.partial(os.replace, source, target))
+
+
+@contextlib.contextmanager
+def atomic_file(
+    path: str | os.PathLike[str], mode: str = "wb", *, permissions: int = 0o644
+) -> Iterator[IO[Any]]:
+    """Write *path* through a uniquely named temporary file and a rename.
+
+    Two writers never share a temporary and a reader never sees half a file. The file is replaced
+    when the block ends without an error and removed when it ends with one. *mode* is ``"wb"`` or
+    ``"w"`` (UTF-8, LF); the folder is made when missing. Yields the open temporary file.
+    """
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=directory, suffix=".tmp")
+    try:
+        if "b" in mode:
+            handle = os.fdopen(fd, mode)
+        else:
+            handle = os.fdopen(fd, mode, encoding="utf-8", newline="\n")
+        with handle:
+            yield handle
+        os.chmod(tmp_path, permissions)
+        replace_file(tmp_path, path)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
+
+
+def write_json_atomic(
+    path: str | os.PathLike[str],
+    data: Any,
+    *,
+    indent: int | None = 2,
+    allow_nan: bool = True,
+    permissions: int = 0o644,
+) -> None:
+    """Write *data* as JSON to *path* (:func:`atomic_file`); ``allow_nan=False`` refuses NaN.
+
+    Compact JSON is encoded whole with ``json.dumps``, which runs the C encoder (``json.dump``
+    streams through the pure-Python one, several times slower on a large document).
+    """
+    with atomic_file(path, "w", permissions=permissions) as handle:
+        if indent is None:
+            handle.write(json.dumps(data, separators=(",", ":"), allow_nan=allow_nan))
+        else:
+            json.dump(data, handle, indent=indent, allow_nan=allow_nan)
+
+
+def remove_tree(path: str | os.PathLike[str]) -> None:
+    """Delete the folder *path* and everything in it, retrying files another process holds."""
+    shutil.rmtree(path, onerror=_remove_again)
+
+
+def _remove_again(
+    function: Callable[[str], object],
+    path: str,
+    error: tuple[type[BaseException], BaseException, object],
+) -> None:
+    """Make *path* writable and call *function* on it again."""
+    if not isinstance(error[1], PermissionError):
+        raise error[1]
+    target = Path(path)
+    if not target.is_symlink():
+        target.chmod(target.stat().st_mode | stat.S_IWRITE)
+    retried(functools.partial(function, path))
+
+
+@contextlib.contextmanager
+def scratch_folder(prefix: str, folder: str | os.PathLike[str] | None = None) -> Iterator[Path]:
+    """A new empty folder in *folder* (the system's temporary folder by default), removed with
+    what it holds when the block ends. Unlike ``tempfile.TemporaryDirectory`` it is made with
+    the permissions its parent passes on: on Windows ``mkdtemp``'s owner-only access list
+    shuts out a process the agent's sandbox runs with a restricted token, and an engine
+    writing there fails with "Access is denied"."""
+    import uuid
+
+    parent = Path(tempfile.gettempdir() if folder is None else folder)
+    while True:
+        made = parent / f"{prefix}{uuid.uuid4().hex[:12]}"
+        try:
+            made.mkdir(parents=True)
+            break
+        except FileExistsError:
+            continue
+    try:
+        yield made
+    finally:
+        with contextlib.suppress(OSError):
+            remove_tree(made)

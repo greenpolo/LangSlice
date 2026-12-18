@@ -25,11 +25,10 @@ from hypothesis import strategies as st
 
 import langslice
 import langslice.job.job as job_module
-from langslice.core.fits.deformable import gpu_queue
-from langslice.core.hardware import GPU_SLOTS_VARIABLE
-from langslice.job.background import DONE, FAILED, Landed
 from langslice.job.folder.lock import FolderLock, JobBusy
-from tests.synthetic_job import POSITIONS, synthetic_job
+from langslice.runtime import slots
+from langslice.verbs.handle import opened_behind
+from tests.slab_job import POSITIONS, slab_job, written_lines
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -88,13 +87,15 @@ def finished(thread: threading.Thread) -> bool:
 
 
 @contextmanager
-def gpu_queue_of(slots: int) -> Iterator[None]:
-    """The GPU queue with *slots* slots, on lock files in a folder of its own."""
+def gpu_queue_of(count: int) -> Iterator[None]:
+    """The GPU queue with *count* slots, on lock files in a folder of its own."""
     with (
         tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root,
-        mock.patch.object(gpu_queue, "GPU_LOCK", Path(root) / "gpu.lock"),
-        mock.patch.object(gpu_queue, "GPU_SLOT_POLL_S", QUICK_POLL_S),
-        mock.patch.dict("os.environ", {GPU_SLOTS_VARIABLE: str(slots)}),
+        mock.patch.object(slots, "SLOT_POLL_S", QUICK_POLL_S),
+        mock.patch.dict(
+            "os.environ",
+            {slots.GPU_SLOTS_VARIABLE: str(count), slots.FOLDER_VARIABLE: root},
+        ),
     ):
         yield
 
@@ -106,7 +107,7 @@ def gpu_queue_of(slots: int) -> Iterator[None]:
     st.data(),
 )
 def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
-    slots: int, fails: list[bool], data: st.DataObject
+    count: int, fails: list[bool], data: st.DataObject
 ) -> None:
     """90182750 and 4649f655: whatever order the fits end in, never more
     run on the GPU than the queue has slots, a free slot is taken by a
@@ -119,7 +120,7 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
 
     def fit(who: int) -> None:
         try:
-            with gpu_queue.gpu_turn("cuda:0") as turn:
+            with slots.gpu_turn("cuda:0") as turn:
                 assert turn.waited_s >= 0.0
                 crowd.enter(who)
                 leave[who].wait(WAIT_S)
@@ -129,26 +130,26 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
         except MemoryError:
             raised.append(who)
 
-    with gpu_queue_of(slots):
+    with gpu_queue_of(count):
         threads = started([lambda who=who: fit(who) for who in range(len(fails))])
         waiting = set(range(len(fails)))
         while waiting:
-            assert crowd.settles_at(min(slots, len(waiting)))
-            with gpu_queue.gpu_turn("cpu") as beside:
+            assert crowd.settles_at(min(count, len(waiting)))
+            with slots.gpu_turn("cpu") as beside:
                 assert beside.waited_s == 0.0
             goes = next(who for who in order if who in crowd.inside)
             leave[goes].set()
             assert finished(threads[goes])
             waiting.discard(goes)
-        assert crowd.most == min(slots, len(fails))
+        assert crowd.most == min(count, len(fails))
         assert sorted(raised) == [who for who, failing in enumerate(fails) if failing]
-        together = threading.Barrier(slots)
+        together = threading.Barrier(count)
 
         def fit_beside_the_others() -> None:
-            with gpu_queue.gpu_turn("cuda"):
+            with slots.gpu_turn("cuda"):
                 together.wait(WAIT_S)
 
-        again = started([fit_beside_the_others] * slots)
+        again = started([fit_beside_the_others] * count)
         assert all(finished(thread) for thread in again)
         assert not together.broken
 
@@ -260,45 +261,64 @@ def registered(job: Any) -> Any:
 
 
 def saved(job: Any) -> dict[str, bytes]:
-    """The job's state and undo files as they are on disk."""
+    """The job's state, histories and derived file as they are on disk."""
     folder = Path(job.folder)
-    return {
-        name: Path(folder, name).read_bytes()
-        for name in ("state.json", "history/undo.json", "registration.json")
-        if Path(folder, name).is_file()
-    }
+    names = ["state.json", "registration.json"]
+    names += [
+        path.relative_to(folder).as_posix() for path in folder.glob("sections/*/history.jsonl")
+    ]
+    return {name: Path(folder, name).read_bytes() for name in names if Path(folder, name).is_file()}
 
 
 section_names = st.sampled_from(SECTIONS)
 places = st.floats(min_value=0.02, max_value=0.23).map(lambda value: round(value, 3))
 turns = st.floats(min_value=-30.0, max_value=30.0).map(lambda value: round(value, 2))
 writes = st.one_of(
-    st.tuples(st.just("position_sections"), section_names, places),
-    st.tuples(st.just("interactive_transform"), section_names, turns),
+    st.tuples(st.just("place"), section_names, places),
+    st.tuples(st.just("turn"), section_names, turns),
     st.tuples(st.just("mark_damage"), section_names, st.booleans()),
 )
 
 
+def answer(write: Callable[[], Any]) -> dict[str, Any]:
+    """A script write's answer as a tool's: ``status`` and, refused, ``error``."""
+    try:
+        result = write()
+    except JobBusy:
+        return {"status": "error", "error": BUSY}
+    if not result.ok:
+        return {"status": "error", "error": str(result.error)}
+    refused = next((str(row["error"]) for row in result.rows if "error" in row), None)
+    return {"status": OK} if refused is None else {"status": "error", "error": refused}
+
+
+def turn_to(job: Any, section: str, value: float) -> dict[str, Any]:
+    """The section turned *value* degrees from the identity, as a script writes it."""
+    return answer(
+        lambda: job.write(
+            [job.section(section).adjusted(rotate_deg=value, initial_transform="identity")]
+        )
+    )
+
+
 def write(job: Any, step: tuple[Any, ...]) -> dict[str, Any]:
     tool, section, value = step
-    if tool == "position_sections":
-        return job.position_sections(sections=[{"id": section, "position_mm": value}], view=False)
-    if tool == "interactive_transform":
-        return job.interactive_transform(
-            sections=[{"id": section, "rotation_deg": value}], view=False
-        )
+    if tool == "place":
+        return answer(lambda: job.write([job.section(section).placed_at(value)]))
+    if tool == "turn":
+        return turn_to(job, section, value)
     return job.mark_damage(section=section, regions=["root"] if value else [], note="")
 
 
 @contextmanager
 def impatient_job(**kwargs: Any) -> Iterator[Any]:
-    """A synthetic job whose writers wait a moment for the folder's lock,
+    """A slab job whose writers wait a moment for the folder's lock,
     not five minutes."""
 
     def lock(folder: Path) -> FolderLock:
         return FolderLock(folder, timeout=SHORT_TIMEOUT_S)
 
-    with mock.patch.object(job_module, "FolderLock", lock), synthetic_job(**kwargs) as job:
+    with mock.patch.object(job_module, "FolderLock", lock), slab_job(**kwargs) as job:
         yield job
 
 
@@ -333,7 +353,7 @@ def test_a_read_answers_while_another_writer_holds_the_lock(
     """b350f13f: a read never waits for another writer of the job folder:
     it answers at once with the job as that writer last saved it."""
     with (
-        synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as first,
+        slab_job(positions=POSITIONS, tasks=["position", "transform"]) as first,
         langslice.open_job(first.folder) as second,
     ):
         for section, place in moves:
@@ -344,10 +364,8 @@ def test_a_read_answers_while_another_writer_holds_the_lock(
                 rows.extend(second.status()["rows"])
                 done.set()
 
-            with first.job.writing():
-                wrote = first.position_sections(
-                    sections=[{"id": section, "position_mm": place}], view=False
-                )
+            with opened_behind(first).job.writing():
+                wrote = write(first, ("place", section, place))
                 assert wrote["status"] == OK, wrote
                 reader = threading.Thread(target=read, daemon=True)
                 reader.start()
@@ -360,18 +378,16 @@ scripts = st.lists(turns, min_size=1, max_size=3, unique=True)
 
 @FEW
 @given(st.lists(scripts, min_size=2, max_size=3), st.lists(st.booleans(), min_size=3, max_size=3))
-def test_writes_made_together_all_land_each_its_own_undo_step(
+def test_writes_made_together_all_land_each_its_own_history_line(
     turned: list[list[float]], own_handle: list[bool]
 ) -> None:
     """da532b58 and c9e86d07: threads that write different sections at once,
     through one handle or several, each land every write: every section ends
-    as its own thread left it, and undo takes the writes back one at a time,
-    each section's in the order they were made."""
+    as its own thread left it, and every write is its own history line
+    in its section."""
     with ExitStack() as opened:
-        job = opened.enter_context(
-            synthetic_job(positions=POSITIONS, tasks=["position", "transform"])
-        )
-        start = registered(job)
+        job = opened.enter_context(slab_job(positions=POSITIONS, tasks=["position", "transform"]))
+        start = {(folder, line["seq"]) for folder, line in written_lines(job)}
         handles = [
             opened.enter_context(langslice.open_job(job.folder)) if own else job
             for own in own_handle
@@ -382,11 +398,7 @@ def test_writes_made_together_all_land_each_its_own_undo_step(
         def turn_section(which: int) -> None:
             go.wait(WAIT_S)
             for value in turned[which]:
-                replies.append(
-                    handles[which].interactive_transform(
-                        sections=[{"id": SECTIONS[which], "rotation_deg": value}], view=False
-                    )
-                )
+                replies.append(turn_to(handles[which], SECTIONS[which], value))
 
         threads = started([lambda which=which: turn_section(which) for which in range(len(turned))])
         assert all(finished(thread) for thread in threads)
@@ -394,26 +406,11 @@ def test_writes_made_together_all_land_each_its_own_undo_step(
         rows = {row["id"]: row for row in job.status()["rows"]}
         for which, values in enumerate(turned):
             assert rows[SECTIONS[which]]["transform"]["rotation_deg"] == values[-1]
-        left = [list(values) for values in turned]
-        now = registered(job)
-        for _ in range(sum(map(len, turned))):
-            assert job.undo()["status"] == OK
-            earlier = registered(job)
-            changed = [
-                index
-                for index, (old, new) in enumerate(
-                    zip(earlier["sections"], now["sections"], strict=True)
-                )
-                if old != new
-            ]
-            assert len(changed) == 1, changed
-            (which,) = changed
-            assert (
-                now["sections"][which]["transform"]["physical"]["rotation_deg"] == left[which].pop()
-            )
-            now = earlier
-        assert now == start
-        assert job.undo()["status"] != OK
+        made = [item for item in written_lines(job) if (item[0], item[1]["seq"]) not in start]
+        assert len(made) == sum(map(len, turned))
+        assert len({line["step"] for _, line in made}) == len(made)
+        for which, values in enumerate(turned):
+            assert sum(folder == Path(SECTIONS[which]).stem for folder, _ in made) == len(values)
 
 
 def inputs(job: Any, section: str) -> dict[str, Any]:
@@ -422,17 +419,15 @@ def inputs(job: Any, section: str) -> dict[str, Any]:
     return {name: record[name] for name in INPUTS}
 
 
-meanwhile = st.lists(st.one_of(writes, st.just(("undo",))), max_size=4)
+meanwhile = st.lists(writes, max_size=4)
 
 
 @FEW
 @given(section_names, meanwhile)
 @example(SECTIONS[0], [("mark_damage", SECTIONS[0], True)])
-@example(
-    SECTIONS[0], [("mark_damage", SECTIONS[1], True), ("position_sections", SECTIONS[2], 0.21)]
-)
-@example(SECTIONS[1], [("interactive_transform", SECTIONS[1], 9.0), ("undo",)])
-@example(SECTIONS[2], [("position_sections", SECTIONS[2], 0.21)])
+@example(SECTIONS[0], [("mark_damage", SECTIONS[1], True), ("place", SECTIONS[2], 0.21)])
+@example(SECTIONS[1], [("turn", SECTIONS[1], 9.0)])
+@example(SECTIONS[2], [("place", SECTIONS[2], 0.21)])
 def test_a_result_computed_from_a_changed_section_is_refused_stale(
     section: str, script: list[tuple[Any, ...]]
 ) -> None:
@@ -441,22 +436,19 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
     the section still is what it was read as, whatever else was written
     meanwhile, and refused STALE_INPUT with nothing written when it is not."""
     with (
-        synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job,
+        slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job,
         langslice.open_job(job.folder) as other,
     ):
-        read_as = job.context.reads.section_inputs(section)
+        read_as = job.section(section).digest
         held = inputs(job, section)
         for step in script:
-            if step[0] == "undo":
-                other.undo()
-            else:
-                assert write(other, step)["status"] == OK
+            assert write(other, step)["status"] == OK
         before = registered(other)
         unchanged = inputs(other, section) == held
-        result = job.context.writes.set_transforms(
-            [{"id": section, "params": [1.0, 0.02, 0.01, -0.02, 1.0, 0.03], "note": "fit"}],
-            expect={section: read_as},
+        fitted = job.section(section).transform_from(
+            params=[1.0, 0.02, 0.01, -0.02, 1.0, 0.03], note="fit", digest=read_as
         )
+        result = job.write([fitted])
         (row,) = result.rows
         if unchanged:
             assert row["status"] == OK and result.written == [section], row
@@ -465,62 +457,3 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
             assert row["status"] != OK and row["error"] == STALE_INPUT, row
             assert result.written == []
             assert registered(job) == before
-
-
-works = st.lists(st.tuples(section_names, st.booleans()), min_size=1, max_size=5)
-
-
-@FEW
-@given(works, st.booleans())
-def test_background_work_lands_once_and_is_noticed_once(
-    plans: list[tuple[str, bool]], waiter_holds_the_lock: bool
-) -> None:
-    """a6534ba2 and 90182750: while work runs on a section a write to it is
-    refused BUSY and a write to another goes through; every piece of work
-    lands once, under the lock, also when the thread that waits for it
-    holds that lock; it finishes done or failed as its landing did, and its
-    notice is handed out once."""
-    with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as handle:
-        job = handle.job
-        go = threading.Event()
-        landings: list[int] = []
-
-        def landing(which: int, fails: bool) -> Callable[[], Landed]:
-            def land() -> Landed:
-                go.wait(WAIT_S)
-                with job.writing():
-                    assert job.lock.held_here()
-                    landings.append(which)
-                if fails:
-                    raise RuntimeError("no fit")
-                return Landed(status=DONE, text=f"work {which} landed")
-
-            return land
-
-        work = [
-            job.background.start("fit", [section], landing(which, fails))
-            for which, (section, fails) in enumerate(plans)
-        ]
-        worked_on = {section for section, _fails in plans}
-        for name in SECTIONS:
-            before = registered(handle)
-            reply = handle.mark_damage(section=name, regions=["root"], note="")
-            if name in worked_on:
-                assert reply["status"] != OK and reply["error"] == BUSY, reply
-                assert registered(handle) == before
-            else:
-                assert reply["status"] == OK, reply
-        go.set()
-        with ExitStack() as held:
-            if waiter_holds_the_lock:
-                held.enter_context(job.writing())
-            job.background.wait_all(WAIT_S)
-        assert sorted(landings) == list(range(len(plans)))
-        assert [piece.status for piece in work] == [
-            FAILED if fails else DONE for _section, fails in plans
-        ]
-        assert [piece.id for piece in job.background.notices()] == [piece.id for piece in work]
-        assert job.background.notices() == []
-        for name in SECTIONS:
-            reply = handle.mark_damage(section=name, regions=[], note="")
-            assert reply["status"] == OK, reply

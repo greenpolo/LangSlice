@@ -1,19 +1,23 @@
 """Review boxes drawn on a picture: the parts of a section a person marked.
 
-:func:`draw_boxes` outlines each box, given as fractions of the picture's
-content, and labels it with its comment's number, so the agent sees the
-very part the person pointed at.
+:func:`draw_boxes` outlines each box (fractions of the picture's content) and labels it with its
+comment's number.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw, ImageFont
 
 from langslice.core.pictures.captions import font
 
-__all__ = ["BOX_COLOUR", "Box", "draw_boxes"]
+if TYPE_CHECKING:
+    from langslice.core.pictures.frame import Frame
+
+__all__ = ["BOX_COLOUR", "Box", "ReviewBoxes", "draw_boxes"]
 
 BOX_COLOUR = (255, 214, 10)
 LABEL_COLOUR = (0, 0, 0)
@@ -26,25 +30,7 @@ def draw_boxes(
     content: tuple[int, int],
     boxes: Sequence[tuple[str, Box]],
 ) -> list[list[int]]:
-    """Outline review boxes on a picture, in place.
-
-    Parameters
-    ----------
-    image
-        The picture, drawn on in place (its identity kept, so the note the
-        core made while drawing it still finds it).
-    content
-        The content's width and height in pixels, at the top left (the
-        caption band below is left alone).
-    boxes
-        ``(label, (x0, y0, x1, y1))`` per box, the corners as fractions of
-        the content.
-
-    Returns
-    -------
-    list of list of int
-        Each box in the picture's pixels, ``[x0, y0, x1, y1]``.
-    """
+    """Outline review boxes on a picture, in place."""
     width, height = content
     draw = ImageDraw.Draw(image)
     line = max(2, round(min(width, height) / 250))
@@ -61,6 +47,16 @@ def draw_boxes(
         _label(draw, face, label, corners, content)
         pixel_boxes.append(corners)
     return pixel_boxes
+
+
+@dataclass(frozen=True)
+class ReviewBoxes:
+    """Review boxes as a picture layer: ``(label, box)`` with corners as content fractions."""
+
+    boxes: tuple[tuple[str, Box], ...]
+
+    def paint(self, image: Image.Image, frame: Frame) -> list[list[int]]:
+        return draw_boxes(image, frame.size, self.boxes)
 
 
 def _label(

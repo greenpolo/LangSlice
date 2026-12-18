@@ -1,21 +1,8 @@
-"""``anthropic-api``: Claude models through the Anthropic API with an API key.
+"""``anthropic-api``: Claude through the Anthropic API, on ADK's ``AnthropicLlm``.
 
-A thin layer over ADK's own ``AnthropicLlm`` (google.adk.models.anthropic_llm),
-which converts ADK requests to the Messages API. Four things it adds:
-
-- **The key**: ``ANTHROPIC_API_KEY`` when set, else the file
-  ``~/.langslice/anthropic_api_key`` (beside the openai-oauth login files).
-- **Reasoning effort**: LangSlice sets ``reasoning_effort`` on a resolved model
-  (``doors.agent.session._with_reasoning``); here it becomes Claude's
-  ``output_config.effort`` with adaptive thinking, the API's way to set effort.
-- **Readable reasoning**: adaptive thinking asks for ``display: "summarized"``.
-  On Opus 4.7 and later the API default is ``"omitted"`` (empty thinking text,
-  only an encrypted signature), which leaves run traces with no reasoning.
-- **Prompt caching**: the Messages API caches only up to blocks marked
-  ``cache_control``; ADK marks none. The system prompt and the newest message's
-  last block are marked, so each turn reads the previous turn's prefix
-  (tools, system, history) from the cache instead of paying for it again.
-"""
+It adds the key (``ANTHROPIC_API_KEY``, else ``~/.langslice/anthropic_api_key``), reasoning
+effort as ``output_config.effort`` with adaptive thinking, summarized thinking text (newer
+models omit it by default) and prompt caching on the system prompt and the newest message."""
 
 from __future__ import annotations
 
@@ -26,11 +13,10 @@ from typing import Any, ClassVar
 
 from google.adk.models.anthropic_llm import AnthropicLlm
 
-from langslice.providers.table import provider
+from langslice.providers.table import REASONING_EFFORTS, provider
 
 _PROVIDER = provider("anthropic-api")
 KEY_FILE = _PROVIDER.key_file_path()
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MAX_TOKENS = 16000
 _EPHEMERAL = {"type": "ephemeral"}
 
@@ -90,9 +76,10 @@ class AnthropicApiLlm(AnthropicLlm):
         )
         effort = self.reasoning_effort
         if effort and "output_config" not in kwargs:
-            if effort not in EFFORTS:
+            if effort not in REASONING_EFFORTS:
                 raise ValueError(
-                    f"Unknown reasoning effort {effort!r} for Claude: use one of {EFFORTS}"
+                    f"Unknown reasoning effort {effort!r} for Claude: "
+                    f"use one of {REASONING_EFFORTS}"
                 )
             kwargs["output_config"] = {"effort": effort}
             if not isinstance(kwargs.get("thinking"), dict):

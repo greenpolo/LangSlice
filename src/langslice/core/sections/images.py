@@ -1,41 +1,11 @@
-"""Section images: the named grayscale pictures of a section that ``look``
-draws and every fit reads.
+"""Section images: the named grayscale pictures of a section that ``look`` and every fit read.
 
-One noun, two kinds, one namespace per section:
-
-- **raw**: a plane of the image file (``red``/``green``/``blue``, ``gray``,
-  ``DAPI``, ``ch2``...), never edited
-  (:meth:`langslice.core.workspace.Workspace.section_channels`);
-- **made**: an image produced from the section's other images by a recipe
-  (``make_image``, :func:`validate_recipe` and :func:`make`) or handed in by a
-  script (``job.context.add_image``), saved as a file
-  ``sections/<stem>/images/<name>.png`` (8-bit gray, the working copy's size,
-  unoriented: the quarter turn and flip are applied where it is drawn) with an
-  entry in ``Section.images``
-  (an :class:`~langslice.core.stack.images.ImageRef`).
-
-An entry is ``{"source": {...}, "file": <relative to the job folder>,
-"digest": <8 hex of its pixels>, "made": <ISO time>}`` and, for a recipe whose
-weights are automatic, ``"weights_used"``. ``source`` is ``{"recipe": recipe}``,
-``{"script": note}`` or ``{"opening": ...}``. Files are never deleted: undo
-hides the entry, and a name made again with other pixels gets a new file
-(``<name>.2.png``, ...), so an undone state still finds its own.
-
-``preprocessed`` is the made image LangSlice writes for every section when the
-job is created (:func:`opening_entry`, ``{"opening": "adaptive"}``: the
-automatic path, :func:`langslice.core.sections.reading.adaptive_preprocess`;
-``{"opening": "host", "settings": ...}``: a host's channel blend; ``{"opening":
-"plain"}``: the working copy as read, in gray, for a job that preprocesses
-nothing), computed once at the working copy's size. It is the image every
-picture that names no image draws and every fit's default. Every made image,
-the opening one included, is read from its file by every reader (fits,
-``look``, zooms, masks), resized to the size that reader works at,
-so the file and its digest are exactly what a reader read.
-
-Geometry never depends on an image's pixels: every image is held at the working
-copy's size and drawn at the same render size, and calibration comes from the
-file, the host or the atlas width
-(:func:`langslice.core.fits.affine.calibrate`).
+A raw image is a plane of the image file, never edited. A made image is
+produced from the section's others by a recipe or handed in by a script, and
+saved as an unoriented 8-bit gray PNG at the working copy's size with an entry
+in ``SectionRecord.images``. Files are never deleted: undo hides the entry, and a
+name made again with other pixels gets a new file. ``preprocessed`` is written
+for every section when the job opens and is the default of every picture and fit.
 """
 
 from __future__ import annotations
@@ -56,7 +26,7 @@ from typing import Any, Protocol, cast
 import numpy as np
 from PIL import Image
 
-from langslice.core.hardware import global_threads, simpleitk_threader
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.jsonable import JsonObject
 from langslice.core.sections.cells import DENSITY, cell_plane
 from langslice.core.sections.reading import (
@@ -66,13 +36,14 @@ from langslice.core.sections.reading import (
     adaptive_preprocess,
     coverage_weights,
     custom_appearance,
-    enhance_plane,
+    n4_correct,
 )
-from langslice.core.shared_files import atomic_file
 from langslice.core.stack.images import ImageRef
-from langslice.core.stack.section import Section
+from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import ImageSettings, Workspace
+from langslice.runtime.files import atomic_file
+from langslice.runtime.machine import global_threads, io_threads, memory_scaled, simpleitk_threader
 
 logger = logging.getLogger(__name__)
 
@@ -87,17 +58,14 @@ MAX_CLAHE_TILES = 32
 MIN_GAMMA, MAX_GAMMA = 0.1, 10.0
 AUTO = "auto"
 PNG_COMPRESS_LEVEL = 3
-OPENING_THREADS = 8
-IMAGE_CACHE_SIZE = 64
+IMAGE_CACHE_BASE = 64
 MIN_CELL_KERNEL_UM, MAX_CELL_KERNEL_UM = 2.0, 1000.0
 CELL_CLAHE_CLIP = 0.0
 
-Look = dict[str, Any] | None
+SectionLook = dict[str, Any] | None
 
 
 class ImageLayout(Protocol):
-    """The part of the job's layout an image file needs (``job.layout.JobLayout``)."""
-
     folder: Path
 
     def images_dir(self, section_id: str) -> Path: ...
@@ -121,15 +89,12 @@ def validate_recipe(
 
     *weights* ``{image name: weight}``; empty, None or ``"auto"`` is automatic
     (each raw channel by its squared tissue coverage). *cells* ``{cell channel:
-    weight}`` blends the job's cell maps instead of section images
-    (:mod:`langslice.core.sections.cells`): each channel's density, a Gaussian
-    of *cell_kernel_um* around each cell, is one source; it takes no image
-    *weights* and no *n4*, and is stored with its ``cells`` and
-    ``cell_kernel_um`` (a recipe without cells stores neither). *clahe_clip*
-    None is the source's default: 4 for section images, none for cells (a cell
-    density is smooth already, and CLAHE turns it into speckle). *contrast*
-    ``[lo, hi]`` (fractions 0 to 1 of the blended image) and *gamma* (1 or 0
-    linear) and *invert* run after the blend.
+    weight}`` blends the job's cell maps instead of section images: each
+    channel's density, a Gaussian of *cell_kernel_um* around each cell, is one
+    source; it takes no image *weights* and no *n4*. *clahe_clip* None is the
+    source's default: 4 for section images, none for cells (CLAHE turns a
+    smooth density into speckle). *contrast* ``[lo, hi]`` (fractions 0 to 1),
+    *gamma* (1 or 0 linear) and *invert* run after the blend.
     """
     held: dict[str, float] | str = AUTO
     if weights and weights != AUTO:
@@ -278,13 +243,7 @@ def compact_recipe(recipe: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def opening_source(settings: ImageSettings) -> dict[str, Any]:
-    """How a job of *settings* makes ``preprocessed`` when it opens.
-
-    The value is the opening image entry's ``source``.
-    """
-    host = settings.host_preprocessing
-    if host is not None:
-        return {"opening": "host", "settings": dict(host)}
+    """The ``source`` of the opening ``preprocessed`` entry for a job of *settings*."""
     if settings.preprocess == "auto":
         return {"opening": "adaptive"}
     return {"opening": "plain"}
@@ -304,22 +263,13 @@ def opening_words(source: Mapping[str, Any]) -> str:
 
 
 def opening_render(ws: Workspace, section_id: str) -> Image.Image:
-    """The opening ``preprocessed`` image, unoriented, 8-bit gray, at the working
-    copy's size: the automatic path
-    (:func:`~langslice.core.sections.reading.adaptive_preprocess`)
-    on the working copy (a host's blend is the working copy itself; a job that
-    preprocesses nothing has the copy in gray)."""
+    """The opening ``preprocessed`` image: unoriented 8-bit gray at the working copy's size."""
     source, _factor = ws.working_source(section_id)
     image = source
     settings = ws.settings
-    if settings.preprocess == "auto" and settings.host_preprocessing is None:
+    if settings.preprocess == "auto":
         image = adaptive_preprocess(source)
     return image.convert("L")
-
-
-def is_opening(entry: ImageRef | None) -> bool:
-    """Whether *entry* (None: no entry, the opening is implied) is an opening image."""
-    return entry is None or "opening" in entry.source
 
 
 def digest_of(array: np.ndarray) -> str:
@@ -340,8 +290,7 @@ def _read_png(path: Path) -> np.ndarray:
 
 
 def _file_for(layout: ImageLayout, section_id: str, name: str, digest: str) -> tuple[Path, bool]:
-    """Where *name* with pixels of *digest* goes: an existing file of the name
-    holding those pixels (True: nothing to write), else the next free one."""
+    """Where *name* with pixels of *digest* goes: its existing file (True), else a free one."""
     folder = layout.images_dir(section_id)
     path = folder / f"{name}.png"
     version = 1
@@ -365,10 +314,12 @@ def write_file(
     *,
     extra: JsonObject | None = None,
 ) -> ImageRef:
-    """Save *array* (``(H, W)`` uint8) as image *name* of the section and return
-    its entry (not set anywhere). A file of the name with the same pixels is
+    """Save *array* (``(H, W)`` uint8) as image *name* of the section and return its entry.
+
+    The entry is not set anywhere. A file of the name with the same pixels is
     reused; another is never overwritten. *extra* is what else its maker
-    records (the weights a recipe used)."""
+    records (the weights a recipe used).
+    """
     held = np.ascontiguousarray(np.asarray(array))
     if held.ndim != 2 or held.dtype != np.uint8:
         raise ValueError("a section image is an (H, W) uint8 array")
@@ -390,7 +341,7 @@ def write_file(
 
 def write_image(
     layout: ImageLayout,
-    section: Section,
+    section: SectionRecord,
     name: str,
     array: np.ndarray,
     source: JsonObject,
@@ -405,18 +356,17 @@ def write_image(
 
 def raw_names(ws: Workspace, section_id: str) -> list[str]:
     """The section's raw channels, in file order."""
-    return [str(name) for name in ws.section_channels(section_id)[0]]
+    return list(ws.channel_names(section_id))
 
 
-def image_names(ws: Workspace, section: Section) -> list[str]:
-    """Every section image of *section*: its raw channels, then ``preprocessed``,
-    then the images made since (in the order they were made)."""
+def image_names(ws: Workspace, section: SectionRecord) -> list[str]:
+    """Every image of *section*: raw channels, ``preprocessed``, then the made ones in order."""
     raw = raw_names(ws, section.id)
     made = [PREPROCESSED, *(name for name in section.images if name != PREPROCESSED)]
     return [*raw, *(name for name in made if name not in raw)]
 
 
-def kind_of(ws: Workspace, section: Section, name: str) -> str | None:
+def kind_of(ws: Workspace, section: SectionRecord, name: str) -> str | None:
     """``raw``, ``made`` or None (no such image on the section)."""
     if name in raw_names(ws, section.id):
         return RAW
@@ -445,8 +395,7 @@ _CACHE_LOCK = threading.Lock()
 
 
 def _cached(ws: Workspace, key: tuple[str, str], make: Callable[[], np.ndarray]) -> np.ndarray:
-    """*key*'s plane from the workspace's cache, least recently used out past
-    :data:`IMAGE_CACHE_SIZE` planes."""
+    """*key*'s plane from the workspace cache, least recently used out past a memory-scaled size."""
     cache = ws.image_cache
     with _CACHE_LOCK:
         held: np.ndarray | None = cache.get(key)
@@ -456,7 +405,7 @@ def _cached(ws: Workspace, key: tuple[str, str], make: Callable[[], np.ndarray])
     made = make()
     with _CACHE_LOCK:
         cache[key] = made
-        while len(cache) > IMAGE_CACHE_SIZE:
+        while len(cache) > memory_scaled(IMAGE_CACHE_BASE):
             cache.popitem(last=False)
     return made
 
@@ -479,9 +428,8 @@ def raw_plane(ws: Workspace, section_id: str, name: str) -> np.ndarray:
     return _cached(ws, (section_id, f"raw:{name}"), plane)
 
 
-def entry_of(section: Section, name: str) -> ImageRef | None:
-    """The made image *name*'s entry (None: none, which for ``preprocessed`` is
-    the opening image itself)."""
+def entry_of(section: SectionRecord, name: str) -> ImageRef | None:
+    """The made image *name*'s entry (None for ``preprocessed`` is the opening image itself)."""
     return section.images.get(name)
 
 
@@ -491,11 +439,11 @@ def plane_of(
     images: Mapping[str, ImageRef],
     name: str,
 ) -> np.ndarray:
-    """Section image *name* at the working copy's size (uint8 ``(H, W)``,
-    unoriented): a raw plane, or a made image's file (``preprocessed`` without
-    an entry, a workspace with no job: the opening image made in memory).
-    ``ValueError`` naming the
-    images for any other name."""
+    """Section image *name* at the working copy's size (uint8 ``(H, W)``, unoriented).
+
+    A raw plane, or a made image's file (``preprocessed`` without an entry is
+    made in memory). ``ValueError`` naming the images for any other name.
+    """
     if name in raw_names(ws, section_id):
         return raw_plane(ws, section_id, name)
     entry = images.get(name)
@@ -514,15 +462,14 @@ def plane_of(
     return _cached(ws, (section_id, f"file:{entry.file}:{entry.digest}"), lambda: _read_png(path))
 
 
-def image_plane(ws: Workspace, section: Section, name: str) -> np.ndarray:
+def image_plane(ws: Workspace, section: SectionRecord, name: str) -> np.ndarray:
     """:func:`plane_of` for a section."""
     return plane_of(ws, section.id, section.images, name)
 
 
 @dataclass(frozen=True, eq=False)
 class ImageView:
-    """One section image as a fit reads it: its pixels at the working copy's
-    size (uint8, unoriented) and what names it."""
+    """One section image as a fit reads it: its uint8 pixels and what names it."""
 
     name: str
     kind: str
@@ -536,7 +483,7 @@ class ImageView:
         return {"name": self.name, "kind": self.kind, "file": self.file, "digest": self.digest}
 
 
-def read_image(ws: Workspace, section: Section, name: str) -> ImageView:
+def read_image(ws: Workspace, section: SectionRecord, name: str) -> ImageView:
     """Section image *name* of *section* (``ValueError`` for a name it lacks)."""
     kind = kind_of(ws, section, name)
     if kind is None:
@@ -569,21 +516,18 @@ def read_image(ws: Workspace, section: Section, name: str) -> ImageView:
     )
 
 
-def identity(ws: Workspace, section: Section, name: str) -> dict[str, Any]:
-    """What names the image a fit reads, for its cache key and record:
-    ``{name, kind, digest}`` (a raw channel's digest is the file's name)."""
+def identity(ws: Workspace, section: SectionRecord, name: str) -> dict[str, Any]:
+    """``{name, kind, digest}`` naming the image a fit reads, for its cache key and record."""
     view = read_image(ws, section, name)
     return {"name": name, "kind": view.kind, "digest": view.digest}
 
 
-def images_digest(section: Section) -> dict[str, str]:
-    """``{name: digest}`` of the section's made images: what a long verb
-    compares, so remaking an image while it runs makes the section stale."""
+def images_digest(section: SectionRecord) -> dict[str, str]:
+    """``{name: digest}`` of the section's made images, which a long verb compares for staleness."""
     return {name: entry.digest for name, entry in sorted(section.images.items())}
 
 
 def _tone(values: np.ndarray, recipe: Mapping[str, Any]) -> np.ndarray:
-    """The recipe's contrast, gamma and invert steps on a blended uint8 plane."""
     limits, gamma, invert = recipe.get("contrast"), recipe.get("gamma"), recipe.get("invert")
     if not limits and not gamma and not invert:
         return values
@@ -604,10 +548,12 @@ def sources_of(
     images: Mapping[str, ImageRef],
     recipe: Mapping[str, Any],
 ) -> tuple[list[str], list[float] | None]:
-    """``(source names, weights)`` *recipe* blends on the section: automatic
-    weights are every raw channel (weights None, worked out by :func:`make`);
-    explicit ones the images weighted above zero. ``ValueError`` when a source
-    is no image of the section."""
+    """``(source names, weights)`` *recipe* blends.
+
+    Automatic weights give every raw channel and weights None; explicit ones
+    the images weighted above zero. ``ValueError`` when a source is no image
+    of the section.
+    """
     held = recipe.get("weights")
     if not isinstance(held, Mapping):
         return raw_names(ws, section_id), None
@@ -626,40 +572,15 @@ Enhance = Callable[[list[np.ndarray]], list[np.ndarray]]
 
 
 def n4_here(planes: list[np.ndarray]) -> list[np.ndarray]:
-    """Correct *planes* with N4 in this process, in turn (:data:`Enhance`).
-
-    SimpleITK's global thread count is held at ``ITK_THREADS``, so the
-    result does not depend on the machine's cores.
-
-    Parameters
-    ----------
-    planes
-        8-bit planes.
-
-    Returns
-    -------
-    list of numpy.ndarray
-        The planes corrected (``reading.enhance_plane``), in order.
-    """
+    """Correct 8-bit *planes* with N4 in this process, in turn, on ``ITK_THREADS`` threads."""
     with global_threads(simpleitk_threader(), ITK_THREADS):
-        return [enhance_plane(plane, n4=True) for plane in planes]
+        return [n4_correct(plane) for plane in planes]
 
 
 def n4_plane(plane: np.ndarray) -> np.ndarray:
-    """Correct one plane with N4: a worker process's task.
-
-    Parameters
-    ----------
-    plane
-        An 8-bit plane.
-
-    Returns
-    -------
-    numpy.ndarray
-        :func:`langslice.core.sections.reading.enhance_plane`'s plane.
-    """
+    """Correct one 8-bit plane with N4: a worker process's task."""
     with global_threads(simpleitk_threader(), ITK_THREADS):
-        return enhance_plane(plane, n4=True)
+        return n4_correct(plane)
 
 
 def make(
@@ -671,15 +592,15 @@ def make(
     enhance: Enhance = n4_here,
     section_ids: Sequence[str] = (),
 ) -> tuple[np.ndarray, dict[str, float]]:
-    """*recipe* drawn on the section's working copy: ``(uint8 (H, W), the weights
-    used by name)``. The sources are section images, or with ``cells`` in the
-    recipe the section's cell density of each channel
-    (:func:`langslice.core.sections.cells.cell_plane`; *section_ids*, every
-    section of the stack, match a folder's files to sections by name). The steps
-    on each source: N4, CLAHE; then the weighted blend, brightened to a mid-gray
-    tissue mean; then contrast, gamma, invert
-    (:func:`langslice.core.sections.reading.custom_appearance`). *enhance*
-    runs N4 on the sources weighted above zero."""
+    """*recipe* drawn on the section's working copy: ``(uint8 (H, W), the weights used by name)``.
+
+    The sources are section images, or with ``cells`` in the recipe the
+    section's cell density of each channel (*section_ids*, every section of
+    the stack, match a folder's files to sections by name). Each source gets N4
+    and CLAHE; then the weighted blend, brightened to a mid-gray tissue mean;
+    then contrast, gamma, invert. *enhance* runs N4 on the sources weighted
+    above zero.
+    """
     cells = recipe.get("cells")
     if isinstance(cells, Mapping):
         given = cast("Mapping[str, float]", cells)
@@ -712,28 +633,29 @@ def make(
 
 
 def opening_entry(ws: Workspace, layout: ImageLayout, section_id: str) -> ImageRef:
-    """The opening ``preprocessed`` image of one section, written: its entry."""
+    """Write the opening ``preprocessed`` image of one section and return its entry."""
     array = np.asarray(opening_render(ws, section_id), dtype=np.uint8)
     source = opening_source(ws.settings)
     return write_file(layout, section_id, PREPROCESSED, array, source)
 
 
 def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str]:
-    """Give every section of *state* without a ``preprocessed`` entry its opening
-    image (in place, outside undo); the sections given one. A section whose
-    file cannot be read is left without (logged): its pictures say so."""
+    """Give each section of *state* lacking ``preprocessed`` its opening image, outside undo.
+
+    Returns the sections given one; an unreadable section is left without (logged).
+    """
     missing = [section for section in state.slices if PREPROCESSED not in section.images]
     if not missing:
         return []
 
-    def one(section: Section) -> tuple[Section, ImageRef | None]:
+    def one(section: SectionRecord) -> tuple[SectionRecord, ImageRef | None]:
         try:
             return section, opening_entry(ws, layout, section.id)
-        except Exception:
+        except IMAGE_FAILURES:
             logger.warning("the opening image of %s could not be made", section.id, exc_info=True)
             return section, None
 
-    with ThreadPoolExecutor(max_workers=max(1, min(OPENING_THREADS, len(missing)))) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, min(io_threads(), len(missing)))) as pool:
         done = list(pool.map(one, missing))
     written: list[str] = []
     for section, entry in done:
@@ -746,8 +668,7 @@ def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str
 def describe_source(
     entry: ImageRef | None, settings: ImageSettings | None = None
 ) -> dict[str, Any]:
-    """An entry's source as ``status`` gives it: a recipe (its steps), a
-    script's note, or the opening image's recipe with when it was made."""
+    """An entry's source as ``status`` gives it: a recipe, a script's note or the opening recipe."""
     given: Mapping[str, Any] = {}
     if entry is not None:
         given = entry.source
@@ -764,11 +685,12 @@ def describe_source(
 
 
 def summary(state: Stack, settings: ImageSettings) -> dict[str, Any]:
-    """The made images of the stack for ``status``: each name with its source
-    when every section holding it shares one (else the most common one and
-    ``varies``: the sections that differ, with theirs), and ``only`` (the
-    sections holding it, when fewer than half do) or ``except`` (the sections
-    without it)."""
+    """The made images of the stack for ``status``: each name with its source.
+
+    A source not shared by every section holding it is the most common one with
+    ``varies`` (the sections that differ, with theirs). ``only`` lists the
+    sections holding it when fewer than half do, else ``except`` those without.
+    """
     records = sorted(state.slices, key=lambda section: section.index_original)
     names = list(
         dict.fromkeys([PREPROCESSED, *(name for section in records for name in section.images)])
@@ -808,7 +730,7 @@ __all__ = [
     "DEFAULT_CLAHE_TILES",
     "ImageLayout",
     "ImageView",
-    "Look",
+    "SectionLook",
     "MADE",
     "OPENING_RECIPE",
     "PREPROCESSED",
@@ -822,7 +744,6 @@ __all__ = [
     "image_names",
     "image_plane",
     "images_digest",
-    "is_opening",
     "kind_of",
     "make",
     "opening_entry",

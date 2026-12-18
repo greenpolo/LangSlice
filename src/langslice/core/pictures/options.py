@@ -1,57 +1,40 @@
-"""Picture options and the section and atlas renderers.
-
-A :class:`DisplayOptions` is one picture's options, built by the core's own
-callers (``look``'s pictures, :mod:`langslice.core.pictures.look`; the fit
-and damage pictures, :func:`default_options`) and drawn by the shared
-renderers (the physical canvas in
-:func:`langslice.core.pictures.canvas.physical_layers`, the section and atlas
-pictures below):
-
-- ``mode`` — :data:`MODE_RULES` says what each mode draws.
-- ``image`` and ``channels`` — what of the SECTION is shown: one section image
-  alone, in gray (:mod:`langslice.core.sections.images`; empty is
-  ``preprocessed``, what every fit reads by default), or several raw channels
-  added in distinct colours with automatic contrast (ABBA's multichannel
-  display, :mod:`langslice.core.sections.channels`).
-- ``atlas_channels`` — what of the ATLAS is shown: any of the atlas's images
-  (``template`` and the additional references the BrainGlobe atlas ships,
-  by their names, :mod:`langslice.core.atlas.images`) and ``borders`` (the
-  region lines).
-  Images are drawn under the section at ``atlas_opacity`` (overlay modes) or
-  as the atlas picture; two images are added in two colours. No ``borders``
-  means no lines.
-- ``atlas_opacity``, ``regions`` (one side allowed, ``"CTX:left"``),
-  ``outlines`` (which lines ``borders`` draws: all or none), ``border_color``,
-  ``border_thickness``, ``zoom`` (``[x0, y0, x1, y1]`` pixels of the picture
-  the same call returns unzoomed, top-left origin: :func:`zoom_fractions`),
-  ``deformation`` (placement pictures: draw the applied warp, or ``none`` for
-  the linear placement alone).
-
-Options belong to one call: nothing here writes state.
-"""
+"""The one picture request, :class:`Look`."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from typing import Any
 
 from langslice.core.atlas.images import atlas_images
 from langslice.core.atlas.levels import OVERLAY_DEPTH
-from langslice.core.pictures.canvas import (
-    AUTO_BORDER_COLOR,
-)
-from langslice.core.pictures.sizes import PICTURE_EDGES
-from langslice.core.sections.channels import channel_colors, colour_words
-from langslice.core.sections.images import PREPROCESSED, Look
-from langslice.core.stack.section import Section
-from langslice.core.stack.stack import Stack
+from langslice.core.atlas.regions import RegionSet
+from langslice.core.pictures.lines import AUTO_BORDER_COLOR
+from langslice.core.pictures.sizes import picture_edge
+from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.sections import images as images_
+from langslice.core.sections.channels import channel_colors, colour_page, colour_words
+from langslice.core.sections.images import PREPROCESSED, SectionLook
+from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
 
 BORDERS = "borders"
-
-
 MAX_OVERLAY_CHANNELS = 6
 DEFAULT_ATLAS_OPACITY = 0.5
 DEFAULT_BORDER_THICKNESS = 1.0
+ATLAS_LAYER_DEFAULTS: dict[str, tuple[str, ...]] = {
+    "section": (),
+    "atlas": ("template",),
+    "overlay": ("borders",),
+    "positioning": ("template",),
+}
+SPARSE_FIELDS = (
+    "region_only",
+    "layers",
+    "registrations",
+    "cutting_angles",
+    "border_color",
+    "border_thickness",
+)
 
 
 def zoom_fractions(
@@ -59,11 +42,9 @@ def zoom_fractions(
 ) -> tuple[float, ...]:
     """A pixel zoom as fractions of the content it was read on.
 
-    *zoom* is ``[x0, y0, x1, y1]`` in pixels of the picture the call returns
-    unzoomed (top-left origin, x right, y down; the caption band is below
-    the content, so a picture pixel is the content's own) and *shown* that
-    picture's content size ``(width, height)``. The corners are ordered and
-    clamped to the content; empty is the whole picture, ``()``.
+    *zoom* is ``[x0, y0, x1, y1]`` in pixels of the picture the call returns unzoomed and *shown*
+    that picture's content size ``(width, height)``. The corners are ordered and clamped to the
+    content; empty is the whole picture.
     """
     if not zoom:
         return ()
@@ -78,131 +59,179 @@ def zoom_fractions(
     )
 
 
-@dataclass(frozen=True)
-class ModeRule:
-    """What one mode draws."""
-
-    section: bool
-    atlas: bool
-    atlas_default: tuple[str, ...] = ()
-    opacity: bool = False
+def _listed(value: Any) -> Any:
+    """Tuples (nested) as lists, for JSON."""
+    return [_listed(item) for item in value] if isinstance(value, tuple) else value
 
 
-MODE_RULES: dict[str, ModeRule] = {
-    "section": ModeRule(section=True, atlas=False),
-    "template": ModeRule(section=False, atlas=True, atlas_default=("template",)),
-    "stacked": ModeRule(section=True, atlas=True, atlas_default=("template",)),
-    "overlay": ModeRule(section=True, atlas=True, atlas_default=("borders",), opacity=True),
-    "borders": ModeRule(section=True, atlas=True, atlas_default=("borders",), opacity=True),
-}
+def _tupled(value: Any) -> Any:
+    """Lists (nested) as tuples, as a request holds them."""
+    return tuple(_tupled(item) for item in value) if isinstance(value, list) else value
 
 
 @dataclass(frozen=True)
-class DisplayOptions:
-    """One call's validated picture options."""
+class Look:
+    """One picture request."""
 
     mode: str
-    zoom: tuple[float, ...]
-    channels: tuple[str, ...]
-    image: str
-    atlas_channels: tuple[str, ...]
-    atlas_opacity: float
-    regions: tuple[tuple[str, frozenset[int]], ...]
-    outlines: str
-    border_color: str
-    border_thickness: float
-    deformation: str = "applied"
-    long_edge: int = PICTURE_EDGES["low"][1]
+    sections: tuple[str, ...] = ()
+    positions_mm: tuple[float, ...] = ()
+    images: tuple[str, ...] = ()
+    atlas_layers: tuple[str, ...] | None = None
+    atlas_opacity: float | None = None
+    warp: str = "applied"
+    long_edge: int | None = None
+    zoom: tuple[float, ...] = ()
+    part: int | None = None
+    highlight: tuple[str, ...] = ()
+    region_only: bool = False
+    layers: tuple[str, ...] = ()
     depth: int = OVERLAY_DEPTH
+    registrations: tuple[tuple[str, int, bool], ...] = ()
+    cutting_angles: tuple[float, float] | None = None
+    border_color: str = AUTO_BORDER_COLOR
+    border_thickness: float = DEFAULT_BORDER_THICKNESS
 
-    @property
-    def full_view(self) -> bool:
-        return not self.zoom
-
-    def window(self, shown: tuple[int, int]) -> list[float]:
-        """The zoom as fractions of the unzoomed content of size *shown*, as
-        the renderers take it (empty = whole)."""
-        return list(zoom_fractions(self.zoom, shown))
-
-    @property
-    def borders(self) -> bool:
-        """Whether the atlas region lines are drawn."""
-        return BORDERS in self.atlas_channels
-
-    @property
-    def atlas_images(self) -> tuple[str, ...]:
-        """The atlas images shown, in the order the atlas lists them."""
-        return tuple(kind for kind in self.atlas_channels if kind != BORDERS)
-
-    @property
-    def layer(self) -> str:
-        """The lines layer the renderers draw: ``all``, ``outer`` or ``none``."""
-        return self.outlines if self.borders else "none"
-
-    @property
-    def lines(self) -> bool:
-        """Whether any atlas line is drawn (the border style applies)."""
-        return self.borders or bool(self.regions)
-
-    def look(self, state: Stack, record: Section) -> Look:
-        """The look a picture of *record* is drawn in: ``preprocessed`` (None),
-        another section image alone, or the raw channels together."""
-        if self.channels:
-            return {"overlay": list(self.channels)}
-        if self.image and self.image != PREPROCESSED:
-            return {"image": self.image}
+    def registration_of(self, section: str) -> tuple[int, bool] | None:
+        """``(number, held)`` of the registration *section* is drawn under, if one is named."""
+        for name, number, held in self.registrations:
+            if name == section:
+                return number, held
         return None
 
-    def section_tag(self, state: Stack | None = None) -> str:
-        """Caption fragment naming what of the section is shown: the section
-        image, or the raw channels in their colours."""
-        if self.channels:
-            return "  [raw " + colour_words(self.channels) + "]"
-        return f"  [{self.image or PREPROCESSED}]"
+    def args(self) -> dict[str, Any]:
+        """The request as a recipe's ``args`` (JSON); :data:`SPARSE_FIELDS` only if not default."""
+        return {
+            name.name: _listed(getattr(self, name.name))
+            for name in fields(self)
+            if name.name not in SPARSE_FIELDS or getattr(self, name.name) != name.default
+        }
 
-    def atlas_name(self) -> str:
+    @classmethod
+    def from_args(cls, args: dict[str, Any]) -> Look:
+        """The request a recipe's ``args`` hold."""
+        unknown = sorted(set(args) - set(cls.__dataclass_fields__))
+        if unknown:
+            raise RefusedError(
+                RefusalCode.STALE_INPUT,
+                f"Unknown picture recipe key(s) {unknown} (views.jsonl)",
+            )
+        return cls(**{name: _tupled(value) for name, value in args.items()})
+
+    def edge(self, ws: Workspace) -> int:
+        """The long edge the pictures are drawn at."""
+        return int(self.long_edge or picture_edge(ws))
+
+    @property
+    def outlines(self) -> str:
+        """Which atlas lines ``borders`` draws: ``all``, or ``none`` for highlights only."""
+        return "none" if self.region_only else "all"
+
+    def shown_images(self, ws: Workspace, record: SectionRecord) -> tuple[tuple[str, ...], str]:
+        """``(raw names drawn together, image drawn alone)``; refuses a missing image."""
+        wanted = tuple(dict.fromkeys(str(name) for name in self.images))
+        if not wanted:
+            return (), PREPROCESSED
+        known = images_.image_names(ws, record)
+        unknown = [name for name in wanted if name not in known]
+        if unknown:
+            raise RefusedError(
+                RefusalCode.NOT_FOUND,
+                f"{record.id} has no section image "
+                f"{', '.join(map(repr, unknown))}; its images: {', '.join(known)}",
+            )
+        if len(wanted) == 1:
+            return (), wanted[0]
+        raw = images_.raw_names(ws, record.id)
+        made = [name for name in wanted if name not in raw]
+        if made:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"{made[0]!r} is a made image and is drawn alone; "
+                "several images are drawn together only when all are raw channels",
+            )
+        if len(wanted) > MAX_OVERLAY_CHANNELS:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"at most {MAX_OVERLAY_CHANNELS} raw channels are drawn together",
+            )
+        return wanted, ""
+
+    def section_look(self, ws: Workspace, record: SectionRecord) -> SectionLook:
+        """What of *record* is drawn: ``preprocessed`` (None), another image, raw channels, or
+        the file's own colours when those channels are a colour page's red, green and blue."""
+        names, image = self.shown_images(ws, record)
+        if names and colour_page(ws, record.id, names):
+            return {"file": True}
+        if names:
+            return {"overlay": list(names)}
+        if image and image != PREPROCESSED:
+            return {"image": image}
+        return None
+
+    def section_tag(self, ws: Workspace, record: SectionRecord) -> str:
+        """Caption fragment naming what of the section is shown."""
+        names, image = self.shown_images(ws, record)
+        if names:
+            return "  [raw " + colour_words(names) + "]"
+        return f"  [{image or PREPROCESSED}]"
+
+    def atlas_channels(self, ws: Workspace) -> tuple[str, ...]:
+        """The atlas layers drawn (default when none asked); refuses one the atlas lacks."""
+        if self.atlas_layers is None:
+            return ATLAS_LAYER_DEFAULTS.get(self.mode, ())
+        layers = tuple(dict.fromkeys(str(v) for v in self.atlas_layers))
+        allowed = available_atlas_channels(ws)
+        unknown = [name for name in layers if name not in allowed]
+        if unknown:
+            raise RefusedError(
+                RefusalCode.NOT_FOUND,
+                f"atlas layer {', '.join(map(repr, unknown))} is not "
+                f"drawn here; layers: {', '.join(allowed)}",
+            )
+        return tuple(name for name in allowed if name in layers)
+
+    def atlas_picture_layers(self, ws: Workspace) -> tuple[str, ...]:
+        """The atlas images drawn (the atlas layers but ``borders``)."""
+        return tuple(kind for kind in self.atlas_channels(ws) if kind != BORDERS)
+
+    def borders(self, ws: Workspace) -> bool:
+        """Whether the atlas region lines are drawn."""
+        return BORDERS in self.atlas_channels(ws)
+
+    def opacity(self, ws: Workspace) -> float:
+        """The atlas images' opacity under the section: as asked, else default if drawn, else 0."""
+        if self.atlas_opacity is not None:
+            return float(self.atlas_opacity)
+        return DEFAULT_ATLAS_OPACITY if self.atlas_picture_layers(ws) else 0.0
+
+    def regions(self, ws: Workspace) -> RegionSet | None:
+        """The highlighted regions as the drawers take them (None if none)."""
+        if not self.highlight:
+            return None
+        try:
+            return RegionSet.of(ws.atlas, list(self.highlight))
+        except ValueError as exc:
+            raise RefusedError(RefusalCode.NOT_FOUND, message=str(exc)) from None
+
+    def atlas_name(self, ws: Workspace) -> str:
         """How captions name the atlas picture."""
-        images = self.atlas_images
+        images = self.atlas_picture_layers(ws)
         if not images:
-            return "lines only" if self.borders else "none"
+            return "lines only" if self.borders(ws) else "none"
         if len(images) == 1:
             return images[0]
         return " + ".join(f"{kind} {word}" for kind, word, _rgb in channel_colors(images))
 
 
 def available_atlas_channels(ctx: Workspace) -> tuple[str, ...]:
-    """The atlas channels of this run's atlas: its images
-    (:func:`langslice.core.atlas.images.atlas_images`), then ``borders``."""
+    """The atlas channels of this run's atlas: its images, then ``borders``."""
     return (*atlas_images(ctx.atlas), BORDERS)
-
-
-def default_options(
-    mode: str,
-    *,
-    atlas_channels: tuple[str, ...] | None = None,
-    long_edge: int = PICTURE_EDGES["low"][1],
-) -> DisplayOptions:
-    """The options a picture uses when called with none (internal callers)."""
-    rule = MODE_RULES[mode]
-    return DisplayOptions(
-        mode=mode,
-        zoom=(),
-        channels=(),
-        image="",
-        atlas_channels=rule.atlas_default if atlas_channels is None else atlas_channels,
-        atlas_opacity=0.0,
-        regions=(),
-        outlines="all",
-        border_color=AUTO_BORDER_COLOR,
-        border_thickness=DEFAULT_BORDER_THICKNESS,
-        long_edge=long_edge,
-    )
 
 
 __all__ = [
     "BORDERS",
-    "DisplayOptions",
-    "MODE_RULES",
+    "Look",
     "available_atlas_channels",
-    "default_options",
+    "zoom_fractions",
 ]

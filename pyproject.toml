@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "langslice"
-version = "0.2.1"
+version = "0.3.0"
 description = "Agent-driven registration of histological brain sections to BrainGlobe atlases"
 readme = "README.md"
 license = "BSD-3-Clause"
@@ -41,18 +41,28 @@ dependencies = [
     "numpy",
     "opencv-python-headless",
     "scipy",
+    # Marching squares (skimage.measure.find_contours) traces the run viewer's region borders
+    # (langslice.job.exports.viewer_borders), so neighbouring regions share one line.
+    "scikit-image",
+    # Sets numpy's and SciPy's OpenBLAS, already loaded, to one thread when LangSlice is imported
+    # (langslice/__init__.py): several Python threads in its threaded
+    # routines at once crash the process on Windows.
+    "threadpoolctl",
     "Pillow",
     "tifffile",
     # Codecs for compressed TIFFs (LZW, Deflate, JPEG and others): tifffile
     # reads them only through imagecodecs.
     "imagecodecs",
+    # ImageJ ROI sets (.zip) of a section's atlas regions, the Fiji export
+    # (langslice.job.exports.fiji).
+    "roifile",
     # Windowed and pyramid-level TIFF reads (langslice.core.sections.native) go through
     # tifffile's zarr store; a deformation record's arrays are an OME-Zarr
-    # store (langslice.core.fits.deformable.ome_warp).
+    # store (langslice.core.stack.ome_warp).
     "zarr>=3",
     "python-dotenv",
     "itk-elastix",
-    # The deformable engine (langslice.core.fits.deformable): fireants_syn fits
+    # The deformable engine (langslice.core.stack): fireants_syn fits
     # with FireANTs' SyN on torch (on the GPU when
     # torch sees one). FireANTs 1.5.0 is the newest release on PyPI, and PyPI
     # refuses a package whose dependency is a URL; its SGD optimizer composes
@@ -66,9 +76,12 @@ dependencies = [
     "fireants==1.5.0",
     # The job folder's cross-process write lock (langslice.job.folder.lock).
     "filelock>=3.12",
+    # The machine monitor (langslice.runtime.monitor): processors, memory,
+    # disks and processes.
+    "psutil>=6",
     # HDF5 reading.
     "h5py>=3.11",
-    # The MCP server (langslice.doors.mcp).
+    # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",
     # The engines run in LangSlice's process (langslice.engines). DeepSlice
     # 1.2.8's inference is vendored (MIT) and needs only CPU TensorFlow and
@@ -78,15 +91,30 @@ dependencies = [
     "tensorflow==2.21.*; sys_platform != 'darwin' or platform_machine == 'arm64'",
     "tf-keras==2.21.*; sys_platform != 'darwin' or platform_machine == 'arm64'",
     # SPOmiAlign's matcher, RoMa: the release SPOmiAlign (commit c7f8b7a)
-    # vendors, its own code unchanged (langslice.engines.spomialign).
+    # vendors, its own code unchanged (langslice.engines.spomialign_fit).
     "romatch==0.1.2",
-    # The LangSlice window as a desktop app of its own (hosts/gui/app.py):
+    # The LangSlice window as a desktop app of its own (gui/app.py):
     # pywebview shows the page in the system's web view.
     "pywebview>=6.1",
     # Claude agent models via an Anthropic API key (``anthropic-api/<model>``,
     # providers/anthropic_api.py, on ADK's AnthropicLlm).
     "anthropic>=1.13",
     "httpx2",
+    # Slides, converted to OME-TIFF sections when images are added
+    # (langslice.core.sections.slides): bioio and its readers of CZI (GPL-3,
+    # through aicspylibczi), ND2, LIF, OME-TIFF and OME-Zarr; Bio-Formats for
+    # Olympus VSI (bioio-bioformats, GPL-2, through bffile and scyjava, which
+    # download a Java runtime and the Bio-Formats libraries on first use);
+    # tiffslide for Aperio SVS and Hamamatsu NDPI (3.0.1, the last release on
+    # Python 3.11, with tifffile under 2026.5.2 and zarr under 3.2).
+    "bioio>=3",
+    "bioio-czi",
+    "bioio-nd2",
+    "bioio-lif",
+    "bioio-ome-tiff",
+    "bioio-ome-zarr",
+    "bioio-bioformats",
+    "tiffslide>=3.0.1",
 ]
 
 [project.scripts]
@@ -104,10 +132,8 @@ dev = [
     "ruff==0.17.3",
     # Pinned: a new version can report differently.
     "basedpyright==1.39.10",
-    "numpydoc>=1.6",
-    # The layer contracts below (tests/test_import_layers.py runs them).
+    # The layer contracts below (tests/repo/test_import_layers.py runs them).
     "import-linter>=2.1",
-    "jsonschema>=4.18",
     # The docs build (docs/conf.py, `sphinx-build -W docs <out>`).
     "sphinx>=7.3",
     "myst-parser>=3",
@@ -128,13 +154,14 @@ include = ["langslice*"]
 
 [tool.setuptools.package-data]
 langslice = [
-    "core/atlas/*.json", "hosts/gui/static/*",
-    "engines/deepslice/LICENSE", "skills/*/SKILL.md", "skills/*/examples/*",
-    "_vendor/emlddmm/LICENSE", "_vendor/emlddmm/NOTICE", "_vendor/stalign/LICENSE",
+    "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
+    "gui/static/*",
+    "job/exports/*.html",
+    "engines/deepslice_fit/LICENSE", "engines/ENGINES.md",
 ]
 
 # The layered core's dependency rule (docs/developers/architecture.md): each
-# layer imports only the layers below it. tests/test_import_layers.py runs
+# layer imports only the layers below it. tests/repo/test_import_layers.py runs
 # `lint-imports`. Imports under `if TYPE_CHECKING:` are left out: a type
 # named in an annotation is not a dependency at run time. No contract has
 # `ignore_imports`: a violation is fixed by moving code, never listed.
@@ -145,62 +172,69 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layers: hosts > doors > engines > plugins > tools > job > core"
+name = "Layers: cli > mcp | agent | gui > verbs > engines > job > core > runtime"
 type = "layers"
 containers = ["langslice"]
-layers = ["hosts", "doors", "engines", "plugins", "tools", "job", "core"]
+layers = [
+    "cli",
+    "mcp | agent | gui",
+    "verbs",
+    "engines",
+    "job",
+    "core",
+    "runtime",
+]
 
 [[tool.importlinter.contracts]]
-id = "no-models-below-doors"
-name = "core, job, tools, plugins and engines import no provider, agent framework or model client"
+id = "no-models-below-the-doors"
+name = "engines, job, core and runtime import no provider, agent framework or model client"
 type = "forbidden"
 source_modules = [
-    "langslice.core", "langslice.job", "langslice.tools", "langslice.plugins",
-    "langslice.engines",
+    "langslice.runtime", "langslice.core", "langslice.job", "langslice.engines",
 ]
 forbidden_modules = ["langslice.providers", "google", "litellm", "openai", "mcp"]
 
 [[tool.importlinter.contracts]]
 id = "providers-import-core-only"
-name = "providers import no job, tool, door, host or engine"
+name = "providers import nothing of a job, an engine, a verb or a door"
 type = "forbidden"
 source_modules = ["langslice.providers"]
 forbidden_modules = [
-    "langslice.job", "langslice.tools", "langslice.plugins", "langslice.engines",
-    "langslice.doors", "langslice.hosts",
+    "langslice.job", "langslice.engines", "langslice.verbs", "langslice.mcp",
+    "langslice.agent", "langslice.gui", "langslice.cli",
 ]
+
+[[tool.importlinter.contracts]]
+id = "labels-are-the-windows"
+name = "the window's tool labels are read by the window alone"
+type = "forbidden"
+source_modules = ["langslice.cli"]
+forbidden_modules = ["langslice.gui.labels"]
+allow_indirect_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
-addopts = "-ra"
+addopts = "-ra -m 'not slow'"
+markers = [
+    "slow: fits an engine or searches on the GPU; left out of the everyday run (pytest -m slow runs them)",
+]
 pythonpath = ["src", "."]
 
 [tool.ruff]
 target-version = "py311"
 line-length = 100
 include = ["src/langslice/**/*.py", "tests/**/*.py"]
-extend-exclude = ["src/langslice/_vendor"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "BLE001", "ERA001", "SLF001", "T201", "PLW0603", "RUF100"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/langslice/cli.py" = ["T201"]
-"src/langslice/doors/commands/job/*.py" = ["T201"]
-"src/langslice/doors/commands/*.py" = ["T201"]
-
-[tool.ruff.lint.flake8-import-conventions.extend-aliases]
-"numpy.typing" = "npt"
-"dask.array" = "da"
-"SimpleITK" = "sitk"
-
-[tool.ruff.lint.pep8-naming]
-extend-ignore-names = ["sitk"]
+"src/langslice/cli/**/*.py" = ["T201"]
 
 [tool.basedpyright]
 include = ["src/langslice"]
-exclude = ["src/langslice/_vendor", "**/__pycache__"]
+exclude = ["**/__pycache__"]
 extraPaths = ["src"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"

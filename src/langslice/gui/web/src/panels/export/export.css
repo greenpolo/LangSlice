@@ -1,0 +1,46 @@
+/* The Export panel of the Review & export tab: the formats in their groups (where the
+   registration goes), one row per format, its sentence under its name, and the row's note
+   (writing, written, or why not) opening under it. */
+
+.export-panel { display: flex; flex-direction: column; gap: var(--space-3); padding: 18px 18px 24px; }
+.export-head { display: flex; flex-direction: column; gap: 4px; }
+.export-title { margin: 0; color: var(--name); font-size: var(--size-xl); font-weight: var(--weight-strong); }
+.export-lead { margin: 0; color: var(--muted); font-size: var(--size-sm); line-height: var(--leading); }
+.export-lead b { color: var(--text); font-weight: var(--weight-strong); }
+
+.export-group { display: flex; flex-direction: column; gap: var(--space-2); }
+.export-group + .export-group { margin-top: var(--space-3); }
+.export-group-title { margin: 0; color: var(--muted); font-size: var(--size-sm); font-weight: var(--weight-strong); }
+
+.export-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.export-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-3); align-items: start;
+  padding: 12px 0; border-top: 1px solid var(--line);
+}
+.export-row:last-child { border-bottom: 1px solid var(--line); }
+.export-text { display: flex; flex-direction: column; gap: 2px; }
+.export-name { color: var(--name); font-size: var(--size-md); font-weight: var(--weight-strong); }
+.export-about { color: var(--muted); font-size: var(--size-sm); line-height: 1.45; }
+.export-go { min-width: 70px; justify-content: center; padding: 4px 12px; font-size: var(--size-sm); }
+.export-row.running .export-name { color: var(--lavender); }
+
+.export-note { grid-column: 1 / 3; overflow: hidden; display: flex; flex-direction: column; gap: 6px; font-size: var(--size-sm); }
+.export-note > :first-child { margin-top: 10px; }
+.export-note p { margin: 0; }
+.note-path { font-family: var(--mono); font-size: var(--size-xs); color: var(--violet); overflow-wrap: break-word; }
+.note-message { color: var(--muted); line-height: 1.45; }
+.note-message.failed { color: var(--pink); }
+.note-actions { display: flex; gap: var(--space-2); }
+.note-actions .button { padding: 4px 12px; font-size: var(--size-sm); }
+.note-progress { position: relative; display: block; height: 2px; overflow: hidden; border-radius: 1px; background: var(--line); }
+.note-progress > span { position: absolute; inset: 0 auto 0 0; width: 30%; border-radius: 1px; background: var(--lavender); animation: progress 1.4s linear infinite; }
+.note-progress.counted { height: 4px; border-radius: 2px; }
+.note-progress.counted > span { animation: none; border-radius: 2px; transition: width var(--dur-quick) ease-out; }
+@keyframes progress { from { translate: -100% 0; } to { translate: 340% 0; } }
+.busy-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lavender); animation: pulse 2.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .note-progress > span { animation: pulse 2.4s ease-in-out infinite; width: 100%; }
+  .busy-dot { animation: none; }
+  .note-progress.counted > span { animation: none; }
+}

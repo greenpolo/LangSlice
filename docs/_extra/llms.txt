@@ -1,12 +1,12 @@
 # LangSlice
 
-> LangSlice registers histology brain sections to BrainGlobe atlases. A user's coding-agent app (Codex, Antigravity, Claude Code) creates a job folder for one brain with `langslice job FOLDER init`, launches one registration agent with the prompt `langslice job FOLDER launch --role register|register-scripting` writes, and checks the saved pictures. Install from source into a Python 3.11 conda environment named `langslice` (see Install LangSlice below).
+> LangSlice registers histology brain sections to BrainGlobe atlases. A user's coding-agent app (Codex, Antigravity, Claude Code) reads or builds a project (`langslice project FOLDER new`, `add`, `assign`: one experiment's brains, each a job folder, and the agents that register them), launches one registration agent per agent of the project with the prompts `langslice project FOLDER launch` writes, and checks the saved pictures. Install from PyPI (`pip install langslice`) into a Python 3.11 conda environment named `langslice` (see Install LangSlice below).
 
-Rules for an agent setting up a registration: never register sections yourself; put the user's notes in the job (`init --notes`); pass `result.prompt` of `launch` to the registration agent unchanged; run `launch` again for each launch; judge the result by its pictures, not the agent's summary.
+Rules for an agent setting up a registration: never register sections yourself; put what the user says about one brain in its notes (`langslice project FOLDER set --brain NAME --notes`) and what holds for every brain in the instructions (`set --instructions`); pass each agent's `prompt` from `launch` (`result.agents`) to its registration agent unchanged; run `launch` again for each launch; judge the result by its pictures, not the agent's summary.
 
 ## Docs
 
-- [Register a brain](https://langslice.readthedocs.io/en/latest/register.html): what the user prepares, what to tell the agent, checking, the result files
+- [Tutorial](https://langslice.readthedocs.io/en/latest/register.html): the LangSlice window (`langslice gui`): a project's brains, settings and agents, the prompt that starts the run, watching it, review comments and exports
 - [Tools](https://langslice.readthedocs.io/en/latest/tools.html): every registration tool in one line
 - [ABBA](https://langslice.readthedocs.io/en/latest/abba.html): opening a registration in ABBA
 - [Troubleshooting](https://langslice.readthedocs.io/en/latest/troubleshooting.html)
@@ -14,12 +14,11 @@ Rules for an agent setting up a registration: never register sections yourself; 
 ## Reference (in the repository)
 
 - [Install LangSlice (for an agent)](https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/agents/install.md): find or install conda, install LangSlice, connect Codex, Claude Code or Antigravity
-- [The agent CLI](https://github.com/greenpolo/LangSlice/blob/main/docs/agents/cli.md): jobs, launch prompts, verbs, replies, background runs, the job's Python environment
+- [The agent CLI](https://github.com/greenpolo/LangSlice/blob/main/docs/agents/cli.md): jobs, launch prompts, verbs, replies, the job's Python environment
 - [The MCP server](https://github.com/greenpolo/LangSlice/blob/main/docs/agents/mcp.md): `langslice mcp`, `start_job`
-- [Tools](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/tools.md): every tool's arguments, what a job can switch off
+- [Tools](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/tools.md): every tool's arguments
 - [Job settings](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/settings.md): every `init` setting with its flag and default
 - [Job folder and file formats](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/file_formats.md): the job folder, coordinate conventions, maps, exports, importing a registration
 - [Python library](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/library.md)
-- [Tool plugins](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/plugins.md)
 - [Architecture](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/architecture.md)
 - [Source and connectors](https://github.com/greenpolo/LangSlice)

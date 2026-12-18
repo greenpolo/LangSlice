@@ -1,0 +1,144 @@
+import { motion } from 'motion/react';
+import { useEffect, useId, useState } from 'react';
+import { allRecorded, edit, recordedLine, useProjects, type Atlas, type Plane, type ProjectView, type Settings, type Task } from '../../data/projects';
+import { Select, Tick } from '../../ui/controls';
+import { DUR, EASE_IN_OUT } from '../../ui/motion';
+import { NumberFact } from './BrainDetails';
+
+export function AtlasOptions({ atlases }: { atlases: Atlas[] }) {
+  const groups = [...new Set(atlases.map(a => a.species))];
+  return (
+    <>
+      {groups.map(g => (
+        <optgroup key={g} label={g}>
+          {atlases.filter(a => a.species === g).map(a => <option key={a.name} value={a.name}>{a.name}</option>)}
+        </optgroup>
+      ))}
+    </>
+  );
+}
+
+function set(settings: Partial<Settings>) {
+  return edit({ op: 'settings', settings });
+}
+
+export function Experiment({ view }: { view: ProjectView }) {
+  const project = view.project!;
+  const choices = useProjects(s => s.choices);
+  const marked = useProjects(s => s.marked);
+  const ids = useId();
+  const about = choices?.atlases.find(a => a.name === project.atlas)?.about ?? '';
+  const planes: Plane[] = choices?.planes ?? ['coronal', 'sagittal', 'horizontal'];
+  const fresh = (name: string) => (marked[`project\u0000${name}`] ?? 0) > Date.now();
+  return (
+    <div className="experiment">
+      <div className={'field' + (fresh('atlas') ? ' fresh-field' : '')}>
+        <label className="label" htmlFor={`${ids}-atlas`}>Atlas</label>
+        <Select id={`${ids}-atlas`} value={project.atlas} onChange={e => set({ atlas: e.target.value })}>
+          {choices ? <AtlasOptions atlases={choices.atlases} /> : <option value={project.atlas}>{project.atlas}</option>}
+        </Select>
+        {about && <details><summary>About this atlas</summary><p className="help">{about}</p></details>}
+      </div>
+      <div className={'field' + (fresh('plane') ? ' fresh-field' : '')}>
+        <span className="label">Cutting plane</span>
+        <Segments value={project.plane} options={planes} onPick={plane => set({ plane })} />
+      </div>
+      <div className={'experiment-units' + (['thickness_um', 'interval_um', 'pixel_size_um'].some(fresh) ? ' fresh-field' : '')}>
+        <NumberFact label="Section thickness" unit="µm" value={project.thickness_um} fallback="Not set" onSet={v => set({ thickness_um: v })} />
+        <NumberFact label="Interval between sections" unit="µm" value={project.interval_um} fallback="Not set" onSet={v => set({ interval_um: v })} />
+        <NumberFact label="Pixel size" unit="µm" value={project.pixel_size_um} fallback={recordedLine(allRecorded(view.pixels))} onSet={v => set({ pixel_size_um: v })} />
+      </div>
+      <p className="help">These apply to every brain. To change one brain, choose Brain settings in its ⋯ menu on Brains &amp; images.</p>
+    </div>
+  );
+}
+
+export function Segments<T extends string>({ value, options, onPick }: { value: T; options: T[]; onPick: (v: T) => void }) {
+  const id = useId();
+  return (
+    <div className="segments" role="group" aria-label="Cutting plane">
+      {options.map(o => (
+        <button key={o} type="button" aria-pressed={o === value} className={'segment' + (o === value ? ' on' : '')} onClick={() => onPick(o)}>
+          {o === value && <motion.span layoutId={`${id}-ground`} className="segment-ground" transition={{ duration: DUR.indicator, ease: EASE_IN_OUT }} />}
+          <span className="segment-text">{o[0].toUpperCase() + o.slice(1)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function WhatToDo({ view }: { view: ProjectView }) {
+  const project = view.project!;
+  const choices = useProjects(s => s.choices);
+  const marked = useProjects(s => s.marked);
+  const tasks = choices?.tasks ?? [];
+  const toggle = (task: Task) => {
+    const on = project.tasks.includes(task);
+    const next = tasks.map(t => t.name).filter(t => (t === task ? !on : project.tasks.includes(t)));
+    set({ tasks: next });
+  };
+  const fresh = (name: string) => (marked[`project\u0000${name}`] ?? 0) > Date.now();
+  return (
+    <div className="what">
+      <div className={'task-cards' + (fresh('tasks') ? ' fresh-field' : '')}>
+        {tasks.map((t, i) => {
+          const on = project.tasks.includes(t.name);
+          return (
+            <label key={t.name} className={'task-card' + (on ? ' on' : '')}>
+              <input type="checkbox" className="native" checked={on} onChange={() => toggle(t.name)} />
+              <span className="task-top"><span className="task-n">{i + 1}</span><Tick /></span>
+              <span className="task-label">{t.label}</span>
+              <span className="task-about">{t.about}</span>
+            </label>
+          );
+        })}
+      </div>
+      <Instructions view={view} fresh={fresh('instructions')} onSet={instructions => set({ instructions })} />
+    </div>
+  );
+}
+
+function Instructions({ view, fresh, onSet }: { view: ProjectView; fresh: boolean; onSet: (text: string) => void }) {
+  const held = view.project!.instructions;
+  const choices = useProjects(s => s.choices);
+  const [text, setText] = useState(held);
+  const [focused, setFocused] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const id = useId();
+  useEffect(() => { if (!focused) setText(held); }, [held, focused]);
+  const lines = held.split('\n');
+  const engineOff = (line: string) => lines.some(l => l.trim() === line);
+  const toggleEngine = (line: string) => {
+    const next = engineOff(line) ? lines.filter(l => l.trim() !== line) : [...lines.filter((l, i) => l.trim() || i < lines.length - 1), line];
+    onSet(next.join('\n').replace(/^\n+/, ''));
+  };
+  return (
+    <div className={'field' + (fresh ? ' fresh-field' : '')}>
+      <label className="label" htmlFor={id}>Instructions for all agents</label>
+      <textarea id={id} className="input notes" rows={4} value={text} spellCheck
+        placeholder="e.g. A small notch marks the left hemisphere."
+        onFocus={() => setFocused(true)} onChange={e => setText(e.target.value)}
+        onBlur={() => { setFocused(false); if (text !== held) onSet(text); }} />
+      <button type="button" className="disclosure-summary advanced-toggle" aria-expanded={advanced} onClick={() => setAdvanced(a => !a)}>
+        <span className="chevron" aria-hidden="true" />Registration engines
+      </button>
+      {advanced && choices && (
+        <motion.div className="advanced-body" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} transition={{ duration: DUR.disclose }}>
+          <p className="help">Unchecking an engine adds a line to the instructions asking agents to skip it.</p>
+          <div className="engine-ticks">
+            {choices.engines.map(engine => {
+              const on = !engineOff(engine.line);
+              return (
+                <label key={engine.name} className="check">
+                  <input type="checkbox" className="native" checked={on} onChange={() => toggleEngine(engine.line)} />
+                  <Tick />
+                  <span className="check-words"><span className="check-text">{engine.name}</span><span className="help">{engine.about}</span></span>
+                </label>
+              );
+            })}
+          </div>
+        </motion.div>
+      )}
+    </div>
+  );
+}

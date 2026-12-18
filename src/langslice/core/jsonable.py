@@ -1,11 +1,4 @@
-"""JSON values: their types, and the one function that makes a value one.
-
-A reply, a picture's recipe, a saved fit's metadata and a plugin's facts
-are JSON values by the time they leave the package: mappings with text
-keys, lists, numbers, text, booleans and null. :func:`to_jsonable` turns
-the values the code holds on the way (tuples, numpy numbers and arrays,
-sets) into those.
-"""
+"""JSON values: their types, and the one function that makes a value one."""
 
 from __future__ import annotations
 
@@ -20,13 +13,7 @@ JsonObject: TypeAlias = Mapping[str, Json]
 
 
 def empty_object() -> JsonObject:
-    """Return a new empty JSON object (a dataclass field's default).
-
-    Returns
-    -------
-    JsonObject
-        A mapping with no keys.
-    """
+    """Return a new empty JSON object (a dataclass field's default)."""
     return {}
 
 
@@ -40,24 +27,9 @@ def to_jsonable(value: object, *, strict: bool = False) -> JsonValue:
     Mappings become dicts with text keys, lists and tuples become lists,
     a numpy number its Python number and a numpy array nested lists.
 
-    Parameters
-    ----------
-    value
-        Anything; containers are converted all the way down.
-    strict
-        Raise for a value JSON cannot hold instead of writing its text;
-        a set is such a value. Without it a set becomes a list sorted by
-        each item's text, and anything else its text.
-
-    Returns
-    -------
-    JsonValue
-        A value ``json.dumps`` writes as it is.
-
-    Raises
-    ------
-    TypeError
-        With *strict*, for a value JSON cannot hold.
+    With *strict*, a value JSON cannot hold (a set is one) raises ``TypeError``.
+    Without it a set becomes a list sorted by each item's text, and anything
+    else its text.
     """
     if value is None or isinstance(value, (bool, int, float, str)):
         return value

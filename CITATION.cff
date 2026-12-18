@@ -1,13 +1,12 @@
 cff-version: 1.2.0
 message: "If you use LangSlice in your research, please cite it as below."
-title: "LangSlice: VLM-driven registration of histological brain sections to BrainGlobe atlases"
+title: "LangSlice: agent-driven registration of histological brain sections to BrainGlobe atlases"
 abstract: >
-  LangSlice gives a vision-language agent tools to register histological
-  brain sections to BrainGlobe atlases. The agent determines positions and
-  cutting angles, aligns sections in-plane, and optionally fits FireANTs
-  deformations to the stain.
-  Results include coordinate and label maps, registration parameters,
-  and QuickNII / VisuAlign / ABBA exports.
+  LangSlice gives an AI agent tools and a Python library to register
+  histological brain sections to BrainGlobe atlases: it places each section
+  and its cutting angles, aligns it in plane and fits a deformation.
+  Results include coordinate and label maps and QuickNII, VisuAlign, ABBA,
+  QuPath and DMC-BrainMap exports.
 type: software
 authors:
   - family-names: Baughman
@@ -22,8 +21,8 @@ identifiers:
 repository-code: "https://github.com/greenpolo/LangSlice"
 url: "https://langslice.readthedocs.io"
 license: BSD-3-Clause
-version: "0.2.1"
-date-released: "2026-11-02"
+version: "0.3.0"
+date-released: "2026-12-18"
 keywords:
   - neuroscience
   - brain-atlas

@@ -1,0 +1,263 @@
+"""The ADK session: one agent, its tools, and the loop that drives it.
+
+Tools mutate the stack state as they are called, so a session that never submits still leaves its
+writes behind; a post-submit debrief, when asked for, runs on the same loop."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from contextlib import aclosing
+from typing import Any
+
+from google.adk.agents import LlmAgent
+from google.adk.agents._streaming_mode import StreamingMode
+from google.adk.agents.run_config import RunConfig
+from google.adk.apps.app import App
+from google.adk.models.base_llm import BaseLlm
+from google.adk.plugins.base_plugin import BasePlugin
+from google.adk.plugins.context_filter_plugin import ContextFilterPlugin
+from google.adk.runners import InMemoryRunner
+from google.genai import types
+
+from langslice.agent.adk_plugins import (
+    ModelCallPacingPlugin,
+    RequestCapturePlugin,
+    StrictArgumentsPlugin,
+    WorkingSetImages,
+)
+from langslice.agent.models import (
+    default_http_options,
+    env_float,
+    env_value,
+    resolve_adk_model,
+)
+from langslice.agent.spend import UsageMeter
+from langslice.agent.trace import model_name, model_record, open_trace
+
+logger = logging.getLogger(__name__)
+
+
+class _NonTextPartsFilter(logging.Filter):
+    """Drop google-genai's warning that a response holds parts other than text."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "non-text parts in the response" not in record.getMessage()
+
+
+logging.getLogger("google_genai.types").addFilter(_NonTextPartsFilter())
+
+_APP_NAME = "langslice"
+_USER_ID = "langslice-user"
+
+
+def build_plugins(run_label: str) -> list[BasePlugin]:
+    """The ADK plugins every LangSlice session runs with."""
+    plugins: list[BasePlugin] = [
+        ContextFilterPlugin(custom_filter=WorkingSetImages()),
+    ]
+    model_call_delay_s = env_float("LANGSLICE_ADK_MODEL_CALL_DELAY_S")
+    if model_call_delay_s is not None and model_call_delay_s > 0:
+        plugins.append(ModelCallPacingPlugin(model_call_delay_s))
+    capture_dir = env_value("LANGSLICE_ADK_CAPTURE_REQUESTS_DIR")
+    if capture_dir is not None:
+        plugins.append(RequestCapturePlugin(capture_dir, run_label=run_label))
+    plugins.append(StrictArgumentsPlugin())
+    return plugins
+
+
+def _with_reasoning(model: str | BaseLlm, reasoning: str | None) -> str | BaseLlm:
+    """Set a resolved model's reasoning effort, when it has one to set."""
+    if not reasoning or isinstance(model, str) or not hasattr(model, "reasoning_effort"):
+        return model
+    return model.model_copy(update={"reasoning_effort": reasoning})
+
+
+def build_agent(
+    *,
+    model: str | BaseLlm,
+    name: str,
+    instruction: str,
+    tools: list[Any],
+    max_output_tokens: int = 8000,
+    media_resolution: str = "MEDIA_RESOLUTION_MEDIUM",
+    reasoning: str | None = None,
+) -> LlmAgent:
+    """Construct an :class:`LlmAgent` with the harness's standard config."""
+    config_kwargs: dict[str, Any] = {
+        "temperature": 1.0,
+        "max_output_tokens": max_output_tokens,
+        "media_resolution": media_resolution,
+        "http_options": default_http_options(),
+    }
+    return LlmAgent(
+        model=_with_reasoning(resolve_adk_model(model), reasoning),
+        name=name,
+        instruction=instruction,
+        tools=tools,
+        generate_content_config=types.GenerateContentConfig(**config_kwargs),
+    )
+
+
+async def run_agent_session(
+    *,
+    agent: LlmAgent,
+    seed_message: types.Content,
+    done: Callable[[], bool],
+    nudge_no_tool: str,
+    nudge_continue: str,
+    run_label: str,
+    debrief: str | None = None,
+    debrief_sink: list[str] | None = None,
+    progress: Callable[[str], None] | None = None,
+    log_event: Callable[..., None] | None = None,
+    spend: UsageMeter | None = None,
+    on_spend: Callable[[UsageMeter], None] | None = None,
+) -> tuple[int, int]:
+    """Drive one agent pass; return ``(tool_calls, turns)``.
+
+    Ends when *done* reports the submit tool has fired. There is no turn, tool-call, token or time
+    limit: *spend* (a :class:`~langslice.agent.spend.UsageMeter`, made from the model when not
+    given) only warns the operator, never the model. *on_spend* is called after every model call it
+    counted; *log_event* writes one line of the job folder's ``logs/events.jsonl``."""
+
+    def note(kind: str, **fields: Any) -> None:
+        if log_event is not None:
+            log_event(kind, door="agent", **fields)
+
+    run_config = RunConfig(max_llm_calls=0, streaming_mode=StreamingMode.NONE)
+    trace = open_trace(run_label, agent=agent)
+    app = App(
+        name=_APP_NAME,
+        root_agent=agent,
+        plugins=build_plugins(run_label),
+    )
+    spend = spend or UsageMeter(agent.model)
+    runner = InMemoryRunner(app=app)
+    assert runner.session_service is not None
+    await runner.session_service.create_session(
+        app_name=_APP_NAME, user_id=_USER_ID, session_id=run_label, state={}
+    )
+
+    message = seed_message
+    note("session", agent=agent.name, model=model_name(agent.model))
+    if trace is not None:
+        trace.seed(seed_message)
+    nudge: str | None = None
+    tool_calls = 0
+    turns = 0
+
+    def count(usage: Any, turn: int) -> None:
+        """Add one call's usage to the meter; the warnings go to the operator."""
+        counted = spend.add(usage)
+        (progress or logger.info)(f"[tokens] {counted.line}")
+        if on_spend is not None:
+            try:
+                on_spend(spend)
+            except Exception:
+                logger.warning("Could not record the spend", exc_info=True)
+        for warning in counted.warnings:
+            (progress or logger.warning)(warning.text)
+            note("spend", turn=turn, **warning.record())
+            if trace is not None:
+                trace.spend(warning, turn=turn)
+
+    while not done():
+        turns += 1
+        if trace is not None and nudge is not None:
+            trace.nudge(nudge, turn=turns)
+        saw_tool_call = False
+        async with aclosing(
+            runner.run_async(
+                user_id=_USER_ID, session_id=run_label, new_message=message, run_config=run_config
+            )
+        ) as events:
+            async for event in events:
+                if trace is not None:
+                    trace.event(event, turn=turns)
+                said = model_record(event)
+                if said is not None:
+                    note("model", turn=turns, **said)
+                if getattr(event, "error_message", None):
+                    note("error", message=str(event.error_message))
+                    raise RuntimeError(
+                        f"{run_label}: model error on turn {turns} "
+                        f"({getattr(event, 'error_code', None)}): {event.error_message}"
+                    )
+                if getattr(event, "partial", False):
+                    continue
+                usage = getattr(event, "usage_metadata", None)
+                if usage is not None:
+                    count(usage, turns)
+                calls = event.get_function_calls() or []
+                if calls:
+                    saw_tool_call = True
+                    tool_calls += len(calls)
+                    logger.info(
+                        "%s turn %d: %s (tool calls=%d)",
+                        run_label,
+                        turns,
+                        [getattr(call, "name", "?") for call in calls],
+                        tool_calls,
+                    )
+                if done():
+                    break
+        if done():
+            break
+        nudge = nudge_continue if saw_tool_call else nudge_no_tool
+        message = types.Content(role="user", parts=[types.Part.from_text(text=nudge)])
+
+    if debrief and done():
+        if trace is not None:
+            trace.nudge(debrief, turn=turns + 1)
+        answer: list[str] = []
+        try:
+            async with aclosing(
+                runner.run_async(
+                    user_id=_USER_ID,
+                    session_id=run_label,
+                    new_message=types.Content(
+                        role="user", parts=[types.Part.from_text(text=debrief)]
+                    ),
+                    run_config=run_config,
+                )
+            ) as events:
+                async for event in events:
+                    if trace is not None:
+                        trace.event(event, turn=turns + 1)
+                    said = model_record(event)
+                    if said is not None:
+                        note("model", turn=turns + 1, **said)
+                    if getattr(event, "partial", False):
+                        continue
+                    usage = getattr(event, "usage_metadata", None)
+                    if usage is not None:
+                        count(usage, turns + 1)
+                    for part in getattr(getattr(event, "content", None), "parts", None) or []:
+                        text = getattr(part, "text", None)
+                        if isinstance(text, str) and text and not getattr(part, "thought", False):
+                            answer.append(text)
+        except Exception:
+            logger.warning("%s: debrief failed", run_label, exc_info=True)
+        if debrief_sink is not None and answer:
+            debrief_sink.append("\n".join(answer).strip())
+
+    (progress or logger.info)(f"[tokens] run total: {spend.totals()}")
+    (progress or logger.info)(spend.line())
+    if trace is not None:
+        trace.summary(
+            tool_calls=tool_calls,
+            turns=turns,
+            submitted=done(),
+            tokens=spend.tokens(),
+            spend=spend.summary(),
+        )
+    note(
+        "summary",
+        tool_calls=tool_calls,
+        turns=turns,
+        submitted=done(),
+        tokens=spend.tokens(),
+        spend=spend.summary(),
+    )
+    return tool_calls, turns

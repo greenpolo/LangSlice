@@ -9,63 +9,144 @@ framework loaded::
     help(job)                                   # every tool of this job
     job.status()                                # a tool, as a method
     reply = job.look(mode="overlay", sections=["s01.tif"])
-    reply["artifacts"]                          # the picture files
+    reply.pictures[0].path                      # a picture's file
 
 Where everything is:
 
-- ``help(job)``: the job's tools, grouped, each a method with the agent
-  tool's name and arguments (``help(job.look)``), and the handle's own
-  methods: ``wait``, ``close``, ``section_maps``, ``export_stack``,
-  ``export_abba``, ``export_dmc_brainmap``.
-- ``help(job.context)``: a method of your own written into the job (your own
-  affine, warp field or section image, a preview that writes nothing), in six
-  parts, each with its own ``help``: ``reads`` (sections, atlas, images,
-  masks), ``frames`` (fit grid, atlas planes, points to atlas micrometres),
-  ``proposals`` (a transform or deformation as LangSlice stores it),
-  ``fits`` (FireANTs, elastix, an outside engine's ITK files), ``writes``
-  and ``pictures``.
-- :func:`open_job`, :func:`create_job` (:mod:`langslice.doors.library.handle`):
+- ``help(job)``: the job's things and its tools. The things, for a method of
+  your own: ``job.atlas`` (planes through the atlas at any depths and angles,
+  regions by name, its volumes), ``job.sections`` and ``job.section(name)``
+  (a section's facts, images, fixed image grid, atlas plane and points, and the
+  proposals it makes: a transform, a deformation or a position of your own,
+  not written), ``job.write`` (proposals written as one write) and
+  ``job.pictures`` (several pictures on one sheet, a picture saved). The
+  tools, grouped, each a method with the agent tool's
+  name and arguments (``help(job.look)``). The handle's own methods:
+  ``close``, ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign,
+  DMC-BrainMap, the maps, ``registration.json``).
+- ``help(job.context)``: the rest a method of your own uses, in its parts:
+  ``exchange`` (an outside engine's ITK files, a registration file made
+  elsewhere) and ``writes`` (a section image, a layer or damage marks of
+  your own).
+- :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
   open a job, or make one from a folder of sections.
-- :func:`coordinate_map` (:mod:`langslice.core.pictures.layers`): a saved
-  picture's pixels in atlas micrometres, ``(rows, cols, 3)`` float32, the
-  atlas's own axis order, voxel ``i``'s centre at ``i * resolution``.
-- :func:`load_atlas` (:mod:`langslice.core.atlas.load`): a cached BrainGlobe
-  atlas.
-- :mod:`langslice.plugin_api`: the types the context parts return, and how to
-  add a tool of your own to a job.
+- the types these give back (``langslice.Section``, ``langslice.Proposal``,
+  ``langslice.Layer``, ``langslice.SectionMask`` ...), the helpers a script
+  takes from the library (``langslice.gpu_turn``, ``langslice.map_folds``,
+  ``langslice.retried_on_oom`` ...) and the refusal a call raises
+  (``langslice.RefusedError``, ``langslice.RefusalCode``).
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,
   the rest is derived) and its coordinates.
 
-Each name is loaded on first use, so ``import langslice`` stays light.
-``docs/developers/library.md`` is the scripting guide.
+Each name is loaded on first use, so ``import langslice`` stays light:
+``langslice.engines`` is there without an import of its own, and
+``langslice.Proposals`` reads a saved batch. The names in :data:`LIBRARY` are
+there too.
+``LIBRARY.md`` in the job folder lists the names a script uses.
 """
 
 from __future__ import annotations
 
-import logging as _logging
+import os
+import sys
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.2.1"
+
+def _openblas_on_one_thread() -> None:
+    """Run OpenBLAS, numpy's and SciPy's BLAS, on one thread in this process and its children,
+    unless ``OPENBLAS_NUM_THREADS`` already says how many.
+
+    LangSlice fits sections on threads, and on Windows OpenBLAS (0.3.30 and 0.3.31) crashes the
+    process with an access violation when several Python threads run its threaded routines at
+    once. A library loaded later reads the variable; one already loaded is set from this
+    thread, the one importing LangSlice, where the setting holds for every thread (set from
+    another thread it does not).
+    """
+    if "OPENBLAS_NUM_THREADS" in os.environ:
+        return
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    if "numpy" in sys.modules or "scipy" in sys.modules:
+        from threadpoolctl import ThreadpoolController
+
+        ThreadpoolController().select(internal_api="openblas").limit(limits=1)
+
+
+_openblas_on_one_thread()
+
+__version__ = "0.3.0"
 __all__ = [
+    "Proposals",
     "__version__",
-    "coordinate_map",
     "create_job",
-    "load_atlas",
     "open_job",
 ]
 
 if TYPE_CHECKING:
-    from langslice.core.atlas.load import load_atlas as load_atlas
-    from langslice.core.pictures.layers import coordinate_map as coordinate_map
-    from langslice.doors.library.handle import create_job as create_job
-    from langslice.doors.library.handle import open_job as open_job
+    from langslice.job.proposals import Proposals as Proposals
+    from langslice.verbs.handle import create_job as create_job
+    from langslice.verbs.handle import open_job as open_job
 
 _PUBLIC = {
-    "open_job": ("langslice.doors.library.handle", "open_job"),
-    "create_job": ("langslice.doors.library.handle", "create_job"),
-    "coordinate_map": ("langslice.core.pictures.layers", "coordinate_map"),
-    "load_atlas": ("langslice.core.atlas.load", "load_atlas"),
+    "open_job": ("langslice.verbs.handle", "open_job"),
+    "create_job": ("langslice.verbs.handle", "create_job"),
+    "Proposals": ("langslice.job.proposals", "Proposals"),
 }
+LIBRARY: dict[str, str] = {
+    "AffineTransform": "langslice.core.geometry.transforms",
+    "Atlas": "langslice.job.atlas",
+    "AtlasMask": "langslice.job.masks",
+    "AtlasPlanes": "langslice.core.atlas.planes",
+    "CompositeTransform": "langslice.core.geometry.transforms",
+    "DisplacementField": "langslice.core.geometry.transforms",
+    "ENGINE_FAILURES": "langslice.core.failures",
+    "EdgeChannel": "langslice.engines",
+    "ElastixAffineRegistration": "langslice.engines",
+    "ElastixBSplineRegistration": "langslice.engines",
+    "FireantsAffineRegistration": "langslice.engines",
+    "FireantsGreedyRegistration": "langslice.engines",
+    "FireantsSyNRegistration": "langslice.engines",
+    "FootprintMasks": "langslice.engines",
+    "LDDMMRegistration": "langslice.engines",
+    "Image": "langslice.core.geometry.image",
+    "Layer": "langslice.core.pictures.section_layers",
+    "MaskMovingImage": "langslice.engines",
+    "Picture": "langslice.job.picture",
+    "Proposal": "langslice.job.proposal",
+    "RefusalCode": "langslice.core.refusal",
+    "RefusedError": "langslice.core.refusal",
+    "RegionCoverage": "langslice.job.masks",
+    "RegionSet": "langslice.core.atlas.regions",
+    "RegistrationInputs": "langslice.core.geometry.registration",
+    "RegistrationResult": "langslice.core.geometry.registration",
+    "ResampleToSpacing": "langslice.engines",
+    "RescaleMovingIntensity": "langslice.engines",
+    "Section": "langslice.job.section",
+    "SectionMask": "langslice.job.masks",
+    "SlicePlane": "langslice.core.atlas.planes",
+    "StackLDDMMRegistration": "langslice.engines",
+    "StainPreprocessing": "langslice.engines",
+    "StalignMixture": "langslice.engines",
+    "StalignPreprocessing": "langslice.engines",
+    "SlideTissueLevels": "langslice.engines",
+    "AreaAverage": "langslice.engines",
+    "SquaredDeviationChannel": "langslice.engines",
+    "ToolContext": "langslice.job.context",
+    "WindowFixedIntensity": "langslice.engines",
+    "WriteResult": "langslice.job.writes",
+    "flag_words": "langslice.core.stack.record_store",
+    "gpu_turn": "langslice.runtime.slots",
+    "map_folds": "langslice.core.stack.deformable_record",
+    "pieces_deformation": "langslice.job.masks",
+    "region_coverage": "langslice.job.masks",
+    "register": "langslice.engines",
+    "planes_near": "langslice.engines",
+    "matched_fraction": "langslice.engines",
+    "resample": "langslice.core.geometry.transforms",
+    "retried_on_oom": "langslice.runtime.slots",
+}
+"""The names ``langslice.<name>`` loads on first use, each with its module."""
+
+_MODULES = ("engines",)
 
 
 def __getattr__(name: str) -> Any:
@@ -76,12 +157,16 @@ def __getattr__(name: str) -> Any:
         value = getattr(importlib.import_module(module), attribute)
         globals()[name] = value
         return value
+    if name in LIBRARY:
+        import importlib
+
+        value = getattr(importlib.import_module(LIBRARY[name]), name)
+        globals()[name] = value
+        return value
+    if name in _MODULES:
+        import importlib
+
+        module = importlib.import_module(f"langslice.{name}")
+        globals()[name] = module
+        return module
     raise AttributeError(f"module 'langslice' has no attribute {name!r}")
-
-
-class _GeminiNonTextPartsFilter(_logging.Filter):
-    def filter(self, record: _logging.LogRecord) -> bool:
-        return "non-text parts in the response" not in record.getMessage()
-
-
-_logging.getLogger("google_genai.types").addFilter(_GeminiNonTextPartsFilter())

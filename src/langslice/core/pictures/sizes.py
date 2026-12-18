@@ -6,7 +6,10 @@ The working frame fits are computed on is
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import math
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -25,19 +28,7 @@ MAX_IMAGES_PER_CALL = 4
 
 
 def resolution_level(ctx: Workspace) -> str:
-    """Return the size level of this run's pictures.
-
-    Parameters
-    ----------
-    ctx
-        The workspace whose settings hold the level.
-
-    Returns
-    -------
-    str
-        A key of :data:`PICTURE_EDGES`: the settings' level, ``low`` for one
-        the table lacks.
-    """
+    """The size level of this run's pictures: a key of :data:`PICTURE_EDGES`, else ``low``."""
     level = ctx.settings.picture_level
     return level if level in PICTURE_EDGES else "low"
 
@@ -47,13 +38,26 @@ def opening_edge(ctx: Workspace) -> int:
     return PICTURE_EDGES[resolution_level(ctx)][0]
 
 
-def picture_edge(ctx: Workspace, requested: int | None = None) -> int:
-    """Long edge of each later picture: the level's, or *requested* at "auto".
+_ASKED_EDGE: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "langslice_asked_picture_edge", default=None
+)
 
-    *requested* must already be clamped (:data:`MIN_RESOLUTION` up to the
-    driver model's maximum; :func:`clamp_resolution` does it); every level but
-    "auto" ignores it.
-    """
+
+@contextlib.contextmanager
+def asked_edge(edge: int | None) -> Iterator[None]:
+    """Hold the long edge one call asked for (already clamped) while it draws; None: none."""
+    token = _ASKED_EDGE.set(edge)
+    try:
+        yield
+    finally:
+        _ASKED_EDGE.reset(token)
+
+
+def picture_edge(ctx: Workspace, requested: int | None = None) -> int:
+    """Long edge of each later picture: the call's, else the level's, or *requested* at "auto"."""
+    held = _ASKED_EDGE.get()
+    if held:
+        return int(held)
     level = resolution_level(ctx)
     if level == AUTO_RESOLUTION and requested:
         return int(requested)
@@ -61,28 +65,11 @@ def picture_edge(ctx: Workspace, requested: int | None = None) -> int:
 
 
 def clamp_resolution(value: float | str, max_edge: int) -> tuple[int | None, str]:
-    """Hold a requested ``resolution`` between the smallest and largest edge.
+    """Hold a requested ``resolution`` (pixels; 0 or empty: default size) between the smallest and
+    *max_edge*.
 
-    Parameters
-    ----------
-    value
-        The model's ``resolution``, a number of pixels; 0 or empty is the
-        default size.
-    max_edge
-        The largest image the driver model takes, in pixels.
-
-    Returns
-    -------
-    edge : int or None
-        The long edge, clamped into :data:`MIN_RESOLUTION` .. *max_edge*;
-        None for the default size.
-    note : str
-        What the reply says when the edge was clamped; empty otherwise.
-
-    Raises
-    ------
-    ValueError
-        When *value* is not a finite number.
+    Returns ``(edge, note)``: the clamped edge (None for the default) and what the reply says when
+    it was clamped. Raises :class:`ValueError` when *value* is not a finite number.
     """
     if not value:
         return None, ""
