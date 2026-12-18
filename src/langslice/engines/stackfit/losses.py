@@ -1443,9 +1443,12 @@ def unexplained(
 class _Matched:
     """``ridge`` keeps the least-squares system solvable where a moving image is flat.
 
-    The system's sums run over every pixel, a few columns wide. As one matrix product that shape
-    runs as cuBLAS's slow split-K kernel at every step of a fit, about 25 times slower than
-    summing products of columns, *chunk_values* values at a time.
+    The system's sums run over every pixel, a few columns wide. On a GPU, as one matrix product
+    that shape runs as cuBLAS's slow split-K kernel at every step of a fit, about 25 times slower
+    than summing products of columns, *chunk_values* values at a time. On the CPU it is the
+    other way round: the products of columns fill an array of every pixel's ``k x j`` values
+    before they are summed, and the matrix product is 6 to 20 times faster than that, more the
+    fewer the threads.
     """
 
     ridge: float = 1e-6
@@ -1456,8 +1459,10 @@ MATCHED = _Matched()
 
 
 def _summed_products(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
-    """``(n, k, j)``: ``left.mT @ right`` for *left* ``(n, P, k)`` and *right* ``(n, P, j)``,
-    summed as products of columns (:class:`_Matched`)."""
+    """``(n, k, j)``: ``left.mT @ right`` for *left* ``(n, P, k)`` and *right* ``(n, P, j)``:
+    that matrix product on the CPU, products of columns summed on a GPU (:class:`_Matched`)."""
+    if left.device.type == "cpu":
+        return left.mT @ right
     n, rows = int(left.shape[0]), int(left.shape[1])
     each = max(1, n * int(left.shape[2]) * int(right.shape[2]))
     step = max(1, MATCHED.chunk_values // each)
