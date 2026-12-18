@@ -573,7 +573,10 @@ When it starts, it removes earlier calls' folders, oldest first, past 4 GiB in
 all, sparing any written to in the last six hours.
 `register` with a FireANTs method sends a call's sections to
 the engine service together, as many at once as the GPU has slots, so one
-call over the whole stack is the quick way to fit it.
+call over the whole stack is the quick way to fit it. The count is the
+service's: its address file says whether torch sees a GPU there and the
+GPU's slots, so a script whose fits run in the service loads no torch and
+opens no GPU of its own to count them.
 `langslice.map_folds(xy, mask=None)` measures a pixel map of your
 own (`fold_fraction`, where it turns over, as a deformation's record counts
 it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's

@@ -26,8 +26,9 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.engines.devices import parallel_fits
 from langslice.engines.emlddmm_fit.settings import check_iterations
-from langslice.runtime import executor, slots
+from langslice.runtime import executor, machine, slots
 from langslice.runtime.processes import build, child_environment, start_detached
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
@@ -88,6 +89,39 @@ def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
     assert (running_service / f"address-{build()}.json").exists()
     with slots.turn("cpu", 1):
         assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == {"cpu"}
+
+
+def test_the_service_says_what_it_fits_on(running_service: Path) -> None:
+    there = executor.service_gpu()
+    assert there is not None
+    assert there.slots == executor.run(slots.gpu_slots)
+    assert there.seen == (executor.run(machine.first_gpu)[0] is not None)
+    assert parallel_fits() == (there.slots if there.seen else 1)
+    assert parallel_fits("cuda:0") == there.slots
+    assert parallel_fits("cpu") == 1
+
+
+def test_a_process_that_fits_here_asks_no_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(executor.SWITCH_VARIABLE, "off")
+    assert executor.service_gpu() is None
+
+
+COUNTING = """
+import sys
+from langslice.engines.devices import parallel_fits
+
+print(parallel_fits(), "torch" in sys.modules)
+"""
+
+
+def test_counting_the_fits_loads_no_torch_where_the_service_fits(running_service: Path) -> None:
+    counted = subprocess.run(
+        [sys.executable, "-c", COUNTING], capture_output=True, text=True, timeout=300
+    )
+    assert counted.returncode == 0, counted.stdout + counted.stderr
+    count, loaded = counted.stdout.split()
+    assert loaded == "False"
+    assert int(count) == parallel_fits()
 
 
 @dataclass(frozen=True)
