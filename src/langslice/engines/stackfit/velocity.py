@@ -94,6 +94,11 @@ class _StripedFlow(torch.autograd.Function):
     """:func:`flow` of ``(1, m, 2)`` points through one 2-D field, the points split into
     interleaved sets that each read their own copy of the field (:data:`FLOW`), with the
     gradient carried back through each step's ``grid_sample`` by hand.
+
+    Between reads the sets are held as :func:`_sets` lays them out, each component a contiguous
+    row: on the CPU an operation between points stored ``(x, y)`` by ``(x, y)`` and a bound of two
+    numbers loops two elements at a time, seven times slower than over a row, and those
+    operations were more of a CPU flow than its reads. Every number is computed as before.
     """
 
     @staticmethod
@@ -107,48 +112,58 @@ class _StripedFlow(torch.autograd.Function):
     ) -> torch.Tensor:
         steps, count = int(velocity_um.shape[1]), int(points_um.shape[1])
         span = (high_um - low_um).clamp_min(1e-9)
-        per = -(-count // stripes)
-        held = F.pad(points_um, (0, 0, 0, per * stripes - count))
-        held = held.reshape(per, stripes, 2).transpose(0, 1).reshape(stripes, 1, per, 2)
+        held = _sets(points_um, stripes)
+        low, across = low_um.reshape(1, 2, 1, 1), span.reshape(1, 2, 1, 1)
         units: list[torch.Tensor] = []
         for step in reversed(range(steps)):
-            unit = (held - low_um) / span * 2.0 - 1.0
+            unit = (held - low).div_(across).mul_(2.0).sub_(1.0).movedim(1, -1).contiguous()
             field = velocity_um[:, step].expand(stripes, -1, -1, -1)
             read = F.grid_sample(
                 field, unit, mode="bilinear", padding_mode="border", align_corners=True
             )
-            held = held - read.movedim(1, -1) / steps
+            held = held - read.div_(steps)
             units.append(unit)
         ctx.save_for_backward(velocity_um, span, *units)
-        ctx.shape = (stripes, per, count)
-        return held.reshape(stripes, per, 2).transpose(0, 1).reshape(1, -1, 2)[:, :count]
+        ctx.shape = (stripes, count)
+        return _whole(held, count)
 
     @staticmethod
     def backward(ctx: Any, *grads: torch.Tensor) -> tuple[torch.Tensor | None, ...]:
         velocity_um, span, *units = ctx.saved_tensors
-        stripes, per, count = ctx.shape
+        stripes, count = ctx.shape
         steps = int(velocity_um.shape[1])
         want_points, want_velocity = ctx.needs_input_grad[0], ctx.needs_input_grad[1]
-        held = F.pad(grads[0], (0, 0, 0, per * stripes - count))
-        held = held.reshape(per, stripes, 2).transpose(0, 1).reshape(stripes, 1, per, 2)
+        held = _sets(grads[0], stripes)
+        back = (2.0 / span).reshape(1, 2, 1, 1)
         velocity = torch.zeros_like(velocity_um) if want_velocity else None
         for index, step in enumerate(range(steps)):
             unit = units[steps - 1 - index]
             field = velocity_um[:, step].expand(stripes, -1, -1, -1)
             needs_grid = want_points or index < steps - 1
             into_field, into_unit = torch.ops.aten.grid_sampler_2d_backward(
-                held.movedim(-1, 1) / -steps, field, unit, 0, 1, True, [want_velocity, needs_grid]
+                held / -steps, field, unit, 0, 1, True, [want_velocity, needs_grid]
             )
             if velocity is not None:
                 velocity[:, step] = into_field.sum(0, keepdim=True)
             if needs_grid:
-                held = held + into_unit * (2.0 / span)
-        points = (
-            held.reshape(stripes, per, 2).transpose(0, 1).reshape(1, -1, 2)[:, :count]
-            if want_points
-            else None
-        )
-        return points, velocity, None, None, None
+                held = held + into_unit.movedim(-1, 1).contiguous().mul_(back)
+        return (_whole(held, count) if want_points else None), velocity, None, None, None
+
+
+def _sets(points: torch.Tensor, stripes: int) -> torch.Tensor:
+    """``(stripes, 2, 1, per)``: *points* ``(1, m, 2)`` split into *stripes* interleaved sets
+    (point ``i`` in set ``i % stripes``, the last sets filled with zeros), each set's ``x`` and
+    ``y`` a contiguous row.
+    """
+    per = -(-int(points.shape[1]) // stripes)
+    held = F.pad(points, (0, 0, 0, per * stripes - int(points.shape[1])))
+    return held.reshape(per, stripes, 2).permute(1, 2, 0).contiguous().reshape(stripes, 2, 1, per)
+
+
+def _whole(sets: torch.Tensor, count: int) -> torch.Tensor:
+    """``(1, count, 2)``: the points :func:`_sets` split, in their order again."""
+    stripes, per = int(sets.shape[0]), int(sets.shape[-1])
+    return sets.reshape(stripes, 2, per).permute(2, 0, 1).reshape(1, -1, 2)[:, :count]
 
 
 def _stripes(
