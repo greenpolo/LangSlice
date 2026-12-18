@@ -207,8 +207,7 @@ Free-form facts about the stack, one line each, passed to the agent
 verbatim. Use them for what no other setting holds: the stain, the strain,
 an injection site, a known problem with the slides, and what the agent
 should leave as it is and why ("Keep the orientation of every section as
-given: we checked it on the slides."). A job folder written before format 6
-reads its `frozen` properties as facts of this kind.
+given: we checked it on the slides.").
 
 ## Task settings
 

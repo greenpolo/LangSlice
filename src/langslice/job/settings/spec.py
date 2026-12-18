@@ -155,22 +155,6 @@ def supplied_damaged_regions(value: object, plane: str) -> dict[str, list[str]]:
     return marks
 
 
-RETIRED = {"position": ("strict_interval",), "nonlinear": ("require_deformation",)}
-RETIRED_TOP = ("host_preprocessing",)
-
-
-def without_retired(data: Any) -> Any:
-    """*data* without the settings LangSlice no longer has (the submit gate's, a live host's),
-    so jobs made before they were removed still open."""
-    if not isinstance(data, dict):
-        return data
-    kept = {key: value for key, value in data.items() if key not in RETIRED_TOP}
-    for task, names in RETIRED.items():
-        if isinstance(kept.get(task), dict):
-            kept[task] = {k: v for k, v in kept[task].items() if k not in names}
-    return kept
-
-
 class Strict(BaseModel):
     """What every model of the settings shares: no unknown key, no change
     after it is made, and a value of the type it is declared as."""
@@ -558,7 +542,7 @@ class JobSpec(Strict):
     def from_dict(cls, data: dict[str, Any]) -> JobSpec:
         """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence."""
         try:
-            return cls.model_validate(without_retired(data))
+            return cls.model_validate(data)
         except ValidationError as exc:
             problems = exc.errors()
             unknown = sorted(

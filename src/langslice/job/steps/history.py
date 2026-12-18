@@ -152,20 +152,18 @@ def registration_digest(value: JsonObject) -> str:
 
 
 def guessed_maker(row: Row) -> str:
-    """Return what made a line's registration: the last deformation step's method, else the
-    transform's tool, else ``supplied`` for a transform no LangSlice tool made."""
+    """Return what made a line's registration: the last deformation step's method
+    (``deformation`` for a step that names none), else the transform's engine, else
+    ``supplied`` for a transform no LangSlice engine made."""
     deformation = row.deformation
     if deformation is not None and deformation.steps:
         method = deformation.steps[-1].get("method")
         if method:
             return str(method)
-        return "trace_borders" if deformation.steps[-1].get("trace") else "fireants_syn"
+        return "deformation"
     kind = row.section.get("transform")
     kind = kind.get("kind") if isinstance(kind, Mapping) else None
-    return {
-        "elastix": "elastix_affine",
-        "interactive": "interactive_transform",
-    }.get(str(kind), "supplied")
+    return "elastix_affine" if kind == "elastix" else "supplied"
 
 
 def set_head(section: SectionRecord, fields: JsonObject) -> None:

@@ -65,44 +65,12 @@ Windows.
 
 ### Old job folders
 
-A job folder of `state.json` format 5, 6, 7, 8 or 9 opens as the current format
-(10), unless it is of format 7 or older and its stack is horizontal: format 8
-lays a horizontal plane with the
-midline down the picture (anterior up, the hemispheres left and right), and a
-horizontal registration written in the older layout, with the
-anterior-posterior axis across, is refused with a message that says to start a
-new job.
-From format 5, every
-section gets a `position_source` (`input` when the job's `inputs.positions`
-names it, else `written`); a section history line without a position leaves
-the section's current one. A job folder with a section that has no position
-at format 5 is refused. From format 6, a section's `border_trace` and the
-settings `nonlinear.provider`, `nonlinear.image_model` and
-`nonlinear.image_prompt` are left out, as is `trace_borders` in the tool lists; the deformation a section holds stays, and the files under
-`sections/<name>/border_trace/` are left as they are. When a section held a
-trace or the settings named an image model, the open says so in one progress
-line. From format 8, a region's side keeps its meaning under a new name: up
-to format 8 `left`, `right`, `top` and `bottom` named halves of the section's
-picture, and from format 9 `left` and `right` are the animal's hemispheres, so
-a stored `"CTX:left"` becomes `"CTX:shown_left"` (and so `shown_right`,
-`shown_top`, `shown_bottom`) in every section's `damaged_regions` and in
-`inputs.damaged_regions`. From format 10 a section's named `masks` and the settings `plugins` and `plugin_config` are left out. An open that writes (the agent CLI, the library, MCP,
-`Job.open`) writes `state.json` again at format 10 once, and logs a `migrated`
-event; a dry run (`--dry-run`) changes nothing on disk. A `job.json` of
-format 1 or 2 is read as format 3, by the same rules for its settings and
-without a format 1's `image_model` entry. One of format 3 or 4 is read as format 5: without `enabled` and
-`transform.max_parallel`, and with the tools that no longer exist dropped from
-`disabled`.
-One of format 5 is read as format 6: without `disabled`, as every run has every
-tool, and with each entry of `frozen` read as a fact of the job ("Keep the
-cutting angles of every section as the job gave them: the person checked
-them."), as nothing in a run is frozen. One of format 6 is read as format 7:
-without `plugins` and `plugin_config`. It is at format 7 the next time
-`job.json` is written.
-
-A job folder of an older format was made by a pre-release LangSlice and
-cannot be opened: start a new job in another folder. A key `state.json` does
-not declare, or a setting no LangSlice wrote, is refused, naming it.
+LangSlice opens `state.json` at format 10 and `job.json` at format 7, the
+formats of 0.3.0. A job folder of an older format was made by a LangSlice
+older than 0.3.0 and is refused with a message that says to start a new job
+in another folder; one of a newer format says to update LangSlice. A key
+`state.json` does not declare, or a setting no LangSlice wrote, is refused,
+naming it.
 
 ## Projects (`langslice-project.json`)
 
@@ -483,7 +451,6 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `migrated` | a job folder of state format 5, 6, 7, 8 or 9 was written again at format 10 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`, `state_8_to_9`, `state_9_to_10`) |
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `script_start` | a script file opened the job through `langslice.open_job` or `create_job` (once per process and job folder) | `script` (its absolute path), `pid`, `source` (the file's text, its first 32,000 characters), `cut` (whether it was longer) |
 | `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |

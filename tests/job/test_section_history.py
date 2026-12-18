@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.job.steps.history import Row, guessed_maker
 from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job
 
 SECTION, OTHER = "s0.png", "s1.png"
@@ -68,3 +69,14 @@ def test_the_held_entry_with_every_position_and_angles_writes_the_positions() ->
         result = job.write([held, *placed], angles=(1.0, 0.0))
         assert result.ok, result.message
         assert set(result.written) >= {s.id for s in job.sections}
+
+
+def test_a_registration_names_only_engines_this_langslice_has() -> None:
+    def maker(**fields: object) -> str:
+        row = Row.read({"seq": 1, "step": 1, "by": "host", "id": "s1.png", **fields})
+        assert row is not None
+        return guessed_maker(row)
+
+    params = [1, 0, 0, 0, 1, 0]
+    assert maker(transform={"kind": "interactive", "params": params}) == "supplied"
+    assert maker(transform={"kind": "elastix", "params": params}) == "elastix_affine"

@@ -8,22 +8,12 @@ from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple, cast
 
 from langslice.core.jsonable import JsonObject, JsonValue
-from langslice.core.stack.section import FLAT, INPUT, WRITTEN
+from langslice.core.stack.section import FLAT
 from langslice.core.stack.stack import Stack
-from langslice.job.folder.layout import (
-    entries_2_to_3,
-    image_model_named,
-    settings_1_to_2,
-    settings_2_to_3,
-    settings_6_to_7,
-)
 from langslice.runtime.files import write_json_atomic
 
 FORMAT_KEY = "format_version"
 STATE_FORMAT_VERSION = 10
-OLDEST_FORMAT = 5
-BORDER_TRACE_KEY = "border_trace"
-MASKS_KEY = "masks"
 ANGLES_KEY = "cutting_angles_deg"
 OPTIONAL_ROW_KEYS = ("layers", "images")
 
@@ -105,144 +95,14 @@ def relative_to(root: str | os.PathLike[str]) -> Callable[[str], str]:
     return convert
 
 
-def older_format(version: int) -> ValueError:
-    """Return the refusal of a checkpoint older than the oldest format read."""
-    return ValueError(
-        "This job folder was made by a pre-release LangSlice (state format "
-        f"{version}; this version reads formats {OLDEST_FORMAT} to "
-        f"{STATE_FORMAT_VERSION}) and cannot be opened. Start a new job in "
-        "another folder."
-    )
-
-
-def state_5_to_6(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-5 state's fields (or a history line's ``slices``) as format 6."""
-    fields = dict(data)
-    rows = fields.get("slices")
-    if not rows:
-        return fields
-    spec = fields.get("spec")
-    inputs = spec.get("inputs") if isinstance(spec, Mapping) else None
-    positions = inputs.get("positions") if isinstance(inputs, Mapping) else None
-    supplied = {str(name) for name in positions} if isinstance(positions, Mapping) else set()
-    migrated: list[dict[str, Any]] = []
-    for row in rows:
-        section = {key: value for key, value in row.items() if key != "position_source"}
-        if section.get("position_mm") is None:
-            if spec is not None:
-                raise ValueError(f"section {section.get('id')} has no position (state format 5)")
-            section.pop("position_mm", None)
-        else:
-            section["position_source"] = INPUT if str(section.get("id")) in supplied else WRITTEN
-        migrated.append(section)
-    fields["slices"] = migrated
-    return fields
-
-
-def state_6_to_7(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-6 state's fields (or a history line's ``slices``) as format 7."""
-    fields = dict(data)
-    rows = fields.get("slices")
-    if isinstance(rows, list):
-        fields["slices"] = [
-            {key: value for key, value in row.items() if key != BORDER_TRACE_KEY}
-            if isinstance(row, Mapping)
-            else row
-            for row in cast("list[object]", rows)
-        ]
-    spec = fields.get("spec")
-    if isinstance(spec, Mapping):
-        fields["spec"] = settings_1_to_2(cast("Mapping[str, Any]", spec))
-    return fields
-
-
-def state_7_to_8(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-7 state's fields (or a history line's ``slices``) as format 8."""
-    if data.get("plane") == "horizontal":
-        raise ValueError(
-            "This horizontal job folder was made before LangSlice drew horizontal "
-            "planes with the midline down the picture (state format 7 or older; "
-            f"this version writes format {STATE_FORMAT_VERSION}). Its registration is "
-            "written in the old layout and cannot be opened. Start a new job in "
-            "another folder."
-        )
-    return dict(data)
-
-
-def state_8_to_9(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-8 state's fields (or a history line's ``slices``) as format 9."""
-    fields = dict(data)
-    rows = fields.get("slices")
-    if isinstance(rows, list):
-        fields["slices"] = [
-            {**row, "damaged_regions": entries_2_to_3(row["damaged_regions"])}
-            if isinstance(row, Mapping) and "damaged_regions" in row
-            else row
-            for row in rows
-        ]
-    spec = fields.get("spec")
-    if isinstance(spec, Mapping):
-        fields["spec"] = settings_2_to_3(cast("Mapping[str, Any]", spec))
-    return fields
-
-
-def state_9_to_10(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-9 state's fields (or a history line's ``slices``) as format 10."""
-    fields = dict(data)
-    rows = fields.get("slices")
-    if isinstance(rows, list):
-        fields["slices"] = [
-            {key: value for key, value in row.items() if key != MASKS_KEY}
-            if isinstance(row, Mapping)
-            else row
-            for row in cast("list[object]", rows)
-        ]
-    spec = fields.get("spec")
-    if isinstance(spec, Mapping):
-        fields["spec"] = settings_6_to_7(cast("Mapping[str, Any]", spec))
-    return fields
-
-
-def dropped_from_6(data: Mapping[str, Any]) -> str:
-    """Return what :func:`state_6_to_7` drops of a state that used an image model."""
-    rows = data.get("slices")
-    traced = [
-        str(row.get("id"))
-        for row in (cast("list[object]", rows) if isinstance(rows, list) else [])
-        if isinstance(row, Mapping) and row.get(BORDER_TRACE_KEY) is not None
-    ]
-    spec = data.get("spec")
-    named = image_model_named(cast("Mapping[str, Any]", spec)) if isinstance(spec, Mapping) else []
-    if not traced and not named:
-        return ""
-    dropped = []
-    if traced:
-        dropped.append(f"the border trace of {', '.join(traced)}")
-    if named:
-        dropped.append(f"the settings {', '.join(named)}")
-    return (
-        "This job was made with trace_borders, which this LangSlice does not have: "
-        f"{' and '.join(dropped)} dropped; every applied deformation is kept."
-    )
-
-
 class Checkpoint(NamedTuple):
-    """A checkpoint's state fields at the current format, with the ``migrations`` that brought
-    them and a ``notice``.
-    """
+    """A checkpoint's state fields, without the format key."""
 
     fields: dict[str, Any]
-    migrations: tuple[str, ...] = ()
-    notice: str = ""
-
-    @property
-    def upgraded(self) -> bool:
-        """Whether the file was of an older format."""
-        return bool(self.migrations)
 
 
 def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
-    """Return a state file's JSON as the current format."""
+    """Return a state file's JSON as a checkpoint; ``ValueError`` for another format."""
     version = data.get(FORMAT_KEY, 0)
     if not isinstance(version, int) or isinstance(version, bool) or version < 0:
         raise ValueError(f"Unreadable checkpoint format_version {version!r}")
@@ -251,34 +111,18 @@ def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
             f"This checkpoint was written by a newer LangSlice (format {version}; this "
             f"version reads format {STATE_FORMAT_VERSION}). Update LangSlice to open it."
         )
-    if version < OLDEST_FORMAT:
-        raise older_format(version)
-    fields = {key: data[key] for key in data if key != FORMAT_KEY}
-    migrations: list[str] = []
-    notice = ""
-    if version < 6:
-        fields = state_5_to_6(fields)
-        migrations.append(state_5_to_6.__name__)
-    if version < 7:
-        notice = dropped_from_6(fields)
-        fields = state_6_to_7(fields)
-        migrations.append(state_6_to_7.__name__)
-    if version < 8:
-        fields = state_7_to_8(fields)
-        migrations.append(state_7_to_8.__name__)
-    if version < 9:
-        fields = state_8_to_9(fields)
-        migrations.append(state_8_to_9.__name__)
-    if version < 10:
-        fields = state_9_to_10(fields)
-        migrations.append(state_9_to_10.__name__)
-    return Checkpoint(fields, tuple(migrations), notice)
+    if version < STATE_FORMAT_VERSION:
+        raise ValueError(
+            "This job folder was made by a LangSlice older than 0.3.0 (state format "
+            f"{version}; this version reads format {STATE_FORMAT_VERSION}) and cannot be "
+            "opened. Start a new job in another folder."
+        )
+    return Checkpoint({key: data[key] for key in data if key != FORMAT_KEY})
 
 
 def viewer_stack(data: Mapping[str, Any]) -> Stack:
     """The stack a ``state.json`` holds, read as a viewer reads it.
 
-    An older format's file is read as the current one in memory; nothing is written.
     ``ValueError`` for a format that is not read, or a state that does not load.
     """
     return stack_from_json(checkpoint_of(data).fields)

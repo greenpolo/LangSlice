@@ -80,18 +80,3 @@ def test_submit_ends_the_run_whatever_it_holds(images: Path) -> None:
         assert job.state.submitted
     finally:
         job.close()
-
-
-def test_a_job_made_with_the_retired_gate_settings_still_opens(images: Path) -> None:
-    from langslice.job.settings.spec import JobSpec
-
-    job, _tools = the_agent_holds(images)
-    try:
-        old = job.spec.to_dict()
-    finally:
-        job.close()
-    old.setdefault("position", {})["strict_interval"] = True
-    old.setdefault("nonlinear", {})["require_deformation"] = True
-    kept = JobSpec.from_dict(old).to_dict()
-    assert "strict_interval" not in kept.get("position", {})
-    assert "require_deformation" not in kept.get("nonlinear", {})

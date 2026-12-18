@@ -849,9 +849,7 @@ class JobWatcher:
                 method = None
                 if deformation:
                     last = steps[-1] if steps and isinstance(steps[-1], dict) else {}
-                    method = last.get("method") or (
-                        "trace_borders" if last.get("trace") else "fireants_syn"
-                    )
+                    method = last.get("method") or "deformation"
                 self.rows.append(
                     {
                         "order": order,
