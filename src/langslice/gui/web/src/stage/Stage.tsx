@@ -33,13 +33,18 @@ const MANY = 12;
 // The words' regions are outlined on this many tiles at most: on a grid they are too small.
 export const REGION_TILES = 6;
 
-export type Box = { width: number; height: number };
+// What a box's left edge gives to something else (the agent's code and words): no picture
+// goes left of *right* between *top* and *bottom*.
+export type Inset = { top: number; bottom: number; right: number };
+export type Box = { width: number; height: number; taken?: Inset[] };
 type Place = { x: number; y: number };
 type Geometry = { cols: number; width: number; height: number; edge: number; named: boolean; places: Place[] };
 
 // Where n pictures go in the box: one row up to three (in a box wider than tall), else
 // the columns that make them largest; each row centred, the whole block centred.
 export function geometry(n: number, box: Box, aspect = ASPECT): Geometry {
+  const around = box.taken?.length ? aroundTaken(n, box, box.taken, aspect) : null;
+  if (around) return around;
   const width = Math.min(box.width, STAGE_MAX_W), height = box.height;
   const named = n <= 6;
   let best = { cols: 1, w: 0 };
@@ -65,6 +70,54 @@ export function geometry(n: number, box: Box, aspect = ASPECT): Geometry {
     places.push({ x: Math.round(left + (i % best.cols) * (w + GAP)), y: Math.round(top + line * (tileH + GAP)) });
   }
   return { cols: best.cols, width: w, height: h, edge: snapEdge(Math.max(w, h)), named, places };
+}
+
+// Where n pictures go in a box whose left edge is partly taken: the largest pictures whose
+// rows fit, a row beside something taken holding only what fits right of it. The rows
+// share the pictures evenly, each centred in the width it has, the block centred as far
+// down as the rows still hold them all.
+function aroundTaken(n: number, box: Box, taken: Inset[], aspect: number): Geometry | null {
+  const named = n <= 6;
+  const width = Math.min(box.width, STAGE_MAX_W), height = box.height;
+  const nameH = named ? NAME_H : 0;
+  const caps = (w: number, shift: number) => {
+    const tileH = Math.floor(w / aspect) + nameH;
+    const rows: { y: number; from: number; cap: number }[] = [];
+    for (let y = shift; y + tileH <= height; y += tileH + GAP) {
+      const from = Math.min(width, Math.max(0, ...taken.filter(t => y < t.bottom && y + tileH > t.top).map(t => t.right)));
+      rows.push({ y, from, cap: Math.max(0, Math.floor((width - from + GAP) / (w + GAP))) });
+    }
+    return rows;
+  };
+  const holds = (w: number, shift: number) => caps(w, shift).reduce((sum, row) => sum + row.cap, 0) >= n;
+  let lo = 40, hi = Math.floor(Math.min(width, (height - nameH) * aspect));
+  if (n < 1 || hi < lo || !holds(lo, 0)) return null;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (holds(mid, 0)) lo = mid; else hi = mid;
+  }
+  const w = holds(hi, 0) ? hi : lo;
+  const h = Math.floor(w / aspect), tileH = h + nameH;
+  const used = (rows: { cap: number }[]) => {
+    let left = n, count = 0;
+    while (left > 0 && count < rows.length) left -= rows[count++].cap;
+    return count;
+  };
+  const count = used(caps(w, 0));
+  let shift = Math.max(0, Math.floor((height - (count * tileH + (count - 1) * GAP)) / 2));
+  while (shift > 0 && caps(w, shift).slice(0, count).reduce((sum, row) => sum + row.cap, 0) < n) shift = Math.max(0, shift - 4);
+  const rows = caps(w, shift).slice(0, count);
+  const places: Place[] = [];
+  let left = n;
+  rows.forEach((row, r) => {
+    const later = rows.slice(r + 1).reduce((sum, next) => sum + next.cap, 0);
+    const take = Math.min(row.cap, Math.max(Math.ceil(left / (rows.length - r)), left - later));
+    const x0 = row.from + (width - row.from - (take * w + (take - 1) * GAP)) / 2;
+    for (let i = 0; i < take; i++) places.push({ x: Math.round(x0 + i * (w + GAP)), y: Math.round(row.y) });
+    left -= take;
+  });
+  if (places.length < n) return null;
+  return { cols: rows[0]?.cap ?? 1, width: w, height: h, edge: snapEdge(Math.max(w, h)), named, places };
 }
 
 export function Stage({ job, shown, rows, box, onPick, detailed = false }: {

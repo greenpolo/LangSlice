@@ -22,8 +22,7 @@ import { look, lookAway } from '../data/looking';
 import { naturalCompare, useProjects } from '../data/projects';
 import { chooseJob, short, useRun, type Call, type Job, type Progress, type Row } from '../data/run';
 import { agentLabel } from '../panels/start/Agents';
-import { aspectOf } from '../data/pictures';
-import { geometry, REGION_TILES, Stage, useBox, useDirector, type Box } from '../stage/Stage';
+import { REGION_TILES, Stage, useBox, useDirector, type Box, type Inset } from '../stage/Stage';
 import { Icon } from '../ui/Icon';
 import { DUR, EASE_OUT, LAYOUT_SPRING } from '../ui/motion';
 import { DeepZoomStage, type DeepZoomHandle } from '../stage/deepzoom/DeepZoomStage';
@@ -44,13 +43,10 @@ const EDGE = { top: 20, docked: 60, side: 28, bottom: 16, voiceLeft: 24, voiceBo
 // The editor's code (run.css .glass-code): a character's width and a line's height at its
 // font, its padding, and the height of its header and bar.
 const CODE = { charPx: 6.95, linePx: 18.7, padX: 38, wrapIndent: 4, chromeH: 78, minW: 300, maxW: 500, share: 0.34, minH: 132 };
-const ASPECT = 1.35;
-// The layout holds still: the sections change between above the voice and beside it only
-// when the other place shows them this much larger, and while scripts keep coming (one
-// within keepMs of the last) the editor keeps the widest width they had and the choice
-// counts its place even in the gaps between them.
-const STEADY = { gain: 1.25, keepMs: 45000 };
-type Steady = { kind: 'over' | 'beside' | null; width: number; at: number };
+// While scripts keep coming (one within this long of the last) the editor keeps the widest
+// width they had, so the sections beside it hold still.
+const EDITOR_KEEP_MS = 45000;
+type Kept = { width: number; at: number };
 
 export type Shown = { url: string; title: string; caption?: string };
 type Taken = { kind: 'picture'; url: string } | { kind: 'seen'; urls: string[] } | { kind: 'sections' } | { kind: 'section'; id: string } | null;
@@ -267,10 +263,12 @@ function AgentStage({ job, scene, room, onSection, onOutlined }: {
   const rows = useRun(s => s.rows);
   const named = useRun(s => (s.words?.pointed?.regions?.length ?? 0) > 0);
   const wanted = useWanted();
-  const steady = useRef<Steady>({ kind: null, width: 0, at: 0 });
-  const { editor, area, held } = layout(room, scene.editor?.code ?? null, wanted.length, aspectOf(job, wanted, ASPECT), steady.current, scene.now);
-  steady.current = held;
-  const box = useMemo(() => ({ width: Math.max(120, Math.round(area.w)), height: Math.max(120, Math.round(area.h)) }), [area.w, area.h]);
+  const kept = useRef<Kept>({ width: 0, at: 0 });
+  const { editor, area, taken, held } = layout(room, scene.editor?.code ?? null, kept.current, scene.now);
+  kept.current = held;
+  const takenKey = taken.map(t => `${t.top},${t.bottom},${t.right}`).join(';');
+  const box = useMemo<Box>(() => ({ width: Math.max(120, Math.round(area.w)), height: Math.max(120, Math.round(area.h)), taken }),
+    [area.w, area.h, takenKey]);
   const shown = useDirector(job, wanted, rows, box, true);
   const outlined = named && shown.length > 0 && shown.length <= REGION_TILES;
   useEffect(() => { onOutlined(outlined); }, [outlined, onOutlined]);
@@ -291,34 +289,20 @@ function AgentStage({ job, scene, room, onSection, onOutlined }: {
 
 // Where the editor and the sections go. The editor is as wide as its longest line (wrapping
 // past a cap, and never narrower than the scripts just before it) and as tall as its code,
-// above the voice. The sections take the rest: right of the editor, and either the full
-// width above the voice or the full height beside it, whichever shows *n* sections larger,
-// held as *prev* had it unless the other is STEADY.gain larger.
-function layout(room: Room, code: string | null, n: number, aspect: number, prev: Steady, now: number):
-  { editor: Rect | null; area: Rect; held: Steady } {
+// above the voice. The sections take the whole stage but what the editor and the voice
+// take of its left edge: a row beside either starts right of it.
+function layout(room: Room, code: string | null, prev: Kept, now: number):
+  { editor: Rect | null; area: Rect; taken: Inset[]; held: Kept } {
   const top = room.docked ? EDGE.docked : EDGE.top;
   const voiceTop = room.height - EDGE.voiceBottom - room.voice;
   const voiceRight = EDGE.voiceLeft + room.voiceWidth + EDGE.clear;
-  const above = voiceTop - EDGE.clear;
-  const recent = prev.width > 0 && now - prev.at < STEADY.keepMs ? prev.width : 0;
-  const editor = code === null ? null : editorRect(code, room.width, EDGE.side, top, above, recent);
-  const right = room.width - EDGE.side;
-  const places = (editorW: number) => {
-    const left = editorW ? EDGE.side + editorW + EDGE.clear + 8 : EDGE.side;
-    const besideX = Math.max(left, voiceRight);
-    return {
-      over: { x: left, y: top, w: right - left, h: above - top },
-      beside: { x: besideX, y: top, w: right - besideX, h: room.height - EDGE.bottom - top },
-    };
-  };
-  const shown = places(editor?.w ?? 0);
-  const held: Steady = { kind: prev.kind, width: editor ? editor.w : recent, at: editor ? now : prev.at };
-  if (shown.beside.w < 160 || !room.voice) return { editor, area: shown.over, held: { ...held, kind: 'over' } };
-  const size = (r: Rect) => (r.w > 0 && r.h > 0 ? geometry(Math.max(1, n), { width: r.w, height: r.h }, aspect).width : 0);
-  const counted = places(editor?.w ?? recent);
-  const best = size(counted.beside) > size(counted.over) ? 'beside' : 'over';
-  const kind = prev.kind === null || size(counted[best]) > size(counted[prev.kind]) * STEADY.gain ? best : prev.kind;
-  return { editor, area: shown[kind], held: { ...held, kind } };
+  const recent = prev.width > 0 && now - prev.at < EDITOR_KEEP_MS ? prev.width : 0;
+  const editor = code === null ? null : editorRect(code, room.width, EDGE.side, top, voiceTop - EDGE.clear, recent);
+  const area: Rect = { x: EDGE.side, y: top, w: room.width - 2 * EDGE.side, h: room.height - EDGE.bottom - top };
+  const taken: Inset[] = [];
+  if (editor) taken.push({ top: 0, bottom: editor.h + EDGE.clear, right: editor.w + EDGE.clear + 8 });
+  if (room.voice) taken.push({ top: voiceTop - EDGE.clear - top, bottom: area.h, right: voiceRight - EDGE.side });
+  return { editor, area, taken, held: { width: editor ? editor.w : recent, at: editor ? now : prev.at } };
 }
 
 // The editor's place: at the left under the top margin, as wide as its longest line up to a
