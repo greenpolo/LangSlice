@@ -46,9 +46,8 @@ Install BraiAn's extension from the catalog
 [BraiAn for QuPath](https://silvalab.codeberg.page/BraiAn/braian-qupath/).
 For a LangSlice export:
 
-- In BraiAn's script, set `atlasName` to your atlas's name
-  (`"allen_mouse_25um@3.1"`) instead of `"allen_mouse_10um_java"`. Left as it
-  is, the script detects cells but saves no counts.
+- In BraiAn's script, set `atlasName` to the export's atlas name, such as
+  `"allen_mouse_25um@3.1"`.
 - BraiAn needs the pixel size in µm: set it on QuPath's **Image** tab if it
   shows pixels.
 - LangSlice's own project is the folder `brains/<brain>/exports/qupath/`:
