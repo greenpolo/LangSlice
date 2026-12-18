@@ -60,6 +60,13 @@ working copy's size, or the file pixels one of its pixels spans, asks
 `Workspace.working_size`, which reads them from the image file's header and
 decodes nothing.
 
+A workspace keeps in memory the working copies it read last and the channel
+planes it read last (`source_cache`, `channel_cache`), each within a sixteenth
+of this process's share of the machine's memory (`KeptImages`; the share is the
+memory divided among the LangSlice processes that keep caches, 16 GB when the
+system does not say how much it has). The one read last is always kept, and a
+section dropped is read from its file again. The window keeps eight of each.
+
 `job/settings/tool_table.py` lists the tools and what each writes, and
 `verbs/build.py` binds them to the operations; each tool's description is
 data in `verbs/descriptions/` (one module per tool family), which `render.py`
