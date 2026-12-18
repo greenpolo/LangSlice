@@ -559,7 +559,12 @@ def _descend(
     regularizer: Callable[[Any], Any] | None,
     pairs: _Pairs | None,
 ) -> tuple[Any, AffineTransform | None, dict[str, Any]]:
-    """STalign's gradient descent of the energy from the chosen steps."""
+    """STalign's gradient descent of the energy from the chosen steps.
+
+    The velocity takes its plain gradient step here (``torch.optim.SGD``'s own arithmetic, bit for
+    bit): making a torch optimizer imports torch's compiler, a second of every process's first
+    fit.
+    """
     import torch
 
     from langslice.engines.graphs import run_steps
@@ -605,14 +610,14 @@ def _descend(
     sampled_shape = (1, height, width, 2) if dims == 2 else (1, 1, height, width, 3)
     reach = reach.clamp_min(1e-12)
     pixel_weight = torch.full_like(observed, float(method.starting_weight))
-    optimizer = torch.optim.SGD(velocity.parameters(), lr=step)
+    whitened = velocity.whitened_velocity
     field_points = None if pairs is None else tensor(pairs.field_points)[None]
     fixed_points = None if pairs is None else tensor(pairs.fixed_points)
     matched_held = torch.zeros_like(fixed_t)
     energy_held = torch.zeros(2, dtype=dtype, device=device)
 
     def iterate() -> None:
-        optimizer.zero_grad()
+        whitened.grad = None
         placed = points_t
         if method.refit_affine:
             assert moving_to_fixed is not None and from_moving is not None
@@ -654,7 +659,9 @@ def _descend(
         if regularizer is not None:
             energy = energy + regularizer(velocity)
         energy.backward()
-        optimizer.step()
+        assert whitened.grad is not None
+        with torch.no_grad():
+            whitened.add_(whitened.grad, alpha=-step)
         if method.refit_affine:
             assert moving_to_fixed is not None and moving_to_fixed.grad is not None
             with torch.no_grad():
