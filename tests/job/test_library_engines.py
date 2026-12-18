@@ -225,6 +225,50 @@ def test_lddmm_through_the_stages_bends_nearer_the_truth_and_a_zero_taper_keeps_
         assert mean_error_px(held[0].map, truth, inside[SECTION]) == pytest.approx(linear, abs=1e-6)
 
 
+@pytest.mark.parametrize(
+    ("cores", "free_gib", "together"),
+    [
+        (1, 64.0, 1),
+        (8, 64.0, 1),
+        (15, 64.0, 1),
+        (16, 64.0, 2),
+        (32, 64.0, 4),
+        (32, 2.5, 3),
+        (32, 0.5, 1),
+        (16, None, 1),
+    ],
+)
+def test_elastix_fits_as_many_sections_together_as_its_workers(
+    monkeypatch: pytest.MonkeyPatch, cores: int, free_gib: float | None, together: int
+) -> None:
+    """One worker process for each eight of the machine's cores, and beside the first only
+    those the memory free has room for; one fit at a time where the cores hold one worker."""
+    from langslice.engines import elastix as elastix_engine
+
+    monkeypatch.setenv("LANGSLICE_CPU_CORES", str(cores))
+    monkeypatch.setattr(elastix_engine, "free_memory_gib", lambda: free_gib)
+    assert engines.ElastixAffineRegistration().parallel_fits == together
+
+
+@pytest.mark.slow
+def test_elastix_fits_sections_together_in_its_workers_and_matches_one_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On sixteen cores a call's sections are fitted two at once, each in a worker process, and
+    the transforms are the ones fitted in turn."""
+    from langslice.engines import elastix as elastix_engine
+
+    monkeypatch.setenv("LANGSLICE_CPU_CORES", "16")
+    monkeypatch.setattr(elastix_engine, "free_memory_gib", lambda: 64.0)
+    with slab_job(positions=POSITIONS) as job:
+        sections = [job.section(name) for name in POSITIONS]
+        together = elastix(sections)
+        apart = elastix(sections, at_once=1)
+        assert not together.failed and len(together) == len(sections)
+        for alone, beside in zip(apart, together, strict=True):
+            assert np.array_equal(alone.matrix, beside.matrix)
+
+
 @pytest.mark.slow
 def test_lddmm_fits_on_several_threads_each_capture_their_graph_and_match_one_at_a_time() -> None:
     torch = pytest.importorskip("torch")

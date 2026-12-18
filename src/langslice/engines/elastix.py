@@ -28,7 +28,7 @@ from langslice.core.geometry.transforms import AffineTransform, DisplacementFiel
 from langslice.engines.stain import FIT_THREADS, MUTUAL_INFORMATION_BINS, RANDOM_SEED
 from langslice.runtime import executor
 from langslice.runtime.files import scratch_folder
-from langslice.runtime.machine import cpu_cores, global_threads
+from langslice.runtime.machine import cpu_cores, free_memory_gib, global_threads
 from langslice.runtime.slots import turn
 
 if TYPE_CHECKING:
@@ -52,6 +52,19 @@ TRANSFORMS = {
 BENDING_ENERGY = "TransformBendingEnergyPenalty"
 
 ELASTIX_WORKERS = "elastix"
+
+
+@dataclass(frozen=True)
+class _Workers:
+    """Elastix's affine worker processes: one for each ``FIT_THREADS`` of the machine's cores,
+    kept by the calling process. A worker holds about *gib* GiB once it has loaded ITK, so a
+    call fits its sections in the first and in as many more as have that much memory free
+    when it starts."""
+
+    gib: float = 1.1
+
+
+WORKERS = _Workers()
 
 _ITK_ATTRIBUTES = (
     "ParameterObject",
@@ -245,6 +258,15 @@ class ElastixAffineRegistration:
     histogram_bins: int = MUTUAL_INFORMATION_BINS
     random_seed: int = RANDOM_SEED
     parameters: Mapping[str, Any] | None = field(default=None, hash=False)
+
+    @property
+    def parallel_fits(self) -> int:
+        """Sections fitted together, each in a worker process (:class:`_Workers`); one where
+        the fit runs in the calling process."""
+        workers = max(1, cpu_cores() // FIT_THREADS)
+        free_gib = free_memory_gib()
+        more = 0 if free_gib is None else int(free_gib // WORKERS.gib)
+        return min(workers, 1 + more)
 
     def register(
         self,
