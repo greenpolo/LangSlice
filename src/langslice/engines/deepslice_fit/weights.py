@@ -38,9 +38,13 @@ def fetch(url: str, sha256: str, path: Path, *, timeout_s: float) -> Path:
     logger.info("Fetching %s", url)
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(f"{path.name}.{os.getpid()}.part")
-    opened = cast("IO[bytes]", urllib.request.urlopen(url, timeout=timeout_s))
-    with opened as response, partial.open("wb") as out:
-        shutil.copyfileobj(response, out, 1 << 20)
+    try:
+        opened = cast("IO[bytes]", urllib.request.urlopen(url, timeout=timeout_s))
+        with opened as response, partial.open("wb") as out:
+            shutil.copyfileobj(response, out, 1 << 20)
+    except OSError:
+        partial.unlink(missing_ok=True)
+        raise
     fetched = sha256_of(partial)
     if fetched != sha256:
         partial.unlink()
