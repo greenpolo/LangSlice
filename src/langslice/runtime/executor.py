@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, TypeVar
 
 from langslice.runtime import slots
+from langslice.runtime.files import replace_file
 from langslice.runtime.machine import cpu_cores
 from langslice.runtime.processes import (
     LIBRARY_VARIABLE,
@@ -557,6 +558,55 @@ def _read_address() -> tuple[tuple[str, int], bytes] | None:
         return None
 
 
+def _write_address(found: dict[str, Any]) -> None:
+    """Write the service's address file whole, over the one there."""
+    written = _address_file().with_suffix(".tmp")
+    written.write_text(json.dumps(found), encoding="utf-8")
+    with contextlib.suppress(OSError):
+        written.chmod(0o600)
+    replace_file(written, _address_file())
+
+
+class ServiceGpu(NamedTuple):
+    """What the engine service fits on: whether torch *sees* a GPU there, and how many fits run
+    on it at once (:func:`langslice.runtime.slots.gpu_slots`)."""
+
+    seen: bool
+    slots: int
+
+
+def _gpu_here() -> ServiceGpu:
+    import torch
+
+    return ServiceGpu(bool(torch.cuda.is_available()), slots.gpu_slots())
+
+
+def _read_gpu() -> ServiceGpu | None:
+    try:
+        seen, count = json.loads(_address_file().read_text(encoding="utf-8"))["gpu"]
+        return ServiceGpu(bool(seen), int(count))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _ready() -> None:
+    """A task of nothing: it is answered once the service runs tasks."""
+
+
+def service_gpu() -> ServiceGpu | None:
+    """What the engine service fits on, as its address file says, so that a process whose fits
+    run there need not load torch or open the GPU to count them. A service is started when
+    there is none. None where :func:`run` runs a task in this process (the service is switched
+    off or cannot be reached)."""
+    if not switched_on() or _failed_lately():
+        return None
+    found = _read_gpu()
+    if found is None:
+        run(_ready, cost=Cost(cpu=0))
+        found = None if _failed_lately() else _read_gpu()
+    return found
+
+
 def _connect(found: tuple[tuple[str, int], bytes] | None) -> Any:
     if found is None:
         return None
@@ -983,17 +1033,14 @@ def serve() -> None:
     listener = Listener(("127.0.0.1", 0), backlog=SERVICE.backlog, authkey=key)
     host, port = listener.address
     folder().mkdir(parents=True, exist_ok=True)
-    written = _address_file().with_suffix(".tmp")
-    written.write_text(
-        json.dumps({"host": host, "port": port, "key": key.hex(), "pid": os.getpid()}),
-        encoding="utf-8",
-    )
-    with contextlib.suppress(OSError):
-        written.chmod(0o600)
-    written.replace(_address_file())
+    address = {"host": host, "port": port, "key": key.hex(), "pid": os.getpid()}
+    _write_address(address)
     tasks = FairQueue()
     busy, lock = [0], threading.Lock()
-    for _ in range(max(1, slots.gpu_slots())):
+    gpu = _gpu_here()
+    with contextlib.suppress(OSError):
+        _write_address({**address, "gpu": list(gpu)})
+    for _ in range(max(1, gpu.slots)):
         threading.Thread(target=_work, args=(tasks, busy, lock), daemon=True).start()
     last_task = [time.monotonic()]
 

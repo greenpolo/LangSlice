@@ -163,12 +163,12 @@ class Ontology:
         """The regions with voxels in the annotation volume, or with a
         descendant that has some: at a coarser resolution a small region can
         have none, so this belongs to the atlas at its resolution."""
-        from langslice.core.atlas.disk_cache import cached_volume
+        from langslice.core.atlas.disk_cache import cached_volume, unique_values
 
         voxels = cached_volume(
             self.atlas,
             "referenced_ids",
-            lambda: np.unique(np.asarray(self.atlas.annotation)).astype(np.int64),
+            lambda: unique_values(self.atlas.annotation).astype(np.int64),
         )
         held = {int(sid) for sid in np.asarray(voxels).tolist() if int(sid) in self}
         for sid in list(held):

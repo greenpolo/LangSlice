@@ -98,21 +98,49 @@ def read_pixel_size_um(path: str | Path) -> float | None:
 
 def normalize_image(image: Image.Image) -> Image.Image:
     """*image* as 8-bit RGB, the source untouched."""
+    made = _grey_or_rgb(image)
+    return made if made.mode == "RGB" else made.convert("RGB")
+
+
+def _grey_or_rgb(image: Image.Image) -> Image.Image:
+    """*image* as 8-bit grey or RGB, what :func:`normalize_image` makes RGB."""
     mode = image.mode
-    if mode == "RGB":
+    if mode in ("RGB", "L"):
         return image
-
     if mode in ("I", "I;16", "I;16B", "I;32", "F"):
-        arr = np.asarray(image, dtype=np.float32)
-        lo, hi = float(arr.min()), float(arr.max())
-        if hi > lo:
-            arr = (arr - lo) / (hi - lo) * 255.0
-        else:
-            arr = np.zeros_like(arr)
-        gray8 = arr.astype(np.uint8)
-        return Image.fromarray(gray8).convert("RGB")
-
+        return Image.fromarray(_stretched(np.asarray(image)))
     return image.convert("RGB")
+
+
+@dataclass(frozen=True)
+class Stretching:
+    """How a page that is not 8-bit becomes 8-bit: its own minimum to 0 and maximum to 255,
+    in float32, ``band_values`` samples at a time, so that a large page is never held whole
+    as floats."""
+
+    band_values: int = 1 << 20
+
+
+STRETCHING = Stretching()
+
+
+def _stretched(values: np.ndarray) -> np.ndarray:
+    """*values* as 8-bit, stretched from its own range (zeros where it has none)."""
+    out = np.zeros(values.shape, dtype=np.uint8)
+    if not values.size:
+        return out
+    lo = float(np.asarray(values.min()).astype(np.float32))
+    hi = float(np.asarray(values.max()).astype(np.float32))
+    if not hi > lo:
+        return out
+    rows = max(1, STRETCHING.band_values // max(1, values[0].size))
+    for top in range(0, values.shape[0], rows):
+        band = values[top : top + rows].astype(np.float32)
+        band -= lo
+        band /= hi - lo
+        band *= 255.0
+        out[top : top + rows] = band.astype(np.uint8)
+    return out
 
 
 def adaptive_preprocess(image: Image.Image) -> Image.Image:
@@ -153,11 +181,12 @@ def read_working_image(
             full_width = handle.size[0]
             if handle.format == "JPEG":
                 handle.draft("RGB", (max_edge, max_edge))
-            image = normalize_image(handle.copy())
-    if max(image.size) > max_edge:
-        scale = max_edge / float(max(image.size))
-        size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
-        image = image.resize(size, _RESAMPLE_LANCZOS, reducing_gap=3.0)
+            handle.load()
+            image = _working_rgb(handle, max_edge)
+            if image is handle:
+                image = handle.copy()
+    else:
+        image = _working_rgb(image, max_edge)
     return image, full_width / float(image.width)
 
 
@@ -177,6 +206,21 @@ def _working_level(levels: list[Any], min_edge: int, yx: slice) -> Any:
     return chosen
 
 
+def _working_rgb(image: Image.Image, max_edge: int) -> Image.Image:
+    """*image* as 8-bit RGB no longer than *max_edge*. A grey image is downsampled before it
+    is made RGB, which gives the same pixels: each plane of its RGB copy is the grey one."""
+    return normalize_image(_within(_grey_or_rgb(image), max_edge))
+
+
+def _within(image: Image.Image, max_edge: int) -> Image.Image:
+    """*image*, downsampled when it is longer than *max_edge*."""
+    if max(image.size) <= max_edge:
+        return image
+    scale = max_edge / float(max(image.size))
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    return image.resize(size, _RESAMPLE_LANCZOS, reducing_gap=3.0)
+
+
 def _read_tiff_level(path: str | Path, min_edge: int) -> tuple[Image.Image | None, int]:
     """The smallest plain YX / YXS pyramid level at least *min_edge* long."""
     import tifffile
@@ -194,7 +238,7 @@ def _read_tiff_level(path: str | Path, min_edge: int) -> tuple[Image.Image | Non
         array = np.asarray(chosen.asarray())
     if array.ndim == 3 and array.shape[-1] not in (3, 4):
         return None, 0
-    return _page_image(array), full_width
+    return _page_picture(array), full_width
 
 
 def read_pages(path: str | Path) -> list[np.ndarray]:
@@ -207,7 +251,7 @@ def read_pages(path: str | Path) -> list[np.ndarray]:
         if pages:
             return pages
     with Image.open(path) as handle:
-        return [np.asarray(handle.copy())]
+        return [np.asarray(handle)]
 
 
 def page_count(path: str | Path) -> int:
@@ -223,37 +267,40 @@ def page_count(path: str | Path) -> int:
 
 
 def _page_image(page: np.ndarray) -> Image.Image:
+    """One page as 8-bit RGB."""
+    return normalize_image(_page_picture(page))
+
+
+def _page_picture(page: np.ndarray) -> Image.Image:
+    """One page as an 8-bit grey, RGB or RGBA image."""
     array = np.asarray(page)
     if array.dtype == np.bool_:
         array = array.astype(np.uint8) * 255
     if array.ndim == 3 and array.shape[-1] == 1:
         array = array[..., 0]
+    return Image.fromarray(_page_8bit(array))
+
+
+def _page_8bit(array: np.ndarray) -> np.ndarray:
+    """A grey ``(rows, cols)`` or colour ``(rows, cols, 3 or 4)`` page as 8-bit."""
     if array.ndim == 3:
         if array.shape[-1] not in (3, 4):
             raise ValueError(f"Unsupported page shape {array.shape}")
-        if array.dtype != np.uint8:
-            array = _stretch(array.astype(np.float32))
     elif array.ndim != 2:
         raise ValueError(f"Unsupported page shape {array.shape}")
-    elif array.dtype.kind == "u" and array.dtype.itemsize <= 2:
-        array = array.astype(np.uint8 if array.dtype.itemsize == 1 else np.uint16)
-    else:
-        array = array.astype(np.float32)
-    return normalize_image(Image.fromarray(array))
-
-
-def _stretch(array: np.ndarray) -> np.ndarray:
-    lo, hi = float(array.min()), float(array.max())
-    out = (array - lo) / (hi - lo) * 255.0 if hi > lo else np.zeros_like(array)
-    return out.astype(np.uint8)
+    return array if array.dtype == np.uint8 else _stretched(array)
 
 
 def _page_channel(page: np.ndarray) -> np.ndarray:
     """One page as one 8-bit channel (a colour page as its luminance)."""
-    image = _page_image(page)
-    if np.asarray(page).ndim == 3 and np.asarray(page).shape[-1] in (3, 4):
-        return np.asarray(image.convert("L"), dtype=np.uint8)
-    return np.asarray(image, dtype=np.uint8)[..., 0]
+    array = np.asarray(page)
+    if array.ndim == 3 and array.shape[-1] in (3, 4):
+        return np.asarray(_page_image(array).convert("L"), dtype=np.uint8)
+    if array.dtype == np.bool_:
+        array = array.astype(np.uint8) * 255
+    if array.ndim == 3 and array.shape[-1] == 1:
+        array = array[..., 0]
+    return _page_8bit(array)
 
 
 def _blend_channels(
@@ -359,22 +406,45 @@ def working_size(
     Read from the header of a TIFF, PNG or JPEG; None for anything else.
     """
     try:
-        size: tuple[int, int] | None = None
-        full_width = 0
-        if Path(path).suffix.lower() in (".tif", ".tiff"):
-            size, full_width = _tiff_level_size(path, min_edge)
-        if size is None:
-            with Image.open(path) as handle:
-                full_width = handle.size[0]
-                if handle.format == "JPEG":
-                    handle.draft("RGB", (max_edge, max_edge))
-                size = (int(handle.size[0]), int(handle.size[1]))
-        if max(size) > max_edge:
-            scale = max_edge / float(max(size))
-            size = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
-        return size, full_width / float(size[0])
+        size, full_width = _decoded_size(path, min_edge, max_edge)
     except IMAGE_FAILURES:
         return None
+    if max(size) > max_edge:
+        scale = max_edge / float(max(size))
+        size = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
+    return size, full_width / float(size[0])
+
+
+def decoded_pixels(
+    path: str | Path,
+    *,
+    min_edge: int = WORKING_MIN_EDGE,
+    max_edge: int = WORKING_MAX_EDGE,
+) -> int | None:
+    """How many pixels :func:`read_working_image` decodes of *path* before it downsamples them:
+    a pyramid level's, a JPEG's at its draft scale, else the whole file's. Read from the header
+    of a TIFF, PNG or JPEG; None for anything else.
+    """
+    try:
+        (width, height), _full_width = _decoded_size(path, min_edge, max_edge)
+    except IMAGE_FAILURES:
+        return None
+    return width * height
+
+
+def _decoded_size(path: str | Path, min_edge: int, max_edge: int) -> tuple[tuple[int, int], int]:
+    """``((width, height), full width)`` of what :func:`read_working_image` decodes of *path*."""
+    size: tuple[int, int] | None = None
+    full_width = 0
+    if Path(path).suffix.lower() in (".tif", ".tiff"):
+        size, full_width = _tiff_level_size(path, min_edge)
+    if size is None:
+        with Image.open(path) as handle:
+            full_width = handle.size[0]
+            if handle.format == "JPEG":
+                handle.draft("RGB", (max_edge, max_edge))
+            size = (int(handle.size[0]), int(handle.size[1]))
+    return size, full_width
 
 
 def _tiff_level_size(path: str | Path, min_edge: int) -> tuple[tuple[int, int] | None, int]:
