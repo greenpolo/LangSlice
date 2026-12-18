@@ -8,13 +8,7 @@
 
 :::{container} ls-lead
 LangSlice is a set of tools that lets AI agents register brain slices to
-neuroanatomical atlases.
-:::
-
-:::{container} ls-subtext
-Only 2D histological sections for now; 3D volumes may come later. That said,
-modern agents are capable enough that they could probably register a 3D
-volume with LangSlice as it is.
+[neuroanatomical atlases](https://brainglobe.info/documentation/brainglobe-atlasapi/index.html).
 :::
 
 ## Supported agents

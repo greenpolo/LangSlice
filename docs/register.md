@@ -10,8 +10,9 @@ Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org))
 You talk to one agent, the **main agent**, in Claude Code, Antigravity or
 Codex. It sets the project up with you, starts the registration, checks the
 results and exports them. The registration itself is done by **LangSlice
-agents**: [subagents](https://code.claude.com/docs/en/sub-agents) the main agent launches, each registering its brains in its
-own folder, several at once.
+agents**, which are [subagents](https://code.claude.com/docs/en/sub-agents)
+that the main agent spawns. This gives each LangSlice agent a sandbox, a clean
+workspace where it focuses only on registration.
 
 <figure class="ls-diagram">
 <svg class="ls-diagram-wide" viewBox="0 0 640 220" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
@@ -58,14 +59,19 @@ own folder, several at once.
 
 - One TIFF, PNG or JPEG per section, or slides (`.czi`, `.nd2`, `.lif`,
   `.vsi`, `.svs`, `.ndpi`, OME-Zarr, OME-TIFF), or a [QuPath](qupath.md)
-  project. LangSlice converts each section of a slide into its own OME-TIFF
-  in the project folder. The first `.vsi` downloads about 100 MB once.
+  project. Your image files are never changed: LangSlice reads single images
+  where they are, and writes each section of a slide to a new OME-TIFF in the
+  project's `converted/` folder. The first `.vsi` downloads about 100 MB once.
 - Export other formats, such as Leica `.scn`, to OME-TIFF first.
-- Include an anatomy channel (DAPI, Nissl, NeuN).
-- Cell tables (CSV, TSV, Parquet, Xenium, MERSCOPE) or label masks are
-  optional; every cell then gets an atlas position.
+- Set the pixel size (µm per pixel) if the files don't record it; PNG and
+  JPEG never do.
+- (Optional) Name channels based on anatomy (DAPI, Nissl, NeuN).
+- (Optional) Cell tables or segmentations (CSV, TSV, Parquet, Xenium,
+  MERSCOPE) for spatial transcriptomics or other methods.
 
 ## Set up a project
+
+### Option 1: Ask your agent (recommended)
 
 Tell your agent where the images are and what it needs to know, for example:
 
@@ -74,23 +80,21 @@ Set up a LangSlice project for my experiment. The images are in
 ~/exp12/images, one folder per mouse. Put the project in
 ~/exp12/langslice-registrations. Coronal sections of adult C57BL/6
 mice, Allen mouse atlas. Sections are 40 µm thick and every sixth
-one was imaged. DAPI and cFos; only the left hemisphere was scored.
-M14 has torn sections near the end.
+one was imaged. Only the left hemisphere was scored.
 ```
 
 Tell it:
 
 - where the images are, and where the project goes;
 - the species and atlas, and the cutting plane;
-- the section thickness, and the interval or which sections were imaged;
-- the stain, and which hemisphere is marked or was scored;
-- anything wrong with a brain: torn, lost or out-of-order sections;
+- the section thickness, and the interval between imaged sections;
+- which hemisphere is marked or was scored;
 - the pixel size, if the files don't record it (PNG and JPEG never do).
 
 It makes the project and asks for anything missing. Check the brains in the
 window (`langslice gui`), then ask it to register them.
 
-### Or set it up in the window
+### Option 2: Set it up in the window
 
 Run `langslice gui` and choose **New project**. In your experiment or image
 folder, create a new folder (e.g. `my_experiment/langslice-registrations`) and
@@ -159,7 +163,7 @@ a box over what is wrong, type a comment and press `Enter`, then **Copy review
 prompt** and send it to the agent.
 
 ```{image} img/window/review.webp
-:alt: Review of section M14_cFos_s043, with a box drawn on the upper left cortex and the comment "The cortex outline sits outside the tissue here." being typed.
+:alt: Review & export on brain Mouse-01, section s068_102127659 (13 of 24) with its atlas borders, a box drawn on the upper left cortex and the comment "The cortex outline sits outside the tissue here." being typed, the brain's sections listed on the left and the Export panel on the right.
 :class: ls-shot
 :width: 100%
 ```
