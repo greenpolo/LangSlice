@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,12 +21,14 @@ from langslice.core.sections.images import SectionLook
 from langslice.core.sections.reading import IntensityRange, read_pages
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
+from langslice.runtime.machine import io_threads
 
 logger = logging.getLogger(__name__)
 
 FIT_RADIUS = 4
 FIT_EPS = 1e-3
 MARGIN = 3 * FIT_RADIUS
+SOLVE_BAND_PIXELS = 1 << 14
 MAX_READ_PIXELS = 48_000_000
 
 _ROTATIONS = {
@@ -240,6 +243,59 @@ def look_gain(target: np.ndarray, guide: np.ndarray) -> np.ndarray:
     return np.linalg.solve(cov_all, cross_all)
 
 
+def _eliminated(matrix: np.ndarray, right: np.ndarray) -> np.ndarray:
+    """:func:`solve_positive_definite` of one band of rows; numpy's own solve when a pivot of
+    the band is not positive, so its matrices are not all positive definite."""
+    k = matrix.shape[-1]
+    upper = {(i, j): matrix[..., i, j].astype(np.float64) for i in range(k) for j in range(i, k)}
+    rest = [right[..., i, :].astype(np.float64) for i in range(k)]
+    for j in range(k):
+        if not np.all(upper[j, j] > 0.0):
+            return np.linalg.solve(matrix, right)
+        for i in range(j + 1, k):
+            factor = upper[j, i] / upper[j, j]
+            for column in range(i, k):
+                upper[i, column] -= factor * upper[j, column]
+            rest[i] -= factor[..., None] * rest[j]
+    found: list[np.ndarray] = []
+    for i in reversed(range(k)):
+        for column, known in zip(range(k - 1, i, -1), found, strict=True):
+            rest[i] -= upper[i, column][..., None] * known
+        found.append(rest[i] / upper[i, i][..., None])
+    return np.stack(found[::-1], axis=-2).astype(np.float32)
+
+
+def solve_positive_definite(matrix: np.ndarray, right: np.ndarray) -> np.ndarray:
+    """``np.linalg.solve(matrix, right)`` where every pixel's *matrix* is symmetric positive
+    definite: ``(rows, cols, k, k)`` and ``(rows, cols, k, d)`` float32 give ``(rows, cols, k, d)``
+    float32.
+
+    numpy solves float32 systems in float64 and rounds the answer, with one LAPACK call per
+    pixel. This eliminates every pixel of a band of rows at once, in float64 too and without
+    pivoting, which a positive definite matrix does not need. A band is about
+    ``SOLVE_BAND_PIXELS`` pixels, whose planes a core's cache holds, and the bands are solved on
+    the threads the machine opens images with. The two float64 answers agree to about 1e-14 of
+    the largest, so the float32 values are numpy's, but for the few that lie that close to
+    halfway between two float32 values: the next float32 then, mostly among values near zero.
+    """
+    rows, cols = matrix.shape[:2]
+    step = max(1, SOLVE_BAND_PIXELS // max(cols, 1))
+    bands = [slice(start, min(start + step, rows)) for start in range(0, rows, step)]
+
+    def band(at: slice) -> np.ndarray:
+        return _eliminated(matrix[at], right[at])
+
+    threads = min(io_threads(), len(bands))
+    if threads < 2:
+        solved = [band(at) for at in bands]
+    else:
+        with ThreadPoolExecutor(threads, thread_name_prefix="look-fit") as pool:
+            solved = list(pool.map(band, bands))
+    if not solved:
+        return np.empty(right.shape, dtype=np.float32)
+    return np.concatenate(solved, axis=0)
+
+
 def fit_look(
     target: np.ndarray,
     guide: np.ndarray,
@@ -274,7 +330,7 @@ def fit_look(
                 _box(guide[..., i] * target[..., c], radius) - mean_g[..., i] * mean_t[..., c]
             )
     eye = np.eye(k, dtype=np.float32)
-    gain = np.linalg.solve(cov + eps * eye, cross + eps * prior.astype(np.float32))
+    gain = solve_positive_definite(cov + eps * eye, cross + eps * prior.astype(np.float32))
     offset = mean_t - np.einsum("rck,rckd->rcd", mean_g, gain)
     gain = np.stack(
         [
@@ -518,6 +574,7 @@ __all__ = [
     "read_region",
     "section_look_gain",
     "section_pixels",
+    "solve_positive_definite",
     "unorient",
     "window_planes",
     "windowed",
