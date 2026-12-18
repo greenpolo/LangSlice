@@ -772,7 +772,7 @@ QuPath's ABBA extension reads (0.4 for QuPath 0.6, 0.5 for QuPath 0.7):
   entry of each image it already lists.
 
 `<atlas>` is the atlas as ABBA names a BrainGlobe atlas, `<name>@<version>`
-from its metadata (`allen_mouse_25um@1.2`; the name alone without a
+from its metadata (`allen_mouse_25um@3.1`; the name alone without a
 version); `facts["atlas"]` gives it.
 
 - `<atlas>-Ontology.json`, beside each `.qpproj`: ABBA's serialized ontology,

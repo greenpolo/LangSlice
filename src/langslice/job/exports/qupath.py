@@ -9,7 +9,7 @@ every other section goes into a QuPath project of its own, ``exports/qupath/proj
 whose images are the section files.
 
 The files are the ones ABBA's "Export registrations to QuPath project" writes, named for the
-atlas as ABBA names a BrainGlobe atlas, ``<atlas>@<version>`` (``allen_mouse_25um@1.2``):
+atlas as ABBA names a BrainGlobe atlas, ``<atlas>@<version>`` (``allen_mouse_25um@3.1``):
 
 - ``<atlas>-Ontology.json`` beside the ``.qpproj``: the atlas ontology, each region's ``id``,
   ``acronym`` and ``name`` and its colour.
