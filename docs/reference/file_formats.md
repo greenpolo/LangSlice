@@ -757,40 +757,68 @@ pairs, which moves the fitted transform by a fraction of a voxel.
 
 Written only on request, by the window's **Export ‣ QuPath project
 (.qpproj)** or the library's `job.export("qupath")` (`sections`: the section
-ids to write; every placed section when empty). Each placed section's atlas
-regions, as QuPath objects in GeoJSON (`langslice-regions.geojson`, a
-FeatureCollection), go into a QuPath project (QuPath 0.5 to 0.7):
+ids to write; every placed section when empty), `job/exports/qupath.py`.
+Each placed section's atlas regions go into a QuPath project as the files
+ABBA's **Export registrations to QuPath project** writes (ABBA 0.25), which
+QuPath's ABBA extension reads (0.4 for QuPath 0.6, 0.5 for QuPath 0.7):
 
 - a section converted from a QuPath project's image goes back into that
-  project, as `data/<entry id>/langslice-regions.geojson` beside the image's
-  own data;
+  project, in `data/<entry id>/` beside the image's own data;
 - every other section goes into `exports/qupath/project.qpproj`, a QuPath
   project whose images (`serverBuilder` of `builderType` `uri`, no
   `providerClassName` and no `metadata`, so QuPath picks the reader and reads
-  the pixel size from the file) are the section files, each with its regions
+  the pixel size from the file) are the section files, each with its files
   in `exports/qupath/data/<entry id>/`. Written again, the project keeps the
   entry of each image it already lists.
 
-Each project gets `scripts/LangSlice regions.groovy`, which QuPath lists
-under **Automate ‣ Project scripts**: run for the project, it removes the
-annotations of class `LangSlice` from each image, then adds the image's
-`langslice-regions.geojson` (`PathIO.readObjects`).
+`<atlas>` is the atlas as ABBA names a BrainGlobe atlas, `<name>@<version>`
+from its metadata (`allen_mouse_25um@3.1`; the name alone without a
+version); `facts["atlas"]` gives it.
 
-The collection holds one feature: an annotation named after the atlas, of
-class `LangSlice`, outlining every pixel inside the atlas. Its
-`childObjects` are each hemisphere's regions nested as the atlas ontology
-nests them, a region holding its subregions. Every region on the section is
-there with every region above it; each is an annotation named by its acronym,
-`classification` `{"names": ["Left" | "Right", <acronym>], "color": <the
-atlas's RGB>}` (QuPath shows `Left: <acronym>`), `measurements` `ID` and
-`Parent ID` (the atlas ids), `isLocked` true, and a `MultiPolygon` geometry.
-The hemisphere is the animal's, from each pixel's atlas point. The outlines
-are traced on the section's maps on its working-copy grid (the deformation
-included), simplified to 0.75 working pixels, pieces smaller than 4 working
-pixels left out, and scaled to the file's full-resolution pixels: a pixel
-corner of the working grid at `(x, y)` is written at `((x + 0.5) * fx, (y +
-0.5) * fy)`, `fx` and `fy` the file's width and height over the grid's. Rings
-are closed; holes follow their outer ring.
+- `<atlas>-Ontology.json`, beside each `.qpproj`: ABBA's serialized ontology,
+  `{"name": <atlas>, "namingProperty": "acronym", "root": <node>}`, each node
+  `{"id": <id>, "color": [r, g, b, 255], "data": {"name", "acronym", "id"},
+  "children": [<node>, ...]}` with every `data` value text, the regions
+  nested and ordered as the atlas's structures list them. Written again on
+  every export.
+- `data/<entry id>/ABBA-RoiSet-<atlas>.zip`: an ImageJ ROI set, one entry
+  `<name>.roi` per ROI. Each region on the section, with every region above
+  it up to the ontology's root, is one ROI named by its atlas id (`"385"`),
+  holding the region and its subregions on both hemispheres, listed after
+  the region above it (`997` first); then the ROIs `Left` and `Right`, each
+  hemisphere's outline over the whole image (a pixel outside the atlas on the
+  side of the nearest pixel inside), which the extension intersects with each
+  region when it splits them. A ROI in one piece without holes is a polygon
+  ROI with subpixel coordinates; any other is a composite ROI of its pieces
+  and holes (filled even-odd).
+- `data/<entry id>/ABBA-Transform-<atlas>.json`: the section's map from an
+  atlas point (x, y, z the atlas's axes 2, 1 and 0 in millimetres from the
+  centre of its first voxel: for an `asr` atlas left-right, dorsal-ventral,
+  anterior-posterior) to the image's full-resolution pixels (`z` the distance
+  off the section in pixels), as imglib2 transforms in Gson with a `type`
+  each: an `InvertibleRealTransformSequence` (`size`, `realTransform_0`, ...)
+  of one `AffineTransform3D` (`affinetransform3d`, 12 numbers row-packed) for
+  a linear placement; for a deformation, the affine to the section's plane
+  (millimetres along its two orthonormal in-plane axes from the plane's point
+  at pixel `(0, 0)`, and off it), an `InvertibleWrapped2DTransformAs3D` of a
+  `WrappedIterativeInvertibleRealTransform` of a `ThinplateSplineTransform`
+  (`srcPts` the landmarks where the deformation puts them, `tgtPts` where they
+  lie by the linear placement, each `[[x, ...], [y, ...]]` in plane
+  millimetres), and the affine from the plane to the pixels. The spline's
+  landmark pairs are placed as for the ABBA export's warps (to within 5 µm);
+  measured at held-out points on the tissue, a spline more than 10 µm from
+  the deformation anywhere is not written, and the section is listed in
+  `facts["no_transform"]` with the reason. `facts["warp_error_um"]` gives each
+  written spline's median, 99th percentile and largest distance from the
+  deformation.
+
+The outlines are traced on the section's maps on its working-copy grid (the
+deformation included), simplified to 0.75 working pixels, pieces smaller
+than 4 working pixels left out, and scaled to the file's full-resolution
+pixels (QuPath's and ImageJ's: x right, y down from the image's top left
+corner, a pixel one unit): a contour point at working pixel `(x, y)` is
+written at `((x + 0.5) * fx, (y + 0.5) * fy)`, `fx` and `fy` the file's width
+and height over the grid's.
 
 ### `fiji/`
 
@@ -798,8 +826,9 @@ Written only on request, by the window's **Export ‣ Fiji ROI sets (.zip)** or
 the library's `job.export("fiji")` (`sections`: the section ids to write;
 every placed section when empty), `job/exports/fiji.py`.
 `fiji/<name>.zip` (`<name>` as for `sections/<name>/`) is an ImageJ ROI set
-of the section's regions, traced as for `qupath/`, on the pixels of its image
-file at full resolution. Each region of each hemisphere is one ROI, its zip
+of the section's regions, traced as for `qupath/` but per hemisphere (the
+animal's, from each pixel's atlas point), on the pixels of its image file at
+full resolution. Each region of each hemisphere is one ROI, its zip
 entry `<label>.roi` and its name `Left: <acronym>` or `Right: <acronym>`,
 outlined in the atlas colour and listed after the region above it (`root`
 first). A region in one piece without holes is a polygon ROI with subpixel
