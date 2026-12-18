@@ -177,7 +177,8 @@ you take it to, into `brains/<brain>/exports/`:
 
 - **Adjust the registration by hand** in [ABBA](abba.md), QuickNII or
   VisuAlign ([QUINT](quint.md)), or [VERSO](verso.md) from the VisuAlign file.
-- **Analyse** in [QuPath](qupath.md), [Fiji](fiji.md), [napari](napari.md),
+- **Analyse** in [QuPath](qupath.md) (through ABBA's QuPath extension, then
+  BraiAn), [Fiji](fiji.md), [napari](napari.md),
   [PyNutil](quint.md#count-cells-with-pynutil) (the VisuAlign file) or
   [DMC-BrainMap](dmc-brainmap.md). **Region maps** give each section's
   `labels.tif` (region per pixel), `coords.tif` (atlas coordinates per

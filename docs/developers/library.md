@@ -1236,9 +1236,10 @@ is called as the QuPath, Fiji, napari and maps exports write their sections, fro
 - `"quicknii"`, `"visualign"`, `"pynutil"`: both QUINT files and the PNG
   copies they name, in `exports/`; `path` is the file that program opens
   (`"pynutil"`: `visualign.json`).
-- `"qupath"`: each section's atlas regions as QuPath annotations
-  (`sections=[...]`), in the QuPath project the section came from or in
-  `exports/qupath/project.qpproj`.
+- `"qupath"`: each section's atlas regions as ABBA writes them for QuPath's
+  ABBA extension (`sections=[...]`), in the QuPath project the section came
+  from or in `exports/qupath/project.qpproj`; `facts["atlas"]` is the atlas
+  name the extension asks for.
 - `"fiji"`: an ImageJ ROI set per section, `exports/fiji/<name>.zip`, on the
   image file's full-resolution pixels (`sections=[...]`);
   `facts["images"]` maps each set to its image file.

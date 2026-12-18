@@ -239,8 +239,9 @@ class JobHandle:
           (each deformation is named in ``facts["warps_left_out"]``).
           ``channel`` (``dapi``, ``green``, ``n3``, ``cy3``, ``cy5``) and
           ``section_image`` (``preprocessed``, a raw channel or a made image).
-        - ``qupath``: each section's atlas regions as QuPath annotations, in the
-          QuPath project its image came from or in ``exports/qupath/project.qpproj``.
+        - ``qupath``: each section's atlas regions as ABBA writes them for QuPath's
+          ABBA extension, in the QuPath project its image came from or in
+          ``exports/qupath/project.qpproj``.
           ``sections`` (ids; every placed section when empty).
         - ``fiji``: each section's atlas regions as an ImageJ ROI set,
           ``exports/fiji/<name>.zip``. ``sections``.

@@ -23,6 +23,6 @@ subregions are all there, each region before its subregions, so any can be
 measured (**Measure** in the ROI Manager). Each ROI also carries its atlas
 `id`, `parent_id`, `acronym`, `name` and `hemisphere` as ROI properties.
 
-The outlines are the ones the [QuPath](qupath.md) export writes: traced on
-the image LangSlice registered, warp included, and scaled to the image's
-full resolution.
+The outlines are traced as the [QuPath](qupath.md) export's are, per
+hemisphere: on the image LangSlice registered, warp included, and scaled to
+the image's full resolution.
