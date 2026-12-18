@@ -211,3 +211,34 @@ def test_cutting_angles_with_one_sections_position_leave_the_others_where_they_w
     assert held == {"pitch": 2.0, "yaw": 0.0}
     assert after[names[0]] == pytest.approx(before[names[0]] + 0.05)
     assert after[names[1]] == pytest.approx(before[names[1]])
+
+
+def test_a_call_over_candidates_lets_old_partial_folders_go_past_the_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import dataclasses
+    import os
+    import time
+
+    from langslice.engines import candidates
+    from langslice.engines.candidates import fit_each
+
+    with slab_job(positions=POSITIONS) as job:
+        partial = Path(job.folder, "logs", "partial")
+        hour = 3600.0
+        ages = {"oldest": 30 * hour, "older": 20 * hour, "old": 10 * hour, "running": 0.5 * hour}
+        for name, age in ages.items():
+            folder = partial / name
+            folder.mkdir(parents=True)
+            kept = folder / "00000.pkl"
+            kept.write_bytes(b"x" * 1000)
+            moment = time.time() - age
+            os.utime(kept, (moment, moment))
+        monkeypatch.setattr(
+            candidates, "KEPT", dataclasses.replace(candidates.KEPT, most_bytes=2500)
+        )
+        fit_each(job.sections, [(0.1, None)], lambda s, p, _a: s.placed_at(p))
+        left = {path.name for path in partial.iterdir()}
+        assert {"running", "old"} <= left
+        assert not {"older", "oldest"} & left
+        assert len(left - set(ages)) == 1
