@@ -9,6 +9,8 @@ from typing import Any
 
 from langslice.core.workspace import Workspace
 from langslice.job.folder.layout import (
+    JOB_FILE,
+    STATE_FILE,
     JobLayout,
     held_image_folder,
     job_folder_for,
@@ -48,7 +50,7 @@ def find(path: str | os.PathLike[str]) -> Path:
     """
     given = Path(os.path.abspath(os.path.expanduser(os.fspath(path))))
     for folder in (given, job_folder_for(given)):
-        if (folder / "job.json").is_file() and (folder / "state.json").is_file():
+        if (folder / JOB_FILE).is_file() and (folder / STATE_FILE).is_file():
             return folder
     raise NoJob(
         f"No LangSlice job in {given} (neither a job folder nor an image folder "

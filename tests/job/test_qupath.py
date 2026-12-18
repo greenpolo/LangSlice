@@ -10,7 +10,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import cv2
 import numpy as np
@@ -32,7 +31,14 @@ from langslice.job.exports.qupath import (
 from langslice.job.imports.qupath import MICROMETRE, read_qupath_project, uri_path
 from langslice.job.project import propose_brains
 from tests.allen_slab import AllenSlab
-from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, place_affine, slab_job, write_sections
+from tests.slab_job import (
+    PIXEL_SIZE_UM,
+    POSITIONS,
+    jobs_on,
+    place_affine,
+    slab_job,
+    write_sections,
+)
 
 QUPATH_UM = 2.0
 FIRST_ENTRY = 7
@@ -180,14 +186,6 @@ def qupath_job(root: Path) -> Iterator[tuple[Any, Path, dict[str, int]]]:
     """A job on the slab's three sections, listed in a QuPath project as the three series of
     one OME-TIFF and added from it: the job, the QuPath project and each section's entry id."""
     import langslice
-    import langslice.verbs.jobs as jobs
-
-    held = AllenSlab()
-    make_context = jobs.context
-
-    def context_on_held_atlas(*args: Any, **more: Any) -> Any:
-        more["atlas_loader"] = lambda _name: held
-        return make_context(*args, **more)
 
     pngs = root / "pngs"
     write_sections(pngs)
@@ -204,8 +202,7 @@ def qupath_job(root: Path) -> Iterator[tuple[Any, Path, dict[str, int]]]:
     images = section_images([str(project)], root / "converted").images
     sections = {Path(path).name: name for path, name in zip(images, names, strict=True)}
     with (
-        mock.patch.object(jobs, "context", context_on_held_atlas),
-        mock.patch.dict("os.environ", {"HOME": str(root), "USERPROFILE": str(root)}),
+        jobs_on(AllenSlab(), root),
         langslice.create_job(
             Path(images[0]).parent,
             preprocess="none",

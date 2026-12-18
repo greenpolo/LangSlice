@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from langslice.engines.landmarks import landmark_triangulation
 from langslice.job.looking.look import requested_edge, show_result
 from langslice.job.run import Run, pictured
-
-if TYPE_CHECKING:
-    pass
 
 
 def landmark_triangulation_tool(

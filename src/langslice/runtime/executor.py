@@ -493,7 +493,10 @@ def _in_turns(cost: Cost, function: Callable[[_T], _R], item: _T) -> _R:
 
 @dataclass(frozen=True)
 class _Service:
-    """How the service starts, waits and ends."""
+    """How the service starts, waits and ends.
+
+    It looks for idle kept objects and copy workers, and whether it has been idle for
+    *idle_exit_s*, every *check_s* (at most *keep_s*)."""
 
     start_timeout_s: float = 120.0
     idle_exit_s: float = 1800.0
@@ -505,6 +508,7 @@ class _Service:
     connect_pause_s: float = 0.1
     backlog: int = 128
     log_lines: int = 12
+    check_s: float = 30.0
 
 
 SERVICE = _Service()
@@ -1051,7 +1055,7 @@ def serve() -> None:
 
     threading.Thread(target=accept, daemon=True).start()
     while True:
-        if _GPU_LOST.wait(min(SERVICE.keep_s, 30.0)):
+        if _GPU_LOST.wait(min(SERVICE.keep_s, SERVICE.check_s)):
             _end_after_lost_gpu(busy, lock)
             break
         let_go_idle()
@@ -1063,11 +1067,16 @@ def serve() -> None:
         elif time.monotonic() - last_task[0] >= SERVICE.idle_exit_s:
             break
     _COPIES.stop_all()
+    _withdraw_address()
+    listener.close()
+
+
+def _withdraw_address() -> None:
+    """Remove the service's address file when it is this process's, so no caller connects."""
     with contextlib.suppress(OSError):
         found = json.loads(_address_file().read_text(encoding="utf-8"))
         if found.get("pid") == os.getpid():
             _address_file().unlink()
-    listener.close()
 
 
 def _end_after_lost_gpu(busy: list[int], lock: threading.Lock) -> None:
@@ -1075,10 +1084,7 @@ def _end_after_lost_gpu(busy: list[int], lock: threading.Lock) -> None:
     the next caller starts a fresh service, then the tasks still running get *lost_grace_s* to
     send their answers."""
     logger.error("a task lost the engine service's GPU context; the service ends")
-    with contextlib.suppress(OSError):
-        found = json.loads(_address_file().read_text(encoding="utf-8"))
-        if found.get("pid") == os.getpid():
-            _address_file().unlink()
+    _withdraw_address()
     deadline = time.monotonic() + SERVICE.lost_grace_s
     while time.monotonic() < deadline:
         with lock:

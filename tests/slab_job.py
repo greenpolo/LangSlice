@@ -37,6 +37,12 @@ def written_lines(job: Any) -> list[tuple[str, dict[str, Any]]]:
     return lines
 
 
+def registered(job: Any) -> Any:
+    """What a registration is: every section's record and the cutting angles."""
+    state = json.loads(Path(job.folder, "state.json").read_text(encoding="utf-8"))
+    return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
+
+
 def write_numbers(job: Any) -> set[int]:
     """The numbers of the writes that left a history line."""
     return {line["step"] for _, line in written_lines(job)}
@@ -59,23 +65,34 @@ def write_sections(folder: Path) -> None:
 
 
 @contextmanager
+def jobs_on(atlas: Any, home: Path | str) -> Iterator[None]:
+    """Every job opened inside opens *atlas* for its atlas name, with *home* as the
+    user's home folder, so no test reads the user's own atlases or settings."""
+    import langslice.verbs.jobs as jobs
+
+    make_context = jobs.context
+
+    def context_on_held_atlas(*args: Any, **more: Any) -> Any:
+        more["atlas_loader"] = lambda _name: atlas
+        return make_context(*args, **more)
+
+    with (
+        mock.patch.object(jobs, "context", context_on_held_atlas),
+        mock.patch.dict("os.environ", {"HOME": str(home), "USERPROFILE": str(home)}),
+    ):
+        yield
+
+
+@contextmanager
 def slab_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
     """A job on three sections of the Allen slab in a folder of its own, on
     the slab or on *stand_in*, the atlas object the job's atlas name opens."""
     import langslice
-    import langslice.verbs.jobs as jobs
 
     held = AllenSlab() if stand_in is None else stand_in
-    make_context = jobs.context
-
-    def context_on_held_atlas(*args: object, **more: object) -> object:
-        more["atlas_loader"] = lambda _name: held
-        return make_context(*args, **more)
-
     with (
         tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root,
-        mock.patch.object(jobs, "context", context_on_held_atlas),
-        mock.patch.dict("os.environ", {"HOME": root, "USERPROFILE": root}),
+        jobs_on(held, root),
     ):
         folder = Path(root) / "stack"
         write_sections(folder)

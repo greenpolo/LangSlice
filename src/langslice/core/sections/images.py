@@ -225,8 +225,6 @@ def recipe_words(recipe: Mapping[str, Any]) -> str:
     ]
     if recipe.get("n4"):
         parts.append("N4")
-    if recipe.get("denoise"):
-        parts.append("denoise")
     if recipe.get("contrast"):
         low, high = recipe["contrast"]
         parts.append(f"contrast {low:g}-{high:g}")
@@ -244,7 +242,7 @@ def compact_recipe(recipe: Mapping[str, Any]) -> dict[str, Any]:
         "clahe_clip": recipe.get("clahe_clip"),
         "clahe_tiles": recipe.get("clahe_tiles"),
     }
-    for key in ("cells", "cell_kernel_um", "n4", "denoise", "contrast", "gamma", "invert"):
+    for key in ("cells", "cell_kernel_um", "n4", "contrast", "gamma", "invert"):
         if recipe.get(key):
             out[key] = recipe[key]
     return out
@@ -262,11 +260,6 @@ def opening_words(source: Mapping[str, Any]) -> str:
     kind = source.get("opening")
     if kind == "adaptive":
         return "automatic channel weights by tissue coverage, CLAHE clip 4 on 8x8 tiles"
-    if kind == "host":
-        return (
-            "the host's automatic blend: channel weights by tissue coverage, "
-            "CLAHE clip 4 on 8x8 tiles"
-        )
     return "the file as read, in gray, unenhanced"
 
 

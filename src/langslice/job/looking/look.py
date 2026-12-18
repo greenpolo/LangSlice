@@ -21,6 +21,7 @@ from langslice.job.refusal import named_sections
 from langslice.job.views import view_number
 
 if TYPE_CHECKING:
+    from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
     from langslice.job.run import Run
@@ -209,7 +210,7 @@ def _under_registrations(
     mode: str,
     ids: list[str],
     registrations: Mapping[str, Any],
-) -> tuple[Any, list[str], tuple[tuple[str, int, bool], ...]]:
+) -> tuple[Stack, list[str], tuple[tuple[str, int, bool], ...]]:
     """A state copy with each named section under its registration, the ids to draw, the notes."""
     from langslice.job.changing import registrations as ops_registrations
 

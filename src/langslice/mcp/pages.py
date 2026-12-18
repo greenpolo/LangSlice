@@ -97,54 +97,54 @@ def result_blocks(
     fitted, shrunk = fit_reply(items)
     if shrunk is not None:
         if job is not None and isinstance(body, dict):
-            refs = body.get("pictures") or []
-            indexes = [i for i, item in enumerate(fitted) if isinstance(item, bytes)]
-            replacements: dict[int, int] = {}
-            for ref, index in zip(refs, indexes, strict=False):
-                old = job.views.lookup(ref["id"])
-                if old is None:
-                    raise ValueError(f"Returned picture {ref['id']} is not saved")
-                original, delivered = items[index], fitted[index]
-                assert isinstance(original, bytes) and isinstance(delivered, bytes)
-                with (
-                    Image.open(BytesIO(original)) as source,
-                    Image.open(BytesIO(delivered)) as target,
-                ):
-                    recipe = resized_recipe(old.recipe, source.size, target.size)
-                held = Picture.from_jpeg(
-                    delivered,
-                    sections=old.sections,
-                    mode=old.mode,
-                    recipe=recipe,
-                    caption=old.caption or "",
-                    noted={"transport_source_picture": old.seq},
-                )
-                names = job.views.save(
-                    tool=old.tool,
-                    pictures=[held],
-                    arguments={"transport_source_picture": old.seq},
-                )
-                replacements[old.seq] = view_number(names[0])
-
-            def picture_entries(
-                entries: list[dict[str, Any]],
-            ) -> list[dict[str, Any]]:
-                return [
-                    {**entry, "id": replacements.get(entry["id"], entry["id"])} for entry in entries
-                ]
-
-            if refs:
-                body["pictures"] = picture_entries(refs)
-            if body.get("results"):
-                body["results"] = [
-                    {**one, "pictures": picture_entries(one["pictures"])}
-                    if one.get("pictures")
-                    else one
-                    for one in body["results"]
-                ]
+            _save_shrunk(job, body, items, fitted)
             fitted[0] = json.dumps(body, default=str)
         fitted.append(shrunk_note(sum(isinstance(item, bytes) for item in fitted), shrunk))
     return blocks_of(fitted)
+
+
+def _save_shrunk(job: Job, body: dict[str, Any], items: list[Item], fitted: list[Item]) -> None:
+    """Save each picture of *body* as the shrunk bytes the host gets (*fitted*, from *items*) and
+    point *body*'s picture numbers, its rows' included, at the saved copies."""
+    refs = body.get("pictures") or []
+    indexes = [i for i, item in enumerate(fitted) if isinstance(item, bytes)]
+    replacements: dict[int, int] = {}
+    for ref, index in zip(refs, indexes, strict=False):
+        old = job.views.lookup(ref["id"])
+        if old is None:
+            raise ValueError(f"Returned picture {ref['id']} is not saved")
+        original, delivered = items[index], fitted[index]
+        assert isinstance(original, bytes) and isinstance(delivered, bytes)
+        with (
+            Image.open(BytesIO(original)) as source,
+            Image.open(BytesIO(delivered)) as target,
+        ):
+            recipe = resized_recipe(old.recipe, source.size, target.size)
+        held = Picture.from_jpeg(
+            delivered,
+            sections=old.sections,
+            mode=old.mode,
+            recipe=recipe,
+            caption=old.caption or "",
+            noted={"transport_source_picture": old.seq},
+        )
+        names = job.views.save(
+            tool=old.tool,
+            pictures=[held],
+            arguments={"transport_source_picture": old.seq},
+        )
+        replacements[old.seq] = view_number(names[0])
+
+    def picture_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{**entry, "id": replacements.get(entry["id"], entry["id"])} for entry in entries]
+
+    if refs:
+        body["pictures"] = picture_entries(refs)
+    if body.get("results"):
+        body["results"] = [
+            {**one, "pictures": picture_entries(one["pictures"])} if one.get("pictures") else one
+            for one in body["results"]
+        ]
 
 
 PAGE_BYTES = REPLY_BYTES

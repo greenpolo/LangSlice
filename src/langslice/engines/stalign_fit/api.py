@@ -90,11 +90,12 @@ def stalign(
         5.0 if artifact_sd is None else float(artifact_sd),
     )
     held = sections_of(sections)
-    ready = [section for section in held if _refusal(section, fit, landmarks) is None]
+    checked = [(section, _refusal(section, fit, landmarks)) for section in held]
+    ready = [section for section, refusal in checked if refusal is None]
     refused = [
         Failed(section.id, None, None, refusal)
-        for section in held
-        if (refusal := _refusal(section, fit, landmarks)) is not None
+        for section, refusal in checked
+        if refusal is not None
     ]
 
     def stalign_lddmm(section: Section, plane: SlicePlane) -> LDDMMRegistration:

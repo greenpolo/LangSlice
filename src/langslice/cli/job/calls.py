@@ -9,6 +9,7 @@ import subprocess
 import sys
 import textwrap
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -16,12 +17,10 @@ from langslice.cli.job.catalog import (
     CLI_VERBS,
     canonical_verb,
     command_names,
-    describe,
     schema,
 )
 from langslice.cli.job.envelope import (
     EXIT_INTERNAL,
-    EXIT_REFUSED,
     Envelope,
     dumps,
     emit,
@@ -81,7 +80,7 @@ def add_job_parser(
         "job",
         help="One command on a job folder, JSON on stdout (for a coding agent)",
         description="One command on a LangSlice job folder, JSON on stdout. COMMAND is "
-        "status, review-comments, export-maps [--sections NAME ...] [--full-resolution] "
+        "status, machine, review-comments, export-maps [--sections NAME ...] [--full-resolution] "
         "(each with --dry-run, --verbose), or one of:\n\n" + commands,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -110,7 +109,7 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
     except Refusal as refusal:
         envelope = refusal.envelope
     except JobBusy as exc:
-        envelope = Envelope.failure(RefusalCode.BUSY, str(exc), exit=EXIT_REFUSED)
+        envelope = Envelope.failure(RefusalCode.BUSY, str(exc))
     except Exception as exc:
         logger.exception("langslice job %s %s failed", folder, verb)
         envelope = Envelope.failure(
@@ -122,7 +121,7 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
 
 def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
     if HELP_FLAGS & set(rest):
-        return describe(name, folder)
+        return schema(folder, [name])
     if name == "init":
         return init(folder, rest, atlas_loader=atlas_loader)
     if name == "launch":
@@ -204,7 +203,7 @@ def _open(folder: str, *, persist: bool, atlas_loader: Any) -> Opened:
     except NoJob as exc:
         raise Refusal(Envelope.failure(RefusalCode.NOT_FOUND, str(exc))) from exc
     except (FileNotFoundError, ValueError) as exc:
-        raise Refusal(Envelope.failure(RefusalCode.IO_ERROR, str(exc), exit=EXIT_REFUSED)) from exc
+        raise Refusal(Envelope.failure(RefusalCode.IO_ERROR, str(exc))) from exc
 
 
 def call(
@@ -269,7 +268,13 @@ def _command(job_folder: str, verb: str, arguments: dict[str, Any]) -> str:
 
 
 def _run(
-    opened: Any, verb: str, tool: Any, arguments: dict[str, Any], *, dry_run: bool, verbose: bool
+    opened: Opened,
+    verb: str,
+    tool: Callable[..., object],
+    arguments: dict[str, Any],
+    *,
+    dry_run: bool,
+    verbose: bool,
 ) -> Envelope:
     from langslice.job.settings.tool_table import TOOLS
     from langslice.job.views import artifacts as picture_artifacts
@@ -486,18 +491,15 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
             f"The {role} prompt needs the `mcp` package ({exc}); install it in LangSlice's "
             "environment (pip install mcp).",
         )
-    except (FileNotFoundError, ValueError) as exc:
-        return Envelope.failure(RefusalCode.IO_ERROR, str(exc), exit=EXIT_REFUSED)
-    except (OSError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return Envelope.failure(RefusalCode.IO_ERROR, str(exc))
-    made = launches.Launch(role=role, prompt=prompt)
-    saved = launches.save(layout, role, made.prompt)
+    saved = launches.save(layout, role, prompt)
     return Envelope(
         result={
             "role": role,
             "job_folder": str(layout.folder),
             "library": str(library),
-            "prompt": made.prompt,
+            "prompt": prompt,
         },
         artifacts=[{"path": str(saved), "kind": "launch"}],
     )

@@ -18,11 +18,11 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
+from langslice.runtime.machine import GIB
 from langslice.runtime.processes import module_command, start_detached
 
 FOLDER_VARIABLE = "LANGSLICE_MONITOR_FOLDER"
 SWITCH_VARIABLE = "LANGSLICE_MONITOR"
-GIB = 2**30
 
 
 @dataclass(frozen=True)
@@ -479,25 +479,26 @@ def _samples(wait_s: float) -> list[dict[str, Any]]:
         time.sleep(0.25)
 
 
+def _mean(values: list[float | None]) -> float | None:
+    """The mean of the *values* given, to one decimal; None when none is."""
+    kept = [float(v) for v in values if v is not None]
+    return round(sum(kept) / len(kept), 1) if kept else None
+
+
 def _per_minute(samples: list[dict[str, Any]]) -> list[dict[str, Any]]:
     minutes: dict[int, list[dict[str, Any]]] = {}
     for sample in samples:
         minutes.setdefault(int(sample["time"] // 60), []).append(sample)
     rows = []
     for minute, held in sorted(minutes.items()):
-
-        def mean(values: list[float | None]) -> float | None:
-            kept = [float(v) for v in values if v is not None]
-            return round(sum(kept) / len(kept), 1) if kept else None
-
         first = [sample["gpus"][0] if sample["gpus"] else {} for sample in held]
         rows.append(
             {
                 "minute": time.strftime("%H:%M", time.localtime(minute * 60)),
-                "gpu_use_pct": mean([gpu.get("use_pct") for gpu in first]),
-                "gpu_memory_used_gb": mean([gpu.get("memory_used_gb") for gpu in first]),
-                "cpu_pct": mean([sample["cpu_pct"] for sample in held]),
-                "memory_used_gb": mean([sample["memory_used_gb"] for sample in held]),
+                "gpu_use_pct": _mean([gpu.get("use_pct") for gpu in first]),
+                "gpu_memory_used_gb": _mean([gpu.get("memory_used_gb") for gpu in first]),
+                "cpu_pct": _mean([sample["cpu_pct"] for sample in held]),
+                "memory_used_gb": _mean([sample["memory_used_gb"] for sample in held]),
             }
         )
     return rows

@@ -1,7 +1,9 @@
 """Every picture the model was shown, saved in the job folder with its layers.
 
 Per picture, one folder ``<seq>_<tool>[_<mode>]`` (``seq`` zero-padded, one
-number per picture across the job's life):"""
+number per picture across the job's life): under ``sections/<name>/views/`` for a picture
+of one section, else under ``views/``; ``views.jsonl`` indexes them in order.
+"""
 
 from __future__ import annotations
 
@@ -358,7 +360,7 @@ class Shown:
 
 
 class ViewStore:
-    """The job folder's saved pictures (see the module text)."""
+    """The job folder's saved pictures: written on a background thread, read back by number."""
 
     def __init__(self, layout: JobLayout) -> None:
         self.layout = layout

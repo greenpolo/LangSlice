@@ -100,23 +100,14 @@ def mark_damage(
         written = after != (list(record.damaged_regions), record.damage_note)
         if written:
             before = job.snapshot()
-            record.damaged_regions, record.damage_note = (
-                list(after[0]),
-                after[1],
-            )
+            record.damaged_regions, record.damage_note = list(after[0]), after[1]
             job.commit(before)
-
-        result = {
-            "id": record.id,
-            "regions": list(record.damaged_regions),
-            "note": record.damage_note,
-            "damaged": record.damaged,
-            "by_user": by_user,
-            "written": written,
-        }
+        marked = list(record.damaged_regions)
+        kept_note = record.damage_note
+        damaged = record.damaged
     drawn: list[Picture] = []
     failed: dict[str, str] | None = None
-    if picture_edge is not None and record.damaged_regions:
+    if picture_edge is not None and marked:
         try:
             drawn = [
                 damage_picture(
@@ -134,4 +125,13 @@ def mark_damage(
                 "error": RefusalCode.IO_ERROR,
                 "message": f"{exc}; check the section file opens, then try again.",
             }
-    return DamageRegions(**result, pictures=drawn, render_failed=failed)
+    return DamageRegions(
+        id=record.id,
+        regions=marked,
+        note=kept_note,
+        damaged=damaged,
+        by_user=by_user,
+        written=written,
+        pictures=drawn,
+        render_failed=failed,
+    )

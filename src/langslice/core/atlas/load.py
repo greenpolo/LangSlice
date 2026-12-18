@@ -1,3 +1,7 @@
+"""Loading a BrainGlobe atlas once per process, and its voxel planes along a slicing axis."""
+
+from __future__ import annotations
+
 import contextlib
 import os
 import sys

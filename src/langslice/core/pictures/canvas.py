@@ -562,10 +562,9 @@ def canvas_layers(
     )
 
     dark = is_dark_background(shown)
-    layer = str(outlines or "all").strip().lower()
     atlas_lines = (
         []
-        if layer == "none"
+        if outlines == "none"
         else region_outlines(
             atlas, position_mm, depth=look.depth, plane=plane, pitch_deg=pitch_deg, yaw_deg=yaw_deg
         )

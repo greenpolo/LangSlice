@@ -22,6 +22,7 @@ Metric = str | Callable[..., Any]
 ``mean_squares``, or an engine's own name) or a callable the engine calls."""
 
 IDENTITY_TOLERANCE = 1e-9
+"""How far from the identity an index map may be and still read a grid as it is."""
 
 MASK_THRESHOLD = 0.5
 """A mask pixel of this value or more is compared (a weight, or True)."""
@@ -212,7 +213,7 @@ def collapsed(transform: Transform) -> AffineTransform | None:
     if isinstance(transform, CompositeTransform) and all(
         isinstance(step, AffineTransform) for step in transform.transforms
     ):
-        product = AffineTransform.identity(_reads(transform.transforms[0]))
+        product = AffineTransform.identity(_input_axes(transform.transforms[0]))
         for step in transform.transforms:
             product = step @ product
         assert isinstance(product, AffineTransform)
@@ -220,7 +221,8 @@ def collapsed(transform: Transform) -> AffineTransform | None:
     return None
 
 
-def _reads(transform: Transform) -> int:
+def _input_axes(transform: Transform) -> int:
+    """The axes of the points an affine *transform* reads."""
     assert isinstance(transform, AffineTransform)
     return transform.matrix.shape[1] - 1
 

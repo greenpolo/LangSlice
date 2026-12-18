@@ -169,11 +169,8 @@ def held_image_folder(folder: Path, held: dict[str, Any]) -> Path | None:
     """The image folder a ``job.json`` record names, as an absolute path, or None."""
     value = held.get("image_folder")
     if not isinstance(value, str) or not value:
-        value = (
-            (held.get("spec") or {}).get("image_folder")
-            if isinstance(held.get("spec"), dict)
-            else None
-        )
+        spec = held.get("spec")
+        value = spec.get("image_folder") if isinstance(spec, dict) else None
         if not isinstance(value, str) or not value:
             return None
     path = Path(value)
@@ -238,14 +235,9 @@ def section_dirnames(siblings: list[str] | tuple[str, ...]) -> dict[str, str]:
     """Name the folder of every section among the images of one stack."""
     names = sorted({Path(sibling).name for sibling in siblings})
     stems = Counter(Path(name).stem.casefold() for name in names)
-    raw: dict[str, str] = {}
-    for name in names:
-        stem = Path(name).stem
-        if stems[stem.casefold()] > 1:
-            raw[name] = name
-        else:
-            raw[name] = stem
-
+    raw = {
+        name: name if stems[Path(name).stem.casefold()] > 1 else Path(name).stem for name in names
+    }
     bases = {name: _windows_name(_safe(text)) for name, text in raw.items()}
     order = sorted(names, key=lambda name: (bases[name] != raw[name], name))
     return _distinct(order, bases)
@@ -516,11 +508,10 @@ KEPT_AT_6 = KeptAtSix()
 
 def kept_facts(frozen: Mapping[str, Any]) -> list[str]:
     """The facts a format-5 ``frozen`` mapping stands for, in :attr:`KeptAtSix.words` order."""
-    named = dict(KEPT_AT_6.words)
     facts: list[str] = []
     for key, held in frozen.items():
         props = [
-            named[name] for name, _w in KEPT_AT_6.words if isinstance(held, list) and name in held
+            words for name, words in KEPT_AT_6.words if isinstance(held, list) and name in held
         ]
         if not props:
             continue

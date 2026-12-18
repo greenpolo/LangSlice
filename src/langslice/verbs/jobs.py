@@ -80,10 +80,6 @@ class Opened:
         self.job.close()
 
 
-def _opened(job: Job, door: str) -> Opened:
-    return Opened(job, door=door)
-
-
 def open_folder(
     path: str | os.PathLike[str],
     *,
@@ -103,7 +99,7 @@ def open_folder(
     job = Job.load(spec, ctx, folder=folder, persist=persist)
     if persist:
         write_card(job.layout)
-    return _opened(job, door)
+    return Opened(job, door=door)
 
 
 def create(
@@ -122,7 +118,7 @@ def create(
     ctx = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
     job = Job.open(spec, ctx, folder=folder)
     write_card(job.layout)
-    return _opened(job, door)
+    return Opened(job, door=door)
 
 
 def with_registration(

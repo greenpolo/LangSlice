@@ -38,10 +38,22 @@ from langslice.core.stack.record_fields import (
 
 logger = logging.getLogger(__name__)
 
-MIN_FLAG_AREA_MM2 = 0.02
-FOLD_FRACTION_LIMIT = 0.001
-OUTSIZED_MAX_FRACTION = 0.1
-OUTSIZED_MEDIAN_MM = 0.6
+
+@dataclass(frozen=True)
+class FlagLimits:
+    """Where a fit's report raises a flag, for the adult mouse brain (areas and lengths scale
+    with the atlas's brain size): a region placed over less than *min_region_area_mm2* raises
+    none; FOLDS above *fold_fraction* of the footprint folded; DISPLACEMENT_OUTSIZED when the
+    largest displacement passes *outsized_max_fraction* of the tissue's extent or the median
+    passes *outsized_median_mm*. Rough biological defaults, reported and never enforced."""
+
+    min_region_area_mm2: float = 0.02
+    fold_fraction: float = 0.001
+    outsized_max_fraction: float = 0.1
+    outsized_median_mm: float = 0.6
+
+
+FLAG_LIMITS = FlagLimits()
 
 RECORD_VERSION = 3
 _RECORD_KEYS = (
@@ -115,8 +127,8 @@ def displacement_report(
     )
     largest = float(magnitude.max()) if magnitude.size else 0.0
     median = float(np.median(magnitude)) if magnitude.size else 0.0
-    max_limit = OUTSIZED_MAX_FRACTION * extent_mm
-    median_limit = OUTSIZED_MEDIAN_MM * brain_scale
+    max_limit = FLAG_LIMITS.outsized_max_fraction * extent_mm
+    median_limit = FLAG_LIMITS.outsized_median_mm * brain_scale
     return {
         "max_mm": largest,
         "median_mm": median,
@@ -179,7 +191,7 @@ def diagnose(
     jac_sum = np.bincount(index_warped[valid], weights=jacobian[valid], minlength=len(ids))
     placed_count = np.bincount(np.searchsorted(ids, placed)[placed != 0], minlength=len(ids))
     pixel_mm2 = mm_per_px**2
-    min_flag_area_mm2 = MIN_FLAG_AREA_MM2 * brain_scale**2
+    min_flag_area_mm2 = FLAG_LIMITS.min_region_area_mm2 * brain_scale**2
     regions: list[dict[str, Any]] = []
     flags: list[dict[str, Any]] = []
     for k, uid in enumerate(int(i) for i in ids):
@@ -216,9 +228,13 @@ def diagnose(
                     "ventricle": ventricle,
                 }
             )
-    if fold_fraction > FOLD_FRACTION_LIMIT:
+    if fold_fraction > FLAG_LIMITS.fold_fraction:
         flags.append(
-            {"code": FitFlag.FOLDS, "fold_fraction": fold_fraction, "limit": FOLD_FRACTION_LIMIT}
+            {
+                "code": FitFlag.FOLDS,
+                "fold_fraction": fold_fraction,
+                "limit": FLAG_LIMITS.fold_fraction,
+            }
         )
     displacement = displacement_report(
         field_mm if base_field_mm is None else field_mm - base_field_mm,
@@ -253,8 +269,8 @@ def diagnose(
         "flags": flags,
         "thresholds": {
             "min_flag_area_mm2": min_flag_area_mm2,
-            "fold_fraction": FOLD_FRACTION_LIMIT,
-            "outsized_max_fraction": OUTSIZED_MAX_FRACTION,
+            "fold_fraction": FLAG_LIMITS.fold_fraction,
+            "outsized_max_fraction": FLAG_LIMITS.outsized_max_fraction,
             "outsized_median_mm": displacement["median_limit_mm"],
         },
         "note": "Reported, never enforced; thresholds are rough biological defaults.",
@@ -274,6 +290,7 @@ def placement_json(placement: Placement, mm_per_px: float) -> dict[str, Any]:
 
 
 def placement_from_json(value: JsonObject) -> tuple[Placement, float]:
+    """``(placement, section mm per pixel)`` of what :func:`placement_json` wrote."""
     mm_per_px = number_at(value, "section_mm_per_px")
     plane = SlicePlane(
         number_at(value, "position_mm"), number_at(value, "pitch_deg"), number_at(value, "yaw_deg")
@@ -317,6 +334,7 @@ class DeformableRecord:
             self.weights = np.asarray(self.weights).astype(np.float16)
 
     def metadata(self) -> dict[str, Any]:
+        """The record's ``record.json``: everything but its arrays."""
         meta: dict[str, Any] = {
             "version": RECORD_VERSION,
             "step": self.step,

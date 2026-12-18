@@ -3,7 +3,7 @@
 ``docs/reference/file_formats.md`` describes every field. ``state.json`` stays the
 job's one working source; what is written here is derived from it, in
 public units, for scripts and other programs, and is never read back as
-input:"""
+input."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ import numpy as np
 
 import langslice
 from langslice.core.jsonable import to_jsonable
-from langslice.core.maps.section_maps import placement_problem, section_frame
+from langslice.core.maps.section_maps import placement_problem, scale_problem, section_frame
 from langslice.core.maps.section_maps import section_maps as compute_maps
 from langslice.core.refusal import RefusalCode
 from langslice.core.stack.record_store import applied
@@ -201,12 +201,6 @@ def section_entry(
     atlas: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """One section of ``registration.json``."""
-    from langslice.core.maps.section_maps import (
-        placement_problem,
-        scale_problem,
-        section_frame,
-    )
-
     folder = layout.section_dir(record.id)
     entry: dict[str, Any] = {
         "id": record.id,
@@ -243,11 +237,7 @@ def section_entry(
         entry["mapping"] = (
             "linear" if record.transform else "linear (identity in-plane: no transform written)"
         )
-    if (
-        frame is not None
-        and entry["parameters"]["deformation"] is not None
-        and entry["parameters"]["deformation"]["kind"] == "residual"
-    ):
+    if frame is not None and entry["parameters"]["deformation"] is not None:
         entry["mapping"] = "linear + residual"
     entry["problem"] = problem
     entry["parameters_digest"] = digest(

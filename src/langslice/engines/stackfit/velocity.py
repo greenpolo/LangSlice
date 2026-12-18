@@ -98,7 +98,8 @@ class _StripedFlow(torch.autograd.Function):
     Between reads the sets are held as :func:`_sets` lays them out, each component a contiguous
     row: on the CPU an operation between points stored ``(x, y)`` by ``(x, y)`` and a bound of two
     numbers loops two elements at a time, seven times slower than over a row, and those
-    operations were more of a CPU flow than its reads. Every number is computed as before.
+    operations were more of a CPU flow than its reads. Each point's numbers are those of the
+    unstriped flow.
     """
 
     @staticmethod
@@ -415,10 +416,7 @@ class VelocityField(torch.nn.Module):
             held = displacement.detach().double().cpu().numpy()
             return Image.from_spacing(np.moveaxis(held, 0, -1), spacing, origin)
 
-        unit = self.unit_um.detach().double().cpu().numpy()
-        to_um = AffineTransform(np.diag([*unit, 1.0]))
-        held = to_um if frame is None else to_um @ frame
-        assert isinstance(held, AffineTransform)
+        held = self._to_um(frame)
         field = DisplacementField(image(forward), image(backward))
         return held.inverse() @ field @ held
 
@@ -429,16 +427,20 @@ class VelocityField(torch.nn.Module):
         :class:`VelocityTransform` of the field's own points, or of the points the
         affine *frame* takes to them and brings back.
         """
-        unit = self.unit_um.detach().double().cpu().numpy()
-        to_um = AffineTransform(np.diag([*unit, 1.0]))
-        held = to_um if frame is None else to_um @ frame
-        assert isinstance(held, AffineTransform)
         return VelocityTransform(
             self.velocity()[index].detach().double().cpu().numpy(),
             tuple(float(v) for v in self.low_um.detach().cpu()),
             tuple(float(v) for v in self.high_um.detach().cpu()),
-            held,
+            self._to_um(frame),
         )
+
+    def _to_um(self, frame: AffineTransform | None) -> AffineTransform:
+        """The affine from the points (after *frame*, when given) to the field's micrometres."""
+        unit = self.unit_um.detach().double().cpu().numpy()
+        to_um = AffineTransform(np.diag([*unit, 1.0]))
+        held = to_um if frame is None else to_um @ frame
+        assert isinstance(held, AffineTransform)
+        return held
 
 
 class VelocityTransform(Transform):

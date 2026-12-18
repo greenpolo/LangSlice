@@ -79,6 +79,7 @@ def transform_entry(transform: StoredAffine | None) -> dict[str, Any] | None:
 
 
 def angles_dict(section: SectionRecord) -> dict[str, float]:
+    """A row's ``cutting_angles_deg``: the section's ``{"pitch", "yaw"}``."""
     pitch, yaw = section.angles
     return {"pitch": pitch, "yaw": yaw}
 

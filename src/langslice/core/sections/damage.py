@@ -23,6 +23,7 @@ from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.sections.mask_shapes import Hatch, hatched
 from langslice.core.space import Plane
 
 if TYPE_CHECKING:
@@ -32,10 +33,7 @@ if TYPE_CHECKING:
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
-HATCH_COLOR = (255, 64, 160)
-HATCH_SPACING_PX = 9
-HATCH_WIDTH_PX = 2
-HATCH_ALPHA = 0.8
+DAMAGE_HATCH = Hatch(colour=(255, 64, 160), spacing_px=9, width_px=2, alpha=0.8)
 
 
 def entry_key(entry: str | int) -> tuple[str, str | None]:
@@ -174,12 +172,7 @@ class DamageHatch:
 
     def paint(self, image: Image.Image, frame: Frame) -> None:
         mask = marked_area(self.ws, self.record, frame, image.size)
-        pixels = np.asarray(image.convert("RGB"), dtype=np.float32).copy()
-        rows, cols = np.indices(mask.shape)
-        lines = mask & (((rows + cols) % HATCH_SPACING_PX) < HATCH_WIDTH_PX)
-        ink = np.asarray(HATCH_COLOR, dtype=np.float32)
-        pixels[lines] = pixels[lines] * (1.0 - HATCH_ALPHA) + ink * HATCH_ALPHA
-        image.paste(Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), mode="RGB"))
+        image.paste(hatched(image, mask, DAMAGE_HATCH))
 
 
 def beside(left: Image.Image, right: Image.Image) -> Image.Image:

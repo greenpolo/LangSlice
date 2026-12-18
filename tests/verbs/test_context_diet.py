@@ -1,4 +1,4 @@
-"""Replies that said the same thing every call now say it once."""
+"""A reply says once what would be the same on every call."""
 
 from __future__ import annotations
 

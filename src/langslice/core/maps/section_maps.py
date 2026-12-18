@@ -239,11 +239,7 @@ def placement_problem(state: Stack, section: SectionRecord) -> str | None:
         return None
     if transform.stale:
         return "the stored transform is marked stale"
-    params = transform.params
-    try:
-        values = np.asarray(params, dtype=np.float64)
-    except (TypeError, ValueError):
-        return "the stored transform has no six numbers"
+    values = np.asarray(transform.params, dtype=np.float64)
     if values.shape != (6,) or not np.isfinite(values).all():
         return "the stored transform has no six numbers"
     return None

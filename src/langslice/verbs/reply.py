@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from PIL import Image
 
@@ -12,6 +13,19 @@ REPLY_BYTES = 680_000
 TEXT_ROOM = 8_000
 
 Item = str | bytes
+
+
+@dataclass(frozen=True)
+class Shrinking:
+    """How :func:`fit_reply` shrinks the pictures of a reply past its budget: all together, each
+    round to ``scale_per_round`` of their size and re-encoded; a picture whose long edge is
+    ``min_edge_px`` or less is left as it is."""
+
+    scale_per_round: float = 0.8
+    min_edge_px: int = 32
+
+
+SHRINKING = Shrinking()
 
 
 def strip_bytes(reply_bytes: int = REPLY_BYTES) -> int:
@@ -44,7 +58,7 @@ def fit_reply(
     budget: int = REPLY_BYTES,
 ) -> tuple[list[Item], tuple[int, int] | None]:
     """*items* within *budget* bytes: as they are when they fit, else every picture shrunk
-    together (0.8 a round, re-encoded) until they do. Returns the items and, when shrunk,
+    together (:class:`Shrinking`) until they do. Returns the items and, when shrunk,
     ``(largest long edge before, after)``. ``ValueError`` when the texts alone pass the budget.
     """
     import io
@@ -64,10 +78,13 @@ def fit_reply(
             if isinstance(item, str):
                 continue
             with Image.open(io.BytesIO(item)) as image:
-                if max(image.size) <= 32:
+                if max(image.size) <= SHRINKING.min_edge_px:
                     continue
                 picture = image.convert("RGB")
-            picture.thumbnail((max(1, int(picture.width * 0.8)), max(1, int(picture.height * 0.8))))
+            scale = SHRINKING.scale_per_round
+            picture.thumbnail(
+                (max(1, int(picture.width * scale)), max(1, int(picture.height * scale)))
+            )
             out[index] = encode_jpeg(picture)
             changed = True
         if not changed:

@@ -211,7 +211,8 @@ class ProjectWatch:
 
         The change is the window's own, so it is not marked. When the main agent wrote the file in
         between (:class:`StaleProject`), the edit is applied again, up to :data:`WRITE_TRIES` times.
-        ``ValueError`` when the file cannot be read, *edit* refuses, or the file kept changing.
+        ``FileNotFoundError`` when the file holds no readable project, :class:`StaleProject` when
+        it kept changing; what *edit* raises passes through.
         """
         with self.lock:
             for _ in range(WRITE_TRIES):

@@ -11,7 +11,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import cv2
 import numpy as np
@@ -26,7 +25,7 @@ from langslice.gui.server import GuiServer
 from langslice.gui.watch.jobs import JobList
 from langslice.job.exports.exporter import Progress, Written
 from tests.allen_slab import AllenSlab
-from tests.slab_job import PIXEL_SIZE_UM, write_sections
+from tests.slab_job import PIXEL_SIZE_UM, jobs_on, write_sections
 
 ENLARGED = 24
 
@@ -52,19 +51,11 @@ class Served:
 @pytest.fixture(scope="module")
 def served() -> Iterator[Served]:
     import langslice
-    import langslice.verbs.jobs as jobs
 
     atlas = AllenSlab()
-    make_context = jobs.context
-
-    def context_on_slab(*args: Any, **kwargs: Any) -> Any:
-        kwargs["atlas_loader"] = lambda _name: atlas
-        return make_context(*args, **kwargs)
-
     with (
         tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root,
-        mock.patch.object(jobs, "context", context_on_slab),
-        mock.patch.dict("os.environ", {"HOME": root, "USERPROFILE": root}),
+        jobs_on(atlas, root),
     ):
         folder = Path(root) / "stack"
         write_sections(folder)

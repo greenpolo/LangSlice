@@ -20,18 +20,12 @@ from hypothesis import strategies as st
 import langslice
 from langslice.job import review
 from langslice.job.folder.layout import JobLayout
-from tests.slab_job import POSITIONS, slab_job
+from tests.slab_job import POSITIONS, registered, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
 FEW = settings(max_examples=8, deadline=None, suppress_health_check=list(HealthCheck))
 SOME = settings(max_examples=40, deadline=None)
-
-
-def registered(job: Any) -> Any:
-    """What a registration is: every section's record and the cutting angles."""
-    state = json.loads(Path(job.folder, "state.json").read_text(encoding="utf-8"))
-    return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
 
 
 section_names = st.sampled_from(SECTIONS)

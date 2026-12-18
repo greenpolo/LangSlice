@@ -1,4 +1,4 @@
-"""What the agents tripped on in the behaviour study, each now taken in stride."""
+"""What the agents tripped on in the behaviour study, each taken in stride."""
 
 from __future__ import annotations
 

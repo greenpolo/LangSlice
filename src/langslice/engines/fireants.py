@@ -31,6 +31,7 @@ from langslice.core.geometry.registration import (
     per_channel,
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
+from langslice.engines.channels import METRICS
 from langslice.engines.devices import AUTO, parallel_fits, resolve_device
 from langslice.engines.stain import (
     FIT_THREADS,
@@ -42,7 +43,6 @@ from langslice.runtime.slots import gpu_turn, on_gpu, release_cached_gpu_memory,
 
 logger = logging.getLogger(__name__)
 
-METRICS = ("mutual_information", "local_correlation", "mean_squares")
 MASKED_LOSS = "masked_custom"
 TOTAL_SIGMA_FRACTION = 0.25
 """The total field's smoothing as a share of the update's (``smoothness_um``)."""
