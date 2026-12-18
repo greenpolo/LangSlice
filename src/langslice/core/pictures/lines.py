@@ -32,10 +32,10 @@ def border_words(core: str) -> str:
     return f"{core}, {casing_of(core)}-edged"
 
 
-def _lab(rgb: np.ndarray) -> np.ndarray:
-    return cv2.cvtColor(np.ascontiguousarray(rgb, dtype=np.uint8), cv2.COLOR_RGB2LAB).astype(
-        np.float64
-    )
+def _lightness(rgb: np.ndarray) -> np.ndarray:
+    """The L of OpenCV's 8-bit Lab of *rgb*, 0 to 255, float64."""
+    lab = cv2.cvtColor(np.ascontiguousarray(rgb, dtype=np.uint8), cv2.COLOR_RGB2LAB)
+    return lab[..., 0].astype(np.float64)
 
 
 def pick_border_core(rgb: np.ndarray, coverage: np.ndarray) -> str:
@@ -46,7 +46,7 @@ def pick_border_core(rgb: np.ndarray, coverage: np.ndarray) -> str:
     total = float(weights.sum())
     if total <= 0:
         return "black"
-    lightness = _lab(rgb[..., :3])[..., 0] * (100.0 / 255.0)
+    lightness = _lightness(rgb[..., :3]) * (100.0 / 255.0)
     mean = float((lightness * weights).sum() / total)
     return "black" if mean >= CORE_LIGHTNESS_SPLIT else "white"
 
@@ -127,11 +127,22 @@ def lay_cased(
     casing: np.ndarray,
     alpha: float = 1.0,
 ) -> None:
-    """The cased line laid on *canvas* (uint8, in place) from its coverage, faint if *alpha* < 1."""
+    """The cased line laid on *canvas* (uint8, in place) from its coverage, faint if *alpha* < 1.
+
+    Only the pixels a line or its casing covers are blended: a pixel neither covers comes out
+    of the blend as it went in, and a line covers a few in a hundred of a picture's pixels.
+    """
+    rows, cols = np.nonzero((casing != 0) | (line != 0))
+    if not len(rows):
+        return
     blended = composite_cased(
-        canvas.astype(np.float32), core, casing=casing, line=line, alpha=alpha
+        canvas[rows, cols].astype(np.float32),
+        core,
+        casing=casing[rows, cols],
+        line=line[rows, cols],
+        alpha=alpha,
     )
-    canvas[:] = np.rint(blended).astype(np.uint8)
+    canvas[rows, cols] = np.rint(blended).astype(np.uint8)
 
 
 def draw_polys(
