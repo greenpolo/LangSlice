@@ -57,10 +57,11 @@ For a LangSlice export:
 ## Read the counts with braian
 
 Follow BraiAn's [Data preparation](https://silvalab.codeberg.page/BraiAn/read_qupath_data/).
-In its configuration, list your brains by name under `groups`, and under
-`qupath: files:` set `output` to the LangSlice project's `brains` folder,
-`results_subdir` to `exports/qupath/results`, `exclusions_subdir` to
-`exports/qupath/regions_to_exclude` and the results suffix to `_regions.tsv`.
+In its configuration, list your brains by name under `groups`; under
+`qupath: files: dirs:` set `output` to the LangSlice project's `brains`
+folder, `results_subdir` to `exports/qupath/results` and `exclusions_subdir`
+to `exports/qupath/regions_to_exclude`; and set `suffix: results:` to
+`_regions.tsv`.
 braian 1.0.5 expects ABBA's `allen_mouse_10um_java` atlas, so give its
 ontology your atlas's name before reading:
 
