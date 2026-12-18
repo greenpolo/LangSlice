@@ -57,6 +57,9 @@
   --stage-line: var(--tract);
   --stage-focus: var(--focus);
 
+  --glass-shadow: 0 18px 46px rgb(0 0 0 / 0.26);
+  --bubble-shadow: 0 8px 26px rgb(0 0 0 / 0.2);
+
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", "Helvetica Neue",
     Roboto, Arial, sans-serif;
   --serif: "Sitka Text", "Iowan Old Style", Charter, "Bitstream Charter", Cambria, Georgia, serif;
@@ -116,6 +119,8 @@
   --stage-text: #68686d;
   --stage-line: #b4b4af;
   --stage-focus: #4f5bb5;
+  --glass-shadow: 0 10px 30px rgb(24 24 40 / 0.11);
+  --bubble-shadow: 0 5px 16px rgb(24 24 40 / 0.08);
 }
 
 html {

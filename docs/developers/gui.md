@@ -189,12 +189,14 @@ little else.
   before it names any and once it has submitted. Between calls, the sections
   its words name. A set stays at least 2.4 s (a grid 4 s) before the next.
   The sections take the full width above the agent's words, or the full height
-  beside them, whichever shows them larger.
+  beside them, whichever shows them larger; they keep their place until the
+  other shows them a quarter larger, and while scripts keep coming (one within
+  45 s of the last) the choice counts the editor's place even between them.
 - **The editor.** While the agent runs one of its own scripts, or writes or
   changes a file, a glass editor opens on the left with the code (a change as
   its removed and added lines) and moves the sections to the right. It is as
   wide as the code's longest line, up to a third of the stage (longer lines
-  wrap), and as tall as the code. It closes 12 s after the script ends, so a
+  wrap), never narrower than the scripts just before it, and as tall as the code. It closes 12 s after the script ends, so a
   run of scripts keeps it open. A script the agent moved on from while it runs
   (6 s after it began) leaves the editor for a pill.
 - **The bubble** at the bottom left holds the agent's latest words and how
