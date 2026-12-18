@@ -38,7 +38,9 @@ Node. The user's page is `docs/developers/gui.md`.
   exports.
 - `web/src/`: `data/` (the polled stores, `run.ts` for jobs and `projects.ts`
   for projects, and the picture loader), `ui/`
-  (controls, motion, the sheet dialog, the window's CSS), `stage/` (what the views share: the
+  (controls, motion, the sheet dialog, the window's CSS, and `liquid-glass/`: the GlassCard of
+  Liquid Glass UI, MIT, copied in with its WebGL2 engine unchanged and its injected rules
+  moved to `glass.css`), `stage/` (what the views share: the
   section pictures, the grid of a brain's sections, and `deepzoom/`, the deep-zoom stage: a
   framework-free engine (WebGL2 tiles, camera, gestures, the border rings packed in a worker
   and stroked as vectors, the region under the pointer) and its React wrapper

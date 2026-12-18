@@ -24,6 +24,8 @@ import { chooseJob, short, useRun, type Call, type Job, type Progress, type Row 
 import { agentLabel } from '../panels/start/Agents';
 import { REGION_TILES, Stage, useBox, useDirector, type Box, type Inset } from '../stage/Stage';
 import { Icon } from '../ui/Icon';
+import { GlassCard } from '../ui/liquid-glass/glass-card';
+import { followGlass, type GlassOptics } from '../ui/liquid-glass/glass-layer';
 import { DUR, EASE_OUT, LAYOUT_SPRING } from '../ui/motion';
 import { DeepZoomStage, type DeepZoomHandle } from '../stage/deepzoom/DeepZoomStage';
 import { useSectionTiles } from '../stage/sectionTiles';
@@ -100,6 +102,7 @@ export function RunView({ taken, onTake, onPictures }: {
     return () => window.removeEventListener('keydown', key);
   }, [sheet, taken, take]);
   useEffect(() => lookAway, []);
+  useGlassBackdrop(stage);
   const band = useMost(voice?.height ? Math.max(VOICE_FLOOR, voice.height) : 0);
   const reach = useMost(voice?.width ?? 0);
   const docked = useProjects(s => Object.keys(s.view?.project?.agents ?? {}).length > 1);
@@ -376,8 +379,10 @@ function Editor({ call, rect, now }: { call: Call; rect: Rect; now: number }) {
     : call.running ? `Running ${clock((now - (call.seenAt ?? now)) / 1000)}`
       : call.failed ? 'Failed' : 'Done';
   const place = { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
+  const follow = useFollow<HTMLDivElement>();
   return (
-    <motion.div className="glass-editor" role="region" aria-label={`The code of ${call.file || 'the script'}`}
+    <GlassPane className="glass-editor" role="region" aria-label={`The code of ${call.file || 'the script'}`}
+      ref={follow.ref} onUpdate={follow.onUpdate} blur={EDITOR_GLASS.blur} tint={EDITOR_GLASS.tint} optics={EDITOR_GLASS.optics}
       initial={{ opacity: 0, scale: 0.92, filter: 'blur(6px)', ...place }}
       animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', ...place }}
       exit={{ opacity: 0, scale: 0.4, filter: 'blur(8px)', transition: { duration: DUR.enter, ease: EASE_OUT } }}
@@ -404,8 +409,51 @@ function Editor({ call, rect, now }: { call: Call; rect: Rect; now: number }) {
         </AnimatePresence>
       </div>
       {call.running && <div className="glass-bar" aria-hidden="true"><i /></div>}
-    </motion.div>
+    </GlassPane>
   );
+}
+
+// The editor and the bubble are liquid glass (ui/liquid-glass, the Liquid Glass kit's card):
+// it bends and frosts the stage under it, in the panel's colour, and keeps the CSS look of
+// run.css until its first frame, or for good without WebGL2. The card is the motion element
+// itself, so the glass has the springs' size; its place is followed while they move
+// (followGlass), and what lies under it is pictured again when the stage changes
+// (useGlassBackdrop) rather than on every frame.
+const GlassPane = motion.create(GlassCard);
+// Clear glass in the panel's colour (run.css sets --glass-tint): the editor frosted enough
+// that code reads over a section, the bubble a little more covered for its serif words. The
+// rim catches the light (the kit's card has none), so it reads as glass over the plain
+// ground too; it does not follow the pointer, so a moving pointer draws nothing.
+const PANE_OPTICS: GlassOptics = { light: 1, cursorLight: false };
+const EDITOR_GLASS = { blur: 10, tint: 0.74, optics: PANE_OPTICS };
+const BUBBLE_GLASS = { blur: 10, tint: 0.82, optics: PANE_OPTICS };
+
+// The glass of the card a spring moves is drawn where the card is on each of its frames.
+function useFollow<T extends Element>() {
+  const ref = useRef<T>(null);
+  const onUpdate = useCallback(() => { if (ref.current) followGlass(ref.current); }, []);
+  return { ref, onUpdate };
+}
+
+// What lies under the glass is pictured again when the stage under it changes (its pictures
+// move, arrive or are redrawn), and once more a moment after the last change, so the glass
+// shows where they came to rest; never on a timer. Changes inside a glass card are its own.
+const BACKDROP_SETTLE_MS = 160;
+function useGlassBackdrop(stage: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const root = stage.current;
+    if (!root) return;
+    let timer = 0;
+    const poke = () => root.querySelectorAll('[data-glass-host]').forEach(host => host.dispatchEvent(new Event('glass-measure')));
+    const watch = new MutationObserver(records => {
+      if (records.every(r => r.target instanceof Element && r.target.closest('[data-glass-host]'))) return;
+      poke();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(poke, BACKDROP_SETTLE_MS);
+    });
+    watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class', 'src', 'width', 'height'] });
+    return () => { watch.disconnect(); window.clearTimeout(timer); };
+  }, [stage]);
 }
 
 const CALL_SWAP = { duration: DUR.quick, ease: EASE_OUT } as const;
@@ -438,12 +486,14 @@ function Voice({ voiceRef, scene, outlined, onSeen }: {
   const done = status === 'Submitted';
   const said = words ? Date.parse(words.at) || words.seenAt : 0;
   const line = doingLine(scene, done, sentence);
+  const follow = useFollow<HTMLDivElement>();
   return (
     <div className="voice" ref={voiceRef}>
       <img className="voice-mark" src="logomark.svg" alt="" />
       <AnimatePresence mode="wait" initial={false}>
         {words && (
-          <motion.p key={words.n} className="bubble" aria-live="polite"
+          <GlassPane key={words.n} className="bubble" aria-live="polite"
+            ref={follow.ref} onUpdate={follow.onUpdate} blur={BUBBLE_GLASS.blur} tint={BUBBLE_GLASS.tint} optics={BUBBLE_GLASS.optics}
             initial={{ opacity: 0, scale: 0.96, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, transition: { duration: DUR.quick / 2 } }}
             transition={{ duration: DUR.enter, ease: EASE_OUT }}>
@@ -453,7 +503,7 @@ function Voice({ voiceRef, scene, outlined, onSeen }: {
               <span className="bubble-key"><i className="key-ring" aria-hidden="true" />Outlined in the sections: {words.pointed!.region_names!.join(', ')}</span>
             )}
             <span className="bubble-age">{ago(scene.now - said)}</span>
-          </motion.p>
+          </GlassPane>
         )}
       </AnimatePresence>
       <p className={'doing-line' + (done ? ' done' : '')}>
