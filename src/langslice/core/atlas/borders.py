@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+import threading
+from collections import OrderedDict
+from typing import Any, cast
 
 import cv2
 import numpy as np
 
 from langslice.core.atlas.levels import labels_at
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.atlas.sampling import ANNOTATION, atlas_key
 from langslice.core.space import Plane
+from langslice.runtime.machine import memory_scaled
 
 __all__ = [
     "atlas_um_per_px",
@@ -20,6 +23,9 @@ __all__ = [
 ]
 
 HIGHLIGHT_WIDTH = 2.0
+OUTLINE_CACHE_BASE = 64
+_outline_cache: OrderedDict[tuple[Any, ...], tuple[np.ndarray, ...]] = OrderedDict()
+_outline_lock = threading.RLock()
 
 
 def atlas_um_per_px(atlas: Any) -> float:
@@ -121,9 +127,60 @@ def region_outlines(
     smooth_window: int = 9,
     min_area_px: float = 24.0,
 ) -> list[np.ndarray]:
-    """Polylines of every region at ontology *depth*, in atlas-native pixels."""
+    """Polylines of every region at ontology *depth*, in atlas-native pixels.
+
+    The outlines of the planes drawn lately are kept for the atlas object, as read-only
+    arrays: a section is looked at again, and zoomed into, far more often than it is moved
+    to another plane, and tracing a plane's regions is a tenth of drawing its picture.
+    """
+    asked = (
+        float(position_mm),
+        type(depth),
+        depth,
+        str(plane),
+        float(pitch_deg),
+        float(yaw_deg),
+        smooth_window,
+        float(min_area_px),
+    )
+    try:
+        key = atlas_key(cast("dict[Any, Any]", _outline_cache), _outline_lock, atlas, *asked)
+        hash(key)
+    except TypeError:
+        return list(
+            _traced(
+                atlas, position_mm, depth, plane, pitch_deg, yaw_deg, smooth_window, min_area_px
+            )
+        )
+    with _outline_lock:
+        kept = _outline_cache.get(key)
+        if kept is not None:
+            _outline_cache.move_to_end(key)
+    if kept is None:
+        kept = _traced(
+            atlas, position_mm, depth, plane, pitch_deg, yaw_deg, smooth_window, min_area_px
+        )
+        for poly in kept:
+            poly.setflags(write=False)
+        with _outline_lock:
+            _outline_cache[key] = kept
+            while len(_outline_cache) > memory_scaled(OUTLINE_CACHE_BASE):
+                _outline_cache.popitem(last=False)
+    return list(kept)
+
+
+def _traced(
+    atlas: Any,
+    position_mm: float,
+    depth: int,
+    plane: Plane,
+    pitch_deg: float,
+    yaw_deg: float,
+    smooth_window: int,
+    min_area_px: float,
+) -> tuple[np.ndarray, ...]:
     labels = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
     contours = region_contours(
         labels_at(labels, atlas, depth), smooth_window=smooth_window, min_area_px=min_area_px
     )
-    return [poly for _uid, polys in sorted(contours.items()) for poly in polys]
+    return tuple(poly for _uid, polys in sorted(contours.items()) for poly in polys)
