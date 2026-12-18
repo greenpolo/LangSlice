@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
 import difflib
 import json
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -29,7 +31,7 @@ _BASE64 = re.compile(r"[A-Za-z0-9+/=\s]+")
 HOOK_FAILURES = (AttributeError, LookupError, OSError, TypeError, ValueError)
 
 
-def add_parser(subparsers: Any) -> None:
+def add_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = subparsers.add_parser(
         "session-end",
         help="Copy a coding agent's transcript into the job folders it worked on "
@@ -43,7 +45,7 @@ def add_parser(subparsers: Any) -> None:
     )
 
 
-def run(args: Any) -> None:
+def run(args: argparse.Namespace) -> None:
     try:
         hook = json.loads(sys.stdin.read() or "{}")
         for folder in session_end(hook, args.harness):
@@ -133,6 +135,15 @@ def job_folders(text: str, cwd: Path, also: list[str] | tuple[str, ...] = ()) ->
     return found
 
 
+def _records(text: str) -> Iterator[Any]:
+    """The records of a JSON-lines transcript, decoded; a line that is not JSON is left out."""
+    for line in text.splitlines():
+        try:
+            yield json.loads(line)
+        except ValueError:
+            continue
+
+
 def started_jobs(text: str) -> list[str]:
     """The folders the MCP ``start_job`` calls of a JSON-lines transcript opened.
 
@@ -167,11 +178,8 @@ def started_jobs(text: str) -> list[str]:
             for item in value:
                 walk(item)
 
-    for line in text.splitlines():
-        try:
-            walk(json.loads(line))
-        except ValueError:
-            continue
+    for record in _records(text):
+        walk(record)
     return found
 
 
@@ -187,13 +195,7 @@ def called(text: str, name: re.Pattern[str]) -> bool:
             return any(walk(item) for item in value)
         return False
 
-    for line in text.splitlines():
-        try:
-            if walk(json.loads(line)):
-                return True
-        except ValueError:
-            continue
-    return False
+    return any(walk(record) for record in _records(text))
 
 
 def slim_lines(text: str) -> str:
@@ -253,11 +255,7 @@ _USER_REQUEST = re.compile(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.S)
 
 def first_user_message(text: str) -> str | None:
     """The first user message of a JSON-lines transcript (Claude Code or Antigravity), or None."""
-    for line in text.splitlines():
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
+    for record in _records(text):
         if not isinstance(record, dict):
             continue
         message = record.get("message")
@@ -281,7 +279,7 @@ def first_user_message(text: str) -> str | None:
     return None
 
 
-def launch_check(layout: Any, text: str) -> dict[str, Any]:
+def launch_check(layout: JobLayout, text: str) -> dict[str, Any]:
     """Compare the transcript's first user message with the job's saved launch prompts.
 
     ``verbatim``, ``launch`` (that file, or the closest by ``similarity``), ``first_difference`` (a
@@ -328,7 +326,7 @@ def launch_check(layout: Any, text: str) -> dict[str, Any]:
     }
 
 
-def write_launch_check(layout: Any, text: str, target: Path) -> None:
+def write_launch_check(layout: JobLayout, text: str, target: Path) -> None:
     """Write :func:`launch_check` to *target*; never raises."""
     try:
         target.write_text(

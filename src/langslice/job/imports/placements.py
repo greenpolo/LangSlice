@@ -24,10 +24,6 @@ from langslice.job.exports.quint import (
     quicknii_target,
     to_target_grid,
 )
-
-if TYPE_CHECKING:
-    from langslice.core.workspace import Workspace
-
 from langslice.job.imports.matching import match_sections
 from langslice.job.imports.readers import (
     DEEPSLICE_DEFAULT_TARGET,
@@ -36,8 +32,24 @@ from langslice.job.imports.readers import (
     read_registration,
 )
 
-ASPECT_TOLERANCE = 0.01
+if TYPE_CHECKING:
+    from langslice.core.maps.section_maps import RenderSizes
+    from langslice.core.workspace import Workspace
+
 IMPORTED_KIND = "imported"
+
+
+@dataclass(frozen=True)
+class ImportTolerance:
+    """When an imported entry gets a problem line: its image's aspect ratio differs from the
+    file's by more than *aspect_fraction*, or its placement lies more than *out_of_plane_um* off
+    the plane it was registered on."""
+
+    aspect_fraction: float = 0.01
+    out_of_plane_um: float = 1e-3
+
+
+TOLERANCE = ImportTolerance()
 
 
 @dataclass(frozen=True)
@@ -200,13 +212,30 @@ def _scaled_markers(
     entry: RegistrationEntry,
     file_size: tuple[int, int],
 ) -> list[list[float]] | None:
-    if not entry.markers:
-        return None
-    if entry.size is None:
+    if not entry.markers or entry.size is None:
         return None
     sx = file_size[0] / float(entry.size[0])
     sy = file_size[1] / float(entry.size[1])
     return [[m[0] * sx, m[1] * sy, m[2] * sx, m[3] * sy] for m in entry.markers]
+
+
+def _file_target(source: RegistrationFile) -> str | None:
+    """The QuickNII target *source* was registered to (a DeepSlice CSV names none: DeepSlice's)."""
+    if source.target:
+        return source.target
+    return DEEPSLICE_DEFAULT_TARGET if source.format == "deepslice-csv" else None
+
+
+@dataclass(frozen=True)
+class _Prepared:
+    """One matched entry's pixel map on the job file, before its placement is recovered."""
+
+    entry: RegistrationEntry
+    section_id: str
+    rule: str
+    sizes: RenderSizes
+    matrix: np.ndarray
+    problems: list[str]
 
 
 def import_placements(
@@ -247,12 +276,10 @@ def import_placements(
     atlas_object = workspace.atlas
     atlas = atlas_facts(atlas_object)
     plane = workspace.settings.plane
-    file_target = held.target or (
-        DEEPSLICE_DEFAULT_TARGET if held.format == "deepslice-csv" else None
-    )
+    file_target = _file_target(held)
 
     refused: dict[str, str] = {}
-    prepared: list[tuple[int, str, str, Any, np.ndarray, list[str]]] = []
+    prepared: list[_Prepared] = []
     for index, (section_id, rule) in sorted(matched.items()):
         entry = held.entries[index]
         problems: list[str] = []
@@ -275,7 +302,7 @@ def import_placements(
         if entry.size is not None:
             registered = entry.size[0] / float(entry.size[1])
             here = shown[0] / float(shown[1])
-            if abs(registered / here - 1.0) > ASPECT_TOLERANCE:
+            if abs(registered / here - 1.0) > TOLERANCE.aspect_fraction:
                 problems.append(
                     f"registered on a {entry.size[0]} x {entry.size[1]} image, the file is "
                     f"{shown[0]} x {shown[1]}: placed by the same "
@@ -289,10 +316,10 @@ def import_placements(
                 @ orientation_matrix(sizes.file_size, int(turn[0]), bool(turn[1]))
                 @ SWAP
             )
-        prepared.append((index, section_id, rule, sizes, matrix, problems))
+        prepared.append(_Prepared(entry, section_id, rule, sizes, matrix, problems))
 
-    implied = [implied_pixel_size_um(matrix) for *_rest, matrix, _p in prepared]
-    known = {section_id: workspace.calibration(section_id) for _i, section_id, *_r in prepared}
+    implied = [implied_pixel_size_um(item.matrix) for item in prepared]
+    known = {item.section_id: workspace.calibration(item.section_id) for item in prepared}
     stack_size: float | None = float(np.median(implied)) if implied else None
     stack_source = "imported"
     if known and all(value is not None for value, _source in known.values()):
@@ -302,15 +329,15 @@ def import_placements(
         stack_size = values.pop() if len(values) == 1 else None
 
     placements: list[ImportedPlacement] = []
-    for index, section_id, rule, sizes, matrix, problems in prepared:
-        entry = held.entries[index]
+    for item in prepared:
+        entry, section_id, sizes, problems = item.entry, item.section_id, item.sizes, item.problems
         value, source_name = known[section_id]
         if value is None:
             assert stack_size is not None
             value, source_name = stack_size, "imported"
         try:
             placement = placement_from_pixel_map(
-                matrix,
+                item.matrix,
                 atlas=atlas_object,
                 plane=plane,
                 sizes=sizes,
@@ -321,7 +348,7 @@ def import_placements(
         except ValueError as exc:
             refused[section_id] = str(exc)
             continue
-        if placement.out_of_plane_um > 1e-3:
+        if placement.out_of_plane_um > TOLERANCE.out_of_plane_um:
             problems.append(f"drawn {placement.out_of_plane_um:.2f} um from the registered plane")
         markers = _scaled_markers(entry, sizes.file_size)
         if entry.markers and markers is None:
@@ -330,12 +357,12 @@ def import_placements(
             ImportedPlacement(
                 section_id=section_id,
                 source_filename=entry.filename,
-                match=rule,
+                match=item.rule,
                 nr=entry.nr,
                 placement=placement,
                 pixel_size_um=float(value),
                 pixel_size_source=source_name,
-                pixel_to_atlas_um=matrix,
+                pixel_to_atlas_um=item.matrix,
                 markers=markers,
                 markers_raw=list(entry.markers),
                 problems=problems,
@@ -479,8 +506,7 @@ def registration_inputs(
     report = {
         "path": held.path,
         "format": held.format,
-        "target": held.target
-        or (DEEPSLICE_DEFAULT_TARGET if held.format == "deepslice-csv" else None),
+        "target": _file_target(held),
         "aligner": held.aligner,
         "sections": [
             {

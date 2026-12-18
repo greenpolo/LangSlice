@@ -29,7 +29,6 @@ class Flag:
     switch: bool = False
     default: Any = None
     choices: tuple[str, ...] | None = None
-    required: bool = False
     path: str | None = None
     deferred: bool = False
 
@@ -120,7 +119,6 @@ def names(items: Sequence[str]) -> list[str]:
 
 
 def _flag_of(leaf: Leaf, cli: Cli) -> Flag:
-    switch = leaf.is_switch
     return Flag(
         flag=leaf.flag,
         dest=leaf.dest,
@@ -129,7 +127,7 @@ def _flag_of(leaf: Leaf, cli: Cli) -> Flag:
         metavar=cli.metavar,
         kind=cli.kind,
         number=leaf.number,
-        switch=switch,
+        switch=leaf.is_switch,
         default=leaf.default,
         choices=leaf.choices,
         path=leaf.path,
@@ -247,9 +245,7 @@ def _angles(args: argparse.Namespace) -> dict[str, Any] | None:
 
 def _default(flag: Flag) -> Any:
     """The default argparse is given: the setting's own; none for a deferred or JSON flag."""
-    if flag.path is None:
-        return flag.default
-    if flag.deferred or flag.kind in ("json", "csv"):
+    if flag.path is not None and (flag.deferred or flag.kind in ("json", "csv")):
         return None
     return flag.default
 
@@ -282,7 +278,6 @@ def _add(parser: argparse.ArgumentParser, flag: Flag, values: list[str] | None) 
             default=_default(flag),
             type=flag.number or str,
             choices=values,
-            required=flag.required,
             metavar=flag.metavar,
             help=flag.help,
         )

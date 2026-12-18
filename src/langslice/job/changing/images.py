@@ -21,7 +21,6 @@ from langslice.job.refusal import named_sections
 from langslice.runtime import executor
 
 if TYPE_CHECKING:
-    from langslice.core.sections.images import ImageView
     from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
@@ -69,38 +68,6 @@ def stack_images(workspace: Workspace, state: Stack) -> list[str]:
             if name not in out:
                 out.append(name)
     return out
-
-
-def image_names(workspace: Workspace, record: SectionRecord) -> list[str]:
-    """The section's images (``core.sections.images.image_names``)."""
-    return images.image_names(workspace, record)
-
-
-def check_image(
-    job: Job,
-    workspace: Workspace,
-    records: Sequence[SectionRecord],
-    name: object,
-) -> str:
-    """*name* as a fit reads it (empty: ``preprocessed``); ``NOT_FOUND`` unless all have it."""
-    label = str(name or PREPROCESSED).strip()
-    for record in records:
-        known = images.image_names(workspace, record)
-        if label not in known:
-            raise RefusedError(
-                RefusalCode.NOT_FOUND,
-                image=label,
-                images=known,
-                message=f"{record.id} has no section image {label!r}; its images: "
-                f"{', '.join(known)}.",
-            )
-    return label
-
-
-def read(job: Job, workspace: Workspace, record: SectionRecord, name: str) -> ImageView:
-    """Section image *name* of *record* (``NOT_FOUND`` when it has none)."""
-    check_image(job, workspace, [record], name)
-    return images.read_image(workspace, record, str(name))
 
 
 def _check_name(workspace: Workspace, state: Stack, name: object) -> str:
@@ -347,7 +314,7 @@ def add_image(
     """
     label = _check_name(workspace, job.state, name)
     held = np.asarray(array)
-    width, height = workspace.working_source(record.id)[0].size
+    (width, height), _factor = workspace.working_size(record.id)
     if held.shape != (height, width):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,

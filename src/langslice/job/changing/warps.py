@@ -129,9 +129,7 @@ def warp_from_map(
                 RefusalCode.BAD_ARGUMENT,
                 message=f"{record.id} holds no deformation to build on: start is 'linear'.",
             )
-    parent_key = None
-    if previous is not None:
-        parent_key = record.deformation_key
+    parent_key = record.deformation_key if previous is not None else None
     array = _checked_map(record.id, native_xy, frame.fixed_size)
     stored_weights = _stored_weights(record.id, weights, frame.fixed_size)
     linear = record_store.linear_key(state, record)
@@ -185,7 +183,7 @@ def warp_from_map(
 
 
 def _checked_map(section_id: str, native_xy: object, size: tuple[int, int]) -> np.ndarray:
-    """Return the map as an array."""
+    """The map as an array; ``BAD_ARGUMENT`` unless finite floats of the grid's ``(H, W, 2)``."""
     width, height = size
     array = np.asarray(native_xy)
     if not np.issubdtype(array.dtype, np.floating):

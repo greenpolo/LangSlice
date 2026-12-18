@@ -474,7 +474,8 @@ atlas image), read only; `um` averages an image to about that voxel size
 (`parent`, `depth`, `acronym`, `name`, `colour` by id; `children`,
 `descendants`, `ancestors`, `leaves`, `at_depth`), `job.atlas.acronyms(ids)`
 names every id of a label image at once, and `job.atlas.brainglobe` is
-BrainGlobe's own atlas object for anything LangSlice does not wrap.
+BrainGlobe's own atlas object for anything LangSlice does not wrap (its first
+read imports `brainglobe_atlasapi`, a second or two).
 
 ### Masks: what a fit compares
 
@@ -558,18 +559,24 @@ the extension, or sections), `for_section(name)`, `by_section`,
 `best_per_section(score)`
 (a score ranks candidates to look at; the pictures decide) and `pictures()`
 read it, and `job.write(proposals)` writes a batch. `proposals.save(path)`
-keeps a batch for a later script (a gzip-compressed pickle; a deformation
-proposal carries its fields and full map) and `Proposals.load(path, job)` reads it
-back bound to the job, each proposal with the digest it was computed from, so
+keeps a batch for a later script (a pickle with its arrays packed beside it; a
+deformation proposal carries its fields and full map) and
+`Proposals.load(path, job)` reads it back bound to the job, each proposal with
+the digest it was computed from, so
 a write still refuses one whose section changed since (`STALE_INPUT`);
 `langslice.Proposals` is the class (`langslice.engines.Proposals` too). An engine call over more than one
 candidate writes a line to standard error as each ends (flushed) and keeps
 each candidate's proposal once in the folder `logs/partial/<engine>-<time>/`,
 a path it names first, so `Proposals.load(path, job)` reads the finished
 sections while the rest run (a folder of saved batches loads as one batch).
+When it starts, it removes earlier calls' folders, oldest first, past 4 GiB in
+all, sparing any written to in the last six hours.
 `register` with a FireANTs method sends a call's sections to
 the engine service together, as many at once as the GPU has slots, so one
-call over the whole stack is the quick way to fit it.
+call over the whole stack is the quick way to fit it. The count is the
+service's: its address file says whether torch sees a GPU there and the
+GPU's slots, so a script whose fits run in the service loads no torch and
+opens no GPU of its own to count them.
 `langslice.map_folds(xy, mask=None)` measures a pixel map of your
 own (`fold_fraction`, where it turns over, as a deformation's record counts
 it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
@@ -1011,7 +1018,17 @@ transform maps fixed points to moving points (ITK's convention):
      iterations=500, spatial_samples=4096, histogram_bins=32, parameters=None)`
      (`similarity` or `rigid` too; `parameters` sets any key of Elastix's
      parameter map, `{"MaximumNumberOfIterations": 2000,
-     "NumberOfResolutions": 5}`, a list one value per resolution or metric);
+     "NumberOfResolutions": 5}`, a list one value per resolution or metric).
+     A fit runs on eight threads; where the cores hold two or more such fits
+     (`LANGSLICE_CPU_CORES`, sixteen or more), each runs in a kept worker
+     process and a call's sections are fitted that many at once, as far as
+     each worker beside the first has 0.3 GiB of memory free when the call
+     starts (`at_once=` says otherwise), in turn in the calling process
+     elsewhere. Elastix loads ITK without PyTorch or xarray where the process
+     has not imported them: `itk`'s own functions (`itk.median_image_filter`
+     and the like) then read a tensor or a `DataArray` as a plain array for
+     the rest of the process, so a script that hands them one imports
+     `torch` or `xarray` before its first Elastix fit;
    - `ElastixBSplineRegistration(grid_spacing_um=400, bending_weight=1.0,
      resolutions=3, iterations=500, parameters=None)`, the bending energy
      penalty unless `regularizer` names another of Elastix's penalties;
@@ -1233,9 +1250,10 @@ is called as the QuPath, Fiji, napari and maps exports write their sections, fro
 - `"quicknii"`, `"visualign"`, `"pynutil"`: both QUINT files and the PNG
   copies they name, in `exports/`; `path` is the file that program opens
   (`"pynutil"`: `visualign.json`).
-- `"qupath"`: each section's atlas regions as QuPath annotations
-  (`sections=[...]`), in the QuPath project the section came from or in
-  `exports/qupath/project.qpproj`.
+- `"qupath"`: each section's atlas regions as ABBA writes them for QuPath's
+  ABBA extension (`sections=[...]`), in the QuPath project the section came
+  from or in `exports/qupath/project.qpproj`; `facts["atlas"]` is the atlas
+  name the extension asks for.
 - `"fiji"`: an ImageJ ROI set per section, `exports/fiji/<name>.zip`, on the
   image file's full-resolution pixels (`sections=[...]`);
   `facts["images"]` maps each set to its image file.

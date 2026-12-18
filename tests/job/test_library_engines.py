@@ -5,7 +5,6 @@ chooses."""
 from __future__ import annotations
 
 import dataclasses
-import gzip
 from pathlib import Path
 from typing import Any
 
@@ -224,6 +223,50 @@ def test_lddmm_through_the_stages_bends_nearer_the_truth_and_a_zero_taper_keeps_
         still = np.zeros(job.section(SECTION).fixed_size[::-1])
         held = engines.register(job.section(SECTION), method, taper=still)
         assert mean_error_px(held[0].map, truth, inside[SECTION]) == pytest.approx(linear, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("cores", "free_gib", "together"),
+    [
+        (1, 64.0, 1),
+        (8, 64.0, 1),
+        (15, 64.0, 1),
+        (16, 64.0, 2),
+        (32, 64.0, 4),
+        (32, 0.7, 3),
+        (32, 0.2, 1),
+        (16, None, 1),
+    ],
+)
+def test_elastix_fits_as_many_sections_together_as_its_workers(
+    monkeypatch: pytest.MonkeyPatch, cores: int, free_gib: float | None, together: int
+) -> None:
+    """One worker process for each eight of the machine's cores, and beside the first only
+    those the memory free has room for; one fit at a time where the cores hold one worker."""
+    from langslice.engines import elastix as elastix_engine
+
+    monkeypatch.setenv("LANGSLICE_CPU_CORES", str(cores))
+    monkeypatch.setattr(elastix_engine, "free_memory_gib", lambda: free_gib)
+    assert engines.ElastixAffineRegistration().parallel_fits == together
+
+
+@pytest.mark.slow
+def test_elastix_fits_sections_together_in_its_workers_and_matches_one_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On sixteen cores a call's sections are fitted two at once, each in a worker process, and
+    the transforms are the ones fitted in turn."""
+    from langslice.engines import elastix as elastix_engine
+
+    monkeypatch.setenv("LANGSLICE_CPU_CORES", "16")
+    monkeypatch.setattr(elastix_engine, "free_memory_gib", lambda: 64.0)
+    with slab_job(positions=POSITIONS) as job:
+        sections = [job.section(name) for name in POSITIONS]
+        together = elastix(sections)
+        apart = elastix(sections, at_once=1)
+        assert not together.failed and len(together) == len(sections)
+        for alone, beside in zip(apart, together, strict=True):
+            assert np.array_equal(alone.matrix, beside.matrix)
 
 
 @pytest.mark.slow
@@ -631,11 +674,11 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
         fit_affine(job, list(POSITIONS))
         made = elastix([job.section(SECTION), job.section("s1.png")])
         saved = made.save(tmp_path / "batch.pkl")
-        assert saved.read_bytes()[:2] == b"\x1f\x8b"
-        uncompressed = tmp_path / "uncompressed.pkl"
-        with gzip.open(saved, "rb") as packed:
-            uncompressed.write_bytes(packed.read())
-        assert [p.id for p in Proposals.load(uncompressed, job)] == [p.id for p in made]
+        other = tmp_path / "other.pkl"
+        other.write_bytes(b"not a batch")
+        with pytest.raises(RefusedError) as unread:
+            Proposals.load(other, job)
+        assert unread.value.code == RefusalCode.BAD_ARGUMENT
         back = Proposals.load(saved, job)
         assert [p.id for p in back] == [p.id for p in made]
         assert back[0].transform == made[0].transform

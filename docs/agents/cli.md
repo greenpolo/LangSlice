@@ -19,7 +19,7 @@ langslice job sections/ export_maps
 ```
 
 `FOLDER` can be the image folder or its job folder. `init` runs no agent.
-The job folder holds the `AGENTS.md` reference card (`CLAUDE.md` imports it)
+The job folder holds the `AGENTS.md` reference card (`CLAUDE.md` imports it),
 `LIBRARY.md` and `ENGINES.md`. `langslice job FOLDER schema TOOL` gives a tool's
 description and arguments as JSON; `langslice job FOLDER schema init` lists
 the initialization flags.
@@ -28,7 +28,7 @@ the initialization flags.
 |---|---|
 | `init` | Create the job for a folder of section images or slides (each slide's sections converted into the job folder's `converted/` first), or continue the one there |
 | `launch` | The message that launches the registration agent |
-| `status` | The job's sections, their positions transforms and deformations |
+| `status` | The job's sections, their positions, transforms and deformations |
 | `machine` | What the computer is busy with: GPU, processors, memory, disks and the processes using them, each with its job, now and per minute of the last 15 |
 | `review-comments` | The comments left in the LangSlice window, with their pictures saved as files |
 | `export-maps [--sections NAME ...] [--full-resolution]` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |

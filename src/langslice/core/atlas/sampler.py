@@ -8,7 +8,7 @@ points and to whatever placed them.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,10 +24,16 @@ from langslice.core.refusal import RefusalCode, RefusedError
 
 @dataclass(frozen=True)
 class _Sampling:
-    """How volumes are read: ``percentile`` scales images, ``clip_mm`` caps region distance."""
+    """How volumes are read: ``percentile`` scales images, ``clip_mm`` caps region distance.
+
+    A volume goes to the device in slabs of whole planes, about ``slab_voxels`` voxels each,
+    and is averaged there slab by slab: the device never holds a second whole volume beside
+    the ones the sampler keeps, and the computer's memory no float copy of one.
+    """
 
     percentile: float = 99.0
     clip_mm: float = 2.0
+    slab_voxels: int = 1 << 23
 
 
 SAMPLING = _Sampling()
@@ -106,54 +112,77 @@ class AtlasSampler:
         self._ids = torch.as_tensor(np.asarray(ids, dtype=np.int64), device=self.device)
         self._annotation = np.asarray(indices)
         self._indices: torch.Tensor | None = None
-        inside = (np.asarray(indices) != _background_index(ids)).astype(np.float32)
+        inside = self._annotation != _background_index(ids)
         excluded = np.asarray(list(exclude), dtype=np.int64)
         kept = None
         if excluded.size:
-            kept = ~np.isin(np.asarray(ids, dtype=np.int64), excluded)[np.asarray(indices)]
-            inside = inside * kept
+            kept = ~np.isin(np.asarray(ids, dtype=np.int64), excluded)[self._annotation]
+            inside &= kept
         self.image_names = tuple(images)
         self.class_names = () if classes is None else tuple(classes.names)
-
-        def channels() -> Iterator[torch.Tensor]:
-            for name in images:
-                volume = np.asarray(read_image(name), dtype=np.float32)
-                if kept is not None:
-                    volume = volume * kept
-                yield self._put(volume / _scale(volume, inside))
-            yield self._smoothed(self._put(inside))
-            if classes is not None:
-                yield from self._class_volumes(classes, ids, indices)
-
-        count = len(self.image_names) + 1 + (0 if classes is None else len(classes.entries))
-        self._volumes = _stacked(channels(), count)
         self.region_names = tuple(regions)
-        self._distances = (
-            _stacked(
-                (
-                    self._put(self._distance(atlas, name, find_regions(name), indices, ids))
-                    for name in regions
-                ),
-                len(self.region_names),
-            )
-            if self.region_names
-            else None
-        )
-        self.shape = tuple(int(n) for n in self._volumes.shape[-3:])
+        self.shape = tuple(int(n) // self.factor for n in self._annotation.shape)
+        first_class = len(self.image_names) + 1
+        self._volumes = self._empty(first_class + (0 if classes is None else len(classes.entries)))
+        for at, name in enumerate(self.image_names):
+            self._fill(self._volumes[0, at], _scaled(read_image(name), inside, kept))
+        self._fill(self._volumes[0, first_class - 1], _as_float(inside), smooth=True)
+        if classes is not None:
+            self._fill_classes(self._volumes[0, first_class:], classes, ids)
+        self._distances = self._empty(len(self.region_names)) if self.region_names else None
+        if self._distances is not None:
+            for at, name in enumerate(self.region_names):
+                distance = self._distance(atlas, name, find_regions(name), indices, ids)
+                self._fill(self._distances[0, at], _as_float(distance))
         self.to_grid = self._to_grid()
 
-    def _class_volumes(
-        self, classes: RegionSet, ids: Any, indices: np.ndarray
-    ) -> Iterator[torch.Tensor]:
-        """``(1, 1, D, H, W)`` for each class in turn: its share of every coarsened voxel."""
+    def _empty(self, channels: int) -> torch.Tensor:
+        """``(1, channels, D, H, W)`` on the device, for :meth:`_fill` to write each channel."""
+        return torch.empty((1, channels, *self.shape), dtype=torch.float32, device=self.device)
+
+    def _plane_runs(self) -> list[tuple[int, int]]:
+        """The sampler's planes in runs ``(low, high)``, each made from about
+        :data:`SAMPLING` ``slab_voxels`` voxels of the atlas grid.
+        """
+        _depth, height, width = self._annotation.shape
+        return _runs(self.shape[0], SAMPLING.slab_voxels // (height * width * self.factor))
+
+    def _averaged(self, slab: torch.Tensor) -> torch.Tensor:
+        """*slab*, whole planes of the atlas grid on the device, averaged by :attr:`factor`."""
+        f = self.factor
+        return slab if f == 1 else F.avg_pool3d(slab[None, None], f, f)[0, 0]
+
+    def _fill(
+        self,
+        held: torch.Tensor,
+        planes: Callable[[int, int], np.ndarray],
+        *,
+        smooth: bool = False,
+    ) -> None:
+        """Write a volume averaged by :attr:`factor` into *held* ``(D, H, W)``: *planes*
+        gives its planes ``low`` to ``high`` on the atlas grid as float32. *smooth* then
+        averages over each voxel's 3x3x3 neighbourhood (the outline's slope): a run is made
+        with a plane more on each side, so every voxel gets the whole volume's average.
+        """
+        f, depth, halo = self.factor, self.shape[0], 1 if smooth else 0
+        for low, high in self._plane_runs():
+            first, last = max(low - halo, 0), min(high + halo, depth)
+            slab = self._averaged(torch.from_numpy(planes(first * f, last * f)).to(self.device))
+            if smooth:
+                slab = F.avg_pool3d(slab[None, None], 3, 1, 1, count_include_pad=False)[0, 0]
+            held[low:high] = slab[low - first : high - first]
+
+    def _fill_classes(self, held: torch.Tensor, classes: RegionSet, ids: Any) -> None:
+        """Write into *held* ``(K, D, H, W)`` each class's share of every coarsened voxel."""
+        f = self.factor
         class_of_index = np.asarray(
             classes.member_of(np.asarray(ids, dtype=np.int64)), dtype=np.int16
         )
-        labelled = torch.as_tensor(
-            class_of_index[np.asarray(indices)].astype(np.int16), device=self.device
-        )
-        for k in range(1, len(classes.entries) + 1):
-            yield self._put_tensor((labelled == k).to(torch.float32))
+        for low, high in self._plane_runs():
+            members = class_of_index[self._annotation[low * f : high * f]]
+            labelled = torch.from_numpy(members).to(self.device)
+            for k in range(int(held.shape[0])):
+                held[k, low:high] = self._averaged((labelled == k + 1).to(torch.float32))
 
     def __repr__(self) -> str:
         return (
@@ -161,26 +190,6 @@ class AtlasSampler:
             f"{', '.join(self.region_names) or 'none'}; {self.shape} voxels of "
             f"{self.factor} atlas voxels on {self.device})"
         )
-
-    def _put(self, volume: np.ndarray, *, mode: str = "mean") -> torch.Tensor:
-        """``(1, 1, D, H, W)`` on the device, averaged by :attr:`factor`."""
-        return self._put_tensor(
-            torch.as_tensor(np.ascontiguousarray(volume), device=self.device), mode=mode
-        )
-
-    def _put_tensor(self, volume: torch.Tensor, *, mode: str = "mean") -> torch.Tensor:
-        """*volume* ``(D, H, W)`` already on the device, as :meth:`_put` makes it."""
-        tensor = volume[None, None]
-        if self.factor == 1:
-            return tensor
-        if mode == "nearest":
-            f = self.factor
-            return tensor[..., f // 2 :: f, f // 2 :: f, f // 2 :: f].contiguous()
-        return F.avg_pool3d(tensor, self.factor, self.factor)
-
-    def _smoothed(self, volume: torch.Tensor) -> torch.Tensor:
-        """*volume* averaged over each voxel's 3x3x3 neighbourhood: the outline's slope."""
-        return F.avg_pool3d(volume, 3, 1, 1, count_include_pad=False)
 
     def _distance(
         self, atlas: Any, name: str, region_ids: Iterable[int], indices: np.ndarray, ids: Any
@@ -262,6 +271,19 @@ class AtlasSampler:
             distances = {name: far[i] for i, name in enumerate(self.region_names)}
         return AtlasSample(images, inside, distances, classes)
 
+    def _nearest_indices(self) -> torch.Tensor:
+        """``(1, 1, D, H, W)`` on the device: the annotation's index at the middle atlas voxel
+        of each coarse voxel, as float32 for ``grid_sample``.
+        """
+        f = self.factor
+        picked = self._annotation[f // 2 :: f, f // 2 :: f, f // 2 :: f]
+        held = torch.empty(picked.shape, dtype=torch.float32, device=self.device)
+        planes = SAMPLING.slab_voxels // (picked.shape[1] * picked.shape[2])
+        for low, high in _runs(picked.shape[0], planes):
+            slab = picked[low:high].astype(np.float32)
+            held[low:high] = torch.from_numpy(slab).to(self.device)
+        return held[None, None]
+
     def labels(self, points_um: torch.Tensor) -> torch.Tensor:
         """The atlas region id at each point (nearest voxel; 0 outside). The
         first call puts the annotation on the device; a sampler never asked for
@@ -269,7 +291,7 @@ class AtlasSampler:
         """
         with torch.no_grad():
             if self._indices is None:
-                self._indices = self._put(self._annotation.astype(np.float32), mode="nearest")
+                self._indices = self._nearest_indices()
             grid = self._grid(points_um).reshape(1, -1, 1, 1, 3)
             index = F.grid_sample(
                 self._indices, grid, mode="nearest", align_corners=True, padding_mode="zeros"
@@ -277,22 +299,37 @@ class AtlasSampler:
             return self._ids[index.round().long().clamp(0, len(self._ids) - 1)]
 
 
-def _stacked(pieces: Iterable[torch.Tensor], count: int) -> torch.Tensor:
-    """*pieces* ``(1, c, D, H, W)``, *count* channels in all, as one
-    ``(1, count, D, H, W)`` tensor. Each piece is copied in as it comes, so the
-    pieces are never held alongside the whole.
+def _runs(depth: int, planes: int) -> list[tuple[int, int]]:
+    """*depth* planes as runs ``(low, high)`` of *planes* each, none shorter than 2 while
+    *depth* allows: with a neighbouring plane on one side a run is then 3 planes deep, the
+    least ``avg_pool3d`` takes for a kernel of 3.
     """
-    whole: torch.Tensor | None = None
-    at = 0
-    for piece in pieces:
-        if whole is None:
-            whole = piece.new_empty((1, count, *piece.shape[2:]))
-        whole[:, at : at + int(piece.shape[1])] = piece
-        at += int(piece.shape[1])
-        del piece
-    if whole is None or at != count:
-        raise ValueError(f"expected {count} channels, got {at}")
-    return whole
+    lows = list(range(0, depth, max(2, planes)))
+    if len(lows) > 1 and depth - lows[-1] < 2:
+        lows.pop()
+    return list(zip(lows, [*lows[1:], depth], strict=False))
+
+
+def _as_float(volume: np.ndarray) -> Callable[[int, int], np.ndarray]:
+    """*volume*'s planes ``low`` to ``high`` as a float32 array of their own."""
+    return lambda low, high: np.array(volume[low:high], dtype=np.float32)
+
+
+def _scaled(
+    volume: np.ndarray, inside: np.ndarray, kept: np.ndarray | None
+) -> Callable[[int, int], np.ndarray]:
+    """The image *volume*'s planes ``low`` to ``high`` as float32, 0 where *kept* is False,
+    over the image's :func:`_scale` inside the brain.
+    """
+    scale = _scale(volume, inside)
+
+    def planes(low: int, high: int) -> np.ndarray:
+        part = np.array(volume[low:high], dtype=np.float32)
+        if kept is not None:
+            part = part * kept[low:high]
+        return part / scale
+
+    return planes
 
 
 def _background_index(ids: Any) -> int:
@@ -302,10 +339,10 @@ def _background_index(ids: Any) -> int:
 
 
 def _scale(volume: np.ndarray, inside: np.ndarray) -> float:
-    """The image's :data:`SAMPLING` ``percentile`` inside the brain (1 when empty)."""
-    values = volume[inside > 0]
+    """The image's :data:`SAMPLING` ``percentile`` over the voxels *inside* marks (1 when empty)."""
+    values = volume[inside]
     if values.size == 0:
         return 1.0
     step = max(1, values.size // 1_000_000)
-    top = float(np.percentile(values[::step], SAMPLING.percentile))
+    top = float(np.percentile(np.asarray(values[::step], dtype=np.float32), SAMPLING.percentile))
     return top if top > 0 else 1.0

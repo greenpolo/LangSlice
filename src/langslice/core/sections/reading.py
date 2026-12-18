@@ -21,6 +21,28 @@ DEFAULT_MAX_PIXELS = 12_000_000
 DEFAULT_MAX_LONG_EDGE = 4096
 
 
+@dataclass(frozen=True)
+class BlendLevels:
+    """Grey levels (0 to 255) the automatic blend and N4 tell tissue from ground by.
+
+    A pixel over *tissue_level* (in any channel for :func:`coverage_weights`, in its
+    own plane for :func:`n4_correct`) is tissue, and a channel covers a tissue pixel
+    where it is over *covered_level*. :func:`_blend_channels` brightens the blend
+    toward a mean of *target_mean* over its pixels above *lit_level*, by at most
+    *max_boost*, and leaves it as it is when the boost would be at most *min_boost*.
+    """
+
+    tissue_level: float = 15.0
+    covered_level: float = 40.0
+    lit_level: float = 10.0
+    target_mean: float = 90.0
+    max_boost: float = 3.0
+    min_boost: float = 1.05
+
+
+BLEND = BlendLevels()
+
+
 _LENGTH_UM: dict[str, float] = {"nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6}
 
 
@@ -76,21 +98,49 @@ def read_pixel_size_um(path: str | Path) -> float | None:
 
 def normalize_image(image: Image.Image) -> Image.Image:
     """*image* as 8-bit RGB, the source untouched."""
+    made = _grey_or_rgb(image)
+    return made if made.mode == "RGB" else made.convert("RGB")
+
+
+def _grey_or_rgb(image: Image.Image) -> Image.Image:
+    """*image* as 8-bit grey or RGB, what :func:`normalize_image` makes RGB."""
     mode = image.mode
-    if mode == "RGB":
+    if mode in ("RGB", "L"):
         return image
-
     if mode in ("I", "I;16", "I;16B", "I;32", "F"):
-        arr = np.asarray(image, dtype=np.float32)
-        lo, hi = float(arr.min()), float(arr.max())
-        if hi > lo:
-            arr = (arr - lo) / (hi - lo) * 255.0
-        else:
-            arr = np.zeros_like(arr)
-        gray8 = arr.astype(np.uint8)
-        return Image.fromarray(gray8).convert("RGB")
-
+        return Image.fromarray(_stretched(np.asarray(image)))
     return image.convert("RGB")
+
+
+@dataclass(frozen=True)
+class Stretching:
+    """How a page that is not 8-bit becomes 8-bit: its own minimum to 0 and maximum to 255,
+    in float32, ``band_values`` samples at a time, so that a large page is never held whole
+    as floats."""
+
+    band_values: int = 1 << 20
+
+
+STRETCHING = Stretching()
+
+
+def _stretched(values: np.ndarray) -> np.ndarray:
+    """*values* as 8-bit, stretched from its own range (zeros where it has none)."""
+    out = np.zeros(values.shape, dtype=np.uint8)
+    if not values.size:
+        return out
+    lo = float(np.asarray(values.min()).astype(np.float32))
+    hi = float(np.asarray(values.max()).astype(np.float32))
+    if not hi > lo:
+        return out
+    rows = max(1, STRETCHING.band_values // max(1, values[0].size))
+    for top in range(0, values.shape[0], rows):
+        band = values[top : top + rows].astype(np.float32)
+        band -= lo
+        band /= hi - lo
+        band *= 255.0
+        out[top : top + rows] = band.astype(np.uint8)
+    return out
 
 
 def adaptive_preprocess(image: Image.Image) -> Image.Image:
@@ -131,12 +181,44 @@ def read_working_image(
             full_width = handle.size[0]
             if handle.format == "JPEG":
                 handle.draft("RGB", (max_edge, max_edge))
-            image = normalize_image(handle.copy())
-    if max(image.size) > max_edge:
-        scale = max_edge / float(max(image.size))
-        size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
-        image = image.resize(size, _RESAMPLE_LANCZOS, reducing_gap=3.0)
+            handle.load()
+            image = _working_rgb(handle, max_edge)
+            if image is handle:
+                image = handle.copy()
+    else:
+        image = _working_rgb(image, max_edge)
     return image, full_width / float(image.width)
+
+
+YX_AXES = slice(0, 2)
+PAGED_YX_AXES = slice(-2, None)
+
+
+def _working_level(levels: list[Any], min_edge: int, yx: slice) -> Any:
+    """The smallest pyramid level whose long side (its *yx* axes) is at least *min_edge*.
+
+    *levels* run from the full image down; the full image when no smaller one is long enough.
+    """
+    chosen = levels[0]
+    for level in levels[1:]:
+        if max(level.shape[yx]) >= min_edge:
+            chosen = level
+    return chosen
+
+
+def _working_rgb(image: Image.Image, max_edge: int) -> Image.Image:
+    """*image* as 8-bit RGB no longer than *max_edge*. A grey image is downsampled before it
+    is made RGB, which gives the same pixels: each plane of its RGB copy is the grey one."""
+    return normalize_image(_within(_grey_or_rgb(image), max_edge))
+
+
+def _within(image: Image.Image, max_edge: int) -> Image.Image:
+    """*image*, downsampled when it is longer than *max_edge*."""
+    if max(image.size) <= max_edge:
+        return image
+    scale = max_edge / float(max(image.size))
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    return image.resize(size, _RESAMPLE_LANCZOS, reducing_gap=3.0)
 
 
 def _read_tiff_level(path: str | Path, min_edge: int) -> tuple[Image.Image | None, int]:
@@ -152,14 +234,11 @@ def _read_tiff_level(path: str | Path, min_edge: int) -> tuple[Image.Image | Non
             return None, 0
         levels = list(series.levels)
         full_width = int(levels[0].shape[1])
-        chosen = levels[0]
-        for level in levels[1:]:
-            if max(level.shape[0], level.shape[1]) >= min_edge:
-                chosen = level
+        chosen = _working_level(levels, min_edge, YX_AXES)
         array = np.asarray(chosen.asarray())
     if array.ndim == 3 and array.shape[-1] not in (3, 4):
         return None, 0
-    return _page_image(array), full_width
+    return _page_picture(array), full_width
 
 
 def read_pages(path: str | Path) -> list[np.ndarray]:
@@ -172,7 +251,7 @@ def read_pages(path: str | Path) -> list[np.ndarray]:
         if pages:
             return pages
     with Image.open(path) as handle:
-        return [np.asarray(handle.copy())]
+        return [np.asarray(handle)]
 
 
 def page_count(path: str | Path) -> int:
@@ -188,37 +267,40 @@ def page_count(path: str | Path) -> int:
 
 
 def _page_image(page: np.ndarray) -> Image.Image:
+    """One page as 8-bit RGB."""
+    return normalize_image(_page_picture(page))
+
+
+def _page_picture(page: np.ndarray) -> Image.Image:
+    """One page as an 8-bit grey, RGB or RGBA image."""
     array = np.asarray(page)
     if array.dtype == np.bool_:
         array = array.astype(np.uint8) * 255
     if array.ndim == 3 and array.shape[-1] == 1:
         array = array[..., 0]
+    return Image.fromarray(_page_8bit(array))
+
+
+def _page_8bit(array: np.ndarray) -> np.ndarray:
+    """A grey ``(rows, cols)`` or colour ``(rows, cols, 3 or 4)`` page as 8-bit."""
     if array.ndim == 3:
         if array.shape[-1] not in (3, 4):
             raise ValueError(f"Unsupported page shape {array.shape}")
-        if array.dtype != np.uint8:
-            array = _stretch(array.astype(np.float32))
     elif array.ndim != 2:
         raise ValueError(f"Unsupported page shape {array.shape}")
-    elif array.dtype.kind == "u" and array.dtype.itemsize <= 2:
-        array = array.astype(np.uint8 if array.dtype.itemsize == 1 else np.uint16)
-    else:
-        array = array.astype(np.float32)
-    return normalize_image(Image.fromarray(array))
-
-
-def _stretch(array: np.ndarray) -> np.ndarray:
-    lo, hi = float(array.min()), float(array.max())
-    out = (array - lo) / (hi - lo) * 255.0 if hi > lo else np.zeros_like(array)
-    return out.astype(np.uint8)
+    return array if array.dtype == np.uint8 else _stretched(array)
 
 
 def _page_channel(page: np.ndarray) -> np.ndarray:
     """One page as one 8-bit channel (a colour page as its luminance)."""
-    image = _page_image(page)
-    if np.asarray(page).ndim == 3 and np.asarray(page).shape[-1] in (3, 4):
-        return np.asarray(image.convert("L"), dtype=np.uint8)
-    return np.asarray(image, dtype=np.uint8)[..., 0]
+    array = np.asarray(page)
+    if array.ndim == 3 and array.shape[-1] in (3, 4):
+        return np.asarray(_page_image(array).convert("L"), dtype=np.uint8)
+    if array.dtype == np.bool_:
+        array = array.astype(np.uint8) * 255
+    if array.ndim == 3 and array.shape[-1] == 1:
+        array = array[..., 0]
+    return _page_8bit(array)
 
 
 def _blend_channels(
@@ -227,8 +309,6 @@ def _blend_channels(
     *,
     clahe_clip: float | None,
     tile: tuple[int, int] = AUTO_CLAHE_TILE,
-    target_brightness: float = 90.0,
-    max_boost: float = 3.0,
 ) -> Image.Image:
     """Per-channel CLAHE (unless *clahe_clip* is None), weighted blend, brightness boost."""
     import cv2
@@ -244,13 +324,13 @@ def _blend_channels(
     for weight, channel in zip(normalized, enhanced, strict=True):
         blended = blended + weight * channel
     blended = np.clip(blended, 0, 255)
-    brain_mask = blended > 10
-    if brain_mask.sum() > 0:
-        current_mean = float(blended[brain_mask].mean())
-        boost = min(target_brightness / max(current_mean, 1.0), max_boost)
+    lit = blended > BLEND.lit_level
+    if lit.sum() > 0:
+        current_mean = float(blended[lit].mean())
+        boost = min(BLEND.target_mean / max(current_mean, 1.0), BLEND.max_boost)
     else:
         boost = 1.0
-    if boost > 1.05:
+    if boost > BLEND.min_boost:
         blended = blended * boost
     out = np.clip(blended, 0, 255).astype(np.uint8)
     return Image.fromarray(np.stack([out, out, out], axis=-1))
@@ -263,11 +343,12 @@ def coverage_weights(channels: list[np.ndarray]) -> list[float]:
     dominates; a sparse tracer lighting small patches gets little weight.
     """
     stack = np.stack(channels, axis=-1)
-    tissue = stack.max(axis=-1) > 15
+    tissue = stack.max(axis=-1) > BLEND.tissue_level
     weights = [1.0] * len(channels)
     if tissue.any():
         coverage = np.array(
-            [float((channel[tissue] > 40).mean()) for channel in channels], dtype=np.float64
+            [float((channel[tissue] > BLEND.covered_level).mean()) for channel in channels],
+            dtype=np.float64,
         )
         squared = coverage**2
         if squared.sum() > 0:
@@ -304,10 +385,7 @@ def read_working_pages(
             and series.axes.endswith("YX")
         ):
             full_width = int(levels[0].shape[-1])
-            chosen = levels[0]
-            for level in levels[1:]:
-                if max(level.shape[-2], level.shape[-1]) >= min_edge:
-                    chosen = level
+            chosen = _working_level(levels, min_edge, PAGED_YX_AXES)
             pages = [_page_channel(plane) for plane in np.asarray(chosen.asarray())]
         else:
             for page in handle.pages:
@@ -328,22 +406,45 @@ def working_size(
     Read from the header of a TIFF, PNG or JPEG; None for anything else.
     """
     try:
-        size: tuple[int, int] | None = None
-        full_width = 0
-        if Path(path).suffix.lower() in (".tif", ".tiff"):
-            size, full_width = _tiff_level_size(path, min_edge)
-        if size is None:
-            with Image.open(path) as handle:
-                full_width = handle.size[0]
-                if handle.format == "JPEG":
-                    handle.draft("RGB", (max_edge, max_edge))
-                size = (int(handle.size[0]), int(handle.size[1]))
-        if max(size) > max_edge:
-            scale = max_edge / float(max(size))
-            size = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
-        return size, full_width / float(size[0])
+        size, full_width = _decoded_size(path, min_edge, max_edge)
     except IMAGE_FAILURES:
         return None
+    if max(size) > max_edge:
+        scale = max_edge / float(max(size))
+        size = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
+    return size, full_width / float(size[0])
+
+
+def decoded_pixels(
+    path: str | Path,
+    *,
+    min_edge: int = WORKING_MIN_EDGE,
+    max_edge: int = WORKING_MAX_EDGE,
+) -> int | None:
+    """How many pixels :func:`read_working_image` decodes of *path* before it downsamples them:
+    a pyramid level's, a JPEG's at its draft scale, else the whole file's. Read from the header
+    of a TIFF, PNG or JPEG; None for anything else.
+    """
+    try:
+        (width, height), _full_width = _decoded_size(path, min_edge, max_edge)
+    except IMAGE_FAILURES:
+        return None
+    return width * height
+
+
+def _decoded_size(path: str | Path, min_edge: int, max_edge: int) -> tuple[tuple[int, int], int]:
+    """``((width, height), full width)`` of what :func:`read_working_image` decodes of *path*."""
+    size: tuple[int, int] | None = None
+    full_width = 0
+    if Path(path).suffix.lower() in (".tif", ".tiff"):
+        size, full_width = _tiff_level_size(path, min_edge)
+    if size is None:
+        with Image.open(path) as handle:
+            full_width = handle.size[0]
+            if handle.format == "JPEG":
+                handle.draft("RGB", (max_edge, max_edge))
+            size = (int(handle.size[0]), int(handle.size[1]))
+    return size, full_width
 
 
 def _tiff_level_size(path: str | Path, min_edge: int) -> tuple[tuple[int, int] | None, int]:
@@ -358,10 +459,7 @@ def _tiff_level_size(path: str | Path, min_edge: int) -> tuple[tuple[int, int] |
             return None, 0
         levels = list(series.levels)
         full_width = int(levels[0].shape[1])
-        chosen = levels[0]
-        for level in levels[1:]:
-            if max(level.shape[0], level.shape[1]) >= min_edge:
-                chosen = level
+        chosen = _working_level(levels, min_edge, YX_AXES)
         shape = tuple(int(v) for v in chosen.shape)
     if len(shape) == 3 and shape[-1] not in (3, 4):
         return None, 0
@@ -473,11 +571,7 @@ def working_intensity_ranges(
                     and series.axes in ("YX", "YXS")
                     and series.dtype in (np.uint8, np.uint16)
                 ):
-                    levels = list(series.levels)
-                    chosen = levels[0]
-                    for level in levels[1:]:
-                        if max(level.shape[0], level.shape[1]) >= min_edge:
-                            chosen = level
+                    chosen = _working_level(list(series.levels), min_edge, YX_AXES)
                     array = np.asarray(chosen.asarray())
                     if array.ndim == 2 or array.shape[-1] in (3, 4):
                         return [_array_range(array)]
@@ -494,10 +588,7 @@ def working_intensity_ranges(
             and len(series.axes) == 3
             and series.axes.endswith("YX")
         ):
-            chosen = levels[0]
-            for level in levels[1:]:
-                if max(level.shape[-2], level.shape[-1]) >= min_edge:
-                    chosen = level
+            chosen = _working_level(levels, min_edge, PAGED_YX_AXES)
             return [_array_range(plane) for plane in np.asarray(chosen.asarray())]
         return [_array_range(np.asarray(page.asarray())) for page in handle.pages]
 
@@ -536,7 +627,7 @@ def n4_correct(plane: np.ndarray) -> np.ndarray:
     dim channel stays dim; outside the tissue the plane is kept.
     """
     array = plane.astype(np.float32) + 1.0
-    tissue = plane > 15
+    tissue = plane > BLEND.tissue_level
     out = _n4_corrected(array, tissue if tissue.any() else None)
     region = tissue if tissue.any() else np.ones(plane.shape, dtype=bool)
     level = float(out[region].mean())

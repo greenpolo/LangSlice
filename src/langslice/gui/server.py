@@ -98,11 +98,6 @@ def _int(query: dict[str, list[str]], key: str, default: int) -> int:
     return int(query.get(key, [str(default)])[0])
 
 
-def _exports(exports: Exports | None) -> Exports:
-    """Return the Export menu's exports, a new one for None."""
-    return Exports() if exports is None else exports
-
-
 def port_in_use(exc: OSError) -> bool:
     """Whether a server failed to bind because the port is taken (Windows says forbidden, not in
     use)."""
@@ -138,7 +133,7 @@ class GuiServer:
         self.looking = looking if looking is not None else Looking()
         self.picker = picker if picker is not None else choose
         self.thumbs = FileThumbs()
-        self.exports = _exports(exports)
+        self.exports = exports if exports is not None else Exports()
         self.renders = renders if renders is not None else RenderPool()
         self.token = secrets.token_urlsafe(24)
         self._comments: dict[Path, CommentWatch] = {}
@@ -164,10 +159,7 @@ class GuiServer:
             def _refuse(self) -> None:
                 self.send_error(405)
 
-            do_PUT = do_DELETE = do_PATCH = _refuse
-
-            def do_HEAD(self) -> None:
-                self.send_error(405)
+            do_PUT = do_DELETE = do_PATCH = do_HEAD = _refuse
 
             def do_POST(self) -> None:
                 try:
@@ -448,17 +440,13 @@ class GuiServer:
 
     def _drawn_json(self, made: Callable[[], object]) -> Answer:
         """Answer with what *made* returns as JSON, or why it could not be made."""
-        try:
+
+        def encoded() -> bytes:
             value = made()
-        except (UnknownSection, NoTile):
-            return 404
-        except RenderError as exc:
-            return self._error(exc, 409)
-        except RenderBusy as exc:
-            return self._error(exc, 503)
-        return self._json(
-            asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
-        )
+            plain = asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
+            return self._json(plain)[0]
+
+        return self._drawn(encoded, "application/json")
 
     def _export_state(
         self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]
@@ -477,9 +465,9 @@ class GuiServer:
             if match[2]:
                 reveal(watcher.folder, self.exports.state(watcher.folder).path)
                 return self._json({"opened": True})
-            fields = cast("dict[str, object]", request)
-            kind = fields.get("format") if isinstance(request, dict) else None
-            count = fields.get("landmarks") if isinstance(request, dict) else None
+            fields = cast("dict[str, object]", request) if isinstance(request, dict) else {}
+            kind = fields.get("format")
+            count = fields.get("landmarks")
             landmarks = count if isinstance(count, int) else MAX_POINTS
             started = self.exports.start(watcher.folder, str(kind), landmarks=landmarks)
             return self._json(asdict(started))
@@ -504,9 +492,7 @@ class GuiServer:
         body, mime = self._json({"error": str(error)})
         return body, mime, code
 
-    def post(
-        self, raw_path: str, headers: Any, body: bytes | None
-    ) -> int | tuple[bytes, str] | tuple[bytes, str, int]:
+    def post(self, raw_path: str, headers: Any, body: bytes | None) -> Answer:
         """A POST to an Export, review comment, project, dialog or view resource.
 
         It needs the token, ``Host``, an ``Origin`` of this server and a JSON body of at most
@@ -539,23 +525,21 @@ class GuiServer:
         if body is None:
             return 413
         try:
-            request = json.loads(body.decode("utf-8") or "null")
+            request: object = json.loads(body.decode("utf-8") or "null")
         except (UnicodeDecodeError, ValueError):
             return 400
         if project:
-            return self._project_post(resource, cast("object", request))
+            return self._project_post(resource, request)
         if resource == "dialogs/pick":
-            return self._pick(cast("object", request))
+            return self._pick(request)
         if resource == "view":
-            return self._view(cast("object", request))
+            return self._view(request)
         if comments is not None:
             index = int(comments.group(1))
-            return self._comment(index, cast("object", request))
-        return self._export_post(resource, cast("object", request))
+            return self._comment(index, request)
+        return self._export_post(resource, request)
 
-    def _comment(
-        self, index: int, request: object
-    ) -> int | tuple[bytes, str] | tuple[bytes, str, int]:
+    def _comment(self, index: int, request: object) -> Answer:
         """Keep or remove a review comment of job *index*."""
         watcher = self.jobs.get(index)
         if watcher is None:

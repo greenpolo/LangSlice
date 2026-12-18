@@ -81,7 +81,7 @@ def atlas_extent_um(
 def finest_um_per_px(ws: Workspace, record: SectionRecord, working_um: float) -> float:
     """Micrometres per pixel of the section's working copy: no picture draws the section finer."""
     render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
-    _source, file_px_per_px = ws.working_source(record.id)
+    _size, file_px_per_px = ws.working_size(record.id)
     working = ws.render_scale[render_cache_key(ws, record, long_edge=PREVIEW_LONG_EDGE)]
     return float(working_um) * float(file_px_per_px) / working
 

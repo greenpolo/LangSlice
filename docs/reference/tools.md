@@ -209,6 +209,12 @@ sheet is captioned with every tile's caption and saved as a picture of its own
 is still saved and numbered; the reply's `pictures` lists
 the sheets with their tiles and `tiled` the pictures they tile.
 
+The `section` and `overlay` pictures of one call are drawn at once after the
+first, on threads: as many as the processor's cores (`LANGSLICE_CPU_CORES`
+sets the core count) and as fit in a quarter of the memory free when the call
+starts, counting 128 bytes for each pixel of a square of the picture's long
+edge. The pictures are the ones drawn in turn; a zoom's are drawn in turn.
+
 ### `zoom`
 
 Draws a pixel box, or one atlas region, of an earlier picture again at the

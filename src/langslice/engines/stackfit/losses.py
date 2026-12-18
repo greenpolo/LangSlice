@@ -183,8 +183,6 @@ class CorrelationReference:
         )
         self.inv_kept = 1.0 / self.kept_weight if high_pass else None
         band = self._band(section)
-        self.weighted: list[torch.Tensor] = []
-        self.weighted_sum: list[torch.Tensor] = []
         self.effective: list[torch.Tensor] = []
         self.spread: list[torch.Tensor] = []
         for width in self.blurs:
@@ -192,8 +190,6 @@ class CorrelationReference:
             mean = (image * weight).sum(dim=axes, keepdim=True) / self.total[:, None, None, None]
             centred = weight * (image - mean)
             centred_sum = centred.sum(dim=axes)
-            self.weighted.append(centred)
-            self.weighted_sum.append(centred_sum)
             self.effective.append(
                 (centred - (centred_sum / self.total)[:, None, None, None] * weight).contiguous()
             )
@@ -256,6 +252,13 @@ def _binary_box(mask: torch.Tensor) -> tuple[int, int, int, int] | None:
         int(mask.numel()) - area
     ):
         return (y0, y1, x0, x1)
+    return None
+
+
+def _symmetric_pad(box: tuple[int, int, int, int] | None, height: int, width: int) -> int | None:
+    """The margin of *box* when it is the same on all four sides of a ``height x width`` image."""
+    if box is not None and box[0] == height - box[1] == box[2] == width - box[3]:
+        return box[0]
     return None
 
 
@@ -487,11 +490,7 @@ class DefaultReference:
         contrast_blurs: tuple[int, ...] = (1, 3),
         high_pass: int = 9,
     ) -> None:
-        self.masked = masked
         self.whole_weight = float(whole_weight)
-        self.whole_blurs = whole_blurs
-        self.contrast_blurs = contrast_blurs
-        self.high_pass = high_pass
         self.height = int(stain.shape[-2])
         self.width = int(stain.shape[-1])
         self.device = stain.device
@@ -514,10 +513,17 @@ class DefaultReference:
         self.fast_unmasked = (
             not masked and whole_blurs == (1, 3, 9) and contrast_blurs == (1, 3) and high_pass == 9
         )
-        self.plans: list[_SectionPlan] = []
-        self.interior_3 = True
         n = int(stain.shape[0])
         self.shared_weight = n == 1 or bool((self.weight == self.weight[:1]).all())
+        boxes = [_binary_box(self.weight[s, 0]) for s in range(n)]
+        self.interior_3 = all(
+            box is not None
+            and box[0] >= 1
+            and box[1] <= self.height - 1
+            and box[2] >= 1
+            and box[3] <= self.width - 1
+            for box in boxes
+        )
         if self.fast_unmasked:
             assert self.whole is not None
             refs = [
@@ -531,37 +537,19 @@ class DefaultReference:
             self.stacked_spread = tuple(ref.spread[idx] for ref, idx, _ in refs)
             self.stacked_total = tuple(ref.total for ref, _, _ in refs)
             self.stacked_wsum = tuple(ref.weight_sum for ref, _, _ in refs)
-            for s in range(n):
-                box = _binary_box(self.weight[s, 0])
-                if box is None or not (
-                    box[0] >= 1
-                    and box[1] <= self.height - 1
-                    and box[2] >= 1
-                    and box[3] <= self.width - 1
-                ):
-                    self.interior_3 = False
-                sym_pad: int | None = None
-                if (
-                    box is not None
-                    and box[0] == self.height - box[1]
-                    and box[0] == box[2]
-                    and box[0] == self.width - box[3]
-                ):
-                    sym_pad = box[0]
-                self.plans.append(_SectionPlan(box, sym_pad, ()))
             self.stacked_eff_t3_pad = (
                 F.pad(self.stacked_eff[1], (3, 3, 3, 3)).contiguous() if self.interior_3 else None
             )
             self.plans = [
                 _SectionPlan(
-                    plan.box,
-                    plan.symmetric_pad,
+                    box,
+                    _symmetric_pad(box, self.height, self.width),
                     tuple(
                         self._make_band(ref, idx, s, pad3=pad3 and self.interior_3)
                         for ref, idx, pad3 in refs
                     ),
                 )
-                for s, plan in enumerate(self.plans)
+                for s, box in enumerate(boxes)
             ]
         else:
             self.stacked_eff = tuple(self.contrast.effective)
@@ -569,20 +557,17 @@ class DefaultReference:
             self.stacked_total = (self.contrast.total,) * len(self.contrast.blurs)
             self.stacked_wsum = (self.contrast.weight_sum,) * len(self.contrast.blurs)
             self.stacked_eff_t3_pad = None
-            for s in range(n):
-                box = _binary_box(self.weight[s, 0])
-                if box is None or not (
-                    box[0] >= 1
-                    and box[1] <= self.height - 1
-                    and box[2] >= 1
-                    and box[3] <= self.width - 1
-                ):
-                    self.interior_3 = False
-                bands = tuple(
-                    self._make_band(self.contrast, idx, s, pad3=False)
-                    for idx in range(len(self.contrast.blurs))
+            self.plans = [
+                _SectionPlan(
+                    box,
+                    None,
+                    tuple(
+                        self._make_band(self.contrast, idx, s, pad3=False)
+                        for idx in range(len(self.contrast.blurs))
+                    ),
                 )
-                self.plans.append(_SectionPlan(box, None, bands))
+                for s, box in enumerate(boxes)
+            ]
         first_box = self.plans[0].box if self.plans else None
         self.shared_box = first_box if (self.shared_weight and first_box is not None) else None
         self.shared_sym_pad = (
@@ -1443,9 +1428,12 @@ def unexplained(
 class _Matched:
     """``ridge`` keeps the least-squares system solvable where a moving image is flat.
 
-    The system's sums run over every pixel, a few columns wide. As one matrix product that shape
-    runs as cuBLAS's slow split-K kernel at every step of a fit, about 25 times slower than
-    summing products of columns, *chunk_values* values at a time.
+    The system's sums run over every pixel, a few columns wide. On a GPU, as one matrix product
+    that shape runs as cuBLAS's slow split-K kernel at every step of a fit, about 25 times slower
+    than summing products of columns, *chunk_values* values at a time. On the CPU it is the
+    other way round: the products of columns fill an array of every pixel's ``k x j`` values
+    before they are summed, and the matrix product is 6 to 20 times faster than that, more the
+    fewer the threads.
     """
 
     ridge: float = 1e-6
@@ -1456,8 +1444,10 @@ MATCHED = _Matched()
 
 
 def _summed_products(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
-    """``(n, k, j)``: ``left.mT @ right`` for *left* ``(n, P, k)`` and *right* ``(n, P, j)``,
-    summed as products of columns (:class:`_Matched`)."""
+    """``(n, k, j)``: ``left.mT @ right`` for *left* ``(n, P, k)`` and *right* ``(n, P, j)``:
+    that matrix product on the CPU, products of columns summed on a GPU (:class:`_Matched`)."""
+    if left.device.type == "cpu":
+        return left.mT @ right
     n, rows = int(left.shape[0]), int(left.shape[1])
     each = max(1, n * int(left.shape[2]) * int(right.shape[2]))
     step = max(1, MATCHED.chunk_values // each)

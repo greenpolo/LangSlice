@@ -1,14 +1,19 @@
+"""Loading a BrainGlobe atlas once per process, and its voxel planes along a slicing axis."""
+
+from __future__ import annotations
+
 import contextlib
 import os
 import sys
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Any, Protocol
 
 import numpy as np
 
+from langslice.core.atlas.held import HeldAtlas, Source, facts_of, remember, remembered
 from langslice.core.space import (
     Plane,
     atlas_space_context,
@@ -28,45 +33,86 @@ class _AtlasLike(Protocol):
     metadata: dict[str, object]
 
 
-BrainGlobeAtlas = _AtlasLike
-
-
 def canonicalize_atlas_name(name: str) -> str:
     """An atlas identifier stripped; empty is :data:`DEFAULT_ATLAS_NAME`."""
     return name.strip() or DEFAULT_ATLAS_NAME
 
 
 @lru_cache(maxsize=64)
-def load_atlas(name: str) -> BrainGlobeAtlas:
-    """Load and cache a BrainGlobe atlas; the first call downloads if needed."""
+def load_atlas(name: str) -> HeldAtlas:
+    """Load and cache a BrainGlobe atlas; the first call downloads if needed.
+
+    The atlas comes as LangSlice holds it (:class:`~langslice.core.atlas.held.HeldAtlas`). Within
+    :data:`LATEST_CHECK_S` of BrainGlobe's check for a newer version (or with that check
+    skipped) it is read from the facts kept in the atlas cache, without importing
+    ``brainglobe_atlasapi``; else BrainGlobe loads it and its facts are kept for the next process.
+    """
     atlas_name = canonicalize_atlas_name(name)
     skip_latest = os.environ.get("LANGSLICE_ATLAS_SKIP_LATEST_CHECK") not in (None, "", "0")
     checked_lately = not skip_latest and _checked_lately(atlas_name)
-    try:
-        brain_globe_atlas = cast("Callable[..., BrainGlobeAtlas]", shared_loader())
-        if skip_latest:
-            from brainglobe_atlasapi import config as bg_config
-
-            bg_dir = bg_config.get_brainglobe_dir()
-            if not (
-                list(bg_dir.glob(f"{atlas_name}_v*"))
-                or list(bg_dir.glob(f"brainglobe-atlasapi/atlases/{atlas_name}/*/manifest.json"))
-            ):
-                raise FileNotFoundError(
-                    f"atlas not present in local cache {bg_dir} "
-                    f"(offline mode; GIN download skipped)"
-                )
-        with contextlib.redirect_stdout(sys.stderr), atlas_lock(atlas_name):
-            atlas = (
-                brain_globe_atlas(atlas_name, check_latest=False)
-                if skip_latest or checked_lately
-                else brain_globe_atlas(atlas_name)
+    if skip_latest or checked_lately:
+        kept = remembered(atlas_name)
+        if kept is not None:
+            return HeldAtlas(
+                kept, lambda: _brainglobe(atlas_name, check_latest=False), whole_volume
             )
+    try:
+        if skip_latest:
+            _require_local(atlas_name)
+        atlas = _brainglobe(atlas_name, check_latest=not (skip_latest or checked_lately))
     except Exception as exc:
         raise ValueError(f"Atlas '{atlas_name}' not found or failed to load: {exc}") from exc
     if not skip_latest and not checked_lately:
         _mark_checked(atlas_name)
-    return atlas
+    facts = facts_of(atlas)
+    source = _source(atlas)
+    if source is not None:
+        remember(facts, source)
+    return HeldAtlas(
+        facts, lambda: _brainglobe(atlas_name, check_latest=False), whole_volume, made=atlas
+    )
+
+
+def _require_local(atlas_name: str) -> None:
+    """``FileNotFoundError`` when BrainGlobe's folder holds no copy of *atlas_name*."""
+    from brainglobe_atlasapi import config as bg_config
+
+    bg_dir = bg_config.get_brainglobe_dir()
+    if not (
+        list(bg_dir.glob(f"{atlas_name}_v*"))
+        or list(bg_dir.glob(f"brainglobe-atlasapi/atlases/{atlas_name}/*/manifest.json"))
+    ):
+        raise FileNotFoundError(
+            f"atlas not present in local cache {bg_dir} (offline mode; GIN download skipped)"
+        )
+
+
+def _brainglobe(atlas_name: str, *, check_latest: bool) -> Any:
+    """BrainGlobe's own object of *atlas_name* (:func:`shared_loader`), made by one process at a
+    time; *check_latest* lets BrainGlobe ask the network for a newer version."""
+    loader = shared_loader()
+    with contextlib.redirect_stdout(sys.stderr), atlas_lock(atlas_name):
+        return loader(atlas_name) if check_latest else loader(atlas_name, check_latest=False)
+
+
+def _source(atlas: Any) -> Source | None:
+    """What BrainGlobe read the facts of *atlas* (its own object) from; None when it cannot be
+    told, and the facts are then not kept."""
+    from brainglobe_atlasapi import config as bg_config
+    from brainglobe_atlasapi.descriptors import V3_TERMINOLOGY_NAME
+
+    try:
+        manifest = Path(atlas.brainglobe_dir) / atlas.local_full_name
+        terminology = (
+            Path(atlas.root_dir)
+            / atlas.metadata["terminology"]["location"][1:]
+            / V3_TERMINOLOGY_NAME
+        )
+    except (AttributeError, KeyError, TypeError, IndexError):
+        return None
+    return Source.now(
+        (str(bg_config.CONFIG_PATH), str(manifest), str(terminology)), str(manifest.parent.parent)
+    )
 
 
 SHARED_VOLUMES = ("template", "annotation", "hemispheres")
@@ -84,6 +130,15 @@ def atlas_lock(atlas_name: str) -> Iterator[None]:
         yield
 
 
+def whole_volume(atlas: Any, name: str) -> np.ndarray:
+    """The whole volume *name* (one of :data:`SHARED_VOLUMES`) of *atlas*, BrainGlobe's own
+    object, as BrainGlobe reads it, one process at a time."""
+    from brainglobe_atlasapi import BrainGlobeAtlas as BrainGlobeLoader
+
+    with atlas_lock(str(getattr(atlas, "atlas_name", "atlas"))):
+        return np.asarray(getattr(BrainGlobeLoader, name).fget(atlas))
+
+
 @lru_cache(maxsize=1)
 def shared_loader() -> type:
     """BrainGlobe's atlas class reading its whole volumes memory-mapped from the disk cache."""
@@ -92,16 +147,10 @@ def shared_loader() -> type:
     from langslice.core.atlas.disk_cache import cached_volume
 
     def shared(name: str) -> property:
-        whole = getattr(BrainGlobeLoader, name)
-
         def read(atlas: object) -> np.ndarray:
-            def build() -> np.ndarray:
-                with atlas_lock(str(getattr(atlas, "atlas_name", "atlas"))):
-                    return np.asarray(whole.fget(atlas))
+            return cached_volume(atlas, name, lambda: whole_volume(atlas, name))
 
-            return cached_volume(atlas, name, build)
-
-        return property(read, doc=whole.__doc__)
+        return property(read, doc=getattr(BrainGlobeLoader, name).__doc__)
 
     return type(
         "SharedVolumesAtlas",

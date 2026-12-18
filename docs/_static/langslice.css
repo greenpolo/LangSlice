@@ -1412,14 +1412,6 @@ html[data-theme] .bd-content .bd-article img.ls-brain__photo {
   line-height: 1.6;
 }
 
-.ls-subtext p {
-  max-width: 40rem;
-  margin: 0.75rem 0 0;
-  color: var(--ls-muted);
-  font-size: 0.9375rem;
-  line-height: 1.65;
-}
-
 /* the front page is wide for the hero; its sections and Previous / Next keep the measure of every other page */
 section#langslice > section,
 .bd-article-container:has(.ls-hero) .prev-next-footer {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -18,23 +19,22 @@ def _write_positions(
     job: Job,
     workspace: Workspace,
     positions: Iterable[tuple[object, float]],
-) -> tuple[list[tuple[str, float]], list[tuple[str, float, float]], list[str]]:
-    """Write each pair into the state, clamped; ``(written, clamped, unknown)``."""
+) -> tuple[list[tuple[str, float]], list[tuple[str, float, float]]]:
+    """Write each pair into the state, clamped; ``(written, clamped)``. An id the stack lacks is
+    skipped: the caller named only sections it found."""
     low, high = workspace.position_range
     written: list[tuple[str, float]] = []
     clamped: list[tuple[str, float, float]] = []
-    unknown: list[str] = []
     for ref, requested in positions:
         record = job.state.resolve(ref)
         if record is None:
-            unknown.append(str(ref))
             continue
         value = min(high, max(low, requested))
         if value != requested:
             clamped.append((record.id, requested, value))
         record.set_position(value)
         written.append((record.id, value))
-    return written, clamped, unknown
+    return written, clamped
 
 
 def _write_angles(job: Job, workspace: Workspace, pitch_deg: float, yaw_deg: float) -> None:
@@ -66,8 +66,7 @@ def renumber(order: Sequence[SectionRecord]) -> list[str]:
 
 def order_by_position(job: Job) -> list[str]:
     """Number the stack in the order of the sections' positions; the ids moved."""
-    ordered = job.state.in_order()
-    return renumber(sorted(ordered, key=lambda record: record.position_mm))
+    return renumber(sorted(job.state.in_order(), key=lambda record: record.position_mm))
 
 
 def checked_request(
@@ -78,8 +77,6 @@ def checked_request(
     """Refuse (``BAD_ARGUMENT``, nothing written) what :func:`position_sections` would refuse:
     a position or angle that is not finite, or nothing asked.
     A caller that writes something else in the same step checks here first."""
-    import math
-
     if not all(math.isfinite(value) for _, value in positions):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="position_mm must be finite")
     if angles is not None and not all(math.isfinite(value) for value in angles):
@@ -100,7 +97,7 @@ def position_sections(
     """
     checked_request(job, positions, angles)
     before = job.snapshot()
-    written, clamped, _unknown = _write_positions(job, workspace, positions)
+    written, clamped = _write_positions(job, workspace, positions)
     if angles is not None:
         _write_angles(job, workspace, *angles)
     if written:

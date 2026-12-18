@@ -5,6 +5,7 @@ it is given, the masks it takes, and the batch of proposals and failed candidate
 from __future__ import annotations
 
 import contextvars
+import shutil
 import sys
 import threading
 import time
@@ -157,10 +158,28 @@ def fit_each(
     return Proposals(tuple(made for made, _ in results if made is not None), refused)
 
 
+@dataclass(frozen=True)
+class _Kept:
+    """How much of ``logs/partial`` a call over several candidates leaves when it starts.
+
+    Earlier calls' folders are kept newest first while they hold at most *most_bytes* in all;
+    an older one goes, unless a file in it is younger than *in_use_s*, since a call still running
+    may be writing it. A deformation proposal is about 53 MB, so a call over a 26-section stack
+    keeps about 1.4 GB, and without a bound the folder grows by that with every call.
+    """
+
+    most_bytes: int = 4 << 30
+    in_use_s: float = 6 * 3600.0
+
+
+KEPT = _Kept()
+
+
 @dataclass
 class Progress:
     """How far an engine call over several candidates is: a line per candidate on standard error
-    (flushed), and each proposal kept once in ``logs/partial/<engine>-<time>/`` of the job folder.
+    (flushed), and each proposal kept once in ``logs/partial/<engine>-<time>/`` of the job folder,
+    whose older folders are let go past :data:`KEPT`.
     """
 
     engine: str
@@ -179,6 +198,7 @@ class Progress:
             return cls(engine, total, None)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         folder = sections[0].reach.run.job.layout.logs_dir / "partial"
+        _let_go(folder)
         path = folder / f"{engine}-{stamp}"
         tell(
             f"[{engine}] {total} candidates; the ones done so far are kept in {path}"
@@ -206,6 +226,28 @@ class Progress:
         if self.path is not None:
             tell(f"[{self.engine}] {done}/{self.total} {section} {outcome} in {seconds:.1f} s")
         return done
+
+
+def _let_go(folder: Path) -> None:
+    """Remove the folders of earlier calls in *folder* that :data:`KEPT` does not keep."""
+    now = time.time()
+    held: list[tuple[float, int, Path]] = []
+    try:
+        calls = [path for path in folder.iterdir() if path.is_dir()]
+    except OSError:
+        return
+    for path in calls:
+        try:
+            files = [entry.stat() for entry in path.iterdir() if entry.is_file()]
+            newest = max((one.st_mtime for one in files), default=path.stat().st_mtime)
+        except OSError:
+            continue
+        held.append((newest, sum(one.st_size for one in files), path))
+    total = 0
+    for newest, size, path in sorted(held, key=lambda one: one[0], reverse=True):
+        total += size
+        if total > KEPT.most_bytes and now - newest > KEPT.in_use_s:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def tell(line: str) -> None:

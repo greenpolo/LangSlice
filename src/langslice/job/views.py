@@ -1,7 +1,9 @@
 """Every picture the model was shown, saved in the job folder with its layers.
 
 Per picture, one folder ``<seq>_<tool>[_<mode>]`` (``seq`` zero-padded, one
-number per picture across the job's life):"""
+number per picture across the job's life): under ``sections/<name>/views/`` for a picture
+of one section, else under ``views/``; ``views.jsonl`` indexes them in order.
+"""
 
 from __future__ import annotations
 
@@ -11,14 +13,16 @@ import contextvars
 import importlib
 import json
 import logging
+import os
 import queue
 import re
 import threading
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import numpy as np
 from PIL import Image
@@ -28,9 +32,11 @@ from langslice.core.pictures.layers import picture_layers
 from langslice.core.pictures.picture import VIEW_FILE, Picture
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.files import retried
+from langslice.runtime.machine import io_threads
 
 VIEWS_COUNTER = "views.seq"
 NUMBERING_TIMEOUT_S = 30.0
+INDEX_GUARD_BYTES = 64
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +126,118 @@ def _newest(records: Iterable[PictureRecord], exclude_tool: str | None) -> Pictu
         if record.tool != exclude_tool and (found is None or record.seq > found.seq):
             found = record
     return found
+
+
+def _indexed(line: bytes) -> PictureRecord | None:
+    """The picture one line of the index holds; None for a line that holds none."""
+    try:
+        return PictureRecord.from_entry(json.loads(line))
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+@dataclass(frozen=True)
+class _Line:
+    """One picture's line of the index: its number, its tool and the bytes it lies in."""
+
+    seq: int
+    tool: str
+    start: int
+    size: int
+
+
+class _Index:
+    """``views.jsonl`` by picture number, read as it grows.
+
+    The index only gains lines, so each is parsed once: finding a picture reads the lines added
+    since the last time, then the one line it wants. Reading every line for every picture a call
+    returned cost a call more the more pictures the job already had. The last
+    :data:`INDEX_GUARD_BYTES` before the place read to are checked each time: a file that shrank,
+    or holds other bytes there, is read again from its start.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._lines: list[_Line] = []
+        self._first: dict[int, _Line] = {}
+        self._read = 0
+        self._guard = b""
+
+    def numbered(self, seq: int) -> PictureRecord | None:
+        """The first picture numbered *seq*, or None."""
+        return self._found(lambda: self._first.get(seq), lambda last: last.seq == seq)
+
+    def newest(self, exclude_tool: str | None) -> PictureRecord | None:
+        """The picture with the highest number not drawn by *exclude_tool*, or None."""
+
+        def highest() -> _Line | None:
+            found: _Line | None = None
+            for line in self._lines:
+                if line.tool != exclude_tool and (found is None or line.seq > found.seq):
+                    found = line
+            return found
+
+        return self._found(highest, lambda last: last.tool != exclude_tool, newest=True)
+
+    def _found(
+        self,
+        pick: Callable[[], _Line | None],
+        takes: Callable[[PictureRecord], bool],
+        *,
+        newest: bool = False,
+    ) -> PictureRecord | None:
+        """The picture of the line *pick* chooses once the file's new lines are taken in, read
+        from the file again. A last line not ended yet counts when it *takes* it and no line was
+        chosen, or, for the *newest*, when its number is the higher."""
+        with self._lock:
+            for _ in range(2):
+                try:
+                    with self.path.open("rb") as handle:
+                        last = self._grown(handle)
+                        line = pick()
+                        held = None if line is None else self._held(handle, line)
+                except OSError:
+                    return None
+                if line is not None and held is None:
+                    self._forget()
+                    continue
+                if last is None or not takes(last):
+                    return held
+                if held is None or (newest and last.seq > held.seq):
+                    return last
+                return held
+        return None
+
+    def _forget(self) -> None:
+        self._lines, self._first, self._read, self._guard = [], {}, 0, b""
+
+    def _grown(self, handle: BinaryIO) -> PictureRecord | None:
+        """Take in the complete lines the file gained; the picture of a last line not ended."""
+        size = handle.seek(0, os.SEEK_END)
+        handle.seek(max(0, self._read - len(self._guard)))
+        if size < self._read or handle.read(len(self._guard)) != self._guard:
+            self._forget()
+            handle.seek(0)
+        *lines, rest = handle.read(size - self._read).split(b"\n")
+        for body in lines:
+            raw = body + b"\n"
+            record = _indexed(raw)
+            if record is not None:
+                line = _Line(record.seq, record.tool, self._read, len(raw))
+                self._lines.append(line)
+                self._first.setdefault(line.seq, line)
+            self._read += len(raw)
+            self._guard = (self._guard + raw)[-INDEX_GUARD_BYTES:]
+        return _indexed(rest) if rest else None
+
+    def _held(self, handle: BinaryIO, line: _Line) -> PictureRecord | None:
+        """The picture *line* names as the file holds it now; None when it no longer does."""
+        handle.seek(line.start)
+        record = _indexed(handle.read(line.size))
+        if record is None or (record.seq, record.tool) != (line.seq, line.tool):
+            return None
+        return record
 
 
 def artifacts(saved: Iterable[Saved], tool: str) -> tuple[list[dict[str, Any]], list[str]]:
@@ -242,7 +360,7 @@ class Shown:
 
 
 class ViewStore:
-    """The job folder's saved pictures (see the module text)."""
+    """The job folder's saved pictures: written on a background thread, read back by number."""
 
     def __init__(self, layout: JobLayout) -> None:
         self.layout = layout
@@ -254,6 +372,7 @@ class ViewStore:
         self.step_source: Callable[[], int] | None = None
         self.registration_source: Callable[[Sequence[str]], dict[str, int]] | None = None
         self._index_read = 0
+        self._index = _Index(layout.views_index)
 
     def _next_numbers(self) -> tuple[int, int]:
         """The next picture and call numbers, continuing the index's, read as it grows."""
@@ -397,24 +516,22 @@ class ViewStore:
         try:
             with self.layout.views_index.open("rb") as handle:
                 for line in handle:
-                    try:
-                        found.append(PictureRecord.from_entry(json.loads(line)))
-                    except (ValueError, KeyError, TypeError):
-                        continue
+                    record = _indexed(line)
+                    if record is not None:
+                        found.append(record)
         except OSError:
             pass
         return found
 
     def lookup(self, seq: int) -> PictureRecord | None:
-        """The picture numbered *seq*, or None."""
-        for record in self.records():
-            if record.seq == seq:
-                return record
-        return None
+        """The picture numbered *seq*, or None (queued pictures are written first)."""
+        self.flush()
+        return self._index.numbered(seq)
 
     def latest(self, exclude_tool: str | None = "zoom") -> PictureRecord | None:
         """The newest picture not drawn by *exclude_tool*, or None."""
-        return _newest(self.records(), exclude_tool)
+        self.flush()
+        return self._index.newest(exclude_tool)
 
     @contextlib.contextmanager
     def shown(
@@ -474,12 +591,29 @@ class ViewStore:
         return self.layout.views_dir / name
 
     def _write_call(self, call: _Call) -> None:
-        lines: list[str] = []
-        for picture in call.pictures:
+        """Write the files of *call*'s pictures, at once on as many threads as the machine opens
+        images on, then their index lines in the call's order. A picture's files are its own, so
+        they are the files written in turn; in turn they are written when no thread takes work
+        (the interpreter is exiting)."""
+
+        def written(item: _Queued) -> str | None:
             try:
-                lines.append(self._write_picture(call, picture))
+                return self._write_picture(call, item)
             except Exception:
-                logger.warning("Could not save picture %s", picture.name, exc_info=True)
+                logger.warning("Could not save picture %s", item.name, exc_info=True)
+                return None
+
+        at_once = min(len(call.pictures), io_threads())
+        saved: list[str | None] | None = None
+        if at_once > 1:
+            try:
+                with ThreadPoolExecutor(at_once, thread_name_prefix="langslice-views") as pool:
+                    saved = list(pool.map(written, call.pictures))
+            except RuntimeError:
+                saved = None
+        if saved is None:
+            saved = [written(item) for item in call.pictures]
+        lines = [line for line in saved if line is not None]
         if lines:
             index = self.layout.views_index
             with index.open("a", encoding="utf-8", newline="\n") as handle:
@@ -609,3 +743,9 @@ class DiscardedViews(ViewStore):
     def records(self) -> list[PictureRecord]:
         with self._lock:
             return self._held() + list(self._memory)
+
+    def lookup(self, seq: int) -> PictureRecord | None:
+        return next((record for record in self.records() if record.seq == seq), None)
+
+    def latest(self, exclude_tool: str | None = "zoom") -> PictureRecord | None:
+        return _newest(self.records(), exclude_tool)

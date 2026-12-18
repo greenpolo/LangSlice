@@ -40,7 +40,7 @@ _BEHIND: weakref.WeakKeyDictionary[JobHandle, Opened] = weakref.WeakKeyDictionar
 
 
 def opened_behind(handle: JobHandle) -> Opened:
-    """The open job behind *handle*, for LangSlice's own doors and tests."""
+    """The open job behind *handle*, for tests."""
     return _BEHIND[handle]
 
 
@@ -239,8 +239,9 @@ class JobHandle:
           (each deformation is named in ``facts["warps_left_out"]``).
           ``channel`` (``dapi``, ``green``, ``n3``, ``cy3``, ``cy5``) and
           ``section_image`` (``preprocessed``, a raw channel or a made image).
-        - ``qupath``: each section's atlas regions as QuPath annotations, in the
-          QuPath project its image came from or in ``exports/qupath/project.qpproj``.
+        - ``qupath``: each section's atlas regions as ABBA writes them for QuPath's
+          ABBA extension, in the QuPath project its image came from or in
+          ``exports/qupath/project.qpproj``.
           ``sections`` (ids; every placed section when empty).
         - ``fiji``: each section's atlas regions as an ImageJ ROI set,
           ``exports/fiji/<name>.zip``. ``sections``.
@@ -437,7 +438,7 @@ def create_job(
     pixel_size_um: float | Mapping[str, float] | None = None,
     inputs: Mapping[str, Any] | None = None,
     registration: str | os.PathLike[str] | None = None,
-    resume: bool | None = None,
+    resume: bool = True,
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
     **settings: Any,
@@ -480,7 +481,6 @@ def create_job(
     """
     from langslice.verbs.jobs import create, with_registration
 
-    resume = True if resume is None else resume
     if isinstance(images, JobSpec):
         given = {
             name: value

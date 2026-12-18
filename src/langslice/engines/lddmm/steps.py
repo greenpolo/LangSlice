@@ -151,17 +151,10 @@ def _gradient_energy(image: np.ndarray, spacing_um: tuple[float, float]) -> floa
     return float(np.sum(rows * rows + cols * cols))
 
 
-def curvature_factor(
-    fixed: np.ndarray, source: SourceGrid, points: np.ndarray, pixel_um: tuple[float, float]
-) -> float:
-    """``1.1 / G``, ``G`` the matching term's curvature scale; 0 when ``G`` is not positive and
-    finite. The caller multiplies it by the matching variance.
-    """
-    return _factor(_matching_curvature(fixed, source, _sampled(source, points), pixel_um))
-
-
 def _factor(scale: float) -> float:
-    """:func:`curvature_factor` of the curvature scale *scale*."""
+    """``1.1 / G`` for the matching term's curvature scale *scale* ``G``; 0 when ``G`` is not
+    positive and finite. The caller multiplies it by the matching variance.
+    """
     return STEPS.curvature_reference / scale if np.isfinite(scale) and scale > 0 else 0.0
 
 
@@ -172,7 +165,7 @@ def _matching_terms(
     pixel_um: tuple[float, float],
     matching_sd: float,
 ) -> tuple[float, np.ndarray | None]:
-    """:func:`curvature_factor` and :func:`_matching_tensors` from one sampling of the source at
+    """:func:`_factor` and :func:`_matching_tensors` from one sampling of the source at
     *points*, which is freed before the caller goes on.
     """
     sampled = _sampled(source, points)

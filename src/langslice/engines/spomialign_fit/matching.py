@@ -12,6 +12,8 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
+from langslice.runtime.slots import making_fft_plans
+
 if TYPE_CHECKING:
     import torch
 
@@ -137,7 +139,6 @@ def edge_weight(section: Image.Image, device: torch.device) -> torch.Tensor:
     rgb = rgb.to(device)
     grey = 0.299 * rgb[:, 0] + 0.587 * rgb[:, 1] + 0.114 * rgb[:, 2]
     column = grey.unsqueeze(1)
-    spectrum = torch.fft.fftshift(torch.fft.fft2(column))
 
     y = torch.arange(H, device=device) - H // 2
     x = torch.arange(W, device=device) - W // 2
@@ -148,7 +149,9 @@ def edge_weight(section: Image.Image, device: torch.device) -> torch.Tensor:
     high_pass = 1.0 - torch.exp(-distance_sq / (2 * (sigma**2) + 1e-6))
     low_pass = torch.exp(-torch.sqrt(distance_sq) / (EDGE_DECAY * short + 1e-6))
     band = high_pass * low_pass
-    filtered = torch.fft.ifft2(torch.fft.ifftshift(spectrum * band)).real
+    with making_fft_plans(device):
+        spectrum = torch.fft.fftshift(torch.fft.fft2(column))
+        filtered = torch.fft.ifft2(torch.fft.ifftshift(spectrum * band)).real
 
     edges = torch.abs(filtered.squeeze())
     edges = (edges - edges.min()) / (edges.max() - edges.min() + 1e-8)

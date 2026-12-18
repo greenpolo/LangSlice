@@ -1,12 +1,14 @@
 """``stackfit``'s LDDMM pieces: a velocity field is STalign's flow and kernel
 (as recorded in ``tests/vendored.py``), its points split into interleaved sets on
-the GPU move and differentiate as when whole, it bends without folding, and a fit
+the GPU move and differentiate as when whole, one made on a thread leaves a CUDA
+graph another thread captures, it bends without folding, and a fit
 of it recovers a known bend of a real Nissl plate; the mixture weights take
 a missing piece of the plate out of a fit; the intensity match is exact for
 a gain and an offset. The fits on the plates against the atlas are in ``tests/real``."""
 
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 from unittest import mock
 
@@ -17,6 +19,7 @@ import torch.nn.functional as F
 from PIL import Image
 
 from langslice.engines import stackfit
+from langslice.engines.graphs import GRAPHING, run_steps
 from langslice.engines.stackfit import velocity as velocity_module
 from langslice.engines.stackfit.velocity import flow
 from tests.allen_plates import FOLDER
@@ -165,6 +168,49 @@ def test_a_read_split_over_threads_reads_and_differentiates_as_one(device: str, 
     assert torch.equal(split[0], whole[0])
     assert torch.equal(split[2], whole[2])
     assert float((split[1] - whole[1]).abs().max()) < 1e-10
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_a_velocity_field_made_while_another_thread_captures_a_graph_loses_neither() -> None:
+    device = torch.device("cuda")
+    lost: list[RuntimeError] = []
+    captured = threading.Event()
+
+    def stepped(field: stackfit.VelocityField) -> None:
+        torch.autograd.grad(field.velocity().square().sum(), field.whitened_velocity)
+
+    def capture() -> None:
+        field = stackfit.VelocityField((0.0, 0.0), (630.0, 950.0), kernel_um=20.0, device=device)
+
+        def step() -> None:
+            for _ in range(10):
+                stepped(field)
+
+        try:
+            for _ in range(40):
+                run_steps(step, GRAPHING.warmup_steps + 2, device, True, lambda k: None)
+        except RuntimeError as error:
+            lost.append(error)
+        finally:
+            captured.set()
+
+    def make() -> None:
+        made = 0
+        try:
+            while not captured.is_set():
+                made += 1
+                high = (300.0 + 10.0 * (made % 150), 400.0 + 10.0 * (made * 7 % 170))
+                stepped(stackfit.VelocityField((0.0, 0.0), high, kernel_um=20.0, device=device))
+        except RuntimeError as error:
+            lost.append(error)
+        assert made > 1
+
+    threads = [threading.Thread(target=capture), threading.Thread(target=make)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not lost
 
 
 def test_a_fit_of_the_velocities_recovers_a_known_bend_of_a_real_plate_without_folding() -> None:

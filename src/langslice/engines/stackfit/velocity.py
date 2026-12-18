@@ -26,6 +26,7 @@ import torch.nn.functional as F
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
 from langslice.engines.stackfit.model import StackPlacement
+from langslice.runtime.slots import making_fft_plans
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,12 @@ class _StripedFlow(torch.autograd.Function):
     """:func:`flow` of ``(1, m, 2)`` points through one 2-D field, the points split into
     interleaved sets that each read their own copy of the field (:data:`FLOW`), with the
     gradient carried back through each step's ``grid_sample`` by hand.
+
+    Between reads the sets are held as :func:`_sets` lays them out, each component a contiguous
+    row: on the CPU an operation between points stored ``(x, y)`` by ``(x, y)`` and a bound of two
+    numbers loops two elements at a time, seven times slower than over a row, and those
+    operations were more of a CPU flow than its reads. Each point's numbers are those of the
+    unstriped flow.
     """
 
     @staticmethod
@@ -106,48 +113,58 @@ class _StripedFlow(torch.autograd.Function):
     ) -> torch.Tensor:
         steps, count = int(velocity_um.shape[1]), int(points_um.shape[1])
         span = (high_um - low_um).clamp_min(1e-9)
-        per = -(-count // stripes)
-        held = F.pad(points_um, (0, 0, 0, per * stripes - count))
-        held = held.reshape(per, stripes, 2).transpose(0, 1).reshape(stripes, 1, per, 2)
+        held = _sets(points_um, stripes)
+        low, across = low_um.reshape(1, 2, 1, 1), span.reshape(1, 2, 1, 1)
         units: list[torch.Tensor] = []
         for step in reversed(range(steps)):
-            unit = (held - low_um) / span * 2.0 - 1.0
+            unit = (held - low).div_(across).mul_(2.0).sub_(1.0).movedim(1, -1).contiguous()
             field = velocity_um[:, step].expand(stripes, -1, -1, -1)
             read = F.grid_sample(
                 field, unit, mode="bilinear", padding_mode="border", align_corners=True
             )
-            held = held - read.movedim(1, -1) / steps
+            held = held - read.div_(steps)
             units.append(unit)
         ctx.save_for_backward(velocity_um, span, *units)
-        ctx.shape = (stripes, per, count)
-        return held.reshape(stripes, per, 2).transpose(0, 1).reshape(1, -1, 2)[:, :count]
+        ctx.shape = (stripes, count)
+        return _whole(held, count)
 
     @staticmethod
     def backward(ctx: Any, *grads: torch.Tensor) -> tuple[torch.Tensor | None, ...]:
         velocity_um, span, *units = ctx.saved_tensors
-        stripes, per, count = ctx.shape
+        stripes, count = ctx.shape
         steps = int(velocity_um.shape[1])
         want_points, want_velocity = ctx.needs_input_grad[0], ctx.needs_input_grad[1]
-        held = F.pad(grads[0], (0, 0, 0, per * stripes - count))
-        held = held.reshape(per, stripes, 2).transpose(0, 1).reshape(stripes, 1, per, 2)
+        held = _sets(grads[0], stripes)
+        back = (2.0 / span).reshape(1, 2, 1, 1)
         velocity = torch.zeros_like(velocity_um) if want_velocity else None
         for index, step in enumerate(range(steps)):
             unit = units[steps - 1 - index]
             field = velocity_um[:, step].expand(stripes, -1, -1, -1)
             needs_grid = want_points or index < steps - 1
             into_field, into_unit = torch.ops.aten.grid_sampler_2d_backward(
-                held.movedim(-1, 1) / -steps, field, unit, 0, 1, True, [want_velocity, needs_grid]
+                held / -steps, field, unit, 0, 1, True, [want_velocity, needs_grid]
             )
             if velocity is not None:
                 velocity[:, step] = into_field.sum(0, keepdim=True)
             if needs_grid:
-                held = held + into_unit * (2.0 / span)
-        points = (
-            held.reshape(stripes, per, 2).transpose(0, 1).reshape(1, -1, 2)[:, :count]
-            if want_points
-            else None
-        )
-        return points, velocity, None, None, None
+                held = held + into_unit.movedim(-1, 1).contiguous().mul_(back)
+        return (_whole(held, count) if want_points else None), velocity, None, None, None
+
+
+def _sets(points: torch.Tensor, stripes: int) -> torch.Tensor:
+    """``(stripes, 2, 1, per)``: *points* ``(1, m, 2)`` split into *stripes* interleaved sets
+    (point ``i`` in set ``i % stripes``, the last sets filled with zeros), each set's ``x`` and
+    ``y`` a contiguous row.
+    """
+    per = -(-int(points.shape[1]) // stripes)
+    held = F.pad(points, (0, 0, 0, per * stripes - int(points.shape[1])))
+    return held.reshape(per, stripes, 2).permute(1, 2, 0).contiguous().reshape(stripes, 2, 1, per)
+
+
+def _whole(sets: torch.Tensor, count: int) -> torch.Tensor:
+    """``(1, count, 2)``: the points :func:`_sets` split, in their order again."""
+    stripes, per = int(sets.shape[0]), int(sets.shape[-1])
+    return sets.reshape(stripes, 2, per).permute(2, 0, 1).reshape(1, -1, 2)[:, :count]
 
 
 def _stripes(
@@ -231,6 +248,10 @@ class VelocityField(torch.nn.Module):
     whitened_velocity
         ``(fields, steps, d, *grid)``, zero to start (the identity): the
         parameters to fit.
+    in_um
+        Whether the points are micrometres already (*unit_um* 1 on every
+        axis): :meth:`transform_points` then flows them as they are, without
+        multiplying and dividing every point by 1 at each step of a fit.
     """
 
     def __init__(
@@ -267,6 +288,7 @@ class VelocityField(torch.nn.Module):
         ]
         spacing = [(b - a) / (c - 1) for a, b, c in zip(low_um, high_um, counts, strict=True)]
         self.fields, self.steps, self.dims = int(fields), int(steps), dims
+        self.in_um = all(unit == 1.0 for unit in units)
         self.kernel_um, self.power = float(kernel_um), float(power)
         self.spacing_um = tuple(spacing)
         grid = tuple(reversed(counts))
@@ -285,6 +307,21 @@ class VelocityField(torch.nn.Module):
             "root_kernel",
             kernel_spectrum(grid, tuple(reversed(spacing)), kernel_um, power, device, held),
         )
+        self._make_fft_plans()
+
+    def _make_fft_plans(self) -> None:
+        """On a GPU, run the field's FFTs once, forward and backward, before any descent does.
+
+        cuFFT makes the plan of each FFT size at its first use, and one made while another
+        thread captures a CUDA graph fails and loses that capture
+        (:func:`langslice.runtime.slots.making_fft_plans`): fits on several threads lost sections
+        that way in their first steps. The plans made here are the ones :meth:`velocity` and its
+        gradient use from then on.
+        """
+        if not self.whitened_velocity.is_cuda:
+            return
+        with making_fft_plans(self.whitened_velocity.device), torch.enable_grad():
+            torch.autograd.grad(self.velocity().sum(), self.whitened_velocity)
 
     @classmethod
     def per_section(
@@ -345,13 +382,17 @@ class VelocityField(torch.nn.Module):
             raise ValueError(
                 f"the transform holds {self.fields} fields; the points' first axis is one each"
             )
-        flat = points.reshape(self.fields, -1, self.dims) * self.unit_um
+        flat = points.reshape(self.fields, -1, self.dims)
+        if not self.in_um:
+            flat = flat * self.unit_um
         if on_grid:
             moved = composed_on_grid(self.velocity(), self.low_um, self.high_um)
             carried = _read(moved, flat, self.low_um, self.high_um)
         else:
             carried = flow(flat, self.velocity(), self.low_um, self.high_um) - flat
-        return points + (carried / self.unit_um).reshape(shape)
+        if not self.in_um:
+            carried = carried / self.unit_um
+        return points + carried.reshape(shape)
 
     def native(self, linear_native: torch.Tensor) -> torch.Tensor:
         """``(n, H, W, 2)``: *linear_native* bent by :meth:`per_section`."""
@@ -375,10 +416,7 @@ class VelocityField(torch.nn.Module):
             held = displacement.detach().double().cpu().numpy()
             return Image.from_spacing(np.moveaxis(held, 0, -1), spacing, origin)
 
-        unit = self.unit_um.detach().double().cpu().numpy()
-        to_um = AffineTransform(np.diag([*unit, 1.0]))
-        held = to_um if frame is None else to_um @ frame
-        assert isinstance(held, AffineTransform)
+        held = self._to_um(frame)
         field = DisplacementField(image(forward), image(backward))
         return held.inverse() @ field @ held
 
@@ -389,16 +427,20 @@ class VelocityField(torch.nn.Module):
         :class:`VelocityTransform` of the field's own points, or of the points the
         affine *frame* takes to them and brings back.
         """
-        unit = self.unit_um.detach().double().cpu().numpy()
-        to_um = AffineTransform(np.diag([*unit, 1.0]))
-        held = to_um if frame is None else to_um @ frame
-        assert isinstance(held, AffineTransform)
         return VelocityTransform(
             self.velocity()[index].detach().double().cpu().numpy(),
             tuple(float(v) for v in self.low_um.detach().cpu()),
             tuple(float(v) for v in self.high_um.detach().cpu()),
-            held,
+            self._to_um(frame),
         )
+
+    def _to_um(self, frame: AffineTransform | None) -> AffineTransform:
+        """The affine from the points (after *frame*, when given) to the field's micrometres."""
+        unit = self.unit_um.detach().double().cpu().numpy()
+        to_um = AffineTransform(np.diag([*unit, 1.0]))
+        held = to_um if frame is None else to_um @ frame
+        assert isinstance(held, AffineTransform)
+        return held
 
 
 class VelocityTransform(Transform):

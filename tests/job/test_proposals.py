@@ -16,6 +16,7 @@ import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import NOT_WRITTEN
+from langslice.job.proposals import Proposals
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job, write_numbers
 
@@ -124,6 +125,29 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
 
 
+def test_a_saved_deformation_loads_with_its_arrays_as_they_were(tmp_path: Path) -> None:
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [FIRST])
+        section = job.section(FIRST)
+        bent = section.deformation_from(section.native_xy() + 0.5)
+        saved = Proposals((bent, section.placed_at(0.12))).save(tmp_path / "bent.pkl")
+        back, moved = Proposals.load(saved, job)
+        assert moved.position_mm == 0.12 and back.digest == bent.digest
+        assert back.map.dtype == bent.map.dtype and np.array_equal(back.map, bent.map)
+        assert back.map.flags.writeable
+        kept, made = back.stored.warp, bent.stored.warp
+        assert kept is not None and made is not None
+        for name in ("field_mm", "inverse_field_mm", "labels", "footprint"):
+            read, held = getattr(kept.record, name), getattr(made.record, name)
+            assert read.dtype == held.dtype and np.array_equal(read, held), name
+        assert back.summary == bent.summary
+        assert job.write([back]).ok
+        cut = tmp_path / "cut.pkl"
+        cut.write_bytes(saved.read_bytes()[:64])
+        with refused(RefusalCode.BAD_ARGUMENT, match="cut short"):
+            Proposals.load(cut, job)
+
+
 def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST])
@@ -187,3 +211,34 @@ def test_cutting_angles_with_one_sections_position_leave_the_others_where_they_w
     assert held == {"pitch": 2.0, "yaw": 0.0}
     assert after[names[0]] == pytest.approx(before[names[0]] + 0.05)
     assert after[names[1]] == pytest.approx(before[names[1]])
+
+
+def test_a_call_over_candidates_lets_old_partial_folders_go_past_the_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import dataclasses
+    import os
+    import time
+
+    from langslice.engines import candidates
+    from langslice.engines.candidates import fit_each
+
+    with slab_job(positions=POSITIONS) as job:
+        partial = Path(job.folder, "logs", "partial")
+        hour = 3600.0
+        ages = {"oldest": 30 * hour, "older": 20 * hour, "old": 10 * hour, "running": 0.5 * hour}
+        for name, age in ages.items():
+            folder = partial / name
+            folder.mkdir(parents=True)
+            kept = folder / "00000.pkl"
+            kept.write_bytes(b"x" * 1000)
+            moment = time.time() - age
+            os.utime(kept, (moment, moment))
+        monkeypatch.setattr(
+            candidates, "KEPT", dataclasses.replace(candidates.KEPT, most_bytes=2500)
+        )
+        fit_each(job.sections, [(0.1, None)], lambda s, p, _a: s.placed_at(p))
+        left = {path.name for path in partial.iterdir()}
+        assert {"running", "old"} <= left
+        assert not {"older", "oldest"} & left
+        assert len(left - set(ages)) == 1

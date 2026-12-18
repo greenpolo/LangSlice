@@ -54,6 +54,19 @@ and the `job.json` reader is the model's validation. The job hands the core only
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
 host's pixel sizes and channel names, the picture level).
 
+The workspace reads a section's working copy (`Workspace.working_source`) to
+make the section's opening `preprocessed` image. Whatever else needs the
+working copy's size, or the file pixels one of its pixels spans, asks
+`Workspace.working_size`, which reads them from the image file's header and
+decodes nothing.
+
+A workspace keeps in memory the working copies it read last and the channel
+planes it read last (`source_cache`, `channel_cache`), each within a sixteenth
+of this process's share of the machine's memory (`KeptImages`; the share is the
+memory divided among the LangSlice processes that keep caches, 16 GB when the
+system does not say how much it has). The one read last is always kept, and a
+section dropped is read from its file again. The window keeps eight of each.
+
 `job/settings/tool_table.py` lists the tools and what each writes, and
 `verbs/build.py` binds them to the operations; each tool's description is
 data in `verbs/descriptions/` (one module per tool family), which `render.py`
@@ -121,11 +134,26 @@ stack and off every `langslice job` call that draws a tilted plane. Planes
 sampled from the cache are identical to planes sampled without it.
 
 The cache also keeps the atlas brain's volume (from which `brain_scale` is
-read), so opening a job no longer reads the whole annotation, and a mark of
+read), so opening a job does not read the whole annotation, and a mark of
 when BrainGlobe last checked each atlas for a newer version: within a day of
 that check a process opens its local copy without asking the network. With
 those and the bytecode below, `open_job` on a mouse job takes about 2 s
 instead of 5 s on the lab PC.
+
+The cache keeps each atlas's facts as well (`facts/<atlas>.json`: its name,
+orientation, resolution, shape and metadata, its region table without the
+meshes, and the names of its additional reference images), written by the
+process that loads the atlas through BrainGlobe. Within a day of BrainGlobe's
+check for a newer version a process opens the atlas from those facts and the
+cached volumes (`core/atlas/held.py`, `HeldAtlas`) without importing
+`brainglobe_atlasapi`, which takes about 1.5 s and 100 MB off every process
+that opens an atlas. The facts are read only while BrainGlobe's configuration
+file, the atlas's manifest and terminology files and the list of its
+installed versions are as they were when the facts were written; after any
+change BrainGlobe loads the atlas again. BrainGlobe's own object is made, and
+`brainglobe_atlasapi` imported, when something else is asked of the atlas:
+`job.atlas.brainglobe`, a volume that is not in the cache yet, or a volume the
+cache's disk has no room for.
 
 A coding agent's shell often sets `PYTHONDONTWRITEBYTECODE`, so every script
 compiled LangSlice, torch and BrainGlobe from source again. The first
@@ -135,11 +163,37 @@ compiled LangSlice, torch and BrainGlobe from source again. The first
 bytecode without writing any. `LANGSLICE_COMPILE=off` skips it.
 
 `LANGSLICE_ATLAS_CACHE` names another folder, `off` turns the cache off, and `on` is the default folder.
-Atlases of more than 500 million voxels, such as `allen_mouse_10um`, are not
-cached. A cache folder that cannot be written, or a damaged file, is never an
+An atlas of any size is cached, so a process holds none of an atlas's whole
+volumes in memory: it reads the planes it needs from the memory-mapped files.
+A volume is kept only where the cache's disk has twice its size free
+(`core/atlas/disk_cache.py`, `Room`); one that is not kept is computed in
+memory by every process that needs it. `allen_mouse_10um` (1.2 billion
+voxels) takes about 20 GB for a job that draws its template and fits against
+its Nissl: 4.8 GB each for the annotation, the float32 template and the
+float32 Nissl, 2.4 GB each for the template, the Nissl and the annotation
+indices, and 4.8 GB more for each image whose tilted planes are sampled (its
+spline coefficients), 33 GB with both images' and the hemispheres. Building
+all of it takes about two minutes. With them a look or an Elastix fit on that
+atlas holds 1 to 2.5 GB; a process that computes them in memory instead (the
+cache off, or no room on its disk) holds 11 GB for a look and more than 17 GB
+for a fit.
+
+The volumes LangSlice derives (the float32 copies, the annotation indices, the
+borrowed Nissl, the spline coefficients) are built into their files
+(`built_volume`), 64 MB at a time where they are copied, and are never held
+whole. A whole volume read from BrainGlobe is held twice while BrainGlobe
+reads it (9 GB for the 10 um annotation), once for each atlas version, and
+BrainGlobe's object, which keeps every volume it read, is let go as soon as
+the volume is in the cache. The cache keeps each image's brightest voxel too
+(drawing an atlas plane asks for it), so one process reads the whole image
+for it and the others read one number.
+
+A cache folder that cannot be written, or a damaged file, is never an
 error: the volume is computed in memory, and a damaged file is rewritten. A
-new BrainGlobe version of an atlas gets a new folder; old folders can be
-deleted at any time.
+file a stopped process was building stays under a temporary name and is
+removed, six hours after it was last written, by the next process that
+builds a volume of that atlas. A new BrainGlobe version of an atlas gets a
+new folder; old folders can be deleted at any time.
 
 ## Verification and diagnostics
 

@@ -1,5 +1,11 @@
 # Troubleshooting
 
+## Can it register a 3D volume?
+
+Only 2D histological sections. That said,
+if you asked an agent to use LangSlice to register a 3D volume, it could
+probably figure it out.
+
 ## The terminal does not know `langslice`
 
 Run `conda activate langslice` (on Windows, in Miniforge Prompt).

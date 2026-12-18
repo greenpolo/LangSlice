@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 from PIL import Image
 from scipy import ndimage
+from scipy.spatial import KDTree
 
 from langslice.core.geometry.triangulation import PiecewiseAffine
 
@@ -25,6 +26,32 @@ if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
 
 _map_coordinates = cast("Callable[..., np.ndarray]", ndimage.map_coordinates)
+
+
+@dataclass(frozen=True)
+class BeyondGrid:
+    """How a placed point outside the section grid finds the section point a warp carries there.
+
+    The stored inverse field covers the section grid only, so a piece the warp moves past the
+    grid's edge has no inverse there. Its source is found from the forward field instead: the
+    nearest forward target among section points ``sampled`` at most per side starts a fixed-point
+    search ``p = q - forward(p)`` of ``iterations`` steps, and a source whose forward image lands
+    more than ``tolerance_px`` from the point, or that falls off the grid, is no tissue's.
+    ``nowhere`` is the coordinate such a point gets: far off any render, so every reader treats it
+    as outside the section.
+    """
+
+    sampled: int = 256
+    iterations: int = 30
+    tolerance_px: float = 0.5
+    nowhere: float = -1.0e9
+
+
+BEYOND_GRID = BeyondGrid()
+
+REMAP_ROW = 1024
+"""Points per row when scattered points are read through OpenCV, whose maps must stay under
+32767 on a side."""
 
 
 @dataclass(frozen=True)
@@ -193,22 +220,31 @@ def remap_field(
     return dx, dy
 
 
-def warp_section_image(image: Image.Image, record: DeformableRecord) -> Image.Image:
+def warp_section_image(
+    image: Image.Image,
+    record: DeformableRecord,
+    padding: tuple[int, int, int, int] = (0, 0, 0, 0),
+    fill: tuple[int, int, int] = (0, 0, 0),
+) -> Image.Image:
     """The section resampled into its placed-atlas frame by the record's residual warp: pixel q
     of the result shows section point ``q + inverse_field(q)``, so the result drawn under the
     linear placement shows the full registration. *image* is the section on the record's frame
-    at any size."""
+    at any size. *padding* ``(left, top, right, bottom)`` widens the result past the section's
+    edges (:func:`warp_padding` says how far the warp carries tissue), its pixel ``(left, top)``
+    being the section's ``(0, 0)``; a pixel no tissue reaches there is *fill*."""
     width, height = image.size
-    inverse, mm = _inverse_pixels(record, (width, height))
-    yy, xx = np.indices((height, width), dtype=np.float32)
+    left, top, right, bottom = (int(v) for v in padding)
+    yy, xx = np.indices((height + top + bottom, width + left + right), dtype=np.float64)
+    sx, sy = warp_source_points(record, (width, height), xx - left, yy - top)
     pixels = np.asarray(image.convert("RGB"), dtype=np.uint8)
     out = cv2.remap(
         pixels,
-        xx + inverse[..., 0] / mm,
-        yy + inverse[..., 1] / mm,
+        sx.astype(np.float32),
+        sy.astype(np.float32),
         cv2.INTER_LINEAR,
         borderMode=cv2.BORDER_REPLICATE,
     )
+    out[sx == BEYOND_GRID.nowhere] = fill
     return Image.fromarray(out)
 
 
@@ -219,11 +255,91 @@ def warp_source_points(
     y: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The section points :func:`warp_section_image` shows at points ``(x, y)`` of its result
-    for a render of *size*: ``q + inverse_field(q)`` (pixels of that render, centres at
-    integers)."""
+    for a render of *size*: ``q + inverse_field(q)`` on the section grid (pixels of that render,
+    centres at integers). Beyond the grid, where the stored inverse does not reach, the forward
+    field is inverted there (:class:`BeyondGrid`), so tissue the warp moves past the grid's edge
+    is found; a point no tissue reaches comes back at ``BEYOND_GRID.nowhere``."""
     inverse, mm = _inverse_pixels(record, size)
-    dx, dy = remap_field(inverse, np.asarray(x, dtype=np.float32), np.asarray(y, dtype=np.float32))
-    return np.asarray(x, dtype=np.float64) + dx / mm, np.asarray(y, dtype=np.float64) + dy / mm
+    qx = np.asarray(x, dtype=np.float64)
+    qy = np.asarray(y, dtype=np.float64)
+    dx, dy = _field_at(inverse, qx, qy)
+    sx, sy = qx + dx / mm, qy + dy / mm
+    width, height = size
+    beyond = (qx < -0.5) | (qx > width - 0.5) | (qy < -0.5) | (qy > height - 0.5)
+    if beyond.any():
+        sx[beyond], sy[beyond] = _sources_beyond(record, size, mm, qx[beyond], qy[beyond])
+    return sx, sy
+
+
+def warp_padding(record: DeformableRecord, size: tuple[int, int]) -> tuple[int, int, int, int]:
+    """``(left, top, right, bottom)``: how many pixels past each edge of a render of *size* the
+    record's warp carries section points."""
+    forward = _resized(record.field_mm, size)
+    _inverse, mm = _inverse_pixels(record, size)
+    xx, yy = _pixel_centres(size)
+    tx = xx + forward[..., 0] / mm
+    ty = yy + forward[..., 1] / mm
+    if not (np.isfinite(tx).any() and np.isfinite(ty).any()):
+        return (0, 0, 0, 0)
+    width, height = size
+    return (
+        int(np.ceil(max(0.0, -0.5 - float(np.nanmin(tx))))),
+        int(np.ceil(max(0.0, -0.5 - float(np.nanmin(ty))))),
+        int(np.ceil(max(0.0, float(np.nanmax(tx)) - width + 0.5))),
+        int(np.ceil(max(0.0, float(np.nanmax(ty)) - height + 0.5))),
+    )
+
+
+def _sources_beyond(
+    record: DeformableRecord,
+    size: tuple[int, int],
+    mm: float,
+    qx: np.ndarray,
+    qy: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The section points whose forward image is ``(qx, qy)``, points off the section grid."""
+    forward = _resized(record.field_mm, size)
+    width, height = size
+    stride = max(1, int(np.ceil(max(width, height) / BEYOND_GRID.sampled)))
+    xx, yy = _pixel_centres(size)
+    px, py = xx[::stride, ::stride].ravel(), yy[::stride, ::stride].ravel()
+    step = forward[::stride, ::stride].reshape(-1, 2) / mm
+    targets = np.stack([px + step[:, 0], py + step[:, 1]], axis=1)
+    known = np.isfinite(targets).all(axis=1)
+    if not known.any():
+        return np.full_like(qx, BEYOND_GRID.nowhere), np.full_like(qy, BEYOND_GRID.nowhere)
+    _distance, nearest = KDTree(targets[known]).query(np.stack([qx, qy], axis=1))
+    sx = px[known][nearest].astype(np.float64)
+    sy = py[known][nearest].astype(np.float64)
+    for _ in range(BEYOND_GRID.iterations):
+        fx, fy = _field_at(forward, sx, sy)
+        sx, sy = qx - fx / mm, qy - fy / mm
+    fx, fy = _field_at(forward, sx, sy)
+    miss = np.hypot(sx + fx / mm - qx, sy + fy / mm - qy)
+    on_grid = (sx >= -0.5) & (sx <= width - 0.5) & (sy >= -0.5) & (sy <= height - 0.5)
+    found = on_grid & (miss <= BEYOND_GRID.tolerance_px)
+    return (
+        np.where(found, sx, BEYOND_GRID.nowhere),
+        np.where(found, sy, BEYOND_GRID.nowhere),
+    )
+
+
+def _field_at(field_mm: np.ndarray, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """*field_mm* read at the points ``(x, y)`` (any shape), as :func:`remap_field` reads it,
+    in rows of :data:`REMAP_ROW` points (OpenCV maps stay under its size limit)."""
+    shape = np.shape(x)
+    count = int(np.size(x))
+    rows = max(1, -(-count // REMAP_ROW))
+    held = np.zeros((2, rows * REMAP_ROW), dtype=np.float32)
+    held[0, :count] = np.ravel(x)
+    held[1, :count] = np.ravel(y)
+    dx, dy = remap_field(
+        field_mm, held[0].reshape(rows, REMAP_ROW), held[1].reshape(rows, REMAP_ROW)
+    )
+    return (
+        dx.ravel()[:count].astype(np.float64).reshape(shape),
+        dy.ravel()[:count].astype(np.float64).reshape(shape),
+    )
 
 
 def _inverse_pixels(record: DeformableRecord, size: tuple[int, int]) -> tuple[np.ndarray, float]:

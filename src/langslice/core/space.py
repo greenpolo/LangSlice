@@ -1,3 +1,7 @@
+"""A BrainGlobe atlas's axes and the cutting planes LangSlice slices it along."""
+
+import contextlib
+import weakref
 from dataclasses import dataclass
 from typing import Literal
 
@@ -30,6 +34,9 @@ def as_plane(text: str) -> Plane:
 
 @dataclass(frozen=True)
 class AtlasSpaceContext:
+    """An atlas's name, orientation, volume shape and resolution, and the index of its
+    anterior-posterior, dorsal-ventral and medial-lateral axes."""
+
     atlas_name: str
     orientation: str
     shape: tuple[int, int, int]
@@ -53,7 +60,28 @@ def _resolution3d_um(resolution: object) -> tuple[float, float, float]:
     return float(resolution[0]), float(resolution[1]), float(resolution[2])
 
 
+_context_cache: weakref.WeakKeyDictionary[object, AtlasSpaceContext] = weakref.WeakKeyDictionary()
+
+
 def atlas_space_context(atlas: object) -> AtlasSpaceContext:
+    """The axes, shape and resolution of *atlas*, worked out once for an atlas object.
+
+    The shape is the template's, and a BrainGlobe atlas's template is a file opened at each
+    read, while one picture asks for the context some thirty times. The context is kept while
+    the atlas object lives; an object that cannot be a weak key is asked every time.
+    ``ValueError`` for an atlas whose anterior-posterior axis does not run anterior to
+    posterior.
+    """
+    try:
+        return _context_cache[atlas]
+    except (KeyError, TypeError):
+        context = _space_context(atlas)
+    with contextlib.suppress(TypeError):
+        _context_cache[atlas] = context
+    return context
+
+
+def _space_context(atlas: object) -> AtlasSpaceContext:
     atlas_name = str(getattr(atlas, "atlas_name", "unknown"))
     orientation = str(getattr(atlas, "orientation", ""))
     shape = _shape3d(getattr(atlas, "template", None))
@@ -95,7 +123,7 @@ def slice_axis_index(context: AtlasSpaceContext, plane: Plane) -> int:
     raise ValueError(f"Unknown plane: {plane!r}")
 
 
-_AXIS_ENDS = {
+AXIS_ENDS: dict[str, tuple[str, str]] = {
     "a": ("anterior", "posterior"),
     "p": ("posterior", "anterior"),
     "s": ("superior", "inferior"),
@@ -103,6 +131,8 @@ _AXIS_ENDS = {
     "l": ("left", "right"),
     "r": ("right", "left"),
 }
+"""Each BrainGlobe orientation letter's ``(low, high)`` ends: where index 0 sits, then where the
+axis runs to."""
 
 
 def slice_axis_ends(context: AtlasSpaceContext, plane: Plane) -> tuple[str, str]:
@@ -111,4 +141,4 @@ def slice_axis_ends(context: AtlasSpaceContext, plane: Plane) -> tuple[str, str]
     Positions are measured from index 0: the first name is what 0 mm sits at,
     the second what positions increase toward.
     """
-    return _AXIS_ENDS[context.space.origin[slice_axis_index(context, plane)]]
+    return AXIS_ENDS[context.space.origin[slice_axis_index(context, plane)]]

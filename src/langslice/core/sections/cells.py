@@ -380,8 +380,8 @@ def _to_file_px(
             )
         return points * (channel.pixel_size_um / section_um)
     if measured_width is not None:
-        image, factor = ws.working_source(section_id)
-        file_width = image.size[0] * factor
+        size, factor = ws.working_size(section_id)
+        file_width = size[0] * factor
         return points * (file_width / measured_width)
     return points
 
@@ -534,8 +534,8 @@ def cell_plane(
             f"cell channel {name!r} has no file for {section_id}; make the image for the "
             "sections that have one"
         )
-    image, factor = ws.working_source(section_id)
-    return density_plane(cells, image.size, factor, ws.calibration(section_id)[0], kernel_um)
+    size, factor = ws.working_size(section_id)
+    return density_plane(cells, size, factor, ws.calibration(section_id)[0], kernel_um)
 
 
 def _string_values(value: object) -> list[str]:

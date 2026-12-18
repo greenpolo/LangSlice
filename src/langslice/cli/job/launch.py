@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -32,38 +31,24 @@ from langslice.verbs.library_reference import write_library
 
 if TYPE_CHECKING:
     from langslice.mcp.server import Session
+    from langslice.verbs.jobs import Opened
 
 ROLE = "register"
 
 _NUMBERED = re.compile(r"^(\d{6})_")
 
 
-@dataclass
-class Launch:
-    """One launch prompt: its role and its text."""
+def facts(opened: Opened) -> dict[str, Any]:
+    """What ``init`` reports of the CLI job: ``look``'s ``resolution`` range on this door, the
+    smallest, the largest and what 0 gives."""
+    from langslice.core.pictures.sizes import AUTO_RESOLUTION, MIN_RESOLUTION, PICTURE_EDGES
 
-    role: str
-    prompt: str
-
-
-def resolution_range(opened: Any) -> dict[str, int]:
-    """``look``'s ``resolution`` range on this door: the smallest, the largest and what 0 gives."""
-    from langslice.core.pictures.sizes import (
-        AUTO_RESOLUTION,
-        MIN_RESOLUTION,
-        PICTURE_EDGES,
-    )
-
-    return {
+    resolution = {
         "min": MIN_RESOLUTION,
         "max": int(opened.max_view_edge),
         "default": PICTURE_EDGES[AUTO_RESOLUTION][1],
     }
-
-
-def facts(opened: Any) -> dict[str, Any]:
-    """The CLI job's ``look`` resolution range, as ``init`` reports it."""
-    return {"resolution": resolution_range(opened)}
+    return {"resolution": resolution}
 
 
 def start_folder(session: Session) -> str:
@@ -167,9 +152,9 @@ def launch_prompt(
             session.close()
 
 
-def save(layout: Any, role: str, prompt: str) -> Path:
+def save(layout: JobLayout, role: str, prompt: str) -> Path:
     """Save *prompt* exactly in ``logs/launches/<next six-digit number>_<role>.md``."""
-    folder: Path = layout.launches_dir
+    folder = layout.launches_dir
     folder.mkdir(parents=True, exist_ok=True)
     taken = [
         int(match.group(1)) for path in folder.iterdir() if (match := _NUMBERED.match(path.name))

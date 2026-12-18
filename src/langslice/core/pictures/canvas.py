@@ -213,7 +213,7 @@ def _blend_template(
     if patch.size == 0:
         return
     window = canvas[y0 : y0 + patch.shape[0], x0 : x0 + patch.shape[1]]
-    lit = patch.max(axis=2) > 0
+    lit = (patch[..., 0] | patch[..., 1] | patch[..., 2]) > 0
     window[lit] = (window[lit] * (1.0 - opacity) + patch[lit] * opacity).astype(np.uint8)
 
 
@@ -429,7 +429,7 @@ def _shown_render(
     """The render a window spanning *span* of the canvas is drawn from."""
     render_edge = int(math.ceil(edge / span))
     if render_edge > PREVIEW_LONG_EDGE:
-        render_edge = min(render_edge, max(ws.working_source(record.id)[0].size))
+        render_edge = min(render_edge, max(ws.working_size(record.id)[0]))
     return shown_section(
         ws,
         record,
@@ -506,10 +506,17 @@ def canvas_layers(
         if window
         else None
     )
+    fill = _background_color(shown)
+    pasted, padding = shown, (0, 0)
     if warp_record is not None:
-        from langslice.core.stack.record_fields import warp_section_image
+        from langslice.core.stack.record_fields import warp_padding, warp_section_image
 
-        shown = warp_section_image(shown, warp_record)
+        margin = warp_padding(warp_record, shown.size)
+        pasted = warp_section_image(shown, warp_record, margin, fill)
+        padding = margin[:2]
+        shown = pasted.crop(
+            (margin[0], margin[1], margin[0] + shown.width, margin[1] + shown.height)
+        )
     atlas = ws.atlas
     position_mm = position
     plane = state.plane
@@ -534,9 +541,11 @@ def canvas_layers(
         pitch_deg,
         yaw_deg,
     )
-    fill = _background_color(shown)
     canvas = Image.new("RGB", geometry.size, fill)
-    canvas.paste(shown.convert("RGB"), geometry.section_offset)
+    canvas.paste(
+        pasted.convert("RGB"),
+        (geometry.section_offset[0] - padding[0], geometry.section_offset[1] - padding[1]),
+    )
 
     section_matrix, matrix = placement_matrices(
         shown.size,
@@ -553,10 +562,9 @@ def canvas_layers(
     )
 
     dark = is_dark_background(shown)
-    layer = str(outlines or "all").strip().lower()
     atlas_lines = (
         []
-        if layer == "none"
+        if outlines == "none"
         else region_outlines(
             atlas, position_mm, depth=look.depth, plane=plane, pitch_deg=pitch_deg, yaw_deg=yaw_deg
         )
@@ -780,9 +788,9 @@ def _file_detail(
             on_file = AffineTransform(turn).inverse().transform_points(np.stack([x, y], axis=-1))
             ux, uy = on_file[..., 0], on_file[..., 1]
             width, height = (size[1], size[0]) if int(record.rotation_deg) % 180 else size
-            source, _factor = ws.working_source(record.id)
-            wx = (ux + 0.5) * source.size[0] / float(width) - 0.5
-            wy = (uy + 0.5) * source.size[1] / float(height) - 0.5
+            working, _factor = ws.working_size(record.id)
+            wx = (ux + 0.5) * working[0] / float(width) - 0.5
+            wy = (uy + 0.5) * working[1] / float(height) - 0.5
             found = native.section_pixels(ws, record, look, wx, wy)
         except IMAGE_FAILURES:
             logger.warning(

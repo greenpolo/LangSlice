@@ -27,7 +27,7 @@ from langslice.core.geometry.transforms import (
     DisplacementField,
     Transform,
 )
-from langslice.core.sections.reading import prepared_size, working_size
+from langslice.core.sections.reading import prepared_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.record_store import FIT_LONG_EDGE
 from langslice.runtime import executor, slots
@@ -239,11 +239,7 @@ def placement_problem(state: Stack, section: SectionRecord) -> str | None:
         return None
     if transform.stale:
         return "the stored transform is marked stale"
-    params = transform.params
-    try:
-        values = np.asarray(params, dtype=np.float64)
-    except (TypeError, ValueError):
-        return "the stored transform has no six numbers"
+    values = np.asarray(transform.params, dtype=np.float64)
     if values.shape != (6,) or not np.isfinite(values).all():
         return "the stored transform has no six numbers"
     return None
@@ -346,16 +342,7 @@ def render_sizes(workspace: Workspace, section_id: str) -> RenderSizes:
     path = workspace.image_path(section_id)
     with Image.open(path) as handle:
         file_size = (int(handle.size[0]), int(handle.size[1]))
-    cached = workspace.source_cache.get(section_id)
-    if cached is not None:
-        working, factor = (int(cached[0].size[0]), int(cached[0].size[1])), float(cached[1])
-    else:
-        found = working_size(path)
-        if found is None:
-            source, factor = workspace.working_source(section_id)
-            working = (int(source.size[0]), int(source.size[1]))
-        else:
-            working, factor = found
+    working, factor = workspace.working_size(section_id)
     unturned_render = prepared_size(working, max_long_edge=PREVIEW_LONG_EDGE)
     return RenderSizes(
         file_size=file_size,

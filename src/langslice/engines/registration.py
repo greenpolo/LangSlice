@@ -108,6 +108,25 @@ def _per_pair(given: Any, pairs: int, name: str) -> tuple[Any, ...]:
     return held
 
 
+def _pair_weights(given: Any, channels: Sequence[Channel]) -> tuple[Any, ...] | None:
+    """The weights of every pair: *given*, else each channel's own after 1 for the first pair."""
+    if given is not None:
+        return _per_pair(given, 1 + len(channels), "weights")
+    if channels:
+        return (1.0, *(channel.weight for channel in channels))
+    return None
+
+
+def _pair_metrics(given: Any, channels: Sequence[Channel]) -> tuple[Any, ...] | None:
+    """The metric of every pair when they differ: *given* as a sequence, else each channel's own
+    after the first pair's; None when one metric serves all."""
+    if not _single(given):
+        return _per_pair(given, 1 + len(channels), "metric")
+    if channels:
+        return (None, *(channel.metric for channel in channels))
+    return None
+
+
 def _metrics(single: Any, inputs: RegistrationInputs) -> Any:
     """The metric a method is called with: *single* where the inputs leave it to the method."""
     if inputs.metric is None:
@@ -306,7 +325,6 @@ def register(
         reach = section.reach
         digest = digest_now(reach, reach.records.get(section.id))
         log = reach.run.job.engine_log
-        pairs = 1 + len(held_channels)
         label = f"{name} of {section.id}"
         try:
             fitting = _picked(method, section, plane)
@@ -331,21 +349,11 @@ def register(
                 fixed_mask=_fixed_mask(_picked(fixed_mask, section, plane), section),
                 moving_mask=_moving_mask(_picked(moving_mask, section, plane), section, plane),
                 labels=atlas_of(section).reslice(plane, "annotation") if preprocess else None,
-                weights=_per_pair(given_weights, pairs, "weights")
-                if given_weights is not None
-                else (1.0, *(channel.weight for channel in held_channels))
-                if held_channels
-                else None,
-                metric=_per_pair(given_metric, pairs, "metric")
-                if not _single(given_metric)
-                else (None, *(channel.metric for channel in held_channels))
-                if held_channels
-                else None,
+                weights=_pair_weights(given_weights, held_channels),
+                metric=_pair_metrics(given_metric, held_channels),
                 keep_values=(False, *(not channel.normalize for channel in held_channels)),
             )
             taper_value = _picked(taper, section, plane)
-        except RefusedError:
-            raise
         except ENGINE_FAILURES as exc:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
@@ -367,8 +375,6 @@ def register(
                     regularizer=for_section(regularizer, section),
                     weights=inputs.weights,
                 )
-        except RefusedError:
-            raise
         except ENGINE_FAILURES as exc:
             raise RefusedError(
                 RefusalCode.FIT_FAILED,
@@ -397,8 +403,6 @@ def register(
                     "angles": list(plane.angles),
                 },
             )
-        except RefusedError:
-            raise
         except ENGINE_FAILURES as exc:
             raise RefusedError(
                 RefusalCode.FIT_FAILED,

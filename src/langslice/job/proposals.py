@@ -4,13 +4,13 @@ candidate planes returns.
 
 from __future__ import annotations
 
-import gzip
 import os
 import pickle
+import struct
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, overload
+from typing import IO, TYPE_CHECKING, Any, overload
 
 from langslice.core.refusal import RefusalCode, RefusedError
 
@@ -18,15 +18,78 @@ if TYPE_CHECKING:
     from langslice.job.proposal import Proposal
 
 
-SAVE_FORMAT = 1
+SAVE_FORMAT = 2
 """The layout :meth:`Proposals.save` writes; a file of another is refused."""
 
-SAVE_COMPRESSION = 1
-"""The gzip level of a saved batch. A deformation proposal carries its fields
-and full map as float32 and its labels as integers (about 58 MB on a 1536 px
-section); the fastest level halves the file, in about a second per 100 MB."""
 
-_GZIP_MAGIC = b"\x1f\x8b"
+@dataclass(frozen=True)
+class _Packing:
+    """How a saved batch lies in its file: *magic*, the count of arrays, then the batch's pickle
+    (protocol 5, its arrays taken out of it) and each array in turn. Each of those is its length
+    in bytes, then Blosc frames of at most *frame_bytes* of it, each behind its own two lengths
+    (unpacked, packed): Zstandard at *level* with the bytes shuffled by the array's item size.
+
+    A deformation proposal carries its fields as float32, its full map as float64 and its labels
+    as integers, 65 MB on a 1536 px section. The fields are close to noise in their low bytes, so
+    no fast packing takes them far under 53 MB; this one gets there in a twentieth of a second, a
+    frame at a time, where gzip's fastest level takes a second and a half.
+    """
+
+    magic: bytes = b"LSPROPS2"
+    level: int = 1
+    frame_bytes: int = 1 << 24
+    most_item_bytes: int = 255
+
+
+PACKING = _Packing()
+_LENGTH = struct.Struct("<Q")
+
+
+def _write_packed(handle: IO[bytes], data: memoryview, item_bytes: int) -> None:
+    """Write *data* (bytes) to *handle* as :class:`_Packing` lays one array out."""
+    import imagecodecs
+
+    handle.write(_LENGTH.pack(data.nbytes))
+    for low in range(0, data.nbytes, PACKING.frame_bytes):
+        part = bytes(data[low : low + PACKING.frame_bytes])
+        packed = imagecodecs.blosc_encode(
+            part,
+            level=PACKING.level,
+            compressor="zstd",
+            shuffle=1,
+            typesize=item_bytes if item_bytes <= PACKING.most_item_bytes else 1,
+            numthreads=1,
+        )
+        handle.write(_LENGTH.pack(len(part)))
+        handle.write(_LENGTH.pack(len(packed)))
+        handle.write(packed)
+
+
+def _read(handle: IO[bytes], count: int) -> bytes:
+    """The next *count* bytes of a saved batch; ``BAD_ARGUMENT`` where the file ends early."""
+    held = handle.read(count)
+    if len(held) != count:
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "the saved batch of proposals is cut short")
+    return held
+
+
+def _length(handle: IO[bytes]) -> int:
+    """The next length of a saved batch."""
+    return int(_LENGTH.unpack(_read(handle, _LENGTH.size))[0])
+
+
+def _read_packed(handle: IO[bytes]) -> bytearray:
+    """One array of a saved batch (:func:`_write_packed`), writable."""
+    import imagecodecs
+
+    held = bytearray(_length(handle))
+    into = memoryview(held)
+    low = 0
+    while low < len(held):
+        size, packed = _length(handle), _length(handle)
+        imagecodecs.blosc_decode(_read(handle, packed), numthreads=1, out=into[low : low + size])
+        low += size
+    return held
 
 
 @dataclass(frozen=True)
@@ -81,8 +144,9 @@ class Proposals(Sequence["Proposal"]):
         """Keep the batch in the file *path* for a later script (:meth:`load`): every
         proposal with the digest of the section it was computed from, so a write after
         loading still refuses one whose section changed since (``STALE_INPUT``), the job
-        they belong to, and the failures. The file is a gzip-compressed pickle, written
-        under another name and renamed into place, so a reader never opens half of one.
+        they belong to, and the failures. The file is a pickle with its arrays packed beside
+        it (:class:`_Packing`), written under another name and renamed into place, so a
+        reader never opens half of one.
         """
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -105,9 +169,15 @@ class Proposals(Sequence["Proposal"]):
             "items": kept,
             "failed": self.failed,
         }
+        arrays: list[pickle.PickleBuffer] = []
+        pickled = pickle.dumps(held, protocol=5, buffer_callback=arrays.append)
         partial = target.with_name(f".{target.name}.{os.getpid()}.part")
-        with gzip.open(partial, "wb", compresslevel=SAVE_COMPRESSION) as handle:
-            pickle.dump(held, handle)
+        with partial.open("wb") as handle:
+            handle.write(PACKING.magic)
+            handle.write(_LENGTH.pack(len(arrays)))
+            _write_packed(handle, memoryview(pickled), 1)
+            for array in arrays:
+                _write_packed(handle, array.raw(), memoryview(array).itemsize)
         os.replace(partial, target)
         return target
 
@@ -129,9 +199,13 @@ class Proposals(Sequence["Proposal"]):
                 tuple(failure for part in parts for failure in part.failed),
             )
         with source.open("rb") as handle:
-            compressed = handle.read(2) == _GZIP_MAGIC
-        with gzip.open(source, "rb") if compressed else source.open("rb") as handle:
-            held = pickle.load(handle)
+            if handle.read(len(PACKING.magic)) != PACKING.magic:
+                raise RefusedError(
+                    RefusalCode.BAD_ARGUMENT, f"{path} is not a saved batch of proposals"
+                )
+            arrays = _length(handle)
+            pickled = _read_packed(handle)
+            held = pickle.loads(pickled, buffers=[_read_packed(handle) for _ in range(arrays)])
         if not isinstance(held, dict) or held.get("format") != SAVE_FORMAT:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, f"{path} is not a saved batch of proposals"

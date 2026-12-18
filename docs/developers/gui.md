@@ -330,10 +330,10 @@ region maps):
 - **QuickNII (.json)** and **VisuAlign (.json)**: `exports/quicknii.json`
   and `exports/visualign.json` with the section images they name, the files
   `submit` writes (both are written together).
-- **QuPath project (.qpproj)**: each section's atlas regions as QuPath
-  annotations, written back into the QuPath project the section came from,
-  or into `exports/qupath/project.qpproj`, with the script that loads them
-  ([QuPath](../qupath.md)).
+- **QuPath project (.qpproj)**: each section's atlas regions as ABBA writes
+  them for QuPath's ABBA extension (ROI set, transform and ontology), written
+  back into the QuPath project the section came from, or into
+  `exports/qupath/project.qpproj` ([QuPath](../qupath.md)).
 - **Fiji ROI sets (.zip)**: `exports/fiji/<section>.zip`, each section's
   atlas regions as ImageJ ROIs on its own image file's pixels
   ([Fiji](../fiji.md)).

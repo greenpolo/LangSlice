@@ -2,14 +2,9 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
-from langslice.cli.job.envelope import (
-    EXIT_INTERNAL,
-    EXIT_REFUSED,
-    Envelope,
-)
+from langslice.cli.job.envelope import Envelope
 from langslice.cli.job.parsers import FLAG_GROUPS, flag_rows_of, usage, verb_parser
 from langslice.core.refusal import RefusalCode
 from langslice.verbs.descriptions.description import DescriptionFacts
@@ -17,8 +12,6 @@ from langslice.verbs.descriptions.render import (
     arguments_schema,
     declaration,
 )
-
-logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 4
 
@@ -181,15 +174,5 @@ def schema(folder: str, given: list[str]) -> Envelope:
     except NoJob as exc:
         return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
     except (FileNotFoundError, ValueError) as exc:
-        return Envelope.failure(RefusalCode.IO_ERROR, str(exc), exit=EXIT_REFUSED)
-    except Exception as exc:
-        logger.exception("langslice job schema failed")
-        return Envelope.failure(
-            RefusalCode.INTERNAL, f"{type(exc).__name__}: {exc}", exit=EXIT_INTERNAL
-        )
+        return Envelope.failure(RefusalCode.IO_ERROR, str(exc))
     return Envelope(result=result, next=nexts)
-
-
-def describe(name: str, folder: str) -> Envelope:
-    """What ``langslice job FOLDER NAME --help`` answers: ``schema NAME``."""
-    return schema(folder, [name])
