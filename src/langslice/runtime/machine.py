@@ -92,14 +92,16 @@ class MachineScale:
 
     A cache keeps its base count of entries per *gib_per_step* of the machine's memory (one to
     *max_steps* steps); an atlas volume cache on the GPU per *gpu_gib_per_step* of the GPU's
-    memory. Threads that open images or run a separable filter take every core, up to
-    *max_io_threads*.
+    memory. A cache kept by its bytes takes a share of this process's share of the machine's
+    memory, of *unknown_gib* when the system does not say how much it has. Threads that open
+    images or run a separable filter take every core, up to *max_io_threads*.
     """
 
     gib_per_step: float = 32.0
     gpu_gib_per_step: float = 16.0
     max_steps: int = 8
     max_io_threads: int = 32
+    unknown_gib: float = 16.0
 
 
 SCALE = MachineScale()
@@ -128,6 +130,12 @@ def memory_scaled(base: int) -> int:
     total = machine_memory_gib()
     share = total / sharers() if total else None
     return base * _steps(share, SCALE.gib_per_step)
+
+
+def memory_share_bytes(share: float) -> int:
+    """*share* of this process's share of the machine's memory, in bytes."""
+    total = machine_memory_gib() or SCALE.unknown_gib
+    return int(total * GIB * share / sharers())
 
 
 def gpu_scaled(base: int) -> int:

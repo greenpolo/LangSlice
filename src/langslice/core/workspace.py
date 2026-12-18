@@ -7,11 +7,12 @@ import hashlib
 import json
 import logging
 import os
+import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from PIL import Image
 
@@ -26,11 +27,14 @@ from langslice.core.sections.reading import (
 )
 from langslice.core.space import Plane, atlas_space_context, slice_axis_ends
 from langslice.runtime.files import atomic_file
+from langslice.runtime.machine import memory_share_bytes
 
 if TYPE_CHECKING:
     from langslice.core.sections.cells import CellChannel
 
 logger = logging.getLogger(__name__)
+
+_Read = TypeVar("_Read")
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,36 @@ class KeptFiles:
 KEPT_FILES = KeptFiles()
 
 
+@dataclass(frozen=True)
+class KeptImages:
+    """How much of its sections' images a workspace keeps in memory once it has read them.
+
+    The working copies read last (each is read to make its section's opening image) and the
+    channel planes read last (by a section's first picture, a zoom or a fit on its raw
+    channels), each within *memory_share* of this process's share of the machine's memory;
+    the one read last is always kept. A working copy holds four bytes a pixel, 28 MB at the
+    largest working size, and a colour file's planes 21 MB, so a brain of a hundred such
+    sections is 2.8 GB of copies and 2.1 GB of planes. A section dropped is read from its
+    file again when asked for.
+    """
+
+    memory_share: float = 0.0625
+
+
+KEPT_IMAGES = KeptImages()
+
+
+def working_copy_bytes(held: tuple[Image.Image, float]) -> int:
+    """The memory a working copy holds: PIL keeps a colour pixel in four bytes."""
+    image = held[0]
+    return image.width * image.height * (1 if image.mode in ("1", "L", "P") else 4)
+
+
+def channel_planes_bytes(held: tuple[tuple[str, ...], list[Any]]) -> int:
+    """The memory a section's channel planes hold."""
+    return sum(int(plane.nbytes) for plane in held[1])
+
+
 @dataclass
 class Workspace:
     """One job's sections and atlas: what a core operation needs that is not stack state."""
@@ -78,9 +112,11 @@ class Workspace:
     render_scale: dict[tuple[str, bool, int, int, str], float] = field(
         default_factory=dict, repr=False
     )
-    source_cache: dict[str, tuple[Image.Image, float]] = field(default_factory=dict, repr=False)
-    channel_cache: dict[str, tuple[tuple[str, ...], list[Any]]] = field(
-        default_factory=dict, repr=False
+    source_cache: OrderedDict[str, tuple[Image.Image, float]] = field(
+        default_factory=OrderedDict, repr=False
+    )
+    channel_cache: OrderedDict[str, tuple[tuple[str, ...], list[Any]]] = field(
+        default_factory=OrderedDict, repr=False
     )
     intensity_cache: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
     frame_cache: OrderedDict[tuple[Any, ...], Any] = field(default_factory=OrderedDict, repr=False)
@@ -93,9 +129,33 @@ class Workspace:
     _atlas: Any = field(default=None, repr=False)
     _range: tuple[float, float] | None = field(default=None, repr=False)
     _pixel_sizes: dict[str, float | None] = field(default_factory=dict, repr=False)
+    _kept_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _working_sizes: dict[str, tuple[tuple[int, int], float]] = field(
         default_factory=dict, repr=False
     )
+
+    def _kept(
+        self,
+        cache: OrderedDict[str, _Read],
+        slice_id: str,
+        read: Callable[[], _Read],
+        size: Callable[[_Read], int],
+    ) -> _Read:
+        """*slice_id*'s entry of *cache*, read when it holds none; then the entries read
+        longest ago are dropped while the cache holds more than :class:`KeptImages` allows."""
+        with self._kept_lock:
+            held = cache.get(slice_id)
+            if held is not None:
+                cache.move_to_end(slice_id)
+                return held
+        held = read()
+        with self._kept_lock:
+            cache[slice_id] = held
+            cache.move_to_end(slice_id)
+            room = memory_share_bytes(KEPT_IMAGES.memory_share)
+            while len(cache) > 1 and sum(size(entry) for entry in cache.values()) > room:
+                cache.popitem(last=False)
+        return held
 
     def progress(self, message: str) -> None:
         """Say *message*: through ``emit`` when the host gave one, and always in the log."""
@@ -112,12 +172,13 @@ class Workspace:
 
         Shared: read it, never mutate it in place.
         """
-        cached = self.source_cache.get(slice_id)
-        if cached is None:
-            cached = read_working_image(self.image_path(slice_id))
-            self.source_cache[slice_id] = cached
-            self._working_sizes[slice_id] = (cached[0].size, cached[1])
-        return cached
+
+        def read() -> tuple[Image.Image, float]:
+            image, factor = read_working_image(self.image_path(slice_id))
+            self._working_sizes[slice_id] = (image.size, factor)
+            return image, factor
+
+        return self._kept(self.source_cache, slice_id, read, working_copy_bytes)
 
     def working_size(self, slice_id: str) -> tuple[tuple[int, int], float]:
         """``((width, height), file pixels per working pixel)`` of one section's working copy.
@@ -185,14 +246,13 @@ class Workspace:
         equal); a multi-page file is one plane per page, named by the host's
         ``inputs["channel_names"]`` when it gave one per page, else ch1, ch2...
         """
-        cached = self.channel_cache.get(slice_id)
-        if cached is None:
+
+        def read() -> tuple[tuple[str, ...], list[Any]]:
             pages, _factor = read_working_pages(self.image_path(slice_id))
             names = self.settings.channel_names
-            listed = None if names is None else list(names)
-            cached = channel_planes(pages, listed)
-            self.channel_cache[slice_id] = cached
-        return cached
+            return channel_planes(pages, None if names is None else list(names))
+
+        return self._kept(self.channel_cache, slice_id, read, channel_planes_bytes)
 
     @property
     def atlas(self) -> Any:
