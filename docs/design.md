@@ -1,138 +1,127 @@
 # Design
 
-LangSlice gives a coding agent a registration library, a folder to work in and a
-window the user watches. It does not give it a pipeline. Each choice below came
-from our own runs or from what the AI labs found first.
+Most registration software decides the steps and asks you for parameters.
+LangSlice gives the steps to a coding agent. The agent gets a Python library
+to script, a context of its own, a folder to work in and a copy of the library
+it may change, and its work is judged by pictures, not scores. This page says
+why.
 
-## The agent works in code
+## Why not MCP?
 
-A LangSlice agent registers by writing Python against the library
-(`langslice.open_job`), in its own shell, with any package it wants. Only
-looking, zooming, status and submit remain as tools. On one rat brain, an agent
-scripting freely scored 358 µm against the human registration; the same model
-limited to one tool call at a time scored 756 to 898 µm (our tests, December
-2026). Code loops over sections, keeps its results and combines calls; a tool
-does what its author decided in advance it could do[^unhobbling]. Across 17
-models, code actions beat JSON tool calls by up to 20% in success
-rate[^codeact]. Models are better at writing code that calls an MCP server than
-at calling it directly[^code-mode], and the code spends far fewer
-tokens[^mcp-code].
+MCP is how most software reaches an agent: each operation is a tool the agent
+calls, one call per turn, every result read back into its context. LangSlice
+began that way, and it held the agent back. Registering a brain is a loop over
+dozens of sections: place each one, fit it, compare it with its neighbours,
+redo the ones that disagree. One tool call per step turns that loop into
+hundreds of turns, and a tool only does what its author
+[decided in advance it could do](https://claude.dev/blog/unhobbling-agent-harnesses/).
 
-## The agent has a workspace
+So the agent writes Python. `langslice.open_job(folder)` opens a brain, every
+operation is a method, and the agent can loop, keep results in variables, call
+any package and write a method LangSlice lacks. On one rat brain, the same
+model scored 358 µm against the human registration when it scripted, and 756
+to 898 µm when it could only call tools one at a time (our tests, December
+2026).
 
-Each agent gets a folder: `scripts/` for its code, `scratch/` for its files and
-notes, and its own copy of the library, made anew at each launch. Its prompt
-says the library was built by agents doing the same task and is its to change;
-an edit reaches its own fits and no other agent's. The file system is the
-agent's working memory[^agent-sdk][^manus], so a note in `scratch/` survives
-compaction[^context]. Agents that keep and edit their own code improve at a
-task: a library of code skills in Voyager[^voyager], and a coding agent
-rewriting its own code, from 20% to 50% on SWE-bench[^dgm].
+Others found the same.
+[CodeAct](https://arxiv.org/abs/2402.01030) compared code with JSON tool calls
+across 17 models and found code up to 20% more successful. Cloudflare put it
+plainly: ["LLMs are better at writing code to call MCP, than at calling MCP
+directly."](https://blog.cloudflare.com/code-mode/) Anthropic saw code
+[cut a task from 150,000 tokens to 2,000](https://www.anthropic.com/research/code-execution-with-mcp),
+because intermediate results stay in the script instead of passing through the
+agent's context.
 
-## Primitives, not a pipeline
+MCP keeps a handful of tools, mostly ones that return pictures: a tool's reply
+puts a picture in front of the model, where a script can only save it to a
+file.
 
-Each step of the library is a call of its own, every parameter is exposed, and
-nothing masks or preprocesses unless the agent asks. When a step fails, the
-agent changes that step. We do not tune the library to failures we have
-seen[^rethinking]: a fix for one stain is a rule the next agent has to fight.
-The prompt gives the goal and a few principles, not
-steps[^unhobbling][^harness-eng], and no time limit: given thirty minutes, one
-model spent all of them at twice the cost with no better result, and another
-stopped early (our tests, one brain). Built-in knowledge loses to general
-methods as models improve[^bitter], and every part of a harness encodes an
-assumption about what the model cannot do on its own[^harness].
+## Why a subagent?
 
-## Judged by eye
+You talk to a main agent in Claude Code, Codex or Antigravity. It sets the
+project up with you but does not register. It launches a LangSlice agent, a
+[subagent](https://code.claude.com/docs/en/sub-agents), for each group of
+brains, for three reasons.
 
-A registration is good when every visible structure lies on its atlas region.
-The agent looks at the atlas borders over each section, as people do, and stops
-when the pictures stop changing. Whole-tissue overlap and image similarity can
-rate a wrong registration as good[^rohlfing]; agents given a score game
-it[^metr] and grade their own work too kindly[^harness]. Where a picture and a
-number disagree, the picture wins.
+**Context.** A registration is hundreds of pictures. They fill the subagent's
+context, not your conversation, and the subagent
+[returns only a condensed summary](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents).
+Your main agent still remembers the experiment when the brains are done.
 
-## A person in the loop
+**A clean start.** The subagent gets LangSlice's prompt and the brains it
+registers, nothing else; in Claude Code it does not read your `CLAUDE.md`. Each
+agent runs the model and effort you chose for it, and several run side by side.
 
-Experts registering the same sections land about 200 µm from the raters'
-average[^deepslice][^carey], so near that level no single human reference
-settles which is right. The user watches the agents in the LangSlice window and
-boxes what is wrong; the next run reads the boxes. Every write is a step in its
-section's history and can be put back.
+**A second opinion.** Agents
+["reliably skew positive when grading their own work"](https://www.anthropic.com/research/harness-design-long-running-apps).
+The main agent did not do the registration, so it looks at each brain's
+pictures itself instead of taking the subagent's word.
 
-## Inside the agent you already use
+The split is by brain because a brain's sections and notes are one context,
+which is how Anthropic says to
+[divide work](https://claude.dev/blog/unhobbling-agent-harnesses/): by the
+context each part needs, not by fixed roles.
 
-LangSlice runs in Claude Code, Codex and Antigravity rather than an agent loop
-of its own, so it improves as they do. A main agent launches one LangSlice agent
-per group of brains, then judges each brain by its pictures, not by the agent's
-report: the agent that does the work should not be the one that judges
-it[^harness]. Each agent's work lands in its brains' folders, not only in its
-reply[^research]. The engines (elastix, FireANTs, DeepSlice, STalign, emlddmm,
-SPOmiAlign) are wrapped as published; the agent reads what each does well and
-badly, and picks.
+## A workspace and a whiteboard
 
-[^codeact]: Wang X, et al. Executable code actions elicit better LLM agents.
-    *ICML* (2024). [arXiv:2402.01030](https://arxiv.org/abs/2402.01030)
+Each LangSlice agent has a folder: `scripts/` for its code, `scratch/` for its
+files and notes. A long run outlasts the agent's context; when it is
+compacted, details go and files stay. So the agent keeps what it learns about
+each brain in a note, as Anthropic's agents
+[read their own notes after a context reset](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents)
+and as Manus treats
+["the file system as the ultimate context"](https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus).
+The scripts stay too, so you can read and rerun what the agent did.
 
-[^mcp-code]: Jones A, Kelly C. Code execution with MCP: building more efficient
-    agents. Anthropic (2025).
-    <https://www.anthropic.com/research/code-execution-with-mcp>
+The LangSlice window is the whiteboard you share with the agents. It shows the
+sections an agent is fitting, the script it is running and the pictures it
+looked at. Where a section is wrong, you draw a box on it and write a few
+words, and the next run reads the box, much as Google's Antigravity lets you
+[comment on what its agent made](https://developers.googleblog.com/build-with-google-antigravity-our-new-agentic-development-platform/).
+Your main agent sees what you have open, so "this section" means the one on
+your screen. Every write is a step in its section's history and can be put
+back.
 
-[^code-mode]: Varda K, Pai S. Code Mode: the better way to use MCP. Cloudflare
-    (2025). <https://blog.cloudflare.com/code-mode/>
+## A copy of the library
 
-[^agent-sdk]: Shihipar T. Building agents with the Claude Agent SDK. Anthropic
-    (2025). <https://claude.com/blog/building-agents-with-the-claude-agent-sdk>
+Each launch gives every LangSlice agent its own copy of the library, and its
+prompt says so: the library was built by agents doing this same task before
+it, and it is the agent's to read, use and change. An edit reaches the agent's
+next import and its next fit.
 
-[^context]: Rajasekaran P, et al. Effective context engineering for AI agents.
-    Anthropic (2025).
-    <https://www.anthropic.com/research/effective-context-engineering-for-ai-agents>
+Agents that keep and change their own code get better at a task: Voyager's
+[growing library of code skills](https://arxiv.org/abs/2305.16291), and the
+[Darwin Gödel Machine](https://arxiv.org/abs/2505.22954) rewriting its own
+code from 20% to 50% on SWE-bench. Anthropic's agents
+[save working code as reusable functions](https://www.anthropic.com/research/code-execution-with-mcp).
+In our runs, the strongest agents rebuilt what the library lacked anyway;
+better that they fix the library than work around it.
 
-[^manus]: Ji Y. Context engineering for AI agents: lessons from building Manus.
-    Manus (2025).
-    <https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus>
+It is a copy so that a bad edit stays put: it reaches no other agent and no
+later launch, which starts from the release again. When a brain is submitted,
+LangSlice saves the agent's changes as a patch (`library.patch`), so the good
+ones can go into the next release.
 
-[^voyager]: Wang G, et al. Voyager: an open-ended embodied agent with large
-    language models. *TMLR* (2024).
-    [arXiv:2305.16291](https://arxiv.org/abs/2305.16291)
+## Primitives, judged by eye
 
-[^dgm]: Zhang J, et al. Darwin Gödel Machine: open-ended evolution of
-    self-improving agents. *ICLR* (2026).
-    [arXiv:2505.22954](https://arxiv.org/abs/2505.22954)
+Every step of the library is a call of its own, every parameter is exposed,
+and nothing masks or preprocesses unless the agent asks. We do not patch the
+library for failures we have seen: a fix for one stain is a rule the next
+agent has to fight, and Anthropic now tells people to delete
+[fixes for a mistake from months ago](https://claude.dev/blog/rethinking-claude-code-best-practices/).
+General methods win as models improve; that is
+[the bitter lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html).
+The prompt gives the goal, not steps, and no time limit: given thirty minutes,
+one model spent all of them at twice the cost for no better result, and
+another stopped early (our tests, one brain).
 
-[^harness-eng]: Lopopolo R. Harness engineering: leveraging Codex in an
-    agent-first world. OpenAI (2026).
-    <https://openai.com/index/harness-engineering/>
-
-[^unhobbling]: Martin L. Unhobbling agent harnesses. Anthropic (2026).
-    <https://claude.dev/blog/unhobbling-agent-harnesses/>
-
-[^rethinking]: Hallie L. Rethinking Claude Code best practices. Anthropic
-    (2026). <https://claude.dev/blog/rethinking-claude-code-best-practices/>
-
-[^bitter]: Sutton R. The bitter lesson (2019).
-    <http://www.incompleteideas.net/IncIdeas/BitterLesson.html>
-
-[^harness]: Rajasekaran P. Harness design for long-running application
-    development. Anthropic (2026).
-    <https://www.anthropic.com/research/harness-design-long-running-apps>
-
-[^rohlfing]: Rohlfing T. Image similarity and tissue overlaps as surrogates for
-    image registration accuracy: widely used but unreliable. *IEEE Trans Med
-    Imaging* 31, 153–163 (2012).
-    [doi:10.1109/TMI.2011.2163944](https://doi.org/10.1109/TMI.2011.2163944)
-
-[^metr]: Von Arx S, Chan L, Barnes B. Recent frontier models are reward
-    hacking. METR (2025).
-    <https://metr.org/blog/2025-06-05-recent-reward-hacking/>
-
-[^deepslice]: Carey H, et al. DeepSlice: rapid fully automatic registration of
-    mouse brain imaging to a volumetric atlas. *Nat Commun* 14, 5884 (2023).
-    [doi:10.1038/s41467-023-41645-4](https://doi.org/10.1038/s41467-023-41645-4)
-
-[^carey]: Carey H, et al. An interactive 3D atlas of gene expression in the
-    mouse brain. *Research Square* (2026).
-    [doi:10.21203/rs.3.rs-9172383/v1](https://doi.org/10.21203/rs.3.rs-9172383/v1)
-
-[^research]: Hadfield J, et al. How we built our multi-agent research system.
-    Anthropic (2025).
-    <https://www.anthropic.com/research/multi-agent-research-system>
+The goal is visual: every visible structure of a section on its atlas region.
+The agent judges that by looking at the atlas borders, as people do, because
+overlap and similarity scores
+[can rate a wrong registration as good](https://doi.org/10.1109/TMI.2011.2163944)
+and agents given a score
+[game it](https://metr.org/blog/2025-06-05-recent-reward-hacking/). Experts
+registering the same sections land about 200 µm from their average
+([DeepSlice](https://doi.org/10.1038/s41467-023-41645-4),
+[Carey 2026](https://doi.org/10.21203/rs.3.rs-9172383/v1)), so a person still
+looks too.

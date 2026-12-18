@@ -10,7 +10,7 @@ Rules for an agent setting up a registration: never register sections yourself; 
 - [Tools](https://langslice.readthedocs.io/en/latest/tools.html): every registration tool in one line
 - [ABBA](https://langslice.readthedocs.io/en/latest/abba.html): opening a registration in ABBA
 - [Troubleshooting](https://langslice.readthedocs.io/en/latest/troubleshooting.html)
-- [Design](https://langslice.readthedocs.io/en/latest/design.html): why agents work in code, in a folder and library copy of their own, judged by eye, with the sources
+- [Design](https://langslice.readthedocs.io/en/latest/design.html): why agents script instead of calling MCP tools, run as subagents, keep a folder and a library copy of their own, and judge by eye
 
 ## Reference (in the repository)
 
