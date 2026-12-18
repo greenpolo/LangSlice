@@ -1019,7 +1019,7 @@ transform maps fixed points to moving points (ITK's convention):
      A fit runs on eight threads; where the cores hold two or more such fits
      (`LANGSLICE_CPU_CORES`, sixteen or more), each runs in a kept worker
      process and a call's sections are fitted that many at once, as far as
-     each worker beside the first has 1.1 GiB of memory free when the call
+     each worker beside the first has 0.8 GiB of memory free when the call
      starts (`at_once=` says otherwise), in turn in the calling process
      elsewhere;
    - `ElastixBSplineRegistration(grid_spacing_um=400, bending_weight=1.0,
