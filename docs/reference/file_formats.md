@@ -1070,6 +1070,11 @@ images its fit read under `fit_images` when they were other than
 deformation: its step's `settings`). The
 opening `preprocessed` file is the automatic path run on the working copy;
 like every made image, each reader reads the file, resized to its own size.
+The opening images are made on threads when the job opens: as many files at once
+as the processor's cores (`LANGSLICE_CPU_CORES` sets the core count) and as fit
+in half of the memory free at that moment, counting 12 bytes for each pixel the
+largest file decodes (a pyramid's level, a JPEG at its draft scale, else the
+whole file). The images are the ones made in turn.
 
 A deformation record's `provenance` holds the `inputs` and
 `estimated` blocks of the fit that made it.
