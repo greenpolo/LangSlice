@@ -11,12 +11,12 @@
 </p>
 
 LangSlice is a set of tools that lets a coding agent register histological
-brain sections to a [BrainGlobe](https://brainglobe.info) atlas. You describe
-the experiment to Claude Code, Codex or Antigravity. Its LangSlice agents order
-the sections, place each at its atlas depth and cutting angles, align it in
-plane and, if asked, warp it, using DeepSlice, elastix, FireANTs, LDDMM and the
-other engines below. They look at every overlay before they move on. You watch
-in the LangSlice window and box what is wrong.
+brain sections to a [BrainGlobe](https://brainglobe.info) atlas. Ask your
+coding agent of choice (Claude Code, Codex or Antigravity) to register your
+microscopy images. It spawns LangSlice subagents, which do the registration end
+to end: placing each section in the atlas, finding the cutting angle and
+fitting the section to the atlas, with the registration tools pictured below
+or fitting scripts of their own.
 
 <p align="center">
   <img alt="Section images go to LangSlice agents running in Claude Code, Codex or Antigravity, which drive DeepSlice, STalign, emlddmm, FireANTs, elastix and SPOmiAlign; out come the same sections with atlas region outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/readme_figure.png" width="780">
@@ -24,8 +24,8 @@ in the LangSlice window and box what is wrong.
   <sub>Sections: Allen Mouse Brain Connectivity Atlas, Allen Institute for Brain Science (<a href="https://connectivity.brain-map.org">connectivity.brain-map.org</a>).</sub>
 </p>
 
-2D sections only. Coronal sections of the Allen mouse atlas are the most
-tested case. The agent can be wrong: check every section.
+2D sections only for now (though an agent could probably work out how to
+register a 3D volume anyway).
 
 ## Install
 
@@ -69,25 +69,40 @@ near the end.
 ```
 
 It makes the project and asks for what is missing. Check the brains in the
-window (`langslice gui`), then ask it to register them.
+LangSlice window (`langslice gui`), then ask it to register them. The window is
+for setup, visual review and leaving comments for your agent; your agent can
+drive everything in it, or you can do it by hand.
 
 <p align="center">
   <img alt="The LangSlice window's Run tab: the script the agent is running in a code panel, the five sagittal mouse sections it is warping with their atlas borders, its latest words in a bubble, the pictures it looked at in a tray, and each brain's Placed, Aligned and Warped bars" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/img/window/run.webp" width="780">
 </p>
 
-Results open in [ABBA](https://langslice.readthedocs.io/en/latest/abba.html),
-[QuPath](https://langslice.readthedocs.io/en/latest/qupath.html),
-[QUINT](https://langslice.readthedocs.io/en/latest/quint.html) (QuickNII,
-VisuAlign, PyNutil) and
-[DMC-BrainMap](https://langslice.readthedocs.io/en/latest/dmc-brainmap.html).
-Given cell tables, every cell gets an atlas position. The
-[Tutorial](https://langslice.readthedocs.io/en/latest/register.html) walks
-through a project.
+The [Tutorial](https://langslice.readthedocs.io/en/latest/register.html) walks through a project.
 
-Agents can also script LangSlice directly from Python:
-[library](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/library.md) ·
-[job commands and MCP](https://github.com/greenpolo/LangSlice/blob/main/docs/agents/index.md) ·
-[architecture](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/architecture.md).
+## Integrations
+
+**In.** Section images as TIFF, PNG or JPEG files, slides (`.czi`, `.nd2`,
+`.lif`, `.vsi`, `.svs`, `.ndpi`, OME-TIFF, OME-Zarr) or a
+[QuPath](https://langslice.readthedocs.io/en/latest/qupath.html) project. Optionally, to help your agents:
+
+- cell tables or segmentations (CSV, TSV, Parquet, Xenium, MERSCOPE);
+- an existing QuickNII, VisuAlign or DeepSlice registration.
+
+**Out, to fix the registration by hand:**
+
+- [QuickNII and VisuAlign](https://langslice.readthedocs.io/en/latest/quint.html) (QUINT)
+- [ABBA](https://langslice.readthedocs.io/en/latest/abba.html) (Aligning Big Brains & Atlases)
+- [VERSO](https://langslice.readthedocs.io/en/latest/verso.html)
+
+**Out, straight to analysis:**
+
+- [QuPath](https://langslice.readthedocs.io/en/latest/qupath.html), through ABBA's QuPath extension
+- [PyNutil](https://langslice.readthedocs.io/en/latest/quint.html#count-cells-with-pynutil)
+- [Fiji](https://langslice.readthedocs.io/en/latest/fiji.html) (ROI Manager)
+- [napari](https://langslice.readthedocs.io/en/latest/napari.html)
+- [DMC-BrainMap](https://langslice.readthedocs.io/en/latest/dmc-brainmap.html)
+- region maps: each pixel's region and atlas coordinates (and, with cell
+  tables, each cell's region), for Python or any other program
 
 ## Cite
 
