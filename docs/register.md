@@ -15,42 +15,58 @@ that the main agent spawns. This gives each LangSlice agent a sandbox, a clean
 workspace where it focuses only on registration.
 
 <figure class="ls-diagram">
-<svg class="ls-diagram-wide" viewBox="0 0 640 220" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
+<svg class="ls-diagram-wide" viewBox="0 0 640 230" role="img" aria-label="You talk to the main agent in Claude Code, Codex or Antigravity, which spawns two LangSlice agents as subagents.">
 <g fill="none" stroke="currentColor" stroke-width="1.5">
-<rect class="ls-diagram-main" x="92" y="70" width="240" height="80" rx="10"/>
-<rect x="410" y="20" width="210" height="70" rx="10" opacity="0.6"/>
-<rect x="410" y="130" width="210" height="70" rx="10" opacity="0.6"/>
-<path d="M58 110 H86 M80 104 L86 110 L80 116"/>
-<path d="M332 110 C370 110 368 55 404 55 M397 50 L404 55 L397 61"/>
-<path d="M332 110 C370 110 368 165 404 165 M397 159 L404 165 L397 170"/>
+<rect class="ls-diagram-main" x="92" y="55" width="240" height="120" rx="10"/>
+<rect x="410" y="12" width="218" height="92" rx="10" opacity="0.6"/>
+<rect x="410" y="126" width="218" height="92" rx="10" opacity="0.6"/>
+<path d="M58 115 H86 M80 109 L86 115 L80 121"/>
+<path d="M332 115 C370 115 368 58 404 58 M397 52 L404 58 L397 64"/>
+<path d="M332 115 C370 115 368 172 404 172 M397 166 L404 172 L397 178"/>
 </g>
 <g fill="currentColor" font-family="inherit">
-<text x="12" y="115" font-size="15">You</text>
-<text x="212" y="104" font-size="16" font-weight="600" text-anchor="middle">Main agent</text>
-<text x="212" y="126" font-size="13" text-anchor="middle" opacity="0.75">sets up, launches, exports</text>
-<text x="515" y="50" font-size="15" font-weight="600" text-anchor="middle">LangSlice agent 1</text>
-<text x="515" y="71" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
-<text x="515" y="160" font-size="15" font-weight="600" text-anchor="middle">LangSlice agent 2</text>
-<text x="515" y="181" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
+<text x="12" y="120" font-size="15">You</text>
+<text x="212" y="86" font-size="16" font-weight="600" text-anchor="middle">Main agent</text>
+<text x="212" y="108" font-size="13" text-anchor="middle" opacity="0.75">sets up, launches, exports</text>
+<image href="_static/logos/claude-code.svg" x="164" y="124" width="28" height="28"/>
+<image href="_static/logos/codex.svg" x="198" y="124" width="28" height="28"/>
+<image href="_static/logos/antigravity.svg" x="232" y="124" width="28" height="28"/>
+<text x="392" y="119" font-size="11" text-anchor="middle" opacity="0.6">spawns</text>
+<image href="_static/logos/langslice.svg" x="422" y="26" width="32" height="32"/>
+<text x="464" y="42" font-size="15" font-weight="600">LangSlice agent 1</text>
+<rect x="464" y="52" width="68" height="18" rx="9" fill="none" stroke="currentColor" stroke-width="1" opacity="0.55"/><text x="498" y="65" font-size="11" text-anchor="middle" letter-spacing="0.6" opacity="0.8">subagent</text>
+<text x="464" y="90" font-size="13" opacity="0.75">registers its brains</text>
+<image href="_static/logos/langslice.svg" x="422" y="140" width="32" height="32"/>
+<text x="464" y="156" font-size="15" font-weight="600">LangSlice agent 2</text>
+<rect x="464" y="166" width="68" height="18" rx="9" fill="none" stroke="currentColor" stroke-width="1" opacity="0.55"/><text x="498" y="179" font-size="11" text-anchor="middle" letter-spacing="0.6" opacity="0.8">subagent</text>
+<text x="464" y="204" font-size="13" opacity="0.75">registers its brains</text>
 </g>
 </svg>
-<svg class="ls-diagram-tall" viewBox="0 0 340 276" role="img" aria-label="You talk to the main agent, which launches two LangSlice agents.">
+<svg class="ls-diagram-tall" viewBox="0 0 340 348" role="img" aria-label="You talk to the main agent in Claude Code, Codex or Antigravity, which spawns two LangSlice agents as subagents.">
 <g fill="none" stroke="currentColor" stroke-width="1.5">
-<rect class="ls-diagram-main" x="50" y="56" width="240" height="80" rx="10"/>
-<rect x="5" y="198" width="160" height="72" rx="10" opacity="0.6"/>
-<rect x="175" y="198" width="160" height="72" rx="10" opacity="0.6"/>
+<rect class="ls-diagram-main" x="50" y="56" width="240" height="120" rx="10"/>
+<rect x="5" y="236" width="160" height="106" rx="10" opacity="0.6"/>
+<rect x="175" y="236" width="160" height="106" rx="10" opacity="0.6"/>
 <path d="M170 28 V50 M164 44 L170 50 L176 44"/>
-<path d="M170 136 C170 168 85 160 85 192 M80 185 L85 192 L90 185"/>
-<path d="M170 136 C170 168 255 160 255 192 M250 185 L255 192 L260 185"/>
+<path d="M170 176 C170 208 85 198 85 230 M80 223 L85 230 L90 223"/>
+<path d="M170 176 C170 208 255 198 255 230 M250 223 L255 230 L260 223"/>
 </g>
 <g fill="currentColor" font-family="inherit">
 <text x="170" y="20" font-size="15" text-anchor="middle">You</text>
-<text x="170" y="90" font-size="16" font-weight="600" text-anchor="middle">Main agent</text>
-<text x="170" y="112" font-size="13" text-anchor="middle" opacity="0.75">sets up, launches, exports</text>
-<text x="85" y="229" font-size="14" font-weight="600" text-anchor="middle">LangSlice agent 1</text>
-<text x="85" y="251" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
-<text x="255" y="229" font-size="14" font-weight="600" text-anchor="middle">LangSlice agent 2</text>
-<text x="255" y="251" font-size="13" text-anchor="middle" opacity="0.75">registers its brains</text>
+<text x="170" y="88" font-size="16" font-weight="600" text-anchor="middle">Main agent</text>
+<text x="170" y="110" font-size="13" text-anchor="middle" opacity="0.75">sets up, launches, exports</text>
+<image href="_static/logos/claude-code.svg" x="122" y="126" width="28" height="28"/>
+<image href="_static/logos/codex.svg" x="156" y="126" width="28" height="28"/>
+<image href="_static/logos/antigravity.svg" x="190" y="126" width="28" height="28"/>
+<text x="170" y="226" font-size="11" text-anchor="middle" opacity="0.6">spawns</text>
+<image href="_static/logos/langslice.svg" x="71" y="244" width="28" height="28"/>
+<text x="85" y="290" font-size="14" font-weight="600" text-anchor="middle">LangSlice agent 1</text>
+<rect x="51" y="298" width="68" height="18" rx="9" fill="none" stroke="currentColor" stroke-width="1" opacity="0.55"/><text x="85" y="311" font-size="11" text-anchor="middle" letter-spacing="0.6" opacity="0.8">subagent</text>
+<text x="85" y="333" font-size="12" text-anchor="middle" opacity="0.75">registers its brains</text>
+<image href="_static/logos/langslice.svg" x="241" y="244" width="28" height="28"/>
+<text x="255" y="290" font-size="14" font-weight="600" text-anchor="middle">LangSlice agent 2</text>
+<rect x="221" y="298" width="68" height="18" rx="9" fill="none" stroke="currentColor" stroke-width="1" opacity="0.55"/><text x="255" y="311" font-size="11" text-anchor="middle" letter-spacing="0.6" opacity="0.8">subagent</text>
+<text x="255" y="333" font-size="12" text-anchor="middle" opacity="0.75">registers its brains</text>
 </g>
 </svg>
 </figure>
@@ -156,11 +172,12 @@ your agent.
 :width: 100%
 ```
 
-The agent can be wrong. Check that borders follow internal anatomy, not just
-the outline. **Review & export** shows each section with its atlas borders,
-zoomable down to the image file's own pixels; hover to name a region. Shift+drag
-a box over what is wrong, type a comment and press `Enter`, then **Copy review
-prompt** and send it to the agent.
+Once the agent finishes, open **Review & export** to inspect the
+registration. If something is off (agents typically miss small things),
+Shift+drag a box over what is wrong, type a comment and press `Enter`. A few
+words are enough: the agent looks at the box and usually works out what is
+wrong on its own. When you have marked every issue, choose **Copy review
+prompt** and send it to your main agent, or just tell it "I left comments".
 
 ```{image} img/window/review.webp
 :alt: Review & export on brain Mouse-01, section s068_102127659 (13 of 24) with its atlas borders, a box drawn on the upper left cortex and the comment "The cortex outline sits outside the tissue here." being typed, the brain's sections listed on the left and the Export panel on the right.
@@ -170,8 +187,8 @@ prompt** and send it to the agent.
 
 ## Get the results
 
-The **Export** panel of **Review & export** writes the brain for the program
-you take it to, into `brains/<brain>/exports/`:
+The **Export** panel of **Review & export** exports the registrations for
+several target programs, into `brains/<brain>/exports/`:
 
 ```{image} img/window/export.webp
 :alt: The Export panel, with ABBA project, QuickNII and VisuAlign under Adjust the registration by hand, and QuPath project, Fiji ROI sets, napari OME-Zarr, PyNutil, DMC-BrainMap and Region maps under Analyse, each with a line on what it opens in.
@@ -188,7 +205,5 @@ you take it to, into `brains/<brain>/exports/`:
   pixel) and, with cell tables, `cells_ccf.csv` (each cell's region), in
   `brains/<brain>/sections/<section>/`, for Python or any other program.
 
-Your agent can write any of them too ("export M14_cFos for Fiji").
-
-To start from a QuickNII, VisuAlign, DeepSlice or ABBA registration, give
-your agent the file.
+Your agent can do this too: tell it "export M14_cFos for Fiji", or wherever
+you want the results to go.
