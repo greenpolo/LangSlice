@@ -22,9 +22,11 @@ with `langslice job FOLDER launch`'s `result.prompt`, which
 names the folder and holds the job statement (with the status table once
 any section has a position of its own; before that every position is a
 placeholder and the table says nothing). The agent calls
-`start_job(image_folder="/absolute/path/to/FOLDER")`; its reply says only that
-the job is open, its section count and the pages of its opening (the server's
-instructions are one short text, the same for every job). A folder holding
+`start_job(image_folder="/absolute/path/to/FOLDER")` once for each brain it
+was given; its reply says only that the brain is open, its name, its section
+count and the pages of its opening (the server's instructions are one short
+text, the same for every job). With more than one brain open, every tool takes
+`brain`, the name that reply gives. A folder holding
 slides has each slide's sections converted into the job folder's
 `converted/` first, about half a minute per large scan. The agent must read every `show_stack(page=...)` page before writing.
 Tool replies carry their images, within a size budget; a reply says when its

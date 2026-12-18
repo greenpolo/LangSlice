@@ -24,7 +24,7 @@ LangSlice is a set of tools that lets AI agents register brain slices to
 
 ## Cite LangSlice
 
-Baughman, N. (2026). *LangSlice: VLM-driven registration of histological brain
+Baughman, N. (2026). *LangSlice: agent-driven registration of histological brain
 sections to BrainGlobe atlases* (version 0.2.1) [Computer software]. Zenodo.
 <https://doi.org/10.5281/zenodo.23900540>
 
