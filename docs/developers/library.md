@@ -1015,7 +1015,13 @@ transform maps fixed points to moving points (ITK's convention):
      iterations=500, spatial_samples=4096, histogram_bins=32, parameters=None)`
      (`similarity` or `rigid` too; `parameters` sets any key of Elastix's
      parameter map, `{"MaximumNumberOfIterations": 2000,
-     "NumberOfResolutions": 5}`, a list one value per resolution or metric);
+     "NumberOfResolutions": 5}`, a list one value per resolution or metric).
+     A fit runs on eight threads; where the cores hold two or more such fits
+     (`LANGSLICE_CPU_CORES`, sixteen or more), each runs in a kept worker
+     process and a call's sections are fitted that many at once, as far as
+     each worker beside the first has 1.1 GiB of memory free when the call
+     starts (`at_once=` says otherwise), in turn in the calling process
+     elsewhere;
    - `ElastixBSplineRegistration(grid_spacing_um=400, bending_weight=1.0,
      resolutions=3, iterations=500, parameters=None)`, the bending energy
      penalty unless `regularizer` names another of Elastix's penalties;
