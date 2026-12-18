@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import logging
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -62,7 +63,7 @@ class _Workers:
     call fits its sections in the first and in as many more as have that much memory free
     when it starts."""
 
-    gib: float = 0.8
+    gib: float = 0.3
 
 
 WORKERS = _Workers()
@@ -74,7 +75,13 @@ class _Wrapping:
     for 2-D ``float32`` images, and the attributes of ``itk`` it uses beside them.
     ``itk.ElastixRegistrationMethod`` is the same registration class, but reaching it through
     ``itk`` first loads the thirty ITK modules that Elastix's wrapping names, most of which no
-    fit uses; the submodules load ITK's common, mesh and transform modules alone."""
+    fit uses; the submodules load ITK's common, mesh and transform modules alone.
+
+    *conversions* are the flags of ``itk.support.helpers`` that say PyTorch and xarray are
+    installed, each with its package. While one is set, every ITK module imports that package
+    as it loads, so that ITK's functions can take its arrays; :func:`load_itk` clears the flag
+    of a package the process has not imported, and ITK's functions then read such an array as
+    a plain array for the rest of the process."""
 
     parameter_object: tuple[str, str] = ("itk.elxParameterObjectPython", "elastixParameterObject")
     registration: tuple[str, str] = (
@@ -83,6 +90,10 @@ class _Wrapping:
     )
     transformix: tuple[str, str] = ("itk.itkTransformixFilterPython", "itkTransformixFilterIF2")
     attributes: tuple[str, ...] = ("MultiThreaderBase", "PyBuffer", "image_from_array")
+    conversions: tuple[tuple[str, str], ...] = (
+        ("_HAVE_TORCH", "torch"),
+        ("_HAVE_XARRAY", "xarray"),
+    )
 
 
 WRAPPING = _Wrapping()
@@ -106,13 +117,18 @@ _itk_lock = threading.Lock()
 
 
 def load_itk() -> Itk:
-    """Everything this engine uses of ITK, loaded (:class:`_Wrapping`). ``itk`` loads its
-    modules lazily, so two threads touching an attribute of it first can see a half-initialised
-    module; the load runs under a lock.
+    """Everything this engine uses of ITK, loaded (:class:`_Wrapping`), without PyTorch or
+    xarray where the process has not imported them. ``itk`` loads its modules lazily, so two
+    threads touching an attribute of it first can see a half-initialised module; the load runs
+    under a lock.
     """
     with _itk_lock:
         import itk
+        from itk.support import helpers
 
+        for flag, package in WRAPPING.conversions:
+            if package not in sys.modules and getattr(helpers, flag, False):
+                setattr(helpers, flag, False)
         parameter_object, registration, transformix = (
             getattr(importlib.import_module(module), name)
             for module, name in (
