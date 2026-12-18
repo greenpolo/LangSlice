@@ -1,3 +1,7 @@
+"""Loading a BrainGlobe atlas once per process, and its voxel planes along a slicing axis."""
+
+from __future__ import annotations
+
 import contextlib
 import os
 import sys
@@ -64,7 +68,9 @@ def load_atlas(name: str) -> HeldAtlas:
     source = _source(atlas)
     if source is not None:
         remember(facts, source)
-    return HeldAtlas(facts, lambda: atlas, whole_volume)
+    return HeldAtlas(
+        facts, lambda: _brainglobe(atlas_name, check_latest=False), whole_volume, made=atlas
+    )
 
 
 def _require_local(atlas_name: str) -> None:

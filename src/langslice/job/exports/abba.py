@@ -1055,14 +1055,11 @@ def _with_warps(prepared: list[_Section], landmarks: int, workers: _FitWorkers) 
         if pairs is None:
             slices.append(entry.item)
             continue
-        try:
-            if isinstance(pairs, Exception):
-                raise pairs
-            step, error = _warp_step(entry.section, pairs)
-        except (OSError, ValueError) as exc:
-            logger.warning("No warp for ABBA: %s", entry.section.id, exc_info=True)
-            skipped.append({"id": entry.section.id, "reason": str(exc)})
+        if isinstance(pairs, (OSError, ValueError)):
+            logger.warning("No warp for ABBA: %s", entry.section.id, exc_info=pairs)
+            skipped.append({"id": entry.section.id, "reason": str(pairs)})
             continue
+        step, error = _warp_step(entry.section, pairs)
         errors[entry.section.id] = error
         slices.append(replace(entry.item, warp=step))
     return _Warped(slices, skipped, errors)

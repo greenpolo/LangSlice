@@ -236,6 +236,8 @@ def _grid(values: Any, n: int, device: Any) -> torch.Tensor:
 
 @dataclass(frozen=True)
 class _Centres:
+    """``planes``: how many planes the brain's centre is measured on at once."""
+
     planes: int = 256
 
 
@@ -859,6 +861,8 @@ def _section_runs(rows: np.ndarray) -> tuple[tuple[int, int, int], ...]:
 def _smoothed_stack(
     stack: PairImages, fit_xy: torch.Tensor, factor: int
 ) -> tuple[PairImages, torch.Tensor]:
+    """*stack* and its *fit_xy* averaged over ``factor x factor`` pixel squares."""
+
     def pooled(image: torch.Tensor) -> torch.Tensor:
         return torch.nn.functional.avg_pool2d(image, factor)
 
@@ -886,13 +890,7 @@ def atlas_grid(
     """``(m, H, W, 3)``: the sampler's grid points of fixed image grid pixels *fit_xy*, each pair
     moved in its plane by *move* ``(m, 2, 2)`` about *centre* and by *shift* (:func:`grid_maps`)."""
     relative = fit_xy - centre[:, None, None, :]
-    pixel = fit_grid @ move
-    moved = (fit_grid @ (centre + shift)[..., None])[..., 0] + offset
-    return torch.addcmul(
-        torch.addcmul(moved[:, None, None, :], relative[..., :1], pixel[:, None, None, :, 0]),
-        relative[..., 1:],
-        pixel[:, None, None, :, 1],
-    )
+    return _grid_from(fit_grid, offset, centre, shift, move, None, relative)
 
 
 def placed_linear(
@@ -935,26 +933,6 @@ class _Pairs:
     smooth_fit_xy: torch.Tensor | None = None
     smooth_sep_xy: tuple[torch.Tensor, torch.Tensor] | None = None
     smooth_ref: losses.DefaultReference | None = None
-
-
-def _smoothed(batch: _Pairs, factor: int) -> tuple[PairImages, torch.Tensor]:
-    images = batch.images
-
-    def pooled(image: torch.Tensor) -> torch.Tensor:
-        return torch.nn.functional.avg_pool2d(image, factor)
-
-    fit_xy = pooled(batch.fit_xy.permute(0, 3, 1, 2)).permute(0, 2, 3, 1).contiguous()
-    return (
-        PairImages(
-            stain=pooled(images.stain),
-            tissue=pooled(images.tissue),
-            background=pooled(images.background),
-            valid=pooled(images.valid),
-            masked=images.masked,
-            settings=images.settings,
-        ),
-        fit_xy,
-    )
 
 
 def _grid_from(
@@ -1104,7 +1082,7 @@ def _descend(
                 batch.smooth_images, batch.smooth_fit_xy, batch.smooth_sep_xy, None
             )
         else:
-            smooth_images, smooth_xy = _smoothed(batch, factor)
+            smooth_images, smooth_xy = _smoothed_stack(batch.images, batch.fit_xy, factor)
             smooth_eval = make_evaluator(smooth_images, smooth_xy, None, None)
         run_steps(stepper(smooth_eval, False), smooth_steps, device, graphed, at_step)
     main_eval = make_evaluator(batch.images, batch.fit_xy, batch.sep_xy, batch.default_ref)
@@ -1405,6 +1383,9 @@ DEPTH_SEARCH = DepthSearchSettings()
 
 @dataclass(frozen=True)
 class _CoarseRead:
+    """A depth search reads coarse images first only when the caller's pixel is under ``share``
+    of ``coarse_um``: a pixel nearly that coarse already gains nothing from a second pass."""
+
     share: float = 0.85
 
 
@@ -1626,11 +1607,7 @@ def search_angles(
     every = list(range(len(angles)))
     n = len(sections)
     held = replace(settings, keep_scale=search.keep_scale)
-    order = {
-        "spacing_mm": spacing_mm,
-        "spacing_weight": search.spacing_weight,
-        "descending": descending,
-    }
+    order = _PathPrior(spacing_mm, search.spacing_weight, descending)
     grid = first.kept.positions_mm
     near = np.abs(grid - first.positions_mm[:, None]) <= search.angle_window_mm + 1e-9
     warm = first.kept.affine
@@ -1687,11 +1664,7 @@ def _depth_search_at(
     n = len(sections)
     device = sampler.device
     held = replace(settings, keep_scale=search.keep_scale)
-    order = {
-        "spacing_mm": spacing_mm,
-        "spacing_weight": search.spacing_weight,
-        "descending": descending,
-    }
+    order = _PathPrior(spacing_mm, search.spacing_weight, descending)
     coarse_um = search.coarse_um
     two_pass = coarse_um is not None and images.um_per_px < COARSE_READ.share * coarse_um
     first = images.at(sections, coarse_um) if coarse_um is not None and two_pass else images
@@ -1755,15 +1728,46 @@ def _depth_search_at(
     return _depth_search(fine, coarse, search)
 
 
+@dataclass(frozen=True)
+class _PathPrior:
+    """The arguments :func:`ordered_choice` and its kin take beside the costs and positions."""
+
+    spacing_mm: Any
+    spacing_weight: float
+    descending: bool
+
+
 def _judge(
-    fits: CandidateFits, order: dict[str, Any], search: DepthSearchSettings
+    fits: CandidateFits, order: _PathPrior, search: DepthSearchSettings
 ) -> tuple[float, np.ndarray]:
     """A size's (or angle's) total and ordered choice: least path cost, or its free energy."""
-    choice = ordered_choice(fits.loss, fits.positions_mm, **order)
+    spacing_mm, weight, descending = order.spacing_mm, order.spacing_weight, order.descending
+    choice = ordered_choice(
+        fits.loss,
+        fits.positions_mm,
+        spacing_mm=spacing_mm,
+        spacing_weight=weight,
+        descending=descending,
+    )
     if search.pool_tau > 0:
-        pooled = ordered_pool(fits.loss, fits.positions_mm, tau=search.pool_tau, **order)
+        pooled = ordered_pool(
+            fits.loss,
+            fits.positions_mm,
+            tau=search.pool_tau,
+            spacing_mm=spacing_mm,
+            spacing_weight=weight,
+            descending=descending,
+        )
         return pooled.free_energy, choice
-    return ordered_cost(fits.loss, fits.positions_mm, choice, **order), choice
+    total = ordered_cost(
+        fits.loss,
+        fits.positions_mm,
+        choice,
+        spacing_mm=spacing_mm,
+        spacing_weight=weight,
+        descending=descending,
+    )
+    return total, choice
 
 
 def _contenders(table: _Tried, n: int, search: DepthSearchSettings) -> list[float]:
@@ -1861,13 +1865,19 @@ def _outward(table: _Tried, grid: Sequence[float], step: float) -> list[float]:
 
 def _near_path(
     tried: tuple[float, CandidateFits, np.ndarray],
-    order: dict[str, Any],
+    order: _PathPrior,
     search: DepthSearchSettings,
 ) -> np.ndarray:
     """``(n, D)``: the candidates a coarse fit leaves for the fine one."""
     _, fits, choice = tried
     n = len(choice)
-    slack = ordered_slack(fits.loss, fits.positions_mm, **order)
+    slack = ordered_slack(
+        fits.loss,
+        fits.positions_mm,
+        spacing_mm=order.spacing_mm,
+        spacing_weight=order.spacing_weight,
+        descending=order.descending,
+    )
     path = fits.positions_mm[np.arange(n), choice]
     near = np.abs(fits.positions_mm - path[:, None]) <= search.window_mm + 1e-9
     margin = max(search.slack_floor, search.slack * n)

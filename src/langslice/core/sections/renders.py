@@ -87,9 +87,9 @@ def render_slice(
         ctx.render_scale[key], ctx.render_cache[key] = kept
         return kept[1]
 
-    source, file_px_per_px = ctx.working_source(record.id)
-    size = prepared_size(source.size, max_long_edge=long_edge)
-    ctx.render_scale[key] = file_px_per_px * source.width / float(size[0])
+    working, file_px_per_px = ctx.working_size(record.id)
+    size = prepared_size(working, max_long_edge=long_edge)
+    ctx.render_scale[key] = file_px_per_px * working[0] / float(size[0])
     prepped = _look_image(ctx, record, drawn_look(record, look), size)
     rotate = _ROTATE_OPS.get(int(record.rotation_deg) % 360)
     if rotate is not None:

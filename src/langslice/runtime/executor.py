@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, TypeVar
 
 from langslice.runtime import slots
+from langslice.runtime.files import replace_file
 from langslice.runtime.machine import cpu_cores
 from langslice.runtime.processes import (
     LIBRARY_VARIABLE,
@@ -492,7 +493,10 @@ def _in_turns(cost: Cost, function: Callable[[_T], _R], item: _T) -> _R:
 
 @dataclass(frozen=True)
 class _Service:
-    """How the service starts, waits and ends."""
+    """How the service starts, waits and ends.
+
+    It looks for idle kept objects and copy workers, and whether it has been idle for
+    *idle_exit_s*, every *check_s* (at most *keep_s*)."""
 
     start_timeout_s: float = 120.0
     idle_exit_s: float = 1800.0
@@ -504,6 +508,7 @@ class _Service:
     connect_pause_s: float = 0.1
     backlog: int = 128
     log_lines: int = 12
+    check_s: float = 30.0
 
 
 SERVICE = _Service()
@@ -551,6 +556,55 @@ def _read_address() -> tuple[tuple[str, int], bytes] | None:
         return (str(found["host"]), int(found["port"])), bytes.fromhex(found["key"])
     except (OSError, ValueError, KeyError):
         return None
+
+
+def _write_address(found: dict[str, Any]) -> None:
+    """Write the service's address file whole, over the one there."""
+    written = _address_file().with_suffix(".tmp")
+    written.write_text(json.dumps(found), encoding="utf-8")
+    with contextlib.suppress(OSError):
+        written.chmod(0o600)
+    replace_file(written, _address_file())
+
+
+class ServiceGpu(NamedTuple):
+    """What the engine service fits on: whether torch *sees* a GPU there, and how many fits run
+    on it at once (:func:`langslice.runtime.slots.gpu_slots`)."""
+
+    seen: bool
+    slots: int
+
+
+def _gpu_here() -> ServiceGpu:
+    import torch
+
+    return ServiceGpu(bool(torch.cuda.is_available()), slots.gpu_slots())
+
+
+def _read_gpu() -> ServiceGpu | None:
+    try:
+        seen, count = json.loads(_address_file().read_text(encoding="utf-8"))["gpu"]
+        return ServiceGpu(bool(seen), int(count))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _ready() -> None:
+    """A task of nothing: it is answered once the service runs tasks."""
+
+
+def service_gpu() -> ServiceGpu | None:
+    """What the engine service fits on, as its address file says, so that a process whose fits
+    run there need not load torch or open the GPU to count them. A service is started when
+    there is none. None where :func:`run` runs a task in this process (the service is switched
+    off or cannot be reached)."""
+    if not switched_on() or _failed_lately():
+        return None
+    found = _read_gpu()
+    if found is None:
+        run(_ready, cost=Cost(cpu=0))
+        found = None if _failed_lately() else _read_gpu()
+    return found
 
 
 def _connect(found: tuple[tuple[str, int], bytes] | None) -> Any:
@@ -979,17 +1033,14 @@ def serve() -> None:
     listener = Listener(("127.0.0.1", 0), backlog=SERVICE.backlog, authkey=key)
     host, port = listener.address
     folder().mkdir(parents=True, exist_ok=True)
-    written = _address_file().with_suffix(".tmp")
-    written.write_text(
-        json.dumps({"host": host, "port": port, "key": key.hex(), "pid": os.getpid()}),
-        encoding="utf-8",
-    )
-    with contextlib.suppress(OSError):
-        written.chmod(0o600)
-    written.replace(_address_file())
+    address = {"host": host, "port": port, "key": key.hex(), "pid": os.getpid()}
+    _write_address(address)
     tasks = FairQueue()
     busy, lock = [0], threading.Lock()
-    for _ in range(max(1, slots.gpu_slots())):
+    gpu = _gpu_here()
+    with contextlib.suppress(OSError):
+        _write_address({**address, "gpu": list(gpu)})
+    for _ in range(max(1, gpu.slots)):
         threading.Thread(target=_work, args=(tasks, busy, lock), daemon=True).start()
     last_task = [time.monotonic()]
 
@@ -1004,7 +1055,7 @@ def serve() -> None:
 
     threading.Thread(target=accept, daemon=True).start()
     while True:
-        if _GPU_LOST.wait(min(SERVICE.keep_s, 30.0)):
+        if _GPU_LOST.wait(min(SERVICE.keep_s, SERVICE.check_s)):
             _end_after_lost_gpu(busy, lock)
             break
         let_go_idle()
@@ -1016,11 +1067,16 @@ def serve() -> None:
         elif time.monotonic() - last_task[0] >= SERVICE.idle_exit_s:
             break
     _COPIES.stop_all()
+    _withdraw_address()
+    listener.close()
+
+
+def _withdraw_address() -> None:
+    """Remove the service's address file when it is this process's, so no caller connects."""
     with contextlib.suppress(OSError):
         found = json.loads(_address_file().read_text(encoding="utf-8"))
         if found.get("pid") == os.getpid():
             _address_file().unlink()
-    listener.close()
 
 
 def _end_after_lost_gpu(busy: list[int], lock: threading.Lock) -> None:
@@ -1028,10 +1084,7 @@ def _end_after_lost_gpu(busy: list[int], lock: threading.Lock) -> None:
     the next caller starts a fresh service, then the tasks still running get *lost_grace_s* to
     send their answers."""
     logger.error("a task lost the engine service's GPU context; the service ends")
-    with contextlib.suppress(OSError):
-        found = json.loads(_address_file().read_text(encoding="utf-8"))
-        if found.get("pid") == os.getpid():
-            _address_file().unlink()
+    _withdraw_address()
     deadline = time.monotonic() + SERVICE.lost_grace_s
     while time.monotonic() < deadline:
         with lock:

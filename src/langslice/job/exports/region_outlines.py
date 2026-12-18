@@ -4,9 +4,10 @@ write.
 The regions are traced on the section's maps on its working-copy grid (the deformation
 included), simplified, and scaled to the image file's full-resolution pixels (x right, y down
 from the top left corner of the image, a pixel spanning one unit), which QuPath and ImageJ
-both use. Every region on the section is traced with every region above it, per hemisphere
-(the animal's, from each pixel's atlas point), and holds its subregions as the atlas ontology
-nests them.
+both use. Every region on the section is traced with every region above it, and holds its
+subregions as the atlas ontology nests them: per hemisphere (the animal's, from each pixel's
+atlas point) for the Fiji export, or once over both hemispheres with each hemisphere's outline
+beside them for the QuPath export, as ABBA writes them.
 """
 
 from __future__ import annotations
@@ -56,7 +57,8 @@ OUTLINES = Outlines()
 
 @dataclass(frozen=True)
 class RegionOutline:
-    """One region on one hemisphere of a section.
+    """One region on one hemisphere of a section (``side`` ``Left`` or ``Right``), or on both
+    (``side`` empty).
 
     ``polygons`` are its pieces in file pixels, each an outer ring and then its holes, every
     ring an ``(n, 2)`` array of ``x, y`` closed (its last point its first); ``children`` its
@@ -87,13 +89,15 @@ class RegionOutline:
 
 @dataclass(frozen=True)
 class SectionOutlines:
-    """A section's regions: ``inside`` outlines every pixel inside the atlas, ``regions`` holds
-    each hemisphere's top regions, ``file_size`` is the image file's ``(width, height)``."""
+    """A section's regions: ``regions`` holds the top regions (of each hemisphere, or of both),
+    ``hemispheres`` each hemisphere's outline by side when the regions hold both (every pixel of
+    the file, the ones outside the atlas going with the nearest one inside), ``file_size`` is the
+    image file's ``(width, height)``."""
 
     section_id: str
     file_size: tuple[int, int]
-    inside: list[Polygon]
     regions: list[RegionOutline]
+    hemispheres: dict[str, list[Polygon]] = field(default_factory=dict)
 
     def walk(self) -> list[RegionOutline]:
         """Every region, each before its subregions."""
@@ -160,8 +164,23 @@ def rings(
     return polygons
 
 
-def section_outlines(placed: Placed, record: SectionRecord) -> SectionOutlines:
-    """One placed section's regions traced on its working copy, in its file's pixels.
+def _hemispheres(
+    labels: np.ndarray, left: np.ndarray, scale: tuple[float, float]
+) -> dict[str, list[Polygon]]:
+    """Each hemisphere's outline over the whole grid: a pixel inside the atlas on its own side,
+    every other pixel on the side of the nearest pixel inside."""
+    inside = labels > 0
+    if not inside.any():
+        return {}
+    nearest = ndimage.distance_transform_edt(~inside, return_distances=False, return_indices=True)
+    rows, cols = np.asarray(nearest)
+    on_left = left[rows, cols]
+    return {"Left": rings(on_left, scale), "Right": rings(~on_left, scale)}
+
+
+def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> SectionOutlines:
+    """One placed section's regions traced on its working copy, in its file's pixels: each
+    hemisphere's apart when *split*, else both at once with the hemispheres' outlines.
 
     ``ValueError`` when its applied record or image file cannot be read.
     """
@@ -175,17 +194,19 @@ def section_outlines(placed: Placed, record: SectionRecord) -> SectionOutlines:
     ontology = ontology_of(placed.workspace.atlas)
     grid = _KeyedGrid.of(labelled.labels, labelled.left)
     regions: list[RegionOutline] = []
-    for side in SIDES:
-        on_side = [int(sid) for sid in grid.ids_on(side) if int(sid) in ontology]
-        if not on_side:
+    for sides in [(side,) for side in SIDES] if split else [SIDES]:
+        on_sides = sorted(
+            {int(sid) for side in sides for sid in grid.ids_on(side) if int(sid) in ontology}
+        )
+        if not on_sides:
             continue
-        trace = _Tracer(ontology, grid, side, scale)
-        regions += trace.outlines(_tree(ontology, on_side))
+        trace = _Tracer(ontology, grid, sides, scale)
+        regions += trace.outlines(_tree(ontology, on_sides))
     return SectionOutlines(
         section_id=record.id,
         file_size=frame.file_size,
-        inside=rings(labelled.labels > 0, scale),
         regions=regions,
+        hemispheres={} if split else _hemispheres(labelled.labels, labelled.left, scale),
     )
 
 
@@ -198,13 +219,14 @@ class Outlined(Generic[_T]):
     reason: str = ""
 
 
-OUTLINE_BYTES_PER_WORKING_PX = 64
+OUTLINE_BYTES_PER_WORKING_PX = 96
 
 
 def _outline_bytes(placed: Placed, record: SectionRecord) -> int:
-    """The memory tracing *record* holds at most: its maps, keys and masks on its working
-    grid, about :data:`OUTLINE_BYTES_PER_WORKING_PX` per pixel; 0 when its file's header does
-    not say its size."""
+    """The memory tracing *record* holds at most: its maps, keys, masks and the nearest pixel
+    inside the atlas of each pixel on its working grid, about
+    :data:`OUTLINE_BYTES_PER_WORKING_PX` per pixel; 0 when its file's header does not say its
+    size."""
     try:
         sized = working_size(placed.workspace.image_path(record.id))
     except IMAGE_FAILURES:
@@ -219,8 +241,11 @@ def outline_sections(
     placed: Placed,
     records: list[SectionRecord],
     write: Callable[[SectionRecord, SectionOutlines], _T],
+    *,
+    split: bool,
 ) -> list[Outlined[_T]]:
-    """Trace each of *records* and hand its outlines to *write*, the sections side by side on
+    """Trace each of *records* (each hemisphere apart when *split*, see
+    :func:`section_outlines`) and hand its outlines to *write*, the sections side by side on
     the machine's cores; the outcomes in the order of *records*.
 
     ``placed.progress`` hears ``(0, total)`` first and ``(done, total)`` as each section is
@@ -236,7 +261,7 @@ def outline_sections(
     def work(record: SectionRecord) -> Outlined[_T]:
         nonlocal finished
         try:
-            outlines = section_outlines(placed, record)
+            outlines = section_outlines(placed, record, split=split)
         except (OSError, ValueError) as exc:
             outcome: Outlined[_T] = Outlined(None, str(exc))
         else:
@@ -333,25 +358,34 @@ class _Pixels:
 
 @dataclass
 class _Tracer:
-    """The regions of one hemisphere of *grid*. A region's pixels are those of its own id
-    and of its subregions, put together from the subregions' masks, so every mask is made
-    in the window its pixels span on that side."""
+    """The regions of *grid* on its *sides* (one hemisphere, or both). A region's pixels are
+    those of its own id and of its subregions, put together from the subregions' masks, so
+    every mask is made in the window its pixels span on those sides."""
 
     ontology: Ontology
     grid: _KeyedGrid
-    side: str
+    sides: tuple[str, ...]
     scale: tuple[float, float]
 
     def _own(self, sid: int) -> _Pixels | None:
-        """The pixels of region *sid*'s own id on this side, if it has any."""
+        """The pixels of region *sid*'s own id on these sides, if it has any."""
         index = self.grid.place.get(sid)
         if index is None:
             return None
-        top, bottom, left, right = (int(v) for v in self.grid.side_boxes(self.side)[index])
-        if bottom <= top:
+        held = [
+            (side, box)
+            for side in self.sides
+            if (box := self.grid.side_boxes(side)[index])[1] > box[0]
+        ]
+        if not held:
             return None
-        key = 1 + 2 * index + self.grid.left_bit(self.side)
-        return _Pixels(top, bottom, left, right, self.grid.keys[top:bottom, left:right] == key)
+        top, left = min(int(box[0]) for _s, box in held), min(int(box[2]) for _s, box in held)
+        bottom, right = max(int(box[1]) for _s, box in held), max(int(box[3]) for _s, box in held)
+        window = self.grid.keys[top:bottom, left:right]
+        mask = np.zeros(window.shape, dtype=bool)
+        for side, _box in held:
+            mask |= window == 1 + 2 * index + self.grid.left_bit(side)
+        return _Pixels(top, bottom, left, right, mask)
 
     def pixels(
         self, sid: int, tree: dict[int, list[int]], found: dict[int, list[Polygon]]
@@ -398,7 +432,7 @@ class _Tracer:
                     parent_id=int(self.ontology.parent.get(sid, 0)),
                     acronym=self.ontology.acronym[sid],
                     name=self.ontology.name[sid],
-                    side=self.side,
+                    side=self.sides[0] if len(self.sides) == 1 else "",
                     colour=self.ontology.colour[sid],
                     polygons=polygons[sid],
                     children=self.under(sid, tree, polygons),

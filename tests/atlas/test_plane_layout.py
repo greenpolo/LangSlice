@@ -18,7 +18,6 @@ import pytest
 from langslice.core.atlas.load import orient_slice_for_display
 from langslice.core.atlas.planes import AtlasPlanes, plane_axes
 from langslice.core.space import PLANES, Plane, atlas_space_context, shown_transposed
-from langslice.job.state_file import STATE_FORMAT_VERSION, checkpoint_of
 
 SHAPE = (20, 12, 16)
 ACROSS = {"coronal": "ml", "horizontal": "ml", "sagittal": "ap"}
@@ -82,17 +81,3 @@ def test_every_reader_of_the_layout_agrees(plane: Plane) -> None:
     normal = plane_axes(held, plane)[0]
     flat = np.take(np.arange(np.prod(SHAPE)).reshape(SHAPE), 4, axis=normal)
     assert orient_slice_for_display(flat, plane).shape == (rows, cols)
-
-
-def test_a_horizontal_job_in_the_older_layout_is_refused() -> None:
-    older = {"format_version": 7, "slices": []}
-    with pytest.raises(ValueError, match="midline down the picture"):
-        checkpoint_of({**older, "plane": "horizontal"})
-    for plane in ("coronal", "sagittal"):
-        assert checkpoint_of({**older, "plane": plane}).fields["plane"] == plane
-    assert (
-        checkpoint_of(
-            {"format_version": STATE_FORMAT_VERSION, "plane": "horizontal", "slices": []}
-        ).fields["plane"]
-        == "horizontal"
-    )

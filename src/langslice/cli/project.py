@@ -230,7 +230,6 @@ def agent_prompt(folder: Path, project: Project, agent: str, *, atlas_loader: An
     Its Python environment, scripts and scratch are the agent's own folder (``agents/<agent>/``),
     and its own copy of the library is made there anew from the release."""
     from langslice.cli.job.launch import launch_prompt
-    from langslice.job.folder.layout import JobLayout
 
     brains = project.agents[agent].brains
     library = make_copy(projects.agent_folder(folder, agent))

@@ -551,7 +551,7 @@ class Section:
         elif oriented:
             edge = picture_edge(workspace)
         else:
-            edge = max(workspace.working_source(record.id)[0].size)
+            edge = max(workspace.working_size(record.id)[0])
 
         names = [str(image)] if image is not None else [str(name) for name in images or ()]
         known = self.image_names

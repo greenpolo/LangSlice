@@ -36,6 +36,7 @@ from langslice.core.sections.reading import (
     adaptive_preprocess,
     coverage_weights,
     custom_appearance,
+    decoded_pixels,
     n4_correct,
 )
 from langslice.core.stack.images import ImageRef
@@ -43,7 +44,14 @@ from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import ImageSettings, Workspace
 from langslice.runtime.files import atomic_file
-from langslice.runtime.machine import global_threads, io_threads, memory_scaled, simpleitk_threader
+from langslice.runtime.machine import (
+    GIB,
+    free_memory_gib,
+    global_threads,
+    io_threads,
+    memory_scaled,
+    simpleitk_threader,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -217,8 +225,6 @@ def recipe_words(recipe: Mapping[str, Any]) -> str:
     ]
     if recipe.get("n4"):
         parts.append("N4")
-    if recipe.get("denoise"):
-        parts.append("denoise")
     if recipe.get("contrast"):
         low, high = recipe["contrast"]
         parts.append(f"contrast {low:g}-{high:g}")
@@ -236,7 +242,7 @@ def compact_recipe(recipe: Mapping[str, Any]) -> dict[str, Any]:
         "clahe_clip": recipe.get("clahe_clip"),
         "clahe_tiles": recipe.get("clahe_tiles"),
     }
-    for key in ("cells", "cell_kernel_um", "n4", "denoise", "contrast", "gamma", "invert"):
+    for key in ("cells", "cell_kernel_um", "n4", "contrast", "gamma", "invert"):
         if recipe.get(key):
             out[key] = recipe[key]
     return out
@@ -254,11 +260,6 @@ def opening_words(source: Mapping[str, Any]) -> str:
     kind = source.get("opening")
     if kind == "adaptive":
         return "automatic channel weights by tissue coverage, CLAHE clip 4 on 8x8 tiles"
-    if kind == "host":
-        return (
-            "the host's automatic blend: channel weights by tissue coverage, "
-            "CLAHE clip 4 on 8x8 tiles"
-        )
     return "the file as read, in gray, unenhanced"
 
 
@@ -376,7 +377,7 @@ def kind_of(ws: Workspace, section: SectionRecord, name: str) -> str | None:
 
 
 def _working_size(ws: Workspace, section_id: str) -> tuple[int, int]:
-    return ws.working_source(section_id)[0].size
+    return ws.working_size(section_id)[0]
 
 
 def _resolved_file(ws: Workspace, entry: ImageRef) -> Path:
@@ -639,6 +640,38 @@ def opening_entry(ws: Workspace, layout: ImageLayout, section_id: str) -> ImageR
     return write_file(layout, section_id, PREPROCESSED, array, source)
 
 
+@dataclass(frozen=True)
+class OpenedTogether:
+    """How many sections' files are opened at once to make their opening images.
+
+    A thread for each core, and no more files than fit in *free_share* of the memory free when
+    the opening starts: a file being opened holds about *bytes_per_pixel* for each pixel it
+    decodes, the decoded image twice over at four bytes a pixel and what downsampling it takes.
+    A folder of small images is opened all at once, and whole-slide scans without a pyramid a
+    few at a time, however many cores there are.
+    """
+
+    bytes_per_pixel: int = 12
+    free_share: float = 0.5
+
+
+OPENED_TOGETHER = OpenedTogether()
+
+
+def opened_together(paths: Sequence[str]) -> int:
+    """How many of the image files *paths* are opened at once (:class:`OpenedTogether`)."""
+    threads = max(1, min(io_threads(), len(paths)))
+    free_gib = free_memory_gib()
+    if threads < 2 or free_gib is None:
+        return threads
+    with ThreadPoolExecutor(max_workers=threads) as pool:
+        largest = max((pixels or 0 for pixels in pool.map(decoded_pixels, paths)), default=0)
+    if not largest:
+        return threads
+    fit = int(free_gib * GIB * OPENED_TOGETHER.free_share)
+    return max(1, min(threads, fit // (OPENED_TOGETHER.bytes_per_pixel * largest)))
+
+
 def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str]:
     """Give each section of *state* lacking ``preprocessed`` its opening image, outside undo.
 
@@ -655,7 +688,8 @@ def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str
             logger.warning("the opening image of %s could not be made", section.id, exc_info=True)
             return section, None
 
-    with ThreadPoolExecutor(max_workers=max(1, min(io_threads(), len(missing)))) as pool:
+    together = opened_together([ws.image_path(section.id) for section in missing])
+    with ThreadPoolExecutor(max_workers=together) as pool:
         done = list(pool.map(one, missing))
     written: list[str] = []
     for section, entry in done:

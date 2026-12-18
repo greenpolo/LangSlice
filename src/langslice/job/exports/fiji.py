@@ -1,8 +1,8 @@
 """A job's atlas regions as ImageJ ROI sets, one per section, for Fiji's ROI Manager.
 
 ``exports/fiji/<name>.zip`` (``<name>`` as for ``sections/<name>/``) holds the section's
-regions as the QuPath export traces them (:mod:`langslice.job.exports.region_outlines`), on
-the pixels of its image file at full resolution. Each region of each hemisphere is one ROI
+regions traced per hemisphere (:mod:`langslice.job.exports.region_outlines`), on the pixels
+of its image file at full resolution. Each region of each hemisphere is one ROI
 named ``Left: <acronym>`` or ``Right: <acronym>``, outlined in the atlas colour, listed after
 the region above it (``root`` first) so a region and its subregions are both there to measure.
 A region in one piece without holes is a polygon ROI; any other is a composite ROI of its
@@ -58,22 +58,30 @@ def _path(polygons: list[Polygon]) -> np.ndarray:
     return np.concatenate(steps).astype(np.float32)
 
 
-def region_roi(region: RegionOutline) -> ImagejRoi:
-    """One region as an ImageJ ROI in its file's pixels (see the module text)."""
-    if len(region.polygons) == 1 and len(region.polygons[0]) == 1:
-        roi = ImagejRoi.frompoints(region.polygons[0][0][:-1], name=region.label)
+def outline_roi(polygons: list[Polygon], name: str, colour: tuple[int, int, int]) -> ImagejRoi:
+    """*polygons* (file pixels) as one ImageJ ROI named *name*, outlined in *colour*: a
+    polygon ROI for one piece without holes, else a composite ROI of its pieces and holes."""
+    if len(polygons) == 1 and len(polygons[0]) == 1:
+        roi = ImagejRoi.frompoints(polygons[0][0][:-1], name=name)
         roi.roitype = ROI_TYPE.POLYGON
         roi.options = ROI_OPTIONS.SUB_PIXEL_RESOLUTION
     else:
-        roi = ImagejRoi(name=region.label)
+        roi = ImagejRoi(name=name)
         roi.roitype = ROI_TYPE.RECT
-        roi.multi_coordinates = _path(region.polygons)
+        roi.multi_coordinates = _path(polygons)
         roi.shape_roi_size = len(roi.multi_coordinates)
-        points = np.concatenate([ring for polygon in region.polygons for ring in polygon])
+        points = np.concatenate([ring for polygon in polygons for ring in polygon])
         low, high = np.floor(points.min(axis=0)), np.ceil(points.max(axis=0))
         roi.left, roi.top = int(low[0]), int(low[1])
         roi.right, roi.bottom = int(high[0]), int(high[1])
-    roi.stroke_color = _colour(region.colour)
+    roi.stroke_color = _colour(colour)
+    return roi
+
+
+def region_roi(region: RegionOutline) -> ImagejRoi:
+    """One region of one hemisphere as an ImageJ ROI in its file's pixels (see the module
+    text)."""
+    roi = outline_roi(region.polygons, region.label, region.colour)
     roi.props = "".join(
         f"{key}: {value}\n"
         for key, value in (
@@ -87,18 +95,18 @@ def region_roi(region: RegionOutline) -> ImagejRoi:
     return roi
 
 
-def write_roi_set(path: Path, regions: list[RegionOutline]) -> int:
-    """Write *regions* as one ImageJ ROI set; how many ROIs it holds. Each entry is named
-    ``<label>.roi``: the ROI Manager lists a ROI by its entry's name (an acronym's ``/``, as
+def write_roi_set(path: Path, rois: list[ImagejRoi]) -> int:
+    """Write *rois* as one ImageJ ROI set; how many ROIs it holds. Each entry is named
+    ``<name>.roi``: the ROI Manager lists a ROI by its entry's name (an acronym's ``/``, as
     in ``ACAd2/3``, stays: ImageJ reads the entry name whole)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with (
         atomic_file(path, "wb") as handle,
         zipfile.ZipFile(handle, "w", zipfile.ZIP_DEFLATED) as archive,
     ):
-        for region in regions:
-            archive.writestr(f"{region.label}.roi", region_roi(region).tobytes())
-    return len(regions)
+        for roi in rois:
+            archive.writestr(f"{roi.name}.roi", roi.tobytes())
+    return len(rois)
 
 
 @dataclass(frozen=True)
@@ -157,10 +165,10 @@ class Fiji:
 
         def write_set(record: SectionRecord, outlines: SectionOutlines) -> tuple[Path, int]:
             path = folder / f"{layout.section_name(record.id)}.zip"
-            return path, write_roi_set(path, outlines.walk())
+            return path, write_roi_set(path, [region_roi(region) for region in outlines.walk()])
 
         for record, outcome in zip(
-            records, outline_sections(placed, records, write_set), strict=True
+            records, outline_sections(placed, records, write_set, split=True), strict=True
         ):
             if outcome.value is None:
                 skipped.append({"id": record.id, "reason": outcome.reason})

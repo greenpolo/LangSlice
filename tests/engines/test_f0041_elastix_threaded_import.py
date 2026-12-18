@@ -1,4 +1,4 @@
-"""F0041: Elastix fits started from several threads must all find ``itk.ParameterObject``."""
+"""F0041: Elastix fits started from several threads must all find ITK's Elastix classes."""
 
 import subprocess
 import sys
@@ -15,8 +15,8 @@ def work():
     barrier.wait()
     try:
         itk = load_itk()
-        itk.ParameterObject.New()
-        itk.ElastixRegistrationMethod
+        itk.parameter_object.New()
+        itk.registration.New()
     except Exception as exc:
         failures.append(repr(exc))
 

@@ -20,7 +20,8 @@ if TYPE_CHECKING:
 
 
 class ToolContext:
-    """What a script can read and write (see the module text)."""
+    """What a script can read and write: the job's sections, its atlas, files in and out
+    (``exchange``), writes and pictures."""
 
     def __init__(self, run: Run, call: str) -> None:
         self._run = run

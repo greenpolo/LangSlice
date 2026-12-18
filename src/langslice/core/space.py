@@ -1,3 +1,5 @@
+"""A BrainGlobe atlas's axes and the cutting planes LangSlice slices it along."""
+
 import contextlib
 import weakref
 from dataclasses import dataclass
@@ -32,6 +34,9 @@ def as_plane(text: str) -> Plane:
 
 @dataclass(frozen=True)
 class AtlasSpaceContext:
+    """An atlas's name, orientation, volume shape and resolution, and the index of its
+    anterior-posterior, dorsal-ventral and medial-lateral axes."""
+
     atlas_name: str
     orientation: str
     shape: tuple[int, int, int]
@@ -118,7 +123,7 @@ def slice_axis_index(context: AtlasSpaceContext, plane: Plane) -> int:
     raise ValueError(f"Unknown plane: {plane!r}")
 
 
-_AXIS_ENDS = {
+AXIS_ENDS: dict[str, tuple[str, str]] = {
     "a": ("anterior", "posterior"),
     "p": ("posterior", "anterior"),
     "s": ("superior", "inferior"),
@@ -126,6 +131,8 @@ _AXIS_ENDS = {
     "l": ("left", "right"),
     "r": ("right", "left"),
 }
+"""Each BrainGlobe orientation letter's ``(low, high)`` ends: where index 0 sits, then where the
+axis runs to."""
 
 
 def slice_axis_ends(context: AtlasSpaceContext, plane: Plane) -> tuple[str, str]:
@@ -134,4 +141,4 @@ def slice_axis_ends(context: AtlasSpaceContext, plane: Plane) -> tuple[str, str]
     Positions are measured from index 0: the first name is what 0 mm sits at,
     the second what positions increase toward.
     """
-    return _AXIS_ENDS[context.space.origin[slice_axis_index(context, plane)]]
+    return AXIS_ENDS[context.space.origin[slice_axis_index(context, plane)]]

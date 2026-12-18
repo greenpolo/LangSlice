@@ -152,20 +152,18 @@ def registration_digest(value: JsonObject) -> str:
 
 
 def guessed_maker(row: Row) -> str:
-    """Return what made a line's registration: the last deformation step's method, else the
-    transform's tool, else ``supplied`` for a transform no LangSlice tool made."""
+    """Return what made a line's registration: the last deformation step's method
+    (``deformation`` for a step that names none), else the transform's engine, else
+    ``supplied`` for a transform no LangSlice engine made."""
     deformation = row.deformation
     if deformation is not None and deformation.steps:
         method = deformation.steps[-1].get("method")
         if method:
             return str(method)
-        return "trace_borders" if deformation.steps[-1].get("trace") else "fireants_syn"
+        return "deformation"
     kind = row.section.get("transform")
     kind = kind.get("kind") if isinstance(kind, Mapping) else None
-    return {
-        "elastix": "elastix_affine",
-        "interactive": "interactive_transform",
-    }.get(str(kind), "supplied")
+    return "elastix_affine" if kind == "elastix" else "supplied"
 
 
 def set_head(section: SectionRecord, fields: JsonObject) -> None:
@@ -173,11 +171,6 @@ def set_head(section: SectionRecord, fields: JsonObject) -> None:
     restored = section.with_fields(fields)
     for name in SectionRecord.model_fields:
         setattr(section, name, getattr(restored, name))
-
-
-def section_row(section: SectionRecord) -> JsonObject:
-    """Return a section's row as a line holds it (JSON values only), with its cutting angles."""
-    return section.to_json()
 
 
 class SectionHistories:
@@ -202,10 +195,6 @@ class SectionHistories:
         rows = tuple(row for row in map(Row.read, _parsed_lines(text)) if row is not None)
         self._cache[path] = (stamp, rows)
         return rows
-
-    def row(self, section_id: str, seq: int) -> Row | None:
-        """Return line *seq* of a section's history; None without it."""
-        return next((row for row in self.rows(section_id) if row.seq == seq), None)
 
     def number(self, section_id: str, digest: str | None) -> int | None:
         """Return the number the history gives the registration *digest*; None if unnumbered."""
@@ -254,7 +243,7 @@ class SectionHistories:
                 "at": now(),
                 "registration": number,
                 "digest": digest,
-                **section_row(section),
+                **section.to_json(),
             }
         )
         path = self.layout.section_history(section.id)
@@ -276,7 +265,7 @@ class SectionHistories:
         if not folder.is_dir() or not self.layout.section_history(section.id).is_file():
             return []
         named = {_record_folder(row.section) for row in self.rows(section.id)}
-        named.add(_record_folder(section_row(section)))
+        named.add(_record_folder(section.to_json()))
         kept = _with_parents(folder, {name for name in named if name})
         removed: list[str] = []
         for path in sorted(folder.iterdir()):
@@ -358,6 +347,5 @@ __all__ = [
     "registration_digest",
     "registration_key",
     "registration_value",
-    "section_row",
     "set_head",
 ]

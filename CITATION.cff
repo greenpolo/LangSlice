@@ -21,8 +21,8 @@ identifiers:
 repository-code: "https://github.com/greenpolo/LangSlice"
 url: "https://langslice.readthedocs.io"
 license: BSD-3-Clause
-version: "0.2.1"
-date-released: "2026-11-02"
+version: "0.3.0"
+date-released: "2026-12-18"
 keywords:
   - neuroscience
   - brain-atlas

@@ -20,25 +20,21 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 
-def _layout(section: Section) -> JobLayout | None:
-    try:
-        return section.reach.run.job.layout
-    except AttributeError:
-        return None
+def _layout(section: Section) -> JobLayout:
+    return section.reach.run.job.layout
 
 
 def _by_brain(sections: Sequence[Section]) -> list[tuple[JobLayout, list[str]]]:
     held: dict[str, tuple[JobLayout, list[str]]] = {}
     for section in sections:
         layout = _layout(section)
-        if layout is not None:
-            held.setdefault(str(layout.folder), (layout, []))[1].append(section.id)
+        held.setdefault(str(layout.folder), (layout, []))[1].append(section.id)
     return list(held.values())
 
 
 @dataclass
 class Work:
-    """One engine or search call as the window sees it (see the module text)."""
+    """One engine or search call, logged to each brain's events for the LangSlice window."""
 
     engine: str
     kind: str
@@ -69,10 +65,7 @@ class Work:
     def step(self, section: Section, outcome: str, done: int) -> None:
         """Tell that candidate *done* of the call (on *section*) ended with *outcome*."""
         self.done = done
-        layout = _layout(section)
-        if layout is None:
-            return
-        layout.log_event(
+        _layout(section).log_event(
             "work_step",
             call=self.call,
             engine=self.engine,

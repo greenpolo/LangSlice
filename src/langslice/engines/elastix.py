@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
 import re
+import sys
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,32 +63,90 @@ class _Workers:
     call fits its sections in the first and in as many more as have that much memory free
     when it starts."""
 
-    gib: float = 1.1
+    gib: float = 0.3
 
 
 WORKERS = _Workers()
 
-_ITK_ATTRIBUTES = (
-    "ParameterObject",
-    "ElastixRegistrationMethod",
-    "MultiThreaderBase",
-    "image_from_array",
-    "transformix_deformation_field",
-)
+
+@dataclass(frozen=True)
+class _Wrapping:
+    """Where itk-elastix holds what this engine uses, each a submodule of ``itk`` and its class
+    for 2-D ``float32`` images, and the attributes of ``itk`` it uses beside them.
+    ``itk.ElastixRegistrationMethod`` is the same registration class, but reaching it through
+    ``itk`` first loads the thirty ITK modules that Elastix's wrapping names, most of which no
+    fit uses; the submodules load ITK's common, mesh and transform modules alone.
+
+    *conversions* are the flags of ``itk.support.helpers`` that say PyTorch and xarray are
+    installed, each with its package. While one is set, every ITK module imports that package
+    as it loads, so that ITK's functions can take its arrays; :func:`load_itk` clears the flag
+    of a package the process has not imported, and ITK's functions then read such an array as
+    a plain array for the rest of the process."""
+
+    parameter_object: tuple[str, str] = ("itk.elxParameterObjectPython", "elastixParameterObject")
+    registration: tuple[str, str] = (
+        "itk.itkElastixRegistrationMethodPython",
+        "itkElastixRegistrationMethodIF2IF2",
+    )
+    transformix: tuple[str, str] = ("itk.itkTransformixFilterPython", "itkTransformixFilterIF2")
+    attributes: tuple[str, ...] = ("MultiThreaderBase", "PyBuffer", "image_from_array")
+    conversions: tuple[tuple[str, str], ...] = (
+        ("_HAVE_TORCH", "torch"),
+        ("_HAVE_XARRAY", "xarray"),
+    )
+
+
+WRAPPING = _Wrapping()
+
+
+@dataclass(frozen=True)
+class Itk:
+    """What this engine uses of ITK (:func:`load_itk`): its *version*, ``image_from_array``,
+    the *threader* class that holds the global thread count, and Elastix's parameter object,
+    registration method and transformix filter classes for 2-D ``float32`` images."""
+
+    version: str
+    image_from_array: Callable[..., Any]
+    threader: Any
+    parameter_object: Any
+    registration: Any
+    transformix: Any
+
+
 _itk_lock = threading.Lock()
 
 
-def load_itk() -> Any:
-    """The ``itk`` module with every attribute this engine uses already resolved. ``itk`` loads
-    its submodules lazily, so two threads touching ``itk.ParameterObject`` first can see a
-    half-initialised module; the load runs under a lock.
+def load_itk() -> Itk:
+    """Everything this engine uses of ITK, loaded (:class:`_Wrapping`), without PyTorch or
+    xarray where the process has not imported them. ``itk`` loads its modules lazily, so two
+    threads touching an attribute of it first can see a half-initialised module; the load runs
+    under a lock.
     """
     with _itk_lock:
         import itk
+        from itk.support import helpers
 
-        for name in _ITK_ATTRIBUTES:
+        for flag, package in WRAPPING.conversions:
+            if package not in sys.modules and getattr(helpers, flag, False):
+                setattr(helpers, flag, False)
+        parameter_object, registration, transformix = (
+            getattr(importlib.import_module(module), name)
+            for module, name in (
+                WRAPPING.parameter_object,
+                WRAPPING.registration,
+                WRAPPING.transformix,
+            )
+        )
+        for name in WRAPPING.attributes:
             getattr(itk, name)
-    return itk
+        return Itk(
+            version=str(itk.__version__),
+            image_from_array=itk.image_from_array,
+            threader=itk.MultiThreaderBase,
+            parameter_object=parameter_object,
+            registration=registration,
+            transformix=transformix,
+        )
 
 
 @dataclass(frozen=True)
@@ -197,7 +257,7 @@ def _method(grid: FixedGrid, parameter_object: Any, pairs: int) -> tuple[Any, An
         return _image(images[..., k % grid.channels], grid)
 
     fixed, moving = channel(grid.fixed, 0), channel(grid.moving, 0)
-    method = itk.ElastixRegistrationMethod.New(fixed, moving)
+    method = itk.registration.New(fixed, moving)
     masks = [
         None if mask is None else _image(mask.astype(np.uint8), grid, np.uint8)
         for mask in (grid.fixed_mask, grid.moving_mask)
@@ -340,7 +400,7 @@ def run_affine(
     itk = load_itk()
 
     start = time.perf_counter()
-    parameter_object = itk.ParameterObject.New()
+    parameter_object = itk.parameter_object.New()
     pm = parameter_object.GetDefaultParameterMap("affine")
     pm["Transform"] = (TRANSFORMS[method.transform],)
     pm["AutomaticTransformInitialization"] = ("false",)
@@ -360,7 +420,7 @@ def run_affine(
     for key, value in held.items():
         pm[key] = value
     parameter_object.AddParameterMap(pm)
-    with global_threads(itk.MultiThreaderBase, FIT_THREADS):
+    with global_threads(itk.threader, FIT_THREADS):
         elastix, _moving = _method(grid, parameter_object, grid.channels)
         maps = _parameter_maps(registered(elastix))
     final = maps[-1]
@@ -388,28 +448,35 @@ def run_affine(
     moved = moved_warning(linear)
     if moved:
         parameters["warnings"] = [moved]
-    version = f"itk-elastix (itk {itk.__version__})"
+    version = f"itk-elastix (itk {itk.version})"
     return matrix, parameters, time.perf_counter() - start, version
 
 
-MAX_ROTATION_DEG = 30.0
-MIN_SCALE = 0.67
-MAX_SCALE = 1.5
+@dataclass(frozen=True)
+class _FarMove:
+    """How far an affine fit may turn (degrees) and scale from its start before
+    :func:`moved_warning` warns."""
+
+    max_rotation_deg: float = 30.0
+    min_scale: float = 0.67
+    max_scale: float = 1.5
+
+
+FAR_MOVE = _FarMove()
 
 
 def moved_warning(linear: np.ndarray) -> str:
     """A warning when the fitted 2x2 *linear* part, relative to the start the fit began from,
-    turned by more than :data:`MAX_ROTATION_DEG` degrees or scaled by a factor outside
-    :data:`MIN_SCALE` to :data:`MAX_SCALE`; empty otherwise. The fit is never changed.
+    turned or scaled past :data:`FAR_MOVE`; empty otherwise. The fit is never changed.
     """
     rotation = float(
         np.degrees(np.arctan2(linear[1, 0] - linear[0, 1], linear[0, 0] + linear[1, 1]))
     )
     scale = float(np.sqrt(abs(np.linalg.det(linear))))
     moved = []
-    if abs(rotation) > MAX_ROTATION_DEG:
+    if abs(rotation) > FAR_MOVE.max_rotation_deg:
         moved.append(f"rotated {rotation:.0f} degrees")
-    if not MIN_SCALE <= scale <= MAX_SCALE:
+    if not FAR_MOVE.min_scale <= scale <= FAR_MOVE.max_scale:
         moved.append(f"scaled {scale:.2f}x")
     if not moved:
         return ""
@@ -483,7 +550,7 @@ class ElastixBSplineRegistration:
             weights=weights,
         )
         names = elastix_metrics(metric, grid.channels)
-        parameter_object = itk.ParameterObject.New()
+        parameter_object = itk.parameter_object.New()
         pm = parameter_object.GetDefaultParameterMap("bspline")
         penalty = BENDING_ENERGY if regularizer is None else str(regularizer)
         pm["Registration"] = ("MultiMetricMultiResolutionRegistration",)
@@ -515,16 +582,16 @@ class ElastixBSplineRegistration:
             pm[key] = value
         parameter_object.AddParameterMap(pm)
         pairs = 1 if grid.channels == 1 else grid.channels + 1
-        with turn("cpu", FIT_THREADS), global_threads(itk.MultiThreaderBase, FIT_THREADS):
+        with turn("cpu", FIT_THREADS), global_threads(itk.threader, FIT_THREADS):
             elastix, moving_itk = _method(grid, parameter_object, pairs)
             transform = registered(elastix)
             with scratch_folder("langslice-transformix-") as scratch:
-                displacement = np.asarray(
-                    itk.transformix_deformation_field(
-                        moving_itk, transform, output_directory=str(scratch)
-                    ),
-                    dtype=np.float32,
+                transformix = itk.transformix.New(
+                    moving_itk, transform, output_directory=str(scratch)
                 )
+                transformix.SetComputeDeformationField(True)
+                transformix.UpdateLargestPossibleRegion()
+                displacement = np.asarray(transformix.GetOutputDeformationField(), dtype=np.float32)
         spacing = np.asarray(grid.spacing, dtype=np.float32)
         inverse = invert_px(displacement / spacing, -displacement / spacing) * spacing
         step = DisplacementField(
@@ -534,7 +601,7 @@ class ElastixBSplineRegistration:
         return RegistrationResult(
             transform=after_initial(initial_transform, step),
             method=type(self).__name__,
-            version=f"itk-elastix (itk {itk.__version__})",
+            version=f"itk-elastix (itk {itk.version})",
             runtime_s=time.perf_counter() - began,
             parameters={
                 "requested": {key: list(value) for key, value in held.items()},

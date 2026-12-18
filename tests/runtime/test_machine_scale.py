@@ -36,6 +36,17 @@ def test_memory_steps_scale_the_base_and_never_shrink_it(alone: Path) -> None:
             assert machine.memory_scaled(8) == scaled
 
 
+def test_a_share_of_memory_is_of_this_process_share_and_of_a_stated_size_when_unknown(
+    alone: Path,
+) -> None:
+    with mock.patch.object(machine, "memory_gib", return_value=8.0):
+        assert machine.memory_share_bytes(0.5) == 4 * machine.GIB
+        assert machine.memory_share_bytes(0.0625) == machine.GIB // 2
+    machine.machine_memory_gib.cache_clear()
+    with mock.patch.object(machine, "memory_gib", return_value=None):
+        assert machine.memory_share_bytes(0.5) == int(machine.SCALE.unknown_gib * machine.GIB / 2)
+
+
 def test_gpu_steps_and_io_threads_follow_the_hardware(alone: Path) -> None:
     with mock.patch.object(machine, "first_gpu", return_value=("GPU", 32.0)):
         assert machine.gpu_scaled(3) == 6
@@ -63,6 +74,7 @@ def test_live_sharers_split_the_memory_and_ended_ones_are_forgotten(alone: Path)
         with mock.patch.object(machine, "memory_gib", return_value=128.0):
             assert machine.sharers() == 2
             assert machine.memory_scaled(8) == 16
+            assert machine.memory_share_bytes(0.5) == 32 * machine.GIB
         assert sorted(p.name for p in alone.iterdir()) == sorted([str(os.getpid()), str(live.pid)])
     finally:
         live.kill()

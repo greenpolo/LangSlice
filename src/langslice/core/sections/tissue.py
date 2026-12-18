@@ -8,7 +8,7 @@ slabs), so the cut is made once, here, for every reader.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, fields, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import cv2
@@ -143,6 +143,7 @@ SEGMENTATION = Segmentation()
 DEBRIS = DebrisRules()
 SCAN_EDGE = ScanEdgeRules()
 GLARE = GlareFilter()
+RULE_STEPS = ("slide", "segmentation", "debris_rules", "scan_edge", "glare")
 
 
 @dataclass(frozen=True)
@@ -165,14 +166,13 @@ class TissueRules:
     scan_edge: ScanEdgeRules = SCAN_EDGE
     glare: GlareFilter = GLARE
     brightfield: bool | None = None
-    debris: bool = field(default=True)
+    debris: bool = True
 
     def with_settings(self, **settings: Any) -> TissueRules:
         """These rules with *settings* changed by field name; ``ValueError`` lists valid names."""
-        steps = ("slide", "segmentation", "debris_rules", "scan_edge", "glare")
-        changes: dict[str, dict[str, Any]] = {step: {} for step in steps}
+        changes: dict[str, dict[str, Any]] = {step: {} for step in RULE_STEPS}
         own: dict[str, Any] = {}
-        owner = {item.name: step for step in steps for item in fields(getattr(self, step))}
+        owner = {item.name: step for step in RULE_STEPS for item in fields(getattr(self, step))}
         for name, value in settings.items():
             if name in ("brightfield", "debris"):
                 own[name] = value
@@ -191,7 +191,7 @@ class TissueRules:
     def settings(self) -> dict[str, Any]:
         """Every setting by name, as :meth:`with_settings` takes them."""
         out: dict[str, Any] = {"brightfield": self.brightfield, "debris": self.debris}
-        for step in ("slide", "segmentation", "debris_rules", "scan_edge", "glare"):
+        for step in RULE_STEPS:
             held = getattr(self, step)
             out.update({item.name: getattr(held, item.name) for item in fields(held)})
         return out

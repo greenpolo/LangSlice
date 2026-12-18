@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.landmarks import pair_picture
@@ -10,9 +10,6 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.landmarks import MAX_PAIR_PICTURES, set_landmarks
 from langslice.job.looking.look import Looked, save_pictures
 from langslice.job.run import Run, pictured
-
-if TYPE_CHECKING:
-    pass
 
 
 def set_landmarks_tool(

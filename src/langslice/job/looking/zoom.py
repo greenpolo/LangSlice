@@ -119,10 +119,10 @@ def zoom_picture(
     look refusals.
     """
     target = _target(job, picture)
-    if (target.recipe or {}).get("renderer") == sheets.RENDERER:
-        return _zoom_sheet(job, workspace, target, box, region)
     recipe = target.recipe
     renderer = (recipe or {}).get("renderer")
+    if renderer == sheets.RENDERER:
+        return _zoom_sheet(job, workspace, target, box, region)
     crop = renderer == zooms.CROP_RENDERER
     source_number = target.seq
     saved: Image.Image | None
@@ -243,9 +243,7 @@ def _zoom_sheet(
             + ".",
         )
     inner = sheets.to_tile(held, asked)
-    tile_picture = cast("int", held["picture"])
-    number = int(tile_picture)
-    done = zoom_picture(job, workspace, inner, picture=number)
+    done = zoom_picture(job, workspace, inner, picture=int(cast("int", held["picture"])))
     return replace(done, sheet=target.seq, box=inner)
 
 

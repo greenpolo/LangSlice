@@ -15,7 +15,6 @@ from langslice.job.steps.history import (
     Row,
     SectionHistories,
     registration_key,
-    section_row,
 )
 
 
@@ -128,7 +127,7 @@ class Journal:
         old_section = then_state.by_id(section.id)
         if old_section is None:
             return False
-        row_then, row_now = section_row(old_section), section_row(section)
+        row_then, row_now = old_section.to_json(), section.to_json()
         if row_then == row_now:
             return False
         if not self._persist:
@@ -156,7 +155,7 @@ class Journal:
             and key_then is not None
             and self._histories.number(old_section.id, key_then) is None
         )
-        if head is not None and head.section == section_row(old_section) and not unnumbered:
+        if head is not None and head.section == old_section.to_json() and not unnumbered:
             return
         self._histories.append(then_state, old_section, step=step, by=HOST, numbered=replaced)
 

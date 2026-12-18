@@ -291,9 +291,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         step = MeshStep(mesh.source, mesh.target, mesh.simplices)
         forward_mm, inverse_mm = mesh_fields(step, size, mm)
         folds = _folds(mesh, points, names)
-        finite = np.isfinite(forward_mm).all()
-        finite = finite and np.isfinite(inverse_mm).all()
-        if not finite:
+        if not (np.isfinite(forward_mm).all() and np.isfinite(inverse_mm).all()):
             raise ValueError("The mesh does not cover the full section frame")
         result = deformation_record(
             workspace.atlas,

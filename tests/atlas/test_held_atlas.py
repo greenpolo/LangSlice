@@ -236,8 +236,38 @@ def test_a_held_atlas_reads_a_volume_from_brainglobe_once_then_from_the_cache(ca
     assert later.times == 0
 
     assert np.array_equal(second.annotation, made.atlas.annotation)
-    assert np.array_equal(second.hemispheres, made.atlas.hemispheres)
     assert later.times == 1
+    assert np.array_equal(second.annotation, made.atlas.annotation)
+    assert later.times == 1
+
+
+def test_brainglobes_object_is_let_go_once_a_volume_read_from_it_is_in_the_cache(
+    cache: Path,
+) -> None:
+    made = Made()
+    atlas = HeldAtlas(facts_of(made.atlas), made, read, made=made.atlas)
+
+    assert atlas.brainglobe is made.atlas
+    assert made.times == 0
+    assert isinstance(atlas.annotation, np.memmap)
+    assert made.times == 0
+    assert isinstance(atlas.hemispheres, np.memmap)
+    assert made.times == 1
+    assert atlas.brainglobe is made.atlas
+    assert made.times == 2
+
+
+def test_brainglobes_object_is_kept_while_its_volumes_are_not_in_the_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV, "off")
+    made = Made()
+    atlas = HeldAtlas(facts_of(made.atlas), made, read)
+
+    assert np.array_equal(atlas.annotation, made.atlas.annotation)
+    assert np.array_equal(atlas.hemispheres, made.atlas.hemispheres)
+    assert not isinstance(atlas.annotation, np.memmap)
+    assert made.times == 1
 
 
 def test_what_a_held_atlas_does_not_hold_is_read_from_brainglobes_object(cache: Path) -> None:

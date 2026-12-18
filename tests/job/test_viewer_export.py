@@ -12,7 +12,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import cv2
 import numpy as np
@@ -23,7 +22,7 @@ from langslice.core.atlas.ontology import ontology_of
 from langslice.core.sections.native import windowed
 from langslice.job.exports.viewer_borders import detail_levels, ring_points
 from tests.allen_slab import AllenSlab
-from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job, write_sections
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, jobs_on, slab_job, write_sections
 
 ENLARGE = 4
 TILE = 512
@@ -91,19 +90,10 @@ def two_channel_tiffs(folder: Path) -> None:
 def job_of(write: Callable[[Path], None], **kwargs: Any) -> Iterator[Any]:
     """A job on the slab's sections as *write* draws them, on the slab atlas."""
     import langslice
-    import langslice.verbs.jobs as jobs
-
-    held = AllenSlab()
-    make_context = jobs.context
-
-    def context_on_held_atlas(*args: object, **more: object) -> object:
-        more["atlas_loader"] = lambda _name: held
-        return make_context(*args, **more)
 
     with (
         tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root,
-        mock.patch.object(jobs, "context", context_on_held_atlas),
-        mock.patch.dict("os.environ", {"HOME": root, "USERPROFILE": root}),
+        jobs_on(AllenSlab(), root),
     ):
         folder = Path(root) / "stack"
         write(folder)

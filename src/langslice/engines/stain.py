@@ -25,6 +25,7 @@ from langslice.core.geometry.registration import (
 )
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.sections.mask_shapes import grown
+from langslice.engines.pixels import slide_level
 
 MUTUAL_INFORMATION_BINS = 32
 
@@ -368,10 +369,9 @@ class StainPreprocessing:
     :class:`MaskMovingImage`, :class:`ResampleToSpacing` (*spacing_um*), :class:`FootprintMasks`
     (*margin_um*, *damage_margin_um*), :class:`WindowFixedIntensity` (*percentiles*) and, with
     *edges*, :class:`EdgeChannel` (*edge_sigma_um*, *edge_weight*). It takes a section image as the
-    fixed
-    image, the atlas plane as the moving one, the atlas's region ids there (``labels``) and an
-    affine initial transform. The distances are the adult mouse brain's; :meth:`scaled` gives them
-    for a brain of another size.
+    fixed image, the atlas plane as the moving one, the atlas's region ids there (``labels``) and
+    an affine initial transform. The distances are the adult mouse brain's; :meth:`scaled` gives
+    them for a brain of another size.
     """
 
     spacing_um: float = 20.0
@@ -434,7 +434,7 @@ class SlideTissueLevels:
         values = channels(inputs.fixed)
         first = values[..., 0].astype(np.float64)
         outline = _outline(inputs)
-        slide = _border_median(first) if self.slide is None else float(self.slide)
+        slide = slide_level(first) if self.slide is None else float(self.slide)
         if self.tissue is not None:
             tissue = float(self.tissue)
         else:
@@ -562,12 +562,6 @@ class _Levels:
 
 
 LEVELS = _Levels()
-
-
-def _border_median(image: np.ndarray) -> float:
-    """The median of an image's border pixels."""
-    border = np.concatenate([image[0], image[-1], image[:, 0], image[:, -1]])
-    return float(np.median(border))
 
 
 def _outline(inputs: RegistrationInputs) -> np.ndarray:

@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 
 def plane_annotation(workspace: Workspace, plane: dict[str, Any]) -> np.ndarray:
     """The annotation slice of a section's atlas *plane*, in atlas-native pixels."""
-
     angles = plane.get("angles") or [0, 0]
     return AtlasPlanes.at(
         workspace.atlas,

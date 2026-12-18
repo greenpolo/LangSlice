@@ -196,8 +196,10 @@ class HeldAtlas:
     its mesh. ``template``, ``annotation`` and ``hemispheres`` are the whole volumes, read only:
     memory-mapped from the atlas cache, read through *read* from BrainGlobe's object and saved
     there the first time. ``additional_references`` maps each name to its volume.
-    :attr:`brainglobe` is BrainGlobe's own object, made by *brainglobe* the first time it is
-    asked for; any other public attribute is read from it.
+    :attr:`brainglobe` is BrainGlobe's own object (*made* when one exists already, else made by
+    *brainglobe* when it is asked for); any other public attribute is read from it. BrainGlobe's
+    object keeps every volume it read in memory, so it is let go once a volume read from it is in
+    the cache, and made again when it is next asked for.
     """
 
     def __init__(
@@ -205,6 +207,7 @@ class HeldAtlas:
         facts: AtlasFacts,
         brainglobe: Callable[[], Any],
         read: Callable[[Any, str], np.ndarray],
+        made: Any = None,
     ) -> None:
         self.atlas_name = facts.atlas_name
         self.orientation = facts.orientation
@@ -217,7 +220,7 @@ class HeldAtlas:
         )
         self._make = brainglobe
         self._read = read
-        self._made: Any = None
+        self._made: Any = made
         self._lock = threading.RLock()
 
     @property
@@ -229,7 +232,17 @@ class HeldAtlas:
             return self._made
 
     def _volume(self, name: str) -> np.ndarray:
-        return cached_volume(self, name, lambda: self._read(self.brainglobe, name))
+        read: list[str] = []
+
+        def build() -> np.ndarray:
+            read.append(name)
+            return self._read(self.brainglobe, name)
+
+        volume = cached_volume(self, name, build)
+        if read and isinstance(volume, np.memmap):
+            with self._lock:
+                self._made = None
+        return volume
 
     @property
     def template(self) -> np.ndarray:
