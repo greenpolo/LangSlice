@@ -1057,7 +1057,7 @@ the state reference, and a name made again with other pixels gets a new file
 `images`, absent while empty: `source` (`{"recipe": {...}}` with the recipe's
 `weights` (`"auto"` or `{image name: weight}`), `clahe_clip`, `clahe_tiles`,
 `n4`, `contrast` (`[low, high]` or null), `gamma` (or null),
-`invert`; `{"script": note}`; or `{"opening": "adaptive" | "host" | "plain"}`,
+`invert`; `{"script": note}`; or `{"opening": "adaptive" | "plain"}`,
 with the host's `settings` for `host`), `file`, `digest` (8 hex digits of the
 pixels and their shape), `made` (ISO time) and, for a recipe with automatic
 weights and no `cells`, `weights_used` (the weights it resolved to, by raw
