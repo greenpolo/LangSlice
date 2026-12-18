@@ -4,10 +4,13 @@ exactly, and a fit built from its pieces finds a section moved off its place."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import torch
 
+from langslice.core.atlas import sampler as sampler_module
 from langslice.engines import stackfit
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
@@ -70,6 +73,40 @@ def test_the_sampler_reads_what_the_plane_samples() -> None:
         assert inside_striatum.any()
         assert np.allclose(read.distance("STR").numpy()[inside_striatum], 0.0, atol=1e-3)
         assert (read.distance("STR").numpy()[~inside_striatum] > 0).all()
+
+
+@pytest.mark.parametrize("um", [None, 100.0, 150.0])
+def test_a_sampler_built_in_thin_slabs_holds_what_one_built_whole_holds(
+    monkeypatch: pytest.MonkeyPatch, um: float | None
+) -> None:
+    with slab_job(positions=POSITIONS) as job:
+        plane = job.atlas.planes(0.15, pitch_deg=6.0, yaw_deg=-4.0)
+        y, x = np.mgrid[0:160:3, 0:228:3]
+        xy = np.stack([x, y], axis=-1).astype(np.float64)
+        points = torch.as_tensor(plane.points_um(xy), dtype=torch.float32)
+
+        def build(slab_voxels: int) -> stackfit.AtlasSampler:
+            sampling = replace(sampler_module.SAMPLING, slab_voxels=slab_voxels)
+            monkeypatch.setattr(sampler_module, "SAMPLING", sampling)
+            return job.atlas.sampler(
+                device="cpu",
+                images=("template",),
+                regions=["STR"],
+                classes=job.atlas.regions(["STR", "TH"]),
+                exclude="TH",
+                um=um,
+            )
+
+        whole, thin = build(1 << 40), build(1)
+        assert whole.shape == thin.shape
+        read, again = whole(points), thin(points)
+        assert read.classes is not None and again.classes is not None
+        assert float(read.inside.max()) > 0.9 and float(read["template"].max()) > 0.1
+        assert torch.equal(read["template"], again["template"])
+        assert torch.equal(read.inside, again.inside)
+        assert torch.equal(read.classes, again.classes)
+        assert torch.equal(read.distance("STR"), again.distance("STR"))
+        assert torch.equal(whole.labels(points), thin.labels(points))
 
 
 @pytest.mark.slow
