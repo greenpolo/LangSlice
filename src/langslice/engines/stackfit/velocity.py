@@ -247,6 +247,10 @@ class VelocityField(torch.nn.Module):
     whitened_velocity
         ``(fields, steps, d, *grid)``, zero to start (the identity): the
         parameters to fit.
+    in_um
+        Whether the points are micrometres already (*unit_um* 1 on every
+        axis): :meth:`transform_points` then flows them as they are, without
+        multiplying and dividing every point by 1 at each step of a fit.
     """
 
     def __init__(
@@ -283,6 +287,7 @@ class VelocityField(torch.nn.Module):
         ]
         spacing = [(b - a) / (c - 1) for a, b, c in zip(low_um, high_um, counts, strict=True)]
         self.fields, self.steps, self.dims = int(fields), int(steps), dims
+        self.in_um = all(unit == 1.0 for unit in units)
         self.kernel_um, self.power = float(kernel_um), float(power)
         self.spacing_um = tuple(spacing)
         grid = tuple(reversed(counts))
@@ -376,13 +381,17 @@ class VelocityField(torch.nn.Module):
             raise ValueError(
                 f"the transform holds {self.fields} fields; the points' first axis is one each"
             )
-        flat = points.reshape(self.fields, -1, self.dims) * self.unit_um
+        flat = points.reshape(self.fields, -1, self.dims)
+        if not self.in_um:
+            flat = flat * self.unit_um
         if on_grid:
             moved = composed_on_grid(self.velocity(), self.low_um, self.high_um)
             carried = _read(moved, flat, self.low_um, self.high_um)
         else:
             carried = flow(flat, self.velocity(), self.low_um, self.high_um) - flat
-        return points + (carried / self.unit_um).reshape(shape)
+        if not self.in_um:
+            carried = carried / self.unit_um
+        return points + carried.reshape(shape)
 
     def native(self, linear_native: torch.Tensor) -> torch.Tensor:
         """``(n, H, W, 2)``: *linear_native* bent by :meth:`per_section`."""
