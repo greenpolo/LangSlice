@@ -248,12 +248,14 @@ def differences(found: Any, expected: Any, where: str = "") -> list[str]:
 
 
 DIGEST_KEYS = frozenset({"record", "key", "parameters_digest", "digest"})
+BUILD_KEYS = frozenset({"aligner", "written_by"})
 
 
 def comparable(value: Any) -> Any:
     """*value* with the JSON written inside its strings read as JSON (ABBA
     keeps transforms as text), less the build that wrote it
-    (``registration.json``'s ``source``: version and commit) and the content
+    (``registration.json``'s ``source``: version and commit, and the version stamps
+    of the exports, ``BUILD_KEYS``) and the content
     hashes that name records (``DIGEST_KEYS``): a hash of float data differs
     between platforms whose last bits differ, though every number compared
     agrees to 1e-9."""
@@ -263,6 +265,7 @@ def comparable(value: Any) -> Any:
             for key, held in value.items()
             if not (key == "source" and isinstance(held, dict) and "commit" in held)
             and key not in DIGEST_KEYS
+            and key not in BUILD_KEYS
         }
     if isinstance(value, list):
         return [comparable(held) for held in value]

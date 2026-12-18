@@ -1,7 +1,7 @@
 {
   "name": "langslice",
   "displayName": "LangSlice",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Register histology brain sections to a BrainGlobe atlas: skills for the main Claude Code session, the LangSlice MCP server, and registration subagents that each register the brains a project gives them.",
   "author": { "name": "LangSlice" },
   "homepage": "https://github.com/greenpolo/LangSlice",
