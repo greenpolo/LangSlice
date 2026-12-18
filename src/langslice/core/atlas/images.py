@@ -10,7 +10,7 @@ from typing import Any, cast
 import numpy as np
 from scipy import ndimage
 
-from langslice.core.atlas.disk_cache import cached_volume
+from langslice.core.atlas.disk_cache import Allocate, built_volume, cached_volume, slabs
 from langslice.core.space import atlas_space_context
 
 TEMPLATE = "template"
@@ -57,23 +57,25 @@ def _borrowed_nissl(atlas: Any) -> np.ndarray:
     annotation = np.asarray(atlas.annotation)
     key = (str(getattr(atlas, "atlas_name", "?")), annotation.shape)
 
-    def build() -> np.ndarray:
+    def build(allocate: Allocate) -> np.ndarray:
         source = np.asarray(load_atlas(AUGMENTED_ATLAS).template)
         step = np.asarray(atlas_space_context(atlas).resolution_um) / 1000.0 / AUGMENTED_VOXEL_MM
         offset = 0.5 * step - 0.5 + np.array([AUGMENTED_AP_OFFSET_MM / AUGMENTED_VOXEL_MM, 0, 0])
-        volume = affine_transform(
+        volume = allocate(annotation.shape, source.dtype)
+        affine_transform(
             source,
             np.diag(step),
             offset=offset,
             output_shape=annotation.shape,
             order=1,
-            output=source.dtype,
+            output=volume,
         )
-        volume[annotation == 0] = 0
+        for rows in slabs(annotation.shape, annotation.dtype.itemsize):
+            volume[rows][annotation[rows] == 0] = 0
         return volume
 
     if key not in _borrowed:
-        volume = cached_volume(atlas, BORROWED_NISSL, build)
+        volume = built_volume(atlas, BORROWED_NISSL, build)
         if not isinstance(volume, np.memmap):
             for held in [k for k, kept in _borrowed.items() if not isinstance(kept, np.memmap)]:
                 del _borrowed[held]

@@ -139,8 +139,8 @@ file, the atlas's manifest and terminology files and the list of its
 installed versions are as they were when the facts were written; after any
 change BrainGlobe loads the atlas again. BrainGlobe's own object is made, and
 `brainglobe_atlasapi` imported, when something else is asked of the atlas:
-`job.atlas.brainglobe`, a volume that is not in the cache yet, or a volume of
-an atlas too large for the cache.
+`job.atlas.brainglobe`, a volume that is not in the cache yet, or a volume the
+cache's disk has no room for.
 
 A coding agent's shell often sets `PYTHONDONTWRITEBYTECODE`, so every script
 compiled LangSlice, torch and BrainGlobe from source again. The first
@@ -150,11 +150,37 @@ compiled LangSlice, torch and BrainGlobe from source again. The first
 bytecode without writing any. `LANGSLICE_COMPILE=off` skips it.
 
 `LANGSLICE_ATLAS_CACHE` names another folder, `off` turns the cache off, and `on` is the default folder.
-Atlases of more than 500 million voxels, such as `allen_mouse_10um`, are not
-cached. A cache folder that cannot be written, or a damaged file, is never an
+An atlas of any size is cached, so a process holds none of an atlas's whole
+volumes in memory: it reads the planes it needs from the memory-mapped files.
+A volume is kept only where the cache's disk has twice its size free
+(`core/atlas/disk_cache.py`, `Room`); one that is not kept is computed in
+memory by every process that needs it. `allen_mouse_10um` (1.2 billion
+voxels) takes about 20 GB for a job that draws its template and fits against
+its Nissl: 4.8 GB each for the annotation, the float32 template and the
+float32 Nissl, 2.4 GB each for the template, the Nissl and the annotation
+indices, and 4.8 GB more for each image whose tilted planes are sampled (its
+spline coefficients), 33 GB with both images' and the hemispheres. Building
+all of it takes about two minutes. With them a look or an Elastix fit on that
+atlas holds 1 to 2.5 GB; a process that computes them in memory instead (the
+cache off, or no room on its disk) holds 11 GB for a look and more than 17 GB
+for a fit.
+
+The volumes LangSlice derives (the float32 copies, the annotation indices, the
+borrowed Nissl, the spline coefficients) are built into their files
+(`built_volume`), 64 MB at a time where they are copied, and are never held
+whole. A whole volume read from BrainGlobe is held twice while BrainGlobe
+reads it (9 GB for the 10 um annotation), once for each atlas version, and
+BrainGlobe's object, which keeps every volume it read, is let go as soon as
+the volume is in the cache. The cache keeps each image's brightest voxel too
+(drawing an atlas plane asks for it), so one process reads the whole image
+for it and the others read one number.
+
+A cache folder that cannot be written, or a damaged file, is never an
 error: the volume is computed in memory, and a damaged file is rewritten. A
-new BrainGlobe version of an atlas gets a new folder; old folders can be
-deleted at any time.
+file a stopped process was building stays under a temporary name and is
+removed, six hours after it was last written, by the next process that
+builds a volume of that atlas. A new BrainGlobe version of an atlas gets a
+new folder; old folders can be deleted at any time.
 
 ## Verification and diagnostics
 
