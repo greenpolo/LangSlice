@@ -76,6 +76,16 @@ def memory_gib() -> float | None:
         return None
 
 
+def free_memory_gib() -> float | None:
+    """The memory the system can give new work right now, in GiB; None when it does not say."""
+    import psutil
+
+    try:
+        return psutil.virtual_memory().available / GIB
+    except (OSError, RuntimeError):
+        return None
+
+
 @dataclass(frozen=True)
 class MachineScale:
     """How caches and thread pools grow with the machine.

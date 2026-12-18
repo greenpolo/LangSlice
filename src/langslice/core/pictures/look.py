@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import logging
-from collections.abc import Collection, Sequence
-from dataclasses import replace
+from collections.abc import Callable, Collection, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -56,6 +58,7 @@ from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.core.workspace import Workspace
+from langslice.runtime.machine import GIB, free_memory_gib, io_threads
 
 if TYPE_CHECKING:
     from langslice.core.pictures.frame import Frame
@@ -781,8 +784,59 @@ def look(
         ]
     records = _records(state, request.sections)
     if request.mode == "section":
-        return [_section_picture(ws, state, record, request, long_edge, base) for record in records]
-    return [_overlay_picture(ws, state, record, request, base, store) for record in records]
+        return _each(
+            records,
+            lambda record: _section_picture(ws, state, record, request, long_edge, base),
+            _drawn_together(request, len(records), long_edge),
+        )
+    return _each(
+        records,
+        lambda record: _overlay_picture(ws, state, record, request, base, store),
+        _drawn_together(request, len(records), long_edge),
+    )
+
+
+@dataclass(frozen=True)
+class _Together:
+    """How many sections of one look are drawn at once, on threads.
+
+    As many as the machine's threads for opening images, and as fit in *free_share* of the memory
+    free when the look starts: a picture in the making holds about *bytes_per_pixel* for each
+    pixel of a square of its long edge, most of it the borders' rasters at eight times the size.
+    A zoom's pictures are drawn in turn, since one is drawn from a render as much larger as the
+    zoom is deep. The first section is drawn before the others, so what they all read (the atlas,
+    its lookups) is read once.
+    """
+
+    bytes_per_pixel: int = 128
+    free_share: float = 0.25
+
+
+TOGETHER = _Together()
+
+
+def _drawn_together(request: Look, sections: int, long_edge: int) -> int:
+    """How many of *request*'s *sections* are drawn at once (:class:`_Together`)."""
+    free_gib = free_memory_gib()
+    if sections < 2 or request.zoom or free_gib is None:
+        return 1
+    each = TOGETHER.bytes_per_pixel * long_edge * long_edge
+    return max(
+        1, min(sections - 1, io_threads(), int(free_gib * GIB * TOGETHER.free_share) // each)
+    )
+
+
+def _each(
+    records: Sequence[SectionRecord], draw: Callable[[SectionRecord], Picture], together: int
+) -> list[Picture]:
+    """*draw*'s picture of every record, in their order: in turn, or after the first *together*
+    at once on threads. The first failure in the records' order is the one raised either way."""
+    if together < 2:
+        return [draw(record) for record in records]
+    first = draw(records[0])
+    with ThreadPoolExecutor(together, thread_name_prefix="look") as pool:
+        rest = [pool.submit(contextvars.copy_context().run, draw, record) for record in records[1:]]
+    return [first, *(future.result() for future in rest)]
 
 
 MAX_PLANES = 15
