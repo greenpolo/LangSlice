@@ -144,7 +144,7 @@ class _SliceCall:
     def volume(self, resolved: str) -> Image:
         """The atlas image *resolved* as a volume, read once per call."""
         if resolved not in self.volumes:
-            self.volumes[resolved] = volume_image(self.ctx.atlas.brainglobe, resolved)
+            self.volumes[resolved] = volume_image(self.ctx.atlas.held, resolved)
         return self.volumes[resolved]
 
     @property

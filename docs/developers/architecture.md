@@ -127,6 +127,21 @@ that check a process opens its local copy without asking the network. With
 those and the bytecode below, `open_job` on a mouse job takes about 2 s
 instead of 5 s on the lab PC.
 
+The cache keeps each atlas's facts as well (`facts/<atlas>.json`: its name,
+orientation, resolution, shape and metadata, its region table without the
+meshes, and the names of its additional reference images), written by the
+process that loads the atlas through BrainGlobe. Within a day of BrainGlobe's
+check for a newer version a process opens the atlas from those facts and the
+cached volumes (`core/atlas/held.py`, `HeldAtlas`) without importing
+`brainglobe_atlasapi`, which takes about 1.5 s and 100 MB off every process
+that opens an atlas. The facts are read only while BrainGlobe's configuration
+file, the atlas's manifest and terminology files and the list of its
+installed versions are as they were when the facts were written; after any
+change BrainGlobe loads the atlas again. BrainGlobe's own object is made, and
+`brainglobe_atlasapi` imported, when something else is asked of the atlas:
+`job.atlas.brainglobe`, a volume that is not in the cache yet, or a volume of
+an atlas too large for the cache.
+
 A coding agent's shell often sets `PYTHONDONTWRITEBYTECODE`, so every script
 compiled LangSlice, torch and BrainGlobe from source again. The first
 `langslice job FOLDER env`, `python` or `launch` of a LangSlice build starts

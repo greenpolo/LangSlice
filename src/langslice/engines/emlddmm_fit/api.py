@@ -332,7 +332,7 @@ def _register(
     """Fit the job's atlas image (averaged to 50 um here, over its mean, about its centre) to the
     stack from where the sections stand, in the engine service; the result and the atlas centre
     (atlas um) its moving points are about."""
-    atlas = averaged_image(ctx.atlas.brainglobe, stack.resolved)
+    atlas = averaged_image(ctx.atlas.held, stack.resolved)
     values = atlas.image.astype(np.float64)
     values /= max(float(np.mean(np.abs(values))), 1e-12)
     centre = np.asarray(atlas.centre, np.float64)

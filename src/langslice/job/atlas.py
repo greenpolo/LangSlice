@@ -283,11 +283,26 @@ class Atlas:
         return words[back.reshape(-1)].reshape(held.shape)
 
     @property
+    def held(self) -> Any:
+        """The atlas object LangSlice's own code reads
+        (:class:`~langslice.core.atlas.held.HeldAtlas`): BrainGlobe's facts and whole volumes
+        without ``brainglobe_atlasapi``, and the images added with :meth:`add_image`."""
+        return self._run.workspace.atlas
+
+    @property
     def brainglobe(self) -> Any:
         """The atlas as BrainGlobe gives it (``brainglobe_atlasapi``'s
         ``BrainGlobeAtlas``: ``structures``, ``hemispheres``, ``mesh_from_structure``
-        ...), for what LangSlice does not wrap."""
-        return self._run.workspace.atlas
+        ...), for what LangSlice does not wrap. The first read imports
+        ``brainglobe_atlasapi`` (a second or two); the images added with :meth:`add_image`
+        are known to it too."""
+        from langslice.core.atlas.images import ADDED, added_images
+
+        held = self._run.workspace.atlas
+        own = getattr(held, "brainglobe", held)
+        if own is not held:
+            setattr(own, ADDED, added_images(held))
+        return own
 
     def add_image(
         self,
