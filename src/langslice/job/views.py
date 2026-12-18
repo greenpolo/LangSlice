@@ -16,6 +16,7 @@ import re
 import threading
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from langslice.core.pictures.layers import picture_layers
 from langslice.core.pictures.picture import VIEW_FILE, Picture
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.files import retried
+from langslice.runtime.machine import io_threads
 
 VIEWS_COUNTER = "views.seq"
 NUMBERING_TIMEOUT_S = 30.0
@@ -474,12 +476,29 @@ class ViewStore:
         return self.layout.views_dir / name
 
     def _write_call(self, call: _Call) -> None:
-        lines: list[str] = []
-        for picture in call.pictures:
+        """Write the files of *call*'s pictures, at once on as many threads as the machine opens
+        images on, then their index lines in the call's order. A picture's files are its own, so
+        they are the files written in turn; in turn they are written when no thread takes work
+        (the interpreter is exiting)."""
+
+        def written(item: _Queued) -> str | None:
             try:
-                lines.append(self._write_picture(call, picture))
+                return self._write_picture(call, item)
             except Exception:
-                logger.warning("Could not save picture %s", picture.name, exc_info=True)
+                logger.warning("Could not save picture %s", item.name, exc_info=True)
+                return None
+
+        at_once = min(len(call.pictures), io_threads())
+        saved: list[str | None] | None = None
+        if at_once > 1:
+            try:
+                with ThreadPoolExecutor(at_once, thread_name_prefix="langslice-views") as pool:
+                    saved = list(pool.map(written, call.pictures))
+            except RuntimeError:
+                saved = None
+        if saved is None:
+            saved = [written(item) for item in call.pictures]
+        lines = [line for line in saved if line is not None]
         if lines:
             index = self.layout.views_index
             with index.open("a", encoding="utf-8", newline="\n") as handle:
