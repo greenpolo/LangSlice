@@ -58,9 +58,9 @@ and no waiver: a finding is fixed in the code.
 ## Pull requests
 
 - Branch from `main`, open the PR against `main`.
-- Keep PRs focused — one logical change per PR is easier to review.
+- Keep a PR to one logical change; it is easier to review.
 - The app plugins' manifests (`connectors/claude-code/.claude-plugin/plugin.json`, `connectors/codex/.codex-plugin/plugin.json`) carry the package's version: a version change in `pyproject.toml` changes them too because Claude Code and Codex update an installed plugin only when its version changes.
-- CI runs `ruff`, `basedpyright` and import-linter on Linux in the locked environment (`uv sync --locked --extra dev`), since basedpyright's findings change with the libraries' type stubs, and the test suite on Linux and Windows, Python 3.11, on the newest versions `pip` installs.
+- CI runs `ruff`, `basedpyright` and import-linter on Linux, and the tests on Linux and Windows, all on Python 3.11 in the environment locked by `uv.lock` (with CPU torch), since basedpyright's findings change with the libraries' type stubs.
 
 ## License
 

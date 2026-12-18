@@ -2,7 +2,7 @@
 
 ## Can it register a 3D volume?
 
-Only 2D histological sections for now; 3D volumes may come later. That said,
+Only 2D histological sections. That said,
 if you asked an agent to use LangSlice to register a 3D volume, it could
 probably figure it out.
 

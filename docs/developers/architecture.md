@@ -134,7 +134,7 @@ stack and off every `langslice job` call that draws a tilted plane. Planes
 sampled from the cache are identical to planes sampled without it.
 
 The cache also keeps the atlas brain's volume (from which `brain_scale` is
-read), so opening a job no longer reads the whole annotation, and a mark of
+read), so opening a job does not read the whole annotation, and a mark of
 when BrainGlobe last checked each atlas for a newer version: within a day of
 that check a process opens its local copy without asking the network. With
 those and the bytecode below, `open_job` on a mouse job takes about 2 s
