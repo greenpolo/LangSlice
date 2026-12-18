@@ -52,19 +52,3 @@ For a LangSlice export:
   shows pixels.
 - LangSlice's own project is the folder `brains/<brain>/exports/qupath/`:
   `BraiAn.yml` goes there, and the counts come out in its `results/`.
-
-## Read the counts with braian
-
-Follow BraiAn's [Data preparation](https://silvalab.codeberg.page/BraiAn/read_qupath_data/).
-In its configuration, list your brains by name under `groups`; under
-`qupath: files: dirs:` set `output` to the LangSlice project's `brains`
-folder, `results_subdir` to `exports/qupath/results` and `exclusions_subdir`
-to `exports/qupath/regions_to_exclude`; and set `suffix: results:` to
-`_regions.tsv`.
-braian 1.0.5 expects ABBA's `allen_mouse_10um_java` atlas, so give its
-ontology your atlas's name before reading:
-
-```python
-config.read_atlas_ontology().name = "allen_mouse_25um@3.1"
-experiment = config.experiment_from_qupath(sliced=True)
-```
