@@ -16,6 +16,7 @@ import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import NOT_WRITTEN
+from langslice.job.proposals import Proposals
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job, write_numbers
 
@@ -122,6 +123,29 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
         frame = job.section(FIRST)
         with refused(RefusalCode.BAD_ARGUMENT, match="make it at a candidate plane"):
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
+
+
+def test_a_saved_deformation_loads_with_its_arrays_as_they_were(tmp_path: Path) -> None:
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [FIRST])
+        section = job.section(FIRST)
+        bent = section.deformation_from(section.native_xy() + 0.5)
+        saved = Proposals((bent, section.placed_at(0.12))).save(tmp_path / "bent.pkl")
+        back, moved = Proposals.load(saved, job)
+        assert moved.position_mm == 0.12 and back.digest == bent.digest
+        assert back.map.dtype == bent.map.dtype and np.array_equal(back.map, bent.map)
+        assert back.map.flags.writeable
+        kept, made = back.stored.warp, bent.stored.warp
+        assert kept is not None and made is not None
+        for name in ("field_mm", "inverse_field_mm", "labels", "footprint"):
+            read, held = getattr(kept.record, name), getattr(made.record, name)
+            assert read.dtype == held.dtype and np.array_equal(read, held), name
+        assert back.summary == bent.summary
+        assert job.write([back]).ok
+        cut = tmp_path / "cut.pkl"
+        cut.write_bytes(saved.read_bytes()[:64])
+        with refused(RefusalCode.BAD_ARGUMENT, match="cut short"):
+            Proposals.load(cut, job)
 
 
 def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None:
