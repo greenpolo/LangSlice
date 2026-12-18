@@ -41,8 +41,14 @@ const PILLS = 3;
 // The stage's margins, and the voice's distance from its left and bottom edges (run.css).
 const EDGE = { top: 20, docked: 60, side: 28, bottom: 16, voiceLeft: 24, voiceBottom: 16, clear: 20 };
 // The editor's code (run.css .glass-code): a character's width and a line's height at its
-// font, its padding, and the height of its header and bar.
-const CODE = { charPx: 6.95, linePx: 18.7, padX: 38, wrapIndent: 4, chromeH: 78, minW: 300, maxW: 500, share: 0.34, minH: 132 };
+// font, its padding, and the height of its header and bar. The editor is one of two widths,
+// *narrow* when the code fits it, else *wide*: as wide as the voice's column (run.css
+// .voice), so the two share one right edge; never more than *share* of the stage.
+const CODE = { charPx: 6.95, linePx: 18.7, padX: 38, wrapIndent: 4, chromeH: 78, narrow: 360, wide: 502, share: 0.36, minH: 132 };
+// The voice's height is held at least this from its first words (a bubble of five lines with
+// its key line, what the agent does and the pictures' button), so the stage does not move
+// as longer words come.
+const VOICE_FLOOR = 262;
 // While scripts keep coming (one within this long of the last) the editor keeps the widest
 // width they had, so the sections beside it hold still.
 const EDITOR_KEEP_MS = 45000;
@@ -94,7 +100,7 @@ export function RunView({ taken, onTake, onPictures }: {
     return () => window.removeEventListener('keydown', key);
   }, [sheet, taken, take]);
   useEffect(() => lookAway, []);
-  const band = useMost(voice?.height ?? 0);
+  const band = useMost(voice?.height ? Math.max(VOICE_FLOOR, voice.height) : 0);
   const reach = useMost(voice?.width ?? 0);
   const docked = useProjects(s => Object.keys(s.view?.project?.agents ?? {}).length > 1);
   const room = box ? { width: box.width, height: box.height, voice: band, voiceWidth: reach, docked } : null;
@@ -281,7 +287,7 @@ function AgentStage({ job, scene, room, onSection, onOutlined }: {
         <Stage job={job} shown={shown} rows={rows} box={box} onPick={onSection} />
       </motion.div>
       <AnimatePresence>
-        {scene.editor && editor && <Editor key={scene.editor.key} call={scene.editor} rect={editor} now={scene.now} />}
+        {scene.editor && editor && <Editor key="editor" call={scene.editor} rect={editor} now={scene.now} />}
       </AnimatePresence>
     </>
   );
@@ -311,8 +317,9 @@ function layout(room: Room, code: string | null, prev: Kept, now: number):
 function editorRect(code: string, width: number, x: number, top: number, bottom: number, least: number): Rect {
   const lines = code.replace(/\s+$/, '').split('\n');
   const longest = Math.max(...lines.map(line => line.length), 24);
-  const cap = Math.max(CODE.minW, Math.min(CODE.maxW, width * CODE.share));
-  const w = Math.round(Math.min(cap, Math.max(CODE.minW, least, CODE.padX + longest * CODE.charPx)));
+  const cap = Math.max(CODE.narrow, Math.min(CODE.wide, width * CODE.share));
+  const fits = CODE.padX + longest * CODE.charPx <= CODE.narrow;
+  const w = Math.round(Math.min(cap, Math.max(least, fits ? CODE.narrow : cap)));
   const perRow = Math.max(20, Math.floor((w - CODE.padX) / CODE.charPx));
   const rows = lines.reduce((n, line) => n + 1 + Math.max(0, Math.ceil((line.length - perRow) / (perRow - CODE.wrapIndent))), 0);
   const h = Math.max(CODE.minH, Math.min(bottom - top, CODE.chromeH + rows * CODE.linePx));
@@ -360,33 +367,48 @@ const median = (values: number[]) => (values.length ? [...values].sort((a, b) =>
 
 // ---------------------------------------------------------------- the glass editor
 
+// One card for as long as the editor is open: a new call's file, state and code crossfade
+// inside it (stacked in one grid cell, run.css) while the card glides to the new call's size,
+// so two cards never blur through each other. The card itself opens and closes.
 function Editor({ call, rect, now }: { call: Call; rect: Rect; now: number }) {
   const lines = (call.code ?? '').replace(/\s+$/, '').split('\n');
   const state = call.diff ? (call.activity === 'writing' ? 'Changed' : 'Edited')
     : call.running ? `Running ${clock((now - (call.seenAt ?? now)) / 1000)}`
       : call.failed ? 'Failed' : 'Done';
+  const place = { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
   return (
     <motion.div className="glass-editor" role="region" aria-label={`The code of ${call.file || 'the script'}`}
-      style={{ left: rect.x, top: rect.y, width: rect.w }}
-      initial={{ opacity: 0, scale: 0.92, filter: 'blur(6px)', height: rect.h }}
-      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', height: rect.h }}
+      initial={{ opacity: 0, scale: 0.92, filter: 'blur(6px)', ...place }}
+      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', ...place }}
       exit={{ opacity: 0, scale: 0.4, filter: 'blur(8px)', transition: { duration: DUR.enter, ease: EASE_OUT } }}
-      transition={{ duration: DUR.enter, ease: EASE_OUT, height: LAYOUT_SPRING }}>
+      transition={{ duration: DUR.enter, ease: EASE_OUT, left: LAYOUT_SPRING, top: LAYOUT_SPRING, width: LAYOUT_SPRING, height: LAYOUT_SPRING }}>
       <header className="glass-top">
-        <span className="glass-tab">{call.file || 'script'}</span>
-        <span className={'glass-state' + (call.failed ? ' failed' : '')}>{state}</span>
+        <AnimatePresence initial={false}>
+          <motion.div key={call.key} className="glass-head"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={CALL_SWAP}>
+            <span className="glass-tab">{call.file || 'script'}</span>
+            <span className={'glass-state' + (call.failed ? ' failed' : '')}>{state}</span>
+          </motion.div>
+        </AnimatePresence>
       </header>
-      <pre className="glass-code">
-        {lines.map((line, i) => (
-          <span key={i} className={'code-line' + (call.diff ? diffClass(line) : '')} style={{ animationDelay: `${Math.min(i, 30) * 14}ms` }}>
-            {highlight(line)}{'\n'}
-          </span>
-        ))}
-      </pre>
+      <div className="glass-body">
+        <AnimatePresence initial={false}>
+          <motion.pre key={call.key} className="glass-code"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={CALL_SWAP}>
+            {lines.map((line, i) => (
+              <span key={i} className={'code-line' + (call.diff ? diffClass(line) : '')} style={{ animationDelay: `${Math.min(i, 30) * 14}ms` }}>
+                {highlight(line)}{'\n'}
+              </span>
+            ))}
+          </motion.pre>
+        </AnimatePresence>
+      </div>
       {call.running && <div className="glass-bar" aria-hidden="true"><i /></div>}
     </motion.div>
   );
 }
+
+const CALL_SWAP = { duration: DUR.quick, ease: EASE_OUT } as const;
 
 const diffClass = (line: string) => (line.startsWith('@@') ? ' hunk' : line.startsWith('+') ? ' add' : line.startsWith('-') ? ' del' : '');
 const TOKENS = /(#.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(import|from|for|in|if|else|elif|def|return|with|as|and|or|not|lambda|while|try|except|True|False|None|class|yield|raise)\b|\b(\d+\.?\d*)\b/g;

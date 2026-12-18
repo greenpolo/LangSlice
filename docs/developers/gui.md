@@ -190,14 +190,17 @@ little else.
   its words name. A set stays at least 2.4 s (a grid 4 s) before the next.
   The sections take the whole stage but the editor and the agent's words at
   its left: a row of sections beside either starts right of it, every other
-  row spans the full width, and the sections are as large as rows laid out
-  that way allow.
+  row spans the full width. The sections sit on one grid of columns, as large
+  as rows laid out that way allow, filled in reading order so only the last
+  row is short. The agent's words keep the height of a full bubble from their
+  first line, so longer words do not move the sections.
 - **The editor.** While the agent runs one of its own scripts, or writes or
   changes a file, a glass editor opens on the left with the code (a change as
-  its removed and added lines), and the rows beside it move right. It is as
-  wide as the code's longest line, up to a third of the stage (longer lines
-  wrap), never narrower than the scripts in the 45 s before it, and as tall as
-  the code. It closes 12 s after the script ends, so a run of scripts keeps it
+  its removed and added lines), and the rows beside it move right. It is one
+  of two widths: narrow when the code's longest line fits, else as wide as the
+  bubble's column (at most about a third of the stage; longer lines wrap). It
+  is never narrower than the scripts in the 45 s before it, and as tall as the
+  code. A new script's code crossfades in the open editor. It closes 12 s after the script ends, so a run of scripts keeps it
   open. A script the agent moved on from while it runs
   (6 s after it began) leaves the editor for a pill.
 - **The bubble** at the bottom left holds the agent's latest words and how
