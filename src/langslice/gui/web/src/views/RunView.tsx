@@ -407,6 +407,7 @@ function Voice({ voiceRef, scene, outlined, onSeen }: {
   const words = useRun(s => s.words);
   const status = useRun(s => s.status);
   const sentence = useRun(s => s.sentence);
+  const model = useModel();
   const done = status === 'Submitted';
   const said = words ? Date.parse(words.at) || words.seenAt : 0;
   const line = doingLine(scene, done, sentence);
@@ -419,6 +420,7 @@ function Voice({ voiceRef, scene, outlined, onSeen }: {
             initial={{ opacity: 0, scale: 0.96, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, transition: { duration: DUR.quick / 2 } }}
             transition={{ duration: DUR.enter, ease: EASE_OUT }}>
+            {model && <span className="bubble-model">{model}</span>}
             <span className="bubble-words">{outlined ? marked(words.text, words.pointed?.region_words ?? []) : words.text}</span>
             {outlined && Boolean(words.pointed?.region_names?.length) && (
               <span className="bubble-key"><i className="key-ring" aria-hidden="true" />Outlined in the sections: {words.pointed!.region_names!.join(', ')}</span>
@@ -444,6 +446,20 @@ function Voice({ voiceRef, scene, outlined, onSeen }: {
     </div>
   );
 }
+
+// The model the agent runs on, by its name: the one its session gives, else the one the
+// project sets for the agent followed.
+function useModel(): string {
+  const session = useRun(s => s.model);
+  const project = useProjects(s => s.view?.project ?? null);
+  const { agent } = useFollowed();
+  const set = agent ? project?.agents[agent]?.model ?? '' : '';
+  return session || modelName(set);
+}
+
+const modelName = (id: string) => (/^gpt-/i.test(id)
+  ? id.split('-').slice(1).map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : 'GPT-' + w)).join(' ')
+  : id);
 
 // The words of *text* that name the regions outlined, marked in the outlines' colour.
 function marked(text: string, said: string[]): ReactNode {
