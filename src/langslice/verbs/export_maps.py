@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from langslice.core.refusal import RefusalCode
 from langslice.job.exports.export import CIRCULAR_NOTE, export_stack, write_format
 from langslice.job.run import Run, as_list
-
-if TYPE_CHECKING:
-    pass
 
 
 def export_maps_tool(run: Run, sections: Sequence[str], full_resolution: bool) -> dict[str, Any]:

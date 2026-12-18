@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
+import numbers
 import os
 import threading
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from langslice.core.jsonable import JsonObject
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
@@ -292,9 +297,6 @@ class Job:
 
     @workspace.setter
     def workspace(self, workspace: Workspace | None) -> None:
-        """The workspace the job's sections and atlas are read through: every checkpoint
-        rewrites ``registration.json`` through it, and its made section images are read
-        from this job's folder."""
         self.checkpoints.workspace = workspace
         if workspace is not None and workspace.job_folder is None:
             workspace.job_folder = str(self.layout.folder)
@@ -451,8 +453,6 @@ class Job:
         *fields* on the section *section_id* as the state now stands, then :meth:`commit`.
         Checks only that the numbers written are finite (``BAD_ARGUMENT``, nothing written);
         False when nothing changed."""
-        from langslice.core.refusal import RefusalCode, RefusedError
-
         bad = [name for name, value in fields.items() if not _finite(value)]
         if bad:
             raise RefusedError(
@@ -514,11 +514,6 @@ class Job:
 def _finite(value: Any) -> bool:
     """Whether every number in *value* (a number, a sequence, a model or a mapping of them) is
     finite; anything that is not a number passes."""
-    import math
-    import numbers
-
-    import numpy as np
-
     if isinstance(value, bool) or value is None or isinstance(value, str):
         return True
     if isinstance(value, numbers.Real):

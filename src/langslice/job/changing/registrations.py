@@ -57,37 +57,26 @@ def made_by(entry: Row) -> str:
     return guessed_maker(entry) if entry.by == HOST else entry.by
 
 
-def row(
+def _registration(
     state: Stack,
     record: SectionRecord,
     entry: Row,
     held: int | None,
-    pictures: list[int] | None = None,
-) -> dict[str, Any]:
+    pictures: list[int] | None,
+) -> Registration:
     """One registration as the listing shows it: number, tool and time, transform, deformation,
     saved *pictures*, whether the section holds it now, and why it cannot be put back."""
-    transform = transform_entry(entry.transform)
-    deformation = deformation_entry(entry.deformation)
-    by_host = entry.by == HOST
-    out: dict[str, Any] = {
-        "registration": entry.registration,
-        "by": made_by(entry),
-        **({"at": entry.at} if entry.at and not by_host else {}),
-        **({"transform": transform} if transform else {}),
-        **({"deformation": deformation} if deformation else {}),
-        **({"pictures": list(pictures)} if pictures else {}),
-    }
-    if entry.registration == held:
-        out["held"] = True
-    elsewhere = _elsewhere(state, record, entry)
-    if elsewhere:
-        out["not_here"] = elsewhere
-    return out
-
-
-def _resolve(job: Job, section: str) -> SectionRecord:
-    record = named_section(job.state, section)
-    return record
+    return Registration(
+        id=record.id,
+        number=cast("int", entry.registration),
+        by=made_by(entry),
+        at=entry.at if entry.at and entry.by != HOST else "",
+        transform=transform_entry(entry.transform) or {},
+        deformation=deformation_entry(entry.deformation) or {},
+        held=entry.registration == held,
+        not_here=_elsewhere(state, record, entry) or "",
+        pictures=tuple(pictures or ()),
+    )
 
 
 def saved_pictures(job: Job, section: str) -> dict[int, list[int]]:
@@ -108,11 +97,11 @@ def listing(job: Job, section: str) -> tuple[Registration, ...]:
     """The registrations *section* held, oldest first (``section.history``); the one it holds
     now is numbered first when it never was."""
     with job.writing():
-        record = _resolve(job, section)
+        record = named_section(job.state, section)
         held = job.journal.number_registration(record)
         pictures = saved_pictures(job, record.id)
-        rows = [
-            row(
+        return tuple(
+            _registration(
                 job.state,
                 record,
                 entry,
@@ -120,21 +109,7 @@ def listing(job: Job, section: str) -> tuple[Registration, ...]:
                 pictures.get(cast("int", entry.registration)),
             )
             for entry in job.histories.registrations(record.id)
-        ]
-    return tuple(
-        Registration(
-            id=record.id,
-            number=int(listed["registration"]),
-            by=str(listed["by"]),
-            at=str(listed.get("at") or ""),
-            transform=dict(listed.get("transform") or {}),
-            deformation=dict(listed.get("deformation") or {}),
-            held=bool(listed.get("held")),
-            not_here=str(listed.get("not_here") or ""),
-            pictures=tuple(int(n) for n in listed.get("pictures") or ()),
         )
-        for listed in rows
-    )
 
 
 def _unknown(job: Job, record: SectionRecord, number: object) -> RefusedError:
@@ -167,7 +142,7 @@ def entry_for(job: Job, section: object, number: object) -> tuple[SectionRecord,
     """``(record, entry, held)``: registration *number* as ``look`` draws the section under it, and
     the number the section holds. Refused: ``NOT_FOUND``, ``STALE_INPUT``, ``IO_ERROR``,
     ``BAD_ARGUMENT``."""
-    record = _resolve(job, str(section))
+    record = named_section(job.state, str(section))
     entry = _listed(job, record, number)
     held = job.histories.registration_number(job.state, record)
     if entry is None:

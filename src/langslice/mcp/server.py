@@ -194,10 +194,6 @@ def open_folder(
     return session
 
 
-def finish(session: Session) -> None:
-    session.job.close()
-
-
 class Brains:
     """The brains a server holds, by name (:func:`brain_name`), in the order opened."""
 
@@ -333,8 +329,8 @@ def served_listing(name: str, facts: DescriptionFacts) -> Listed:
 
 def checked(
     entry: Listed, name: str, arguments: Mapping[str, Any], tool: Callable[..., object] | None
-) -> tuple[dict[str, Any], bool]:
-    """*arguments* as the listed schema takes them, and whether they fit it.
+) -> dict[str, Any]:
+    """*arguments* as the listed schema takes them.
 
     A JSON text where an object, list or number belongs is read as JSON; with the toolbox *tool*,
     a number where a section's filename belongs becomes its text. When some argument is not the
@@ -356,9 +352,9 @@ def checked(
         model = entry.arguments.model_validate(given)
     except ValidationError as exc:
         if any(error["type"] == "extra_forbidden" for error in exc.errors()):
-            return given, False
+            return given
         raise ToolFailed(f"Error executing tool {name}: {exc}") from exc
-    return {key: getattr(model, key) for key in type(model).model_fields}, True
+    return {key: getattr(model, key) for key in type(model).model_fields}
 
 
 class Door:
@@ -436,7 +432,7 @@ class Door:
             raise ToolFailed(f"Unknown tool: {name}")
         if name in ("start_job", "show_stack"):
             known = {key: value for key, value in arguments.items() if key in entry.parameters}
-            given, _fits = checked(entry, name, known, None)
+            given = checked(entry, name, known, None)
             if name == "start_job":
                 return await self.start_job(**given)
             return await self.show_stack(**given)
@@ -451,7 +447,7 @@ class Door:
             log_door_call(session, name, arguments, failed=True, status="refused")
             return refusal_blocks(refused)
         try:
-            given, _fits = checked(self.declared_for(name, session), name, arguments, tool)
+            given = checked(self.declared_for(name, session), name, arguments, tool)
         except ToolFailed:
             log_door_call(session, name, arguments, failed=True, status="error")
             raise
@@ -467,7 +463,7 @@ class Door:
             else:
                 result = tool(**sent)
             if name == "submit" and session.state.submitted:
-                finish(session)
+                session.job.close()
             return result
 
         result = await to_thread.run_sync(invoke)
@@ -484,12 +480,11 @@ class Door:
             self.own[key] = served_listing(name, session.box.variant)
         return self.own[key]
 
-    def install(self, session: Session) -> tuple[str, bool]:
+    def install(self, session: Session) -> bool:
         """Hold *session* and list the tools of :data:`SERVED` its toolbox has that none listed yet.
 
-        Returns its name, and whether the list grew; another brain's extra arguments widen the
-        listing."""
-        name = self.brains.add(session)
+        Returns whether the list grew; another brain's extra arguments widen the listing."""
+        self.brains.add(session)
         before = union_facts(self.variants) if self.variants else None
         self.variants.append(session.box.variant)
         facts = union_facts(self.variants)
@@ -498,7 +493,7 @@ class Door:
             if tool.__name__ not in self.listing or facts != before:
                 self.listing[tool.__name__] = served_listing(tool.__name__, facts)
                 grew = True
-        return name, grew
+        return grew
 
     async def show_stack(self, page: int, brain: str = "") -> list[ContentBlock]:
         """:data:`SHOW_STACK`."""
@@ -536,8 +531,7 @@ class Door:
             session = await to_thread.run_sync(
                 partial(open_folder, wanted, self.spec_for, self.atlas_loader)
             )
-            _name, grew = self.install(session)
-            if grew:
+            if self.install(session):
                 await self.tell_tools_changed()
         name = next(key for key, held in self.brains.held.items() if held is session)
         log_door_call(

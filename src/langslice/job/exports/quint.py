@@ -1,7 +1,7 @@
 """A job's registrations as QUINT JSON (QuickNII / VisuAlign), and back.
 
 The QUINT anchoring vector ``[ox, oy, oz, ux, uy, uz, vx, vy, vz]`` defines
-how a 2-D section image maps into a 3-D atlas reference volume:"""
+how a 2-D section image maps into a 3-D atlas reference volume."""
 
 from __future__ import annotations
 
@@ -120,8 +120,8 @@ class QUINTExport:
     aligner: str = f"langslice_{__version__}"
 
 
-def _resolve_target(atlas_name: str) -> str:
-    """Map a BrainGlobe atlas name to a ``.cutlas`` target identifier."""
+def quicknii_target(atlas_name: str) -> str:
+    """The QuickNII ``.cutlas`` target a BrainGlobe atlas is exported to."""
     if atlas_name in _KNOWN_TARGETS:
         return _KNOWN_TARGETS[atlas_name]
     return f"{atlas_name}.cutlas"
@@ -131,7 +131,7 @@ def to_target_grid(
     anchoring: AnchoringVector, atlas_name: str, resolution_um: Sequence[float]
 ) -> AnchoringVector:
     """*anchoring* in the atlas's voxel space, in its QuickNII target's voxel space."""
-    target = _TARGET_RESOLUTION_UM.get(_resolve_target(atlas_name))
+    target = _TARGET_RESOLUTION_UM.get(quicknii_target(atlas_name))
     sizes = {float(value) for value in resolution_um}
     if target is None or sizes == {target}:
         return anchoring
@@ -206,16 +206,11 @@ def quicknii_points_to_atlas_um(points: Any, atlas: dict[str, Any]) -> np.ndarra
     return (edges - VOXEL_EDGE_TO_CENTRE) * resolution + shift
 
 
-def quicknii_target(atlas_name: str) -> str:
-    """The QuickNII ``.cutlas`` target a BrainGlobe atlas is exported to."""
-    return _resolve_target(atlas_name)
-
-
 def from_target_grid(
     anchoring: Sequence[float], atlas_name: str, resolution_um: Sequence[float]
 ) -> list[float]:
     """The inverse of :func:`to_target_grid`, not rounded."""
-    target = _TARGET_RESOLUTION_UM.get(_resolve_target(atlas_name))
+    target = _TARGET_RESOLUTION_UM.get(quicknii_target(atlas_name))
     sizes = {float(value) for value in resolution_um}
     values = [float(value) for value in anchoring]
     if target is None or sizes == {target}:
@@ -371,7 +366,7 @@ def job_export(
                 markers=markers,
             )
         )
-    return export_to_dict(QUINTExport(target=_resolve_target(atlas_name), slices=slices, name=name))
+    return export_to_dict(QUINTExport(target=quicknii_target(atlas_name), slices=slices, name=name))
 
 
 QUICKNII_FILE = "quicknii.json"

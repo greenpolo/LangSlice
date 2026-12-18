@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 def transform(matrix: Any, points: Any) -> np.ndarray:
+    """*points* ``(..., 2)`` through the 2-D affine *matrix* (2x3 or 3x3 on ``[x, y, 1]``)."""
     p = np.asarray(points, dtype=float)
     return (
         np.concatenate([p, np.ones((*p.shape[:-1], 1))], axis=-1)
@@ -29,6 +30,7 @@ def transform(matrix: Any, points: Any) -> np.ndarray:
 
 
 def plane_context(state: Stack, section: SectionRecord) -> dict[str, Any]:
+    """The atlas plane *section* is drawn at, as a pair records it (``Pair.plane``)."""
     return {
         "atlas": state.atlas,
         "plane": state.plane,
@@ -309,6 +311,8 @@ class Landmarks:
 
 
 def context(state: Stack, section: SectionRecord) -> dict[str, Any]:
+    """The registration a picture of *section* is drawn under (its ``registration_context``):
+    the atlas plane, the linear placement's key, the orientation and the deformation's key."""
     return {
         "plane": plane_context(state, section),
         "linear_key": linear_key(state, section),

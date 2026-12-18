@@ -484,7 +484,7 @@ def _fit(
             frame,
             fixed,
             velocity,
-            Rates(float(step), (VOLUME.linear_step, VOLUME.translation_step), sd_r),
+            _Rates(float(step), (VOLUME.linear_step, VOLUME.translation_step), sd_r),
             fixed_weight=fixed_weight,
             moving_weight=moving_weight,
             channel_weights=channel_weights,
@@ -523,7 +523,7 @@ def _fit(
         frame,
         fixed,
         velocity,
-        Rates(step, affine_rates, sd_r),
+        _Rates(step, affine_rates, sd_r),
         fixed_weight=fixed_weight,
         moving_weight=moving_weight,
         channel_weights=channel_weights,
@@ -534,7 +534,7 @@ def _fit(
 
 
 @dataclass(frozen=True)
-class Rates:
+class _Rates:
     """The steps a fit takes: on the velocity, on the affine's linear part and shift, and the
     regularizer's standard deviation.
     """
@@ -550,7 +550,7 @@ def _descend(
     frame: _Frame,
     fixed: Image,
     velocity: Any,
-    rates: Rates,
+    rates: _Rates,
     *,
     fixed_weight: np.ndarray | None,
     moving_weight: np.ndarray | None,

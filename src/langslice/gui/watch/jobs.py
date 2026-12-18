@@ -1037,9 +1037,7 @@ class JobWatcher:
                 "state_version": self.state_version,
             }
             if reset or state_version != self.state_version:
-                out.update(
-                    sections=self.rows,
-                )
+                out["sections"] = self.rows
             return out
 
 

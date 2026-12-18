@@ -392,24 +392,31 @@ def run_affine(
     return matrix, parameters, time.perf_counter() - start, version
 
 
-MAX_ROTATION_DEG = 30.0
-MIN_SCALE = 0.67
-MAX_SCALE = 1.5
+@dataclass(frozen=True)
+class _FarMove:
+    """How far an affine fit may turn (degrees) and scale from its start before
+    :func:`moved_warning` warns."""
+
+    max_rotation_deg: float = 30.0
+    min_scale: float = 0.67
+    max_scale: float = 1.5
+
+
+FAR_MOVE = _FarMove()
 
 
 def moved_warning(linear: np.ndarray) -> str:
     """A warning when the fitted 2x2 *linear* part, relative to the start the fit began from,
-    turned by more than :data:`MAX_ROTATION_DEG` degrees or scaled by a factor outside
-    :data:`MIN_SCALE` to :data:`MAX_SCALE`; empty otherwise. The fit is never changed.
+    turned or scaled past :data:`FAR_MOVE`; empty otherwise. The fit is never changed.
     """
     rotation = float(
         np.degrees(np.arctan2(linear[1, 0] - linear[0, 1], linear[0, 0] + linear[1, 1]))
     )
     scale = float(np.sqrt(abs(np.linalg.det(linear))))
     moved = []
-    if abs(rotation) > MAX_ROTATION_DEG:
+    if abs(rotation) > FAR_MOVE.max_rotation_deg:
         moved.append(f"rotated {rotation:.0f} degrees")
-    if not MIN_SCALE <= scale <= MAX_SCALE:
+    if not FAR_MOVE.min_scale <= scale <= FAR_MOVE.max_scale:
         moved.append(f"scaled {scale:.2f}x")
     if not moved:
         return ""

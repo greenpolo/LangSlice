@@ -150,23 +150,16 @@ _MODULES = ("engines",)
 
 
 def __getattr__(name: str) -> Any:
-    if name in _PUBLIC:
-        import importlib
+    import importlib
 
+    if name in _MODULES:
+        value = importlib.import_module(f"langslice.{name}")
+    elif name in _PUBLIC:
         module, attribute = _PUBLIC[name]
         value = getattr(importlib.import_module(module), attribute)
-        globals()[name] = value
-        return value
-    if name in LIBRARY:
-        import importlib
-
+    elif name in LIBRARY:
         value = getattr(importlib.import_module(LIBRARY[name]), name)
-        globals()[name] = value
-        return value
-    if name in _MODULES:
-        import importlib
-
-        module = importlib.import_module(f"langslice.{name}")
-        globals()[name] = module
-        return module
-    raise AttributeError(f"module 'langslice' has no attribute {name!r}")
+    else:
+        raise AttributeError(f"module 'langslice' has no attribute {name!r}")
+    globals()[name] = value
+    return value

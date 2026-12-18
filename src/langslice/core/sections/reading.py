@@ -21,6 +21,28 @@ DEFAULT_MAX_PIXELS = 12_000_000
 DEFAULT_MAX_LONG_EDGE = 4096
 
 
+@dataclass(frozen=True)
+class BlendLevels:
+    """Grey levels (0 to 255) the automatic blend and N4 tell tissue from ground by.
+
+    A pixel over *tissue_level* (in any channel for :func:`coverage_weights`, in its
+    own plane for :func:`n4_correct`) is tissue, and a channel covers a tissue pixel
+    where it is over *covered_level*. :func:`_blend_channels` brightens the blend
+    toward a mean of *target_mean* over its pixels above *lit_level*, by at most
+    *max_boost*, and leaves it as it is when the boost would be at most *min_boost*.
+    """
+
+    tissue_level: float = 15.0
+    covered_level: float = 40.0
+    lit_level: float = 10.0
+    target_mean: float = 90.0
+    max_boost: float = 3.0
+    min_boost: float = 1.05
+
+
+BLEND = BlendLevels()
+
+
 _LENGTH_UM: dict[str, float] = {"nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6}
 
 
@@ -139,6 +161,22 @@ def read_working_image(
     return image, full_width / float(image.width)
 
 
+YX_AXES = slice(0, 2)
+PAGED_YX_AXES = slice(-2, None)
+
+
+def _working_level(levels: list[Any], min_edge: int, yx: slice) -> Any:
+    """The smallest pyramid level whose long side (its *yx* axes) is at least *min_edge*.
+
+    *levels* run from the full image down; the full image when no smaller one is long enough.
+    """
+    chosen = levels[0]
+    for level in levels[1:]:
+        if max(level.shape[yx]) >= min_edge:
+            chosen = level
+    return chosen
+
+
 def _read_tiff_level(path: str | Path, min_edge: int) -> tuple[Image.Image | None, int]:
     """The smallest plain YX / YXS pyramid level at least *min_edge* long."""
     import tifffile
@@ -152,10 +190,7 @@ def _read_tiff_level(path: str | Path, min_edge: int) -> tuple[Image.Image | Non
             return None, 0
         levels = list(series.levels)
         full_width = int(levels[0].shape[1])
-        chosen = levels[0]
-        for level in levels[1:]:
-            if max(level.shape[0], level.shape[1]) >= min_edge:
-                chosen = level
+        chosen = _working_level(levels, min_edge, YX_AXES)
         array = np.asarray(chosen.asarray())
     if array.ndim == 3 and array.shape[-1] not in (3, 4):
         return None, 0
@@ -227,8 +262,6 @@ def _blend_channels(
     *,
     clahe_clip: float | None,
     tile: tuple[int, int] = AUTO_CLAHE_TILE,
-    target_brightness: float = 90.0,
-    max_boost: float = 3.0,
 ) -> Image.Image:
     """Per-channel CLAHE (unless *clahe_clip* is None), weighted blend, brightness boost."""
     import cv2
@@ -244,13 +277,13 @@ def _blend_channels(
     for weight, channel in zip(normalized, enhanced, strict=True):
         blended = blended + weight * channel
     blended = np.clip(blended, 0, 255)
-    brain_mask = blended > 10
-    if brain_mask.sum() > 0:
-        current_mean = float(blended[brain_mask].mean())
-        boost = min(target_brightness / max(current_mean, 1.0), max_boost)
+    lit = blended > BLEND.lit_level
+    if lit.sum() > 0:
+        current_mean = float(blended[lit].mean())
+        boost = min(BLEND.target_mean / max(current_mean, 1.0), BLEND.max_boost)
     else:
         boost = 1.0
-    if boost > 1.05:
+    if boost > BLEND.min_boost:
         blended = blended * boost
     out = np.clip(blended, 0, 255).astype(np.uint8)
     return Image.fromarray(np.stack([out, out, out], axis=-1))
@@ -263,11 +296,12 @@ def coverage_weights(channels: list[np.ndarray]) -> list[float]:
     dominates; a sparse tracer lighting small patches gets little weight.
     """
     stack = np.stack(channels, axis=-1)
-    tissue = stack.max(axis=-1) > 15
+    tissue = stack.max(axis=-1) > BLEND.tissue_level
     weights = [1.0] * len(channels)
     if tissue.any():
         coverage = np.array(
-            [float((channel[tissue] > 40).mean()) for channel in channels], dtype=np.float64
+            [float((channel[tissue] > BLEND.covered_level).mean()) for channel in channels],
+            dtype=np.float64,
         )
         squared = coverage**2
         if squared.sum() > 0:
@@ -304,10 +338,7 @@ def read_working_pages(
             and series.axes.endswith("YX")
         ):
             full_width = int(levels[0].shape[-1])
-            chosen = levels[0]
-            for level in levels[1:]:
-                if max(level.shape[-2], level.shape[-1]) >= min_edge:
-                    chosen = level
+            chosen = _working_level(levels, min_edge, PAGED_YX_AXES)
             pages = [_page_channel(plane) for plane in np.asarray(chosen.asarray())]
         else:
             for page in handle.pages:
@@ -358,10 +389,7 @@ def _tiff_level_size(path: str | Path, min_edge: int) -> tuple[tuple[int, int] |
             return None, 0
         levels = list(series.levels)
         full_width = int(levels[0].shape[1])
-        chosen = levels[0]
-        for level in levels[1:]:
-            if max(level.shape[0], level.shape[1]) >= min_edge:
-                chosen = level
+        chosen = _working_level(levels, min_edge, YX_AXES)
         shape = tuple(int(v) for v in chosen.shape)
     if len(shape) == 3 and shape[-1] not in (3, 4):
         return None, 0
@@ -473,11 +501,7 @@ def working_intensity_ranges(
                     and series.axes in ("YX", "YXS")
                     and series.dtype in (np.uint8, np.uint16)
                 ):
-                    levels = list(series.levels)
-                    chosen = levels[0]
-                    for level in levels[1:]:
-                        if max(level.shape[0], level.shape[1]) >= min_edge:
-                            chosen = level
+                    chosen = _working_level(list(series.levels), min_edge, YX_AXES)
                     array = np.asarray(chosen.asarray())
                     if array.ndim == 2 or array.shape[-1] in (3, 4):
                         return [_array_range(array)]
@@ -494,10 +518,7 @@ def working_intensity_ranges(
             and len(series.axes) == 3
             and series.axes.endswith("YX")
         ):
-            chosen = levels[0]
-            for level in levels[1:]:
-                if max(level.shape[-2], level.shape[-1]) >= min_edge:
-                    chosen = level
+            chosen = _working_level(levels, min_edge, PAGED_YX_AXES)
             return [_array_range(plane) for plane in np.asarray(chosen.asarray())]
         return [_array_range(np.asarray(page.asarray())) for page in handle.pages]
 
@@ -536,7 +557,7 @@ def n4_correct(plane: np.ndarray) -> np.ndarray:
     dim channel stays dim; outside the tissue the plane is kept.
     """
     array = plane.astype(np.float32) + 1.0
-    tissue = plane > 15
+    tissue = plane > BLEND.tissue_level
     out = _n4_corrected(array, tissue if tissue.any() else None)
     region = tissue if tissue.any() else np.ones(plane.shape, dtype=bool)
     level = float(out[region].mean())

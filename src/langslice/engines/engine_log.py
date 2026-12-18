@@ -8,10 +8,22 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 _LOCK = threading.Lock()
-_HELD: dict[str, int | None] = {"depth": 0, "saved": None}
+
+
+@dataclass
+class _Redirect:
+    """How many :func:`engine_output` blocks are open, and standard error's own descriptor while
+    one holds it redirected (None when none does)."""
+
+    depth: int = 0
+    saved: int | None = None
+
+
+_REDIRECT = _Redirect()
 
 
 def _flush() -> None:
@@ -32,8 +44,9 @@ def engine_output(path: str | Path | None, label: str = "") -> Iterator[None]:
     if path is None:
         yield
         return
+    held = _REDIRECT
     with _LOCK:
-        if _HELD["depth"] == 0:
+        if held.depth == 0:
             try:
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
                 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
@@ -42,26 +55,26 @@ def engine_output(path: str | Path | None, label: str = "") -> Iterator[None]:
             if fd >= 0:
                 _flush()
                 try:
-                    _HELD["saved"] = os.dup(2)
+                    held.saved = os.dup(2)
                     os.dup2(fd, 2)
                 except OSError:
-                    _HELD["saved"] = None
+                    held.saved = None
                 finally:
                     os.close(fd)
-        _HELD["depth"] = int(_HELD["depth"] or 0) + 1
-        if _HELD["saved"] is not None and label:
+        held.depth += 1
+        if held.saved is not None and label:
             os.write(2, f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {label}\n".encode())
     try:
         yield
     finally:
         with _LOCK:
-            _HELD["depth"] = int(_HELD["depth"] or 1) - 1
-            saved = _HELD["saved"]
-            if _HELD["depth"] == 0 and saved is not None:
+            held.depth -= 1
+            saved = held.saved
+            if held.depth == 0 and saved is not None:
                 _flush()
                 os.dup2(saved, 2)
                 os.close(saved)
-                _HELD["saved"] = None
+                held.saved = None
 
 
 FAILURE_CHARS = 240

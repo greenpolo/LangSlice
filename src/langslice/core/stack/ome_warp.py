@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from langslice.core.space import AXIS_ENDS
 from langslice.core.stack.record_fields import EngineStep
 from langslice.runtime.files import remove_tree
 
@@ -46,15 +47,6 @@ LEVEL = "s0"
 SECTION, PLACED, ATLAS = "section", "placed_atlas", "atlas"
 BLOSC_LEVEL = 5
 
-_AXIS_RUNS = {
-    "a": "anterior to posterior",
-    "p": "posterior to anterior",
-    "s": "superior to inferior",
-    "i": "inferior to superior",
-    "r": "right to left",
-    "l": "left to right",
-}
-
 
 def at_storage_precision(field_mm: np.ndarray) -> np.ndarray:
     """*field_mm* as the store keeps it: rounded to float16, as float32."""
@@ -77,8 +69,9 @@ def _atlas_axes(orientation: str) -> list[dict[str, Any]]:
     for index in range(3):
         axis: dict[str, Any] = {"name": f"axis{index}", "type": "space", "unit": "micrometer"}
         letter = orientation[index] if len(orientation) == 3 else ""
-        if letter in _AXIS_RUNS:
-            axis["longName"] = f"atlas volume axis {index}, {_AXIS_RUNS[letter]}"
+        if letter in AXIS_ENDS:
+            low, high = AXIS_ENDS[letter]
+            axis["longName"] = f"atlas volume axis {index}, {low} to {high}"
         axes.append(axis)
     return axes
 

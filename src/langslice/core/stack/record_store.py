@@ -38,8 +38,11 @@ if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame
 
 FIT_LONG_EDGE = 1536
+"""The long edge, in pixels, of the render a section image is read from for a fit."""
 CACHE_BASE = 8
+"""Records a store keeps in memory per step of the machine's memory (:func:`memory_scaled`)."""
 MAX_FLAGS = 12
+"""Flags a :func:`summary` lists; the rest are counted in ``more_flags``."""
 _STORE_LOCK = threading.Lock()
 
 
@@ -123,6 +126,7 @@ class RecordStore:
     folder_of: Callable[[str], Path] | None = None
 
     def directory(self, section_id: str, key: str) -> Path:
+        """The folder the record of *key* for *section_id* is saved in."""
         if self.folder_of is not None:
             return Path(self.folder_of(section_id)) / folder_name(key)
         name = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(section_id).name)
@@ -154,6 +158,7 @@ class RecordStore:
         return record
 
     def put(self, key: str, record: DeformableRecord) -> None:
+        """Keep *record* in memory under *key*, rounded to storage precision when unsaved."""
         if record.saved_as is None:
             record.round_to_storage()
         record.saved_as = folder_name(key)

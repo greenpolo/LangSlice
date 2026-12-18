@@ -9,7 +9,6 @@ fits are waits, not fits.
 
 from __future__ import annotations
 
-import json
 import tempfile
 import threading
 import time
@@ -28,7 +27,7 @@ import langslice.job.job as job_module
 from langslice.job.folder.lock import FolderLock, JobBusy
 from langslice.runtime import slots
 from langslice.verbs.handle import opened_behind
-from tests.slab_job import POSITIONS, slab_job, written_lines
+from tests.slab_job import POSITIONS, registered, slab_job, written_lines
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -252,12 +251,6 @@ def test_a_writer_that_waits_too_long_gives_up_holding_nothing(depth: int, tries
             assert waiter.held_here()
             with holder.held_if_free() as free:
                 assert free is False
-
-
-def registered(job: Any) -> Any:
-    """What a registration is: every section's record and the cutting angles."""
-    state = json.loads(Path(job.folder, "state.json").read_text(encoding="utf-8"))
-    return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
 
 
 def saved(job: Any) -> dict[str, bytes]:

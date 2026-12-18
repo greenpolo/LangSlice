@@ -40,7 +40,7 @@ _BEHIND: weakref.WeakKeyDictionary[JobHandle, Opened] = weakref.WeakKeyDictionar
 
 
 def opened_behind(handle: JobHandle) -> Opened:
-    """The open job behind *handle*, for LangSlice's own doors and tests."""
+    """The open job behind *handle*, for tests."""
     return _BEHIND[handle]
 
 
@@ -437,7 +437,7 @@ def create_job(
     pixel_size_um: float | Mapping[str, float] | None = None,
     inputs: Mapping[str, Any] | None = None,
     registration: str | os.PathLike[str] | None = None,
-    resume: bool | None = None,
+    resume: bool = True,
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
     **settings: Any,
@@ -480,7 +480,6 @@ def create_job(
     """
     from langslice.verbs.jobs import create, with_registration
 
-    resume = True if resume is None else resume
     if isinstance(images, JobSpec):
         given = {
             name: value

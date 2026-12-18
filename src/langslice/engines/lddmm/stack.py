@@ -244,7 +244,7 @@ def _axes(image: Image, name: str) -> list[np.ndarray]:
     linear = image.affine[:-1, :-1]
     if image.dimension != 3 or image.physical_dimension != 3:
         raise ValueError(f"the {name} image is 3-D in a 3-D space")
-    steps = [float(linear[k, 2 - k]) for k in range(3)]
+    steps = _steps(image)
     expected = np.zeros((3, 3))
     for k, step in enumerate(steps):
         expected[k, 2 - k] = step
