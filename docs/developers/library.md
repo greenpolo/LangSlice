@@ -568,6 +568,8 @@ candidate writes a line to standard error as each ends (flushed) and keeps
 each candidate's proposal once in the folder `logs/partial/<engine>-<time>/`,
 a path it names first, so `Proposals.load(path, job)` reads the finished
 sections while the rest run (a folder of saved batches loads as one batch).
+When it starts, it removes earlier calls' folders, oldest first, past 4 GiB in
+all, sparing any written to in the last six hours.
 `register` with a FireANTs method sends a call's sections to
 the engine service together, as many at once as the GPU has slots, so one
 call over the whole stack is the quick way to fit it.
