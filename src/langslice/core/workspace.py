@@ -22,6 +22,7 @@ from langslice.core.sections.reading import (
     read_pixel_size_um,
     read_working_image,
     read_working_pages,
+    working_size,
 )
 from langslice.core.space import Plane, atlas_space_context, slice_axis_ends
 from langslice.runtime.files import atomic_file
@@ -92,6 +93,9 @@ class Workspace:
     _atlas: Any = field(default=None, repr=False)
     _range: tuple[float, float] | None = field(default=None, repr=False)
     _pixel_sizes: dict[str, float | None] = field(default_factory=dict, repr=False)
+    _working_sizes: dict[str, tuple[tuple[int, int], float]] = field(
+        default_factory=dict, repr=False
+    )
 
     def progress(self, message: str) -> None:
         """Say *message*: through ``emit`` when the host gave one, and always in the log."""
@@ -112,7 +116,23 @@ class Workspace:
         if cached is None:
             cached = read_working_image(self.image_path(slice_id))
             self.source_cache[slice_id] = cached
+            self._working_sizes[slice_id] = (cached[0].size, cached[1])
         return cached
+
+    def working_size(self, slice_id: str) -> tuple[tuple[int, int], float]:
+        """``((width, height), file pixels per working pixel)`` of one section's working copy.
+
+        Read from the file's header, which decodes nothing; a file whose header does not say
+        is read as :meth:`working_source` reads it.
+        """
+        held = self._working_sizes.get(slice_id)
+        if held is None:
+            held = working_size(self.image_path(slice_id))
+            if held is None:
+                image, factor = self.working_source(slice_id)
+                held = (image.size, factor)
+            self._working_sizes[slice_id] = held
+        return held
 
     def kept_file(self, slice_id: str, what: object, suffix: str) -> Path | None:
         """The file keeping *what* (JSON-able) of *slice_id*; None without a job folder or image."""

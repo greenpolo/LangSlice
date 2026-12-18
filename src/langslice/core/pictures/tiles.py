@@ -110,7 +110,7 @@ class SectionTiles:
         self.fill = fill
         self.reach = reach
         self.pyramid = _pyramid(ws, record, layers)
-        work_w = ws.working_source(record.id)[0].size[0]
+        work_w = ws.working_size(record.id)[0][0]
         file_w = file_size(ws.image_path(record.id))[0]
         self._working_per_content = self.pyramid.file_px * work_w / file_w
         self._overlay = np.asarray(layers.section.convert("RGB"), dtype=np.uint8)

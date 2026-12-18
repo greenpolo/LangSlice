@@ -347,7 +347,7 @@ def add_image(
     """
     label = _check_name(workspace, job.state, name)
     held = np.asarray(array)
-    width, height = workspace.working_source(record.id)[0].size
+    (width, height), _factor = workspace.working_size(record.id)
     if held.shape != (height, width):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,

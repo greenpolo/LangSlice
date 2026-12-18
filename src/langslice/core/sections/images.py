@@ -384,7 +384,7 @@ def kind_of(ws: Workspace, section: SectionRecord, name: str) -> str | None:
 
 
 def _working_size(ws: Workspace, section_id: str) -> tuple[int, int]:
-    return ws.working_source(section_id)[0].size
+    return ws.working_size(section_id)[0]
 
 
 def _resolved_file(ws: Workspace, entry: ImageRef) -> Path:

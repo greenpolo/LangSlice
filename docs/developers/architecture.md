@@ -54,6 +54,12 @@ and the `job.json` reader is the model's validation. The job hands the core only
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
 host's pixel sizes and channel names, the picture level).
 
+The workspace reads a section's working copy (`Workspace.working_source`) to
+make the section's opening `preprocessed` image. Whatever else needs the
+working copy's size, or the file pixels one of its pixels spans, asks
+`Workspace.working_size`, which reads them from the image file's header and
+decodes nothing.
+
 `job/settings/tool_table.py` lists the tools and what each writes, and
 `verbs/build.py` binds them to the operations; each tool's description is
 data in `verbs/descriptions/` (one module per tool family), which `render.py`
