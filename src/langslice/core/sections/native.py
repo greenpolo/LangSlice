@@ -347,19 +347,19 @@ def working_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> np.
     """The section in *look* on its unturned working copy: ``(rows, cols, 3)``, 0..1."""
     from langslice.core.sections.renders import render_slice
 
-    source, _factor = ws.working_source(record.id)
-    drawn = render_slice(ws, record, long_edge=max(source.size), look=look)
+    size, _factor = ws.working_size(record.id)
+    drawn = render_slice(ws, record, long_edge=max(size), look=look)
     flat = unorient(drawn, record.rotation_deg, record.flip).convert("RGB")
-    if flat.size != source.size:
-        flat = flat.resize(source.size, Image.Resampling.BILINEAR)
+    if flat.size != size:
+        flat = flat.resize(size, Image.Resampling.BILINEAR)
     return np.asarray(flat, dtype=np.float32) / 255.0
 
 
 def section_look_gain(ws: Workspace, record: SectionRecord, drawn: np.ndarray) -> np.ndarray:
     """:func:`look_gain` over the whole working copy, *drawn* its :func:`working_look`."""
-    source, _factor = ws.working_source(record.id)
+    size, _factor = ws.working_size(record.id)
     _names, planes = ws.section_channels(record.id)
-    guide = np.stack([_at_size(np.asarray(plane), source.size) for plane in planes], axis=-1)
+    guide = np.stack([_at_size(np.asarray(plane), size) for plane in planes], axis=-1)
     target = np.asarray(drawn, dtype=np.float32)
     if drawn.dtype == np.uint8:
         target = target / 255.0
@@ -395,8 +395,7 @@ def section_pixels(
     """
     from langslice.core.sections.channels import intensity_ranges
 
-    source, _factor = ws.working_source(record.id)
-    width, height = source.size
+    (width, height), _factor = ws.working_size(record.id)
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     inside = (x >= -0.5) & (x <= width - 0.5) & (y >= -0.5) & (y <= height - 0.5)
@@ -490,8 +489,7 @@ def framed_window(
     *window* is ``[x0, y0, x1, y1]`` fractions of the section's whole picture,
     turned and flipped as shown; the picture's long side is *long_edge*.
     """
-    source, _factor = ws.working_source(record.id)
-    width, height = source.size
+    (width, height), _factor = ws.working_size(record.id)
     x0, y0, x1, y1 = (float(v) for v in window)
     to_file = AffineTransform(
         np.linalg.inv(orientation_fractions(record.rotation_deg, record.flip))
@@ -511,7 +509,7 @@ def framed_window(
     on_file = to_file.transform_points(np.stack([grid_x, grid_y], axis=-1))
     ux, uy = on_file[..., 0], on_file[..., 1]
     found = section_pixels(ws, record, look, ux * width - 0.5, uy * height - 0.5)
-    render = turned(source.size, record.rotation_deg)
+    render = turned((width, height), record.rotation_deg)
     to_render = np.array(
         [[render[0], 0.0, -0.5], [0.0, render[1], -0.5], [0.0, 0.0, 1.0]]
     ) @ pixel_fraction_map((cols, rows), (x0, y0, x1, y1))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from langslice.runtime import executor
 from langslice.runtime.slots import gpu_slots, on_gpu
 
 __all__ = [
@@ -59,5 +60,14 @@ def torch_device(option: str) -> Any:
 def parallel_fits(device: str = AUTO) -> int:
     """How many sections an engine call fits together on threads: the GPU's slots on a GPU, each
     thread taking one, so one fit's CPU work runs while another's waits on the GPU; one at a time
-    without a GPU, where a fit's own threads already take the cores."""
-    return gpu_slots() if on_gpu(resolve_device(device)) else 1
+    without a GPU, where a fit's own threads already take the cores.
+
+    Where the engine service runs the fits, the GPU and its slots are the service's
+    (:func:`langslice.runtime.executor.service_gpu`), and the calling process neither loads
+    torch nor opens the GPU to count."""
+    there = executor.service_gpu()
+    if there is None:
+        return gpu_slots() if on_gpu(resolve_device(device)) else 1
+    if device == AUTO:
+        return there.slots if there.seen else 1
+    return there.slots if on_gpu(device) else 1

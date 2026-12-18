@@ -12,7 +12,13 @@ from typing import Any, cast
 import numpy as np
 from scipy.ndimage import map_coordinates, spline_filter, spline_filter1d
 
-from langslice.core.atlas.disk_cache import cached_volume
+from langslice.core.atlas.disk_cache import (
+    Allocate,
+    built_volume,
+    cached_volume,
+    filled,
+    unique_values,
+)
 from langslice.core.atlas.images import atlas_volume, image_token
 from langslice.runtime.machine import gpu_scaled, io_threads, memory_scaled
 
@@ -64,13 +70,15 @@ def image_volume(atlas: Any, kind: str) -> np.ndarray:
         hit = _volume_cache.get(key)
         if hit is None:
 
-            def build() -> np.ndarray:
-                if kind == ANNOTATION:
-                    return np.ascontiguousarray(atlas.annotation, dtype=np.float32)
-                raw = atlas_volume(atlas, kind)
-                return np.ascontiguousarray(raw, dtype=np.float32)
+            def build(allocate: Allocate) -> np.ndarray:
+                raw = np.asarray(
+                    atlas.annotation if kind == ANNOTATION else atlas_volume(atlas, kind)
+                )
+                if raw.dtype == np.float32 and raw.flags.c_contiguous:
+                    return raw
+                return filled(allocate(raw.shape, np.float32), raw)
 
-            hit = build() if token else cached_volume(atlas, f"{kind}_float32", build)
+            hit = build(np.empty) if token else built_volume(atlas, f"{kind}_float32", build)
             _volume_cache[key] = hit
             while len(_volume_cache) > memory_scaled(VOLUME_CACHE_BASE):
                 del _volume_cache[next(iter(_volume_cache))]
@@ -78,12 +86,20 @@ def image_volume(atlas: Any, kind: str) -> np.ndarray:
 
 
 def image_peak(atlas: Any, kind: str) -> float:
-    """The brightest voxel of the atlas image *kind*, cached per atlas."""
-    key = atlas_key(_peak_cache, _volume_lock, atlas, kind, image_token(atlas, kind))
+    """The brightest voxel of the atlas image *kind*, cached per atlas in memory and on disk,
+    so one process reads the whole volume for it and the others read one number."""
+    token = image_token(atlas, kind)
+    key = atlas_key(_peak_cache, _volume_lock, atlas, kind, token)
     with _volume_lock:
         hit = _peak_cache.get(key)
         if hit is None:
-            hit = _peak_cache[key] = float(np.max(image_volume(atlas, kind), initial=0.0))
+
+            def measured() -> np.ndarray:
+                peak = np.max(image_volume(atlas, kind), initial=0.0)
+                return np.array([peak], dtype=np.float64)
+
+            held = measured() if token else cached_volume(atlas, f"{kind}_peak", measured)
+            hit = _peak_cache[key] = float(held[0])
     return hit
 
 
@@ -101,22 +117,28 @@ def filtered_volume(atlas: Any, kind: str, order: int) -> np.ndarray:
         hit = _filtered_cache.get(key)
         if hit is None:
 
-            def build() -> np.ndarray:
-                return _spline_filter_threaded(image_volume(atlas, kind), order)
+            def build(allocate: Allocate) -> np.ndarray:
+                return _spline_filter_threaded(image_volume(atlas, kind), order, allocate)
 
-            hit = build() if token else cached_volume(atlas, f"{kind}_spline{int(order)}", build)
+            name = f"{kind}_spline{int(order)}"
+            hit = build(np.empty) if token else built_volume(atlas, name, build)
             _filtered_cache[key] = hit
             while len(_filtered_cache) > memory_scaled(FILTERED_CACHE_BASE):
                 del _filtered_cache[next(iter(_filtered_cache))]
     return hit
 
 
-def _spline_filter_threaded(vol: np.ndarray, order: int) -> np.ndarray:
-    """``spline_filter(vol, order, mode="constant")`` in float32, the same values, threaded."""
+def _spline_filter_threaded(
+    vol: np.ndarray, order: int, allocate: Allocate = np.empty
+) -> np.ndarray:
+    """``spline_filter(vol, order, mode="constant")`` in float32, the same values, threaded,
+    made in the array *allocate* gives."""
     workers = io_threads()
+    out = allocate(vol.shape, np.float32)
     if workers == 1 or vol.ndim != 3:
-        return spline_filter(vol, order=order, mode="constant", output=cast(Any, np.float32))
-    out = np.array(vol, dtype=np.float32, copy=True)
+        spline_filter(vol, order=order, mode="constant", output=cast(Any, out))
+        return out
+    filled(out, vol)
     with ThreadPoolExecutor(workers) as pool:
         for axis in range(out.ndim):
             across = 1 if axis == 0 else 0
@@ -150,17 +172,16 @@ def compact_annotation(atlas: Any) -> tuple[np.ndarray, np.ndarray]:
         hit = _annotation_index_cache.get(key)
         if hit is not None:
             return hit
-        ids = cached_volume(
-            atlas, "annotation_ids", lambda: np.unique(np.asarray(atlas.annotation))
-        )
+        ids = cached_volume(atlas, "annotation_ids", lambda: unique_values(atlas.annotation))
 
-        def dense() -> np.ndarray:
+        def dense(allocate: Allocate) -> np.ndarray:
             dtype = np.uint16 if len(ids) <= np.iinfo(np.uint16).max + 1 else np.uint32
             lookup = np.zeros(int(ids.max()) + 1, dtype=dtype)
             lookup[ids] = np.arange(len(ids), dtype=dtype)
-            return lookup[np.asarray(atlas.annotation)]
+            annotation = np.asarray(atlas.annotation)
+            return filled(allocate(annotation.shape, dtype), annotation, lookup.__getitem__)
 
-        index = cached_volume(atlas, "annotation_index", dense)
+        index = built_volume(atlas, "annotation_index", dense)
         hit = (np.asarray(ids), index)
         _annotation_index_cache[key] = hit
         while len(_annotation_index_cache) > memory_scaled(ANNOTATION_INDEX_CACHE_BASE):

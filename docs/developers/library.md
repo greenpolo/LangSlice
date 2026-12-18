@@ -573,7 +573,10 @@ When it starts, it removes earlier calls' folders, oldest first, past 4 GiB in
 all, sparing any written to in the last six hours.
 `register` with a FireANTs method sends a call's sections to
 the engine service together, as many at once as the GPU has slots, so one
-call over the whole stack is the quick way to fit it.
+call over the whole stack is the quick way to fit it. The count is the
+service's: its address file says whether torch sees a GPU there and the
+GPU's slots, so a script whose fits run in the service loads no torch and
+opens no GPU of its own to count them.
 `langslice.map_folds(xy, mask=None)` measures a pixel map of your
 own (`fold_fraction`, where it turns over, as a deformation's record counts
 it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
@@ -1019,9 +1022,13 @@ transform maps fixed points to moving points (ITK's convention):
      A fit runs on eight threads; where the cores hold two or more such fits
      (`LANGSLICE_CPU_CORES`, sixteen or more), each runs in a kept worker
      process and a call's sections are fitted that many at once, as far as
-     each worker beside the first has 1.1 GiB of memory free when the call
+     each worker beside the first has 0.3 GiB of memory free when the call
      starts (`at_once=` says otherwise), in turn in the calling process
-     elsewhere;
+     elsewhere. Elastix loads ITK without PyTorch or xarray where the process
+     has not imported them: `itk`'s own functions (`itk.median_image_filter`
+     and the like) then read a tensor or a `DataArray` as a plain array for
+     the rest of the process, so a script that hands them one imports
+     `torch` or `xarray` before its first Elastix fit;
    - `ElastixBSplineRegistration(grid_spacing_um=400, bending_weight=1.0,
      resolutions=3, iterations=500, parameters=None)`, the bending energy
      penalty unless `regularizer` names another of Elastix's penalties;
