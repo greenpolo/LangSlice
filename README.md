@@ -1,5 +1,7 @@
 <p align="center">
-  <img alt="LangSlice. Agentic registration of brain slices. A coronal mouse section: the left half is the DAPI image with its atlas region borders in pink, the right half is drawn in text characters with region names such as CA1, TH and STR" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/banner.png" width="820">
+  <img alt="LangSlice. Agentic registration of brain slices. A horizontal mouse section, olfactory bulb at the top: the left half is the DAPI image, the right half is drawn in text characters" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/banner_horizontal.png" width="820">
+  <br>
+  <sub>DAPI: Barkasi, Oviedo et al., <a href="https://doi.org/10.6019/S-BIAD2957">BioImage Archive S-BIAD2957</a>, CC BY 4.0.</sub>
 </p>
 
 <p align="center">
