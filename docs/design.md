@@ -12,10 +12,11 @@ looking, zooming, status and submit remain as tools. On one rat brain, an agent
 scripting freely scored 358 µm against the human registration; the same model
 limited to one tool call at a time scored 756 to 898 µm (our tests, December
 2026). Code loops over sections, keeps its results and combines calls; a tool
-call does one thing. Across 17 models, code actions beat JSON tool calls by up
-to 20% in success rate[^codeact]. Models are better at writing code that calls
-an MCP server than at calling it directly[^code-mode], and the code spends far
-fewer tokens[^mcp-code].
+does what its author decided in advance it could do[^unhobbling]. Across 17
+models, code actions beat JSON tool calls by up to 20% in success
+rate[^codeact]. Models are better at writing code that calls an MCP server than
+at calling it directly[^code-mode], and the code spends far fewer
+tokens[^mcp-code].
 
 ## The agent has a workspace
 
@@ -32,14 +33,14 @@ rewriting its own code, from 20% to 50% on SWE-bench[^dgm].
 
 Each step of the library is a call of its own, every parameter is exposed, and
 nothing masks or preprocesses unless the agent asks. When a step fails, the
-agent changes that step. We do not tune the library to failures we have seen: a
-fix for one stain is a rule the next agent has to fight. The prompt gives the
-goal and a few principles, a map rather than a manual[^harness-eng], and no time
-limit: given thirty minutes, one model spent all of them at twice the cost with
-no better result, and another stopped early (our tests, one brain). Built-in
-knowledge loses to general methods as models improve[^bitter], and every part of
-a harness encodes an assumption about what the model cannot do on its
-own[^harness].
+agent changes that step. We do not tune the library to failures we have
+seen[^rethinking]: a fix for one stain is a rule the next agent has to fight.
+The prompt gives the goal and a few principles, not
+steps[^unhobbling][^harness-eng], and no time limit: given thirty minutes, one
+model spent all of them at twice the cost with no better result, and another
+stopped early (our tests, one brain). Built-in knowledge loses to general
+methods as models improve[^bitter], and every part of a harness encodes an
+assumption about what the model cannot do on its own[^harness].
 
 ## Judged by eye
 
@@ -101,6 +102,12 @@ badly, and picks.
 [^harness-eng]: Lopopolo R. Harness engineering: leveraging Codex in an
     agent-first world. OpenAI (2026).
     <https://openai.com/index/harness-engineering/>
+
+[^unhobbling]: Martin L. Unhobbling agent harnesses. Anthropic (2026).
+    <https://claude.dev/blog/unhobbling-agent-harnesses/>
+
+[^rethinking]: Hallie L. Rethinking Claude Code best practices. Anthropic
+    (2026). <https://claude.dev/blog/rethinking-claude-code-best-practices/>
 
 [^bitter]: Sutton R. The bitter lesson (2019).
     <http://www.incompleteideas.net/IncIdeas/BitterLesson.html>
