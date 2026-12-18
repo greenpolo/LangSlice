@@ -4,7 +4,9 @@ import { commonPrefix } from '../ui/names';
 // its own place (computed here, not by the page's flow), so on a new focus a section
 // still shown glides and resizes to its new place, a new one arrives where it will stay
 // and a gone one fades where it was: nothing rises from below, and a complete swap is a
-// crossfade, never an empty stage.
+// crossfade, never an empty stage. A gone tile drops beneath the tiles shown as it starts
+// to fade: its picture is opaque paper, so over an arriving tile it would hide every part
+// of it but the gaps between the gone tiles.
 //
 // `useDirector` decides what is shown and when: it holds each focus at least DWELL_MS (a
 // grid DECK_DWELL_MS) and shows the next once its pictures are fetched and decoded (at
@@ -31,15 +33,20 @@ const ASPECT = 1.35;
 // From this many tiles an entrance is opacity and scale only (many blur filters cost).
 const MANY = 12;
 // The words' regions are outlined on this many tiles at most: on a grid they are too small.
-const REGION_TILES = 6;
+export const REGION_TILES = 6;
 
-export type Box = { width: number; height: number };
+// What a box's left edge gives to something else (the agent's code and words): no picture
+// goes left of *right* between *top* and *bottom*.
+export type Inset = { top: number; bottom: number; right: number };
+export type Box = { width: number; height: number; taken?: Inset[] };
 type Place = { x: number; y: number };
 type Geometry = { cols: number; width: number; height: number; edge: number; named: boolean; places: Place[] };
 
 // Where n pictures go in the box: one row up to three (in a box wider than tall), else
 // the columns that make them largest; each row centred, the whole block centred.
 export function geometry(n: number, box: Box, aspect = ASPECT): Geometry {
+  const around = box.taken?.length ? aroundTaken(n, box, box.taken, aspect) : null;
+  if (around) return around;
   const width = Math.min(box.width, STAGE_MAX_W), height = box.height;
   const named = n <= 6;
   let best = { cols: 1, w: 0 };
@@ -65,6 +72,64 @@ export function geometry(n: number, box: Box, aspect = ASPECT): Geometry {
     places.push({ x: Math.round(left + (i % best.cols) * (w + GAP)), y: Math.round(top + line * (tileH + GAP)) });
   }
   return { cols: best.cols, width: w, height: h, edge: snapEdge(Math.max(w, h)), named, places };
+}
+
+// Where n pictures go in a box whose left edge is partly taken: one grid of columns across
+// the box, a row beside something taken keeping only the columns right of it; the largest
+// pictures whose rows hold them all, filled in reading order so only the last row is short
+// (it is centred in its columns). The block is centred as far as the taken edges allow.
+function aroundTaken(n: number, box: Box, taken: Inset[], aspect: number): Geometry | null {
+  const named = n <= 6;
+  const width = Math.min(box.width, STAGE_MAX_W), height = box.height;
+  const nameH = named ? NAME_H : 0;
+  const rowsAt = (w: number, shift: number) => {
+    const tileH = Math.floor(w / aspect) + nameH;
+    const cols = Math.max(1, Math.floor((width + GAP) / (w + GAP)));
+    const x0 = (width - (cols * (w + GAP) - GAP)) / 2;
+    const rows: { y: number; from: number; first: number; cap: number }[] = [];
+    for (let y = shift; y + tileH <= height; y += tileH + GAP) {
+      const from = Math.max(0, ...taken.filter(t => y < t.bottom && y + tileH > t.top).map(t => t.right));
+      const first = Math.max(0, Math.ceil((from - x0) / (w + GAP) - 1e-6));
+      rows.push({ y, from, first, cap: Math.max(0, cols - first) });
+    }
+    return { cols, x0, rows };
+  };
+  const total = (rows: { cap: number }[]) => rows.reduce((sum, row) => sum + row.cap, 0);
+  const holds = (w: number) => total(rowsAt(w, 0).rows) >= n;
+  let lo = 40, hi = Math.floor(Math.min(width, (height - nameH) * aspect));
+  if (n < 1 || hi < lo || !holds(lo)) return null;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (holds(mid)) lo = mid; else hi = mid;
+  }
+  const w = holds(hi) ? hi : lo;
+  const h = Math.floor(w / aspect), tileH = h + nameH;
+  const fill = (shift: number) => {
+    const { cols, x0, rows } = rowsAt(w, shift);
+    const places: (Place & { from: number })[] = [];
+    let left = n;
+    for (const row of rows) {
+      if (left <= 0) break;
+      const take = Math.min(row.cap, left);
+      if (!take) continue;
+      const start = take < row.cap && take === left ? row.first + (row.cap - take) / 2 : row.first;
+      for (let i = 0; i < take; i++) places.push({ x: x0 + (start + i) * (w + GAP), y: row.y, from: row.from });
+      left -= take;
+    }
+    return { cols, places: left > 0 ? null : places };
+  };
+  const top = fill(0).places;
+  if (!top) return null;
+  const used = top[top.length - 1].y + tileH;
+  let shift = Math.max(0, Math.floor((height - used) / 2));
+  let laid = fill(shift);
+  while (shift > 0 && !laid.places) { shift = Math.max(0, shift - 4); laid = fill(shift); }
+  const placed = laid.places ?? top;
+  const minX = Math.min(...placed.map(p => p.x)), maxX = Math.max(...placed.map(p => p.x)) + w;
+  const lowest = Math.max(...placed.map(p => p.from - p.x)), highest = width - maxX;
+  const dx = Math.min(highest, Math.max(lowest, (width - maxX - minX) / 2));
+  const places = placed.map(p => ({ x: Math.round(p.x + dx), y: Math.round(p.y) }));
+  return { cols: laid.cols, width: w, height: h, edge: snapEdge(Math.max(w, h)), named, places };
 }
 
 export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
@@ -98,9 +163,9 @@ export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
               onKeyDown={e => {
                 if (pick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); }
               }}
-              initial={many ? { opacity: 0, scale: 0.96 } : { opacity: 0, scale: 0.97, filter: 'blur(2px)' }}
-              animate={many ? { opacity: 1, scale: 1 } : { opacity: 1, scale: 1, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, transition: { duration: DUR.enter, ease: EASE_IN_OUT } }}
+              initial={many ? { opacity: 0, scale: 0.96, zIndex: 1 } : { opacity: 0, scale: 0.97, filter: 'blur(2px)', zIndex: 1 }}
+              animate={many ? { opacity: 1, scale: 1, zIndex: 1 } : { opacity: 1, scale: 1, filter: 'blur(0px)', zIndex: 1 }}
+              exit={{ opacity: 0, zIndex: 0, transition: { duration: DUR.enter, ease: EASE_IN_OUT, zIndex: { duration: 0 } } }}
               transition={{
                 layout: LAYOUT_SPRING,
                 default: {

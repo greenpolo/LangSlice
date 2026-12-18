@@ -18,15 +18,18 @@
   background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 62%, transparent), color-mix(in srgb, var(--panel) 44%, transparent));
   backdrop-filter: blur(26px) saturate(170%); -webkit-backdrop-filter: blur(26px) saturate(170%);
   border: 1px solid color-mix(in srgb, var(--name) 16%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 20%, transparent), 0 30px 80px rgb(0 0 0 / 0.42);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 20%, transparent), var(--glass-shadow);
 }
-.glass-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 10px 14px 10px 10px;
+/* A call's head and code each sit in one grid cell, so a new call's crossfade over the last. */
+.glass-top { display: grid; grid-template-columns: minmax(0, 1fr); padding: 10px 14px 10px 10px;
   border-bottom: 1px solid color-mix(in srgb, var(--name) 9%, transparent); }
+.glass-head { grid-area: 1 / 1; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.glass-body { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; overflow: hidden; }
 .glass-tab { padding: 4px 10px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--name) 8%, transparent);
   color: var(--name); font-size: var(--size-sm); font-weight: var(--weight-strong); }
 .glass-state { color: var(--muted); font-size: var(--size-xs); font-variant-numeric: tabular-nums; }
 .glass-state.failed { color: var(--failed); }
-.glass-code { margin: 0; padding: 12px 18px; overflow: hidden; font: 11.5px/1.62 var(--mono); color: var(--name);
+.glass-code { grid-area: 1 / 1; min-height: 0; margin: 0; padding: 12px 18px; overflow: hidden; font: 11.5px/1.62 var(--mono); color: var(--name);
   white-space: pre-wrap; overflow-wrap: anywhere;
   -webkit-mask-image: linear-gradient(#000 86%, transparent); mask-image: linear-gradient(#000 86%, transparent); }
 .code-line { display: block; padding-left: 2.2em; text-indent: -2.2em; opacity: 0; animation: code-in var(--dur-enter) var(--ease-out) forwards; }
@@ -35,19 +38,20 @@
 .code-line.hunk { color: var(--faint); }
 @keyframes code-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 .tok-k { color: var(--lavender); } .tok-s { color: var(--green); } .tok-c { color: var(--faint); } .tok-n { color: var(--violet); }
-.glass-bar { height: 2px; overflow: hidden; background: color-mix(in srgb, var(--name) 6%, transparent); }
+.glass-bar { margin: 0 20px; height: 2px; overflow: hidden; background: color-mix(in srgb, var(--name) 6%, transparent); }
 .glass-bar i { display: block; width: 30%; height: 100%; background: var(--running); animation: sweep 1.4s var(--ease-out) infinite; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
 /* The agent's voice: its latest words, what it is doing, what runs behind it. */
 .voice { position: absolute; left: var(--space-5); bottom: var(--space-4); z-index: 4; display: grid;
-  grid-template-columns: 34px minmax(0, 560px); column-gap: var(--space-3); row-gap: 7px; pointer-events: none; }
+  grid-template-columns: 34px minmax(0, 460px); column-gap: var(--space-3); row-gap: 7px; pointer-events: none; }
 .voice > * { pointer-events: auto; }
-.voice-mark { grid-row: 1; align-self: end; width: 34px; height: 34px; padding: 6px; border-radius: 50%;
+.voice-mark { grid-row: 1; align-self: end; box-sizing: border-box; width: 34px; height: 34px; padding: 4px; border-radius: 50%;
   background: var(--panel); border: 1px solid var(--line); }
 .bubble { grid-column: 2; grid-row: 1; margin: 0; padding: 13px 18px 12px; border-radius: 20px 20px 20px 6px; transform-origin: 0 100%;
   background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line);
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.28); font: var(--size-xl)/1.5 var(--serif); color: var(--name); }
+  box-shadow: var(--bubble-shadow); font: var(--size-xl)/1.5 var(--serif); color: var(--name); }
+.bubble-model { display: block; margin-bottom: 4px; font: var(--weight-strong) var(--size-xs)/1.3 var(--sans); color: var(--muted); }
 .bubble-words { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .bubble-age { display: block; margin-top: 3px; font: var(--size-xs)/1.3 var(--sans); color: var(--faint); }
 .doing-line { grid-column: 2; margin: 0; display: flex; align-items: center; gap: 10px; padding-left: 6px; min-height: 20px;
@@ -123,18 +127,21 @@
 /* The sections the agent works on, drawn live; they make room for the editor. */
 .agent-sections { position: absolute; }
 
-/* The pictures the agent looked at itself, waiting at the bottom right. */
-.seen-tray { position: absolute; right: var(--space-5); bottom: var(--space-4); z-index: 4; display: grid; gap: 6px; justify-items: start;
-  padding: 6px 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--muted);
-  font: inherit; font-size: var(--size-xs); cursor: zoom-in; box-shadow: 0 10px 28px -18px rgb(0 0 0 / .5);
+/* The pictures the agent looked at itself: a button under its words. */
+.seen-button { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px 0 3px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: var(--size-xs); cursor: zoom-in;
   transition: border-color var(--dur-quick) var(--ease-out), color var(--dur-quick) var(--ease-out); }
-.seen-tray:hover { border-color: var(--tract); color: var(--name); }
-.seen-tray:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.seen-tray-picture { position: relative; display: block; width: 172px; height: 112px; overflow: hidden; border-radius: var(--radius-sm); background: var(--picture); }
-.seen-tray-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.seen-tray-count { position: absolute; right: 6px; bottom: 6px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px;
-  background: rgb(0 0 0 / .64); color: #fff; font-size: var(--size-xs); line-height: 20px; text-align: center; }
-.seen-tray-label { padding: 0 2px; }
+.seen-button:hover { border-color: var(--tract); color: var(--name); }
+.seen-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.seen-button-picture { position: relative; width: 30px; height: 20px; overflow: hidden; border-radius: 999px; background: var(--picture); }
+.seen-button-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.seen-button-count { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; margin-right: -4px;
+  background: var(--wash); color: var(--name); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* The regions the words name: marked in the words in the colour they are outlined in. */
+.said-region { background: none; color: inherit; text-decoration: underline 2px var(--lavender); text-underline-offset: 3px; }
+.bubble-key { display: flex; align-items: center; gap: 7px; margin-top: 6px; font: var(--size-xs)/1.35 var(--sans); color: var(--muted); }
+.key-ring { flex: none; width: 13px; height: 9px; border-radius: 50%; border: 2px solid var(--lavender); }
 
 /* One section taken: deep zoom with its borders and names. */
 .taken-section { position: absolute; left: 32px; right: 32px; top: 64px; bottom: 24px; display: flex; flex-direction: column; gap: var(--space-2); }

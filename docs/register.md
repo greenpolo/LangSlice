@@ -167,7 +167,7 @@ your agent.
 **Run** shows what each agent is doing.
 
 ```{image} img/window/run-finished.webp
-:alt: The Run page of a finished project with two agents: agent-a and agent-b to choose from at the top left, the sections agent-a worked on last with their atlas borders, its latest words in a bubble with Submitted under it, the pictures it looked at in a tray at the bottom right, and the Placed, Aligned and Warped bars of its brains Mouse-01 and Mouse-02 along the foot.
+:alt: The Run page of a finished project with two agents: agent-a and agent-b to choose from at the top left, the sections agent-a worked on last with their atlas borders, its latest words in a bubble with Submitted under it and a What it looked at button below, and the Placed, Aligned and Warped bars of its brains Mouse-01 and Mouse-02 along the foot.
 :class: ls-shot
 :width: 100%
 ```

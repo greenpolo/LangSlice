@@ -4,7 +4,9 @@
 // over the one before and fades in while the old one stays, so the tissue is seen
 // settling into its outline; then the old set goes. A damage mark the agent has just made
 // is drawn in by a diagonal wipe. The parts are drawn on canvases, contained and centred,
-// again whenever the box changes size; the borders are a canvas of their own so a fit can
+// again whenever the box changes size (its layout size: a tile gliding to a new size is
+// scaled while it moves, and a canvas drawn at that size would stay squeezed); the borders
+// are a canvas of their own so a fit can
 // make them breathe over still tissue (stage/Act.tsx sets the class).
 import { motion } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -86,9 +88,9 @@ export function Canvas({ img, className }: { img: HTMLImageElement; className: s
   useLayoutEffect(() => {
     const canvas = ref.current!;
     const draw = () => {
-      const box = canvas.parentElement!.getBoundingClientRect();
+      const parent = canvas.parentElement!;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const w = Math.max(1, Math.round(box.width * dpr)), h = Math.max(1, Math.round(box.height * dpr));
+      const w = Math.max(1, Math.round(parent.clientWidth * dpr)), h = Math.max(1, Math.round(parent.clientHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       const ctx = canvas.getContext('2d')!;
       ctx.clearRect(0, 0, w, h);

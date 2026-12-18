@@ -57,6 +57,9 @@
   --stage-line: var(--tract);
   --stage-focus: var(--focus);
 
+  --glass-shadow: 0 30px 80px rgb(0 0 0 / 0.34);
+  --bubble-shadow: 0 12px 40px rgb(0 0 0 / 0.22);
+
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", "Helvetica Neue",
     Roboto, Arial, sans-serif;
   --serif: "Sitka Text", "Iowan Old Style", Charter, "Bitstream Charter", Cambria, Georgia, serif;

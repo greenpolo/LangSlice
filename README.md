@@ -76,7 +76,7 @@ for setup, visual review and leaving comments for your agent; your agent can
 drive everything in it, or you can do it by hand.
 
 <p align="center">
-  <img alt="The LangSlice window's Run tab: the script the agent is running in a code panel, the five sagittal mouse sections it is warping with their atlas borders, its latest words in a bubble, the pictures it looked at in a tray, and each brain's Placed, Aligned and Warped bars" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/img/window/run.webp" width="780">
+  <img alt="The LangSlice window's Run tab: the script the agent is running in a code panel, the five sagittal mouse sections it is warping with their atlas borders and the regions its words name outlined, its latest words in a bubble listing those regions, a button with the pictures it looked at, and each brain's Placed, Aligned and Warped bars" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/img/window/run.webp" width="780">
 </p>
 
 The [Tutorial](https://langslice.readthedocs.io/en/latest/register.html) walks through a project.
