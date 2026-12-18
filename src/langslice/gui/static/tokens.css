@@ -57,8 +57,8 @@
   --stage-line: var(--tract);
   --stage-focus: var(--focus);
 
-  --glass-shadow: 0 24px 64px rgb(0 0 0 / 0.34);
-  --bubble-shadow: 0 10px 32px rgb(0 0 0 / 0.24);
+  --glass-shadow: 0 30px 80px rgb(0 0 0 / 0.34);
+  --bubble-shadow: 0 12px 40px rgb(0 0 0 / 0.22);
 
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", "Helvetica Neue",
     Roboto, Arial, sans-serif;
@@ -119,8 +119,6 @@
   --stage-text: #68686d;
   --stage-line: #b4b4af;
   --stage-focus: #4f5bb5;
-  --glass-shadow: 0 18px 50px rgb(24 24 40 / 0.2);
-  --bubble-shadow: 0 9px 28px rgb(24 24 40 / 0.15);
 }
 
 html {
