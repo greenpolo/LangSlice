@@ -429,7 +429,7 @@ def _shown_render(
     """The render a window spanning *span* of the canvas is drawn from."""
     render_edge = int(math.ceil(edge / span))
     if render_edge > PREVIEW_LONG_EDGE:
-        render_edge = min(render_edge, max(ws.working_source(record.id)[0].size))
+        render_edge = min(render_edge, max(ws.working_size(record.id)[0]))
     return shown_section(
         ws,
         record,
@@ -789,9 +789,9 @@ def _file_detail(
             on_file = AffineTransform(turn).inverse().transform_points(np.stack([x, y], axis=-1))
             ux, uy = on_file[..., 0], on_file[..., 1]
             width, height = (size[1], size[0]) if int(record.rotation_deg) % 180 else size
-            source, _factor = ws.working_source(record.id)
-            wx = (ux + 0.5) * source.size[0] / float(width) - 0.5
-            wy = (uy + 0.5) * source.size[1] / float(height) - 0.5
+            working, _factor = ws.working_size(record.id)
+            wx = (ux + 0.5) * working[0] / float(width) - 0.5
+            wy = (uy + 0.5) * working[1] / float(height) - 0.5
             found = native.section_pixels(ws, record, look, wx, wy)
         except IMAGE_FAILURES:
             logger.warning(
