@@ -144,7 +144,10 @@ ZOOM = ToolDescription(
             str,
             "",
             'Atlas acronym/id (descendants included; "X:left"/"X:right" = one hemisphere '
-            "of the animal). "
+            "of the animal, on either side of the picture as the placement turns it; "
+            '"X:shown_left"/'
+            '"X:shown_right" or "X:shown_top"/"X:shown_bottom" = that half as the section\'s '
+            "picture shows it). "
             "Overlay only; draws only its border.",
         ),
         "resolution": PICTURE_SIZE,
