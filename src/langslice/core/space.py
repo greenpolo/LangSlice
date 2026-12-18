@@ -1,3 +1,5 @@
+import contextlib
+import weakref
 from dataclasses import dataclass
 from typing import Literal
 
@@ -53,7 +55,28 @@ def _resolution3d_um(resolution: object) -> tuple[float, float, float]:
     return float(resolution[0]), float(resolution[1]), float(resolution[2])
 
 
+_context_cache: weakref.WeakKeyDictionary[object, AtlasSpaceContext] = weakref.WeakKeyDictionary()
+
+
 def atlas_space_context(atlas: object) -> AtlasSpaceContext:
+    """The axes, shape and resolution of *atlas*, worked out once for an atlas object.
+
+    The shape is the template's, and a BrainGlobe atlas's template is a file opened at each
+    read, while one picture asks for the context some thirty times. The context is kept while
+    the atlas object lives; an object that cannot be a weak key is asked every time.
+    ``ValueError`` for an atlas whose anterior-posterior axis does not run anterior to
+    posterior.
+    """
+    try:
+        return _context_cache[atlas]
+    except (KeyError, TypeError):
+        context = _space_context(atlas)
+    with contextlib.suppress(TypeError):
+        _context_cache[atlas] = context
+    return context
+
+
+def _space_context(atlas: object) -> AtlasSpaceContext:
     atlas_name = str(getattr(atlas, "atlas_name", "unknown"))
     orientation = str(getattr(atlas, "orientation", ""))
     shape = _shape3d(getattr(atlas, "template", None))
