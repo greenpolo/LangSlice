@@ -233,8 +233,24 @@ def capturing_graph() -> Generator[None, None, None]:
 
     Freeing GPU memory waits on the whole GPU, and a stream another thread is capturing cannot be
     waited on: the free fails and the capture is lost. :func:`release_cached_gpu_memory` waits
-    for a capture to end, and a capture for a release.
+    for a capture to end, and a capture for a release; :func:`making_fft_plans` likewise.
     """
+    with _GRAPH_CAPTURE:
+        yield
+
+
+@contextlib.contextmanager
+def making_fft_plans(device: object = GPU_DEVICE) -> Generator[None, None, None]:
+    """Hold while this thread runs an FFT of a size *device* (a GPU) may not have run before.
+
+    cuFFT makes a plan at the first FFT of each size and keeps it for the process. Making one
+    while another thread captures a CUDA graph fails (``CUFFT_INTERNAL_ERROR``) and the capture
+    is lost with it, so this waits for a capture to end, and a capture for this
+    (:func:`capturing_graph`). On the CPU there is nothing to wait for.
+    """
+    if not on_gpu(device):
+        yield
+        return
     with _GRAPH_CAPTURE:
         yield
 
