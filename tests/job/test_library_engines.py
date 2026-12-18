@@ -233,8 +233,8 @@ def test_lddmm_through_the_stages_bends_nearer_the_truth_and_a_zero_taper_keeps_
         (15, 64.0, 1),
         (16, 64.0, 2),
         (32, 64.0, 4),
-        (32, 2.0, 3),
-        (32, 0.5, 1),
+        (32, 0.7, 3),
+        (32, 0.2, 1),
         (16, None, 1),
     ],
 )
