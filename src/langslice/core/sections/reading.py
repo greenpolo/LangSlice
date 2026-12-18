@@ -328,22 +328,45 @@ def working_size(
     Read from the header of a TIFF, PNG or JPEG; None for anything else.
     """
     try:
-        size: tuple[int, int] | None = None
-        full_width = 0
-        if Path(path).suffix.lower() in (".tif", ".tiff"):
-            size, full_width = _tiff_level_size(path, min_edge)
-        if size is None:
-            with Image.open(path) as handle:
-                full_width = handle.size[0]
-                if handle.format == "JPEG":
-                    handle.draft("RGB", (max_edge, max_edge))
-                size = (int(handle.size[0]), int(handle.size[1]))
-        if max(size) > max_edge:
-            scale = max_edge / float(max(size))
-            size = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
-        return size, full_width / float(size[0])
+        size, full_width = _decoded_size(path, min_edge, max_edge)
     except IMAGE_FAILURES:
         return None
+    if max(size) > max_edge:
+        scale = max_edge / float(max(size))
+        size = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
+    return size, full_width / float(size[0])
+
+
+def decoded_pixels(
+    path: str | Path,
+    *,
+    min_edge: int = WORKING_MIN_EDGE,
+    max_edge: int = WORKING_MAX_EDGE,
+) -> int | None:
+    """How many pixels :func:`read_working_image` decodes of *path* before it downsamples them:
+    a pyramid level's, a JPEG's at its draft scale, else the whole file's. Read from the header
+    of a TIFF, PNG or JPEG; None for anything else.
+    """
+    try:
+        (width, height), _full_width = _decoded_size(path, min_edge, max_edge)
+    except IMAGE_FAILURES:
+        return None
+    return width * height
+
+
+def _decoded_size(path: str | Path, min_edge: int, max_edge: int) -> tuple[tuple[int, int], int]:
+    """``((width, height), full width)`` of what :func:`read_working_image` decodes of *path*."""
+    size: tuple[int, int] | None = None
+    full_width = 0
+    if Path(path).suffix.lower() in (".tif", ".tiff"):
+        size, full_width = _tiff_level_size(path, min_edge)
+    if size is None:
+        with Image.open(path) as handle:
+            full_width = handle.size[0]
+            if handle.format == "JPEG":
+                handle.draft("RGB", (max_edge, max_edge))
+            size = (int(handle.size[0]), int(handle.size[1]))
+    return size, full_width
 
 
 def _tiff_level_size(path: str | Path, min_edge: int) -> tuple[tuple[int, int] | None, int]:
