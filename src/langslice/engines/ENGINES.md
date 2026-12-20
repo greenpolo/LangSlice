@@ -42,7 +42,8 @@ helps the local fits (Elastix, FireANTs, STalign) more than SPOmiAlign.
 
 Before every `register` call, LangSlice says on standard error what the call will cost on this
 computer: the time of a fit and of the call, and the RAM and GPU memory a fit adds, from a short
-trial of the method on the first section or from earlier fits of the same method and settings.
+trial of the method on the first section or from earlier fits of the same method (its own settings
+first).
 It refuses a call estimated at more than an hour, or a fit that needs more RAM than is free,
 before any fit runs; to run it anyway, call it inside
 `with langslice.engines.allow_long_fits():`. `langslice.engines.estimate(sections, method, ...)`

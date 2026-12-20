@@ -1,8 +1,8 @@
 """A fit call is estimated before it runs: a trial of the method cut short gives the time of a
-fit and the memory it adds, kept for later calls; a call's real fits refine it; a call
-estimated past the limit is refused before any fit runs, unless the caller allows it. These
-fits take under a second, so the trial is told to stop once its lengths differ by a tenth of a
-second, not half of one."""
+fit and the memory it adds, kept for later calls; a call's real fits refine it, and both serve
+the method's other settings until those have their own; a call estimated past the limit is
+refused before any fit runs, unless the caller allows it. These fits take under a second, so
+the trial is told to stop once its lengths differ by a tenth of a second, not half of one."""
 
 from __future__ import annotations
 
@@ -97,6 +97,8 @@ def test_an_estimate_comes_from_a_trial_then_from_the_kept_trial_then_from_real_
         assert seen.fit_s == pytest.approx(method.true_s, rel=0.25)
         longer = engines.estimate(sections, dataclasses.replace(method, iterations=(800, 400)))
         assert longer is not None and longer.source == "an earlier trial"
+        other = engines.estimate(sections, dataclasses.replace(method, fixed_s=0.06), at_once=1)
+        assert other is not None and other.source == "earlier fits with other settings"
 
 
 def test_a_call_estimated_past_the_limit_is_refused_before_any_fit_runs(

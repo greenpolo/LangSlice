@@ -46,27 +46,29 @@ class EstimateRules:
     only a first call pays (loading code and models, starting the GPU) stays out of the times.
     It then runs at *first_fraction* and on at twice the last (as many times as it takes to run
     more iterations than the last), timed, until the last two lengths differ by
-    *least_difference_s* (the iterations' share stands out of the timing's noise), one reaches
-    *most_fraction*, or the timed lengths have taken *most_trial_s* together (the estimate is
-    rougher then, and the trial stays cheap). Last, when the call runs fits together, the warm-up
-    and then the longest length whose run alone times that many stays within *most_trial_s* run
-    that many times side by side. What that adds over the one alone is laid on the iterations'
-    share, the fixed part taken as overlapping, which errs long: a fit's start runs mostly on the
-    CPU while others iterate on the GPU.
+    *least_difference_s* (the iterations' share stands out of the timing's noise) or one reaches
+    *most_fraction*. Last, when the call runs fits together, the warm-up and then the longest
+    length whose run alone times that many stays within *most_side_s* run that many times side
+    by side; where none does, the fits are taken to run one after another. What that adds over
+    the one alone is laid on the iterations' share, the fixed part taken as overlapping, which
+    errs long: a fit's start runs mostly on the CPU while others iterate on the GPU.
 
     A call whose estimate passes *longest_s*, or one of whose fits would need more RAM than the
     computer has free, is refused before any fit runs, unless it runs inside
     :func:`allow_long_fits`. A kept trial serves a later call whose fixed image has at most
     *pixel_ratio* times more or fewer pixels and whose method runs at most *iteration_ratio*
-    times more or fewer iterations, its time scaled by both and its memory by the pixels. The
-    newest *keep* trials and calls are kept on this computer.
+    times more or fewer iterations, its time scaled by both and its memory by the pixels. Those
+    of the method with the same settings serve first; where there are none, those of the same
+    method with other settings do (most settings change a fit's time far less than its size and
+    iterations, and a trial costs about what a short call does). The newest *keep* trials and
+    calls are kept on this computer.
     """
 
     warm_up_fraction: float = 0.0
     first_fraction: float = 0.005
     most_fraction: float = 0.32
     least_difference_s: float = 0.5
-    most_trial_s: float = 10.0
+    most_side_s: float = 30.0
     longest_s: float = 3600.0
     pixel_ratio: float = 1.5
     iteration_ratio: float = 2.0
@@ -220,22 +222,28 @@ def _without_iterations(method: Any) -> str:
     return repr(sorted(held.items()))
 
 
-def _key(method: Any) -> str:
+def _keys(method: Any) -> tuple[str, str]:
+    """*method*'s kind (with LangSlice's version) and its settings but the iterations, hashed."""
     from langslice import __version__
 
-    kind = f"{type(method).__module__}.{type(method).__qualname__}"
-    text = f"{__version__}|{kind}|{_without_iterations(method)}"
+    kind = f"{__version__}|{type(method).__module__}.{type(method).__qualname__}"
+    settings = _without_iterations(method)
+    return _hashed(kind), _hashed(f"{kind}|{settings}")
+
+
+def _hashed(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:24]
 
 
 @dataclass(frozen=True)
 class Planned:
-    """A call to estimate: *engine* names it, *key* is its method and settings but the
-    iterations, *iterations* the method's in all (0 without an ``iterations`` field), *pixels*
-    the first candidate's fixed image, *fits* the candidates and *at_once* the fits side by
-    side."""
+    """A call to estimate: *engine* names it, *kind* is its method's class, *key* the method and
+    its settings but the iterations, *iterations* the method's in all (0 without an
+    ``iterations`` field), *pixels* the first candidate's fixed image, *fits* the candidates and
+    *at_once* the fits side by side."""
 
     engine: str
+    kind: str
     key: str
     iterations: int
     pixels: int
@@ -255,7 +263,8 @@ class Planned:
 
 def planned(engine: str, method: Any, *, pixels: int, fits: int, at_once: int) -> Planned:
     """The :class:`Planned` call of *fits* fits of *method* on fixed images of *pixels*."""
-    return Planned(engine, _key(method), _iterations(method), pixels, fits, at_once)
+    kind, key = _keys(method)
+    return Planned(engine, kind, key, _iterations(method), pixels, fits, at_once)
 
 
 @dataclass(frozen=True)
@@ -278,6 +287,7 @@ class _Fit:
     observed: bool
     side: int = 1
     slowdown: float = 1.0
+    settings: str = ""
 
     def entry(self) -> dict[str, Any]:
         return {
@@ -290,6 +300,7 @@ class _Fit:
             "observed": self.observed,
             "side": self.side,
             "slowdown": self.slowdown,
+            "settings": self.settings,
             "at": time.time(),
         }
 
@@ -306,6 +317,7 @@ class _Fit:
                 bool(entry["observed"]),
                 int(entry["side"]),
                 float(entry["slowdown"]),
+                str(entry["settings"]),
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -325,8 +337,10 @@ class _Fit:
         """The time of one turn of *plan*'s fits side by side: a fit's fixed part, and its
         iterations' share slowed by running beside the others."""
         ratio = plan.iterations / self.iterations if plan.iterations and self.iterations else 1.0
-        slowed = self.iterations_s * ratio * self.slowdown_at(plan.side)
-        return (self.fixed_s + slowed) * plan.pixels / self.pixels
+        slowdown = self.slowdown_at(plan.side)
+        if self.iterations_s <= 0:
+            return self.fixed_s * slowdown * plan.pixels / self.pixels
+        return (self.fixed_s + self.iterations_s * ratio * slowdown) * plan.pixels / self.pixels
 
     def slowdown_at(self, side: int) -> float:
         """How much longer the iterations' share takes with *side* fits side by side than alone:
@@ -392,17 +406,17 @@ def trial(run: Callable[[Any], object], method: Any, pixels: int, side: int = 1)
         added = sum(peaks, Peak())
         peak = Peak(max(peak.ram_bytes, added.ram_bytes), max(peak.gpu_bytes, added.gpu_bytes))
         apart = len(times) > 1 and times[-1] - times[-2] >= RULES.least_difference_s
-        spent = len(times) > 1 and sum(times) >= RULES.most_trial_s
-        if apart or spent or fraction >= RULES.most_fraction:
+        if apart or fraction >= RULES.most_fraction:
             break
         fraction *= 2
     fixed_s, iterations_s = split_trials(fractions, times)
     slowdown = 1.0
-    if side > 1:
-        within = [i for i, alone in enumerate(times) if alone * side <= RULES.most_trial_s]
-        at = max(within, default=0)
-        beside = _side_by_side(run, warm_up, cuts[at], side)
-        slowdown = slowed_share(times[at], beside, fixed_s, side)
+    within = [i for i, alone in enumerate(times) if alone * side <= RULES.most_side_s]
+    if side > 1 and not within:
+        slowdown = float(side)
+    elif side > 1:
+        beside = _side_by_side(run, warm_up, cuts[within[-1]], side)
+        slowdown = slowed_share(times[within[-1]], beside, fixed_s, side)
     return _Fit(fixed_s, iterations_s, full, peak, pixels, False, side, slowdown)
 
 
@@ -453,11 +467,12 @@ def _nearest(fits: Sequence[_Fit], pixels: int) -> _Fit | None:
     return min(near, key=lambda fit: (fit.spread(pixels), -fit.pixels), default=None)
 
 
-def _kept(plan: Planned) -> tuple[_Fit | None, _Fit | None]:
+def _kept(plan: Planned) -> tuple[_Fit | None, _Fit | None, bool]:
     """The kept trial and the kept real fits of *plan*'s method nearest its pixels: a trial at
     iterations within :data:`RULES`' ratio of its, real fits only at its iterations and as many
-    side by side; None where none is kept."""
-    held = [fit for entry in _read(_store()).get(plan.key, []) if (fit := _Fit.read(entry))]
+    side by side; None where none is kept. Those with *plan*'s settings come first; the flag says
+    whether both come from other settings."""
+    held = [fit for entry in _read(_store()).get(plan.kind, []) if (fit := _Fit.read(entry))]
     reach = math.log(RULES.iteration_ratio)
     tried = [
         fit
@@ -474,17 +489,21 @@ def _kept(plan: Planned) -> tuple[_Fit | None, _Fit | None]:
         for fit in held
         if fit.observed and fit.iterations == plan.iterations and fit.side == plan.side
     ]
-    return _nearest(tried, plan.pixels), _nearest(seen, plan.pixels)
+    same_tried = _nearest([fit for fit in tried if fit.settings == plan.key], plan.pixels)
+    same_seen = _nearest([fit for fit in seen if fit.settings == plan.key], plan.pixels)
+    if same_tried is not None or same_seen is not None:
+        return same_tried, same_seen, False
+    return _nearest(tried, plan.pixels), _nearest(seen, plan.pixels), True
 
 
-def _keep(key: str, fit: _Fit) -> None:
+def _keep(plan: Planned, fit: _Fit) -> None:
     """Keep *fit* for later calls; a store that cannot be written is left as it is."""
     path = _store()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with FileLock(str(path) + ".lock", timeout=5):
             held = _read(path)
-            held.setdefault(key, []).append(fit.entry())
+            held.setdefault(plan.kind, []).append(fit.entry())
             flat = [(name, entry) for name, kept in held.items() for entry in kept]
             flat.sort(key=lambda one: float(one[1].get("at", 0.0)), reverse=True)
             kept_now: dict[str, list[dict[str, Any]]] = {}
@@ -504,12 +523,15 @@ def estimated(
     from a trial, kept or run now with ``run(short)`` (and kept); its memory from the trial. None
     when *method* has no iterations to cut and nothing of it is kept. *fresh* runs a trial and
     leaves the kept fits out."""
-    tried, seen = (None, None) if fresh else _kept(plan)
+    tried, seen, other = (None, None, False) if fresh else _kept(plan)
     source = "earlier fits" if seen is not None else "an earlier trial"
+    if other:
+        source += " with other settings"
     if fresh or (tried is None and seen is None):
         tried, seen, source = trial(run, method, plan.pixels, plan.side), None, "a trial"
         if tried is not None:
-            _keep(plan.key, tried)
+            tried = dataclasses.replace(tried, settings=plan.key)
+            _keep(plan, tried)
     if seen is not None:
         call_s = plan.rounds * seen.seconds(plan)
         fit_s = tried.seconds(plan) if tried is not None else seen.seconds(plan)
@@ -537,8 +559,11 @@ def observe(plan: Planned, call_s: float) -> None:
     fits side by side, for later calls of the same method, settings, iterations and fits side
     by side."""
     if call_s > 0 and plan.pixels > 0:
-        turn = _Fit(call_s / plan.rounds, 0.0, plan.iterations, None, plan.pixels, True, plan.side)
-        _keep(plan.key, turn)
+        turn_s = call_s / plan.rounds
+        _keep(
+            plan,
+            _Fit(turn_s, 0.0, plan.iterations, None, plan.pixels, True, plan.side, 1.0, plan.key),
+        )
 
 
 def checked(estimate: FitEstimate) -> None:
