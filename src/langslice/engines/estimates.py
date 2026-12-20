@@ -48,9 +48,11 @@ class EstimateRules:
     more iterations than the last), timed, until the last two lengths differ by
     *least_difference_s* (the iterations' share stands out of the timing's noise), one reaches
     *most_fraction*, or the timed lengths have taken *most_trial_s* together (the estimate is
-    rougher then, and the trial stays cheap). Last, the longest length runs once more, as many
-    times side by side as the call runs fits together, and that time over the one alone is the
-    slowdown of fits side by side.
+    rougher then, and the trial stays cheap). Last, when the call runs fits together, the warm-up
+    and then the longest length whose run alone times that many stays within *most_trial_s* run
+    that many times side by side. What that adds over the one alone is laid on the iterations'
+    share, the fixed part taken as overlapping, which errs long: a fit's start runs mostly on the
+    CPU while others iterate on the GPU.
 
     A call whose estimate passes *longest_s*, or one of whose fits would need more RAM than the
     computer has free, is refused before any fit runs, unless it runs inside
@@ -262,9 +264,10 @@ class _Fit:
     time.
 
     From a trial (*observed* false): *fixed_s* paid once a fit, *iterations_s* its iterations'
-    share at *iterations*, *slowdown* how much longer *side* fits side by side took than one, and
-    *peak* the memory a fit added. From a call's real fits (*observed*): *fixed_s* is the time of
-    one turn of *side* fits, early stops and the slowdown included; no memory.
+    share at *iterations*, *slowdown* how much longer that share took with *side* fits side by
+    side than alone, and *peak* the memory a fit added. From a call's real fits (*observed*):
+    *fixed_s* is the time of one turn of *side* fits, early stops and the slowdown included; no
+    memory.
     """
 
     fixed_s: float
@@ -318,10 +321,17 @@ class _Fit:
         ratio = plan.iterations / self.iterations if plan.iterations and self.iterations else 1.0
         return (self.fixed_s + self.iterations_s * ratio) * plan.pixels / self.pixels
 
+    def turn_seconds(self, plan: Planned) -> float:
+        """The time of one turn of *plan*'s fits side by side: a fit's fixed part, and its
+        iterations' share slowed by running beside the others."""
+        ratio = plan.iterations / self.iterations if plan.iterations and self.iterations else 1.0
+        slowed = self.iterations_s * ratio * self.slowdown_at(plan.side)
+        return (self.fixed_s + slowed) * plan.pixels / self.pixels
+
     def slowdown_at(self, side: int) -> float:
-        """How much longer *side* fits side by side take than one: the measured slowdown drawn
-        out in a line from one fit to this trial's *side*; *side* itself (no gain from running
-        together) when the trial ran one fit only."""
+        """How much longer the iterations' share takes with *side* fits side by side than alone:
+        the measured slowdown drawn out in a line from one fit to this trial's *side*; *side*
+        itself (no gain from running together) when the trial ran one fit only."""
         if side <= 1:
             return 1.0
         if self.side <= 1:
@@ -361,6 +371,7 @@ def trial(run: Callable[[Any], object], method: Any, pixels: int, side: int = 1)
     run(warm_up)
     fractions: list[float] = []
     times: list[float] = []
+    cuts: list[Any] = []
     peak = Peak()
     fraction = RULES.first_fraction
     while True:
@@ -377,6 +388,7 @@ def trial(run: Callable[[Any], object], method: Any, pixels: int, side: int = 1)
             run(short)
         times.append(time.perf_counter() - begun)
         fractions.append(_iterations(short) / full)
+        cuts.append(short)
         added = sum(peaks, Peak())
         peak = Peak(max(peak.ram_bytes, added.ram_bytes), max(peak.gpu_bytes, added.gpu_bytes))
         apart = len(times) > 1 and times[-1] - times[-2] >= RULES.least_difference_s
@@ -385,19 +397,43 @@ def trial(run: Callable[[Any], object], method: Any, pixels: int, side: int = 1)
             break
         fraction *= 2
     fixed_s, iterations_s = split_trials(fractions, times)
-    slowdown = _side_by_side(run, short, side) / times[-1] if side > 1 and times[-1] > 0 else 1.0
-    return _Fit(fixed_s, iterations_s, full, peak, pixels, False, side, max(1.0, slowdown))
+    slowdown = 1.0
+    if side > 1:
+        within = [i for i, alone in enumerate(times) if alone * side <= RULES.most_trial_s]
+        at = max(within, default=0)
+        beside = _side_by_side(run, warm_up, cuts[at], side)
+        slowdown = slowed_share(times[at], beside, fixed_s, side)
+    return _Fit(fixed_s, iterations_s, full, peak, pixels, False, side, slowdown)
 
 
-def _side_by_side(run: Callable[[Any], object], short: Any, side: int) -> float:
+def slowed_share(alone_s: float, beside_s: float, fixed_s: float, side: int) -> float:
+    """How much longer a fit's iterations' share took with *side* fits side by side
+    (*beside_s*) than alone (*alone_s*), the fixed part *fixed_s* taken as running beside the
+    others at no cost; at least the slowdown of the whole fit, at most *side* (the fits one after
+    another)."""
+    if alone_s <= 0:
+        return 1.0
+    whole = beside_s / alone_s
+    share = alone_s - fixed_s
+    slowed = (beside_s - fixed_s) / share if share > 0.05 * alone_s else whole
+    return min(float(side), max(1.0, whole, slowed))
+
+
+def _side_by_side(run: Callable[[Any], object], warm_up: Any, short: Any, side: int) -> float:
     """The seconds *side* runs of ``run(short)`` take on threads side by side, as a call's fits
-    run."""
+    run. *side* runs of ``run(warm_up)`` go first, not timed, to start what fits side by side
+    need only once (an Elastix worker process for each)."""
+    _together(run, warm_up, side)
     begun = time.perf_counter()
+    _together(run, short, side)
+    return time.perf_counter() - begun
+
+
+def _together(run: Callable[[Any], object], short: Any, side: int) -> None:
     with ThreadPoolExecutor(side, thread_name_prefix="trial") as pool:
         futures = [pool.submit(contextvars.copy_context().run, run, short) for _ in range(side)]
     for future in futures:
         future.result()
-    return time.perf_counter() - begun
 
 
 def _store() -> Path:
@@ -479,7 +515,7 @@ def estimated(
         fit_s = tried.seconds(plan) if tried is not None else seen.seconds(plan)
     elif tried is not None:
         fit_s = tried.seconds(plan)
-        call_s = plan.rounds * fit_s * tried.slowdown_at(plan.side)
+        call_s = plan.rounds * tried.turn_seconds(plan)
     else:
         return None
     peak = None if tried is None else tried.memory(plan)

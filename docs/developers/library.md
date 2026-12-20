@@ -580,9 +580,10 @@ candidate: the method once with one iteration a level, then at 0.5% of its
 iterations, then at twice the last until two lengths differ by half a second,
 one reaches 32%, or the timed lengths have taken 10 s together. The line
 through those times parts what a fit pays once from its iterations' share,
-scaled to the full count. When the call runs fits together, the longest length
-then runs once more as many times side by side, and the call's time counts how
-much that slows each fit. The trial also measures the RAM and GPU memory a fit
+scaled to the full count. When the call runs fits together, the warm-up and then
+the longest length that stays within 10 s run as many times side by side (so
+Elastix's worker processes are started first), and what that adds is laid on the
+iterations' share of each fit. The trial also measures the RAM and GPU memory a fit
 adds, wherever it runs (`executor.measured`). A method's `iterations` field (an
 int or one per level) is what a trial cuts, with `iterations` and
 `MaximumNumberOfIterations` in its `options` or `parameters`. Trials are kept
