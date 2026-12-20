@@ -340,7 +340,8 @@ def register(
         tell(ahead.estimate.words())
         estimates.checked(ahead.estimate)
     begun = time.monotonic()
-    made = fit_each(sections, planes, call.fit, at_once=together, engine=call.name)
+    facts = None if ahead is None or ahead.estimate is None else ahead.estimate.facts()
+    made = fit_each(sections, planes, call.fit, at_once=together, engine=call.name, facts=facts)
     if ahead is not None and made and not made.failed:
         plan = ahead.plan
         elapsed = time.monotonic() - begun

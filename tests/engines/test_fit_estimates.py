@@ -7,6 +7,7 @@ second, where by default it stops early on a fit that short."""
 from __future__ import annotations
 
 import dataclasses
+import json
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -83,6 +84,13 @@ def test_an_estimate_comes_from_a_trial_then_from_the_kept_trial_then_from_real_
         assert again is not None and again.source == "an earlier trial"
         made = engines.register(sections, method, at_once=1)
         assert len(made) == len(SECTIONS) and not made.failed
+        events = (sections[0].reach.run.job.layout.logs_dir / "events.jsonl").read_text(
+            encoding="utf-8"
+        )
+        started = [
+            line for line in map(json.loads, events.splitlines()) if line["kind"] == "work_start"
+        ]
+        assert started[-1]["estimate_fit_s"] > 0
         seen = engines.estimate(sections, method, at_once=1)
         assert seen is not None and seen.source == "earlier fits"
         assert seen.fit_s == pytest.approx(method.true_s, rel=0.25)

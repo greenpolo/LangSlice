@@ -9,7 +9,7 @@ import shutil
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -123,6 +123,7 @@ def fit_each(
     *,
     at_once: int = 1,
     engine: str | None = None,
+    facts: Mapping[str, Any] | None = None,
 ) -> Proposals:
     """``fit(section, position_mm, angles)`` for every section at every plane (*planes*, or a
     callable giving each section its own): the proposals made, and each failed candidate with its
@@ -131,12 +132,13 @@ def fit_each(
     *at_once* candidates run together on threads (so the engine service's GPU slots fit a stack's
     sections side by side). A call of more than one candidate tells how far it is
     (:class:`Progress`) and keeps each proposal in a folder, which ``Proposals.load(path, job)``
-    reads while the rest still run. *engine* names the work in those lines (default: *fit*'s name).
+    reads while the rest still run. *engine* names the work in those lines (default: *fit*'s name);
+    *facts* go on the call's ``work_start`` event (the estimate's numbers).
     """
     held = sections_of(sections)
     work = candidates_of(held, planes)
     progress = Progress.start(held, len(work), fit, engine)
-    told = Work.start(progress.engine, "fit", held, len(work))
+    told = Work.start(progress.engine, "fit", held, len(work), **(facts or {}))
 
     def one(index: int) -> tuple[Proposal | None, Failed | None]:
         section, position, angles = work[index]
