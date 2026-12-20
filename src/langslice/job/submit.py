@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -64,6 +65,8 @@ def submit(
     (:func:`langslice.job.exports.export.export_stack`: QuickNII, VisuAlign,
     ``registration.json``, layers; a failure there is logged, the submit stands). The
     per-section maps are not written: the ``export_maps`` verb writes them on demand.
+    Last, ``logs/partial`` goes: engine calls keep each finished candidate there only so a
+    script can read them while the call runs, and a job kept them up to 4 GiB after its end.
     """
     breaks = clean_breaks(job, interval_breaks)
     state = job.state
@@ -94,6 +97,7 @@ def submit(
             logger.warning("Could not write the exports at submit", exc_info=True)
     if job.persist:
         write_library_patch(job.layout.logs_dir, job.folder)
+        shutil.rmtree(job.layout.partial_dir, ignore_errors=True)
     return Submitted(
         summary=summary_text,
         notes=clean_notes,
