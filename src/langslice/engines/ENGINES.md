@@ -40,6 +40,16 @@ helps the local fits (Elastix, FireANTs, STalign) more than SPOmiAlign.
 
 ## What each engine needs from the computer
 
+Before every `register` call, LangSlice says on standard error what the call will cost on this
+computer: the time of a fit and of the call, and the RAM and GPU memory a fit adds, from a short
+trial of the method on the first section or from earlier fits of the same method (its own settings
+first).
+It refuses a call estimated at more than an hour, or a fit that needs more RAM than is free,
+before any fit runs; to run it anyway, call it inside
+`with langslice.engines.allow_long_fits():`. `langslice.engines.estimate(sections, method, ...)`
+takes `register`'s arguments and returns the estimate without fitting. The table below is one
+machine's measurements.
+
 Measured on 2026-12-17 on dev b1e27149, the Elastix affine and STalign's CPU rows again on dev
 1100c4aa (Intel Core Ultra 9 285K, 24 cores, 127 GB RAM, RTX 5090 32 GB). The fits ran in the calling process on the rat sections of Kondo F23, one at a time, with
 no other job on the machine. The library is still being optimized, so check `machine` and time a
