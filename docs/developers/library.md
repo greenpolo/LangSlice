@@ -573,24 +573,27 @@ When it starts, it removes earlier calls' folders, oldest first, past 4 GiB in
 all, sparing any written to in the last six hours.
 
 Before any fit, `register` estimates the call on this computer and writes the
-estimate to standard error: `[FireantsSyNRegistration] 40 fits: about 3 min to
-11 min (4 at once, 16 s a fit); a fit adds at most 0.6 GB of RAM and 0.8 GB of
-GPU memory, 50 GB free (from a trial)`. The time comes from a trial on the
-first candidate: the method once with one iteration a level, then at 0.5% of
-its iterations, then at twice the last until two lengths differ by a second
-(or reach 32%, or show the whole fit takes under a minute). The line through
-those times parts what a fit pays once from its iterations' share, scaled to
-the full count. The trial also measures the RAM and GPU memory a fit adds,
-wherever it runs (`executor.measured`). A method's `iterations` field (an int
-or one per level) is what a trial cuts, with `iterations` and
-`MaximumNumberOfIterations` in its `options` or `parameters`. Trials and each
-call's real fits are kept per method and settings in
-`~/.cache/langslice/estimates.json`, so the next call on images of about the
-same size reads the estimate at once, from the real fits where there are any:
-those count early stops, which a trial's extrapolation does not (FireANTs stops
-when its loss settles). A method with no `iterations` field is estimated from
-its earlier real fits only. When the estimate passes an hour, or one fit needs
-more RAM than is free, `register` refuses the call before any fit runs
+estimate to standard error: `[FireantsSyNRegistration] 40 fits: about 3 min (4
+at once, 16 s a fit alone); a fit adds at most 0.6 GB of RAM and 0.8 GB of GPU
+memory, 50 GB free (from a trial)`. The time comes from a trial on the first
+candidate: the method once with one iteration a level, then at 0.5% of its
+iterations, then at twice the last until two lengths differ by half a second,
+one reaches 32%, or the timed lengths have taken 10 s together. The line
+through those times parts what a fit pays once from its iterations' share,
+scaled to the full count. When the call runs fits together, the longest length
+then runs once more as many times side by side, and the call's time counts how
+much that slows each fit. The trial also measures the RAM and GPU memory a fit
+adds, wherever it runs (`executor.measured`). A method's `iterations` field (an
+int or one per level) is what a trial cuts, with `iterations` and
+`MaximumNumberOfIterations` in its `options` or `parameters`. Trials are kept
+per method and settings in `~/.cache/langslice/estimates.json` and serve a later
+call on images within 1.5 times the pixels and a method within twice the
+iterations, scaled by both. Each call's real time is kept too, per number of
+fits at once, and the next call with the same iterations and fits at once reads
+it: it counts early stops, which a trial's extrapolation does not (FireANTs
+stops when its loss settles). A method with no `iterations` field is estimated
+from its earlier real calls only. When the estimate passes an hour, or one fit
+needs more RAM than is free, `register` refuses the call before any fit runs
 (`BAD_ARGUMENT`, the estimate in the message); a call inside
 `with langslice.engines.allow_long_fits():` runs anyway.
 `langslice.engines.estimate(sections, method, ...)` takes `register`'s

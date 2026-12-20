@@ -1,13 +1,14 @@
 """A fit call is estimated before it runs: a trial of the method cut short gives the time of a
 fit and the memory it adds, kept for later calls; a call's real fits refine it; a call
 estimated past the limit is refused before any fit runs, unless the caller allows it. These
-fits take under a second, so the trial is told to run until its lengths differ by a tenth of a
-second, where by default it stops early on a fit that short."""
+fits take under a second, so the trial is told to stop once its lengths differ by a tenth of a
+second, not half of one."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -70,7 +71,7 @@ def test_an_estimate_comes_from_a_trial_then_from_the_kept_trial_then_from_real_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(estimates.SWITCH_VARIABLE, "on")
-    patient = dataclasses.replace(estimates.RULES, least_difference_s=0.1, short_fit_s=0.0)
+    patient = dataclasses.replace(estimates.RULES, least_difference_s=0.1)
     monkeypatch.setattr(estimates, "RULES", patient)
     method = Timed(iterations=(400, 200), step_s=0.001)
     with slab_job(positions=POSITIONS) as job:
@@ -102,7 +103,7 @@ def test_a_call_estimated_past_the_limit_is_refused_before_any_fit_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(estimates.SWITCH_VARIABLE, "on")
-    patient = dataclasses.replace(estimates.RULES, least_difference_s=0.1, short_fit_s=0.0)
+    patient = dataclasses.replace(estimates.RULES, least_difference_s=0.1)
     monkeypatch.setattr(estimates, "RULES", dataclasses.replace(patient, longest_s=0.5))
     method = Timed(iterations=(100, 50), step_s=0.002)
     with slab_job(positions=POSITIONS) as job:
@@ -115,6 +116,35 @@ def test_a_call_estimated_past_the_limit_is_refused_before_any_fit_runs(
         with engines.allow_long_fits():
             made = engines.register(sections, method, at_once=1)
         assert len(made) == len(SECTIONS)
+
+
+@dataclass(frozen=True)
+class OneAtATime(Timed):
+    """A :class:`Timed` method whose fits wait for each other, as fits sharing a busy GPU do."""
+
+    lock: Any = field(default_factory=threading.Lock, hash=False, compare=False, repr=False)
+
+    def register(self, fixed: Image, moving: Image, **slots: Any) -> RegistrationResult:
+        with self.lock:
+            return super().register(fixed, moving, **slots)
+
+
+def test_fits_side_by_side_that_slow_each_other_are_estimated_one_after_another(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(estimates.SWITCH_VARIABLE, "on")
+    patient = dataclasses.replace(estimates.RULES, least_difference_s=0.1)
+    monkeypatch.setattr(estimates, "RULES", patient)
+    method = OneAtATime(iterations=(400, 200), step_s=0.001)
+    with slab_job(positions=POSITIONS) as job:
+        sections = [job.section(name) for name in SECTIONS]
+        together = engines.estimate(sections, method, at_once=len(SECTIONS))
+        assert together is not None and together.side == len(SECTIONS)
+        assert together.call_s == pytest.approx(len(SECTIONS) * method.true_s, rel=0.35)
+        engines.register(sections, method, at_once=len(SECTIONS))
+        alone = engines.estimate(sections[0], method)
+        assert alone is not None and alone.source == "an earlier trial"
+        assert alone.call_s == pytest.approx(method.true_s, rel=0.35)
 
 
 def test_a_method_without_iterations_is_estimated_from_its_earlier_fits(

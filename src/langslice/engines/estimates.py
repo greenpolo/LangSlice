@@ -1,13 +1,13 @@
 """How long a fit call will take on this computer and how much memory a fit adds, known before
 the call starts.
 
-A trial runs the method on the call's first candidate twice, with its iterations cut to two short
-lengths, and times both: the difference is the iterations' share, the rest is the part every fit
-pays once (reading the images, building the pyramid, starting the GPU). A fit's time is that
-fixed part plus the iterations' share scaled to all of them. The trial also measures the memory a
-fit adds: the process's RAM and PyTorch's GPU memory, wherever the fit runs. Each trial is kept
-on this computer, so a later call of the same method and settings on images of about the same
-size starts at once.
+A trial runs the method on the call's first candidate with its iterations cut to a few short
+lengths and times each: the line through those times parts what every fit pays once (reading the
+images, building the pyramid) from the iterations' share, scaled to all of them. It then runs as
+many short fits side by side as the call will, to measure how much they slow each other (fits
+sharing one GPU do), and it measures the memory a fit adds, wherever the fit runs. Trials, and
+each call's real fits, are kept on this computer, so a later call of the same method and settings
+on images of about the same size is estimated at once, from its real fits where there are any.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import math
 import os
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -46,23 +47,27 @@ class EstimateRules:
     It then runs at *first_fraction* and on at twice the last (as many times as it takes to run
     more iterations than the last), timed, until the last two lengths differ by
     *least_difference_s* (the iterations' share stands out of the timing's noise), one reaches
-    *most_fraction*, or the last shows that a whole fit takes under *short_fit_s* (a length's
-    time over its fraction is the most a fit can take).
+    *most_fraction*, or the timed lengths have taken *most_trial_s* together (the estimate is
+    rougher then, and the trial stays cheap). Last, the longest length runs once more, as many
+    times side by side as the call runs fits together, and that time over the one alone is the
+    slowdown of fits side by side.
 
     A call whose estimate passes *longest_s*, or one of whose fits would need more RAM than the
     computer has free, is refused before any fit runs, unless it runs inside
     :func:`allow_long_fits`. A kept trial serves a later call whose fixed image has at most
-    *pixel_ratio* times more or fewer pixels, its time and memory scaled by the pixels. The
+    *pixel_ratio* times more or fewer pixels and whose method runs at most *iteration_ratio*
+    times more or fewer iterations, its time scaled by both and its memory by the pixels. The
     newest *keep* trials and calls are kept on this computer.
     """
 
     warm_up_fraction: float = 0.0
     first_fraction: float = 0.005
     most_fraction: float = 0.32
-    least_difference_s: float = 1.0
-    short_fit_s: float = 60.0
+    least_difference_s: float = 0.5
+    most_trial_s: float = 10.0
     longest_s: float = 3600.0
     pixel_ratio: float = 1.5
+    iteration_ratio: float = 2.0
     keep: int = 200
 
 
@@ -94,46 +99,32 @@ def allow_long_fits() -> Generator[None, None, None]:
 class FitEstimate:
     """What a fit call will cost on this computer.
 
-    *fit_s* is one fit, *fastest_s* the call with *at_once* fits side by side as fast as one
-    alone, *total_s* the call with one fit after another (its most). *ram_gib* and *gpu_gib* are
-    what one fit adds at most (None when no trial measured them); *free_ram_gib* what the
-    computer had free (None when it does not say). *source* says where the time came from:
-    ``a trial`` run for this call, ``an earlier trial`` or ``earlier fits`` of the same method
-    and settings on this computer.
+    *fits* fits run *side* at a time; *fit_s* is one fit alone and *call_s* the whole call, the
+    slowdown of fits side by side counted. *ram_gib* and *gpu_gib* are what one fit adds at most
+    (None when no trial measured them); *free_ram_gib* what the computer had free (None when it
+    does not say). *source* says where the time came from: ``a trial`` run for this call, ``an
+    earlier trial`` or ``earlier fits`` of the same method and settings on this computer.
     """
 
     engine: str
     fits: int
-    at_once: int
+    side: int
     fit_s: float
+    call_s: float
     ram_gib: float | None
     gpu_gib: float | None
     free_ram_gib: float | None
     source: str
 
-    @property
-    def side_by_side(self) -> int:
-        """The fits that run together."""
-        return max(1, min(self.at_once, self.fits))
-
-    @property
-    def fastest_s(self) -> float:
-        return math.ceil(self.fits / self.side_by_side) * self.fit_s
-
-    @property
-    def total_s(self) -> float:
-        return self.fits * self.fit_s
-
     def words(self) -> str:
         """The estimate as one line."""
         fits = f"{self.fits} fit{'' if self.fits == 1 else 's'}"
-        if self.side_by_side > 1:
-            took = (
-                f"{duration(self.fastest_s)} to {duration(self.total_s)} "
-                f"({self.side_by_side} at once, {duration(self.fit_s)} a fit)"
-            )
-        else:
-            took = f"{duration(self.total_s)} ({duration(self.fit_s)} a fit)"
+        alone = f"{duration(self.fit_s)} a fit alone"
+        took = (
+            f"{duration(self.call_s)} ({self.side} at once, {alone})"
+            if self.side > 1
+            else (f"{duration(self.call_s)} ({duration(self.fit_s)} a fit)")
+        )
         if self.ram_gib is None:
             memory = "memory not measured"
         else:
@@ -146,9 +137,9 @@ class FitEstimate:
     def facts(self) -> dict[str, Any]:
         """The estimate's numbers, for a refusal and the job's events."""
         return {
-            "estimate_s": round(self.fastest_s, 1),
-            "estimate_most_s": round(self.total_s, 1),
+            "estimate_s": round(self.call_s, 1),
             "estimate_fit_s": round(self.fit_s, 2),
+            "estimate_side": self.side,
             "estimate_ram_gib": None if self.ram_gib is None else round(self.ram_gib, 2),
             "estimate_gpu_gib": None if self.gpu_gib is None else round(self.gpu_gib, 2),
         }
@@ -249,6 +240,16 @@ class Planned:
     fits: int
     at_once: int
 
+    @property
+    def side(self) -> int:
+        """The fits that run together."""
+        return max(1, min(self.at_once, self.fits))
+
+    @property
+    def rounds(self) -> int:
+        """The turns of *side* fits the call takes."""
+        return math.ceil(self.fits / self.side)
+
 
 def planned(engine: str, method: Any, *, pixels: int, fits: int, at_once: int) -> Planned:
     """The :class:`Planned` call of *fits* fits of *method* on fixed images of *pixels*."""
@@ -257,10 +258,14 @@ def planned(engine: str, method: Any, *, pixels: int, fits: int, at_once: int) -
 
 @dataclass(frozen=True)
 class _Fit:
-    """A fit's cost as this computer keeps it: *fixed_s* paid once a fit, *iterations_s* its
-    iterations' share at *iterations*, *peak* the memory it added (None when not measured), on a
-    fixed image of *pixels*. *observed* is a call's real fits timed, early stops and fits side
-    by side included, rather than a trial."""
+    """A fit's cost as this computer keeps it, on a fixed image of *pixels*, *side* fits at a
+    time.
+
+    From a trial (*observed* false): *fixed_s* paid once a fit, *iterations_s* its iterations'
+    share at *iterations*, *slowdown* how much longer *side* fits side by side took than one, and
+    *peak* the memory a fit added. From a call's real fits (*observed*): *fixed_s* is the time of
+    one turn of *side* fits, early stops and the slowdown included; no memory.
+    """
 
     fixed_s: float
     iterations_s: float
@@ -268,6 +273,8 @@ class _Fit:
     peak: Peak | None
     pixels: int
     observed: bool
+    side: int = 1
+    slowdown: float = 1.0
 
     def entry(self) -> dict[str, Any]:
         return {
@@ -278,6 +285,8 @@ class _Fit:
             "gpu_bytes": None if self.peak is None else self.peak.gpu_bytes,
             "pixels": self.pixels,
             "observed": self.observed,
+            "side": self.side,
+            "slowdown": self.slowdown,
             "at": time.time(),
         }
 
@@ -292,6 +301,8 @@ class _Fit:
                 None if ram is None or gpu is None else Peak(int(ram), int(gpu)),
                 int(entry["pixels"]),
                 bool(entry["observed"]),
+                int(entry["side"]),
+                float(entry["slowdown"]),
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -303,9 +314,19 @@ class _Fit:
         return abs(math.log(pixels / self.pixels))
 
     def seconds(self, plan: Planned) -> float:
-        """This fit's time scaled to *plan*'s pixels and iterations."""
+        """This fit's time (one turn's, for real fits) scaled to *plan*'s pixels and iterations."""
         ratio = plan.iterations / self.iterations if plan.iterations and self.iterations else 1.0
         return (self.fixed_s + self.iterations_s * ratio) * plan.pixels / self.pixels
+
+    def slowdown_at(self, side: int) -> float:
+        """How much longer *side* fits side by side take than one: the measured slowdown drawn
+        out in a line from one fit to this trial's *side*; *side* itself (no gain from running
+        together) when the trial ran one fit only."""
+        if side <= 1:
+            return 1.0
+        if self.side <= 1:
+            return float(side)
+        return 1.0 + (self.slowdown - 1.0) * (side - 1) / (self.side - 1)
 
     def memory(self, plan: Planned) -> Peak | None:
         if self.peak is None:
@@ -329,9 +350,10 @@ def split_trials(fractions: Sequence[float], times: Sequence[float]) -> tuple[fl
     return max(0.0, mean_t - mean_f * per_fraction), per_fraction
 
 
-def trial(run: Callable[[Any], object], method: Any, pixels: int) -> _Fit | None:
+def trial(run: Callable[[Any], object], method: Any, pixels: int, side: int = 1) -> _Fit | None:
     """Run ``run(short)`` with *method* cut to :data:`RULES`' trial lengths and measure a fit at
-    full length; None when *method* has no iterations to cut."""
+    full length, and the slowdown of *side* fits side by side; None when *method* has no
+    iterations to cut."""
     full = _iterations(method)
     warm_up = shortened(method, RULES.warm_up_fraction)
     if not full or warm_up is None:
@@ -358,12 +380,24 @@ def trial(run: Callable[[Any], object], method: Any, pixels: int) -> _Fit | None
         added = sum(peaks, Peak())
         peak = Peak(max(peak.ram_bytes, added.ram_bytes), max(peak.gpu_bytes, added.gpu_bytes))
         apart = len(times) > 1 and times[-1] - times[-2] >= RULES.least_difference_s
-        short_fit = len(times) > 1 and times[-1] / fractions[-1] < RULES.short_fit_s
-        if apart or short_fit or fraction >= RULES.most_fraction:
+        spent = len(times) > 1 and sum(times) >= RULES.most_trial_s
+        if apart or spent or fraction >= RULES.most_fraction:
             break
         fraction *= 2
     fixed_s, iterations_s = split_trials(fractions, times)
-    return _Fit(fixed_s, iterations_s, full, peak, pixels, observed=False)
+    slowdown = _side_by_side(run, short, side) / times[-1] if side > 1 and times[-1] > 0 else 1.0
+    return _Fit(fixed_s, iterations_s, full, peak, pixels, False, side, max(1.0, slowdown))
+
+
+def _side_by_side(run: Callable[[Any], object], short: Any, side: int) -> float:
+    """The seconds *side* runs of ``run(short)`` take on threads side by side, as a call's fits
+    run."""
+    begun = time.perf_counter()
+    with ThreadPoolExecutor(side, thread_name_prefix="trial") as pool:
+        futures = [pool.submit(contextvars.copy_context().run, run, short) for _ in range(side)]
+    for future in futures:
+        future.result()
+    return time.perf_counter() - begun
 
 
 def _store() -> Path:
@@ -384,12 +418,27 @@ def _nearest(fits: Sequence[_Fit], pixels: int) -> _Fit | None:
 
 
 def _kept(plan: Planned) -> tuple[_Fit | None, _Fit | None]:
-    """The kept trial and the kept real fits of *plan*'s method nearest its pixels (real fits
-    only at its iterations); None where none is kept."""
+    """The kept trial and the kept real fits of *plan*'s method nearest its pixels: a trial at
+    iterations within :data:`RULES`' ratio of its, real fits only at its iterations and as many
+    side by side; None where none is kept."""
     held = [fit for entry in _read(_store()).get(plan.key, []) if (fit := _Fit.read(entry))]
-    tried = _nearest([fit for fit in held if not fit.observed], plan.pixels)
-    seen = [fit for fit in held if fit.observed and fit.iterations == plan.iterations]
-    return tried, _nearest(seen, plan.pixels)
+    reach = math.log(RULES.iteration_ratio)
+    tried = [
+        fit
+        for fit in held
+        if not fit.observed
+        and (
+            fit.iterations == plan.iterations
+            or (fit.iterations > 0 < plan.iterations)
+            and abs(math.log(plan.iterations / fit.iterations)) <= reach
+        )
+    ]
+    seen = [
+        fit
+        for fit in held
+        if fit.observed and fit.iterations == plan.iterations and fit.side == plan.side
+    ]
+    return _nearest(tried, plan.pixels), _nearest(seen, plan.pixels)
 
 
 def _keep(key: str, fit: _Fit) -> None:
@@ -422,18 +471,24 @@ def estimated(
     tried, seen = (None, None) if fresh else _kept(plan)
     source = "earlier fits" if seen is not None else "an earlier trial"
     if fresh or (tried is None and seen is None):
-        tried, seen, source = trial(run, method, plan.pixels), None, "a trial"
+        tried, seen, source = trial(run, method, plan.pixels, plan.side), None, "a trial"
         if tried is not None:
             _keep(plan.key, tried)
-    timed = seen or tried
-    if timed is None:
+    if seen is not None:
+        call_s = plan.rounds * seen.seconds(plan)
+        fit_s = tried.seconds(plan) if tried is not None else seen.seconds(plan)
+    elif tried is not None:
+        fit_s = tried.seconds(plan)
+        call_s = plan.rounds * fit_s * tried.slowdown_at(plan.side)
+    else:
         return None
     peak = None if tried is None else tried.memory(plan)
     return FitEstimate(
         engine=plan.engine,
         fits=plan.fits,
-        at_once=plan.at_once,
-        fit_s=timed.seconds(plan),
+        side=plan.side,
+        fit_s=fit_s,
+        call_s=call_s,
         ram_gib=None if peak is None else peak.ram_bytes / GIB,
         gpu_gib=None if peak is None else peak.gpu_bytes / GIB,
         free_ram_gib=free_memory_gib(),
@@ -441,11 +496,13 @@ def estimated(
     )
 
 
-def observe(plan: Planned, seconds_per_fit: float) -> None:
-    """Keep a call's real fits, *seconds_per_fit* each (fits side by side counted as one), for
-    later calls of the same method, settings and iterations."""
-    if seconds_per_fit > 0 and plan.pixels > 0:
-        _keep(plan.key, _Fit(seconds_per_fit, 0.0, plan.iterations, None, plan.pixels, True))
+def observe(plan: Planned, call_s: float) -> None:
+    """Keep a call's real fits, the whole call *call_s* seconds, as the time of one turn of its
+    fits side by side, for later calls of the same method, settings, iterations and fits side
+    by side."""
+    if call_s > 0 and plan.pixels > 0:
+        turn = _Fit(call_s / plan.rounds, 0.0, plan.iterations, None, plan.pixels, True, plan.side)
+        _keep(plan.key, turn)
 
 
 def checked(estimate: FitEstimate) -> None:
@@ -454,7 +511,7 @@ def checked(estimate: FitEstimate) -> None:
     if _ALLOWED.get():
         return
     go_ahead = "or run the call inside `with langslice.engines.allow_long_fits():` to go ahead"
-    if estimate.fastest_s > RULES.longest_s:
+    if estimate.call_s > RULES.longest_s:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"{estimate.words()}. That is more than {duration(RULES.longest_s)}: fit fewer "

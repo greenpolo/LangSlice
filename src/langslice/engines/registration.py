@@ -6,7 +6,6 @@ section at each plane.
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -343,13 +342,12 @@ def register(
     facts = None if ahead is None or ahead.estimate is None else ahead.estimate.facts()
     made = fit_each(sections, planes, call.fit, at_once=together, engine=call.name, facts=facts)
     if ahead is not None and made and not made.failed:
-        plan = ahead.plan
         elapsed = time.monotonic() - begun
-        estimates.observe(plan, elapsed / math.ceil(plan.fits / max(1, min(together, plan.fits))))
-        if ahead.estimate is not None and plan.fits > 1:
+        estimates.observe(ahead.plan, elapsed)
+        if ahead.estimate is not None and ahead.plan.fits > 1:
             tell(
                 f"[{call.name}] took {estimates.duration(elapsed)}; "
-                f"estimated {estimates.duration(ahead.estimate.fastest_s)}"
+                f"estimated {estimates.duration(ahead.estimate.call_s)}"
             )
     return made
 
