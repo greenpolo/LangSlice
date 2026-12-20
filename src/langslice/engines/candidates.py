@@ -104,6 +104,18 @@ def candidate_planes(at: Any) -> list[Plane]:
     return planes
 
 
+def candidates_of(
+    sections: Any, planes: list[Plane] | Callable[[Section], list[Plane]]
+) -> list[tuple[Section, float | None, Any]]:
+    """Every ``(section, position_mm, angles)`` of *sections* at *planes* (or a callable giving
+    each section its own), in the order of the sections and planes."""
+    return [
+        (section, position, angles)
+        for section in sections_of(sections)
+        for position, angles in (planes(section) if callable(planes) else planes)
+    ]
+
+
 def fit_each(
     sections: Any,
     planes: list[Plane] | Callable[[Section], list[Plane]],
@@ -122,11 +134,7 @@ def fit_each(
     reads while the rest still run. *engine* names the work in those lines (default: *fit*'s name).
     """
     held = sections_of(sections)
-    work = [
-        (section, position, angles)
-        for section in held
-        for position, angles in (planes(section) if callable(planes) else planes)
-    ]
+    work = candidates_of(held, planes)
     progress = Progress.start(held, len(work), fit, engine)
     told = Work.start(progress.engine, "fit", held, len(work))
 

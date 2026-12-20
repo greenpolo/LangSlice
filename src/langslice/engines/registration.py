@@ -6,7 +6,10 @@ section at each plane.
 
 from __future__ import annotations
 
+import math
+import time
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -22,10 +25,18 @@ from langslice.core.geometry.registration import (
 from langslice.core.geometry.transforms import Transform
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.engines import estimates
 from langslice.engines.blocks import atlas_of
-from langslice.engines.candidates import candidate_planes, fit_each, for_section
+from langslice.engines.candidates import (
+    candidate_planes,
+    candidates_of,
+    fit_each,
+    for_section,
+    tell,
+)
 from langslice.engines.channels import Channel, channels_of
 from langslice.engines.engine_log import engine_output, failure_message
+from langslice.engines.estimates import FitEstimate
 from langslice.job.proposal import digest_now
 
 if TYPE_CHECKING:
@@ -308,52 +319,206 @@ def register(
     A failed candidate is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its inputs
     cannot be made, ``FIT_FAILED`` when a step, the method or the proposal fails.
     """
+    call = _Call(
+        method=method,
+        fixed=fixed,
+        moving=moving,
+        preprocess=tuple(preprocess),
+        initial_transform=initial_transform,
+        fixed_mask=fixed_mask,
+        moving_mask=moving_mask,
+        metric=metric,
+        regularizer=regularizer,
+        weights=weights,
+        channels=channels_of(channels),
+        taper=taper,
+    )
     planes = _planes(at)
-    held_channels = channels_of(channels)
     together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
-    name = str(getattr(method, "__name__", type(method).__name__))
+    ahead = _ahead(call, sections, planes, together) if estimates.switched_on() else None
+    if ahead is not None and ahead.estimate is not None:
+        tell(ahead.estimate.words())
+        estimates.checked(ahead.estimate)
+    begun = time.monotonic()
+    made = fit_each(sections, planes, call.fit, at_once=together, engine=call.name)
+    if ahead is not None and made and not made.failed:
+        plan = ahead.plan
+        elapsed = time.monotonic() - begun
+        estimates.observe(plan, elapsed / math.ceil(plan.fits / max(1, min(together, plan.fits))))
+        if ahead.estimate is not None and plan.fits > 1:
+            tell(
+                f"[{call.name}] took {estimates.duration(elapsed)}; "
+                f"estimated {estimates.duration(ahead.estimate.fastest_s)}"
+            )
+    return made
 
-    def fit(section: Section, position: float | None, angles: Any) -> Proposal:
+
+def estimate(
+    sections: Any,
+    method: RegistrationMethod | Any,
+    *,
+    fixed: Any = "preprocessed",
+    moving: Any = "nissl",
+    preprocess: Sequence[Preprocess] = (),
+    initial_transform: Any = None,
+    fixed_mask: Any = None,
+    moving_mask: Any = None,
+    metric: Any = None,
+    regularizer: Any = None,
+    weights: Sequence[float] | None = None,
+    channels: Any = None,
+    taper: Any = None,
+    at: Any = None,
+    at_once: int | None = None,
+    fresh: bool = False,
+) -> FitEstimate | None:
+    """What :func:`register` with these arguments would cost on this computer, before it runs:
+    the time of one fit and of the call, and the RAM and GPU memory a fit adds.
+
+    It runs the method on the first candidate with its iterations cut short (about 8% of a
+    fit), or reads an earlier trial of the same method and settings on this computer
+    (:mod:`langslice.engines.estimates`); *fresh* runs a new trial. :func:`register` does the
+    same before every call, says the estimate on standard error and refuses a call estimated
+    at more than an hour, or a fit needing more RAM than is free, unless it runs inside
+    ``with langslice.engines.allow_long_fits():``. None when the method has no ``iterations``
+    to cut and no earlier trial of it is kept, or the first candidate's inputs cannot be made.
+    """
+    call = _Call(
+        method=method,
+        fixed=fixed,
+        moving=moving,
+        preprocess=tuple(preprocess),
+        initial_transform=initial_transform,
+        fixed_mask=fixed_mask,
+        moving_mask=moving_mask,
+        metric=metric,
+        regularizer=regularizer,
+        weights=weights,
+        channels=channels_of(channels),
+        taper=taper,
+    )
+    together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
+    ahead = _ahead(call, sections, _planes(at), together, fresh=fresh)
+    return None if ahead is None else ahead.estimate
+
+
+@dataclass(frozen=True)
+class _Ahead:
+    """A call's plan for its estimate, and the estimate (None when nothing measured it)."""
+
+    plan: estimates.Planned
+    estimate: FitEstimate | None
+
+
+def _ahead(
+    call: _Call,
+    sections: Any,
+    planes: Candidates | Callable[[Section], Candidates],
+    together: int,
+    *,
+    fresh: bool = False,
+) -> _Ahead | None:
+    """The estimate of *call* over the candidates of *sections* at *planes*, from the first
+    one; None when its inputs cannot be made."""
+    work = candidates_of(sections, planes)
+    if not work:
+        return None
+    section, position, angles = work[0]
+    plane, explicit = call.plane(section, position, angles)
+    try:
+        fitting = _picked(call.method, section, plane)
+        shape = _fixed_image(_picked(call.fixed, section, plane), section).shape
+    except (RefusedError, *ENGINE_FAILURES):
+        return None
+    plan = estimates.planned(
+        call.name, fitting, pixels=int(np.prod(shape[:2])), fits=len(work), at_once=together
+    )
+
+    def run(short: Any) -> object:
+        return call.registered(section, plane, explicit, short)
+
+    try:
+        return _Ahead(plan, estimates.estimated(plan, fitting, run, fresh=fresh))
+    except RefusedError:
+        return _Ahead(plan, None)
+
+
+@dataclass(frozen=True)
+class _Call:
+    """One :func:`register` call's arguments, and a candidate's fit from them."""
+
+    method: Any
+    fixed: Any
+    moving: Any
+    preprocess: tuple[Preprocess, ...]
+    initial_transform: Any
+    fixed_mask: Any
+    moving_mask: Any
+    metric: Any
+    regularizer: Any
+    weights: Sequence[float] | None
+    channels: tuple[Channel, ...]
+    taper: Any
+
+    @property
+    def name(self) -> str:
+        return str(getattr(self.method, "__name__", type(self.method).__name__))
+
+    def plane(
+        self, section: Section, position: float | None, angles: Any
+    ) -> tuple[SlicePlane, SlicePlane | None]:
+        """The candidate's plane, and it again when it is not the section's own."""
         own = section.slice_plane
         plane = SlicePlane(
             own.position_mm if position is None else float(position),
             *(own.angles if angles is None else (float(angles[0]), float(angles[1]))),
         )
-        return _registered(section, plane, None if position is None and angles is None else plane)
+        return plane, None if position is None and angles is None else plane
 
-    def _registered(section: Section, plane: SlicePlane, explicit: SlicePlane | None) -> Proposal:
+    def fit(self, section: Section, position: float | None, angles: Any) -> Proposal:
+        plane, explicit = self.plane(section, position, angles)
+        return self.registered(section, plane, explicit)
+
+    def registered(
+        self,
+        section: Section,
+        plane: SlicePlane,
+        explicit: SlicePlane | None,
+        fitting: Any = None,
+    ) -> Proposal:
+        """The candidate's proposal, by *fitting* (default: the call's method for it)."""
         reach = section.reach
         digest = digest_now(reach, reach.records.get(section.id))
         log = reach.run.job.engine_log
-        label = f"{name} of {section.id}"
+        label = f"{self.name} of {section.id}"
         try:
-            fitting = _picked(method, section, plane)
+            fitting = _picked(self.method, section, plane) if fitting is None else fitting
             label = f"{type(fitting).__name__} of {section.id}"
-            fixed_value = _picked(fixed, section, plane)
-            moving_value = _picked(moving, section, plane)
+            fixed_value = _picked(self.fixed, section, plane)
+            moving_value = _picked(self.moving, section, plane)
             fixed_image = _fixed_image(fixed_value, section)
             moving_image = _moving_image(moving_value, section, plane)
-            if held_channels:
+            if self.channels:
                 fixed_image, moving_image = _with_channels(
-                    fixed_image, moving_image, held_channels, section, plane
+                    fixed_image, moving_image, self.channels, section, plane
                 )
-            given_weights = for_section(weights, section)
-            given_metric = for_section(metric, section)
+            given_weights = for_section(self.weights, section)
+            given_metric = for_section(self.metric, section)
             single = given_metric if _single(given_metric) else None
             inputs = RegistrationInputs(
                 fixed=fixed_image,
                 moving=moving_image,
                 initial_transform=_initial(
-                    _picked(initial_transform, section, plane), section, plane
+                    _picked(self.initial_transform, section, plane), section, plane
                 ),
-                fixed_mask=_fixed_mask(_picked(fixed_mask, section, plane), section),
-                moving_mask=_moving_mask(_picked(moving_mask, section, plane), section, plane),
-                labels=atlas_of(section).reslice(plane, "annotation") if preprocess else None,
-                weights=_pair_weights(given_weights, held_channels),
-                metric=_pair_metrics(given_metric, held_channels),
-                keep_values=(False, *(not channel.normalize for channel in held_channels)),
+                fixed_mask=_fixed_mask(_picked(self.fixed_mask, section, plane), section),
+                moving_mask=_moving_mask(_picked(self.moving_mask, section, plane), section, plane),
+                labels=atlas_of(section).reslice(plane, "annotation") if self.preprocess else None,
+                weights=_pair_weights(given_weights, self.channels),
+                metric=_pair_metrics(given_metric, self.channels),
+                keep_values=(False, *(not channel.normalize for channel in self.channels)),
             )
-            taper_value = _picked(taper, section, plane)
+            taper_value = _picked(self.taper, section, plane)
         except ENGINE_FAILURES as exc:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
@@ -363,7 +528,7 @@ def register(
             ) from exc
         try:
             with engine_output(log, label):
-                for step in preprocess:
+                for step in self.preprocess:
                     inputs = step(inputs)
                 result = fitting.register(
                     inputs.fixed,
@@ -372,7 +537,7 @@ def register(
                     fixed_mask=inputs.fixed_mask,
                     moving_mask=inputs.moving_mask,
                     metric=_metrics(single, inputs),
-                    regularizer=for_section(regularizer, section),
+                    regularizer=for_section(self.regularizer, section),
                     weights=inputs.weights,
                 )
         except ENGINE_FAILURES as exc:
@@ -394,11 +559,11 @@ def register(
                     **({"preprocess_report": inputs.report} if inputs.report else {}),
                     "fixed": _named(fixed_value),
                     "moving": _named(moving_value),
-                    "channels": [channel.payload() for channel in held_channels],
-                    "preprocess": [_named(step) for step in preprocess],
+                    "channels": [channel.payload() for channel in self.channels],
+                    "preprocess": [_named(step) for step in self.preprocess],
                     "metric": _named(given_metric),
                     "weights": None if inputs.weights is None else list(inputs.weights),
-                    "masks": [fixed_mask is not None, moving_mask is not None],
+                    "masks": [self.fixed_mask is not None, self.moving_mask is not None],
                     "position_mm": plane.position_mm,
                     "angles": list(plane.angles),
                 },
@@ -410,5 +575,3 @@ def register(
                 f"({type(exc).__name__}: {exc}); a method returns a RegistrationResult "
                 "whose transform maps the section's millimetres to the atlas's micrometres",
             ) from exc
-
-    return fit_each(sections, planes, fit, at_once=together, engine=name)

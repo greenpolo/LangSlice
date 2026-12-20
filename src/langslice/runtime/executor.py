@@ -32,6 +32,7 @@ from typing import Any, NamedTuple, TypeVar
 from langslice.runtime import slots
 from langslice.runtime.files import replace_file
 from langslice.runtime.machine import cpu_cores
+from langslice.runtime.peaks import Peak, measured_call, sampled
 from langslice.runtime.processes import (
     LIBRARY_VARIABLE,
     build,
@@ -73,6 +74,25 @@ class Cost(NamedTuple):
 
 
 ONE_CORE = Cost()
+
+_MEASURING: contextvars.ContextVar[list[Peak] | None] = contextvars.ContextVar(
+    "langslice_measuring", default=None
+)
+
+
+@contextlib.contextmanager
+def measured() -> Generator[list[Peak], None, None]:
+    """Measure the block's memory: the list yielded holds, once the block ends, the
+    :class:`~langslice.runtime.peaks.Peak` of this process over the block and one of each task
+    :func:`run` sent to another process inside it (the engine service, a worker)."""
+    peaks: list[Peak] = []
+    token = _MEASURING.set(peaks)
+    try:
+        with sampled() as here:
+            yield peaks
+    finally:
+        _MEASURING.reset(token)
+    peaks.insert(0, here.peak)
 
 
 @contextlib.contextmanager
@@ -396,8 +416,19 @@ def run(
     :class:`LibraryCopyError`.
     With *keep*, in this process's kept worker processes of that name, which load a slow library
     once (here, one at a time, when the cores hold one worker). An error the task
-    raises is raised here; a worker that died raises ``BrokenProcessPool``.
+    raises is raised here; a worker that died raises ``BrokenProcessPool``. Inside
+    :func:`measured`, the task's memory is measured in the process it runs in.
     """
+    peaks = _MEASURING.get()
+    if peaks is not None:
+        token = _MEASURING.set(None)
+        try:
+            value, peak, where = run(measured_call, function, *args, cost=cost, keep=keep, **kwargs)
+        finally:
+            _MEASURING.reset(token)
+        if where != os.getpid():
+            peaks.append(peak)
+        return value
     if keep is not None:
         return _in_kept(keep, cost, function, *args, **kwargs)
     if not switched_on() or _failed_lately():

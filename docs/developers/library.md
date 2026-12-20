@@ -571,6 +571,31 @@ a path it names first, so `Proposals.load(path, job)` reads the finished
 sections while the rest run (a folder of saved batches loads as one batch).
 When it starts, it removes earlier calls' folders, oldest first, past 4 GiB in
 all, sparing any written to in the last six hours.
+
+Before any fit, `register` estimates the call on this computer and writes the
+estimate to standard error: `[FireantsSyNRegistration] 40 fits: about 3 min to
+11 min (4 at once, 16 s a fit); a fit adds at most 0.6 GB of RAM and 0.8 GB of
+GPU memory, 50 GB free (from a trial)`. The time comes from a trial on the
+first candidate: the method once with one iteration a level, then at 0.5% of
+its iterations, then at twice the last until two lengths differ by a second
+(or reach 32%, or show the whole fit takes under a minute). The line through
+those times parts what a fit pays once from its iterations' share, scaled to
+the full count. The trial also measures the RAM and GPU memory a fit adds,
+wherever it runs (`executor.measured`). A method's `iterations` field (an int
+or one per level) is what a trial cuts, with `iterations` and
+`MaximumNumberOfIterations` in its `options` or `parameters`. Trials and each
+call's real fits are kept per method and settings in
+`~/.cache/langslice/estimates.json`, so the next call on images of about the
+same size reads the estimate at once, from the real fits where there are any:
+those count early stops, which a trial's extrapolation does not (FireANTs stops
+when its loss settles). A method with no `iterations` field is estimated from
+its earlier real fits only. When the estimate passes an hour, or one fit needs
+more RAM than is free, `register` refuses the call before any fit runs
+(`BAD_ARGUMENT`, the estimate in the message); a call inside
+`with langslice.engines.allow_long_fits():` runs anyway.
+`langslice.engines.estimate(sections, method, ...)` takes `register`'s
+arguments and returns the `FitEstimate` without fitting (`fresh=True` runs a
+new trial). `LANGSLICE_ESTIMATES=off` stops `register`'s estimate.
 `register` with a FireANTs method sends a call's sections to
 the engine service together, as many at once as the GPU has slots, so one
 call over the whole stack is the quick way to fit it. The count is the

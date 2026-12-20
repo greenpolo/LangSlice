@@ -20,6 +20,9 @@ A method is any object with ``register``. LangSlice's own:
 
 :func:`planes_near` makes candidate planes about each section's own and
 :func:`matched_fraction` scores proposals at them: a plane search with any method.
+:func:`estimate` says what a :func:`register` call would cost before it runs (a short trial of
+the method); :func:`register` says it before every call and refuses one estimated at more than
+an hour unless it runs inside :func:`allow_long_fits`.
 
 The other engines are one call each, proposals back, nothing written: :func:`spomialign`,
 :func:`stalign`, :func:`stalign_3d`, :func:`stalign_plane`, :func:`emlddmm`,
@@ -38,6 +41,7 @@ from langslice.engines.elastix import (
     ElastixBSplineRegistration,
 )
 from langslice.engines.emlddmm_fit.api import emlddmm, emlddmm_plane
+from langslice.engines.estimates import FitEstimate, allow_long_fits
 from langslice.engines.fireants import (
     FireantsAffineRegistration,
     FireantsGreedyRegistration,
@@ -45,7 +49,7 @@ from langslice.engines.fireants import (
 )
 from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.lddmm.stack import StackLDDMMRegistration
-from langslice.engines.registration import matched_fraction, planes_near, register
+from langslice.engines.registration import estimate, matched_fraction, planes_near, register
 from langslice.engines.spomialign_fit.api import spomialign
 from langslice.engines.stain import (
     AreaAverage,
@@ -71,6 +75,7 @@ __all__ = [
     "FireantsAffineRegistration",
     "FireantsGreedyRegistration",
     "FireantsSyNRegistration",
+    "FitEstimate",
     "LDDMMRegistration",
     "Proposal",
     "Proposals",
@@ -90,9 +95,11 @@ __all__ = [
     "SquaredDeviationChannel",
     "StalignMixture",
     "StalignPreprocessing",
+    "allow_long_fits",
     "deepslice",
     "emlddmm",
     "emlddmm_plane",
+    "estimate",
     "matched_fraction",
     "planes_near",
     "register",
