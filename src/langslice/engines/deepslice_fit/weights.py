@@ -1,5 +1,4 @@
-"""Where DeepSlice's downloaded weights are kept (``~/.cache/langslice/deepslice`` unless a
-call names a folder), and the one fetch that fills it."""
+"""The one fetch of DeepSlice's weight files: each checked by its SHA-256 before it is kept."""
 
 from __future__ import annotations
 
@@ -12,14 +11,6 @@ from pathlib import Path
 from typing import IO, cast
 
 logger = logging.getLogger(__name__)
-
-CACHE_ROOT = Path("~/.cache/langslice")
-
-
-def weights_folder(engine: str, given: str = "") -> Path:
-    """The folder that keeps an engine's weights: *given* (``~`` expanded), else the engine's own
-    under :data:`CACHE_ROOT`."""
-    return Path(given).expanduser() if given else CACHE_ROOT.expanduser() / engine
 
 
 def sha256_of(path: Path) -> str:

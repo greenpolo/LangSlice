@@ -27,8 +27,7 @@ an hour unless it runs inside :func:`allow_long_fits`.
 The other engines are one call each, proposals back, nothing written: :func:`spomialign`,
 :func:`stalign`, :func:`stalign_3d`, :func:`stalign_plane`, :func:`emlddmm`,
 :func:`emlddmm_plane` and :func:`deepslice`. :mod:`.stackfit` holds torch pieces for fitting a
-whole stack at once. DeepSlice 1.2.8's inference is ported beside its adapter with its MIT
-``LICENSE``.
+whole stack at once. :func:`deepslice` runs the ``deepslice`` package (DeepSlice 1.3.0).
 """
 
 from __future__ import annotations

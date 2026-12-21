@@ -84,12 +84,9 @@ dependencies = [
     # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",
     # The engines run in LangSlice's process (langslice.engines). DeepSlice
-    # 1.2.8's inference is vendored (MIT) and needs only CPU TensorFlow and
-    # the Keras 2 it is written for. TensorFlow 2.21 has no wheels for Intel
-    # Macs (nor has torch, so LangSlice itself installs nowhere there); the
-    # marker keeps a resolver from looking for them.
-    "tensorflow==2.21.*; sys_platform != 'darwin' or platform_machine == 'arm64'",
-    "tf-keras==2.21.*; sys_platform != 'darwin' or platform_machine == 'arm64'",
+    # 1.3.0 runs its network on torch; it pins urllib3 1.26.6, so that is the
+    # urllib3 installed.
+    "deepslice==1.3.0",
     # SPOmiAlign's matcher, RoMa: the release SPOmiAlign (commit c7f8b7a)
     # vendors, its own code unchanged (langslice.engines.spomialign_fit).
     "romatch==0.1.2",
@@ -157,7 +154,7 @@ langslice = [
     "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
     "gui/static/*",
     "job/exports/*.html",
-    "engines/deepslice_fit/LICENSE", "engines/ENGINES.md",
+    "engines/ENGINES.md",
 ]
 
 # The layered core's dependency rule (docs/developers/architecture.md): each

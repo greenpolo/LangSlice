@@ -72,7 +72,7 @@ How the columns were measured:
 | SPOmiAlign warp | 2.3, 5.8 GB | 33 | 52 | 10 GB on the CPU, 3.6 GB with a GPU | the same weights |
 | STalign warp | 7, 1.3 GB | 550 | 800 | 3 GB | none |
 | emlddmm warp (10-section stack) | 1.7, 3.3 GB | 6 | 5 | 6.4 GB | none |
-| DeepSlice | CPU only (TensorFlow) | 3 | | 2.4 GB | 250 MB of weights on first use |
+| DeepSlice | not measured since DeepSlice 1.3.0 (torch) | | | | 250 MB of weights on first use |
 
 Reading it:
 - **Without a GPU:**
