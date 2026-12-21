@@ -448,6 +448,44 @@ def test_a_registration_read_back_places_every_section_where_it_was(
                 assert np.allclose(six_again, six, atol=1e-5), (file.name, name)
 
 
+def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map() -> None:
+    """DeepSlice in a job with no pixel size wrote each section's plane and dropped its
+    in-plane transform: ``read_registration`` gave no six numbers there. Read on the plane
+    the file gives, they now place every pixel where the anchoring does."""
+    turned = [
+        {"rotation_deg": 12.0, "scale_x": 1.15, "scale_y": 0.9, "translate_x_mm": 0.4},
+        {"rotation_deg": -20.0, "scale_x": 0.85, "translate_y_mm": -0.3},
+        {"scale_y": 1.2, "translate_x_mm": -0.5, "translate_y_mm": 0.2},
+    ]
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, [3.0, 6.5, 9.0], (2.5, -1.5), turned)
+        written = registration(job)
+        file = Path(job.folder, "exports", "quicknii.json")
+        with placed_job(tasks=["position", "transform"], pixel_size_um=None) as again:
+            read = again.context.exchange.read_registration(file)
+            rows = {row["id"]: row for row in read["placements"]}
+            assert {row["pixel_size_source"] for row in rows.values()} == {"uncalibrated"}
+            made = [
+                again.section(name)
+                .transform_from(params=tuple(rows[name]["params"]))
+                .at(
+                    position_mm=rows[name]["position_mm"],
+                    angles=(rows[name]["pitch_deg"], rows[name]["yaw_deg"]),
+                )
+                for name in SECTIONS
+            ]
+            stored = again.write(
+                made, angles=(rows[SECTIONS[0]]["pitch_deg"], rows[SECTIONS[0]]["yaw_deg"])
+            )
+            assert stored.ok, stored
+            read_back = registration(again)
+    for name in SECTIONS:
+        pixels = corners(written[name]["image"]["size"]).T
+        there = np.asarray(written[name]["pixel_to_atlas_um"]) @ pixels
+        here = np.asarray(read_back[name]["pixel_to_atlas_um"]) @ pixels
+        assert np.allclose(here, there, atol=ONE_PIXEL_LEVER_UM), name
+
+
 @FEW
 @given(stack_places, cuts, stack_affine_parameters, slants)
 def test_the_exported_anchorings_name_the_atlas_points_of_the_maps(

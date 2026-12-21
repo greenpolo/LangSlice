@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from langslice.core.atlas.borders import atlas_um_per_px
+from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.geometry.affine import orientation_matrix
 from langslice.core.maps.imported import (
     ANGLE_EPSILON_DEG,
@@ -238,6 +240,18 @@ class _Prepared:
     problems: list[str]
 
 
+def _width_mapped_um_per_px(atlas: Any, plane: Any, placement: RecoveredPlacement) -> float:
+    """The file's micrometres per pixel when the job maps the oriented image's width onto the
+    atlas plane's width at *placement*'s plane, as an uncalibrated job draws it
+    (:func:`langslice.core.geometry.calibration.calibrate`)."""
+    where = placement.plane
+    grid_width = AtlasPlanes.at(
+        atlas, plane, where.position_mm, where.pitch_deg, where.yaw_deg
+    ).grid_shape[1]
+    render_um = grid_width * atlas_um_per_px(atlas) / float(placement.render_size[0])
+    return render_um * placement.file_um_per_px / placement.render_um_per_px
+
+
 def import_placements(
     source: RegistrationFile | str | os.PathLike[str],
     workspace: Workspace,
@@ -246,6 +260,7 @@ def import_placements(
     orientations: Mapping[str, tuple[int, bool]] | None = None,
     planes: Mapping[str, tuple[float, float, float]] | None = None,
     registered_on: str = "file",
+    width_mapped: bool = False,
 ) -> ImportResult:
     """Every matched section's placement in the job's terms.
 
@@ -260,6 +275,12 @@ def import_placements(
     file as stored, ``"oriented"`` the section as its orientation turns and flips it (what a
     tool that registered ``section_raster`` holds); the placement is then read for the
     orientation in *orientations* (default: none).
+
+    A section the job has no pixel size for is read at the size the imported maps imply
+    (``pixel_size_source`` ``"imported"``), which only a job that adopts that size can store;
+    *width_mapped* reads it instead at the job's own uncalibrated mapping, the image's width
+    onto the atlas plane's width at the placement's plane (``"uncalibrated"``), so its six
+    numbers reproduce the map in the job as it stands.
     """
     from langslice.core.maps.section_maps import render_sizes
     from langslice.core.pictures.layers import atlas_facts
@@ -345,6 +366,18 @@ def import_placements(
                 orientation=(orientations or {}).get(section_id),
                 at=(planes or {}).get(section_id),
             )
+            if width_mapped and source_name == "imported":
+                value = _width_mapped_um_per_px(atlas_object, plane, placement)
+                source_name = "uncalibrated"
+                placement = placement_from_pixel_map(
+                    item.matrix,
+                    atlas=atlas_object,
+                    plane=plane,
+                    sizes=sizes,
+                    file_um_per_px=value,
+                    orientation=(orientations or {}).get(section_id),
+                    at=(planes or {}).get(section_id),
+                )
         except ValueError as exc:
             refused[section_id] = str(exc)
             continue

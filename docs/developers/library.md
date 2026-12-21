@@ -1352,9 +1352,9 @@ and returns `{"placements", "refused": {id: reason}, "missing": [id],
 |---|---|
 | `id`, `position_mm`, `pitch_deg`, `yaw_deg` | The section's plane in the job's terms (atlas millimetres along the slicing axis; the job's own cutting-angle convention). On an augmented-atlas job the file is read on the Allen grid and the position includes the 0.350 mm offset |
 | `rotation_deg`, `flip` | The section's **current** quarter turn and flip: each section is read in the orientation the agent set, never one chosen by the reader |
-| `params` | The six normalized numbers `[a, b, tx, c, d, ty]` of the section's in-plane transform **for that oriented render**, at that plane: what `section.transform_from(params=...)` takes. None (with `params_note`) when the job has no pixel size for the section |
+| `params` | The six normalized numbers `[a, b, tx, c, d, ty]` of the section's in-plane transform **for that oriented render**, at that plane: what `section.transform_from(params=...)` takes. A section the job has no pixel size for is read at the job's uncalibrated mapping (its width onto the atlas plane's width at that plane, `pixel_size_source` `uncalibrated`) |
 | `in_plane` | The six numbers as rotation, scales and shear on the render |
-| `pixel_size_um`, `pixel_size_source` | The calibration the numbers are relative to (`imported` means the job had none and the file's maps implied one) |
+| `pixel_size_um`, `pixel_size_source` | The calibration the numbers are relative to (`uncalibrated` means the job had none: the width mapping above) |
 | `out_of_plane_um` | How far the file's map lies off the plane it was read on (about 0 on the file's own plane) |
 
 `registered_on="oriented"` says the file's entries were made on the section as its
