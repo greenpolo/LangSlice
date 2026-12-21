@@ -88,7 +88,17 @@ PICTURES = (
     "planes",
 )
 PROPOSAL = ("at", "picture", "matrix", "deformation", "map", "transform", "note", "summary")
-PROPOSALS = ("best_per_section", "by_section", "for_section", "load", "save", "select", "pictures")
+PROPOSALS = (
+    "best_per_section",
+    "by_section",
+    "for_section",
+    "load",
+    "save",
+    "select",
+    "where",
+    "sections",
+    "pictures",
+)
 SECTION_MASK = (
     "tissue",
     "pieces",

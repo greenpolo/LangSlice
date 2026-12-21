@@ -47,7 +47,8 @@ class Pair:
     without a mask); ``to_canvas`` maps fixed image grid px to canvas px (3 x 3) and ``from_canvas``
     canvas px to the grid of the lookup (native atlas px, or with a deformation the fixed image
     grid, read through ``applied``, the deformation as native atlas px at every fixed image grid
-    pixel); ``smoothing_px`` is the field's Gaussian sigma.
+    pixel); ``smoothing_px`` is the field's Gaussian sigma and ``max_shift_px`` the furthest a
+    match's two ends may lie apart on the canvas (None: no limit).
     """
 
     target: np.ndarray
@@ -58,6 +59,7 @@ class Pair:
     from_canvas: np.ndarray
     applied: np.ndarray | None
     smoothing_px: float
+    max_shift_px: float | None = None
 
     @property
     def on_grid(self) -> bool:
@@ -72,6 +74,7 @@ class Pair:
             keep=self.keep,
             smoothing_px=self.smoothing_px,
             section_keep=self.section_keep,
+            max_shift_px=self.max_shift_px,
         )
 
 
@@ -192,13 +195,14 @@ def pair_inputs(
     applied: np.ndarray | None,
     smoothness_um: float,
     atlas_window: tuple[float, float],
+    max_match_shift_um: float | None = None,
 ) -> Pair:
     """The pair SPOmiAlign sees, on one canvas: the section image *stain* (RGB on the fixed image
     grid) and the atlas image *plane_image* (*labels* its annotation, both on the section's native
     plane), over the atlas plane through the linear placement, or with *applied* (the section's
     deformation as native pixels of every fixed image grid pixel) over the fixed image grid through
     it. *weights* (a section mask on the fixed image grid) becomes ``section_keep``, True where the
-    weight is at least one half.
+    weight is at least one half. *max_match_shift_um* becomes ``max_shift_px`` in canvas pixels.
     """
     picture = _atlas_picture(plane_image, labels, atlas_window)
     excluded, marked = damage_marked(section), damage_zone(section)
@@ -221,4 +225,5 @@ def pair_inputs(
         from_canvas=np.linalg.inv(canvas.scale),
         applied=applied,
         smoothing_px=smoothness_um / work_um,
+        max_shift_px=None if max_match_shift_um is None else max_match_shift_um / canvas.um_per_px,
     )

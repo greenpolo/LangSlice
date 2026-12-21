@@ -2,7 +2,7 @@
 
 SPOmiAlign (Wang et al. 2026, Brief Bioinform) as a script calls it:
 `langslice.engines.spomialign(sections, fit, rigid, mask, section_image, atlas_image,
-smoothness_um, matches, atlas_window, device)` returns transform or deformation proposals, nothing written;
+smoothness_um, matches, max_match_shift_um, initial_transform, atlas_window, device)` returns transform or deformation proposals, nothing written;
 `job.write` writes the ones the script keeps.
 
 - `api.py`: the call, each section's run and its proposal.
@@ -41,8 +41,10 @@ on it.
    cutting angles, upsampled to about 1536 px on its long edge, with the section image
    named by `section_image` (default `preprocessed`) resampled onto it through its current transform (this stands in for
    the published user's hand-picked plate and hand rotation). Warp on a section that holds a
-   deformation: the fixed image grid, with the atlas resampled onto it through that deformation
-   (`section.native_xy()`), so the warp lands on top of a landmark warp, as STalign's does.
+   deformation, with `initial_transform="current"` (the default): the fixed image grid, with
+   the atlas resampled onto it through that deformation (`section.native_xy()`), so the warp
+   lands on top of a landmark warp, as STalign's does. With `"linear"` the warp's canvas is the
+   atlas plane, as for a section without one, and the proposal replaces the deformation.
 3. **Atlas image.** The atlas image the call names (default `nissl`: LangSlice's borrowed
    Nissl `ccfv3augmented_nissl` where the job offers it, on an Allen CCFv3 atlas, else
    `template`, which on `ccfv3augmented_mouse` is already the averaged Nissl) is rendered
@@ -56,7 +58,9 @@ on it.
    correlation in plain torch, a little slower and with more GPU memory. Damage is
    handled as the native fits handle it: the marked regions are painted as background in
    the atlas image, and matches whose atlas end falls in them or within the native margin
-   (0.1 mm, scaled to the atlas's brain size) are dropped; then the `matches` most confident
+   (0.1 mm, scaled to the atlas's brain size) are dropped, and with `max_match_shift_um` the
+   matches whose two ends lie further apart than that on the canvas (it is on the atlas's
+   scale, so the distance is from where the fit starts); then the `matches` most confident
    of the rest are kept (the paper's K, "typically 5000"; the default). The refill after the
    drop is LangSlice's rule.
 5. **Fit**, by transform:
@@ -64,10 +68,12 @@ on it.
    - `affine`: least squares.
    - `warp`: SPOmiAlign's `bspline` mode, the displacement field alone on the current
      registration. Despite the name it is no B-spline: each pair's displacement, filled in
-     between the pairs (TELEA inpainting) and blurred with a Gaussian of `smoothing_px`
-     (default 15, `fit_bspline_transform`'s) on the 1152 x 864 grid.
+     between the pairs (TELEA inpainting, held to the range of the pairs' own values: past
+     the outermost pairs TELEA carries gradients on beyond them) and blurred with a Gaussian of
+     `smoothing_px` (default 15, `fit_bspline_transform`'s) on the 1152 x 864 grid.
 
-   None rejects outlier pairs: the dropped homography mode was the only one with RANSAC.
+   None rejects outlier pairs (the dropped homography mode was the only one with RANSAC);
+   `max_match_shift_um` is LangSlice's limit on them.
    The linear part is proposed through `section.transform_from`, the full map through
    `section.deformation_from`; each proposal carries the engine's own numbers (the matcher,
    the mode, the 1152 x 864 working grid and its micrometres per pixel,
@@ -106,6 +112,16 @@ Apache-2.0.
   the 300 most confident pairs sit in dorsal cortex and striatum, almost none ventrally, so
   the ventral warp is filled in from far away and stretched the ventrolateral edge
   (flags FOLDS 0.5 %, visceral cortex expanded 2.4x).
+
+2026-12-21, PV rat 25206 (horizontal, 53 sections), from Sonnet 5.6's run:
+
+- **False matches.** Warped from an outline fit, s048, s049 and s050 came out with largest
+  displacements of 14 to 18 mm (median about 0.5 mm): a few confident matches across the
+  section. Warped again on top of that warp, they stayed there, since the second warp's
+  canvas was drawn through the first. Started from the linear placement and with matches over
+  1.5 mm dropped, the largest displacement of all 53 sections was 1.5 mm or less. The false
+  matches were the cause: TELEA's overshoot past the pairs, about a tenth of their range on a
+  plain ramp of pairs, is far too small to throw tissue millimetres.
 
 ## Limits (the engine's own)
 
