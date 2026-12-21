@@ -239,8 +239,9 @@ class Exchange:
         choosing (e.g. a stack's propagated angle): ``params`` are then the file's map
         projected onto that plane and ``out_of_plane_um`` is how far the map lies off it;
         without *at* the file's own plane is used and ``out_of_plane_um`` is about 0.
-        ``params`` is None, with the reason in ``params_note``, when the job has no pixel
-        size for the section (the six numbers are relative to a pixel size).
+        A section the job has no pixel size for is read at the job's uncalibrated mapping
+        (its width onto the atlas plane's width at that plane, ``pixel_size_source``
+        ``"uncalibrated"``): its ``params`` then hold for the section at that plane.
 
         *registered_on* is the image the file's entries were made on: ``"file"`` (default)
         the image file as stored, or ``"oriented"`` the section as its orientation turns
@@ -268,10 +269,10 @@ class Exchange:
             orientations={r.id: (r.rotation_deg, r.flip) for r in state.slices},
             planes=planes,
             registered_on=registered_on,
+            width_mapped=True,
         )
         rows = []
         for p in result.placements:
-            calibrated = p.pixel_size_source != "imported"
             rows.append(
                 {
                     "id": p.section_id,
@@ -280,15 +281,7 @@ class Exchange:
                     "yaw_deg": round(float(p.placement.plane.yaw_deg), 3),
                     "rotation_deg": int(p.placement.rotation_deg),
                     "flip": bool(p.placement.flip),
-                    "params": [float(v) for v in p.placement.params] if calibrated else None,
-                    **(
-                        {}
-                        if calibrated
-                        else {
-                            "params_note": "the job has no pixel size for this section; the file's "
-                            "numbers imply one, which this job would not use"
-                        }
-                    ),
+                    "params": [float(v) for v in p.placement.params],
                     "pixel_size_um": float(p.pixel_size_um),
                     "pixel_size_source": p.pixel_size_source,
                     "out_of_plane_um": round(float(p.placement.out_of_plane_um), 3),
