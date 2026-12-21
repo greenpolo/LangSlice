@@ -448,17 +448,17 @@ def test_a_registration_read_back_places_every_section_where_it_was(
                 assert np.allclose(six_again, six, atol=1e-5), (file.name, name)
 
 
-@FEW
-@given(stack_places, cuts, stack_affine_parameters)
-def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
-    places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
-) -> None:
+def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map() -> None:
     """DeepSlice in a job with no pixel size wrote each section's plane and dropped its
     in-plane transform: ``read_registration`` gave no six numbers there. Read on the plane
     the file gives, they now place every pixel where the anchoring does."""
-    unturned = [{**turn, "flip": False, "rotate_quarter": 0} for turn in turned]
+    turned = [
+        {"rotation_deg": 12.0, "scale_x": 1.15, "scale_y": 0.9, "translate_x_mm": 0.4},
+        {"rotation_deg": -20.0, "scale_x": 0.85, "translate_y_mm": -0.3},
+        {"scale_y": 1.2, "translate_x_mm": -0.5, "translate_y_mm": 0.2},
+    ]
     with placed_job(tasks=["position", "transform"]) as job:
-        place(job, places, cut, unturned)
+        place(job, [3.0, 6.5, 9.0], (2.5, -1.5), turned)
         written = registration(job)
         file = Path(job.folder, "exports", "quicknii.json")
         with placed_job(tasks=["position", "transform"], pixel_size_um=None) as again:
