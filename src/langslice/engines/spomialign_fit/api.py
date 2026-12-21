@@ -33,6 +33,7 @@ ENGINE_VERSION = "SPOmiAlign c7f8b7a"
 MATCHER = "RoMa roma_outdoor, coarse resolution 560"
 BRIGHTNESS = "8-bit, Nissl rendered dark on white"
 FITS = ("transform", "warp")
+STARTS = ("current", "linear")
 
 
 @dataclass(frozen=True)
@@ -131,6 +132,8 @@ def _ready(
     atlas_image: str,
     smoothness_um: float,
     atlas_window: tuple[float, float],
+    max_match_shift_um: float | None,
+    initial_transform: str,
 ) -> _Ready | RefusedError:
     """The section's pair, or why it cannot start."""
     refused = _refusal(section, mode)
@@ -142,7 +145,9 @@ def _ready(
     stain = blocks.section_rgb(section, section_image)
     label, weights = section_mask(mask, section)
     labels = np.asarray(blocks.moving_image(section, "annotation").array)
-    applied = blocks.applied_map(section) if mode == engine.WARP else None
+    applied = None
+    if mode == engine.WARP and initial_transform == "current":
+        applied = blocks.applied_map(section)
     pair = pair_inputs(
         section,
         stain,
@@ -152,6 +157,7 @@ def _ready(
         applied=None if applied is None else np.asarray(applied, np.float32),
         smoothness_um=smoothness_um,
         atlas_window=atlas_window,
+        max_match_shift_um=max_match_shift_um,
     )
     inputs = blocks.inputs_block(
         section,
@@ -174,17 +180,27 @@ def spomialign(
     atlas_image: str = "nissl",
     smoothness_um: float = 150.0,
     matches: int = 5000,
+    max_match_shift_um: float | None = None,
+    initial_transform: str = "current",
     atlas_window: tuple[float, float] = (0.5, 99.5),
     device: str = AUTO,
 ) -> Proposals:
     """SPOmiAlign (feature matching with RoMa) on each section at its written placement, in one
     model load, as proposals not written.
 
-    - *fit*: ``transform`` (an affine, or rigid with *rigid*) or ``warp`` (a deformation on the
-      linear placement, or on the deformation the section holds).
+    - *fit*: ``transform`` (an affine, or rigid with *rigid*) or ``warp`` (a deformation, on what
+      *initial_transform* names).
     - *mask*: a ``SectionMask``, a fixed image grid array or a dict of them by section id; matches
       outside it are dropped.
     - *matches*: how many of the most confident matches are fitted.
+    - *max_match_shift_um*: matches that move tissue further than this from where the fit starts
+      are dropped (None keeps all). SPOmiAlign rejects no outliers of its own, and one confident
+      false match across the section throws the warp there by millimetres; give the largest
+      error the start can have.
+    - *initial_transform*: the warp starts on ``"current"`` (the section's registration, its
+      deformation included; the warp is added to it) or ``"linear"`` (its linear placement alone;
+      the warp replaces the deformation it holds, the way to fit a bad warp again). A transform
+      written again unchanged keeps the deformation.
     - *smoothness_um*: the warp's Gaussian sigma.
     - *atlas_window*: the percentiles of the atlas image inside the brain that map to black and
       to white.
@@ -203,12 +219,20 @@ def spomialign(
             "follows an affine or the registration the section holds; give fit "
             '"transform" with rigid, or leave rigid false',
         )
+    if initial_transform not in STARTS:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"initial_transform is one of {', '.join(STARTS)}; got {initial_transform!r}",
+        )
+    if max_match_shift_um is not None and not float(max_match_shift_um) > 0:
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "max_match_shift_um is above 0, or None")
     if int(matches) < engine.MIN_MATCHES:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"matches is at least {engine.MIN_MATCHES}")
     if not float(smoothness_um) > 0:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "smoothness_um is above 0")
     mode = engine.WARP if fit == "warp" else engine.RIGID if rigid else engine.AFFINE
     window = (float(atlas_window[0]), float(atlas_window[1]))
+    shift_um = None if max_match_shift_um is None else float(max_match_shift_um)
     ready: list[_Ready] = []
     failed: list[Failed] = []
     for section in held:
@@ -220,6 +244,8 @@ def spomialign(
             atlas_image=atlas_image,
             smoothness_um=float(smoothness_um),
             atlas_window=window,
+            max_match_shift_um=shift_um,
+            initial_transform=initial_transform,
         )
         if isinstance(got, RefusedError):
             failed.append(Failed(section.id, None, None, got))
@@ -237,6 +263,8 @@ def spomialign(
         else NO_MASK,
         "smoothness_um": float(smoothness_um),
         "matches": int(matches),
+        "max_match_shift_um": shift_um,
+        "initial_transform": initial_transform,
         "atlas_window": list(window),
     }
     answers = _run(mode, int(matches), device, [each.pair for each in ready])

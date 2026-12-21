@@ -97,7 +97,9 @@ Reading it:
   filled in between them and smoothed.
   - It matches across the whole section, so it can recover from a poor start and place pieces
     that moved.
-  - It has no outlier rejection, and no smoothness beyond the blur.
+  - It has no outlier rejection, and no smoothness beyond the blur. `max_match_shift_um=1500`
+    drops matches that move tissue further than 1.5 mm from the start; `initial_transform="linear"`
+    fits a warp again from the linear placement instead of on top of the one held.
 - **Paper** (Wang et al. 2026, Brief Bioinform; spatial omics). It aligns to atlas planes the
   authors picked by hand.
   - Dice above 0.91 is reported for the ten best regions of one section only.
@@ -110,6 +112,9 @@ Reading it:
   - Best on sections in pieces, and on hemispheres from a far start with the lost half marked.
   - Worst on sections missing most of their plane unless they start from the regions present.
   - Worse than Elastix on five low-structure frontal DAPI sections.
+  - PV rat 25206 (Dec 21 run): false matches threw parts of three sections 14 to 18 mm;
+    started from the linear placement with matches over 1.5 mm dropped, all 53 stayed within
+    1.5 mm.
 - **Inputs.**
   - It draws the atlas as a Nissl plate, tissue dark on light, and matches the section image as
     it is.

@@ -16,6 +16,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
     from langslice.job.proposal import Proposal
+    from langslice.job.section import Section
 
 
 SAVE_FORMAT = 2
@@ -261,6 +262,27 @@ class Proposals(Sequence["Proposal"]):
             tuple(proposal for proposal in self.items if wanted(proposal.id)),
             tuple(failure for failure in self.failed if wanted(failure.section)),
         )
+
+    def where(self, keep: Callable[[Proposal], bool]) -> Proposals:
+        """The proposals *keep* answers True for, so a script fits again only the sections that
+        need it::
+
+            out = engines.spomialign(job.sections, fit="warp")
+            bad = out.where(lambda p: p.summary["displacement_mm"]["max"] > 3)
+            job.write(out.select(exclude=bad))
+            redo = engines.spomialign(bad.sections, fit="warp", max_match_shift_um=1500)
+        """
+        return Proposals(tuple(proposal for proposal in self.items if keep(proposal)))
+
+    @property
+    def sections(self) -> list[Section]:
+        """The sections of the proposals, each once and as it stands now, in the order they
+        first appear: what an engine call takes to fit them again."""
+        held: dict[str, Section] = {}
+        for proposal in self.items:
+            if proposal.id not in held:
+                held[proposal.id] = proposal.section
+        return list(held.values())
 
     @property
     def by_section(self) -> dict[str, Proposals]:

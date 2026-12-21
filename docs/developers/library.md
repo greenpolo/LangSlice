@@ -555,7 +555,9 @@ grid, or a dict of them by section id (`fixed_mask` and `moving_mask` in
 `register`). `Proposals` iterates in the order the fits were made; `failed`
 holds each candidate that gave none with its refusal, so one bad section never
 loses the rest; `select(include=(), exclude=())` (filenames, with or without
-the extension, or sections), `for_section(name)`, `by_section`,
+the extension, or sections), `where(keep)` (the proposals a callable of one
+answers True for), `sections` (the proposals' sections as they stand now, to
+fit them again), `for_section(name)`, `by_section`,
 `best_per_section(score)`
 (a score ranks candidates to look at; the pictures decide) and `pictures()`
 read it, and `job.write(proposals)` writes a batch. `proposals.save(path)`
@@ -616,12 +618,22 @@ it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
 `raster`, `tissue_mask`, `native_xy`, `adjusted` and `placed_at` take numpy
 numbers as plain ones, and `gpu_turn` takes a `torch.device`.
 `langslice.engines.spomialign(sections, fit="transform", rigid=False,
-mask=None, smoothness_um=150, matches=5000, atlas_window=(0.5, 99.5),
-device="auto", ...)` matches each section with its atlas plane (RoMa, one
-model load for all of them) and proposes a transform (`fit="transform"`,
-rigid with `rigid=True`) or a deformation (`fit="warp"`), which holds on the
-transform the section already has: propose the transform, write it, then
-propose the warp.
+mask=None, smoothness_um=150, matches=5000, max_match_shift_um=None,
+initial_transform="current", atlas_window=(0.5, 99.5), device="auto", ...)`
+matches each section with its atlas plane (RoMa, one model load for all of
+them) and proposes a transform (`fit="transform"`, rigid with `rigid=True`)
+or a deformation (`fit="warp"`), which holds on the transform the section
+already has: propose the transform, write it, then propose the warp. The
+warp starts on the section's registration, its deformation included
+(`initial_transform="current"`), or on its linear placement alone
+(`"linear"`: the warp replaces the deformation, the way to fit a bad warp
+again; a transform written again unchanged keeps the deformation).
+`max_match_shift_um` drops the matches that move tissue further than that
+from where the fit starts (SPOmiAlign rejects no outliers of its own).
+To fit again only the sections a warp threw:
+`bad = out.where(lambda p: p.summary["displacement_mm"]["max"] > 3)`,
+`job.write(out.select(exclude=bad))`, then
+`spomialign(bad.sections, fit="warp", max_match_shift_um=1500)`.
 `langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
 mixture="classic", artifact=False, match_sd=None, background_sd=None,
 artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,

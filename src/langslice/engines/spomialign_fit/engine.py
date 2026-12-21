@@ -40,8 +40,9 @@ MIN_MATCHES = 3
 class EnginePair:
     """One section's inputs: the two canvases (``target``, the atlas image, and ``source``, the
     section, both ``(h, w, 3)`` uint8) and what may match: ``keep`` (``(h, w)`` bool, False in the
-    damage zone), ``section_keep`` (False where the section mask is below one half, or None) and
-    ``smoothing_px`` (the field's Gaussian sigma).
+    damage zone), ``section_keep`` (False where the section mask is below one half, or None),
+    ``smoothing_px`` (the field's Gaussian sigma) and ``max_shift_px`` (a match whose two ends lie
+    further apart than this on the canvas is dropped; None keeps every match).
     """
 
     target: npt.NDArray[np.uint8]
@@ -49,6 +50,7 @@ class EnginePair:
     keep: npt.NDArray[np.bool_]
     smoothing_px: float
     section_keep: npt.NDArray[np.bool_] | None = None
+    max_shift_px: float | None = None
 
 
 @dataclass(frozen=True)
@@ -121,7 +123,9 @@ def fit_pair(
     atlas_grid, section_grid = ranked_matches(model, device, pair.target, pair.source)
     fitted = choose_pairs(pair, atlas_grid, section_grid, from_grid, top_k=top_k)
     if len(fitted) < MIN_MATCHES:
-        return EngineAnswer(error=f"only {len(fitted)} matches outside the marked damage")
+        return EngineAnswer(
+            error=f"only {len(fitted)} matches outside the marked damage and the shift limit"
+        )
 
     atlas_grid = atlas_grid[fitted]
     section_grid = section_grid[fitted]
@@ -160,13 +164,16 @@ def choose_pairs(
     *,
     top_k: int,
 ) -> npt.NDArray[np.intp]:
-    """Drop the matches in the damage zone or off the mask, then take top_k."""
+    """Drop the matches in the damage zone, off the mask or whose ends lie further apart than
+    ``max_shift_px``, then take top_k."""
     h, w = cast("tuple[int, int]", pair.keep.shape)
     atlas_at = atlas_grid @ from_grid[:2, :2].T + from_grid[:2, 2]
     section_at = section_grid @ from_grid[:2, :2].T + from_grid[:2, 2]
     kept = pair.keep[_rows(atlas_at, h), _cols(atlas_at, w)]
     if pair.section_keep is not None:
         kept &= pair.section_keep[_rows(section_at, h), _cols(section_at, w)]
+    if pair.max_shift_px is not None:
+        kept &= np.linalg.norm(section_at - atlas_at, axis=1) <= pair.max_shift_px
     return np.flatnonzero(kept)[:top_k]
 
 
@@ -216,7 +223,10 @@ def smoothed_field(
     moving: npt.NDArray[np.float64],
     smoothing_px: float,
 ) -> npt.NDArray[np.float64]:
-    """Make SPOmiAlign's smoothed match field on the grid."""
+    """Make SPOmiAlign's smoothed match field on the grid: each pair's displacement, filled in
+    between the pairs and blurred. The fill is held to the range the pairs span: TELEA inpainting
+    carries gradients on, and across a wide gap or past the outermost pairs it runs past every
+    pair's value."""
     means: dict[tuple[int, int], tuple[float, float, int]] = {}
     moving_rows = cast("list[list[float]]", moving.tolist())
     fixed_rows = cast("list[list[float]]", fixed.tolist())
@@ -248,7 +258,12 @@ def smoothed_field(
     size = int(max(3, (smoothing_px * 6) // 2 * 2 + 1))
     channels: list[npt.NDArray[np.float32]] = []
     for start in (dx, dy):
-        filled = cv2.inpaint(start, unknown, INPAINT_RADIUS, cv2.INPAINT_TELEA)
+        matched = start[known]
+        filled = np.clip(
+            cv2.inpaint(start, unknown, INPAINT_RADIUS, cv2.INPAINT_TELEA),
+            matched.min(),
+            matched.max(),
+        )
         blurred = cv2.GaussianBlur(filled, (size, size), smoothing_px)
         channels.append(np.asarray(blurred, dtype=np.float32))
     return np.stack(channels, axis=-1).astype(np.float64)
