@@ -572,6 +572,38 @@ sections while the rest run (a folder of saved batches loads as one batch).
 When it starts, it removes earlier calls' folders, oldest first, past 4 GiB in
 all, sparing any written to in the last six hours. `submit` removes
 `logs/partial/` whole.
+
+Before any fit, `register` estimates the call on this computer and writes the
+estimate to standard error: `[FireantsSyNRegistration] 40 fits: about 3 min (4
+at once, 16 s a fit alone); a fit adds at most 0.6 GB of RAM and 0.8 GB of GPU
+memory, 50 GB free (from a trial)`. The time comes from a trial on the first
+candidate: the method once with one iteration a level, then at 0.5% of its
+iterations, then at twice the last until two lengths differ by half a second
+or one reaches 32%. The line
+through those times parts what a fit pays once from its iterations' share,
+scaled to the full count. When the call runs fits together, the warm-up and then
+the longest length that stays within 30 s run as many times side by side (so
+Elastix's worker processes are started first), and what that adds is laid on the
+iterations' share of each fit; where no length stays within 30 s, the fits are
+taken to run one after another. The trial also measures the RAM and GPU memory a fit
+adds, wherever it runs (`executor.measured`). A method's `iterations` field (an
+int or one per level) is what a trial cuts, with `iterations` and
+`MaximumNumberOfIterations` in its `options` or `parameters`. Trials are kept
+per method and settings in `~/.cache/langslice/estimates.json` and serve a later
+call on images within 1.5 times the pixels and a method within twice the
+iterations, scaled by both. Those with the call's settings serve first; where
+there are none, those of the method with other settings do, and the estimate
+says so (`from an earlier trial with other settings`). Each call's real time is kept too, per number of
+fits at once, and the next call with the same iterations and fits at once reads
+it: it counts early stops, which a trial's extrapolation does not (FireANTs
+stops when its loss settles). A method with no `iterations` field is estimated
+from its earlier real calls only. When the estimate passes an hour, or one fit
+needs more RAM than is free, `register` refuses the call before any fit runs
+(`BAD_ARGUMENT`, the estimate in the message); a call inside
+`with langslice.engines.allow_long_fits():` runs anyway.
+`langslice.engines.estimate(sections, method, ...)` takes `register`'s
+arguments and returns the `FitEstimate` without fitting (`fresh=True` runs a
+new trial). `LANGSLICE_ESTIMATES=off` stops `register`'s estimate.
 `register` with a FireANTs method sends a call's sections to
 the engine service together, as many at once as the GPU has slots, so one
 call over the whole stack is the quick way to fit it. The count is the
@@ -659,7 +691,7 @@ with that plane's angles (`job.write(made, angles=made[0].at_angles)`).
 emlddmm's joint fit of one 3-D affine and each section's rigid motion, with no
 warp, and proposes each section's position held at the stack's one plane.
 `langslice.engines.deepslice(sections, order=(), bad_sections=None, ensemble=True,
-long_edge=3072, weights_folder="")` runs
+long_edge=3072)` runs
 DeepSlice once over the sections (Allen mouse coronal jobs) and proposes, at
 DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each
 section's in-plane transform read there; keep a plane by writing

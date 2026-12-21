@@ -1,25 +1,39 @@
-"""One DeepSlice run in LangSlice's process, on the images the call wrote."""
+"""One DeepSlice run in LangSlice's process, through the ``deepslice`` package, on the images the
+call wrote."""
 
 from __future__ import annotations
 
 import contextlib
 import io
-import os
-import sys
-import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-import numpy as np
+import pandas as pd
 
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.deepslice_fit import alignment, network
-from langslice.engines.deepslice_fit.network import Weights
+from langslice.engines.deepslice_fit.weights import fetch
+from langslice.runtime.slots import gpu_turn
 
-RUN_LOCK = threading.Lock()
+BUCKET = "https://data-proxy.ebrains.eu/api/v1/buckets/deepslice/weights"
+WEIGHTS = (
+    (
+        "xception_weights_tf_dim_ordering_tf_kernels.h5",
+        "c5bf1c05b020c4177164039b854c3ef92b16b73384734647c1f0ad5cf79f6975",
+    ),
+    ("Allen_Mixed_Best.h5", "da34a5bca0245314a68daff30c1446758c0851b21370ef9797d5288018b08717"),
+    (
+        "Synthetic_data_final.hdf5",
+        "b85b7325158d117b2ac7559495c0b50dfcf3545aa29281a345f9ef1e33542e42",
+    ),
+)
+"""DeepSlice's mouse weight files (the ImageNet Xception, the primary and the secondary network)
+and their SHA-256s, as DeepSlice's metadata names them."""
+DOWNLOAD_TIMEOUT_S = 600
+SPECIES = "mouse"
+ANCHORING = ("ox", "oy", "oz", "ux", "uy", "uz", "vx", "vy", "vz")
 
 
 @dataclass(frozen=True)
@@ -38,116 +52,96 @@ class Anchored:
     anchoring: tuple[float, ...]
 
 
-def fetched_weights(cache_folder: Path) -> Weights:
-    """DeepSlice's weight files, fetched on first use (``ENGINE_UNAVAILABLE`` if that fails)."""
+def fetched_weights() -> None:
+    """Put DeepSlice's weight files in the package's own weights folder, where ``DSModel`` reads
+    them, each fetched once and checked by its SHA-256 (``ENGINE_UNAVAILABLE`` if that fails).
+
+    DeepSlice's own download writes whatever the server answers and never checks it, so a broken
+    download would stay in its folder as a weight file.
+    """
+    folder = _weights_folder()
     try:
-        return network.fetch_weights(cache_folder)
+        for name, digest in WEIGHTS:
+            fetch(f"{BUCKET}/{name}", digest, folder / name, timeout_s=DOWNLOAD_TIMEOUT_S)
     except (OSError, ValueError) as error:
         raise RefusedError(
             RefusalCode.ENGINE_UNAVAILABLE,
-            f"DeepSlice cannot run here: its weights could not be fetched "
-            f"into {cache_folder.expanduser()} ({error}). Use another method, or ask the user "
-            "to install it.",
+            f"DeepSlice cannot run here: its weights could not be fetched into {folder} "
+            f"({error}). Use another method, or ask the user to install it.",
         ) from error
+
+
+def _weights_folder() -> Path:
+    """The folder DeepSlice reads its weights from: ``weights`` in its package's metadata."""
+    from DeepSlice.metadata import metadata_loader
+
+    _, metadata = cast("tuple[object, str]", metadata_loader.load_config())
+    return Path(metadata) / "weights"
+
+
+def image_name(index: int, number: int | None) -> str:
+    """The file name of the image written for the *index*-th section of a call: with an order, its
+    cutting index *number* as DeepSlice reads it (``_s<number>``). DeepSlice finds a bad section
+    by a pattern in exactly one file name; :func:`bad_pattern` is that pattern."""
+    return f"{bad_pattern(index)}s{number}.png" if number else f"{bad_pattern(index)}.png"
+
+
+def bad_pattern(index: int) -> str:
+    """The pattern that names the *index*-th section's image and no other."""
+    return f"image{index:05d}_"
 
 
 def run_deepslice(
     images: Sequence[tuple[str, Path]],
-    weights: Weights,
     *,
-    order: Sequence[str],
+    numbered: bool,
     bad_sections: Sequence[str],
     interval_um: float | None,
     ensemble: bool,
 ) -> list[Anchored]:
-    """Run DeepSlice on *images* (section id and file), in this process.
+    """Run DeepSlice on *images* (section id and file, named by :func:`image_name`), in this
+    process, on the GPU when torch sees one.
 
-    *order* is the cutting order, anterior to posterior, listing every image once, or empty for no
-    index step; *bad_sections* are left out of the angle vote and spacing fit; *interval_um* is
-    DeepSlice's signed ``section_thickness`` (None: its own estimate; given only with *order*).
-    Returns each section's final anchoring, in DeepSlice's final order; ``FIT_FAILED`` for a
-    failure of DeepSlice or TensorFlow.
+    *numbered* says the names carry the cutting index, so DeepSlice orders by it and spaces the
+    sections along it; *bad_sections* are left out of the angle vote and spacing fit;
+    *interval_um* is DeepSlice's signed ``section_thickness`` (None: its own estimate). Returns
+    each section's final anchoring, in DeepSlice's final order; ``FIT_FAILED`` for a failure of
+    DeepSlice or torch.
     """
-    with RUN_LOCK, contextlib.redirect_stdout(io.StringIO()):
+    from DeepSlice import DSModel
+    from DeepSlice.neural_network.neural_network import get_device
+
+    sections = {path.name: section for section, path in images}
+    named = set(bad_sections)
+    bad = [bad_pattern(index) for index, (section, _) in enumerate(images) if section in named]
+    with contextlib.redirect_stdout(io.StringIO()), gpu_turn(get_device()):
         try:
-            return _pipeline(images, weights, order, bad_sections, interval_um, ensemble)
-        except _failures() as error:
+            model = DSModel(SPECIES)
+            model.predict(
+                image_list=[str(path) for _, path in images],
+                ensemble=ensemble,
+                section_numbers=numbered,
+            )
+            if bad:
+                model.set_bad_sections(bad_sections=bad)
+            model.propagate_angles()
+            if numbered and interval_um is not None:
+                model.enforce_index_spacing(section_thickness=float(interval_um))
+            elif numbered:
+                model.enforce_index_spacing()
+        except ENGINE_FAILURES as error:
             raise RefusedError(
                 RefusalCode.FIT_FAILED, f"DeepSlice: {type(error).__name__}: {error}"
             ) from error
-        finally:
-            if "tf_keras" in sys.modules:
-                fresh_keras_session()
-
-
-def _failures() -> tuple[type[Exception], ...]:
-    """The failures a DeepSlice run raises: the engines' own and TensorFlow's ``OpError``."""
-    try:
-        hidden_gpus()
-        import tensorflow as tf
-
-        op_error = cast("type[Exception]", tf.errors.OpError)
-    except ENGINE_FAILURES:
-        return ENGINE_FAILURES
-    return (*ENGINE_FAILURES, op_error)
-
-
-def _pipeline(
-    images: Sequence[tuple[str, Path]],
-    weights: Weights,
-    order: Sequence[str],
-    bad_sections: Sequence[str],
-    interval_um: float | None,
-    ensemble: bool,
-) -> list[Anchored]:
-    """Run DeepSlice's steps in its own pipeline's order."""
-    hidden_gpus()
-    fresh_keras_session()
-    prediction = network.predict([path for _, path in images], weights, ensemble=ensemble)
-
-    ids = [section for section, _ in images]
-    rank = {section: index + 1 for index, section in enumerate(order)}
-    numbers = np.array([rank.get(section, 0) for section in ids], np.int64)
-    keys = numbers if order else prediction.anchorings[:, 1]
-    rows = cast("list[int]", np.argsort(keys, kind="stable").tolist())
-    named = set(bad_sections)
-    bad = np.array([ids[row] in named for row in rows], np.bool_)
-    numbers = numbers[rows]
-
-    anchorings = alignment.propagated(prediction.anchorings[rows], bad)
-    if order:
-        anchorings = alignment.spaced(anchorings, numbers, bad, thickness_um=interval_um)
-    else:
-        numbers = np.arange(1, len(rows) + 1)
+    table = cast("pd.DataFrame", model.predictions)
+    numbers = table["nr"].tolist() if numbered else list(range(1, len(table) + 1))
     return [
         Anchored(
-            id=ids[row],
-            nr=int(numbers[place]),
-            width=prediction.widths[row],
-            height=prediction.heights[row],
-            anchoring=tuple(cast("list[float]", anchorings[place].tolist())),
+            id=sections[str(row["Filenames"])],
+            nr=int(number),
+            width=int(row["width"]),
+            height=int(row["height"]),
+            anchoring=tuple(float(row[key]) for key in ANCHORING),
         )
-        for place, row in enumerate(rows)
+        for number, row in zip(numbers, table.to_dict("records"), strict=True)
     ]
-
-
-def fresh_keras_session() -> None:
-    """Clear Keras's global session, so the next model is built anew.
-
-    DeepSlice loads weights by layer name, and Keras renames the layers of a model rebuilt in the
-    same session, so a second model would answer otherwise than the first and raise nothing.
-    """
-    os.environ.setdefault("TF_USE_LEGACY_KERAS", "1")
-    from tf_keras.backend import clear_session
-
-    clear_session()
-
-
-def hidden_gpus() -> None:
-    """Import TensorFlow with every GPU hidden from it."""
-    os.environ.setdefault("TF_USE_LEGACY_KERAS", "1")
-    os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
-    import tensorflow as tf
-
-    with contextlib.suppress(RuntimeError):
-        tf.config.set_visible_devices([], "GPU")
