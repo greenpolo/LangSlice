@@ -13,11 +13,9 @@ REQUIRED_FILES = frozenset(
         "langslice/gui/static/ui.css",
         "langslice/gui/static/ui.js",
         "langslice/gui/static/ui-outlines.js",
-        "langslice/engines/deepslice_fit/LICENSE",
     }
 )
-"""Files the installed program reads at run time, and the licence the vendored DeepSlice
-code ships with."""
+"""Files the installed program reads at run time."""
 
 
 def check(path: str) -> None:

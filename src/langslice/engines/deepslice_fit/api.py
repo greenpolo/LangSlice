@@ -16,8 +16,6 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.candidates import sections_of
 from langslice.engines.deepslice_fit import engine
 from langslice.engines.deepslice_fit.engine import Anchored
-from langslice.engines.deepslice_fit.network import ENGINE
-from langslice.engines.deepslice_fit.weights import weights_folder as weights_folder_of
 from langslice.job.context import ToolContext
 from langslice.job.imports.readers import RegistrationEntry, RegistrationFile
 from langslice.job.proposal import Proposal
@@ -40,7 +38,6 @@ def deepslice(
     bad_sections: Sequence[str] | None = None,
     ensemble: bool = True,
     long_edge: int = 3072,
-    weights_folder: str = "",
 ) -> Proposals:
     """DeepSlice's answer for *sections* in one run, as proposals not written. Each holds at
     DeepSlice's plane (``at_position_mm``, the stack's voted ``at_angles``) and is the section's
@@ -52,7 +49,6 @@ def deepslice(
     - *ensemble*: average DeepSlice's two mouse networks (the paper's model and its default).
     - *long_edge*: the long edge in pixels of the image written for DeepSlice, which shrinks it to
       299 itself.
-    - *weights_folder*: where its weights are kept; empty is ``~/.cache/langslice/deepslice``.
     """
     held = sections_of(sections)
     context = held[0].context()
@@ -62,16 +58,25 @@ def deepslice(
     interval = context.spec["position"].get("interval_um")
     signed = -float(interval) if ordered and interval else None
 
-    weights = engine.fetched_weights(weights_folder_of(ENGINE, weights_folder))
+    engine.fetched_weights()
+    rank = {section: index + 1 for index, section in enumerate(ordered)}
     with scratch_folder("langslice-deepslice-") as folder:
         images = tuple(
-            (section, _written(context, section, Path(folder), long_edge)) for section in run
+            (
+                section,
+                _written(
+                    context,
+                    section,
+                    Path(folder) / engine.image_name(index, rank.get(section)),
+                    long_edge,
+                ),
+            )
+            for index, section in enumerate(run)
         )
         answers = executor.run(
             engine.run_deepslice,
             images,
-            weights,
-            order=tuple(ordered),
+            numbered=bool(ordered),
             bad_sections=tuple(bad),
             interval_um=signed,
             ensemble=ensemble,
@@ -193,10 +198,8 @@ def _bad_sections(context: ToolContext, run: list[str], names: list[str] | None)
     return bad
 
 
-def _written(context: ToolContext, section: str, folder: Path, long_edge: int) -> Path:
-    """Write a section as it is oriented, its delivered pixels, as ``<folder>/<section>.png``."""
+def _written(context: ToolContext, section: str, path: Path, long_edge: int) -> Path:
+    """Write a section as it is oriented, its delivered pixels, as the PNG *path*."""
     array = context.section(section).raster(level=long_edge, raw=True).array
-    name = section if section.lower().endswith(".png") else f"{section}.png"
-    path = folder / name
     Image.fromarray(np.asarray(array, np.uint8)).save(path)
     return path
