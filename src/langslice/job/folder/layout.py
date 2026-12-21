@@ -30,6 +30,7 @@ VIEWS_DIR = "views"
 VIEWS_INDEX = "views.jsonl"
 EXPORTS_DIR = "exports"
 LOGS_DIR = "logs"
+PARTIAL_DIR = "partial"
 SCRIPTS_DIR = "scripts"
 SCRATCH_DIR = "scratch"
 EVENTS_FILE = "events.jsonl"
@@ -255,6 +256,11 @@ class JobLayout:
     @property
     def logs_dir(self) -> Path:
         return self.folder / LOGS_DIR
+
+    @property
+    def partial_dir(self) -> Path:
+        """Where an engine call over several candidates keeps each finished one while it runs."""
+        return self.logs_dir / PARTIAL_DIR
 
     @property
     def launches_dir(self) -> Path:

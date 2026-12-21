@@ -189,7 +189,7 @@ KEPT = _Kept()
 class Progress:
     """How far an engine call over several candidates is: a line per candidate on standard error
     (flushed), and each proposal kept once in ``logs/partial/<engine>-<time>/`` of the job folder,
-    whose older folders are let go past :data:`KEPT`.
+    whose older folders are let go past :data:`KEPT`; submit removes them all.
     """
 
     engine: str
@@ -207,7 +207,7 @@ class Progress:
         if total <= 1:
             return cls(engine, total, None)
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        folder = sections[0].reach.run.job.layout.logs_dir / "partial"
+        folder = sections[0].reach.run.job.layout.partial_dir
         _let_go(folder)
         path = folder / f"{engine}-{stamp}"
         tell(

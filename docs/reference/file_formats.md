@@ -44,7 +44,9 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         library.patch (written at submit for an agent with its own copy of the
                         library, the one LANGSLICE_LIBRARY or library_copy.json names: the unified
                         diff of its core, job, engines and verbs against the release),
-                        library_copy.json (the copy of the agent last launched on the brain);
+                        library_copy.json (the copy of the agent last launched on the brain),
+                        partial/<engine>-<time>/ (each finished candidate of an engine call over
+                        several, readable while the call runs; removed at submit);
                         env.lock, held while env/ is made
   cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
   trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
