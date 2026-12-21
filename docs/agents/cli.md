@@ -33,6 +33,7 @@ the initialization flags.
 | `review-comments` | The comments left in the LangSlice window, with their pictures saved as files |
 | `export-maps [--sections NAME ...] [--full-resolution]` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
 | `env`, `python SCRIPT` | The job's own Python environment |
+| `snapshot`, `compare SNAPSHOT`, `put-back SNAPSHOT SECTION ...` | The fresh-eyes review's steps ([below](#the-fresh-eyes-review)) |
 | `schema [TOOL ...]` | Every tool's description and arguments, or a command's flags |
 
 `status`, `machine`, `review-comments` and `export-maps` (snake case works too:
@@ -68,7 +69,7 @@ langslice project "D:/Exp12 cFos" prepare
 | `move IMAGE ... --to BRAIN` | Move images to a brain (made when new); a brain left empty is dropped |
 | `order BRAIN IMAGE ...` | Put a brain's images in order |
 | `rename OLD NEW` | Rename a brain |
-| `set [--brain NAME] ...` | The project's settings, or one brain's: `--atlas`, `--plane`, `--thickness-um`, `--interval-um`, `--pixel-size-um` (for a brain whose files differ, JSON `{file name: um}`, inline or a file's path); a brain's `--stain`, `--registration FILE`, `--notes`; the project's `--tasks`, `--instructions`, `--exports` and `--programs` (the programs the person runs agents in, of `claude-code`, `codex` and `antigravity`, whose models the window offers) |
+| `set [--brain NAME] ...` | The project's settings, or one brain's: `--atlas`, `--plane`, `--thickness-um`, `--interval-um`, `--pixel-size-um` (for a brain whose files differ, JSON `{file name: um}`, inline or a file's path); a brain's `--stain`, `--registration FILE`, `--notes`; the project's `--tasks`, `--instructions`, `--exports`, `--programs` (the programs the person runs agents in, of `claude-code`, `codex` and `antigravity`, whose models the window offers) and the fresh-eyes review: `--review MODEL` turns it on (`session`: the main session's model), `--review off` turns it off, `--review-effort` and `--review-rounds` change it |
 | `assign BRAIN --agent NAME [--model M] [--effort E]` | Give a brain to an agent (made when new) |
 | `prepare` | Make or continue each brain's job folder (`brains/<brain>/`) from the project; a job made from other settings (a pixel size set after an earlier `prepare`) is remade while it holds no registration (`remade`), and refused once it does |
 
@@ -113,6 +114,27 @@ the built-in agent's fixed text with its scripts added, the same for every job.
 The engines (Elastix, FireANTs, STalign, SPOmiAlign, emlddmm, DeepSlice) are
 no tools: a script calls them as `langslice.engines.*` and writes their
 proposals with `job.write`.
+
+## The fresh-eyes review
+
+When the project asks for it (`review`, the window's **Review each brain with
+fresh eyes**), `langslice project FOLDER launch` prints `result.review`: the
+reviewers' `model`, `effort` and `role` (`review`), the most `rounds` a brain
+gets, and `critique`, each brain's prompt for a reviewer that did not register
+it. That reviewer opens the brain with `start_job`, looks with `show_stack`,
+`look`, `zoom` and `status`, changes nothing, and answers with the problems,
+worst first. After the brain's agent fixes the worst one, a second reviewer
+judges each changed section from a blind pair, and only what the fix wins
+stays:
+
+| Command | What it does |
+|---|---|
+| `snapshot` | Save every section's position, cutting angles, orientation, transform and deformation to `scratch/review/snapshot-<time>.json`, before the fix (`result.snapshot`) |
+| `compare SNAPSHOT` | Draw each section that differs from the snapshot twice, the `look` overlay as it stands and as the snapshot held it, without captions, as `<section>-A.png` and `-B.png` in `scratch/review/pairs-<time>/`, the order of each pair chosen at random (`result.pairs`); `result.judge` is the judging reviewer's prompt, `result.key` which letter is the section as it stands (for the main session alone), `result.unchanged` the sections the fix left alone. Writes nothing to the job |
+| `put-back SNAPSHOT SECTION ...` | Put those sections back as the snapshot held them, as one write their histories list (`put_back`); a section whose snapshot deformation is no longer in the job folder is refused on its row |
+
+The register-brain skill holds the round: critique, snapshot, the fix, compare,
+judge, put-back, at most `rounds` times.
 
 ## The tools are not commands
 

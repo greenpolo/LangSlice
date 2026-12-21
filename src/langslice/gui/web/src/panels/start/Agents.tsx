@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { useState } from 'react';
-import { edit, isMarked, naturalCompare, thumbUrl, useProjects, type AgentProgram, type EditOp, type Program, type ProjectView } from '../../data/projects';
+import { edit, isMarked, naturalCompare, thumbUrl, useProjects, type AgentProgram, type EditOp, type Model, type Program, type ProjectView } from '../../data/projects';
 import { Select, Tick } from '../../ui/controls';
 import { LAYOUT_SPRING } from '../../ui/motion';
 import { useDrag } from '../../ui/drag';
@@ -170,6 +170,7 @@ export function Agents({ view }: { view: ProjectView }) {
           );
         })}
       </div>
+      <Reviewer view={view} using={using} models={models} effortsFor={effortsFor} />
       <section className={'brain-pool' + (over === '' ? ' over' : '')} data-agent="">
         <header className="pool-head"><h2>Unassigned</h2><span>{unassigned.length}</span></header>
         {unassigned.length > 0 && <p className="help">Unassigned brains won’t be registered.</p>}
@@ -189,6 +190,52 @@ export function Agents({ view }: { view: ProjectView }) {
         </footer>
       </Dialog>}
     </div>
+  );
+}
+
+function Reviewer({ view, using, models, effortsFor }: {
+  view: ProjectView; using: Program[]; models: Model[]; effortsFor: (model: string) => string[];
+}) {
+  const review = view.project!.review;
+  const busy = useProjects(s => s.saving > 0);
+  const marked = useProjects(s => s.marked);
+  const preferred = useProjects(s => s.reviewModel);
+  const rounds = review?.rounds ?? 2;
+  function turn(on: boolean) {
+    const model = models.some(m => m.name === preferred) ? preferred : '';
+    edit({ op: 'settings', settings: { review: on ? { model, effort: '', rounds } : null } });
+  }
+  function change(settings: { model?: string; effort?: string }) {
+    if (!review) return;
+    const next = { ...review, ...settings };
+    if (settings.model !== undefined && next.effort && !effortsFor(next.model).includes(next.effort)) next.effort = '';
+    edit({ op: 'settings', settings: { review: next } });
+  }
+  const efforts = effortsFor(review?.model ?? '');
+  return (
+    <section className={'reviewer-card' + (review ? ' on' : '') + (isMarked(marked, 'project', 'review') ? ' marked' : '')}>
+      <label className="check">
+        <input type="checkbox" className="native" checked={!!review} disabled={busy} onChange={e => turn(e.target.checked)} />
+        <Tick />
+        <span className="check-words"><span className="check-text">Review each brain with fresh eyes</span>
+          <span className="help">When a brain is done, a new agent critiques it and the brain’s agent fixes the worst problem.
+            A second new agent then sees each changed section before and after, unlabeled, and the fix stays only where it wins.
+            {` At most ${rounds} round${rounds === 1 ? '' : 's'}.`}</span></span>
+      </label>
+      {review && <div className="agent-settings reviewer-settings">
+        <label>Reviewer model
+          <Select value={review.model} aria-label="Reviewer model" onChange={e => change({ model: e.target.value })}>
+            <option value="">Session default</option>
+            {using.length > 1 ? using.map(p => <optgroup key={p.name} label={p.label}>
+              {p.models.map(m => <option key={m.name} value={m.name}>{m.label}</option>)}
+            </optgroup>) : models.map(m => <option key={m.name} value={m.name}>{m.label}</option>)}
+            {review.model && !models.some(m => m.name === review.model) && <option value={review.model}>{review.model}</option>}
+          </Select>
+        </label>
+        <EffortSlider label="Reviewer" efforts={efforts} value={review.effort}
+          disabled={!efforts.length} onCommit={effort => change({ effort })} />
+      </div>}
+    </section>
   );
 }
 

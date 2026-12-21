@@ -98,3 +98,33 @@ def test_a_slide_added_to_a_project_is_one_brain_of_its_scenes(tmp_path: Path) -
     images = read_project(folder).brains["BrainF"].images
     assert [Path(path).name for path in images] == [f"BrainF_s0{n}.ome.tif" for n in (1, 2, 3)]
     assert all(Path(path).is_relative_to(folder / "converted") for path in images)
+
+
+def test_the_fresh_eyes_review_is_set_on_and_off_and_launches_a_critique_per_brain(
+    tmp_path: Path,
+) -> None:
+    from langslice.cli.project import review_launch
+
+    scans = tmp_path / "scans"
+    write_sections(scans)
+    folder = str(tmp_path / "Exp12")
+    _result(call(folder, "new", []))
+    _result(call(folder, "add", [str(scans), "--brain", "F1"]))
+    assert read_project(folder).review is None
+    _result(call(folder, "set", ["--review", "sonnet", "--review-effort", "low"]))
+    review = read_project(folder).review
+    assert review is not None and (review.model, review.effort, review.rounds) == (
+        "sonnet",
+        "low",
+        2,
+    )
+    _result(call(folder, "set", ["--review-rounds", "1"]))
+    launched = review_launch(Path(folder), read_project(folder))
+    assert launched["model"] == "sonnet" and launched["rounds"] == 1
+    assert launched["role"] == "review" and set(launched["critique"]) == {"F1"}
+    prompt = launched["critique"]["F1"]
+    assert "start_job(image_folder=" in prompt and "brains" in prompt and "change nothing" in prompt
+    _result(call(folder, "set", ["--review", "off"]))
+    assert read_project(folder).review is None
+    refused = call(folder, "set", ["--review-effort", "high"]).to_dict()
+    assert not refused["ok"] and "--review MODEL" in refused["error"]["message"]

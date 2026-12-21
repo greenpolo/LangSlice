@@ -60,6 +60,7 @@ PROJECT_SETTINGS = (
     "instructions",
     "exports",
     "programs",
+    "review",
 )
 BRAIN_FACTS = (
     "atlas",
@@ -155,6 +156,19 @@ class ProjectAgent(Strict):
     effort: str = ""
 
 
+class ProjectReview(Strict):
+    """The fresh-eyes review the person asked for on each submitted brain, run by the main
+    agent: a reviewer that did not register the brain critiques it, the brain's agent fixes the
+    worst problem it names, and a second reviewer, shown each section the fix changed twice
+    without knowing which is which, decides where the fix stays. ``model`` and ``effort`` are
+    the reviewers' (empty: the main session's own); ``rounds`` is the most rounds a brain gets.
+    """
+
+    model: str = ""
+    effort: str = ""
+    rounds: int = Field(default=2, ge=1, le=5)
+
+
 class Project(Strict):
     """The project file's contents.
 
@@ -167,6 +181,8 @@ class Project(Strict):
     brain is checked. ``programs`` are the programs the person runs agents in
     (:data:`AGENT_PROGRAMS`), whose models the window offers for each agent; the main agent
     sets its own, and with none set the window offers those it finds installed.
+    ``review`` (None: no review) is the fresh-eyes review of each brain once submitted
+    (:class:`ProjectReview`).
     ``unsorted`` are image files added to the project but put in no brain yet (the
     window's **Add images**); no agent registers them. ``revision`` counts the writes
     (:func:`write_project`).
@@ -184,6 +200,7 @@ class Project(Strict):
     instructions: str = ""
     exports: list[ExportProgram] = Field(default_factory=list)
     programs: list[AgentProgram] = Field(default_factory=list)
+    review: ProjectReview | None = None
     brains: dict[str, ProjectBrain] = Field(default_factory=dict)
     agents: dict[str, ProjectAgent] = Field(default_factory=dict)
     unsorted: list[str] = Field(default_factory=list)

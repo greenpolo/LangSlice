@@ -16,6 +16,7 @@ from typing import Any
 from langslice.job.project import AGENT_PROGRAMS, AgentProgram
 
 LIST_TIMEOUT_S = 30.0
+REVIEW_MODEL = "sonnet"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
@@ -180,6 +181,10 @@ def programs(
 @cache
 def model_menu() -> dict[str, Any]:
     """``GET projects/models``: each program in :data:`AGENT_PROGRAMS` order, asked once per
-    window."""
+    window, and the model the fresh-eyes review starts with when turned on
+    (:data:`REVIEW_MODEL`, where a program offers it)."""
     listed = {program.name: program for program in programs()}
-    return {"programs": [asdict(listed[name]) for name in AGENT_PROGRAMS]}
+    return {
+        "programs": [asdict(listed[name]) for name in AGENT_PROGRAMS],
+        "review_model": REVIEW_MODEL,
+    }

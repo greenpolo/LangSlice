@@ -49,6 +49,7 @@ it points at this folder. To try it from a checkout:
 | skill `langslice:register-brain` | main session | prepares the job from the user's choices (tasks, atlas, `--registration FILE`, pixel size), launches one subagent, then checks `status`, `registration.json`, the exports and the pictures, and handles export. It never registers itself. |
 | skill `langslice:setup` | main session, once | puts `langslice`'s folder on PATH and allows LangSlice's MCP tools in `~/.claude/settings.json` |
 | agent `langslice:register` | registers its brains of a project | LangSlice's MCP tools, and Bash, Read, Write, Edit and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
+| agent `langslice:review` | the fresh-eyes review the project asks for | reads a submitted brain with LangSlice's `start_job`, `show_stack`, `look`, `zoom` and `status` and names its problems, or judges the pictures of `langslice job FOLDER compare` with Read; it writes nothing |
 | MCP server `plugin:langslice:langslice` | the registration agent | `langslice mcp`, started with the session; its tools are also listed in the main session, which leaves them to the subagent |
 | `.claude-plugin/icon.png` | the plugin directory listing | LangSlice's logo, a copy of `assets/logo/logomark_light_512.png` |
 | hook `SubagentStop` | every registration subagent | `langslice session-end --harness claude-code` copies the subagent's transcript into the job's `trace/` folder |

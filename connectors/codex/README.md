@@ -76,6 +76,7 @@ plugin cannot set.
 | `skills/setup` (`langslice:setup`) | main session, once | finds `langslice`, puts its folder on PATH, copies the agents and the rules into `~/.codex/`, adds the MCP server to `config.toml` |
 | `skills/register-brain` (`langslice:register-brain`) | main session | prepares the job from the user's choices, launches one registration agent, checks results and exports; never registers itself |
 | `agents/register.toml` | registers its brains of a project | LangSlice's MCP tools, plus Python-library scripts of its own in the job folder, workspace-write sandbox |
+| `agents/review.toml` | the fresh-eyes review the project asks for | reads a submitted brain with the LangSlice MCP tools and names its problems, or judges the pictures of `langslice job FOLDER compare`; read-only sandbox |
 | `rules/langslice.rules` | sandboxing | allows `langslice job`, `project` and `window` commands outside the sandbox, forbids `curl` |
 
 The role split is the same as in Claude Code: the main session owns setup,

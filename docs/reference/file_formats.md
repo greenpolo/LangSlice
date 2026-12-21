@@ -51,7 +51,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
   cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
   trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
   env/                  the job's own Python environment (`langslice job FOLDER env`), removed when the harness session that submitted the job ends
-  scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds
+  scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds;
+                        scratch/review/ the fresh-eyes review's snapshots and blind pairs
   AGENTS.md, CLAUDE.md  the reference card for coding agents (CLAUDE.md imports AGENTS.md)
   LIBRARY.md            the names a script uses, one line each (written by init and launch)
   ENGINES.md            what each engine is for, what its paper and LangSlice's tests found (written with LIBRARY.md)
@@ -89,8 +90,8 @@ they are asked, in a folder the person chose (`langslice.job.project`):
 
 The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
 `thickness_um`, `interval_um` and `pixel_size_um` (the project's; a brain may
-set its own), `tasks`, `instructions`, `exports`, `programs`, `brains`,
-`agents` and `unsorted`.
+set its own), `tasks`, `instructions`, `exports`, `programs`, `review`,
+`brains`, `agents` and `unsorted`.
 
 - `revision` counts the writes. The LangSlice window and `langslice project`
   both write the file, whole and in one step, and a write made from an older
@@ -123,6 +124,13 @@ set its own), `tasks`, `instructions`, `exports`, `programs`, `brains`,
   the person runs agents in, of `claude-code`, `codex` and `antigravity`, whose
   models the window offers for each agent; the main agent sets its own, and
   with none set the window offers those it finds installed.
+- `review`: null, or the fresh-eyes review the main agent runs on each brain
+  once it is submitted: `model` and `effort` of the reviewers (empty: the main
+  session's own) and `rounds`, the most rounds a brain gets (1 to 5, 2 by
+  default). Each round a reviewer that did not register the brain names its
+  problems, the brain's agent fixes the worst, and a second reviewer judges
+  each section the fix changed from a blind pair; a section the fix does not
+  win goes back as it was ([the job commands](../agents/cli.md#the-fresh-eyes-review)).
 
 Each launch gives each agent it starts its own copy of LangSlice's library,
 made anew from the LangSlice that runs, in `<agent folder>/library/langslice/`

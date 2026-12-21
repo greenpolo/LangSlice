@@ -1,5 +1,6 @@
 """One registering agent: the MCP tools and a shell, launched the same way for
-every job and told the machine it runs on."""
+every job and told the machine it runs on. Beside it, only the fresh-eyes reviewer, which
+registers nothing."""
 
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ PAST_RUN_LESSONS = (
 def test_every_connector_has_one_registering_agent() -> None:
     for agents in CONNECTORS.glob("*/agents"):
         names = sorted(path.stem for path in agents.iterdir())
-        assert names == ["register"], agents
+        assert names == ["register", "review"], agents
     for skill in CONNECTORS.glob("*/skills/register-brain/SKILL.md"):
         text = skill.read_text(encoding="utf-8")
         launching = text.split("## 2. Launch the agents")[1].split("\n## ")[0]
