@@ -30,7 +30,10 @@ SCRIPT_LIBRARY = (
     "other engines, the stack searches, masks and pieces), one line each: read it first, then "
     "`help(name)` when you need a name's arguments. `{engines_doc}` says what each engine is "
     "built for, what its paper and LangSlice's tests found it does well and badly, and how long "
-    "it takes: read it before you choose a fit for a section."
+    "it takes. The engines are optional: a fit you write yourself, in torch or any other "
+    "package, is as much a route, and the atlas planes, the sampler, atlas images painted from "
+    "region values (`job.atlas.add_image`, `job.atlas.region_means`) and "
+    "`stackfit.StackPlacement` are there for it."
 )
 SCRIPT_OWN_LIBRARY = (
     "- The library in `{library}` was built and extended by agents doing this same task before "
