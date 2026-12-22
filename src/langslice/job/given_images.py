@@ -50,14 +50,28 @@ def fixed_image_from(value: Any, section: Section) -> Image:
 
 
 def moving_image_from(value: Any, section: Section, plane: SlicePlane) -> Image:
-    """*value* as a moving image at *plane*, in atlas micrometres: an ``Image`` as it is, else
-    ``job.atlas.reslice(plane, value)`` (an atlas image's name, ``annotation`` or a volume on the
-    atlas grid)."""
+    """*value* as a moving image at *plane*, in atlas micrometres: an ``Image`` as it is, an
+    array on the plane's native pixels (``job.atlas.reslice(plane)``'s shape, channels last
+    allowed) placed as that reslice is, else ``job.atlas.reslice(plane, value)`` (an atlas
+    image's name, ``annotation`` or a volume on the atlas grid)."""
     from langslice.job.atlas import Atlas
 
     if isinstance(value, Image):
         return value
-    return Atlas(section.reach.run, section.reach.records).reslice(plane, value)
+    atlas = Atlas(section.reach.run, section.reach.records)
+    if isinstance(value, str):
+        return atlas.reslice(plane, value)
+    array = np.asarray(value)
+    if array.shape == atlas.shape:
+        return atlas.reslice(plane, array)
+    grid = atlas.reslice(plane, "annotation")
+    if array.ndim not in (2, 3) or array.shape[:2] != grid.shape[:2]:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"a moving array is a volume on the atlas grid {atlas.shape} or an image on the "
+            f"plane's native pixels {grid.shape[:2]}; got {array.shape}",
+        )
+    return grid.with_array(array)
 
 
 def fixed_on_grid(value: Any, section: Section) -> Image:

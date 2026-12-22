@@ -281,7 +281,8 @@ def register(
     - *fixed*: a section image's name, a list of names (stacked as channels), an ``Image`` or a
       fixed image grid array.
     - *moving*: an atlas image's name, ``annotation``, a volume on the atlas grid (each through
-      ``job.atlas.reslice(plane, image=...)``) or an ``Image``.
+      ``job.atlas.reslice(plane, image=...)``), an array on the plane's native pixels (that
+      reslice's shape) or an ``Image``.
     - *channels*: further ``(section_image, atlas_image[, weight])`` pairs, or dicts with
       ``metric`` and ``normalize`` too (:mod:`langslice.engines.channels`); the section image
       takes what *fixed* takes and the atlas image what *moving* takes, one image a side, each
