@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.regions import RegionSet
+from langslice.core.geometry.bands import at_once, joined
 from langslice.core.geometry.coordinate_space import CoordinateSpace
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.mask_shapes import (
@@ -830,37 +831,44 @@ def pieces_deformation(
     if not moves:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "give at least one (piece, map) pair")
     height, width = _shape(section)
-    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
-    total = np.zeros((height, width, 2))
-    weight_sum = np.zeros((height, width))
+    insides: list[np.ndarray] = []
+    maps: list[np.ndarray] = []
     for piece, move in moves:
-        inside = as_section_mask(piece, section).inside
+        insides.append(as_section_mask(piece, section).inside)
         held = np.asarray(move, dtype=np.float64)
-        if held.shape in ((2, 3), (3, 3)):
-            mapped = np.stack(
-                [
-                    held[0, 0] * x + held[0, 1] * y + held[0, 2],
-                    held[1, 0] * x + held[1, 1] * y + held[1, 2],
-                ],
-                axis=-1,
-            )
-        elif held.shape == (height, width, 2):
-            mapped = held
-        else:
+        if held.shape not in ((2, 3), (3, 3), (height, width, 2)):
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "each map is a 2x3 matrix or an (H, W, 2) map from fixed image grid pixels to "
                 f"native atlas pixels, the fixed image grid being {(height, width)}; "
                 f"got {held.shape}",
             )
-        if not np.isfinite(mapped).all():
+        if not np.isfinite(held).all():
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "a piece's map is not finite")
-        distance = np.asarray(ndimage.distance_transform_edt(~inside))
-        weight = 1.0 / np.power(distance + float(soften_px), float(power))
-        weight = np.where(inside, 1e12, weight)
-        total += weight[..., None] * mapped
-        weight_sum += weight
-    native = total / weight_sum[..., None]
+        maps.append(held)
+    distances = at_once(lambda inside: np.asarray(ndimage.distance_transform_edt(~inside)), insides)
+
+    def blended(rows: slice) -> np.ndarray:
+        y, x = np.mgrid[rows, 0:width].astype(np.float64)
+        total = np.zeros((*x.shape, 2))
+        weight_sum = np.zeros(x.shape)
+        for inside, held, distance in zip(insides, maps, distances, strict=True):
+            mapped = held[rows]
+            if held.ndim == 2:
+                mapped = np.stack(
+                    [
+                        held[0, 0] * x + held[0, 1] * y + held[0, 2],
+                        held[1, 0] * x + held[1, 1] * y + held[1, 2],
+                    ],
+                    axis=-1,
+                )
+            weight = 1.0 / np.power(distance[rows] + float(soften_px), float(power))
+            weight = np.where(inside[rows], 1e12, weight)
+            total += weight[..., None] * mapped
+            weight_sum += weight
+        return total / weight_sum[..., None]
+
+    native = joined(blended, (height, width))
     return section.deformation_from(native, from_grid="fixed", note=note or "per-piece maps")
 
 

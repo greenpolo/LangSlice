@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from langslice.core.atlas.planes import SlicePlane
+from langslice.core.geometry.bands import in_bands, joined
 from langslice.core.geometry.placement import Placement
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.space import as_plane
@@ -82,11 +83,25 @@ FIELDS_KINDS = (FIELDS_WHOLE, FIELDS_ENGINE, FIELDS_MESH)
 
 def jacobian_determinant(field_mm: np.ndarray, mm_per_px: float) -> np.ndarray:
     """det D(p + u(p)) of the section-to-placed-atlas map, per section pixel."""
-    u = field_mm[..., 0].astype(np.float64) / mm_per_px
-    v = field_mm[..., 1].astype(np.float64) / mm_per_px
-    du_dy, du_dx = np.gradient(u)
-    dv_dy, dv_dx = np.gradient(v)
-    return np.asarray((1.0 + du_dx) * (1.0 + dv_dy) - du_dy * dv_dx, dtype=np.float64)
+    height, width = field_mm.shape[:2]
+
+    def band(rows: slice) -> np.ndarray:
+        above, below = min(1, rows.start), min(1, height - rows.stop)
+        held = field_mm[rows.start - above : rows.stop + below].astype(np.float64) / mm_per_px
+        du_dy, du_dx = np.gradient(held[..., 0])
+        dv_dy, dv_dx = np.gradient(held[..., 1])
+        determinant = (1.0 + du_dx) * (1.0 + dv_dy) - du_dy * dv_dx
+        return determinant[above : len(held) - below]
+
+    return joined(band, (height, width))
+
+
+def displacement_in(field_mm: np.ndarray, footprint: np.ndarray) -> np.ndarray:
+    """The length of *field_mm* at each pixel of *footprint*, in the pixels' order."""
+    height, width = footprint.shape
+    return joined(
+        lambda rows: np.linalg.norm(field_mm[rows], axis=-1)[footprint[rows]], (height, width)
+    )
 
 
 def map_folds(xy: np.ndarray, mask: np.ndarray | None = None) -> dict[str, float]:
@@ -118,7 +133,7 @@ def displacement_report(
     brain_scale: float = 1.0,
 ) -> dict[str, Any]:
     """Max and median displacement in *footprint*, their limits, and whether either is passed."""
-    magnitude = np.linalg.norm(field_mm, axis=-1)[footprint]
+    magnitude = displacement_in(field_mm, footprint)
     rows, cols = np.nonzero(footprint)
     extent_mm = (
         float(max(rows.max() - rows.min(), cols.max() - cols.min()) + 1) * mm_per_px
@@ -183,13 +198,16 @@ def diagnose(
     jacobian = jacobian_determinant(field_mm, mm_per_px)
     in_tissue = jacobian[footprint]
     fold_fraction = float(np.mean(in_tissue <= 0)) if in_tissue.size else 0.0
-    ids = np.union1d(np.unique(warped), np.unique(placed))
+    shape = (warped.shape[0], warped.shape[1])
+    seen = in_bands(lambda rows: np.union1d(warped[rows], placed[rows]), shape)
+    ids = np.unique(np.concatenate(seen))
     ids = ids[ids != 0]
-    index_warped = np.searchsorted(ids, warped)
+    index_warped = joined(lambda rows: np.searchsorted(ids, warped[rows]), shape)
     valid = warped != 0
     count = np.bincount(index_warped[valid], minlength=len(ids))
     jac_sum = np.bincount(index_warped[valid], weights=jacobian[valid], minlength=len(ids))
-    placed_count = np.bincount(np.searchsorted(ids, placed)[placed != 0], minlength=len(ids))
+    index_placed = joined(lambda rows: np.searchsorted(ids, placed[rows]), shape)
+    placed_count = np.bincount(index_placed[placed != 0], minlength=len(ids))
     pixel_mm2 = mm_per_px**2
     min_flag_area_mm2 = FLAG_LIMITS.min_region_area_mm2 * brain_scale**2
     regions: list[dict[str, Any]] = []
@@ -261,7 +279,7 @@ def diagnose(
             "p99": float(np.percentile(in_tissue, 99)) if in_tissue.size else None,
             "max": float(in_tissue.max()) if in_tissue.size else None,
         },
-        "max_displacement_mm": float(np.linalg.norm(field_mm, axis=-1)[footprint].max())
+        "max_displacement_mm": float(displacement_in(field_mm, footprint).max())
         if footprint.any()
         else 0.0,
         "displacement": displacement,
