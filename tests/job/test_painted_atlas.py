@@ -35,11 +35,16 @@ def test_region_means_pool_every_section_and_paint_an_image_like_the_sections() 
             held = [(m[region], c[region]) for m, c in each if region in c]
             assert number == sum(c for _m, c in held)
             assert means[region] == pytest.approx(sum(m * c for m, c in held) / number)
+        regions = sorted(means)
+        swapped = dict(zip(regions, np.roll([means[r] for r in regions], 1).tolist(), strict=True))
         job.atlas.add_image("from_sections", regions=means)
-        space = job.section(SECTION).fixed_space(size=96, moving=("from_sections", "nissl"))
-        stain = space.fixed["preprocessed"][space.labels > 0]
-        painted = space.moving["from_sections"][space.labels > 0]
-        assert np.corrcoef(stain, painted)[0, 1] > 0.5
+        job.atlas.add_image("swapped", regions=swapped)
+        space = job.section(SECTION).fixed_space(size=96, moving=("from_sections", "swapped"))
+        labelled = space.labels > 0
+        stain = space.fixed["preprocessed"][labelled]
+        matched = np.corrcoef(stain, space.moving["from_sections"][labelled])[0, 1]
+        shuffled = np.corrcoef(stain, space.moving["swapped"][labelled])[0, 1]
+        assert matched > 0.2 and matched > shuffled + 0.2
 
 
 def test_region_means_count_only_the_tissue_given() -> None:
