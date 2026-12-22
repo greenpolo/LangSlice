@@ -1100,7 +1100,16 @@ transform maps fixed points to moving points (ITK's convention):
      `torch` or `xarray` before its first Elastix fit;
    - `ElastixBSplineRegistration(grid_spacing_um=400, bending_weight=1.0,
      resolutions=3, iterations=500, parameters=None)`, the bending energy
-     penalty unless `regularizer` names another of Elastix's penalties;
+     penalty unless `regularizer` names another of Elastix's penalties.
+     Both Elastix methods take corresponding points, `fixed_points` `(n, 2)`
+     (the fixed image's millimetres: fixed image grid pixels times
+     `section.spacing_mm`) and `moving_points` `(n, d)` (atlas micrometres on
+     an atlas plane), pulled together beside the image metric by Elastix's
+     `CorrespondingPointsEuclideanDistanceMetric` weighted `points_weight`
+     (default 1; the metric is the mean distance in millimetres, listed
+     after the regularizer). A section's own points go in a method per
+     section: `register(sections, {section.id: ElastixAffineRegistration(
+     fixed_points=..., moving_points=...)})`;
    - `FireantsAffineRegistration(scales=(4, 2, 1), iterations=(200, 100, 50),
      learning_rate=0.03, correlation_radius_um=80)`;
    - `FireantsSyNRegistration` and `FireantsGreedyRegistration`
