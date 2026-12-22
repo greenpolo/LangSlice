@@ -16,7 +16,7 @@ import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import NOT_WRITTEN
-from langslice.job.proposals import Proposals
+from langslice.job.proposals import Failed, Proposals
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job, write_numbers
 
@@ -129,6 +129,38 @@ def test_the_stacks_angles_are_written_with_some_or_all_positions() -> None:
             assert job.write(everywhere, angles=(0.0, 0.0)).ok
             assert job.write([job.section(FIRST).transform_from(params=TURNED)]).ok
         assert len(write_numbers(job)) == steps + 1
+
+
+def test_a_batch_whose_fits_failed_writes_a_row_for_each_section_left_without_one() -> None:
+    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
+        failed = RefusedError(RefusalCode.FIT_FAILED, "the fit diverged")
+        batch = Proposals(
+            (job.section(FIRST).placed_at(0.17),),
+            (
+                Failed(FIRST, 0.3, None, failed),
+                Failed(SECOND, None, None, failed),
+                Failed(SECOND, 0.3, None, failed),
+            ),
+        )
+        result = job.write(batch)
+        assert not result.ok and result.written == [FIRST]
+        assert [(row["id"], row["status"]) for row in result.rows] == [
+            (FIRST, "ok"),
+            (SECOND, "error"),
+        ]
+        assert result.refusal(SECOND).code == RefusalCode.FIT_FAILED
+        nothing = job.write(Proposals((), (Failed(THIRD, None, None, failed),)))
+        assert not nothing.ok and nothing.written == []
+
+
+def test_a_write_of_something_that_is_not_a_proposal_is_refused_whole() -> None:
+    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
+        steps = len(write_numbers(job))
+        with refused(RefusalCode.BAD_ARGUMENT, match="entry 1 is a ndarray"):
+            job.write([job.section(FIRST).placed_at(0.17), np.eye(3)])
+        with refused(RefusalCode.BAD_ARGUMENT, match="entry 0 is a dict"):
+            job.write([{"id": FIRST, "position_mm": 0.17}])
+        assert len(write_numbers(job)) == steps and job.section(FIRST).position_mm != 0.17
 
 
 def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:

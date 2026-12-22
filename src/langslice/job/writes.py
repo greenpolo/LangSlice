@@ -28,6 +28,7 @@ from langslice.job.stale import stale_refusal
 
 if TYPE_CHECKING:
     from langslice.job.changing.warps import MappedWarp, WarpApplied
+    from langslice.job.proposals import Failed
 
 
 @dataclass
@@ -214,8 +215,28 @@ class Writes:
         changed since the proposal's digest), ``NOT_FOUND``, ``PRECONDITION``. A
         deformation's row carries the numbers of ``Proposal.summary``. The call is refused
         whole, nothing written, for angles given with the positions of only some sections.
+
+        A batch an engine returned (:class:`~langslice.job.proposals.Proposals`) writes its
+        proposals; each section with no proposal in it, only failed candidates, gets one row
+        after them with its first candidate's refusal, so ``ok`` is False when a fit failed. An
+        entry that is neither a proposal nor a history entry refuses the call whole
+        (``BAD_ARGUMENT``).
         """
         asked = list(proposals)
+        _refuse_unwritable(asked)
+        unanswered = _failed_alone(proposals, asked)
+        result = self._write_asked(asked, angles)
+        if not unanswered or not result.accepted:
+            return result
+        rows = [failure.refusal.payload(section_id=failure.section) for failure in unanswered]
+        return replace(result, rows=[*result.rows, *rows])
+
+    def _write_asked(
+        self,
+        asked: list[Proposal | Registration],
+        angles: Sequence[float] | None,
+    ) -> WriteResult:
+        """:meth:`write` of *asked*, every entry a proposal or a history entry."""
         here = Path(self._run.job.layout.folder).resolve()
         foreign = sorted(
             {
@@ -505,6 +526,34 @@ def _warp_of(proposal: Proposal) -> MappedWarp:
     warp = proposal.stored.warp
     assert warp is not None
     return warp
+
+
+def _refuse_unwritable(asked: Sequence[object]) -> None:
+    """Refuse a write (``BAD_ARGUMENT``) holding an entry that is neither a proposal nor a
+    history entry: such an entry would be written as nothing."""
+    for at, item in enumerate(asked):
+        if not isinstance(item, (Proposal, Registration)):
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"entry {at} is a {type(item).__name__}, which a write cannot hold: a write takes "
+                "proposals (section.placed_at, transform_from, deformation_from, proposal_from, "
+                "an engine's Proposals) and entries of section.history; nothing was written",
+            )
+
+
+def _failed_alone(given: object, asked: Sequence[Proposal | Registration]) -> list[Failed]:
+    """The first failed candidate of each section of *given* (a batch an engine returned) that
+    has no proposal among *asked*."""
+    from langslice.job.proposals import Proposals
+
+    if not isinstance(given, Proposals):
+        return []
+    named = {item.id for item in asked if isinstance(item, Proposal)}
+    alone: dict[str, Failed] = {}
+    for failure in given.failed:
+        if failure.section not in named:
+            alone.setdefault(failure.section, failure)
+    return list(alone.values())
 
 
 def _with_planes(
