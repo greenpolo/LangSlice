@@ -36,6 +36,8 @@ from langslice.runtime.slots import turn
 if TYPE_CHECKING:
     from itk import ParameterObject
 
+PointPairs = tuple[np.ndarray, np.ndarray]
+
 logger = logging.getLogger(__name__)
 
 METRICS = {
@@ -52,6 +54,8 @@ TRANSFORMS = {
 }
 
 BENDING_ENERGY = "TransformBendingEnergyPenalty"
+CORRESPONDING_POINTS = "CorrespondingPointsEuclideanDistanceMetric"
+POINT_FILES = ("fixed_points.txt", "moving_points.txt")
 
 ELASTIX_WORKERS = "elastix"
 
@@ -185,9 +189,17 @@ def stopped_message(log: str, raised: str) -> str:
     )
 
 
-def registered(method: Any) -> ParameterObject:
-    """Run *method* and return its transform parameters; a failed run raises ``RuntimeError``."""
+def registered(method: Any, points: PointPairs | None = None) -> ParameterObject:
+    """Run *method* and return its transform parameters; a failed run raises ``RuntimeError``.
+    *points* (fixed and moving ends, ``(n, 2)`` on the fixed grid's physical axes) go to Elastix
+    as its point set files, read by ``CorrespondingPointsEuclideanDistanceMetric``."""
     with scratch_folder("langslice-elastix-") as scratch:
+        if points is not None:
+            fixed_file, moving_file = (Path(scratch) / name for name in POINT_FILES)
+            _write_points(fixed_file, points[0])
+            _write_points(moving_file, points[1])
+            method.SetFixedPointSetFileName(str(fixed_file))
+            method.SetMovingPointSetFileName(str(moving_file))
         method.SetLogToConsole(False)
         method.SetLogToFile(True)
         method.SetOutputDirectory(str(scratch))
@@ -203,6 +215,51 @@ def registered(method: Any) -> ParameterObject:
                 log = ""
             raise RuntimeError(stopped_message(log, str(exc))) from exc
         return method.GetTransformParameterObject()
+
+
+def _write_points(path: Path, points: np.ndarray) -> None:
+    """Write *points* ``(n, 2)`` as an Elastix point set file of physical points."""
+    rows = [f"{x!r} {y!r}" for x, y in np.asarray(points, np.float64).tolist()]
+    path.write_text("\n".join(["point", str(len(rows)), *rows]) + "\n", encoding="utf-8")
+
+
+def point_pairs(
+    fixed_points: Any, moving_points: Any, initial_transform: Transform | None
+) -> PointPairs | None:
+    """The corresponding points as Elastix fits them on the fixed grid: *fixed_points* ``(n, 2)``
+    in the fixed image's physical space and *moving_points* ``(n, d)`` in the moving image's,
+    carried back through *initial_transform*'s inverse (the moving image is read through it onto
+    the fixed grid); None without points."""
+    if fixed_points is None and moving_points is None:
+        return None
+    fixed = np.asarray(fixed_points, np.float64) if fixed_points is not None else None
+    moving = np.asarray(moving_points, np.float64) if moving_points is not None else None
+    if (
+        fixed is None
+        or moving is None
+        or fixed.ndim != 2
+        or fixed.shape[1] != 2
+        or moving.ndim != 2
+        or len(moving) != len(fixed)
+        or not len(fixed)
+        or not (np.isfinite(fixed).all() and np.isfinite(moving).all())
+    ):
+        raise ValueError(
+            "fixed_points (n, 2) and moving_points (n, the moving space's axes) are the same "
+            "number of finite pairs, or both None"
+        )
+    initial = AffineTransform.identity(2) if initial_transform is None else initial_transform
+    return fixed, initial.inverse().transform_points(moving)
+
+
+def with_points(
+    names: tuple[str, ...], weights: Sequence[float], points: PointPairs | None, weight: float
+) -> tuple[tuple[str, ...], tuple[float, ...]]:
+    """The metrics and their weights, the corresponding points' metric added with *weight* when
+    there are points."""
+    if points is None:
+        return names, tuple(weights)
+    return (*names, CORRESPONDING_POINTS), (*weights, float(weight))
 
 
 def parameter_values(value: Any) -> tuple[str, ...]:
@@ -277,6 +334,13 @@ def _method(grid: FixedGrid, parameter_object: Any, pairs: int) -> tuple[Any, An
     return method, moving
 
 
+def _image_pairs(metrics: int, grid: FixedGrid) -> int:
+    """How many image pairs Elastix is given: one for one channel, else one per metric (Elastix
+    pairs each metric of a multi-image fit with an image pair, so a penalty or the corresponding
+    points' metric repeats the first channel)."""
+    return 1 if grid.channels == 1 else metrics
+
+
 def _parameter_maps(transform: Any) -> list[dict[str, list[str]]]:
     return [
         {
@@ -309,7 +373,13 @@ class ElastixAffineRegistration:
     *histogram_bins* for mutual information. *parameters* sets any key of
     Elastix's parameter map over these (``{"MaximumNumberOfIterations":
     2000, "NumberOfResolutions": 5}``; a list gives one value per resolution
-    or metric). ``register`` takes metrics by name and no regularizer."""
+    or metric). ``register`` takes metrics by name and no regularizer.
+
+    *fixed_points* ``(n, 2)`` (the fixed image's physical space) and *moving_points* ``(n, d)``
+    (the moving image's: atlas micrometres on an atlas plane) are corresponding points, which
+    Elastix's ``CorrespondingPointsEuclideanDistanceMetric`` (the mean distance between each fixed
+    point, transformed, and its moving point, in the fixed image's units) pulls together beside the
+    image metric, weighted *points_weight*."""
 
     transform: str = "affine"
     resolutions: int = 3
@@ -318,6 +388,9 @@ class ElastixAffineRegistration:
     histogram_bins: int = MUTUAL_INFORMATION_BINS
     random_seed: int = RANDOM_SEED
     parameters: Mapping[str, Any] | None = field(default=None, hash=False)
+    fixed_points: np.ndarray | None = field(default=None, hash=False)
+    moving_points: np.ndarray | None = field(default=None, hash=False)
+    points_weight: float = 1.0
 
     @property
     def parallel_fits(self) -> int:
@@ -355,7 +428,8 @@ class ElastixAffineRegistration:
             weights=weights,
         )
         names = elastix_metrics(metric, grid.channels)
-        matrix, parameters, runtime_s, version = _in_workers(self, grid, names)
+        points = point_pairs(self.fixed_points, self.moving_points, initial_transform)
+        matrix, parameters, runtime_s, version = _in_workers(self, grid, names, points)
         return RegistrationResult(
             transform=after_initial(initial_transform, AffineTransform(matrix)),
             method=type(self).__name__,
@@ -371,7 +445,10 @@ def elastix_in_workers() -> bool:
 
 
 def _in_workers(
-    method: ElastixAffineRegistration, grid: FixedGrid, names: tuple[str, ...]
+    method: ElastixAffineRegistration,
+    grid: FixedGrid,
+    names: tuple[str, ...],
+    points: PointPairs | None,
 ) -> tuple[np.ndarray, dict[str, Any], float, str]:
     """:func:`run_affine` in a kept worker process holding :data:`FIT_THREADS` CPU slots."""
     if elastix_in_workers():
@@ -381,21 +458,26 @@ def _in_workers(
                 method,
                 grid,
                 names,
+                points,
                 cost=executor.Cost(cpu=FIT_THREADS),
                 keep=ELASTIX_WORKERS,
             )
         except BrokenProcessPool as exc:
             logger.warning("an Elastix worker failed (%s): fitting here", exc)
     with turn("cpu", FIT_THREADS):
-        return run_affine(method, grid, names)
+        return run_affine(method, grid, names, points)
 
 
 def run_affine(
-    method: ElastixAffineRegistration, grid: FixedGrid, names: tuple[str, ...]
+    method: ElastixAffineRegistration,
+    grid: FixedGrid,
+    names: tuple[str, ...],
+    points: PointPairs | None = None,
 ) -> tuple[np.ndarray, dict[str, Any], float, str]:
     """Elastix's affine on *grid* from the identity: the 3x3 matrix taking a fixed point to the
     moving image's point, the parameters it ran, its runtime and Elastix's version; raises on a
-    failed, non-finite or singular run.
+    failed, non-finite or singular run. *points* are corresponding points on the grid
+    (:func:`point_pairs`).
     """
     itk = load_itk()
 
@@ -405,7 +487,7 @@ def run_affine(
     pm["Transform"] = (TRANSFORMS[method.transform],)
     pm["AutomaticTransformInitialization"] = ("false",)
     pm["AutomaticScalesEstimation"] = ("true",)
-    _weighted(pm, names, grid.weights)
+    _weighted(pm, *with_points(names, grid.weights, points, method.points_weight))
     pm["NumberOfHistogramBins"] = (str(method.histogram_bins),)
     pm["NumberOfResolutions"] = (str(method.resolutions),)
     pm["MaximumNumberOfIterations"] = (str(method.iterations),)
@@ -421,8 +503,8 @@ def run_affine(
         pm[key] = value
     parameter_object.AddParameterMap(pm)
     with global_threads(itk.threader, FIT_THREADS):
-        elastix, _moving = _method(grid, parameter_object, grid.channels)
-        maps = _parameter_maps(registered(elastix))
+        elastix, _moving = _method(grid, parameter_object, _image_pairs(len(held["Metric"]), grid))
+        maps = _parameter_maps(registered(elastix, points))
     final = maps[-1]
     try:
         values = [float(v) for v in final["TransformParameters"]]
@@ -445,6 +527,8 @@ def run_affine(
         "threads": FIT_THREADS,
         "random_seed": method.random_seed,
     }
+    if points is not None:
+        parameters["corresponding_points"] = len(points[0])
     moved = moved_warning(linear)
     if moved:
         parameters["warnings"] = [moved]
@@ -508,7 +592,10 @@ class ElastixBSplineRegistration:
     bending energy penalty unless ``register`` names another of Elastix's
     penalties), *resolutions* levels of *iterations* steps. *parameters*
     sets any key of Elastix's parameter map over these (``{"Metric0Weight":
-    1, "MaximumNumberOfIterations": [800, 400, 200]}``). On the CPU."""
+    1, "MaximumNumberOfIterations": [800, 400, 200]}``). On the CPU.
+
+    *fixed_points*, *moving_points* and *points_weight* are corresponding points, as
+    :class:`ElastixAffineRegistration` takes them; their metric comes after the regularizer."""
 
     grid_spacing_um: float = 400.0
     bending_weight: float = 1.0
@@ -518,6 +605,9 @@ class ElastixBSplineRegistration:
     histogram_bins: int = MUTUAL_INFORMATION_BINS
     random_seed: int = RANDOM_SEED
     parameters: Mapping[str, Any] | None = field(default=None, hash=False)
+    fixed_points: np.ndarray | None = field(default=None, hash=False)
+    moving_points: np.ndarray | None = field(default=None, hash=False)
+    points_weight: float = 1.0
 
     def register(
         self,
@@ -550,24 +640,26 @@ class ElastixBSplineRegistration:
             weights=weights,
         )
         names = elastix_metrics(metric, grid.channels)
+        points = point_pairs(self.fixed_points, self.moving_points, initial_transform)
         parameter_object = itk.parameter_object.New()
         pm = parameter_object.GetDefaultParameterMap("bspline")
         penalty = BENDING_ENERGY if regularizer is None else str(regularizer)
+        metrics, metric_weights = with_points(
+            (*names, penalty), (*grid.weights, self.bending_weight), points, self.points_weight
+        )
         pm["Registration"] = ("MultiMetricMultiResolutionRegistration",)
-        pm["Metric"] = (*names, penalty)
-        for k, weight in enumerate((*grid.weights, self.bending_weight)):
+        pm["Metric"] = metrics
+        for k, weight in enumerate(metric_weights):
             pm[f"Metric{k}Weight"] = (repr(float(weight)),)
         if grid.channels > 1:
             for key in ("FixedImagePyramid", "MovingImagePyramid", "Interpolator"):
-                pm[key] = (pm[key][0],) * (grid.channels + 1)
+                pm[key] = (pm[key][0],) * len(metrics)
         pm["FinalGridSpacingInPhysicalUnits"] = (repr(float(self.grid_spacing_um) / 1000.0),)
         pm["NumberOfResolutions"] = (str(self.resolutions),)
         pm["MaximumNumberOfIterations"] = (str(self.iterations),)
         pm["NumberOfHistogramBins"] = (str(self.histogram_bins),)
         pm["NumberOfSpatialSamples"] = (str(self.spatial_samples),)
-        pm["ImageSampler"] = ("RandomCoordinate",) * (
-            1 if grid.channels == 1 else grid.channels + 1
-        )
+        pm["ImageSampler"] = ("RandomCoordinate",) * (1 if grid.channels == 1 else len(metrics))
         pm["NewSamplesEveryIteration"] = ("true",)
         pm["RandomSeed"] = (str(self.random_seed),)
         pm["ErodeMask"] = ("false",)
@@ -581,10 +673,10 @@ class ElastixBSplineRegistration:
         for key, value in held.items():
             pm[key] = value
         parameter_object.AddParameterMap(pm)
-        pairs = 1 if grid.channels == 1 else grid.channels + 1
+        pairs = _image_pairs(len(held["Metric"]), grid)
         with turn("cpu", FIT_THREADS), global_threads(itk.threader, FIT_THREADS):
             elastix, moving_itk = _method(grid, parameter_object, pairs)
-            transform = registered(elastix)
+            transform = registered(elastix, points)
             with scratch_folder("langslice-transformix-") as scratch:
                 transformix = itk.transformix.New(
                     moving_itk, transform, output_directory=str(scratch)
@@ -608,5 +700,6 @@ class ElastixBSplineRegistration:
                 "weights": list(grid.weights),
                 "threads": FIT_THREADS,
                 "random_seed": self.random_seed,
+                **({} if points is None else {"corresponding_points": len(points[0])}),
             },
         )
