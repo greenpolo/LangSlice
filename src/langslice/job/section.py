@@ -46,6 +46,9 @@ if TYPE_CHECKING:
 
 
 GRIDS = ("file", "fixed")
+SCRIPT_METHOD = "script"
+"""The method a proposal records when :meth:`Section.proposal_from` is handed a script's own
+``Transform`` rather than a method's ``RegistrationResult``."""
 
 
 def unorient_raster(raster: np.ndarray, rotation_deg: int, flip: bool) -> np.ndarray:
@@ -1274,7 +1277,7 @@ class Section:
 
     def proposal_from(
         self,
-        result: RegistrationResult,
+        result: RegistrationResult | Transform,
         plane: SlicePlane | None = None,
         *,
         note: str = "",
@@ -1283,7 +1286,8 @@ class Section:
         taper: Any = None,
     ) -> Proposal:
         """A registration's *result* (its transform from the section's millimetres to
-        atlas micrometres at *plane*, the section's own by default) as a proposal for the
+        atlas micrometres at *plane*, the section's own by default), or such a ``Transform``
+        of your own (recorded as method ``script``), as a proposal for the
         section, not written: an affine as the in-plane transform, anything else as the
         deformation over the section's fixed image grid, held at *plane* when one is given
         (:meth:`Proposal.at`). Its record keeps the method, its version, runtime and
@@ -1294,9 +1298,17 @@ class Section:
         the transform before it (an affine ``LDDMMRegistration(refit_affine=True)`` refitted
         stays; ``BAD_ARGUMENT`` for an affine result).
         """
-        from langslice.core.geometry.registration import collapsed
+        from langslice.core.geometry.registration import RegistrationResult, collapsed
         from langslice.job.proposal import map_proposal, matrix_proposal
 
+        if isinstance(result, Transform):
+            result = RegistrationResult(result, method=SCRIPT_METHOD)
+        elif not isinstance(result, RegistrationResult):
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                "result is a RegistrationResult (method.register's) or a Transform from the "
+                f"section's millimetres to atlas micrometres; got {type(result).__name__}",
+            )
         held = self._record()
         here = self.slice_plane if plane is None else plane
         own = plane is None

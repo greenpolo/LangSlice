@@ -1173,7 +1173,9 @@ transform maps fixed points to moving points (ITK's convention):
    mask (two thin masks that part as the fit moves), it gives the count and
    names `RequiredRatioOfValidSamples` (0.25 unless `parameters` sets it).
 5. `section.proposal_from(result, plane=None, note="", record=None)`: the
-   result as a proposal, not written (`taper=` as in `register` below); an
+   result as a proposal, not written (`taper=` as in `register` below); a
+   `Transform` of your own from the section's millimetres to atlas micrometres
+   is taken as a result too (method `script`); an
    affine as the in-plane transform
    (its record's `fit` holds the method, version, runtime, parameters and
    `record`), anything else as a deformation over the fixed image grid.
@@ -1200,7 +1202,8 @@ atlas_image)`, `(section_image, atlas_image, weight)` or a dict with `metric`
 what `fixed` takes and the atlas image what `moving` takes, one image a side: a
 name (a raw channel, `preprocessed`, one made with `c.writes.add_image`, or one
 `job.atlas.add_image` added), an `Image`, an array of your own (on the fixed
-image grid for the section, on the atlas grid for the atlas), a dict of them by
+image grid for the section; for the atlas a volume on the atlas grid, or an
+image on the plane's native pixels as `job.atlas.reslice` gives one), a dict of them by
 section id or a callable `f(section, plane)`. Each pair is one more channel of
 both images, at its weight and metric (FireANTs a loss term, Elastix a metric
 with its image pair).
