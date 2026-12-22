@@ -19,6 +19,7 @@ from langslice.core.atlas.brain_size import brain_scale
 from langslice.core.atlas.regions import structure_acronyms, ventricle_ids
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.affine import pixel_center_map
+from langslice.core.geometry.bands import joined
 from langslice.core.geometry.inversion import invert_px
 from langslice.core.geometry.placement import Placement
 from langslice.core.sections.mask_shapes import grown
@@ -66,27 +67,41 @@ class Fields:
 
 
 def _native_coords(
-    to_plane: np.ndarray, offset_px: np.ndarray | None, shape: tuple[int, int]
-) -> np.ndarray:
-    """Native atlas ``[x, y]`` of every pixel (moved by *offset_px*) through *to_plane* (3x3)."""
-    yy, xx = np.indices(shape, dtype=np.float64)
+    to_plane: np.ndarray, offset_px: np.ndarray | None, shape: tuple[int, int], rows: slice
+) -> tuple[np.ndarray, np.ndarray]:
+    """Native atlas ``x`` and ``y`` of every pixel of *rows* of a grid of *shape* (moved by
+    *offset_px*, the whole grid's) through *to_plane* (3x3)."""
+    yy, xx = _pixels(shape[1], rows)
     if offset_px is not None:
-        xx = xx + offset_px[..., 0]
-        yy = yy + offset_px[..., 1]
-    return np.stack(
-        [to_plane[k, 0] * xx + to_plane[k, 1] * yy + to_plane[k, 2] for k in range(2)], axis=-1
-    )
+        xx = xx + offset_px[rows, :, 0]
+        yy = yy + offset_px[rows, :, 1]
+    x, y = (to_plane[k, 0] * xx + to_plane[k, 1] * yy + to_plane[k, 2] for k in range(2))
+    return x, y
 
 
-def _labels_at(native: np.ndarray, coordinates: np.ndarray) -> np.ndarray:
-    """The native plane's ids at ``(H, W, 2)`` ``[x, y]`` points, by nearest pixel (0 off it)."""
-    x, y = coordinates[..., 0], coordinates[..., 1]
+def _pixels(width: int, rows: slice) -> tuple[np.ndarray, np.ndarray]:
+    """The row and column of every pixel of *rows*, float64."""
+    yy, xx = np.indices((rows.stop - rows.start, width), dtype=np.float64)
+    yy += rows.start
+    return yy, xx
+
+
+def _labels_at(
+    native: np.ndarray, to_plane: np.ndarray, offset_px: np.ndarray | None, shape: tuple[int, int]
+) -> np.ndarray:
+    """The native plane's ids under every pixel of a grid of *shape* (:func:`_native_coords`), by
+    nearest pixel (0 off it)."""
     height, width = native.shape
-    ix, iy = np.rint(x).astype(np.int64), np.rint(y).astype(np.int64)
-    inside = (ix >= 0) & (ix < width) & (iy >= 0) & (iy < height)
-    result = np.zeros(x.shape, dtype=native.dtype)
-    result[inside] = native[iy[inside], ix[inside]]
-    return result
+
+    def band(rows: slice) -> np.ndarray:
+        x, y = _native_coords(to_plane, offset_px, shape, rows)
+        ix, iy = np.rint(x).astype(np.int64), np.rint(y).astype(np.int64)
+        inside = (ix >= 0) & (ix < width) & (iy >= 0) & (iy < height)
+        result = np.zeros(x.shape, dtype=native.dtype)
+        result[inside] = native[iy[inside], ix[inside]]
+        return result
+
+    return joined(band, shape)
 
 
 def _footprint(
@@ -109,7 +124,7 @@ def _footprint(
     if previous is not None:
         held = cv2.resize(previous.field_mm, working, interpolation=cv2.INTER_LINEAR)
         offset = np.stack([held[..., 0] / spacing[0], held[..., 1] / spacing[1]], axis=-1)
-    current = _labels_at(native, _native_coords(to_plane, offset, (working[1], working[0])))
+    current = _labels_at(native, to_plane, offset, (working[1], working[0]))
     on_working = grown(current != 0, FOOTPRINT.margin_mm * scale / float(np.mean(spacing))) > 0
     return cv2.resize(on_working.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
 
@@ -169,9 +184,9 @@ def deformation_record(
         total = compose_forward(forward, at_storage_precision(previous.field_mm), mm)
         inverse = compose_inverse(inverse_step, at_storage_precision(previous.inverse_field_mm), mm)
     to_plane = placement.pixels_to_plane(mm)
-    offset = np.stack([total[..., 0] / mm, total[..., 1] / mm], axis=-1)
-    warped = _labels_at(native, _native_coords(to_plane, offset, (height, width)))
-    placed = _labels_at(native, _native_coords(to_plane, None, (height, width)))
+    offset = joined(lambda rows: total[rows] / mm, (height, width))
+    warped = _labels_at(native, to_plane, offset, (height, width))
+    placed = _labels_at(native, to_plane, None, (height, width))
     diagnostics = diagnose(
         total,
         mm,
@@ -184,9 +199,14 @@ def deformation_record(
         brain_scale=scale,
         base_field_mm=total if landmark_warp else landmark_base_field(previous),
     )
-    yy, xx = np.indices((height, width), dtype=np.float64)
-    back = sample_field(inverse, np.stack([xx + offset[..., 0], yy + offset[..., 1]], -1))
-    error = np.linalg.norm(total + back, axis=-1)[footprint]
+
+    def disagreement(rows: slice) -> np.ndarray:
+        yy, xx = _pixels(width, rows)
+        moved = np.stack([xx + offset[rows, :, 0], yy + offset[rows, :, 1]], -1)
+        gap = total[rows] + sample_field(inverse, moved)
+        return np.linalg.norm(gap, axis=-1)[footprint[rows]]
+
+    error = joined(disagreement, (height, width))
     diagnostics["inverse_consistency_mm"] = {
         "p99": float(np.percentile(error, 99)) if error.size else 0.0,
         "max": float(error.max()) if error.size else 0.0,
@@ -244,15 +264,19 @@ def record_from_native_map(
     height, width = native.shape[:2]
     mm = float(mm_per_px)
     matrix = placement.plane_to_pixels(mm)
-    yy, xx = np.indices((height, width), dtype=np.float64)
-    nx, ny = native[..., 0], native[..., 1]
-    forward_px = np.stack(
-        [
-            matrix[0, 0] * nx + matrix[0, 1] * ny + matrix[0, 2] - xx,
-            matrix[1, 0] * nx + matrix[1, 1] * ny + matrix[1, 2] - yy,
-        ],
-        axis=-1,
-    )
+
+    def residual(rows: slice) -> np.ndarray:
+        yy, xx = _pixels(width, rows)
+        nx, ny = native[rows, :, 0], native[rows, :, 1]
+        return np.stack(
+            [
+                matrix[0, 0] * nx + matrix[0, 1] * ny + matrix[0, 2] - xx,
+                matrix[1, 0] * nx + matrix[1, 1] * ny + matrix[1, 2] - yy,
+            ],
+            axis=-1,
+        )
+
+    forward_px = joined(residual, (height, width))
     inverse_px = invert_px(forward_px, -forward_px)
     return deformation_record(
         atlas,

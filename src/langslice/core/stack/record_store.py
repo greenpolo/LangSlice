@@ -25,7 +25,7 @@ from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images
 from langslice.core.stack.affine import affine_fields
-from langslice.core.stack.deformable_record import DeformableRecord
+from langslice.core.stack.deformable_record import DeformableRecord, displacement_in
 from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.flags import SECTION_FLAGS, FitFlag
 from langslice.core.stack.record_build import record_from_native_map
@@ -206,7 +206,7 @@ def applied(state: Stack, section: SectionRecord) -> DeformationRef | None:
 def summary(record: DeformableRecord, previous: DeformableRecord | None) -> dict[str, Any]:
     """Compact per-candidate numbers: displacement, folds, flags."""
     footprint = record.footprint
-    magnitude = np.linalg.norm(record.field_mm, axis=-1)[footprint]
+    magnitude = displacement_in(record.field_mm, footprint)
     result: dict[str, Any] = {
         "displacement_mm": {
             "max": round(float(magnitude.max()), 3) if magnitude.size else 0.0,
@@ -215,7 +215,7 @@ def summary(record: DeformableRecord, previous: DeformableRecord | None) -> dict
         "fold_fraction": round(float(record.diagnostics.get("fold_fraction", 0.0)), 5),
     }
     if previous is not None and previous.field_mm.shape == record.field_mm.shape:
-        step = np.linalg.norm(record.field_mm - previous.field_mm, axis=-1)[footprint]
+        step = displacement_in(record.field_mm - previous.field_mm, footprint)
         result["step_displacement_mm"] = {
             "max": round(float(step.max()), 3) if step.size else 0.0,
             "median": round(float(np.median(step)), 3) if step.size else 0.0,
