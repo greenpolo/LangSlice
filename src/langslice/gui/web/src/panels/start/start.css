@@ -264,6 +264,16 @@
 .agent-members .member[aria-pressed=true] { color: var(--lavender); background: var(--tint); border-color: var(--lavender); }
 .agent-members .member svg { flex: none; color: var(--muted); }
 .agent-members small { margin-left: auto; color: var(--muted); white-space: nowrap; }
+.reviewer-card {
+  min-width: 0; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  transition: border-color var(--dur-quick) ease, background var(--dur-quick) ease;
+}
+.reviewer-card.marked { border-color: var(--lavender); background: var(--tint); }
+.reviewer-card .check-text { color: var(--name); font-weight: var(--weight-strong); }
+.reviewer-card .help { text-wrap: pretty; }
+.agent-settings.reviewer-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; align-items: start; max-width: 680px; padding-left: 30px; }
+@media (max-width: 640px) { .agent-settings.reviewer-settings { grid-template-columns: minmax(0, 1fr); } }
 .brain-pool {
   min-width: 0; padding: 18px; display: flex; flex-direction: column; gap: 12px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 16px;

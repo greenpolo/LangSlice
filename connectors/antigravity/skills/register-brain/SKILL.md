@@ -129,7 +129,7 @@ subagent per brain at a time.
 
 LangSlice's MCP tools are the subagents'. `langslice project` and `langslice
 job` are yours: they set the project up and check it, and run no registration
-tool.
+tool (`put-back`, step 3, only puts sections back as they were).
 
 When the session ends, the plugin copies its transcript into the `trace/` folder of each brain it opened.
 
@@ -168,11 +168,37 @@ When a subagent returns, do not trust its summary alone. For each of its brains
   `launch` prompt first and, after it, your own brief of what to fix, in your
   own words. When the subagent returns, run `review_comments` again: a comment
   whose section changed is `revised`.
-- Once a brain is submitted and checked and `review_comments` lists no `open`
-  comment, delete its `BRAIN_FOLDER/scratch/` folder without asking: the
+- Once a brain is submitted and checked, its fresh-eyes review (below) is
+  done and `review_comments` lists no `open` comment, delete its `BRAIN_FOLDER/scratch/` folder without asking: the
   subagent's own intermediate files (saved arrays, trial fits), often several
   GB, which nothing reads after the run. Do it again after each later run on
   that brain. Keep `scripts/`: they are how the work can be read and rerun.
+
+**Fresh-eyes review.** When `launch` prints `result.review`, the user asked
+for it: give each brain at most `review.rounds` rounds of this once the brain
+is submitted and you have checked it yourself. Every reviewer is a fresh one,
+and none of them changes the brain.
+
+1. Use `invoke_subagent` with `TypeName` set to `review` (`review.role`) and `Workspace` set to `inherit`, with `review.critique[BRAIN]` as its whole prompt,
+   unchanged. It answers with the brain's problems, worst first. If it names
+   none worth fixing, the review of that brain ends here.
+2. Run `langslice job BRAIN_FOLDER snapshot`, then launch the brain's agent
+   as in step 2, with your brief after its prompt: fix only the worst problem
+   the reviewer named, on the sections it named (give its words), and submit
+   again.
+3. Run `langslice job BRAIN_FOLDER compare SNAPSHOT` (`result.snapshot` of
+   step 2). It draws each section the fix changed twice, as it stands and as
+   the snapshot held it, as A and B in an order it chose at random, and prints
+   `result.judge`. Launch another fresh reviewer the same way with
+   `result.judge` as its whole prompt, unchanged. `result.key` says which
+   letter is the fix: keep it to yourself.
+4. A section stays as the fix left it only where the judge picked the fix's
+   letter. Put every other changed section back:
+   `langslice job BRAIN_FOLDER put-back SNAPSHOT SECTION ...`.
+
+Then start the next round from step 1, or stop at `review.rounds`. Tell the
+user, per brain, what each round's reviewer found, what the fix changed, and
+which sections kept it and which went back.
 
 ## 4. Import and export with other software
 

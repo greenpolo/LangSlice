@@ -156,6 +156,14 @@ Changes made by an agent are highlighted briefly.
    (`codex debug models`, `agy models`); otherwise the window offers the ones
    it knew at release. With no program set or found, the step asks which
    agent the user uses; **Models from** changes the choice.
+   **Review each brain with fresh eyes**, below the cards and off in a new
+   project, sets the project's `review`: once a brain is submitted, the main
+   agent has a new agent critique it, the brain's agent fix the worst problem,
+   and a second new agent judge each changed section before and after,
+   unlabelled; the fix stays only where it wins, at most two rounds.
+   Turned on, its model is Sonnet where the project's programs offer it
+   (`forms/models.py` `REVIEW_MODEL`), else the session's; its model menu and
+   effort slider are the agent cards'.
 4. **Review run.** Check the atlas, steps and assignments, the brains no
    agent has and the unsorted images, which the run leaves out. **Copy prompt**
    copies the instruction to send in Claude Code, Codex or Antigravity.

@@ -1,0 +1,90 @@
+"""``langslice job FOLDER snapshot | compare | put-back``: the main agent's steps of the
+fresh-eyes review (:class:`~langslice.job.project.ProjectReview`).
+
+``snapshot`` saves the brain as it stands before a fix; ``compare`` draws each section the fix
+changed as it stands and as the snapshot held it, as A and B in a random order, and prints the
+judge's prompt, with the key kept apart for the main agent; ``put-back`` puts the sections the
+judge did not prefer back as the snapshot held them.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from langslice.cli.job.envelope import Envelope
+from langslice.cli.job.parsers import JobParser
+from langslice.core.refusal import RefusedError
+from langslice.job.changing.put_back import put_back as put_sections_back
+from langslice.job.looking.compare import blind_pairs, save_snapshot
+from langslice.verbs.descriptions.review import judge_prompt
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from langslice.verbs.jobs import Opened
+
+PUT_BACK = "put_back"
+
+
+def snapshot(opened: Opened, rest: list[str]) -> Envelope:
+    """``snapshot``: the brain as it stands, saved to a file in ``scratch/review/``."""
+    JobParser(prog="langslice job FOLDER snapshot", add_help=False).parse_args(rest)
+    path = save_snapshot(opened.job)
+    folder = opened.job.folder
+    return Envelope(
+        result={"snapshot": str(path)},
+        next=[f"langslice job {folder} compare {path}"],
+    )
+
+
+def compare(opened: Opened, rest: list[str]) -> Envelope:
+    """``compare SNAPSHOT``: the blind pairs of the sections changed since *SNAPSHOT*."""
+    parser = JobParser(prog="langslice job FOLDER compare", add_help=False)
+    parser.add_argument("snapshot")
+    args = parser.parse_args(rest)
+    compared = blind_pairs(opened.job, opened.ctx, args.snapshot)
+    pairs = [{"section": p.section, "A": str(p.a), "B": str(p.b)} for p in compared.pairs]
+    result: dict[str, Any] = {
+        "pairs": pairs,
+        "judge": judge_prompt([(p.section, p.a, p.b) for p in compared.pairs])
+        if compared.pairs
+        else "",
+        "key": {p.section: p.now for p in compared.pairs},
+        "unchanged": compared.same,
+    }
+    warnings = [f"{section}: not drawn: {why}" for section, why in compared.failed.items()]
+    artifacts = [
+        {"path": str(path), "kind": "picture"} for p in compared.pairs for path in (p.a, p.b)
+    ]
+    if not compared.pairs:
+        warnings.append("No section changed since the snapshot: there is nothing to compare.")
+    return Envelope(result=result, artifacts=artifacts, warnings=warnings)
+
+
+def put_back(opened: Opened, rest: list[str]) -> Envelope:
+    """``put-back SNAPSHOT SECTION ...``: those sections as the snapshot held them, one write."""
+    parser = JobParser(prog="langslice job FOLDER put-back", add_help=False)
+    parser.add_argument("snapshot")
+    parser.add_argument("sections", nargs="+")
+    args = parser.parse_args(rest)
+    with opened.job.acting(PUT_BACK):
+        rows = put_sections_back(opened.job, args.snapshot, args.sections)
+    failed = [row for row in rows if row.get("status") != "ok"]
+    warnings = [f"{row['id']}: {row.get('message') or row.get('error')}" for row in failed]
+    return Envelope(result={"results": rows}, warnings=warnings)
+
+
+COMMANDS: dict[str, Callable[[Opened, list[str]], Envelope]] = {
+    "snapshot": snapshot,
+    "compare": compare,
+    "put_back": put_back,
+}
+
+
+def run(opened: Opened, name: str, rest: list[str]) -> Envelope:
+    """Run review command *name* on *opened*; a refusal as the envelope's error."""
+    try:
+        return COMMANDS[name](opened, rest)
+    except RefusedError as refusal:
+        facts = {k: v for k, v in refusal.facts.items() if k != "message"}
+        return Envelope.failure(refusal.code, refusal.message, result=facts or None)

@@ -5,8 +5,8 @@ Claude Code, Antigravity and Codex each install a plugin by copying its folder
 ``skills/register-brain/SKILL.md``. They are written from one source,
 ``connectors/register-brain.SKILL.md.in``, whose ``{slot}`` fields are filled
 from :data:`HOSTS`: what differs between the hosts is how the main session
-names a plugin skill, starts the registration agent and opens a picture, and
-the notes that hold for that host alone. Edit the source or :data:`HOSTS` and
+names a plugin skill, starts the registration agent and the reviewers and opens a
+picture, and the notes that hold for that host alone. Edit the source or :data:`HOSTS` and
 run ``python packaging/connector_skills.py``; ``tests/repo/test_connector_skills.py``
 fails while a written file differs from its source.
 """
@@ -42,6 +42,10 @@ HOSTS: dict[str, dict[str, str]] = {
             "README) and a restart of Claude Code turn it off."
         ),
         "look_with": "with Read",
+        "review_launch": (
+            "Launch one `langslice:review` subagent with the Agent tool, the review's `model` "
+            "and `effort` when it names them (otherwise it inherits this session's),"
+        ),
     },
     "antigravity": {
         "program": "antigravity",
@@ -62,6 +66,10 @@ HOSTS: dict[str, dict[str, str]] = {
             "each brain it opened."
         ),
         "look_with": "with read_file",
+        "review_launch": (
+            "Use `invoke_subagent` with `TypeName` set to `review` (`review.role`) and "
+            "`Workspace` set to `inherit`,"
+        ),
     },
     "codex": {
         "program": "codex",
@@ -80,6 +88,9 @@ HOSTS: dict[str, dict[str, str]] = {
             "what each agent can still do and how the sandbox and rules file restrict it."
         ),
         "look_with": "by opening them",
+        "review_launch": (
+            "Ask Codex to spawn the custom agent `review` (`review.role`),"
+        ),
     },
 }
 

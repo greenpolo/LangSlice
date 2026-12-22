@@ -19,7 +19,7 @@ from langslice.job import project as projects
 from langslice.job.converting import CONVERTED_DIR, describe_skipped, section_images
 from langslice.job.folder.layout import JobLayout
 from langslice.job.library_copy import make_copy, package_folder
-from langslice.job.project import Project
+from langslice.job.project import Project, ProjectReview
 from langslice.job.settings.flags import load_json_arg
 
 COMMANDS = {
@@ -36,7 +36,8 @@ COMMANDS = {
     "[--stain TEXT] [--registration FILE] [--notes TEXT] [--cells JSON] (the last four per "
     "brain) [--tasks position,transform,nonlinear] [--instructions TEXT] "
     "[--exports quint,dmc-brainmap,abba,qupath,fiji,napari] "
-    "[--programs claude-code,codex,antigravity]",
+    "[--programs claude-code,codex,antigravity] "
+    "[--review MODEL|session|off] [--review-effort E] [--review-rounds N]",
     "assign": "give a brain to an agent (made when new): assign BRAIN --agent NAME "
     "[--model M] [--effort E]",
     "prepare": "make or continue each brain's job folder from the project",
@@ -90,6 +91,9 @@ def _parser(command: str) -> argparse.ArgumentParser:
         p.add_argument("--instructions")
         p.add_argument("--exports")
         p.add_argument("--programs")
+        p.add_argument("--review")
+        p.add_argument("--review-effort")
+        p.add_argument("--review-rounds", type=int)
     elif command == "launch":
         p.add_argument("--agent", default="")
     elif command == "assign":
@@ -120,6 +124,7 @@ def pixel_size_warnings(project: Project) -> list[str]:
     ]
 
 
+REVIEW_ROLE = "review"
 SHARED = ("atlas", "plane", "thickness_um", "interval_um", "pixel_size_um")
 BRAIN_ONLY = ("stain", "registration", "notes", "cells")
 
@@ -157,7 +162,37 @@ def _set(project: Project, args: argparse.Namespace) -> Project:
         asked["exports"] = _listed(args.exports)
     if args.programs is not None:
         asked["programs"] = _listed(args.programs)
+    review = _review(project, args)
+    if review is not project.review:
+        asked["review"] = review
     return projects.set_project(project, **asked)
+
+
+REVIEW_OFF = "off"
+REVIEW_SESSION = "session"
+
+
+def _review(project: Project, args: argparse.Namespace) -> ProjectReview | None:
+    """The review ``set`` leaves: ``--review MODEL`` turns it on with that model (``session``:
+    the main session's own), ``off`` turns it off; ``--review-effort`` and ``--review-rounds``
+    change one that is on."""
+    held = project.review
+    if args.review == REVIEW_OFF:
+        if args.review_effort is not None or args.review_rounds is not None:
+            raise ValueError("--review off takes no --review-effort or --review-rounds")
+        return None
+    changes: dict[str, Any] = {}
+    if args.review is not None:
+        changes["model"] = "" if args.review == REVIEW_SESSION else args.review
+    if args.review_effort is not None:
+        changes["effort"] = args.review_effort
+    if args.review_rounds is not None:
+        changes["rounds"] = args.review_rounds
+    if not changes:
+        return held
+    if held is None and args.review is None:
+        raise ValueError("the review is off: turn it on with --review MODEL (or session)")
+    return ProjectReview.model_validate({**(held or ProjectReview()).model_dump(), **changes})
 
 
 def pixel_sizes(text: str, *, brain: bool) -> object:
@@ -300,9 +335,31 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
             "prompt_file": str(saved),
             "role": launches.ROLE,
         }
-    envelope = Envelope(result={**described(folder, project), "agents": agents})
+    result = {**described(folder, project), "agents": agents}
+    if project.review is not None:
+        result["review"] = review_launch(folder, project)
+    envelope = Envelope(result=result)
     envelope.warnings = pixel_size_warnings(project)
     return envelope
+
+
+def review_launch(folder: Path, project: Project) -> dict[str, Any]:
+    """The fresh-eyes review as ``launch`` prints it: the reviewers' ``model``, ``effort`` and
+    ``role``, the most ``rounds`` a brain gets, and each brain's ``critique`` prompt."""
+    from langslice.verbs.descriptions.review import critique_prompt
+
+    review = project.review
+    assert review is not None
+    return {
+        "model": review.model,
+        "effort": review.effort,
+        "rounds": review.rounds,
+        "role": REVIEW_ROLE,
+        "critique": {
+            name: critique_prompt(name, projects.brain_folder(folder, name))
+            for name in project.brains
+        },
+    }
 
 
 def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:

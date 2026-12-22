@@ -57,6 +57,7 @@ WARN_KEYS = (
     "not_shown",
 )
 HELP_FLAGS = frozenset({"--help", "-h"})
+REVIEW_COMMANDS = frozenset({"snapshot", "compare", "put_back"})
 ROW_VERBS = frozenset({"status"})
 
 
@@ -140,11 +141,24 @@ def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> E
         except NoJob as exc:
             return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
         return jobenv.command(layout, list(rest))
+    if name in REVIEW_COMMANDS:
+        return _review(folder, name, rest, atlas_loader=atlas_loader)
     if name not in CLI_VERBS:
         raise _unknown_command(folder, name)
     parsed = verb_parser(name).parse_args(rest)
     options = {"dry_run": parsed.dry_run, "verbose": parsed.verbose}
     return call(folder, name, verb_arguments(name, parsed), options, atlas_loader=atlas_loader)
+
+
+def _review(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
+    """One of the fresh-eyes review's commands (:mod:`langslice.cli.job.review`)."""
+    from langslice.cli.job import review
+
+    opened = _open(folder, persist=True, atlas_loader=atlas_loader)
+    try:
+        return review.run(opened, name, rest)
+    finally:
+        opened.close()
 
 
 def record(

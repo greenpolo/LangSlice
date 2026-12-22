@@ -36,11 +36,22 @@ JOB_COMMANDS: dict[str, str] = {
     "keeps that list, from which `env` rebuilds it.",
     "python SCRIPT [ARGS ...]": "Run your own Python script with the job's environment's "
     "python (`env`, made when missing): its output and exit code are the script's.",
+    "snapshot": "Save the brain as it stands (every section's position, cutting angles, "
+    "orientation, transform and deformation) to a file in scratch/review/, before a fix the "
+    "fresh-eyes review asks for (`result.snapshot`).",
+    "compare SNAPSHOT": "Draw each section that changed since SNAPSHOT twice, as it stands "
+    "and as the snapshot held it, as A and B in a random order (`result.pairs`, picture "
+    "files beside the snapshot), and print the prompt of the reviewer that judges them "
+    "(`result.judge`) and which letter is the section as it stands (`result.key`, for you "
+    "alone). Writes nothing to the job.",
+    "put_back SNAPSHOT SECTION [SECTION ...]": "Put those sections back as SNAPSHOT held "
+    "them, as one write that each section's history lists.",
 }
 
 
 def command_names() -> list[str]:
-    """The job commands by name (``init``, ``launch``, ``schema``, ``env``, ``python``)."""
+    """The job commands by name (``init``, ``launch``, ``schema``, ``env``, ``python`` and the
+    review's ``snapshot``, ``compare`` and ``put_back``)."""
     return [key.split()[0] for key in JOB_COMMANDS]
 
 

@@ -3,7 +3,8 @@
 Claude Code offers every user, project and plugin skill through the ``Skill`` tool, and
 frontmatter ``skills`` only preloads, so an agent holding ``Skill`` sees the user's whole skill
 list. Each agent therefore leaves ``Skill`` (and every agent-starting tool) out, preloads no
-skill (the launch prompt holds what it needs) and omits CLAUDE.md files.
+skill (the launch prompt holds what it needs) and omits CLAUDE.md files. The reviewer has
+LangSlice's reading tools and Read alone: it changes nothing.
 """
 
 from __future__ import annotations
@@ -16,8 +17,13 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 AGENTS = ROOT / "connectors" / "claude-code" / "agents"
 MCP = "mcp__plugin_langslice_langslice__*"
+READING_TOOLS = ("start_job", "show_stack", "look", "zoom", "status")
 ALLOWED = {
     "register.md": {MCP, "Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"},
+    "review.md": {
+        *(f"mcp__plugin_langslice_langslice__{tool}" for tool in READING_TOOLS),
+        "Read",
+    },
 }
 
 

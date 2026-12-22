@@ -52,6 +52,7 @@ arguments tests the connection.
 | skill `setup` | main session | once per computer: puts `langslice`'s folder on PATH and adds LangSlice's permission rules (below) to `settings.json` |
 | MCP server `langslice_mcp` | `register` | `langslice mcp`: `start_job`, `show_stack` and the job's tools, whose replies carry the pictures |
 | agent `register` | registers its brains of a project | the LangSlice MCP tools, and `run_command`, `read_file`, `write_file`, `edit_file` and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
+| agent `review` | the fresh-eyes review the project asks for | reads a submitted brain with the LangSlice MCP tools and names its problems, or judges the pictures of `langslice job FOLDER compare` with `read_file`; its instructions keep it to `start_job`, `show_stack`, `look`, `zoom` and `status`, and it writes nothing |
 | `assets/logo.svg` | the plugin list | LangSlice's logo, a copy of `assets/logo/logomark.svg` |
 | hook `langslice-transcript` | every session | at the end of a session, `langslice session-end --harness antigravity` copies the transcript into the job's `trace/` folder |
 
