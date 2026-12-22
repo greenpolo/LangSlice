@@ -212,12 +212,14 @@ def refine_stack(
     settings: SearchSettings = SEARCH,
     refine: RefineSettings = REFINE,
 ) -> StackRefinement:
-    """For sections imaged like the atlas image, not stained histology:
-    refine the stack's pitch and yaw, its size, every section's position
+    """Refine the stack's pitch and yaw, its size, every section's position
     and every section's in-plane map together, nothing written.
-    Its loss is the searches' (:func:`~.search.search_depths`); from the
-    curators' own placement of ten stained series (December 2026) it moved
-    the median section 30 to 152 um away.
+    Its loss is the searches' (:func:`~.search.search_depths`). On stained
+    series (December 2026): from the curators' own placement of ten it moved
+    the median section 30 to 152 um away; from agents' finished placements of
+    five it brought the median section nearer the curators' on four (481 to
+    244 um on one) and moved it away on one (319 to 374 um), against the
+    plain template.
 
     Parameters
     ----------
