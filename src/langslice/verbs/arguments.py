@@ -26,12 +26,15 @@ class CuttingAngles(TypedDict, total=False):
 
 
 @with_config(ConfigDict(extra="forbid"))
-class LandmarkPoint(TypedDict):
-    """Pixel centre of a returned saved picture (whole image's top-left)."""
+class LandmarkPoint(TypedDict, total=False):
+    """Pixel centre of a returned saved picture (whole image's top-left), or coordinates:
+    file_px [x, y] (section) or atlas_um [x, y, z] (atlas)."""
 
     picture: int
     x: float
     y: float
+    file_px: list[float]
+    atlas_um: list[float]
 
 
 @with_config(ConfigDict(extra="forbid"))
