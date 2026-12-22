@@ -162,7 +162,11 @@ digest is that row's `STALE_INPUT`, nothing written for it. Each section holds
 its own cutting angles (a brain cut in two blocks can hold two planes): a
 proposal made at a candidate plane gives its section those angles.
 `angles=(pitch_deg, yaw_deg)` sets one plane for every section, alone or with
-every section's position.
+every section's position. An engine's `Proposals` written whole adds, after
+its proposals' rows, one row for each section that has only failed candidates
+in it, with the first one's refusal, so `ok` is False when a fit failed. An
+entry that is neither a proposal nor a history entry refuses the whole write
+(`BAD_ARGUMENT`).
 
 `section.overlay(proposal=None, resolution=None, space="atlas",
 acronyms=False, regions=None, **look)` draws the overlay `look` draws (atlas
