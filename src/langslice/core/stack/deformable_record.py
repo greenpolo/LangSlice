@@ -36,6 +36,7 @@ from langslice.core.stack.record_fields import (
     StoredStep,
     rebuilt_fields,
 )
+from langslice.runtime.mapped import on_disk
 
 logger = logging.getLogger(__name__)
 
@@ -318,6 +319,15 @@ def placement_from_json(value: JsonObject) -> tuple[Placement, float]:
     return Placement.from_plane_to_pixels(slicing, plane, to_pixels, mm_per_px), mm_per_px
 
 
+def _rounded(field_mm: np.ndarray) -> np.ndarray:
+    """*field_mm* at the precision it is saved at, written over it where it can be."""
+    held = at_storage_precision(field_mm)
+    if field_mm.dtype != held.dtype or not field_mm.flags.writeable:
+        return held
+    field_mm[...] = held
+    return field_mm
+
+
 @dataclass
 class DeformableRecord:
     """One section's linear placement plus its fitted residual deformation, on its section grid."""
@@ -344,12 +354,22 @@ class DeformableRecord:
     stored_step: StoredStep | None = field(default=None, repr=False, compare=False)
 
     def round_to_storage(self) -> None:
-        """Round the fields to their saved precision, so this record equals one read back."""
-        self.field_mm = at_storage_precision(self.field_mm)
+        """Round the fields to their saved precision, so this record equals one read back; in
+        place where they can be written, so that a field held on disk stays there."""
+        self.field_mm = _rounded(self.field_mm)
         if self.inverse_field_mm is not None:
-            self.inverse_field_mm = at_storage_precision(self.inverse_field_mm)
+            self.inverse_field_mm = _rounded(self.inverse_field_mm)
         if self.weights is not None:
             self.weights = np.asarray(self.weights).astype(np.float16)
+
+    def hold_on_disk(self) -> None:
+        """Hold the record's arrays in temporary files (:func:`~langslice.runtime.mapped.on_disk`),
+        their values as they are."""
+        self.field_mm = on_disk(self.field_mm)
+        self.labels = on_disk(self.labels)
+        self.footprint = on_disk(self.footprint)
+        if self.inverse_field_mm is not None:
+            self.inverse_field_mm = on_disk(self.inverse_field_mm)
 
     def metadata(self) -> dict[str, Any]:
         """The record's ``record.json``: everything but its arrays."""

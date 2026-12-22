@@ -573,7 +573,9 @@ a path it names first, so `Proposals.load(path, job)` reads the finished
 sections while the rest run (a folder of saved batches loads as one batch).
 When it starts, it removes earlier calls' folders, oldest first, past 4 GiB in
 all, sparing any written to in the last six hours. `submit` removes
-`logs/partial/` whole.
+`logs/partial/` whole. A deformation proposal holds about 60 MB; made while less
+than a quarter of the computer's memory is free, it keeps its arrays in
+temporary files instead, with the same values.
 
 Before any fit, `register` estimates the call on this computer and writes the
 estimate to standard error: `[FireantsSyNRegistration] 40 fits: about 3 min (4
