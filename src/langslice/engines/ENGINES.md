@@ -1,9 +1,17 @@
 # LangSlice's engines: what each is, what its paper showed, what LangSlice's tests found
 
-Read this before you choose a fit for a section. Each engine's call and arguments are in
-`LIBRARY.md` and `help(name)`; this file says what the engine is built to do and where it fails.
+Read this before you choose one of these engines for a section. Each engine's call and
+arguments are in `LIBRARY.md` and `help(name)`; this file says what the engine is built to do
+and where it fails.
 Paper numbers come from each method's own publication, scored the authors' way, and do not
 compare across papers.
+
+## Warps the agents wrote themselves
+
+Test (2026-12-21): 21 agent registrations of the benchmark brains since 2026-12-16, each scored
+against the curator's warp before and after its own warp. Where the agent wrote the warp in its
+own code it lowered the median distance by 45 µm (closer on 7 of 10 registrations); where it
+used these engines, by 43 µm (7 of 11). Neither route was ahead.
 
 ## What LangSlice's own test found
 
