@@ -778,6 +778,13 @@ job.write(model.proposals(), angles=model.angles)
   voxel), `distance(region)` in millimetres (0 inside, clipped at 2 mm, kept in
   the atlas disk cache), and `labels(points)` (region ids, no gradient). `um`
   averages the volumes by a whole number of voxels first.
+- `job.atlas.add_image(name, regions={region: value})` paints an atlas image
+  from a value per region (each with its descendants, a later entry over an
+  earlier one) for a sampler, a fit or a picture to read by name;
+  `job.atlas.region_means(sections, image=, size=, tissue=,
+  initial_transform=)` reads those values from the sections where they lie
+  now: each region's mean of the section image and its pixel count, by
+  region id.
 - `StackImages.read(sections, um_per_px=, image=, edge_px=, device=,
   tissue=None)` gives the sections on one padded grid: `stain` (tissue bright;
   a white slide's image is inverted), `tissue` (yours: a dict of masks or
@@ -981,6 +988,8 @@ job.write(model.proposals(), angles=model.angles)
   `initial_transform=` (`(n, D, 2, 3)`, an earlier fit's `affine`) starts each pair
   from that map instead of the tissue's centre on the brain's.
   `SearchSettings` holds every part of the descent a script may change: the
+  atlas image `default_metric` compares (`image`, the template unless an
+  image of your own is named, the sampler made with it), the
   size the sections are held near (`scale`, relative to their physical size)
   and how hard (`keep_scale`), the rotations each pair starts from
   (`turns_deg`), the steps and rates (each falling on a cosine to

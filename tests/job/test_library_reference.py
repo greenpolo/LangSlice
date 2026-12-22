@@ -125,3 +125,19 @@ def test_every_name_the_engine_notes_give_exists() -> None:
         )
     ]
     assert named and not missing, f"ENGINES.md names {missing}, which the library does not have"
+
+
+def test_the_stack_fit_example_runs_and_writes_on_a_job() -> None:
+    from langslice.verbs.library_reference import STACK_FIT_EXAMPLE
+    from tests.slab_job import POSITIONS, slab_job
+
+    opened = 'langslice.open_job(r"F")'
+    code = example_code(STACK_FIT_EXAMPLE.replace("{folder}", "F"))
+    assert opened in code and "range(200)" in code
+    with slab_job(positions=POSITIONS) as job:
+        before = {section.id: section.position_mm for section in job.sections}
+        quick = code.replace(opened, "given").replace("range(200)", "range(4)")
+        exec(compile(quick, "STACK_FIT_EXAMPLE", "exec"), {"given": job})
+        after = {section.id: section.position_mm for section in job.sections}
+        assert "painted" in job.atlas.images
+        assert set(after) == set(before) and after != before

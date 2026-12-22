@@ -333,17 +333,68 @@ class Atlas:
         if regions is not None:
             ids, index = compact_annotation(atlas)
             held_index = np.asarray(index)
-            volume = np.full(held_index.shape, float(outside), dtype=np.float32)
-            for entry, value in dict(regions).items():
-                for region in self.regions(entry).entries:
+            painted = [
+                (region, float(value))
+                for entry, value in dict(regions).items()
+                for region in self.regions(entry).entries
+            ]
+            if all(region.side is None for region, _value in painted):
+                by_id = np.full(len(ids), float(outside), dtype=np.float32)
+                for region, value in painted:
+                    by_id[np.isin(ids, region.ids)] = value
+                volume = by_id[held_index]
+            else:
+                volume = np.full(held_index.shape, float(outside), dtype=np.float32)
+                for region, value in painted:
                     covered = np.isin(ids, region.ids)[held_index]
                     if region.side is not None:
                         covered = _one_side(atlas, covered, region.side, region.entry)
-                    volume[covered] = float(value)
+                    volume[covered] = value
         try:
             return add_image(atlas, name, volume)
         except ValueError as exc:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+
+    def region_means(
+        self,
+        sections: Sequence[Any],
+        *,
+        image: str = "preprocessed",
+        size: int | None = 256,
+        tissue: Sequence[Any] | None = None,
+        initial_transform: str | None = "current",
+    ) -> tuple[dict[int, float], dict[int, int]]:
+        """Each atlas region's mean value of the section image *image* (as stored: on a white
+        slide, tissue is dark) where *sections* lie now, and how many pixels it was read from:
+        ``(means, counts)`` by region id, regions no pixel fell on left out. Each section is read
+        in its fixed image space at *size*
+        pixels on the long edge (None: the fixed image grid) with the atlas's label image
+        resampled through *initial_transform* (``"current"``: the placement with its
+        deformation; None: the linear placement), every labelled pixel counted, or only those
+        of *tissue* (one mask per section, a ``SectionMask`` or a bool array on its fixed
+        image grid). ``add_image(name, regions=means)`` paints an atlas image from them;
+        called on one section at a time, the means can be pooled or scaled per section first.
+        """
+        from langslice.job.masks import as_section_mask
+
+        if tissue is not None and len(tissue) != len(sections):
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "give one tissue mask per section")
+        sums: dict[int, float] = {}
+        counts: dict[int, int] = {}
+        for at, section in enumerate(sections):
+            space = section.fixed_space(
+                size=size, fixed=(image,), moving=(), initial_transform=initial_transform
+            )
+            kept = space.labels > 0
+            if tissue is not None:
+                kept &= space.mask(as_section_mask(tissue[at], section))
+            found, back = np.unique(space.labels[kept], return_inverse=True)
+            totals = np.bincount(back, weights=space.fixed[image][kept], minlength=len(found))
+            pixels = np.bincount(back, minlength=len(found))
+            for region, total, number in zip(found.tolist(), totals, pixels, strict=True):
+                sums[region] = sums.get(region, 0.0) + float(total)
+                counts[region] = counts.get(region, 0) + int(number)
+        return {region: sums[region] / counts[region] for region in counts}, counts
 
     def sampler(
         self,
