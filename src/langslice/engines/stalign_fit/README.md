@@ -71,6 +71,9 @@ STalign's `pointsI` and `pointsJ` (`sigmaP` is `landmark_sd_um`; on a section th
 deformation each atlas end is the fixed image grid pixel that deformation carries nearest it); a
 section without pairs is refused (`PRECONDITION`); the pairs pull through STalign's point term
 (`fixed_points`, `moving_points`: each moving point flowed forward by the velocity's inverse).
+`landmarks={section id: (section_xy, atlas_um[, sd_um])}` gives a script's own pairs in place of
+the saved ones: image file pixels and atlas micrometres, with an optional `sigmaP` per pair
+(`LDDMMRegistration`'s `landmark_sd_um` takes one per pair); STalign's `sigmaP` is one number.
 `fit="warp"` holds the transform and bends only; on a section that holds a deformation (a
 landmark warp, an earlier fit) the atlas is first carried through it, so the landmark move is
 kept. Each proposal carries STalign's own mixture weights; a section that cannot be fitted is in

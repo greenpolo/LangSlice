@@ -199,11 +199,12 @@ def _matching_curvature(
 @dataclass(frozen=True)
 class Landmarks:
     """Landmark pairs as the step choices see them: the moving points in the source's micrometres
-    ``(n, 2)``, and ``(S00, S01, S11)`` of the curvature ``L^T L / sigmaP^2`` each adds there.
+    ``(n, 2)``, and ``(n, 3)``, each pair's ``(S00, S01, S11)`` of the curvature
+    ``L^T L / sigmaP^2`` it adds there.
     """
 
     points: np.ndarray
-    tensor: tuple[float, float, float]
+    tensor: np.ndarray
 
 
 def _matching_tensors(
@@ -276,7 +277,7 @@ class _Curvature:
         if tensor is not None:
             self._add(points, tensor)
         if landmarks is not None:
-            self._add(landmarks.points, np.tile(landmarks.tensor, (len(landmarks.points), 1)))
+            self._add(landmarks.points, landmarks.tensor)
 
     def _add(self, points: np.ndarray, tensor: np.ndarray) -> None:
         assert self.moments is not None
@@ -396,14 +397,15 @@ def affine_steps(
     to_moving: np.ndarray,
     linear: np.ndarray,
     landmarks: np.ndarray | None = None,
-    landmark_sd_um: float = 20.0,
+    landmark_sd_um: float | np.ndarray = 20.0,
 ) -> tuple[float, float]:
     """The steps on the affine's linear part and on its shift (STalign's ``epL`` and ``epT``):
     ``linear_step`` and ``translation_step`` times ``sigmaM^2 * 1.1 / G``, both lowered by one
     factor until the largest eigenvalue of the affine's Gauss-Newton curvature is at most
     ``affine_step_limit``. The affine takes moving points to fixed ones, ``y = L x + T`` in (row,
     column) order: *to_moving* takes *points* to the moving space, *linear* is ``L``, and
-    *landmarks* are the moving points of landmark pairs.
+    *landmarks* are the moving points of landmark pairs, *landmark_sd_um* their ``sigmaP``, one for
+    every pair or one per pair.
     """
     factor, tensor = _matching_terms(fixed, source, points, pixel_um, matching_sd)
     scale = matching_sd**2 * factor if factor > 0 else 1.0
@@ -426,7 +428,10 @@ def affine_steps(
         )
     if landmarks is not None and len(landmarks):
         lifted = np.concatenate([landmarks, np.ones((len(landmarks), 1))], 1)
-        gram = lifted.T @ lifted / landmark_sd_um**2
+        lifted = (
+            lifted / np.broadcast_to(np.asarray(landmark_sd_um, np.float64), len(lifted))[:, None]
+        )
+        gram = lifted.T @ lifted
         for axis in range(2):
             hessian[axis, :, axis, :] += gram
     root = np.sqrt(np.array([steps[0], steps[0], steps[1]]) / STEPS.affine_slowdown)

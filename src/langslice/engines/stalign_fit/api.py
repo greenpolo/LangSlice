@@ -40,7 +40,7 @@ def stalign(
     artifact_mean: float | None = None,
     iterations: int = 2000,
     fit: str = "warp",
-    landmarks: bool = False,
+    landmarks: Any = False,
     landmark_sd_um: float = 20.0,
 ) -> Proposals:
     """STalign's LDDMM on each section at its written placement, as deformation proposals not
@@ -62,8 +62,15 @@ def stalign(
     - *fit*: ``warp`` bends the atlas on the placement and any deformation held; ``both`` refits
       the affine with the warp, as STalign does by default, and refuses a section that holds a
       deformation.
-    - *landmarks*: the section's landmark pairs on its current plane pull the fit (STalign's point
-      term, *landmark_sd_um* its ``sigmaP``); a section without pairs is refused.
+    - *landmarks*: pairs that pull the fit (STalign's point term, *landmark_sd_um* its ``sigmaP``).
+      True takes each section's saved pairs on its current plane, and refuses a section without
+      any. Or give your own: ``{section id: (section_xy, atlas_um)}``, ``section_xy`` ``(n, 2)``
+      ``[x, y]`` pixels of the image file as stored (``to_atlas_um``'s grid; ``transform_points``
+      or ``picture.to_section(..., grid="file")`` carry other pixels there) and ``atlas_um``
+      ``(n, 3)`` atlas micrometres (``picture.atlas_um()`` under a picture's pixels; projected onto
+      the section's plane), or
+      ``(section_xy, atlas_um, sd_um)`` with each pair's own ``sigmaP`` (``(n,)``), so a pair you
+      are surer of pulls harder. A section the dict leaves out fits without landmarks.
 
     As many sections at once as the GPU has slots, one at a time without a GPU. A section that
     cannot be fitted is in ``.failed``.
@@ -110,8 +117,8 @@ def stalign(
                 artifact_mean=artifact_mean,
             )
         )
-        fixed_points, moving_points = (
-            _landmark_points(section, plane) if landmarks else (None, None)
+        fixed_points, moving_points, sd_um = _landmarks_of(
+            section, plane, landmarks, float(landmark_sd_um)
         )
         return LDDMMRegistration(
             kernel_um=float(kernel_um),
@@ -123,7 +130,7 @@ def stalign(
             refit_affine=fit == "both",
             fixed_points=fixed_points,
             moving_points=moving_points,
-            landmark_sd_um=float(landmark_sd_um),
+            landmark_sd_um=sd_um,
             device=AUTO,
         )
 
@@ -144,7 +151,7 @@ def stalign(
     return Proposals(made.items, (*refused, *made.failed))
 
 
-def _refusal(section: Section, fit: str, landmarks: bool) -> RefusedError | None:
+def _refusal(section: Section, fit: str, landmarks: Any) -> RefusedError | None:
     """Why STalign cannot fit *section* as asked; None when it can."""
     record = section.reach.records.get(section.id)
     if record.transform is None:
@@ -155,6 +162,8 @@ def _refusal(section: Section, fit: str, landmarks: bool) -> RefusedError | None
             'fit "both" would refit the transform, which clears the section\'s deformation; '
             'fit "warp" to bend on top of it',
         )
+    if isinstance(landmarks, dict):
+        return _own_pairs_refusal(section, landmarks.get(section.id))
     if landmarks and not [pair for pair in section_pairs(record) if not pair.stale]:
         return RefusedError(
             RefusalCode.PRECONDITION,
@@ -168,6 +177,59 @@ def _undamaged(section: Section, _plane: SlicePlane) -> np.ndarray | None:
     """The native plane's pixels outside the section's marked damage and its margin."""
     zone = damage_zone(section)
     return None if zone is None else ~zone
+
+
+def _own_pairs_refusal(section: Section, given: Any) -> RefusedError | None:
+    """Why *given* (a section's own pairs) cannot pull its fit; None when they can, or when the
+    section has none given."""
+    if given is None:
+        return None
+    if not isinstance(given, (tuple, list)) or len(given) not in (2, 3):
+        return RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"{section.id}: landmarks are (section_xy, atlas_um) or (section_xy, atlas_um, "
+            f"sd_um); got a {type(given).__name__}",
+        )
+    section_xy = np.asarray(given[0], dtype=np.float64)
+    atlas_um = np.asarray(given[1], dtype=np.float64)
+    if section_xy.ndim != 2 or section_xy.shape[1] != 2 or atlas_um.shape != (len(section_xy), 3):
+        return RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"{section.id}: section_xy is (n, 2) image file pixels and atlas_um (n, 3) atlas "
+            f"micrometres, one row per pair; got {section_xy.shape} and {atlas_um.shape}",
+        )
+    if not len(section_xy) or not (np.isfinite(section_xy).all() and np.isfinite(atlas_um).all()):
+        return RefusedError(
+            RefusalCode.BAD_ARGUMENT, f"{section.id}: landmarks are one or more finite pairs"
+        )
+    if len(given) == 3:
+        from langslice.engines.lddmm.engine import pair_sd
+
+        try:
+            pair_sd(given[2], len(section_xy))
+        except ValueError as exc:
+            return RefusedError(RefusalCode.BAD_ARGUMENT, f"{section.id}: {exc}")
+    return None
+
+
+def _landmarks_of(
+    section: Section, plane: SlicePlane, landmarks: Any, sd_um: float
+) -> tuple[np.ndarray | None, np.ndarray | None, float | np.ndarray]:
+    """The fixed and moving points of the pairs that pull *section*'s fit (None, None without),
+    and their ``sigmaP``: the saved pairs for True, the section's entry of a dict of its own."""
+    if isinstance(landmarks, dict):
+        given = landmarks.get(section.id)
+        if given is None:
+            return None, None, sd_um
+        fixed_px = section.transform_points(
+            np.asarray(given[0], dtype=np.float64), src="file", dst="fixed"
+        )
+        spread = np.asarray(given[2], dtype=np.float64) if len(given) == 3 else sd_um
+        return fixed_px * section.spacing_mm, np.asarray(given[1], dtype=np.float64), spread
+    if landmarks:
+        fixed_points, moving_points = _landmark_points(section, plane)
+        return fixed_points, moving_points, sd_um
+    return None, None, sd_um
 
 
 def _landmark_points(section: Section, plane: SlicePlane) -> tuple[np.ndarray, np.ndarray]:

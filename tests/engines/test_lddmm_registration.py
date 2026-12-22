@@ -107,6 +107,41 @@ def test_landmarks_without_their_pairs_are_refused() -> None:
         lone.register(fixed, moving)
 
 
+def _landmark_fit(sd_um: float | np.ndarray, iterations: int = 0) -> np.ndarray:
+    """The recorded landmark case's map, fitted with *sd_um* per pair (its full steps for 0)."""
+    case = recorded("stalign_lddmm_blobs_landmarks_warp")
+    method = LDDMMRegistration(
+        kernel_um=float(case["kernel_um"]),
+        displacement_um=float(case["displacement_um"]),
+        iterations=iterations or int(case["iterations"]),
+        device="cpu",
+        mixture=StalignMixture("classic", spreads=SPREADS),
+        fixed_points=case["points_fixed_row_col"][:, ::-1],
+        moving_points=case["points_moving_row_col"][:, ::-1],
+        landmark_sd_um=sd_um,
+    )
+    result = method.register(
+        _image(case["fixed"], case["fixed_rows_um"], case["fixed_cols_um"]),
+        _image(case["moving"], case["moving_rows_um"], case["moving_cols_um"]),
+    )
+    return result.transform.transform_points(_pixels(case))
+
+
+def test_a_spread_per_landmark_pair_weighs_each_pair_on_its_own() -> None:
+    case = recorded("stalign_lddmm_blobs_landmarks_warp")
+    count = len(case["points_fixed_row_col"])
+    sd = float(case["landmark_sd_um"])
+    one = _landmark_fit(sd)
+    assert np.allclose(_landmark_fit(np.full(count, sd)), one, atol=1e-9)
+    looser = np.full(count, sd)
+    looser[0] = sd * 1e6
+    assert float(np.abs(_landmark_fit(looser) - one).max()) > 1e-3
+    with pytest.raises(ValueError, match="one per pair"):
+        _landmark_fit(np.full(count + 1, sd), iterations=1)
+    with pytest.raises(ValueError, match="one per pair"):
+        _landmark_fit(np.zeros(count), iterations=1)
+
+
 def test_the_transform_is_the_initial_after_a_velocity_transform_that_inverts() -> None:
     case = recorded("stalign_lddmm_blobs_warp_none")
     initial = AffineTransform(np.array([[1.0, 0.02, 3.0], [-0.02, 1.0, -2.0], [0.0, 0.0, 1.0]]))

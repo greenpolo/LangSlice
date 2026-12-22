@@ -136,7 +136,8 @@ class LDDMMRegistration:
         How far a landmark pair may stay apart (``sigmaP``), in the fixed image's units (um of the
         atlas plane for a moving atlas plane: see :meth:`register`; the moving image's units at
         the fixed image's scale under an initial transform that is not affine, whose moving
-        points are found through it).
+        points are found through it): one for every pair, or ``(n,)``, one per pair, so a pair
+        held surer pulls harder (its term weighs ``1 / sd^2``).
     device
         ``auto`` (the GPU when torch sees one), ``cpu``, ``cuda`` or a numbered GPU; float32 on a
         GPU, float64 on the CPU.
@@ -162,7 +163,7 @@ class LDDMMRegistration:
     affine_step_control: bool = False
     fixed_points: np.ndarray | None = field(default=None, hash=False)
     moving_points: np.ndarray | None = field(default=None, hash=False)
-    landmark_sd_um: float = 20.0
+    landmark_sd_um: float | np.ndarray = field(default=20.0, hash=False)
     device: str = "auto"
 
     @property
@@ -255,6 +256,8 @@ class LDDMMRegistration:
                 "fixed_points (n, 2) and moving_points (n, the moving space's axes) are the same "
                 "pairs"
             )
+        if landmarks:
+            pair_sd(self.landmark_sd_um, len(np.asarray(self.fixed_points)))
         fixed_weight = _fixed_weight(fixed_mask, fixed)
         moving_weight = _moving_weight(moving_mask, moving, initial, fixed, frame)
         velocity, fitted, record = _fit(
@@ -613,6 +616,11 @@ def _descend(
     whitened = velocity.whitened_velocity
     field_points = None if pairs is None else tensor(pairs.field_points)[None]
     fixed_points = None if pairs is None else tensor(pairs.fixed_points)
+    pair_variance = (
+        None
+        if pairs is None
+        else tensor(pair_sd(method.landmark_sd_um, len(pairs.fixed_points)) ** 2)
+    )
     matched_held = torch.zeros_like(fixed_t)
     energy_held = torch.zeros(2, dtype=dtype, device=device)
 
@@ -646,7 +654,7 @@ def _descend(
         matching = compared.sum() * total / (2.0 * method.matching_sd**2)
         smoothness = velocity.whitened_velocity.square().sum() * cell / (2.0 * sd_r**2)
         energy = matching + smoothness
-        if field_points is not None and fixed_points is not None:
+        if field_points is not None and fixed_points is not None and pair_variance is not None:
             carried = inverse_flow(
                 field_points, velocity.velocity(), velocity.low_um, velocity.high_um
             )[0]
@@ -655,7 +663,7 @@ def _descend(
                 into = moving_to_fixed @ torch.linalg.inv_ex(from_moving).inverse
                 landed = carried @ into[:2, :2].T + into[:2, 2]
             miss = landed - fixed_points
-            energy = energy + miss.square().sum() / (2.0 * method.landmark_sd_um**2)
+            energy = energy + (miss.square().sum(-1) / (2.0 * pair_variance)).sum()
         if regularizer is not None:
             energy = energy + regularizer(velocity)
         energy.backward()
@@ -792,11 +800,12 @@ def _pairs(method: LDDMMRegistration, frame: _Frame, fixed: Image) -> _Pairs | N
         field_points = frame.to_field.transform_points(
             _fixed_ends(frame.reads, moving_points, fixed)
         )
-        tensor = np.eye(2) / method.landmark_sd_um**2
         return _Pairs(
             field_points=field_points,
             fixed_points=frame.to_field.transform_points(fixed_points),
-            curvature=Landmarks(field_points[:, ::-1], (tensor[0, 0], tensor[0, 1], tensor[1, 1])),
+            curvature=Landmarks(
+                field_points[:, ::-1], _curvatures(np.eye(2), method, fixed_points)
+            ),
         )
     assert frame.from_moving is not None
     field_points = frame.from_moving.transform_points(moving_points)
@@ -804,12 +813,36 @@ def _pairs(method: LDDMMRegistration, frame: _Frame, fixed: Image) -> _Pairs | N
         np.linalg.inv(frame.start.matrix)[:2, :2] @ np.linalg.inv(frame.from_moving.matrix)[:2, :2]
     )
     held = to_fixed[::-1, ::-1]
-    tensor = held.T @ held / method.landmark_sd_um**2
     return _Pairs(
         field_points=field_points,
         fixed_points=fixed_points,
-        curvature=Landmarks(field_points[:, ::-1], (tensor[0, 0], tensor[0, 1], tensor[1, 1])),
+        curvature=Landmarks(
+            field_points[:, ::-1], _curvatures(held.T @ held, method, fixed_points)
+        ),
     )
+
+
+def pair_sd(given: float | np.ndarray, pairs: int) -> np.ndarray:
+    """``(pairs,)``: *given* (``landmark_sd_um``, one for every pair or one per pair) for each pair.
+    ``ValueError`` for another count, or a spread that is not positive and finite."""
+    held = np.asarray(given, dtype=np.float64)
+    if held.ndim == 0:
+        held = np.full(pairs, float(held))
+    if held.shape != (pairs,) or not np.all(np.isfinite(held)) or np.any(held <= 0):
+        raise ValueError(
+            f"landmark_sd_um is one positive number or one per pair ({pairs}); got shape "
+            f"{np.shape(given)}"
+        )
+    return held
+
+
+def _curvatures(
+    metric: np.ndarray, method: LDDMMRegistration, fixed_points: np.ndarray
+) -> np.ndarray:
+    """``(n, 3)``: each pair's ``(S00, S01, S11)`` of *metric* over its ``sigmaP^2``."""
+    variance = pair_sd(method.landmark_sd_um, len(fixed_points)) ** 2
+    entries = np.array([metric[0, 0], metric[0, 1], metric[1, 1]], dtype=np.float64)
+    return entries[None, :] / variance[:, None]
 
 
 INVERSE_STEPS = 6
