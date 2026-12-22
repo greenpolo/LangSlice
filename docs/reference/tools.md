@@ -480,14 +480,21 @@ applies no deformation; `landmark_triangulation` does.
 | Argument | Default | What it does |
 |---|---|---|
 | `section` | (required) | Filename. |
-| `pairs` | none | `{atlas: {picture, x, y}, section: {picture, x, y}}`; an update adds `id` and either endpoint. At most 4 with `view` true. |
+| `pairs` | none | `{atlas: {picture, x, y}, section: {picture, x, y}}`, or either endpoint as coordinates (`{atlas_um: [x, y, z]}`, `{file_px: [x, y]}`); an update adds `id` and either endpoint. At most 4 with `view` true. |
 | `delete` | none | Pair ids, or `["all"]`. |
 | `view` | true | One side-by-side crop per edited pair: atlas template at left, `preprocessed` section at right. |
 
 Endpoints are pixels of a numbered picture: an overlay or section picture for
 the section point, an overlay or `look(mode="atlas", sections=[...])` picture
 for the atlas point. An atlas endpoint outside the atlas is refused with the
-nearest point inside it. Pair ids are never reused. A change of the
+nearest point inside it. An endpoint can instead be given as coordinates: a
+section endpoint `{"file_px": [x, y]}` in the pixels of the section's image
+file as stored, an atlas endpoint `{"atlas_um": [x, y, z]}` in atlas
+micrometres (the atlas's axis order), projected onto the section's atlas
+plane now, its distance off the plane listed as `off_plane_um`. They are
+saved as the same pairs a picture gives (picture 0), with the same bounds
+and off-atlas refusals, the nearest point inside given in atlas
+micrometres. Pair ids are never reused. A change of the
 section's position or cutting angles keeps the pairs and marks their atlas
 endpoints stale.
 
@@ -507,7 +514,8 @@ originals.
 
 Omitted endpoints of an update stay as they were; `delete=["all"]` clears the
 section's pairs as one step. Every reply lists the section's pairs (`id`,
-`atlas` and `section` as `{picture, x, y}`, and a `state`) with their counts:
+`atlas` and `section` as `{picture, x, y}`, or as the coordinates they were
+given in, and a `state`) with their counts:
 `applied` (in the landmark warp now applied, with these endpoints), `moved`
 (in it, with other endpoints now), `pending` (saved, not in it) or `stale`
 (placed against an atlas plane the section has left; `stale` wins). A `warp`

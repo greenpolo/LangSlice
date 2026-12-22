@@ -25,8 +25,11 @@ SET_LANDMARKS = ToolDescription(
         "are drawn on. The reply lists only the pairs this call changed, with a count of all."
         "\n\n"
         "Endpoints are x,y px from whole-picture top-left (including panel offsets; no "
-        "fractions/atlas coords). On a zoom, use grid numbers (whole-picture px), naming zoom "
-        "or whole picture. Warped overlay points map back to the section. Refuses "
+        "fractions). On a zoom, use grid numbers (whole-picture px), naming zoom "
+        "or whole picture. Or give coordinates instead of a picture: a section endpoint "
+        '{"file_px": [x, y]} (image file pixels), an atlas endpoint {"atlas_um": [x, y, z]} '
+        "(projected onto the section's plane; the reply gives off_plane_um). Warped overlay "
+        "points map back to the section. Refuses "
         "gutter/out-of-image/off-atlas points (off-atlas refusal gives nearest valid point). "
         'Atlas-only pictures require look(mode="atlas", sections=[section]). Plane changes flag '
         "atlas endpoints stale. Equal endpoints on an overlay anchor tissue in place. Omit both "

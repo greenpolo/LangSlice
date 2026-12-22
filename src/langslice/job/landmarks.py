@@ -28,6 +28,12 @@ logger = logging.getLogger(__name__)
 
 
 DELETE_ALL = "all"
+GIVEN = 0
+"""The picture number of an endpoint given as coordinates (``file_px``, ``atlas_um``), placed on
+no picture."""
+COORDINATES = {"section": "file_px", "atlas": "atlas_um"}
+"""The key of an endpoint given as coordinates, by role: image file pixels ``[x, y]`` for the
+section end, atlas micrometres ``[x, y, z]`` (the atlas's axis order) for the atlas end."""
 
 
 def landmark_section(job: Job, section: str) -> SectionRecord:
@@ -71,23 +77,109 @@ def _plane_words(plane: dict[str, Any]) -> str:
     return f"{plane.get('position_mm')} mm, angles {list(angles)}"
 
 
-def _endpoint(
-    job: Job, record: SectionRecord, point: dict[str, Any], role: str, label: str = "the pair"
+def _given_endpoint(
+    job: Job,
+    workspace: Workspace,
+    record: SectionRecord,
+    point: dict[str, Any],
+    role: str,
+    here: str,
 ) -> Endpoint:
-    """The saved endpoint of *point* in *role*; *label* names its pair for refusals."""
+    """The saved endpoint of *point*, given as coordinates (:data:`COORDINATES`): a section end
+    as fractions of its image file, an atlas end projected onto the section's atlas plane now."""
+    from langslice.core.atlas.planes import AtlasPlanes
+    from langslice.core.maps.section_maps import render_sizes
+    from langslice.job.looking.atlas import plane_annotation
+
+    key = COORDINATES[role]
+    size = 3 if role == "atlas" else 2
+    if set(point) != {key}:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            message=f"{here}: an endpoint is picture, x and y, or {key} alone.",
+        )
+    try:
+        given = np.asarray(point[key], dtype=np.float64)
+    except (TypeError, ValueError):
+        given = np.empty(0)
+    if given.shape != (size,) or not np.isfinite(given).all():
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            message=f"{here}: {key} is {size} finite numbers.",
+        )
+    values = cast("list[float]", given.tolist())
+    if role == "section":
+        file_size = np.asarray(render_sizes(workspace, record.id).file_size, dtype=np.float64)
+        canonical = (given + 0.5) / file_size
+        limits, context, facts = np.ones(2), {}, {key: values}
+        unit = "fractions of the section's image file"
+    else:
+        plane = geometry.plane_context(job.state, record)
+        if record.position_mm is None:
+            raise RefusedError(
+                RefusalCode.PRECONDITION,
+                message=f"{here}: {record.id} has no atlas plane yet; place it first.",
+            )
+        angles = plane["angles"]
+        cut = AtlasPlanes.at(
+            workspace.atlas, plane["plane"], float(plane["position_mm"]), angles[0], angles[1]
+        )
+        native, off = cut.onto_plane(given)
+        canonical = np.asarray(native, dtype=np.float64)
+        rows, cols = plane_annotation(workspace, plane).shape
+        limits = np.array([cols, rows], dtype=np.float64)
+        context = {"plane": plane}
+        facts = {key: values, "off_plane_um": round(float(off), 1)}
+        unit = "native atlas plane pixels"
+    if np.any(canonical < 0) or np.any(canonical >= limits):
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            message=(
+                f"{here}: {key} {values} lands at ({canonical[0]:.4g}, {canonical[1]:.4g}) in "
+                f"{unit}, outside the {role} image ({_bounds_words(canonical, limits)})."
+            ),
+        )
+    canonical_x, canonical_y = cast("list[float]", canonical.tolist())
+    return Endpoint(
+        canonical_xy=(canonical_x, canonical_y),
+        picture=GIVEN,
+        pixel_xy=(canonical_x, canonical_y) if role == "atlas" else (values[0], values[1]),
+        registration_context=context,
+        geometry=facts,
+    )
+
+
+def _endpoint(
+    job: Job,
+    workspace: Workspace,
+    record: SectionRecord,
+    point: dict[str, Any],
+    role: str,
+    label: str = "the pair",
+) -> Endpoint:
+    """The saved endpoint of *point* in *role*, placed on a picture or given as coordinates;
+    *label* names its pair for refusals."""
     here = f"{label}, {role} endpoint"
     if not isinstance(point, dict):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{here}: an endpoint is an object with picture, x and y.",
         )
+    if set(point) & set(COORDINATES.values()):
+        if COORDINATES[role] not in point:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                message=f"{here}: a {role} endpoint given as coordinates is {COORDINATES[role]}.",
+            )
+        return _given_endpoint(job, workspace, record, point, role, here)
     try:
         seq, x, y = int(point["picture"]), float(point["x"]), float(point["y"])
         given = (x, y)
     except (KeyError, TypeError, ValueError):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            message=f"{here}: an endpoint needs picture, x and y in pixels.",
+            message=f"{here}: an endpoint needs picture, x and y in pixels, or "
+            f"{COORDINATES[role]}.",
         ) from None
     if point.get("picture") != seq or isinstance(point.get("picture"), bool):
         raise RefusedError(
@@ -263,6 +355,9 @@ def _refuse_outside(
     sentences = []
     for label, pair in outside:
         endpoint = pair.atlas
+        if endpoint.picture == GIVEN:
+            sentences.append(_outside_given(workspace, plane, label, pair, target, nearest))
+            continue
         seq = endpoint.picture
         x, y = endpoint.pixel_xy
         sentence = (
@@ -295,12 +390,46 @@ def _refuse_outside(
     )
 
 
+def _outside_given(
+    workspace: Workspace,
+    plane: dict[str, Any],
+    label: str,
+    pair: Pair,
+    target: np.ndarray,
+    nearest: np.ndarray,
+) -> str:
+    """The sentence of an atlas endpoint given in atlas micrometres that lies off the atlas."""
+    from langslice.core.atlas.planes import AtlasPlanes
+
+    given = pair.atlas.geometry.get(COORDINATES["atlas"])
+    sentence = (
+        f"{label}, atlas endpoint: atlas_um {given} is outside the atlas on the section's "
+        "plane, where no brain is drawn, so it would pair empty atlas with the tissue"
+    )
+    if not target.any():
+        return sentence + "."
+    rows, cols = target.shape
+    c, r = (
+        int(np.clip(np.rint(v), 0, n - 1))
+        for v, n in zip(pair.atlas_native_xy, (cols, rows), strict=True)
+    )
+    angles = plane["angles"]
+    cut = AtlasPlanes.at(
+        workspace.atlas, plane["plane"], float(plane["position_mm"]), angles[0], angles[1]
+    )
+    inside = cut.points_um([[float(nearest[1][r, c]), float(nearest[0][r, c])]]).reshape(3)
+    return sentence + f"; the nearest point inside it is atlas_um {np.round(inside, 1).tolist()}."
+
+
 def _listing(job: Job, record: SectionRecord) -> list[dict[str, Any]]:
     states = geometry.pair_states(job.state, record)
     rows: list[dict[str, Any]] = []
     for pair in geometry.section_pairs(record):
         row: dict[str, Any] = {"id": pair.id}
         for role, endpoint in (("atlas", pair.atlas), ("section", pair.section)):
+            if endpoint.picture == GIVEN:
+                row[role] = dict(endpoint.geometry)
+                continue
             x, y = endpoint.pixel_xy
             row[role] = {"picture": endpoint.picture, "x": round(x, 1), "y": round(y, 1)}
         row["state"] = states[pair.id]
@@ -310,6 +439,7 @@ def _listing(job: Job, record: SectionRecord) -> list[dict[str, Any]]:
 
 def _edited_pair(
     job: Job,
+    workspace: Workspace,
     section: SectionRecord,
     previous: Pair | None,
     pair_id: str,
@@ -320,10 +450,10 @@ def _edited_pair(
     section_end = None if previous is None else previous.section
     if "atlas" in edit:
         given = cast("dict[str, Any]", edit["atlas"])
-        atlas_end = _endpoint(job, section, given, "atlas", label)
+        atlas_end = _endpoint(job, workspace, section, given, "atlas", label)
     if "section" in edit:
         given = cast("dict[str, Any]", edit["section"])
-        section_end = _endpoint(job, section, given, "section", label)
+        section_end = _endpoint(job, workspace, section, given, "section", label)
     assert atlas_end is not None and section_end is not None
     plane: JsonObject = {} if previous is None else previous.plane
     if "atlas" in edit:
@@ -479,7 +609,7 @@ def set_landmarks(
         if not pair_id:
             pair_id = f"L{next_id}"
             next_id += 1
-        item = _edited_pair(job, record, previous, pair_id, edit, label)
+        item = _edited_pair(job, workspace, record, previous, pair_id, edit, label)
         if "atlas" in edit:
             placed.append(item)
             labels.append(label)
