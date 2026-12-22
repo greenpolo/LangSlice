@@ -68,18 +68,15 @@ def test_the_warp_between_matches_stays_within_their_displacements() -> None:
 
 
 def _answers(
-    seen: list[list[Any]],
+    seen: list[Any],
 ) -> Any:
-    def run(mode: str, matches: int, device: str, pairs: list[Any]) -> list[engine.EngineAnswer]:
-        seen.append(pairs)
-        return [
-            engine.EngineAnswer(
-                pairs=matches,
-                matrix=np.eye(3)[:2],
-                residual=np.zeros((*pair.target.shape[:2], 2), np.float32),
-            )
-            for pair in pairs
-        ]
+    def run(mode: str, matches: int, device: str, pair: Any) -> engine.EngineAnswer:
+        seen.append(pair)
+        return engine.EngineAnswer(
+            pairs=matches,
+            matrix=np.eye(3)[:2],
+            residual=np.zeros((*pair.target.shape[:2], 2), np.float32),
+        )
 
     return run
 
@@ -87,7 +84,8 @@ def _answers(
 def test_a_warp_from_the_linear_placement_replaces_the_one_held(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    seen: list[list[Any]] = []
+    seen: list[Any] = []
+    monkeypatch.setattr(api, "_load", lambda device: None)
     monkeypatch.setattr(api, "_run", _answers(seen))
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST])
@@ -101,7 +99,7 @@ def test_a_warp_from_the_linear_placement_replaces_the_one_held(
             job.section(FIRST), fit="warp", initial_transform="linear", max_match_shift_um=500.0
         )
 
-        stacked, fresh = seen[0][0], seen[1][0]
+        stacked, fresh = seen
         assert stacked.on_grid and not fresh.on_grid
         assert stacked.max_shift_px is not None and fresh.max_shift_px is not None
         assert fresh.max_shift_px > 0

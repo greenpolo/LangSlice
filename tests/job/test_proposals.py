@@ -79,6 +79,23 @@ def test_a_proposal_whose_section_changed_is_that_rows_refusal() -> None:
         assert result.refusal(SECOND).code == RefusalCode.STALE_INPUT
 
 
+def test_deformations_written_together_each_land_or_say_why_not() -> None:
+    with slab_job(positions=POSITIONS, tasks=["transform", "nonlinear"]) as job:
+        place_affine(job, list(POSITIONS))
+        bent = {
+            name: job.section(name).deformation_from(job.section(name).native_xy() + shift)
+            for name, shift in ((FIRST, 0.5), (SECOND, 1.0), (THIRD, 1.5))
+        }
+        turned = job.section(SECOND).transform_from(params=TURNED)
+        assert job.write([turned]).ok
+        result = job.write([bent[FIRST], bent[SECOND], bent[THIRD]])
+        assert [row["id"] for row in result.rows] == [FIRST, SECOND, THIRD]
+        assert result.refusal(SECOND).code == RefusalCode.STALE_INPUT
+        assert result.written == [FIRST, THIRD] and not job.section(SECOND).deformation
+        for name in (FIRST, THIRD):
+            assert np.allclose(job.section(name).native_xy(), bent[name].map, atol=0.05)
+
+
 def test_a_candidate_plane_is_written_with_its_proposal() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         section = job.section(FIRST)

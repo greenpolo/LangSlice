@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from collections.abc import Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -16,6 +19,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack import record_store
 from langslice.job.refusal import PUT_BACK, named_section, unknown_sections
 from langslice.job.stale import stale_refusal
+from langslice.runtime.machine import io_threads
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -239,6 +243,37 @@ class WarpsApplied:
     written: list[str] = field(default_factory=list)
 
 
+def _still_holds(job: Job, record: SectionRecord, warp: MappedWarp) -> bool:
+    """Whether *record* still has the linear placement, and any parent deformation, *warp* was
+    built on."""
+    return record_store.linear_key(job.state, record) == warp.linear_key and (
+        warp.parent_key is None or record.deformation_key == warp.parent_key
+    )
+
+
+def _saved(job: Job, warp: MappedWarp) -> Path:
+    """Keep and save *warp*'s record in its section's folder; the folder it is in."""
+    job.deformations.put(warp.key, warp.record)
+    return job.deformations.save(warp.id, warp.key, warp.record)
+
+
+def _saved_together(job: Job, warps: Sequence[MappedWarp]) -> dict[int, Future[Path]]:
+    """:func:`_saved` for each warp that can be written, at once on as many threads as the machine
+    opens images on, by its place in *warps*. A section named twice is left to be saved in turn:
+    whether its second warp still holds depends on the first."""
+    named = Counter(warp.id for warp in warps)
+    able: list[int] = []
+    for at, warp in enumerate(warps):
+        record = job.state.by_id(warp.id)
+        if record is not None and named[warp.id] == 1 and _still_holds(job, record, warp):
+            able.append(at)
+    at_once = min(len(able), io_threads())
+    if at_once <= 1:
+        return {}
+    with ThreadPoolExecutor(at_once, thread_name_prefix="save-warp") as pool:
+        return {at: pool.submit(_saved, job, warps[at]) for at in able}
+
+
 def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
     """Write each warp as its section's deformation: ONE write.
 
@@ -247,28 +282,25 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
     ``STALE_INPUT``; otherwise the record is saved in the section's folder and the section's
     ``deformation`` names it, as an applied fit's does. A warp built on the linear placement
     replaces what the section held; one built on its deformation keeps that deformation's steps
-    before its own (``undo`` brings the earlier one back).
+    before its own (``undo`` brings the earlier one back). The records are saved on threads.
     """
-    store = job.deformations
     rows: list[WarpApplied] = []
     written: list[str] = []
     with job.writing():
         before = job.snapshot()
-        for warp in warps:
+        folders = _saved_together(job, warps)
+        for at, warp in enumerate(warps):
             record = job.state.by_id(warp.id)
             if record is None:
                 unknown = unknown_sections(job.state, [warp.id])
                 rows.append(WarpApplied(warp.id, refusal=unknown))
                 continue
             held = record.deformation
-            if record_store.linear_key(job.state, record) != warp.linear_key or (
-                warp.parent_key is not None and record.deformation_key != warp.parent_key
-            ):
+            if not _still_holds(job, record, warp):
                 rows.append(WarpApplied(record.id, refusal=stale_refusal()))
                 continue
-            store.put(warp.key, warp.record)
             try:
-                folder = store.save(record.id, warp.key, warp.record)
+                folder = folders[at].result() if at in folders else _saved(job, warp)
             except (OSError, ValueError) as exc:
                 failed = RefusedError(RefusalCode.IO_ERROR, message=str(exc))
                 rows.append(WarpApplied(record.id, refusal=failed))

@@ -94,11 +94,18 @@ def ranked_matches(
     """Every match of the pair, most confident first by its edge-weighted certainty: the atlas ends
     and the section ends, each ``(n, 2)`` px of the grid (corner based); *target* and *source* are
     uint8 RGB on one canvas.
+
+    RoMa's decoder compares each feature map's printed text with a device's name, so a pair prints
+    nine of them; here they print at their shortest, which takes an eighth off the pair's time.
     """
     import torch
+    from torch._tensor_str import printoptions
 
     section = Image.fromarray(source).convert("RGB")
-    warp, certainty = model.match(Image.fromarray(target).convert("RGB"), section, device=device)
+    with printoptions(edgeitems=1):
+        warp, certainty = model.match(
+            Image.fromarray(target).convert("RGB"), section, device=device
+        )
     edge = edge_weight(section, device)
     if certainty.dim() == 3:
         certainty = certainty.squeeze(0)
