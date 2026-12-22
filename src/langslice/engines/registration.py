@@ -309,6 +309,7 @@ def register(
     A failed candidate is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its inputs
     cannot be made, ``FIT_FAILED`` when a step, the method or the proposal fails.
     """
+    _check_method(method)
     call = _Call(
         method=method,
         fixed=fixed,
@@ -373,6 +374,7 @@ def estimate(
     ``with langslice.engines.allow_long_fits():``. None when the method has no ``iterations``
     to cut and no earlier trial of it is kept, or the first candidate's inputs cannot be made.
     """
+    _check_method(method)
     call = _Call(
         method=method,
         fixed=fixed,
@@ -390,6 +392,27 @@ def estimate(
     together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
     ahead = _ahead(call, sections, _planes(at), together, fresh=fresh)
     return None if ahead is None else ahead.estimate
+
+
+def _check_method(method: Any) -> None:
+    """Refuse a *method* no fit could run, before any fit does (``BAD_ARGUMENT``): one with no
+    ``register``, or a method's class handed over in place of an instance of it."""
+    for one in method.values() if isinstance(method, dict) else (method,):
+        if isinstance(one, type):
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"method is an instance such as {one.__name__}(); {one.__name__} is the class",
+            )
+        if callable(getattr(one, "register", None)) or callable(one):
+            continue
+        shown = repr(one) if isinstance(one, (str, int, float)) else type(one).__name__
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            "method is an object with register(fixed, moving, ...), such as "
+            "langslice.ElastixAffineRegistration() or langslice.FireantsSyNRegistration(), "
+            "a dict of them by section id, or a callable f(section, plane) returning one; "
+            f"got {shown}",
+        )
 
 
 @dataclass(frozen=True)

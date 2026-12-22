@@ -101,7 +101,7 @@ def test_a_script_stopped_by_a_refusal_ends_with_a_line_that_says_error(tmp_path
     )
     last = ended.stderr.strip().splitlines()[-1]
     assert ended.returncode == 1
-    assert last.startswith("langslice.core.refusal.RefusedError: sections is a Section")
+    assert last.startswith("langslice.core.refusal.RefusedError: method is an object with register")
     assert RefusedError.__name__.endswith("Error")
 
 
