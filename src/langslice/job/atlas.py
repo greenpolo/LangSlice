@@ -318,7 +318,8 @@ class Atlas:
         the atlas's images. Give either
         *volume*, a whole volume on the atlas grid (:meth:`volume`'s shape), or *regions*,
         a value per region (``{"CTX": 0.8, "fiber tracts": 0.1, 1089: 0.5}``: acronyms,
-        names or ids, each with its descendants, a later entry over an earlier one;
+        names or ids, each with its descendants, a later entry over an earlier one; an id the
+        annotation holds but the region tree does not name paints its own voxels;
         ``"CTX:left"`` one hemisphere of the animal) painted through the annotation,
         *outside* everywhere else: a stain predicted from the atlas's regions to fit a
         section's stain against. Adding under the same name again replaces it. Returns
@@ -333,22 +334,25 @@ class Atlas:
         if regions is not None:
             ids, index = compact_annotation(atlas)
             held_index = np.asarray(index)
-            painted = [
-                (region, float(value))
-                for entry, value in dict(regions).items()
-                for region in self.regions(entry).entries
-            ]
-            if all(region.side is None for region, _value in painted):
+            named = self.tree.acronym
+            painted: list[tuple[Any, str | None, str, float]] = []
+            for entry, value in dict(regions).items():
+                if isinstance(entry, int | np.integer) and int(entry) not in named:
+                    painted.append((np.array([int(entry)]), None, str(entry), float(value)))
+                    continue
+                for region in self.regions(entry).entries:
+                    painted.append((region.ids, region.side, region.entry, float(value)))
+            if all(side is None for _ids, side, _entry, _value in painted):
                 by_id = np.full(len(ids), float(outside), dtype=np.float32)
-                for region, value in painted:
-                    by_id[np.isin(ids, region.ids)] = value
+                for region_ids, _side, _entry, value in painted:
+                    by_id[np.isin(ids, region_ids)] = value
                 volume = by_id[held_index]
             else:
                 volume = np.full(held_index.shape, float(outside), dtype=np.float32)
-                for region, value in painted:
-                    covered = np.isin(ids, region.ids)[held_index]
-                    if region.side is not None:
-                        covered = _one_side(atlas, covered, region.side, region.entry)
+                for region_ids, side, entry, value in painted:
+                    covered = np.isin(ids, region_ids)[held_index]
+                    if side is not None:
+                        covered = _one_side(atlas, covered, side, entry)
                     volume[covered] = value
         try:
             return add_image(atlas, name, volume)
