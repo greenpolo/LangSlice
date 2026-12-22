@@ -1,6 +1,6 @@
-"""What the in-tree engines share on top of a section and its atlas plane: a caller's fixed and
-moving images made from what ``register`` takes (:func:`fixed_image_from`,
-:func:`moving_image_from`), the section image as pixels on the fixed image grid, the section's
+"""What the in-tree engines share on top of a section and its atlas plane (a caller's own fixed
+and moving images are read by :mod:`langslice.job.given_images`): the section image as pixels on
+the fixed image grid, the section's
 deformation and placement in native pixels, the marked damage on the plane, and the ``inputs`` /
 ``estimated`` blocks every fit reply carries.
 
@@ -22,6 +22,8 @@ import numpy as np
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.geometry.image import Image
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.engines.channels import named
+from langslice.job.given_images import fixed_on_grid, moving_on_plane
 from langslice.job.section import Section
 
 if TYPE_CHECKING:
@@ -56,38 +58,6 @@ def moving_image(section: Section, name: str, plane: SlicePlane | None = None) -
     return held.with_array(np.asarray(held.array, dtype=np.float32))
 
 
-def fixed_image_from(value: Any, section: Section) -> Image:
-    """*value* as a fixed image of *section*, in its millimetres: an ``Image`` as it is, a section
-    image's name, a list of names stacked as channels, or an array on the fixed image grid
-    (``BAD_ARGUMENT`` for another shape)."""
-    if isinstance(value, Image):
-        return value
-    if isinstance(value, str):
-        return section.image(value)
-    if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
-        first = section.image(value[0])
-        layers = [first.array, *(section.image(name).array for name in value[1:])]
-        return first.with_array(np.stack(layers, axis=-1))
-    array = np.asarray(value)
-    step = section.spacing_mm
-    width, height = section.fixed_size
-    if array.shape[:2] != (height, width):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"a fixed array is on the fixed image grid, ({height}, {width}); got {array.shape}",
-        )
-    return Image.from_spacing(array, (step, step))
-
-
-def moving_image_from(value: Any, section: Section, plane: SlicePlane) -> Image:
-    """*value* as a moving image at *plane*, in atlas micrometres: an ``Image`` as it is, else
-    ``job.atlas.reslice(plane, value)`` (an atlas image's name, ``annotation`` or a volume on the
-    atlas grid)."""
-    if isinstance(value, Image):
-        return value
-    return atlas_of(section).reslice(plane, value)
-
-
 def resolved_name(section: Section, asked: str) -> str:
     """The atlas image *asked* reads (``nissl`` resolves to the atlas's own)."""
     from langslice.core.atlas.images import resolve_image
@@ -104,10 +74,42 @@ def fixed_image(section: Section, name: str) -> np.ndarray:
     return np.asarray(section.image(name).array, np.float64)
 
 
-def section_rgb(section: Section, name: str) -> np.ndarray:
-    """The section image *name* on the fixed image grid as RGB ``uint8`` (three equal planes)."""
-    grey = np.asarray(section.image(name).array).astype(np.uint8)
+def section_grey(section: Section, image: Any) -> np.ndarray:
+    """The section image *image* (a name, or one of your own as ``register`` takes it) as one grey
+    channel on the fixed image grid, float64; ``BAD_ARGUMENT`` for one of more than one channel."""
+    if isinstance(image, str):
+        return fixed_image(section, image)
+    values = np.asarray(fixed_on_grid(image, section).array, dtype=np.float64)
+    if values.ndim != 2:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"{section.id}: the section image is one grey channel on the fixed image grid; "
+            f"got {values.shape}",
+        )
+    return values
+
+
+def section_rgb(section: Section, image: Any) -> np.ndarray:
+    """The section image *image* (:func:`section_grey`, 0..255 as ``section.image`` gives) as RGB
+    ``uint8`` (three equal planes)."""
+    if isinstance(image, str):
+        grey = np.asarray(section.image(image).array).astype(np.uint8)
+    else:
+        grey = np.clip(section_grey(section, image), 0.0, 255.0).astype(np.uint8)
     return np.repeat(grey[..., None], 3, axis=2)
+
+
+def atlas_plane_image(section: Section, image: Any) -> Image:
+    """The atlas image *image* (a name, a volume on the atlas grid or an ``Image`` in atlas
+    micrometres, resampled) on the section's native plane pixels, float32."""
+    held = moving_on_plane(image, section, section.slice_plane)
+    return held.with_array(np.asarray(held.array, dtype=np.float32))
+
+
+def atlas_name(section: Section, image: Any) -> str:
+    """The atlas image *image* reads (:func:`resolved_name`), or the type of one of your own
+    (``named``)."""
+    return resolved_name(section, image) if isinstance(image, str) else str(named(image))
 
 
 def applied_map(section: Section) -> np.ndarray | None:
@@ -167,9 +169,16 @@ def point_pairs_refusal(section: Section, given: Any, third: str) -> RefusedErro
     return None
 
 
-def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, ...]:
-    """A fit's ``extra_images``, each once; ``BAD_ARGUMENT`` if one is the section image."""
+def extra_tuple(section_image: Any, given: Sequence[str] | None) -> tuple[str, ...]:
+    """A fit's ``extra_images``, each once; ``BAD_ARGUMENT`` if one is the section image, or
+    beside a section image of your own (stack your channels into it instead)."""
     names = tuple(dict.fromkeys(given or ()))
+    if names and not isinstance(section_image, str):
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            "extra_images go beside a named section image; stack your own channels into "
+            "section_image instead",
+        )
     if section_image in names:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
@@ -214,8 +223,8 @@ def image_reference(section: Section, name: str) -> dict[str, Any]:
 def inputs_block(
     section: Section,
     *,
-    section_image: str,
-    atlas_image: str,
+    section_image: Any,
+    atlas_image: Any,
     mask: str,
     brightness: str,
     extra_images: Sequence[str] = (),
@@ -227,17 +236,20 @@ def inputs_block(
     from langslice.core.atlas.images import nissl_note
     from langslice.job.masks import damage_margin_um
 
-    note = nissl_note(section.reach.run.workspace.atlas, atlas_image)
+    by_name = isinstance(atlas_image, str)
+    note = nissl_note(section.reach.run.workspace.atlas, atlas_image) if by_name else None
     return {
-        "section_image": image_reference(section, section_image),
+        "section_image": image_reference(section, section_image)
+        if isinstance(section_image, str)
+        else {"name": named(section_image)},
         **(
             {"extra_images": [image_reference(section, name) for name in extra_images]}
             if extra_images
             else {}
         ),
-        "atlas_image": atlas_image,
-        "atlas_image_resolved": resolved_name(section, atlas_image),
-        **({"atlas_image_note": note} if atlas_image == NISSL and note else {}),
+        "atlas_image": named(atlas_image),
+        "atlas_image_resolved": atlas_name(section, atlas_image),
+        **({"atlas_image_note": note} if note and atlas_image == NISSL else {}),
         "mask": mask,
         "damage": {
             "regions": list(section.damaged_regions),

@@ -20,6 +20,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import blocks
 from langslice.engines.atlas_average import averaged_image
 from langslice.engines.candidates import for_section, section_mask, sections_of
+from langslice.engines.channels import named
 from langslice.engines.devices import on_gpu, resolve_device
 from langslice.engines.emlddmm_fit.settings import (
     EXAMPLE,
@@ -53,9 +54,9 @@ def emlddmm(
     sections: Any,
     slot_um: float,
     *,
-    section_image: str = "preprocessed",
+    section_image: Any = "preprocessed",
     extra_images: Sequence[str] = (),
-    atlas_image: str = "nissl",
+    atlas_image: Any = "nissl",
     mask: Any = None,
     kernel_um: float = 500.0,
     warp_freedom: float = 10000.0,
@@ -136,7 +137,7 @@ def emlddmm(
         free_plane=free,
         out_of_plane=bool(out_of_plane),
     )
-    result, centre = _register(ctx, stack, method)
+    result, centre = _register(ctx, stack, method, atlas_image)
     lattices = [lattice_of(placed) for placed in stack.sections]
     whole = result.transform if warp else _linear(result)
     warped = [
@@ -144,9 +145,9 @@ def emlddmm(
         for placed, lattice in zip(stack.sections, lattices, strict=True)
     ]
     settings = {
-        "section_image": section_image,
+        "section_image": named(section_image),
         **({"extra_images": list(ask.extra_images)} if ask.extra_images else {}),
-        "atlas_image": atlas_image,
+        "atlas_image": named(atlas_image),
         "kernel_um": float(kernel_um),
         "fit": fit,
         **({"plane": "free"} if free else {}),
@@ -177,7 +178,10 @@ def emlddmm(
                 section.view.transform_from(
                     matrix,
                     note=note,
-                    images=(section_image, *ask.extra_images),
+                    images=(
+                        *((section_image,) if isinstance(section_image, str) else ()),
+                        *ask.extra_images,
+                    ),
                     digest=section.digest,
                 )
             )
@@ -212,8 +216,8 @@ def emlddmm_plane(
     sections: Any,
     slot_um: float,
     *,
-    section_image: str = "preprocessed",
-    atlas_image: str = "nissl",
+    section_image: Any = "preprocessed",
+    atlas_image: Any = "nissl",
     iterations: int = 100,
 ) -> Proposals:
     """emlddmm's stack fit with the plane free and no warp, from the *sections*' written
@@ -249,7 +253,7 @@ def emlddmm_plane(
         free_plane=True,
         out_of_plane=False,
     )
-    result, centre = _register(ctx, stack, method)
+    result, centre = _register(ctx, stack, method, atlas_image)
     angles, positions = _found_plane(ctx, stack, result, centre)
     made = [
         placed.section.view.placed_at(position).at(position_mm=position, angles=angles)
@@ -327,12 +331,15 @@ def registered(
 
 
 def _register(
-    ctx: ToolContext, stack: Stack, method: StackLDDMMRegistration
+    ctx: ToolContext, stack: Stack, method: StackLDDMMRegistration, atlas_image: Any
 ) -> tuple[RegistrationResult, np.ndarray]:
     """Fit the job's atlas image (averaged to 50 um here, over its mean, about its centre) to the
     stack from where the sections stand, in the engine service; the result and the atlas centre
-    (atlas um) its moving points are about."""
-    atlas = averaged_image(ctx.atlas.held, stack.resolved)
+    (atlas um) its moving points are about; *atlas_image* is a volume of your own, or the name
+    the stack resolved."""
+    atlas = averaged_image(
+        ctx.atlas.held, stack.resolved if isinstance(atlas_image, str) else atlas_image
+    )
     values = atlas.image.astype(np.float64)
     values /= max(float(np.mean(np.abs(values))), 1e-12)
     centre = np.asarray(atlas.centre, np.float64)

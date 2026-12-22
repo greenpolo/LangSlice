@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from langslice.core.atlas.planes import SlicePlane
 from langslice.engines.elastix import ElastixAffineRegistration
@@ -29,7 +30,7 @@ class SearchFit:
 SEARCH_FIT = SearchFit()
 
 
-def plane_proposals(sections: list[Section], section_image: str, atlas_image: str) -> Proposals:
+def plane_proposals(sections: list[Section], section_image: Any, atlas_image: Any) -> Proposals:
     """Each section's searched plane as a proposal not written, and each section the search failed
     on (its first refused candidate).
     """

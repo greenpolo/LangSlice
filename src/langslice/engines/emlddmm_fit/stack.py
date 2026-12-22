@@ -24,6 +24,7 @@ from langslice.engines.emlddmm_fit.settings import (
 )
 from langslice.engines.pixels import area_average, atlas_footprint, sample_pixels, slide_level
 from langslice.job.context import ToolContext
+from langslice.job.given_images import picked
 from langslice.job.masks import damage_zone
 from langslice.job.proposal import digest_now
 from langslice.job.section import Section
@@ -107,8 +108,8 @@ class Ask:
 
     names: list[str]
     slot_um: float
-    section_image: str
-    atlas_image: str
+    section_image: Any
+    atlas_image: Any
     need_transform: bool
     extra_images: tuple[str, ...] = ()
     masks: dict[str, np.ndarray] = field(default_factory=dict)
@@ -118,10 +119,10 @@ def _read_section(view: Section, ask: Ask) -> _Section:
     """Read one section: registration, plane, image in [0, 1], tissue and damage."""
     sid = view.id
     digest = digest_now(view.reach, view.reach.records.get(sid))
-    resolved = blocks.resolved_name(view, ask.atlas_image)
+    resolved = blocks.atlas_name(view, ask.atlas_image)
     labels = np.asarray(blocks.moving_image(view, "annotation").array)
     placed = blocks.moving_to_fixed(view)
-    grey = blocks.fixed_image(view, ask.section_image)
+    grey = blocks.section_grey(view, picked(ask.section_image, view, view.slice_plane))
     gh, gw = grey.shape
     slide = slide_level(grey)
     unit = 255.0 if grey.max() > GEOMETRY.byte_range else 1.0
@@ -156,7 +157,7 @@ def _read_section(view: Section, ask: Ask) -> _Section:
         resolved=resolved,
         inputs=blocks.inputs_block(
             view,
-            section_image=ask.section_image,
+            section_image=picked(ask.section_image, view, view.slice_plane),
             atlas_image=ask.atlas_image,
             mask=NO_MASK if given is None else SCRIPT_MASK,
             brightness="as it is, 0-1",

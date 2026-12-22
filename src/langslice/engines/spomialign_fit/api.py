@@ -23,10 +23,12 @@ from langslice.engines.candidates import (
     section_mask,
     sections_of,
 )
+from langslice.engines.channels import named
 from langslice.engines.devices import AUTO, fits_on_gpu
 from langslice.engines.pixels import sample_pixels
 from langslice.engines.spomialign_fit import engine, matching
 from langslice.engines.spomialign_fit.canvas import Pair, pair_inputs
+from langslice.job.given_images import picked
 from langslice.job.proposal import Proposal, digest_now
 from langslice.job.proposals import Failed, Proposals
 from langslice.job.section import Section
@@ -167,8 +169,8 @@ def _ready(
     mode: str,
     mask: Any,
     *,
-    section_image: str,
-    atlas_image: str,
+    section_image: Any,
+    atlas_image: Any,
     smoothness_um: float,
     atlas_window: tuple[float, float],
     max_match_shift_um: float | None,
@@ -176,8 +178,8 @@ def _ready(
 ) -> _Ready:
     """The section's pair."""
     digest = digest_now(section.reach, section.reach.records.get(section.id))
-    plane_image = blocks.moving_image(section, atlas_image)
-    resolved = blocks.resolved_name(section, atlas_image)
+    plane_image = blocks.atlas_plane_image(section, atlas_image)
+    resolved = blocks.atlas_name(section, atlas_image)
     stain = blocks.section_rgb(section, section_image)
     label, weights = section_mask(mask, section)
     labels = np.asarray(blocks.moving_image(section, "annotation").array)
@@ -261,8 +263,8 @@ def spomialign_matches(
     section: Section,
     *,
     mask: Any = None,
-    section_image: str = "preprocessed",
-    atlas_image: str = "nissl",
+    section_image: Any = "preprocessed",
+    atlas_image: Any = "nissl",
     matches: int = 5000,
     max_match_shift_um: float | None = None,
     initial_transform: str = "current",
@@ -286,12 +288,13 @@ def spomialign_matches(
     if refusal is not None:
         raise refusal
     window = (float(atlas_window[0]), float(atlas_window[1]))
+    plane = section.slice_plane
     ready = _ready(
         section,
         engine.WARP,
         for_section(mask, section),
-        section_image=section_image,
-        atlas_image=atlas_image,
+        section_image=picked(section_image, section, plane),
+        atlas_image=picked(atlas_image, section, plane),
         smoothness_um=1.0,
         atlas_window=window,
         max_match_shift_um=None if max_match_shift_um is None else float(max_match_shift_um),
@@ -310,8 +313,8 @@ def spomialign(
     fit: str = "transform",
     rigid: bool = False,
     mask: Any = None,
-    section_image: str = "preprocessed",
-    atlas_image: str = "nissl",
+    section_image: Any = "preprocessed",
+    atlas_image: Any = "nissl",
     smoothness_um: float = 150.0,
     matches: int = 5000,
     max_match_shift_um: float | None = None,
@@ -326,6 +329,10 @@ def spomialign(
 
     - *fit*: ``transform`` (an affine, or rigid with *rigid*) or ``warp`` (a deformation, on what
       *initial_transform* names).
+    - *section_image*, *atlas_image*: names, or images of your own as ``register`` takes them (a
+      fixed image grid array or an ``Image`` in the section's millimetres, 0..255 as
+      ``section.image`` gives, one grey channel; an atlas-grid volume or an ``Image`` in atlas
+      micrometres), or a dict of them by section id or a callable ``f(section, plane)``.
     - *mask*: a ``SectionMask``, a fixed image grid array or a dict of them by section id; matches
       outside it are dropped.
     - *matches*: how many of the most confident matches are fitted.
@@ -378,8 +385,13 @@ def spomialign(
         if refusal is not None:
             refused.append(Failed(section.id, None, None, refusal))
             continue
-        blocks.resolved_name(section, atlas_image)
-        blocks.image_reference(section, section_image)
+        plane = section.slice_plane
+        given_atlas = picked(atlas_image, section, plane)
+        given_section = picked(section_image, section, plane)
+        if isinstance(given_atlas, str):
+            blocks.resolved_name(section, given_atlas)
+        if isinstance(given_section, str):
+            blocks.image_reference(section, given_section)
         section_mask(masks[section.id], section)
         able.append(section)
     if not able:
@@ -387,8 +399,8 @@ def spomialign(
     settings = {
         "fit": fit,
         "rigid": bool(rigid),
-        "section_image": section_image,
-        "atlas_image": atlas_image,
+        "section_image": named(section_image),
+        "atlas_image": named(atlas_image),
         "mask": NO_MASK if all(masks[section.id] is None for section in able) else SCRIPT_MASK,
         "smoothness_um": float(smoothness_um),
         "matches": int(matches),
@@ -398,12 +410,13 @@ def spomialign(
     }
 
     def fitted(section: Section, _position_mm: float | None, _angles: Any) -> Proposal:
+        plane = section.slice_plane
         ready = _ready(
             section,
             mode,
             masks[section.id],
-            section_image=section_image,
-            atlas_image=atlas_image,
+            section_image=picked(section_image, section, plane),
+            atlas_image=picked(atlas_image, section, plane),
             smoothness_um=float(smoothness_um),
             atlas_window=window,
             max_match_shift_um=shift_um,
@@ -424,7 +437,7 @@ def spomialign(
         if mode == engine.WARP:
             matcher = MATCHER if given is None else OWN_MATCHES
             return _warp_proposal(ready, got, note, settings, matches=int(matches), matcher=matcher)
-        return _transform_proposal(ready, got.matrix, note, section_image)
+        return _transform_proposal(ready, got.matrix, note)
 
     if any(section.id not in own for section in able):
         _load(device)
@@ -433,11 +446,13 @@ def spomialign(
     return Proposals(made.items, (*refused, *made.failed))
 
 
-def _transform_proposal(ready: _Ready, matrix: np.ndarray, note: str, image: str) -> Proposal:
+def _transform_proposal(ready: _Ready, matrix: np.ndarray, note: str) -> Proposal:
     """The section's transform SPOmiAlign fitted, as a proposal not written."""
     pair = ready.pair
     to_native = (pair.from_canvas @ engine.homogeneous(matrix) @ pair.to_canvas)[:2]
-    return ready.section.transform_from(to_native, note=note, images=(image,), digest=ready.digest)
+    image = ready.inputs["section_image"]["name"]
+    images = (image,) if isinstance(image, str) and image in ready.section.image_names else ()
+    return ready.section.transform_from(to_native, note=note, images=images, digest=ready.digest)
 
 
 def _warp_proposal(

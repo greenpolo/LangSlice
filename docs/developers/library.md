@@ -262,7 +262,10 @@ returns a `FixedSpace`: the section's fixed image space (its reference image,
 `space.reference`), with the section images (`space.fixed`) and the atlas
 images resampled into it through the initial transform (`space.moving`) as
 float32 `(H, W)` arrays, and the atlas's label image resampled the same way
-(`space.labels`). The initial transform is the section's linear placement, or
+(`space.labels`). `fixed` and `moving` are lists of names, or `{key: image}`
+with images of your own as `register` takes them (a fixed image grid array or
+an `Image` in the section's millimetres; an atlas-grid volume or an `Image`
+in atlas micrometres), held under their keys. The initial transform is the section's linear placement, or
 with its deformation (`initial_transform="current"`). The space is the
 section's fixed image grid, or `size` pixels on the long edge; `square=True` pads the
 short side, so the spaces of several sections stack into one batch.
@@ -1245,7 +1248,14 @@ raster handed back would be a mirror image). It is `uint8`, or floats from 0
 to 1. The image is saved as `sections/<stem>/images/<name>.png` with `note` as
 its source, one write; then `job.look(mode="section", sections=[id],
 images=[name])` draws it and every fit reads it by name (`fixed=name` in `register`, `section_image=name` in
-the other engines). A
+the other engines). The engines also take the pixels themselves without a
+write: `section_image` and `atlas_image` of `spomialign`, `spomialign_matches`,
+`stalign`, `stalign_plane`, `stalign_3d`, `emlddmm` and `emlddmm_plane`, and
+`matched_fraction`'s `fixed` and `moving`, are names or what `register`'s
+`fixed` and `moving` take (a fixed image grid array or an `Image`, an
+atlas-grid volume or an `Image`, a dict by section id or a callable; the 3-D
+fits take one atlas volume for the call, and SPOmiAlign one grey channel
+at 0 to 255). A reply's `inputs` names an image of your own by its type. A
 haematoxylin channel, for example:
 
 ```python

@@ -322,13 +322,16 @@ class Section:
         size: int | None = None,
         square: bool = False,
         box: Any = None,
-        fixed: Sequence[str] = ("preprocessed",),
-        moving: Sequence[str] = ("nissl",),
+        fixed: Sequence[str] | Mapping[str, Any] = ("preprocessed",),
+        moving: Sequence[str] | Mapping[str, Any] = ("nissl",),
         initial_transform: str | None = None,
     ) -> FixedSpace:
         """The section's fixed image space with the atlas resampled into it, as plain arrays for
         a registration of your own (:class:`~langslice.job.fixed_space.FixedSpace`): the
-        section images *fixed* and the atlas images *moving*, with the atlas's label image
+        section images *fixed* and the atlas images *moving* (lists of names, or ``{key:
+        image}`` with images of your own as ``register`` takes them: a fixed image grid array
+        or an ``Image`` in the section's millimetres, an atlas-grid volume or an ``Image`` in
+        atlas micrometres; the space holds each under its key), with the atlas's label image
         (``labels``), the atlas resampled through the initial transform: the section's linear
         placement (None) or with its deformation too (``"current"``). The space covers the
         whole section, or *box* ``(x0, y0, x1, y1)`` in fixed image pixels: at the fixed image

@@ -25,7 +25,7 @@ from langslice.core.geometry.transforms import AffineTransform, CompositeTransfo
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import estimates
-from langslice.engines.blocks import atlas_of, fixed_image_from, moving_image_from
+from langslice.engines.blocks import atlas_of
 from langslice.engines.candidates import (
     candidate_planes,
     candidates_of,
@@ -36,20 +36,18 @@ from langslice.engines.candidates import (
 from langslice.engines.channels import Channel, channels_of, named
 from langslice.engines.engine_log import engine_output, failure_message
 from langslice.engines.estimates import FitEstimate
+from langslice.job.given_images import (
+    fixed_image_from,
+    moving_image_from,
+    moving_on_plane,
+    picked,
+)
 from langslice.job.proposal import digest_now
 
 if TYPE_CHECKING:
     from langslice.job.proposal import Proposal
     from langslice.job.proposals import Proposals
     from langslice.job.section import Section
-
-
-def _picked(value: Any, section: Section, plane: SlicePlane) -> Any:
-    """*value* for *section*: its entry for a dict of section ids, its call for a callable."""
-    held = for_section(value, section)
-    if callable(held) and not isinstance(held, (Image, Transform)):
-        return held(section, plane)
-    return held
 
 
 def _with_channels(
@@ -59,8 +57,8 @@ def _with_channels(
     made as *fixed* and *moving* are (``BAD_ARGUMENT`` for a side of more than one channel)."""
     fixed_layers, moving_layers = [fixed.array], [moving.array]
     for channel in channels:
-        on_section = fixed_image_from(_picked(channel.section_image, section, plane), section)
-        on_atlas = moving_image_from(_picked(channel.atlas_image, section, plane), section, plane)
+        on_section = fixed_image_from(picked(channel.section_image, section, plane), section)
+        on_atlas = moving_image_from(picked(channel.atlas_image, section, plane), section, plane)
         for side, image in (("section_image", on_section), ("atlas_image", on_atlas)):
             if np.asarray(image.array).ndim != 2:
                 raise RefusedError(
@@ -197,23 +195,28 @@ def plane_of(proposal: Proposal) -> SlicePlane:
 
 
 def matched_fraction(
-    *, fixed: str = "preprocessed", moving: str = "nissl"
+    *, fixed: Any = "preprocessed", moving: Any = "nissl"
 ) -> Callable[[Proposal], float]:
     """A score of proposals (``Proposals.best_per_section(score)``): the share
     of the section image *fixed*'s variance that the atlas image *moving*,
     read under the proposal at its plane and mapped into the section's
     intensities by a gain and an offset per channel (least squares), explains,
-    over every fixed image grid pixel: 1 is a perfect match, 0 none."""
+    over every fixed image grid pixel: 1 is a perfect match, 0 none. *fixed*
+    and *moving* are what :func:`register` takes for them (a name, an image or
+    an array of your own, a dict by section id or a callable); a moving
+    ``Image`` is resampled onto the plane's native pixels."""
 
     def score(proposal: Proposal) -> float:
         section = proposal.section
-        native = atlas_of(section).reslice(plane_of(proposal), moving)
+        plane = plane_of(proposal)
+        native = moving_on_plane(picked(moving, section, plane), section, plane)
         under = native.values(proposal.map).reshape(-1, 1 if native.array.ndim == 2 else -1)
         width, height = section.fixed_size
         step = section.spacing_mm
         rows, cols = np.mgrid[0:height, 0:width].astype(np.float64)
         points = np.stack([cols * step, rows * step], -1)
-        seen = section.image(fixed).values_at(points).reshape(height * width, -1)
+        image = fixed_image_from(picked(fixed, section, plane), section)
+        seen = image.values_at(points).reshape(height * width, -1)
         return explained_variance(seen, under)
 
     return score
@@ -413,8 +416,8 @@ def _ahead(
     section, position, angles = work[0]
     plane, explicit = call.plane(section, position, angles)
     try:
-        fitting = _picked(call.method, section, plane)
-        shape = fixed_image_from(_picked(call.fixed, section, plane), section).shape
+        fitting = picked(call.method, section, plane)
+        shape = fixed_image_from(picked(call.fixed, section, plane), section).shape
     except (RefusedError, *ENGINE_FAILURES):
         return None
     plan = estimates.planned(
@@ -479,10 +482,10 @@ class _Call:
         log = reach.run.job.engine_log
         label = f"{self.name} of {section.id}"
         try:
-            fitting = _picked(self.method, section, plane) if fitting is None else fitting
+            fitting = picked(self.method, section, plane) if fitting is None else fitting
             label = f"{type(fitting).__name__} of {section.id}"
-            fixed_value = _picked(self.fixed, section, plane)
-            moving_value = _picked(self.moving, section, plane)
+            fixed_value = picked(self.fixed, section, plane)
+            moving_value = picked(self.moving, section, plane)
             fixed_image = fixed_image_from(fixed_value, section)
             moving_image = moving_image_from(moving_value, section, plane)
             if self.channels:
@@ -496,16 +499,16 @@ class _Call:
                 fixed=fixed_image,
                 moving=moving_image,
                 initial_transform=_initial(
-                    _picked(self.initial_transform, section, plane), section, plane
+                    picked(self.initial_transform, section, plane), section, plane
                 ),
-                fixed_mask=_fixed_mask(_picked(self.fixed_mask, section, plane), section),
-                moving_mask=_moving_mask(_picked(self.moving_mask, section, plane), section, plane),
+                fixed_mask=_fixed_mask(picked(self.fixed_mask, section, plane), section),
+                moving_mask=_moving_mask(picked(self.moving_mask, section, plane), section, plane),
                 labels=atlas_of(section).reslice(plane, "annotation") if self.preprocess else None,
                 weights=_pair_weights(given_weights, self.channels),
                 metric=_pair_metrics(given_metric, self.channels),
                 keep_values=(False, *(not channel.normalize for channel in self.channels)),
             )
-            taper_value = _picked(self.taper, section, plane)
+            taper_value = picked(self.taper, section, plane)
         except ENGINE_FAILURES as exc:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
