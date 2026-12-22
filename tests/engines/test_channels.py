@@ -227,3 +227,40 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_pai
         assert not np.allclose(
             squares[0].matrix[:, 2] - section.fixed_to_moving[:, 2], 0.0, atol=0.3
         )
+
+
+def test_a_channel_takes_what_fixed_and_moving_take() -> None:
+    """A channel's images as arrays, ``Image`` s, a dict by section id or a callable, as
+    ``fixed`` and ``moving`` take them; a side of several layers is refused."""
+    with slab_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        section = job.section(SECTION)
+        width, height = section.fixed_size
+        painted = np.zeros((height, width), np.float32)
+        painted[:, : width // 2] = 1.0
+        plane = job.atlas.reslice(section.slice_plane, "nissl")
+        still = Still()
+        made = engines.register(
+            section,
+            still,
+            channels=[
+                (painted, plane),
+                {"section_image": {SECTION: painted}, "atlas_image": lambda s, p: plane},
+            ],
+        )
+        assert len(made) == 1 and not made.failed, made.failed
+        grid = still.seen[0][0]
+        assert grid.channels == 3
+        assert np.array_equal(grid.fixed[..., 1], painted)
+        assert np.array_equal(grid.fixed[..., 2], painted)
+        assert np.array_equal(grid.moving[..., 1], grid.moving[..., 0])
+        record = made[0].transform.fit if made[0].transform is not None else None
+        assert record is not None
+        assert [c["section_image"] for c in record["channels"]] == ["ndarray", "dict"]
+        assert [c["atlas_image"] for c in record["channels"]] == ["Image", "<lambda>"]
+        layered = engines.register(
+            section, Still(), channels=[(np.stack([painted, painted], -1), "nissl")]
+        )
+        assert not layered and len(layered.failed) == 1
+        refusal = layered.failed[0].refusal
+        assert refusal.code == RefusalCode.BAD_ARGUMENT and "channel of its own" in refusal.message

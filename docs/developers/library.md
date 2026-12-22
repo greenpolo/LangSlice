@@ -1031,7 +1031,9 @@ transform maps fixed points to moving points (ITK's convention):
    percentile inside the atlas brain and the moving mask;
    `MaskMovingImage()` sets the atlas pixels the moving mask leaves out to 0;
    `ResampleToSpacing(spacing_um=20)` puts both images, the labels and the masks on one
-   working grid (the atlas read through the affine initial transform);
+   working grid (the atlas read through the initial transform; a held warp, as
+   `initial_transform="current"` gives, is read exactly, the method starts from its
+   least-squares affine and `register` puts the rest of the warp back on the result);
    `FootprintMasks(margin_um=200, damage_margin_um=100)` makes the masks from
    the atlas footprint on that one grid (widened by `margin_um`; a given
    section mask narrows the fixed one; a given atlas mask's left-out pixels,
@@ -1157,11 +1159,14 @@ returns `Proposals`. Each slot takes your own value (an `Image`, an array, a
 or a callable `f(section, plane)`. `channels=[...]` adds pairs of images the
 fit compares besides `fixed` and `moving`: each `(section_image,
 atlas_image)`, `(section_image, atlas_image, weight)` or a dict with `metric`
-(the call's own when left out) and `normalize` too. The section image is one
-of the section's (a raw channel, `preprocessed`, or one made with
-`c.writes.add_image`), the atlas image one of the atlas's (`job.atlas.add_image`
-adds one); each pair is one more channel of both images, at its weight and
-metric (FireANTs a loss term, Elastix a metric with its image pair).
+(the call's own when left out) and `normalize` too. The section image takes
+what `fixed` takes and the atlas image what `moving` takes, one image a side: a
+name (a raw channel, `preprocessed`, one made with `c.writes.add_image`, or one
+`job.atlas.add_image` added), an `Image`, an array of your own (on the fixed
+image grid for the section, on the atlas grid for the atlas), a dict of them by
+section id or a callable `f(section, plane)`. Each pair is one more channel of
+both images, at its weight and metric (FireANTs a loss term, Elastix a metric
+with its image pair).
 The intensity steps rescale them as the first pair, unless the
 dict says `"normalize": False`: then the section image's 0 to 255 is read as 0
 to 1 and the atlas image keeps the values it was painted with, as a mask or a

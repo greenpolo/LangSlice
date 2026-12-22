@@ -16,7 +16,7 @@ from langslice.core.geometry.registration import RegistrationResult, after_initi
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode
 from tests.registration_calls import stain
-from tests.slab_job import POSITIONS, slab_job
+from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTIONS = list(POSITIONS)
 
@@ -95,3 +95,29 @@ def test_a_result_that_cannot_become_a_proposal_fails_alone() -> None:
         assert not made and len(made.failed) == 2
         assert {failed.refusal.code for failed in made.failed} == {RefusalCode.FIT_FAILED}
         assert "did not become a proposal" in made.failed[0].refusal.message
+
+
+def test_a_held_warp_is_refined_through_the_stain_preparation() -> None:
+    """``initial_transform="current"`` with ``StainPreprocessing``: the method starts from an
+    affine and sees the atlas read through the held warp, and a method that moves nothing gives
+    back the held map."""
+    with slab_job(positions=POSITIONS) as job:
+        name = SECTIONS[0]
+        place_affine(job, [name])
+        section = job.section(name)
+        linear = section.native_xy(warp="linear")
+        rows, cols = linear.shape[:2]
+        yy, xx = np.mgrid[0:rows, 0:cols]
+        bump = np.exp(-(((yy - rows / 2) / (rows / 6)) ** 2 + ((xx - cols / 2) / (cols / 6)) ** 2))
+        bent = linear + bump[..., None] * np.array([4.0, -3.0])
+        assert job.write([section.deformation_from(bent)]).ok
+        section = job.section(name)
+        held = section.native_xy()
+        assert not np.allclose(held, linear, atol=0.5)
+        still = Still()
+        made = engines.register(
+            section, still, preprocess=(stain(section),), initial_transform="current"
+        )
+        assert len(made) == 1 and not made.failed, made.failed
+        assert isinstance(still.seen[0]["initial_transform"], AffineTransform)
+        assert np.allclose(made[0].map, held, atol=0.05)
