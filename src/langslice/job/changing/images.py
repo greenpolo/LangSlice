@@ -310,7 +310,7 @@ def add_image(
 
     *array* is ``(H, W)`` on the section's working grid, in the file's orientation: ``uint8``,
     or floats from 0 to 1 (scaled to 0-255). One write. Refused: ``BAD_ARGUMENT`` (the name, the
-    shape or values). Returns the entry.
+    shape, or values such as floats past 0..1). Returns the entry.
     """
     label = _check_name(workspace, job.state, name)
     held = np.asarray(array)
@@ -327,7 +327,15 @@ def add_image(
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, message="an image is uint8, or finite floats from 0 to 1."
             )
-        held = np.rint(np.clip(held, 0.0, 1.0) * 255.0).astype(np.uint8)
+        low, high = float(held.min()), float(held.max())
+        if low < 0.0 or high > 1.0:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                message=f"an image's floats are 0 to 1; these run {low:g} to {high:g}. Divide "
+                "grey levels 0..255 by 255, or pass the section's Image (section.image()) "
+                "itself.",
+            )
+        held = np.rint(held * 255.0).astype(np.uint8)
     entry = images.write_file(
         job.layout, record.id, label, held, {"script": str(note or "").strip() or "no note"}
     )

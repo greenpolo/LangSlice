@@ -1245,7 +1245,11 @@ quarter turn and flip. Compute it from
 read, `(H, W, 3)`), which are in that frame; never from an oriented `raster()`,
 which is turned and flipped as the section is (a flipped section's oriented
 raster handed back would be a mirror image). It is `uint8`, or floats from 0
-to 1. The image is saved as `sections/<stem>/images/<name>.png` with `note` as
+to 1 (floats past that are refused: divide grey levels by 255). `array` may
+instead be an `Image` of the section's, grey levels 0..255 or RGB (read as
+luminance): `section.image(name)` changed in place, an oriented or unoriented
+`raster()`, or one of your own placed in the section's millimetres; it is read
+onto the working grid, so its orientation needs no undoing. The image is saved as `sections/<stem>/images/<name>.png` with `note` as
 its source, one write; then `job.look(mode="section", sections=[id],
 images=[name])` draws it and every fit reads it by name (`fixed=name` in `register`, `section_image=name` in
 the other engines). The engines also take the pixels themselves without a

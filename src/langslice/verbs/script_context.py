@@ -69,12 +69,13 @@ class ScriptContext(ToolContext):
       stage also a call of its own (``s.image``, ``job.atlas.reslice``,
       ``method.register``, ``s.proposal_from``).
     - An image of your own for the fits and pictures: ``c.writes.add_image("<file>",
-      "<name>", array, note="...")``, array ``(H, W)`` in the image file's
-      orientation, computed from ``job.section("<file>").raster("red",
-      oriented=False).array[..., 0]`` or ``job.section("<file>").raster(
-      raw=True, oriented=False).array`` (never from an oriented ``raster()``,
-      which is turned as the section is), uint8 or 0-1 floats; then
-      ``fixed="<name>"`` in ``register`` or ``section_image="<name>"`` in the other engines.
+      "<name>", image, note="...")``, *image* an ``Image`` of the section's
+      (``s.image()`` or ``s.raster(...)`` with its array changed, grey levels 0..255),
+      or an array ``(H, W)`` in the image file's orientation, computed from
+      ``job.section("<file>").raster("red", oriented=False).array[..., 0]`` (never
+      from an oriented ``raster()``'s array, which is turned as the section is),
+      uint8 or 0-1 floats; then ``fixed="<name>"`` in ``register`` or
+      ``section_image="<name>"`` in the other engines.
     - Marks of your own on the pictures: ``c.writes.add_layer`` (a
       :class:`langslice.core.pictures.section_layers.Layer`), drawn by ``job.look(...,
       layers=[name])``.

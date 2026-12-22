@@ -318,7 +318,9 @@ A script adds an image it computed with
 `job.context.writes.add_image(id, name, array, note="")`
 ([library](../developers/library.md#your-own-method)): an `(H, W)` array on
 the section's working grid in the file's orientation, `uint8` or floats from
-0 to 1, recorded with the note as its source, one write.
+0 to 1, or an `Image` of the section's (`section.image()`, `raster()`) with
+grey levels 0..255, read onto that grid; recorded with the note as its
+source, one write.
 
 Every fit reply's `inputs.section_image` is `{name, kind, file, digest}` (for
 a raw channel, the section's image file and no digest); a fit's

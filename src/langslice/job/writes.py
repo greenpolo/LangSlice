@@ -26,7 +26,13 @@ from langslice.job.refusal import refused_row, unknown_sections
 from langslice.job.section import Reach, unorient_raster
 from langslice.job.stale import stale_refusal
 
+LUMINANCE = np.array([0.299, 0.587, 0.114])
+"""ITU-R 601-2 luma weights of R, G and B, as PIL's ``convert("L")`` reads an RGB picture: an
+RGB image handed to :meth:`Writes.add_image` becomes these grey levels."""
+
 if TYPE_CHECKING:
+    from langslice.core.geometry.image import Image
+    from langslice.core.stack.section import SectionRecord
     from langslice.job.changing.warps import MappedWarp, WarpApplied
     from langslice.job.proposals import Failed
 
@@ -102,26 +108,60 @@ class Writes:
 
     def add_image(self, section: object, name: str, array: Any, note: str = "") -> dict[str, Any]:
         """Register *array* as the section's made image *name*, made by this script (*note*
-        says how; it is recorded as the image's source): a ``(H, W)`` array on the
-        section's working grid in the image FILE's orientation, before the section's
-        quarter turn and flip, as ``ctx.section(...).raster(name, oriented=False)`` and
-        ``ctx.section(...).raster(raw=True, oriented=False)`` give the section (never an
-        oriented ``raster()``: a flipped section's oriented raster handed back here would
-        be a mirror image); ``uint8``, or floats from 0 to 1. Saved as
-        ``sections/<stem>/images/<name>.png``, one write; every fit and ``look`` can then
-        read it by name. Returns its entry (``source``, ``file``, ``digest``).
+        says how; it is recorded as the image's source).
+
+        *array* is an :class:`~langslice.core.geometry.image.Image` of the section's
+        (``section.image(...)``, ``section.raster(...)``, or one of your own placed in the
+        section's millimetres) with grey levels 0..255, or RGB (read as luminance): it is
+        read onto the section's working grid, the edge pixel carried past its edge. Or a
+        ``(H, W)`` array on that working grid in the image FILE's orientation, before the
+        section's quarter turn and flip, as ``ctx.section(...).raster(name, oriented=False)``
+        gives it (never an oriented ``raster()``'s array: a flipped section's oriented
+        pixels handed back here would be a mirror image): ``uint8``, or floats from 0 to 1.
+        Saved as ``sections/<stem>/images/<name>.png``, one write; every fit and ``look``
+        can then read it by name. Returns its entry (``source``, ``file``, ``digest``).
         ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's name, another shape or
-        values.
+        values (floats past 0..1 in an array: divide by 255, or pass the ``Image``).
         """
+        from langslice.core.geometry.image import Image
         from langslice.job.changing import images as ops_images
 
         record = self._records.get(section)
+        given: object = array
+        if isinstance(array, Image):
+            given = self._working_grey(record, array)
         with self.writing():
             live = self._run.state.by_id(record.id) or record
-            given = cast("object", array)
             return ops_images.add_image(
                 self._run.job, self._run.workspace, live, str(name), given, note
             )
+
+    def _working_grey(self, record: SectionRecord, image: Image) -> np.ndarray:
+        """*image*'s grey levels read at every pixel of *record*'s working grid, ``uint8``."""
+        from langslice.core.geometry.coordinate_space import CoordinateSpace
+        from langslice.job.section import section_of
+
+        pixels = np.asarray(image.array)
+        if image.dimension != 2 or pixels.ndim not in (2, 3):
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"an image to add is 2-D, grey or RGB; got an Image of shape {pixels.shape}",
+            )
+        if np.shape(image.affine) != (3, 3):
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                "an Image to add is placed in the section's millimetres, as section.image() "
+                "is; this one is placed in a 3-D space (an atlas reslice?). Resample it onto "
+                "section.image()'s grid first.",
+            )
+        grey = image if pixels.ndim == 2 else image.with_array(pixels[..., :3] @ LUMINANCE)
+        (width, height), _factor = self._run.workspace.working_size(record.id)
+        y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+        index = section_of(self._reach, record).transform_points(
+            np.stack([x, y], axis=-1), src=CoordinateSpace.WORKING, dst=grey
+        )
+        levels = grey.values(index, order=1, fill=None)
+        return np.rint(np.clip(levels, 0.0, 255.0)).astype(np.uint8)
 
     @contextlib.contextmanager
     def writing(self) -> Iterator[Self]:
