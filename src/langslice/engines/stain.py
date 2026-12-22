@@ -13,17 +13,18 @@ import cv2
 import numpy as np
 
 from langslice.core.atlas.images import normalize_intensity
-from langslice.core.geometry.image import Image
+from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.registration import (
     MASK_THRESHOLD,
     Preprocess,
     RegistrationInputs,
     channels,
+    collapsed,
     index_map,
     moving_scale,
     resampled,
 )
-from langslice.core.geometry.transforms import AffineTransform
+from langslice.core.geometry.transforms import AffineTransform, Transform
 from langslice.core.sections.mask_shapes import grown
 from langslice.engines.pixels import slide_level
 
@@ -144,10 +145,14 @@ class MaskMovingImage:
 class ResampleToSpacing:
     """Both images on one working grid of about *spacing_um* over the fixed image (never finer than
     it): the fixed image area-averaged onto it, the moving image read there through the initial
-    transform (an affine; bilinear), the labels and the moving mask by the nearest pixel, the
-    fixed mask's weights area-averaged. The moving image's grid is the working grid placed in the
-    moving space, so the initial transform still maps fixed points to moving points. The fixed
-    image is 2-D on a square-pixel grid; the working grid is at least *least_px* pixels a side.
+    transform (bilinear), the labels and the moving mask by the nearest pixel, the fixed mask's
+    weights area-averaged. The moving image's grid is the working grid placed in the moving space
+    by the initial transform, so it still maps fixed points to moving points. An initial transform
+    that is not an affine (``initial_transform="current"``, a held warp) is read exactly, and the
+    working grid is placed by its least-squares affine: that affine becomes the initial transform
+    and the rest of it the ``moving_initial_transform``, which ``register`` composes with the
+    method's result. The fixed image is 2-D on a square-pixel grid; the working grid is at least
+    *least_px* pixels a side.
     """
 
     spacing_um: float = 20.0
@@ -174,35 +179,30 @@ class ResampleToSpacing:
             np.array([[sx, 0.0, origin[0]], [0.0, sy, origin[1]], [0.0, 0.0, 1.0]]),
         )
         initial = inputs.initial_transform or AffineTransform.identity(2)
-        to_native = index_map(moving, initial, working)
+        linear = collapsed(initial)
+        warped = linear is None
+        if linear is None:
+            linear = least_squares_affine(initial, working)
+        to_native = index_map(moving, linear, working)
         if to_native is None:
-            raise ValueError(
-                "ResampleToSpacing reads the moving image through an affine, and this initial "
-                'transform is not one: initial_transform="current" includes the warp the section '
-                "holds. "
-                "Leave initial_transform at its default (the linear placement) to fit the "
-                "section again from its placement."
-            )
+            raise ValueError("ResampleToSpacing reads a 2-D moving image")
         height, width = grid_size[1], grid_size[0]
-        yy, xx = np.indices((height, width), dtype=np.float64)
-        coords = np.stack(
-            [to_native[k, 0] * xx + to_native[k, 1] * yy + to_native[k, 2] for k in range(2)], -1
-        )
-        to_working = np.linalg.inv(to_native)
+        if warped:
+            points = initial.transform_points(working.index_to_physical(working.index_grid()))
+            coords = moving.physical_to_index(points)
+        else:
+            yy, xx = np.indices((height, width), dtype=np.float64)
+            coords = np.stack(
+                [to_native[k, 0] * xx + to_native[k, 1] * yy + to_native[k, 2] for k in range(2)],
+                -1,
+            )
         on_moving = moving.affine @ to_native
         fixed_layers = [
             _area_down(np.ascontiguousarray(fixed_values[..., k]), grid_size)
             for k in range(fixed_values.shape[-1])
         ]
         moving_layers = [
-            cv2.warpAffine(
-                np.ascontiguousarray(moving_values[..., k]).astype(np.float32),
-                to_working[:2],
-                grid_size,
-                flags=cv2.INTER_LINEAR,
-                borderMode=cv2.BORDER_CONSTANT,
-                borderValue=0,
-            )
+            _read_linear(np.ascontiguousarray(moving_values[..., k]), to_native, coords, warped)
             for k in range(moving_values.shape[-1])
         ]
         labels = None
@@ -221,10 +221,64 @@ class ResampleToSpacing:
             inputs,
             fixed=working.with_array(_stacked(fixed_layers)),
             moving=Image(_stacked(moving_layers), on_moving),
+            initial_transform=linear if warped else inputs.initial_transform,
+            moving_initial_transform=_then(
+                inputs.moving_initial_transform, initial, linear, warped
+            ),
             fixed_mask=fixed_mask,
             moving_mask=moving_mask,
             labels=labels,
         )
+
+
+def _then(
+    held: Transform | None, initial: Transform, linear: AffineTransform, warped: bool
+) -> Transform | None:
+    """The moving initial transform after a resampling: *held* (an earlier one), then, when the
+    initial transform was a warp, the part of it its least-squares affine *linear* leaves."""
+    if not warped:
+        return held
+    rest = initial @ linear.inverse()
+    return rest if held is None else held @ rest
+
+
+def least_squares_affine(transform: Transform, grid: Image) -> AffineTransform:
+    """The affine nearest *transform* over the pixel centres of *grid*, by least squares."""
+    points = grid.index_to_physical(grid.index_grid()).reshape(-1, 2)
+    moved = transform.transform_points(points)
+    moved = moved.reshape(-1, moved.shape[-1])
+    known = np.isfinite(moved).all(axis=1)
+    if int(known.sum()) < 3:
+        raise ValueError("the initial transform maps too few working grid points to read")
+    basis = np.concatenate([points[known], np.ones((int(known.sum()), 1))], axis=1)
+    solved, *_ = np.linalg.lstsq(basis, moved[known], rcond=None)
+    return AffineTransform(homogeneous(solved[:2].T, solved[2]))
+
+
+def _read_linear(
+    values: np.ndarray, to_native: np.ndarray, coords: np.ndarray, warped: bool
+) -> np.ndarray:
+    """*values* read bilinearly at the working grid: through the affine *to_native*, or at the
+    native pixels *coords* where the initial transform is a warp; 0 off the grid."""
+    plane = values.astype(np.float32)
+    height, width = coords.shape[:2]
+    if warped:
+        return cv2.remap(
+            plane,
+            np.ascontiguousarray(coords[..., 0], dtype=np.float32),
+            np.ascontiguousarray(coords[..., 1], dtype=np.float32),
+            cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=0,
+        )
+    return cv2.warpAffine(
+        plane,
+        np.linalg.inv(to_native)[:2],
+        (width, height),
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=0,
+    )
 
 
 LEFT_OUT_WARNING = 0.10

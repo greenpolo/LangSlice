@@ -1,6 +1,8 @@
-"""What the in-tree engines share on top of a section and its atlas plane: the section image as
-pixels on the fixed image grid, the section's deformation and placement in native pixels, the marked
-damage on the plane, and the ``inputs`` / ``estimated`` blocks every fit reply carries.
+"""What the in-tree engines share on top of a section and its atlas plane: a caller's fixed and
+moving images made from what ``register`` takes (:func:`fixed_image_from`,
+:func:`moving_image_from`), the section image as pixels on the fixed image grid, the section's
+deformation and placement in native pixels, the marked damage on the plane, and the ``inputs`` /
+``estimated`` blocks every fit reply carries.
 
 A section's fixed image is ``section.image(name)`` (the fixed image grid in the section's
 millimetres), its placement ``section.transform(plane)`` (millimetres to atlas micrometres) and the
@@ -52,6 +54,38 @@ def moving_image(section: Section, name: str, plane: SlicePlane | None = None) -
     if name == "annotation":
         return held
     return held.with_array(np.asarray(held.array, dtype=np.float32))
+
+
+def fixed_image_from(value: Any, section: Section) -> Image:
+    """*value* as a fixed image of *section*, in its millimetres: an ``Image`` as it is, a section
+    image's name, a list of names stacked as channels, or an array on the fixed image grid
+    (``BAD_ARGUMENT`` for another shape)."""
+    if isinstance(value, Image):
+        return value
+    if isinstance(value, str):
+        return section.image(value)
+    if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
+        first = section.image(value[0])
+        layers = [first.array, *(section.image(name).array for name in value[1:])]
+        return first.with_array(np.stack(layers, axis=-1))
+    array = np.asarray(value)
+    step = section.spacing_mm
+    width, height = section.fixed_size
+    if array.shape[:2] != (height, width):
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"a fixed array is on the fixed image grid, ({height}, {width}); got {array.shape}",
+        )
+    return Image.from_spacing(array, (step, step))
+
+
+def moving_image_from(value: Any, section: Section, plane: SlicePlane) -> Image:
+    """*value* as a moving image at *plane*, in atlas micrometres: an ``Image`` as it is, else
+    ``job.atlas.reslice(plane, value)`` (an atlas image's name, ``annotation`` or a volume on the
+    atlas grid)."""
+    if isinstance(value, Image):
+        return value
+    return atlas_of(section).reslice(plane, value)
 
 
 def resolved_name(section: Section, asked: str) -> str:

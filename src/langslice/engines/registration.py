@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -21,11 +21,11 @@ from langslice.core.geometry.registration import (
     RegistrationInputs,
     RegistrationMethod,
 )
-from langslice.core.geometry.transforms import Transform
+from langslice.core.geometry.transforms import AffineTransform, CompositeTransform, Transform
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import estimates
-from langslice.engines.blocks import atlas_of
+from langslice.engines.blocks import atlas_of, fixed_image_from, moving_image_from
 from langslice.engines.candidates import (
     candidate_planes,
     candidates_of,
@@ -33,7 +33,7 @@ from langslice.engines.candidates import (
     for_section,
     tell,
 )
-from langslice.engines.channels import Channel, channels_of
+from langslice.engines.channels import Channel, channels_of, named
 from langslice.engines.engine_log import engine_output, failure_message
 from langslice.engines.estimates import FitEstimate
 from langslice.job.proposal import digest_now
@@ -44,15 +44,6 @@ if TYPE_CHECKING:
     from langslice.job.section import Section
 
 
-def _named(value: Any) -> Any:
-    """What a record keeps of a slot: a name as it is, else its type or callable's name."""
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, (list, tuple)):
-        return [_named(item) for item in value]
-    return str(getattr(value, "__name__", type(value).__name__))
-
-
 def _picked(value: Any, section: Section, plane: SlicePlane) -> Any:
     """*value* for *section*: its entry for a dict of section ids, its call for a callable."""
     held = for_section(value, section)
@@ -61,43 +52,37 @@ def _picked(value: Any, section: Section, plane: SlicePlane) -> Any:
     return held
 
 
-def _fixed_image(value: Any, section: Section) -> Image:
-    if isinstance(value, Image):
-        return value
-    if isinstance(value, str):
-        return section.image(value)
-    if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
-        first = section.image(value[0])
-        layers = [first.array, *(section.image(name).array for name in value[1:])]
-        return first.with_array(np.stack(layers, axis=-1))
-    array = np.asarray(value)
-    step = section.spacing_mm
-    width, height = section.fixed_size
-    if array.shape[:2] != (height, width):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"a fixed array is on the fixed image grid, ({height}, {width}); got {array.shape}",
-        )
-    return Image.from_spacing(array, (step, step))
-
-
-def _moving_image(value: Any, section: Section, plane: SlicePlane) -> Image:
-    if isinstance(value, Image):
-        return value
-    return atlas_of(section).reslice(plane, value)
-
-
 def _with_channels(
     fixed: Image, moving: Image, channels: Sequence[Channel], section: Section, plane: SlicePlane
 ) -> tuple[Image, Image]:
-    """*fixed* and *moving* with each of *channels* stacked on as a further channel."""
+    """*fixed* and *moving* with each of *channels* stacked on as a further channel, each side
+    made as *fixed* and *moving* are (``BAD_ARGUMENT`` for a side of more than one channel)."""
     fixed_layers, moving_layers = [fixed.array], [moving.array]
     for channel in channels:
-        fixed_layers.append(section.image(channel.section_image).array)
-        moving_layers.append(atlas_of(section).reslice(plane, channel.atlas_image).array)
+        on_section = fixed_image_from(_picked(channel.section_image, section, plane), section)
+        on_atlas = moving_image_from(_picked(channel.atlas_image, section, plane), section, plane)
+        for side, image in (("section_image", on_section), ("atlas_image", on_atlas)):
+            if np.asarray(image.array).ndim != 2:
+                raise RefusedError(
+                    RefusalCode.BAD_ARGUMENT,
+                    f"a channel's {side} is one 2-D image; got shape "
+                    f"{np.asarray(image.array).shape}: give each layer as a channel of its own",
+                )
+        fixed_layers.append(on_section.array)
+        moving_layers.append(on_atlas.array)
     stack_fixed = np.stack([np.asarray(layer, np.float32) for layer in fixed_layers], axis=-1)
     stack_moving = np.stack([np.asarray(layer, np.float32) for layer in moving_layers], axis=-1)
     return fixed.with_array(stack_fixed), moving.with_array(stack_moving)
+
+
+def _after(outer: Transform, inner: Transform) -> Transform:
+    """*outer* after *inner*, an affine where they meet multiplied into one, so a method's own
+    step stays the first of the whole (a taper weighs it)."""
+    if isinstance(outer, CompositeTransform) and isinstance(outer.transforms[0], AffineTransform):
+        rest = outer.transforms[1:]
+        met = outer.transforms[0] @ inner
+        return CompositeTransform(rest) @ met if rest else met
+    return outer @ inner
 
 
 def _single(metric: Any) -> bool:
@@ -284,7 +269,8 @@ def register(
     candidate plane, as proposals not written.
 
     Every argument but *sections*, *preprocess*, *channels*, *at* and *at_once* also takes a
-    dict ``{section id: value}``, or a callable ``f(section, plane)`` called once per candidate.
+    dict ``{section id: value}``, or a callable ``f(section, plane)`` called once per candidate
+    (each of a channel's images does too).
 
     - *method*: any object with ``register(fixed, moving, ...)``, a solver of your own included.
       A callable suits a method that keeps state per fit (``StalignMixture``'s) or holds a
@@ -294,13 +280,15 @@ def register(
     - *moving*: an atlas image's name, ``annotation``, a volume on the atlas grid (each through
       ``job.atlas.reslice(plane, image=...)``) or an ``Image``.
     - *channels*: further ``(section_image, atlas_image[, weight])`` pairs, or dicts with
-      ``metric`` and ``normalize`` too (:mod:`langslice.engines.channels`).
+      ``metric`` and ``normalize`` too (:mod:`langslice.engines.channels`); the section image
+      takes what *fixed* takes and the atlas image what *moving* takes, one image a side, each
+      also a dict of section ids or a callable ``f(section, plane)``.
     - *preprocess*: callables of a
       :class:`~langslice.core.geometry.registration.RegistrationInputs` returning one, run in
       order; none by default (``StainPreprocessing()`` is LangSlice's stain-fit chain).
     - *initial_transform*: None (the section's placement at the plane), a ``Transform``, a
       transform proposal, a fixed image grid-to-native matrix, or ``"current"`` (placement and
-      deformation).
+      deformation, which ``ResampleToSpacing`` reads exactly).
     - *fixed_mask*: a ``SectionMask``, a fixed image grid array or an ``Image``; *moving_mask*:
       an ``AtlasMask``, a native-plane array or an ``Image``. No mask by default.
     - *metric*, *regularizer*, *weights*: as the method takes them. *weights*, and a *metric*
@@ -426,7 +414,7 @@ def _ahead(
     plane, explicit = call.plane(section, position, angles)
     try:
         fitting = _picked(call.method, section, plane)
-        shape = _fixed_image(_picked(call.fixed, section, plane), section).shape
+        shape = fixed_image_from(_picked(call.fixed, section, plane), section).shape
     except (RefusedError, *ENGINE_FAILURES):
         return None
     plan = estimates.planned(
@@ -495,8 +483,8 @@ class _Call:
             label = f"{type(fitting).__name__} of {section.id}"
             fixed_value = _picked(self.fixed, section, plane)
             moving_value = _picked(self.moving, section, plane)
-            fixed_image = _fixed_image(fixed_value, section)
-            moving_image = _moving_image(moving_value, section, plane)
+            fixed_image = fixed_image_from(fixed_value, section)
+            moving_image = moving_image_from(moving_value, section, plane)
             if self.channels:
                 fixed_image, moving_image = _with_channels(
                     fixed_image, moving_image, self.channels, section, plane
@@ -539,6 +527,9 @@ class _Call:
                     regularizer=for_section(self.regularizer, section),
                     weights=inputs.weights,
                 )
+                if inputs.moving_initial_transform is not None:
+                    whole = _after(inputs.moving_initial_transform, result.transform)
+                    result = replace(result, transform=whole)
         except ENGINE_FAILURES as exc:
             raise RefusedError(
                 RefusalCode.FIT_FAILED,
@@ -556,11 +547,11 @@ class _Call:
                 else "",
                 record={
                     **({"preprocess_report": inputs.report} if inputs.report else {}),
-                    "fixed": _named(fixed_value),
-                    "moving": _named(moving_value),
+                    "fixed": named(fixed_value),
+                    "moving": named(moving_value),
                     "channels": [channel.payload() for channel in self.channels],
-                    "preprocess": [_named(step) for step in self.preprocess],
-                    "metric": _named(given_metric),
+                    "preprocess": [named(step) for step in self.preprocess],
+                    "metric": named(given_metric),
                     "weights": None if inputs.weights is None else list(inputs.weights),
                     "masks": [self.fixed_mask is not None, self.moving_mask is not None],
                     "position_mm": plane.position_mm,

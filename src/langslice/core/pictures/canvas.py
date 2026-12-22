@@ -541,21 +541,19 @@ def canvas_layers(
         pitch_deg,
         yaw_deg,
     )
-    canvas = Image.new("RGB", geometry.size, fill)
-    canvas.paste(
-        pasted.convert("RGB"),
-        (geometry.section_offset[0] - padding[0], geometry.section_offset[1] - padding[1]),
-    )
-
     section_matrix, matrix = placement_matrices(
         shown.size,
         geometry.um_per_px,
         geometry.section_offset,
         params,
     )
+    pasted_at = (
+        float(geometry.section_offset[0] - padding[0]),
+        float(geometry.section_offset[1] - padding[1]),
+    )
     warped = cv2.warpAffine(
-        np.asarray(canvas, dtype=np.uint8),
-        matrix,
+        np.asarray(pasted.convert("RGB"), dtype=np.uint8),
+        (_as_3x3(matrix) @ _shift(pasted_at))[:2],
         geometry.size,
         flags=cv2.INTER_LINEAR,
         borderValue=fill,

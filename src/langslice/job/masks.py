@@ -820,11 +820,8 @@ def pieces_deformation(
     a field of your own). Between the pieces each pixel takes every piece's map weighed
     by one over (its distance to the piece in fixed image grid pixels plus *soften_px*) to the
     *power*; inside a piece its own map holds. The result is one smooth map that a torn
-    or displaced piece needs and a diffeomorphic warp cannot make. A deformation is
-    drawn where the section's linear transform puts the section on the atlas, so a
-    piece carried past that footprint is cut off at its edge: write a linear transform
-    that covers where every piece goes first (the pieces' mean map, or one a little
-    larger).
+    or displaced piece needs and a diffeomorphic warp cannot make. A piece is drawn where
+    its map carries it, past the section's linear placement too.
     """
     from scipy import ndimage
 

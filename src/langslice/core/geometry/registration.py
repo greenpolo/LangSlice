@@ -51,11 +51,16 @@ class RegistrationInputs:
     ``weights`` (None: each 1), ``metric`` (None, or one per channel, None
     where the method's own) and ``keep_values`` (True where a preparation
     keeps the channel's own values rather than stretching them). ``report`` is what steps say of
-    what they did (``warnings``: plain sentences) and :func:`~langslice.engines.register` keeps."""
+    what they did (``warnings``: plain sentences) and :func:`~langslice.engines.register` keeps.
+    ``moving_initial_transform`` is ITK's: a transform of moving points the moving image was
+    already read through (a step that resampled it through a warp sets it), applied after the
+    method's transform and not fitted; :func:`~langslice.engines.register` composes the method's
+    result with it (None: nothing to compose)."""
 
     fixed: Image
     moving: Image
     initial_transform: Transform | None = None
+    moving_initial_transform: Transform | None = None
     fixed_mask: Image | np.ndarray | None = None
     moving_mask: Image | np.ndarray | None = None
     labels: Image | None = None
