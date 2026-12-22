@@ -26,9 +26,9 @@ MIXTURE_METHODS = ("classic", "em", "none")
 def stalign(
     sections: Any,
     *,
-    section_image: str = "preprocessed",
+    section_image: Any = "preprocessed",
     extra_images: Sequence[str] = (),
-    atlas_image: str = "nissl",
+    atlas_image: Any = "nissl",
     kernel_um: float = 500.0,
     displacement_um: float = 94.0,
     mixture: str = "classic",
@@ -52,6 +52,7 @@ def stalign(
     to change a stage (your own fixed image, ``StalignPreprocessing(slide=, tissue=)`` levels or
     steps).
 
+    - *section_image*, *atlas_image*: names, or images of your own as ``register`` takes them.
     - *extra_images*: further section images stacked on the fixed image as channels.
     - *mixture*: STalign's EM weighting of the section's pixels (``StalignMixture``): ``classic``
       is STalign's own, ``em`` estimates the match spread (*artifact* adds the artifact class),
@@ -238,8 +239,8 @@ def _landmark_points(section: Section, plane: SlicePlane) -> tuple[np.ndarray, n
 def stalign_plane(
     sections: Any,
     *,
-    section_image: str = "preprocessed",
-    atlas_image: str = "nissl",
+    section_image: Any = "preprocessed",
+    atlas_image: Any = "nissl",
 ) -> Proposals:
     """STalign's plane search for each section, as proposals not written.
 
@@ -250,8 +251,10 @@ def stalign_plane(
     writing it moves the section there with its in-plane transform
     (``section.placed_at(proposal.at_position_mm)`` writes the position alone). A plane at the
     grid's edge may lie beyond it: search again from there. Another method or score is
-    ``register(sections, method, at=planes_near).best_per_section(score)``. A failed section is in
-    ``.failed``.
+    ``register(sections, method, at=planes_near).best_per_section(score)``. *section_image* and
+    *atlas_image* are names or images of your own as ``register`` takes them (an atlas image of
+    your own is a volume on the atlas grid or a callable ``f(section, plane)``, since each
+    candidate plane reads it again). A failed section is in ``.failed``.
     """
     from langslice.engines.stalign_fit.plane import plane_proposals
 
@@ -262,8 +265,8 @@ def stalign_plane(
 def stalign_3d(
     sections: Any,
     *,
-    section_image: str = "preprocessed",
-    atlas_image: str = "nissl",
+    section_image: Any = "preprocessed",
+    atlas_image: Any = "nissl",
     kernel_um: float = 500.0,
     displacement_um: float = 94.0,
     iterations: int = 2000,
@@ -276,8 +279,9 @@ def stalign_3d(
     fitted centre, a deformation held there (``at_position_mm``, ``at_angles``) that moves the
     section to that position when written. ``meta["off_plane_um"]`` says how far the tissue lies
     off that plane (``median``, ``max``) and ``meta["own_angles"]`` the angles of the plane that
-    fits it best. One section after another, on the GPU when there is one; a section that cannot
-    be fitted is in ``.failed``.
+    fits it best. *section_image* is a name or an image of your own as ``register`` takes it,
+    *atlas_image* a name or a volume of your own on the atlas grid. One section after another, on
+    the GPU when there is one; a section that cannot be fitted is in ``.failed``.
     """
     from langslice.engines.devices import AUTO
     from langslice.engines.stalign_fit.slice3d import slice_proposals

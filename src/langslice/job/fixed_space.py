@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -15,6 +15,7 @@ from langslice.core.geometry.transforms import AffineTransform, DisplacementFiel
 from langslice.core.geometry.unfolding import folds
 from langslice.core.geometry.unfolding import unfold as unfold_points
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.job.given_images import fixed_image_from, moving_image_from
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import SlicePlane
@@ -255,14 +256,29 @@ def _resampled_into(
     return np.asarray(resampled(image.with_array(values), transform, reference, order=order))
 
 
+def _keyed(given: Any, side: str) -> dict[str, Any]:
+    """*given* (names, or ``{key: image}``) as images by the key the space holds them under."""
+    if isinstance(given, str):
+        return {given: given}
+    if isinstance(given, Mapping):
+        return {str(key): value for key, value in cast("Mapping[Any, Any]", given).items()}
+    held = list(given)
+    if not all(isinstance(name, str) for name in held):
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"{side} is a list of image names, or {{key: image}} for images of your own",
+        )
+    return {name: name for name in held}
+
+
 def make_fixed_space(
     section: Section,
     *,
     size: int | None = None,
     square: bool = False,
     box: Any = None,
-    fixed: Sequence[str] = ("preprocessed",),
-    moving: Sequence[str] = ("nissl",),
+    fixed: Sequence[str] | Mapping[str, Any] = ("preprocessed",),
+    moving: Sequence[str] | Mapping[str, Any] = ("nissl",),
     initial_transform: str | None = None,
 ) -> FixedSpace:
     """:meth:`Section.fixed_space`'s space."""
@@ -286,10 +302,13 @@ def make_fixed_space(
         reference=reference,
         initial_transform=initial,
         initial="current" if current else "linear",
-        fixed={name: _resampled_into(section.image(name), identity, reference) for name in fixed},
+        fixed={
+            key: _resampled_into(fixed_image_from(value, section), identity, reference)
+            for key, value in _keyed(fixed, "fixed").items()
+        },
         moving={
-            name: _resampled_into(_resliced(section, plane, name), initial, reference)
-            for name in moving
+            key: _resampled_into(moving_image_from(value, section, plane), initial, reference)
+            for key, value in _keyed(moving, "moving").items()
         },
         labels=np.asarray(
             _resampled_into(_resliced(section, plane, "annotation"), initial, reference, order=0)

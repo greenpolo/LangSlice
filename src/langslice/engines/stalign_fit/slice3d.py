@@ -14,11 +14,13 @@ from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import blocks
 from langslice.engines.atlas_average import averaged_image
+from langslice.engines.channels import named
 from langslice.engines.lddmm.engine import VERSION, LDDMMRegistration
 from langslice.engines.pixels import atlas_footprint
 from langslice.engines.stain import AreaAverage, SlideTissueLevels
 from langslice.engines.stalign_fit.mixture import StalignMixture
 from langslice.job.context import ToolContext
+from langslice.job.given_images import fixed_on_grid, picked
 from langslice.job.proposal import Proposal, digest_now
 from langslice.job.section import Section
 
@@ -53,7 +55,7 @@ def target_to_atlas(section: Section, um: float) -> np.ndarray:
     return basis
 
 
-def volume_image(source: Any, image: str) -> Image:
+def volume_image(source: Any, image: Any) -> Image:
     """The image *image* of the atlas object *source* (the job's) at 50 um as STalign's 3-D fit
     reads it: over its mean absolute value, then its squared deviation as a second channel.
     """
@@ -69,14 +71,14 @@ def volume_image(source: Any, image: str) -> Image:
     return Image(stacked, affine)
 
 
-def target(section: Section, section_image: str) -> tuple[Image, float]:
+def target(section: Section, section_image: Any) -> tuple[Image, float]:
     """The section image as STalign's 3-D fit reads it (:class:`SlideTissueLevels`, then
     :class:`AreaAverage` to 10 um) in micrometres of the atlas at the section's placement, and the
     micrometres of one fixed image grid pixel."""
 
     labels = blocks.atlas_of(section).reslice(section.slice_plane, "annotation")
     inputs = RegistrationInputs(
-        fixed=section.image(section_image),
+        fixed=fixed_on_grid(picked(section_image, section, section.slice_plane), section),
         moving=labels,
         initial_transform=section.transform(),
         labels=labels,
@@ -134,25 +136,27 @@ class _SliceCall:
 
     ctx: ToolContext
     device: str
-    section_image: str
-    atlas_image: str
+    section_image: Any
+    atlas_image: Any
     kernel_um: float
     displacement_um: float
     iterations: int
     volumes: dict[str, Image] = field(default_factory=dict[str, Image])
 
     def volume(self, resolved: str) -> Image:
-        """The atlas image *resolved* as a volume, read once per call."""
+        """The atlas image *resolved* (or the call's own volume) as a volume, read once per
+        call."""
         if resolved not in self.volumes:
-            self.volumes[resolved] = volume_image(self.ctx.atlas.held, resolved)
+            given = self.atlas_image if not isinstance(self.atlas_image, str) else resolved
+            self.volumes[resolved] = volume_image(self.ctx.atlas.held, given)
         return self.volumes[resolved]
 
     @property
     def settings(self) -> dict[str, Any]:
         """The call's settings, as the deformation records them."""
         return {
-            "section_image": self.section_image,
-            "atlas_image": self.atlas_image,
+            "section_image": named(self.section_image),
+            "atlas_image": named(self.atlas_image),
             "kernel_um": self.kernel_um,
             "displacement_um": self.displacement_um,
             "iterations": self.iterations,
@@ -180,7 +184,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
         if section.affine is None:
             raise RefusedError(RefusalCode.PRECONDITION, f"{sid} needs a transform first")
         digest = digest_now(section.reach, section.reach.records.get(sid))
-        resolved = blocks.resolved_name(section, call.atlas_image)
+        resolved = blocks.atlas_name(section, call.atlas_image)
         try:
             fixed, um = target(section, call.section_image)
         except ValueError as exc:
@@ -260,8 +264,8 @@ def slice_proposals(
     device: str,
     sections: list[str],
     *,
-    section_image: str,
-    atlas_image: str,
+    section_image: Any,
+    atlas_image: Any,
     kernel_um: float,
     displacement_um: float,
     iterations: int,
