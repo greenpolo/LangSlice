@@ -229,7 +229,7 @@ class Proposals(Sequence["Proposal"]):
                 at_position_mm=item["at_position_mm"],
                 at_angles=item["at_angles"],
                 _native_xy=item["native_xy"],
-            )
+            ).lightened()
             for item in held["items"]
         )
         return cls(made, tuple(held["failed"]))

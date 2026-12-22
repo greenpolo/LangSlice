@@ -22,6 +22,7 @@ from langslice.core.stack.deformation import DeformationRef
 from langslice.job.caller import SCRIPT_CALLER, script_provenance
 from langslice.job.section import Section, linear_frame, section_of
 from langslice.job.stale import section_inputs
+from langslice.runtime.mapped import memory_is_short, on_disk
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -95,6 +96,16 @@ class Proposal:
     def native_xy_held(self) -> np.ndarray | None:
         """The pixel map a deformation proposal was made from; None for one that keeps none."""
         return self._native_xy
+
+    def lightened(self) -> Proposal:
+        """The proposal, its deformation's arrays (about 60 MB) held in temporary files while the
+        machine is short of memory (:func:`~langslice.runtime.mapped.memory_is_short`), so a stack
+        of them does not have to fit in it."""
+        if self.stored.warp is None or not memory_is_short():
+            return self
+        self.stored.warp.record.hold_on_disk()
+        held = self._native_xy
+        return self if held is None else replace(self, _native_xy=on_disk(held))
 
     @property
     def transform(self) -> StoredAffine | None:
@@ -468,4 +479,4 @@ def map_proposal(
         at_position_mm=None if position_mm is None else float(position_mm),
         at_angles=None if angles is None else (float(angles[0]), float(angles[1])),
         _native_xy=np.asarray(native_xy),
-    )
+    ).lightened()
