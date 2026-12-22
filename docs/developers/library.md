@@ -894,7 +894,9 @@ job.write(model.proposals(), angles=model.angles)
   angles, so they place sections imaged like it and not stained histology.
   `refine_stack` moves a placement already roughly right: from agents'
   finished placements of five stained brains (December 2026) it brought the
-  median section nearer the curators' on four and moved it away on one. December
+  median section nearer the curators' on four and moved it away on one;
+  from rough starts, one call over the whole stack was nearer than one call
+  per section on three of five and level on two. December
   2026, at the true angles over the whole axis: on four Allen two-photon
   brains against the Allen two-photon template the median section landed
   19 to 51 um from Allen's placement and 86 to 97% of sections scored best

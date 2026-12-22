@@ -219,7 +219,8 @@ def refine_stack(
     the median section 30 to 152 um away; from agents' finished placements of
     five it brought the median section nearer the curators' on four (481 to
     244 um on one) and moved it away on one (319 to 374 um), against the
-    plain template.
+    plain template; from rough starts, one call over the whole stack was
+    nearer than one call per section on three of five and level on two.
 
     Parameters
     ----------

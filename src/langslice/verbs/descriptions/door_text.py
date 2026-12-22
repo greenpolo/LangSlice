@@ -62,7 +62,10 @@ SCRIPT_SEARCHES = (
     "right, every section together: from agents' finished placements of five stained brains it "
     "brought the median section nearer the curators' on four (481 to 244 um on one) in under a "
     "minute and moved it away on one (319 to 374 um), so compare its pictures with the start's "
-    "before you write it."
+    "before you write it. From the same rough starts, fitting the sections together rather than "
+    "one by one was nearer on three of the five (347 to 250 um on one) and level on two. An "
+    "atlas image painted from region values (`SearchSettings.image`) helped one of the five and "
+    "tilted another about 15 degrees."
 )
 SCRIPT_WAIT = (
     "- Run a long script in your shell's background mode and keep reading sections; an engine "
