@@ -340,6 +340,76 @@ def test_stalign_landmarks_pull_each_pair_together() -> None:
 
 
 @pytest.mark.slow
+def test_stalign_takes_a_scripts_own_landmark_pairs_as_it_takes_saved_ones() -> None:
+    """Pairs read off a picture (its pixels carried to the image file and the atlas) pull the fit
+    exactly as the same pairs saved on the section do."""
+    ends = [((100.0, 100.0), (112.0, 108.0)), ((200.0, 120.0), (212.0, 128.0))]
+    ends.append(((160.0, 150.0), (172.0, 158.0)))
+    with slab_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        reply = job.look(mode="overlay", sections=[SECTION])
+        number = reply["pictures"][0]["id"]
+        placed = job.set_landmarks(
+            section=SECTION,
+            pairs=[
+                {
+                    "atlas": {"picture": number, "x": atlas[0], "y": atlas[1]},
+                    "section": {"picture": number, "x": section[0], "y": section[1]},
+                }
+                for atlas, section in ends
+            ],
+            view=False,
+        )
+        assert placed["status"] == "ok", placed
+        section = job.section(SECTION)
+        record = section.reach.records.get(section.id)
+        saved = engines.stalign(section, iterations=60, landmarks=True, landmark_sd_um=5.0)
+        grid_px = _saved_pair_ends(section, record)
+        atlas_um = section.transform_points(
+            np.array([pair.atlas_native_xy for pair in section_pairs(record)]),
+            src="native",
+            dst="atlas_um",
+        )
+        file_px = section.transform_points(grid_px, src="fixed", dst="file")
+        own = engines.stalign(
+            section, iterations=60, landmarks={SECTION: (file_px, atlas_um)}, landmark_sd_um=5.0
+        )
+        assert len(own) == 1 and not own.failed
+        assert np.allclose(own[0].map, saved[0].map, atol=1e-3)
+        loose = engines.stalign(
+            section,
+            iterations=60,
+            landmarks={SECTION: (file_px, atlas_um, [5.0, 5.0, 5e5])},
+        )
+        assert landmark_error(loose[0], record)[2] > landmark_error(own[0], record)[2]
+
+
+def test_stalign_refuses_own_landmark_pairs_it_cannot_read() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        section = job.section(SECTION)
+        for given, words in (
+            ([[1.0, 2.0]], "a list"),
+            ((np.zeros((2, 2)), np.zeros((2, 2))), "atlas_um"),
+            ((np.zeros((2, 2)), np.zeros((2, 3)), [1.0]), "one per pair"),
+        ):
+            batch = engines.stalign(section, iterations=1, landmarks={SECTION: given})
+            assert not batch and batch.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+            assert words in str(batch.failed[0].refusal)
+
+
+def _saved_pair_ends(section: Any, record: Any) -> np.ndarray:
+    """The section ends of *record*'s saved pairs, fixed image grid pixels."""
+    width, height = section.fixed_size
+    fractions = [pair.section_fraction_xy for pair in section_pairs(record)]
+    return (
+        transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
+        * np.array([width, height])
+        - 0.5
+    )
+
+
+@pytest.mark.slow
 def test_stalign_landmarks_pull_through_the_deformation_a_section_holds() -> None:
     """On a section holding a warp the pairs are found through it: 60 steps bring each pair from
     about 12 atlas pixels apart (the free fit) to a tenth of that, read at the nearest pixel."""
