@@ -3,7 +3,9 @@
 SPOmiAlign (Wang et al. 2026, Brief Bioinform) as a script calls it:
 `langslice.engines.spomialign(sections, fit, rigid, mask, section_image, atlas_image,
 smoothness_um, matches, max_match_shift_um, initial_transform, atlas_window, device)` returns transform or deformation proposals, nothing written;
-`job.write` writes the ones the script keeps.
+`job.write` writes the ones the script keeps. `spomialign_matches(section, ...)` is the
+matching alone (image file pixels, atlas micrometres, certainty), and `spomialign(...,
+landmarks=)` fits matches from anywhere instead of RoMa's.
 
 - `api.py`: the call, each section's run and its proposal.
 - `canvas.py`: a section and its atlas plane on one canvas.

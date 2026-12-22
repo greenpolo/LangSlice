@@ -140,6 +140,33 @@ class ChannelScale:
 CHANNEL_SCALE = ChannelScale()
 
 
+def point_pairs_refusal(section: Section, given: Any, third: str) -> RefusedError | None:
+    """Why *given*, a script's own point pairs for *section* (``(section_xy, atlas_um)`` or with a
+    *third* entry: ``(n, 2)`` image file pixels and ``(n, 3)`` atlas micrometres, one row per pair),
+    cannot be read; None when it can, or when nothing is given."""
+    if given is None:
+        return None
+    if not isinstance(given, (tuple, list)) or len(given) not in (2, 3):
+        return RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"{section.id}: pairs are (section_xy, atlas_um) or (section_xy, atlas_um, {third}); "
+            f"got a {type(given).__name__}",
+        )
+    section_xy = np.asarray(given[0], dtype=np.float64)
+    atlas_um = np.asarray(given[1], dtype=np.float64)
+    if section_xy.ndim != 2 or section_xy.shape[1] != 2 or atlas_um.shape != (len(section_xy), 3):
+        return RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"{section.id}: section_xy is (n, 2) image file pixels and atlas_um (n, 3) atlas "
+            f"micrometres, one row per pair; got {section_xy.shape} and {atlas_um.shape}",
+        )
+    if not len(section_xy) or not (np.isfinite(section_xy).all() and np.isfinite(atlas_um).all()):
+        return RefusedError(
+            RefusalCode.BAD_ARGUMENT, f"{section.id}: pairs are one or more finite rows"
+        )
+    return None
+
+
 def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, ...]:
     """A fit's ``extra_images``, each once; ``BAD_ARGUMENT`` if one is the section image."""
     names = tuple(dict.fromkeys(given or ()))

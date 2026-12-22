@@ -641,6 +641,16 @@ To fit again only the sections a warp threw:
 `bad = out.where(lambda p: p.summary["displacement_mm"]["max"] > 3)`,
 `job.write(out.select(exclude=bad))`, then
 `spomialign(bad.sections, fit="warp", max_match_shift_um=1500)`.
+`langslice.engines.spomialign_matches(section, ...)` (the same arguments
+but the fit's) is the matching alone: `(section_xy, atlas_um, certainty)`,
+the matches `spomialign` would fit, as `(n, 2)` image file pixels, `(n, 3)`
+atlas micrometres and RoMa's edge-weighted certainty, most confident first.
+`spomialign(sections, landmarks={section id: (section_xy, atlas_um)})`
+fits a section's own matches instead of RoMa's (a third entry is not read;
+the mask, the marked damage, `max_match_shift_um` and `matches` apply to
+them as to RoMa's), and loads no model when every section has its own. So
+a script can filter or add to RoMa's matches before the fit, or hand them
+to another one: `stalign`'s `landmarks=` takes the first two entries.
 `langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
 mixture="classic", artifact=False, match_sd=None, background_sd=None,
 artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,

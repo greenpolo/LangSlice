@@ -12,7 +12,7 @@ from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.landmarks import section_pairs
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.blocks import atlas_of, extra_tuple
+from langslice.engines.blocks import atlas_of, extra_tuple, point_pairs_refusal
 from langslice.engines.candidates import sections_of
 from langslice.job.masks import damage_zone
 from langslice.job.proposals import Failed, Proposals
@@ -182,33 +182,15 @@ def _undamaged(section: Section, _plane: SlicePlane) -> np.ndarray | None:
 def _own_pairs_refusal(section: Section, given: Any) -> RefusedError | None:
     """Why *given* (a section's own pairs) cannot pull its fit; None when they can, or when the
     section has none given."""
-    if given is None:
-        return None
-    if not isinstance(given, (tuple, list)) or len(given) not in (2, 3):
-        return RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"{section.id}: landmarks are (section_xy, atlas_um) or (section_xy, atlas_um, "
-            f"sd_um); got a {type(given).__name__}",
-        )
-    section_xy = np.asarray(given[0], dtype=np.float64)
-    atlas_um = np.asarray(given[1], dtype=np.float64)
-    if section_xy.ndim != 2 or section_xy.shape[1] != 2 or atlas_um.shape != (len(section_xy), 3):
-        return RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"{section.id}: section_xy is (n, 2) image file pixels and atlas_um (n, 3) atlas "
-            f"micrometres, one row per pair; got {section_xy.shape} and {atlas_um.shape}",
-        )
-    if not len(section_xy) or not (np.isfinite(section_xy).all() and np.isfinite(atlas_um).all()):
-        return RefusedError(
-            RefusalCode.BAD_ARGUMENT, f"{section.id}: landmarks are one or more finite pairs"
-        )
-    if len(given) == 3:
-        from langslice.engines.lddmm.engine import pair_sd
+    refusal = point_pairs_refusal(section, given, "sd_um")
+    if refusal is not None or given is None or len(given) != 3:
+        return refusal
+    from langslice.engines.lddmm.engine import pair_sd
 
-        try:
-            pair_sd(given[2], len(section_xy))
-        except ValueError as exc:
-            return RefusedError(RefusalCode.BAD_ARGUMENT, f"{section.id}: {exc}")
+    try:
+        pair_sd(given[2], len(given[0]))
+    except ValueError as exc:
+        return RefusedError(RefusalCode.BAD_ARGUMENT, f"{section.id}: {exc}")
     return None
 
 

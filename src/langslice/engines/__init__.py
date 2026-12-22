@@ -26,7 +26,8 @@ an hour unless it runs inside :func:`allow_long_fits`.
 
 The other engines are one call each, proposals back, nothing written: :func:`spomialign`,
 :func:`stalign`, :func:`stalign_3d`, :func:`stalign_plane`, :func:`emlddmm`,
-:func:`emlddmm_plane` and :func:`deepslice`. :mod:`.stackfit` holds torch pieces for fitting a
+:func:`emlddmm_plane` and :func:`deepslice`; :func:`spomialign_matches` is SPOmiAlign's
+matching alone, matches back for any fit. :mod:`.stackfit` holds torch pieces for fitting a
 whole stack at once. :func:`deepslice` runs the ``deepslice`` package (DeepSlice 1.3.0).
 """
 
@@ -49,7 +50,7 @@ from langslice.engines.fireants import (
 from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.lddmm.stack import StackLDDMMRegistration
 from langslice.engines.registration import estimate, matched_fraction, planes_near, register
-from langslice.engines.spomialign_fit.api import spomialign
+from langslice.engines.spomialign_fit.api import spomialign, spomialign_matches
 from langslice.engines.stain import (
     AreaAverage,
     EdgeChannel,
@@ -103,6 +104,7 @@ __all__ = [
     "planes_near",
     "register",
     "spomialign",
+    "spomialign_matches",
     "stalign",
     "stalign_3d",
     "stalign_plane",
