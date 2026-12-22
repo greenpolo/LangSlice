@@ -336,9 +336,10 @@ class Atlas:
             held_index = np.asarray(index)
             named = self.tree.acronym
             painted: list[tuple[Any, str | None, str, float]] = []
-            for entry, value in dict(regions).items():
-                if isinstance(entry, int | np.integer) and int(entry) not in named:
-                    painted.append((np.array([int(entry)]), None, str(entry), float(value)))
+            for given, value in dict(regions).items():
+                entry = int(given) if isinstance(given, np.integer) else given
+                if isinstance(entry, int) and entry not in named:
+                    painted.append((np.array([entry]), None, str(entry), float(value)))
                     continue
                 for region in self.regions(entry).entries:
                     painted.append((region.ids, region.side, region.entry, float(value)))
