@@ -621,8 +621,9 @@ numbers as plain ones, and `gpu_turn` takes a `torch.device`.
 mask=None, smoothness_um=150, matches=5000, max_match_shift_um=None,
 initial_transform="current", atlas_window=(0.5, 99.5), device="auto", ...)`
 matches each section with its atlas plane (RoMa, one model load for all of
-them) and proposes a transform (`fit="transform"`, rigid with `rigid=True`)
-or a deformation (`fit="warp"`), which holds on the transform the section
+them, one section matched while the CPU works on others) and proposes a
+transform (`fit="transform"`, rigid with `rigid=True`) or a deformation
+(`fit="warp"`), which holds on the transform the section
 already has: propose the transform, write it, then propose the warp. The
 warp starts on the section's registration, its deformation included
 (`initial_transform="current"`), or on its linear placement alone

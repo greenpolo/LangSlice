@@ -9,7 +9,7 @@ smoothness_um, matches, max_match_shift_um, initial_transform, atlas_window, dev
 - `canvas.py`: a section and its atlas plane on one canvas.
 - `matching.py`: RoMa's matches as SPOmiAlign takes them (the grid, the edge weighting, the
   suppression, the ranking).
-- `engine.py`: the fits on the matched pairs, and one call's run in the machine's GPU queue.
+- `engine.py`: one section's matching in the machine's GPU queue, and the fits on its matches.
 
 It runs in LangSlice's process. SPOmiAlign's method (wangyiyuyang/SPOmiAlign, commit
 c7f8b7a) is written here from what its `align_and_process_images` does; none of its code is
@@ -20,9 +20,11 @@ are. RoMa and torch are imported only when a call runs.
 ## Where it runs
 
 `device` (default `auto`): the first GPU when torch sees one, else the CPU, `cpu`, `cuda` or a numbered GPU. A
-call, the matcher's loading included, holds a slot of the machine's GPU queue (`gpu_turn`,
-which FireANTs, STalign and emlddmm take too; `LANGSLICE_GPU_SLOTS` fits at once, else the
-GPU's memory over 2 GB), and lets the matcher go before it gives the slot back. RoMa's weights
+call works on four sections at once (`SECTIONS_AT_ONCE`), one of them on the device: loading the
+matcher and matching a section hold a slot of the machine's GPU queue (`gpu_turn`,
+which FireANTs, STalign and emlddmm take too), while the other sections' canvases, fits on
+their matches and proposals are made on the CPU. The matcher stays loaded between sections and
+calls. RoMa's weights
 load from torch's hub cache (`TORCH_HOME`, else `~/.cache/torch`; on Windows
 `%USERPROFILE%\.cache\torch`), `hub/checkpoints`.
 
