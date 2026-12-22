@@ -60,6 +60,7 @@ def test_sections_are_matched_one_at_a_time_and_fitted_beside_each_other(
     matching: _Matching, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(engine, "smoothed_field", matching.smoothed)
+    monkeypatch.setattr(api, "fits_on_gpu", lambda device: True)
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST, SECOND])
         sections = [job.section(name) for name in (FIRST, SECOND)]

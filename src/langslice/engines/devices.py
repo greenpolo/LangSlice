@@ -13,6 +13,7 @@ __all__ = [
     "FIRST_GPU",
     "GPU",
     "on_gpu",
+    "fits_on_gpu",
     "parallel_fits",
     "resolve_device",
     "torch_device",
@@ -65,9 +66,16 @@ def parallel_fits(device: str = AUTO) -> int:
     Where the engine service runs the fits, the GPU and its slots are the service's
     (:func:`langslice.runtime.executor.service_gpu`), and the calling process neither loads
     torch nor opens the GPU to count."""
+    if not fits_on_gpu(device):
+        return 1
+    there = executor.service_gpu()
+    return gpu_slots() if there is None else there.slots
+
+
+def fits_on_gpu(device: str = AUTO) -> bool:
+    """Whether a fit on *device* runs on a GPU: the engine service's where it runs the fits, else
+    this process's."""
     there = executor.service_gpu()
     if there is None:
-        return gpu_slots() if on_gpu(resolve_device(device)) else 1
-    if device == AUTO:
-        return there.slots if there.seen else 1
-    return there.slots if on_gpu(device) else 1
+        return on_gpu(resolve_device(device))
+    return there.seen if device == AUTO else on_gpu(device)

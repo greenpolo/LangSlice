@@ -20,7 +20,7 @@ are. RoMa and torch are imported only when a call runs.
 ## Where it runs
 
 `device` (default `auto`): the first GPU when torch sees one, else the CPU, `cpu`, `cuda` or a numbered GPU. A
-call works on four sections at once (`SECTIONS_AT_ONCE`), one of them on the device: loading the
+call works on four sections at once on a GPU (`SECTIONS_AT_ONCE`; one without), one of them on the device: loading the
 matcher and matching a section hold a slot of the machine's GPU queue (`gpu_turn`,
 which FireANTs, STalign and emlddmm take too), while the other sections' canvases, fits on
 their matches and proposals are made on the CPU. The matcher stays loaded between sections and

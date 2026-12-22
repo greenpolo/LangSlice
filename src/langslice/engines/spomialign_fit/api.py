@@ -22,7 +22,7 @@ from langslice.engines.candidates import (
     section_mask,
     sections_of,
 )
-from langslice.engines.devices import AUTO
+from langslice.engines.devices import AUTO, fits_on_gpu
 from langslice.engines.pixels import sample_pixels
 from langslice.engines.spomialign_fit import engine, matching
 from langslice.engines.spomialign_fit.canvas import Pair, pair_inputs
@@ -52,8 +52,9 @@ class _Ready:
 
 
 SECTIONS_AT_ONCE = 4
-"""Sections of a call worked on together: one is matched while the others' canvases, fills and
-records are made on the CPU, which takes about twice as long as the matching on a GPU."""
+"""Sections of a call worked on together on a GPU: one is matched while the others' canvases,
+fills and records are made on the CPU, which takes about twice as long as the matching. Without a
+GPU the matching is nearly all of a section's time and one section is worked on at a time."""
 
 
 def _run(mode: str, matches: int, device: str, pair: Pair) -> engine.EngineAnswer:
@@ -299,9 +300,8 @@ def spomialign(
         return _transform_proposal(ready, got.matrix, note, section_image)
 
     _load(device)
-    made = fit_each(
-        able, candidate_planes(None), fitted, at_once=SECTIONS_AT_ONCE, engine="spomialign"
-    )
+    at_once = SECTIONS_AT_ONCE if fits_on_gpu(device) else 1
+    made = fit_each(able, candidate_planes(None), fitted, at_once=at_once, engine="spomialign")
     return Proposals(made.items, (*refused, *made.failed))
 
 
