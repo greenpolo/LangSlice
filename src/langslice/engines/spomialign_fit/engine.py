@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
@@ -67,60 +69,62 @@ class EngineAnswer:
     error: str = ""
 
 
-def fit_pairs(
-    pairs: list[EnginePair], *, mode: str, top_k: int, device_name: str = AUTO
-) -> list[EngineAnswer]:
-    """Match and fit every section's pair (*mode* ``rigid``, ``affine`` or ``warp``, from the
-    *top_k* most confident matches) with one load of the matcher on the torch *device_name*.
+_MATCHING = threading.Lock()
+"""Held while this process matches a pair: one on the device at a time, so sections fitted together
+on threads take one pair's GPU memory and one slot of the GPU queue."""
 
-    The whole call, the matcher's loading included, holds the machine's GPU queue; the matcher is
-    kept loaded between calls. Returns one answer per pair; a section that failed carries its error
-    and leaves the others.
-    """
 
-    device = torch_device(device_name)
-
-    with gpu_turn(str(device)):
+@contextlib.contextmanager
+def _matcher(device: torch.device) -> Generator[Matcher, None, None]:
+    """The matcher on *device*, alone and in the machine's GPU queue; it is kept loaded between
+    calls."""
+    build = functools.partial(load_matcher, device)
+    on_gpu = device.type == GPU_DEVICE
+    with _MATCHING, gpu_turn(str(device)):
         try:
-            build = functools.partial(load_matcher, device)
-            kept_matcher = functools.partial(executor.kept, ("roma", str(device)), build)
-            model, _ = retried_on_oom(device.type == GPU_DEVICE, kept_matcher)
-            answers = [_fit_one(model, device, pair, mode=mode, top_k=top_k) for pair in pairs]
+            yield retried_on_oom(on_gpu, lambda: executor.kept(("roma", str(device)), build))[0]
         finally:
-            if device.type == GPU_DEVICE:
+            if on_gpu:
                 release_cached_gpu_memory()
-    return answers
 
 
-def _fit_one(
-    model: Matcher,
-    device: torch.device,
-    pair: EnginePair,
-    *,
-    mode: str,
-    top_k: int,
-) -> EngineAnswer:
-    """Fit one section, its failure kept as its answer's error."""
-    fit = functools.partial(fit_pair, model, device, pair, mode=mode, top_k=top_k)
+def load(device_name: str = AUTO) -> None:
+    """Load the matcher on the torch *device_name*, downloading its weights on first use, so that
+    what keeps every section from being matched is raised once, before the first."""
+    with _matcher(torch_device(device_name)):
+        pass
+
+
+def fit_pair(pair: EnginePair, *, mode: str, top_k: int, device_name: str = AUTO) -> EngineAnswer:
+    """Match one section's pair and fit the transform *mode* (``rigid``, ``affine`` or ``warp``)
+    names, from the *top_k* most confident matches. A failure is the answer's error.
+
+    Only the matching holds the device and the machine's GPU queue. The fit on the matches is CPU
+    work, so another thread's section is matched meanwhile.
+    """
+    device = torch_device(device_name)
     try:
-        return retried_on_oom(device.type == GPU_DEVICE, fit)[0]
+        with _matcher(device) as model:
+            match = functools.partial(ranked_matches, model, device, pair.target, pair.source)
+            (atlas_grid, section_grid), _ = retried_on_oom(device.type == GPU_DEVICE, match)
+        return fit_matches(pair, atlas_grid, section_grid, mode=mode, top_k=top_k)
     except ENGINE_FAILURES as error:
         return EngineAnswer(error=f"{type(error).__name__}: {error}")
 
 
-def fit_pair(
-    model: Matcher,
-    device: torch.device,
+def fit_matches(
     pair: EnginePair,
+    atlas_grid: npt.NDArray[np.float64],
+    section_grid: npt.NDArray[np.float64],
     *,
     mode: str,
     top_k: int,
 ) -> EngineAnswer:
-    """Match one section's pair and fit the transform *mode* names."""
+    """Fit the transform *mode* names to one pair's matches, most confident first
+    (:func:`~langslice.engines.spomialign_fit.matching.ranked_matches`)."""
     h, w = cast("tuple[int, int]", pair.target.shape[:2])
     to_grid = CORNER @ resize_map((w, h), (W, H))
     from_grid = np.linalg.inv(resize_map((w, h), (W, H))) @ np.linalg.inv(CORNER)
-    atlas_grid, section_grid = ranked_matches(model, device, pair.target, pair.source)
     fitted = choose_pairs(pair, atlas_grid, section_grid, from_grid, top_k=top_k)
     if len(fitted) < MIN_MATCHES:
         return EngineAnswer(

@@ -16,11 +16,13 @@ from langslice.engines import blocks
 from langslice.engines.candidates import (
     NO_MASK,
     SCRIPT_MASK,
+    candidate_planes,
+    fit_each,
     for_section,
     section_mask,
     sections_of,
 )
-from langslice.engines.devices import AUTO
+from langslice.engines.devices import AUTO, fits_on_gpu
 from langslice.engines.pixels import sample_pixels
 from langslice.engines.spomialign_fit import engine, matching
 from langslice.engines.spomialign_fit.canvas import Pair, pair_inputs
@@ -49,18 +51,33 @@ class _Ready:
     resolved: str
 
 
-def _run(mode: str, matches: int, device: str, pairs: list[Pair]) -> list[engine.EngineAnswer]:
-    """Run the engine on every section's pair in the engine service, or here without one."""
-    absent = matching.weights_missing()
+SECTIONS_AT_ONCE = 4
+"""Sections of a call worked on together on a GPU: one is matched while the others' canvases,
+fills and records are made on the CPU, which takes about twice as long as the matching. Without a
+GPU the matching is nearly all of a section's time and one section is worked on at a time."""
+
+
+def _run(mode: str, matches: int, device: str, pair: Pair) -> engine.EngineAnswer:
+    """Run the engine on one section's pair in the engine service, or here without one."""
     try:
         return executor.run(
-            engine.fit_pairs,
-            [pair.engine_pair() for pair in pairs],
+            engine.fit_pair,
+            pair.engine_pair(),
             mode=mode,
             top_k=matches,
             device_name=device,
             cost=executor.Cost(cpu=0),
         )
+    except ENGINE_FAILURES as error:
+        raise _did_not_run(error) from error
+
+
+def _load(device: str) -> None:
+    """Load the matcher where :func:`_run` will use it; ``ENGINE_UNAVAILABLE`` when its weights
+    are missing and cannot be downloaded, ``FIT_FAILED`` for any other failure."""
+    absent = matching.weights_missing()
+    try:
+        executor.run(engine.load, device, cost=executor.Cost(cpu=0))
     except ENGINE_FAILURES as error:
         missing = [name for name in matching.weights_missing() if name in absent]
         if missing:
@@ -71,10 +88,15 @@ def _run(mode: str, matches: int, device: str, pairs: list[Pair]) -> list[engine
                 + ", ".join(matching.WEIGHTS[name] for name in missing)
                 + ". Use another method, or ask the user to install it.",
             ) from error
-        first = str(error).strip().splitlines()[:1] or ["no message"]
-        raise RefusedError(
-            RefusalCode.FIT_FAILED, f"SPOmiAlign did not run: {type(error).__name__}: {first[0]}"
-        ) from error
+        raise _did_not_run(error) from error
+
+
+def _did_not_run(error: BaseException) -> RefusedError:
+    """The refusal of a run that ended in *error*."""
+    first = str(error).strip().splitlines()[:1] or ["no message"]
+    return RefusedError(
+        RefusalCode.FIT_FAILED, f"SPOmiAlign did not run: {type(error).__name__}: {first[0]}"
+    )
 
 
 def _to_native(pair: Pair, canvas_xy: np.ndarray) -> np.ndarray:
@@ -134,11 +156,8 @@ def _ready(
     atlas_window: tuple[float, float],
     max_match_shift_um: float | None,
     initial_transform: str,
-) -> _Ready | RefusedError:
-    """The section's pair, or why it cannot start."""
-    refused = _refusal(section, mode)
-    if refused is not None:
-        return refused
+) -> _Ready:
+    """The section's pair."""
     digest = digest_now(section.reach, section.reach.records.get(section.id))
     plane_image = blocks.moving_image(section, atlas_image).array
     resolved = blocks.resolved_name(section, atlas_image)
@@ -233,13 +252,38 @@ def spomialign(
     mode = engine.WARP if fit == "warp" else engine.RIGID if rigid else engine.AFFINE
     window = (float(atlas_window[0]), float(atlas_window[1]))
     shift_um = None if max_match_shift_um is None else float(max_match_shift_um)
-    ready: list[_Ready] = []
-    failed: list[Failed] = []
+    masks = {section.id: for_section(mask, section) for section in held}
+    refused: list[Failed] = []
+    able: list[Section] = []
     for section in held:
-        got = _ready(
+        refusal = _refusal(section, mode)
+        if refusal is not None:
+            refused.append(Failed(section.id, None, None, refusal))
+            continue
+        blocks.resolved_name(section, atlas_image)
+        blocks.image_reference(section, section_image)
+        section_mask(masks[section.id], section)
+        able.append(section)
+    if not able:
+        return Proposals((), tuple(refused))
+    settings = {
+        "fit": fit,
+        "rigid": bool(rigid),
+        "section_image": section_image,
+        "atlas_image": atlas_image,
+        "mask": NO_MASK if all(masks[section.id] is None for section in able) else SCRIPT_MASK,
+        "smoothness_um": float(smoothness_um),
+        "matches": int(matches),
+        "max_match_shift_um": shift_um,
+        "initial_transform": initial_transform,
+        "atlas_window": list(window),
+    }
+
+    def fitted(section: Section, _position_mm: float | None, _angles: Any) -> Proposal:
+        ready = _ready(
             section,
             mode,
-            for_section(mask, section),
+            masks[section.id],
             section_image=section_image,
             atlas_image=atlas_image,
             smoothness_um=float(smoothness_um),
@@ -247,39 +291,18 @@ def spomialign(
             max_match_shift_um=shift_um,
             initial_transform=initial_transform,
         )
-        if isinstance(got, RefusedError):
-            failed.append(Failed(section.id, None, None, got))
-        else:
-            ready.append(got)
-    if not ready:
-        return Proposals((), tuple(failed))
-    settings = {
-        "fit": fit,
-        "rigid": bool(rigid),
-        "section_image": section_image,
-        "atlas_image": atlas_image,
-        "mask": SCRIPT_MASK
-        if any(each.inputs["mask"] == SCRIPT_MASK for each in ready)
-        else NO_MASK,
-        "smoothness_um": float(smoothness_um),
-        "matches": int(matches),
-        "max_match_shift_um": shift_um,
-        "initial_transform": initial_transform,
-        "atlas_window": list(window),
-    }
-    answers = _run(mode, int(matches), device, [each.pair for each in ready])
-    made: list[Proposal] = []
-    for each, got in zip(ready, answers, strict=True):
+        got = _run(mode, int(matches), device, ready.pair)
         if got.error or got.matrix is None or (mode == engine.WARP and got.residual is None):
-            refusal = RefusedError(RefusalCode.FIT_FAILED, got.error or "no fit")
-            failed.append(Failed(each.section.id, None, None, refusal))
-            continue
-        note = f"SPOmiAlign {mode}, atlas {each.resolved}, {got.pairs} pairs"
+            raise RefusedError(RefusalCode.FIT_FAILED, got.error or "no fit")
+        note = f"SPOmiAlign {mode}, atlas {ready.resolved}, {got.pairs} pairs"
         if mode == engine.WARP:
-            made.append(_warp_proposal(each, got, note, settings, matches=int(matches)))
-        else:
-            made.append(_transform_proposal(each, got.matrix, note, section_image))
-    return Proposals(tuple(made), tuple(failed))
+            return _warp_proposal(ready, got, note, settings, matches=int(matches))
+        return _transform_proposal(ready, got.matrix, note, section_image)
+
+    _load(device)
+    at_once = SECTIONS_AT_ONCE if fits_on_gpu(device) else 1
+    made = fit_each(able, candidate_planes(None), fitted, at_once=at_once, engine="spomialign")
+    return Proposals(made.items, (*refused, *made.failed))
 
 
 def _transform_proposal(ready: _Ready, matrix: np.ndarray, note: str, image: str) -> Proposal:
