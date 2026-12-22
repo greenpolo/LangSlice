@@ -54,12 +54,15 @@ SCRIPT_OPEN = (
     "one fails, change that step, not the pipeline."
 )
 SCRIPT_SEARCHES = (
-    "- The stack searches (`stackfit.search_depths`, `search_angles`, `refine_stack`) are for "
-    "sections imaged like the atlas image, such as two-photon sections against a two-photon "
-    "template. On stained histology they do not set depths or angles: place by eye, and use "
-    "`stackfit.fit_at_planes` at a few depths, pitches or yaws only to make pictures to compare "
-    "by eye, judging the pictures, not the scores. One over the whole axis or many angles costs "
-    "sections times positions times angles on the shared GPU, half an hour or more."
+    "- The stack searches over the whole axis or many angles (`stackfit.search_depths`, "
+    "`search_angles`) place sections imaged like the atlas image, such as two-photon sections "
+    "against a two-photon template; on stained sections they did not set depths or angles "
+    "(December 2026 tests). One costs sections times positions times angles on the shared GPU, "
+    "half an hour or more. `stackfit.refine_stack` moves a placement that is already roughly "
+    "right, every section together: from agents' finished placements of five stained brains it "
+    "brought the median section nearer the curators' on four (481 to 244 um on one) in under a "
+    "minute and moved it away on one (319 to 374 um), so compare its pictures with the start's "
+    "before you write it."
 )
 SCRIPT_WAIT = (
     "- Run a long script in your shell's background mode and keep reading sections; an engine "
