@@ -17,7 +17,7 @@ PAST_RUN_LESSONS = (
     "In our experience the ends and the hardest-to-read sections are where a line goes wrong",
     "a 3-degree tilt changed a search's score an eighth as much as on two-photon",
     "places only sections imaged like that image",
-    "On stained histology they do not set depths or angles",
+    "compare its pictures with the start's before you write it",
     "comparing with neighbours is more reliable than a search over every orientation",
     "an affine shrinks the atlas onto what is left",
     "Generally a coarse mark (a whole region on one side) does as well as the lost subregions",
