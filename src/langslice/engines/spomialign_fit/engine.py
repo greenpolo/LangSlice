@@ -95,21 +95,43 @@ def load(device_name: str = AUTO) -> None:
         pass
 
 
-def fit_pair(pair: EnginePair, *, mode: str, top_k: int, device_name: str = AUTO) -> EngineAnswer:
-    """Match one section's pair and fit the transform *mode* (``rigid``, ``affine`` or ``warp``)
-    names, from the *top_k* most confident matches. A failure is the answer's error.
+def match_pair(
+    pair: EnginePair, *, top_k: int, device_name: str = AUTO
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Match one section's pair: the *top_k* most confident matches :func:`choose_pairs` keeps, as
+    their atlas ends, their section ends (each ``(n, 2)`` px of the grid, corner based) and their
+    certainty ``(n,)``, most confident first.
 
-    Only the matching holds the device and the machine's GPU queue. The fit on the matches is CPU
-    work, so another thread's section is matched meanwhile.
+    Only the matching holds the device and the machine's GPU queue.
     """
     device = torch_device(device_name)
+    with _matcher(device) as model:
+        match = functools.partial(ranked_matches, model, device, pair.target, pair.source)
+        (atlas_grid, section_grid, certainty), _ = retried_on_oom(device.type == GPU_DEVICE, match)
+    kept = choose_pairs(pair, atlas_grid, section_grid, grid_maps(pair)[1], top_k=top_k)
+    return atlas_grid[kept], section_grid[kept], certainty[kept]
+
+
+def fit_pair(pair: EnginePair, *, mode: str, top_k: int, device_name: str = AUTO) -> EngineAnswer:
+    """Match one section's pair (:func:`match_pair`) and fit the transform *mode* (``rigid``,
+    ``affine`` or ``warp``) names, from the *top_k* most confident matches. A failure is the
+    answer's error.
+
+    The fit on the matches is CPU work, so another thread's section is matched meanwhile.
+    """
     try:
-        with _matcher(device) as model:
-            match = functools.partial(ranked_matches, model, device, pair.target, pair.source)
-            (atlas_grid, section_grid), _ = retried_on_oom(device.type == GPU_DEVICE, match)
+        atlas_grid, section_grid, _ = match_pair(pair, top_k=top_k, device_name=device_name)
         return fit_matches(pair, atlas_grid, section_grid, mode=mode, top_k=top_k)
     except ENGINE_FAILURES as error:
         return EngineAnswer(error=f"{type(error).__name__}: {error}")
+
+
+def grid_maps(pair: EnginePair) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """The 3 x 3 maps between the pair's canvas px and the matcher's grid px (corner based): canvas
+    to grid, and grid to canvas."""
+    h, w = cast("tuple[int, int]", pair.target.shape[:2])
+    to_grid = CORNER @ resize_map((w, h), (W, H))
+    return to_grid, np.linalg.inv(resize_map((w, h), (W, H))) @ np.linalg.inv(CORNER)
 
 
 def fit_matches(
@@ -120,11 +142,10 @@ def fit_matches(
     mode: str,
     top_k: int,
 ) -> EngineAnswer:
-    """Fit the transform *mode* names to one pair's matches, most confident first
-    (:func:`~langslice.engines.spomialign_fit.matching.ranked_matches`)."""
+    """Fit the transform *mode* names to one pair's matches, most confident first (each end
+    ``(n, 2)`` px of the grid, as :func:`match_pair` gives them, from RoMa or from anywhere)."""
     h, w = cast("tuple[int, int]", pair.target.shape[:2])
-    to_grid = CORNER @ resize_map((w, h), (W, H))
-    from_grid = np.linalg.inv(resize_map((w, h), (W, H))) @ np.linalg.inv(CORNER)
+    to_grid, from_grid = grid_maps(pair)
     fitted = choose_pairs(pair, atlas_grid, section_grid, from_grid, top_k=top_k)
     if len(fitted) < MIN_MATCHES:
         return EngineAnswer(

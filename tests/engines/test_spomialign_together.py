@@ -29,7 +29,7 @@ class _Matching:
         self.most = 0
         self.beside = threading.Barrier(2)
 
-    def ranked(self, *_given: Any) -> tuple[np.ndarray, np.ndarray]:
+    def ranked(self, *_given: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The matches of one pair, most confident first."""
         with self.lock:
             self.inside += 1
@@ -38,7 +38,7 @@ class _Matching:
         ends = np.stack([xs.ravel(), ys.ravel()], axis=1)
         with self.lock:
             self.inside -= 1
-        return ends, ends.copy()
+        return ends, ends.copy(), np.linspace(1.0, 0.0, len(ends))
 
     def smoothed(self, *_given: Any) -> np.ndarray:
         """No displacement, once two sections' fits have met here."""

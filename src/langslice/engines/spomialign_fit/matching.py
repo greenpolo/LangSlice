@@ -90,10 +90,11 @@ def ranked_matches(
     device: torch.device,
     target: npt.NDArray[np.uint8],
     source: npt.NDArray[np.uint8],
-) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Every match of the pair, most confident first by its edge-weighted certainty: the atlas ends
-    and the section ends, each ``(n, 2)`` px of the grid (corner based); *target* and *source* are
-    uint8 RGB on one canvas.
+    and the section ends, each ``(n, 2)`` px of the grid (corner based), and that certainty
+    ``(n,)`` (RoMa's certainty weighted by the section's edges, 0 where a stronger match lies within
+    the suppression window); *target* and *source* are uint8 RGB on one canvas.
 
     RoMa's decoder compares each feature map's printed text with a device's name, so a pair prints
     nine of them; here they print at their shortest, which takes an eighth off the pair's time.
@@ -115,13 +116,14 @@ def ranked_matches(
     weighted[:, :W] = 0
     suppressed = grid_suppression(weighted)
 
-    _, order = torch.sort(suppressed.reshape(-1), descending=True)
+    ranked, order = torch.sort(suppressed.reshape(-1), descending=True)
     ends = warp.reshape(-1, 4)[order]
     atlas_grid = _grid_px(ends[:, :2])
     section_grid = _grid_px(ends[:, 2:])
     return (
         atlas_grid.cpu().numpy().astype(np.float64),
         section_grid.cpu().numpy().astype(np.float64),
+        ranked.cpu().numpy().astype(np.float64),
     )
 
 
