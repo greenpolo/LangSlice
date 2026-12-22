@@ -1188,7 +1188,10 @@ micrometres, at its own plane or another, its written transform or `initial_tran
 preprocess=(), initial_transform=None, fixed_mask=None, moving_mask=None,
 metric=None, regularizer=None, weights=None, channels=(), at=None,
 at_once=None)` orders the stages over sections and candidate planes and
-returns `Proposals`. Each slot takes your own value (an `Image`, an array, a
+returns `Proposals`. `method` is an object with `register(fixed, moving,
+...)`, a dict of them by section id, or a callable `f(section, plane)`
+returning one; anything else (a name, the class in place of an instance) is
+refused before any fit runs (`BAD_ARGUMENT`). Each slot takes your own value (an `Image`, an array, a
 `Transform`, a `SectionMask` or `AtlasMask`), a dict of them by section id,
 or a callable `f(section, plane)`. `channels=[...]` adds pairs of images the
 fit compares besides `fixed` and `moving`: each `(section_image,
