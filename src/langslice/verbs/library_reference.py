@@ -75,6 +75,8 @@ ATLAS = (
     "placement_of",
     "reslice",
     "volume",
+    "add_image",
+    "region_means",
     "sampler",
 )
 PICTURES = (
@@ -145,14 +147,17 @@ ENGINES = (
     "matched_fraction",
 )
 STACKFIT = (
+    "StackImages",
+    "StackPlacement",
+    "losses",
     "search_depths",
     "fit_at_planes",
     "search_angles",
     "refine_stack",
+    "SearchSettings",
     "DepthSearch",
     "AngleSearch",
     "CandidateFits",
-    "StackImages",
 )
 FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "proposal")
 IMAGE = ("size", "spacing", "values_at", "with_array")
@@ -212,6 +217,48 @@ proposals = [
 ]
 print(job.pictures.show(proposals[0].picture())[0].path)
 job.write(proposals)
+```
+"""
+
+
+STACK_FIT_EXAMPLE = """## Worked example: a whole stack fitted in your own code
+
+Every section's position, the stack's cutting angles and every in-plane
+affine moved together by an optimiser of your own, against an atlas image
+painted with each region's mean stain where the sections lie now. A white
+slide's tissue is dark in its image and bright in `images.stain`, so its
+means are turned over; on a dark-field section leave them as they are. The
+loss, its weights and the steps are this example's.
+
+```python
+import torch
+import langslice
+from langslice.engines import stackfit
+from langslice.engines.stackfit import losses
+
+job = langslice.open_job(r"{folder}")
+sections = sorted(job.sections, key=lambda section: section.position_mm)
+means, _counts = job.atlas.region_means(sections)
+job.atlas.add_image("painted", regions={region: 1.0 - mean for region, mean in means.items()})
+sampler = job.atlas.sampler(images=("painted",))
+images = stackfit.StackImages.read(sections, um_per_px=50.0, device=sampler.device)
+model = stackfit.StackPlacement(sections, device=sampler.device)
+optimiser = torch.optim.Adam([
+    {"params": [model.start_mm, model.spacing_mm, model.offset_mm, model.angles_deg], "lr": 0.01},
+    {"params": [model.matrix], "lr": 0.002},
+    {"params": [model.shift], "lr": 0.5},
+])
+compared = images.tissue * images.valid
+for step in range(200):
+    optimiser.zero_grad()
+    atlas = sampler(model.points(images.fit_xy))["painted"][:, None]
+    loss = (1.0 - losses.correlation(images.stain, atlas, compared)).sum()
+    loss = loss + model.drift().sum() + 10.0 * model.offset_mm.square().sum()
+    loss.backward()
+    optimiser.step()
+proposals = model.proposals()
+print(job.pictures.show(proposals[-1].picture())[0].path)
+job.write(proposals, angles=model.angles)
 ```
 """
 
@@ -316,6 +363,7 @@ def library_text(folder: str) -> str:
         "",
     ]
     lines.append(OWN_FIT_EXAMPLE.replace("{folder}", folder))
+    lines.append(STACK_FIT_EXAMPLE.replace("{folder}", folder))
     lines.append(PIECE_EXAMPLE.replace("{folder}", folder))
     return "\n".join(lines).rstrip() + "\n"
 

@@ -224,3 +224,18 @@ def test_a_refinement_starts_from_given_maps_and_refuses_sections_with_none() ->
             stackfit.refine_stack(unplaced, images, sampler, affine=maps[:2], refine=QUICK)
         assert shaped.value.code is RefusalCode.BAD_ARGUMENT
         assert "takes 3 maps" in str(shaped.value)
+
+
+def test_a_refinement_compares_the_atlas_image_the_settings_name() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = sorted(job.sections, key=lambda s: s.position_mm)
+        job.atlas.add_image("painted", regions={"root": 0.3, "CTX": 1.0})
+        sampler = job.atlas.sampler(images=("painted",), device="cpu")
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        with pytest.raises(KeyError):
+            stackfit.refine_stack(sections, images, sampler, refine=QUICK)
+        painted = replace(stackfit.SEARCH, image="painted")
+        found = stackfit.refine_stack(sections, images, sampler, settings=painted, refine=QUICK)
+        assert np.isfinite(found.totals).all()
+        assert found.totals[0] <= found.start_totals[0]

@@ -103,6 +103,10 @@ class SearchSettings:
     brain, a patch or a section an agent has already lined up keeps where it lies
     with ``"held"``; ``"brain"`` would put a hemisphere's centre on the midline.
     A section with no position yet starts on the brain's centre either way.
+
+    *image* is the atlas image :func:`default_metric` compares the stain with: the
+    template, or one of your own (``job.atlas.add_image``, such as a stain painted from
+    region values), the sampler made with it among its ``images``.
     """
 
     iterations: int = 120
@@ -121,6 +125,7 @@ class SearchSettings:
     smooth_share: float = 0.0
     smooth_um: float = 100.0
     start_from: str = "brain"
+    image: str = "template"
 
 
 SEARCH = SearchSettings()
@@ -146,15 +151,16 @@ def default_metric(sample: AtlasSample, images: PairImages) -> torch.Tensor:
     every observed pixel, whose brain-on-ground edge carries the outline; with
     the caller's tissue it is :func:`~losses.outline` on that tissue, and the
     inner contrast is read inside it. Needs a sampler made with
-    ``images=("template",)``.
+    the settings' ``image`` among its ``images`` (``"template"`` unless changed).
     """
-    template = sample["template"][:, None]
+    settings = SEARCH if images.settings is None else images.settings
+    template = sample[settings.image][:, None]
     compared = images.tissue * images.valid
     contrast = images.once(
         "template_contrast",
         lambda: losses.CorrelationReference(images.stain, compared, blurs=(1, 3), high_pass=9),
     )
-    weight = (SEARCH if images.settings is None else images.settings).template_weight
+    weight = settings.template_weight
     inner = weight * (1.0 - contrast.correlation(template))
     if images.masked:
         return losses.outline(sample.inside[:, None], images.tissue, images.background) + inner
@@ -1019,13 +1025,13 @@ def _descend(
             keep = settings.keep_shape * bent + settings.keep_scale * sized
             if default_ref is not None and view is not None:
                 if default_ref.fast_unmasked:
-                    template = sampler.image_at_grid(grid, "template")[:, None]
+                    template = sampler.image_at_grid(grid, settings.image)[:, None]
                     loss = default_ref.unmasked_loss(template, view, settings.template_weight)
                 else:
                     sample = sampler.at_grid(grid)
                     loss = default_ref.masked_loss(
                         sample.inside[:, None],
-                        sample["template"][:, None],
+                        sample[settings.image][:, None],
                         view,
                         settings.template_weight,
                     )
