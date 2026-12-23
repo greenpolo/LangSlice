@@ -1,6 +1,6 @@
 # DeepSlice as a script calls it
 
-`langslice.engines.deepslice` runs DeepSlice 1.3.0 (Carey et al. 2023, Nat Commun; the
+`langslice.engines.deepslice` runs DeepSlice 1.3.1 (Carey et al. 2023, Nat Commun; the
 `deepslice` package, a dependency of LangSlice) in LangSlice's process and returns its answer as
 proposals, not written.
 
@@ -11,8 +11,7 @@ proposals, not written.
 
 ## Install
 
-DeepSlice 1.3.0 runs its network on torch. It pins `urllib3==1.26.6`, so that is the urllib3
-LangSlice installs. `deepslice` takes `ensemble` (default true: the paper's two-network model,
+DeepSlice runs its network on torch. `deepslice` takes `ensemble` (default true: the paper's two-network model,
 DeepSlice's own default for mouse) and `long_edge` (default 3072: the long edge in pixels of the
 image written for DeepSlice; a file of that size or smaller goes in with its delivered pixels,
 DeepSlice shrinks to 299 itself) as plain keyword arguments.
