@@ -84,9 +84,8 @@ dependencies = [
     # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",
     # The engines run in LangSlice's process (langslice.engines). DeepSlice
-    # 1.3.0 runs its network on torch; it pins urllib3 1.26.6, so that is the
-    # urllib3 installed.
-    "deepslice==1.3.0",
+    # runs its network on torch.
+    "deepslice==1.3.1",
     # SPOmiAlign's matcher, RoMa: the release SPOmiAlign (commit c7f8b7a)
     # vendors, its own code unchanged (langslice.engines.spomialign_fit).
     "romatch==0.1.2",

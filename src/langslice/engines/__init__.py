@@ -28,7 +28,7 @@ The other engines are one call each, proposals back, nothing written: :func:`spo
 :func:`stalign`, :func:`stalign_3d`, :func:`stalign_plane`, :func:`emlddmm`,
 :func:`emlddmm_plane` and :func:`deepslice`; :func:`spomialign_matches` is SPOmiAlign's
 matching alone, matches back for any fit. :mod:`.stackfit` holds torch pieces for fitting a
-whole stack at once. :func:`deepslice` runs the ``deepslice`` package (DeepSlice 1.3.0).
+whole stack at once. :func:`deepslice` runs the ``deepslice`` package (DeepSlice 1.3.1).
 """
 
 from __future__ import annotations
