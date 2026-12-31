@@ -1,9 +1,9 @@
 """The job folder's public files: ``registration.json`` and each section's maps.
 
-``docs/reference/file_formats.md`` describes every field. ``state.json`` stays the
-job's one working source; what is written here is derived from it, in
-public units, for scripts and other programs, and is never read back as
-input."""
+``docs/reference/file_formats.md`` describes every field. The state files (``stack.json``
+and each section's ``section.json``) stay the job's one working source; what is written
+here is derived from them, in public units, for scripts and other programs, and is never
+read back as input."""
 
 from __future__ import annotations
 
@@ -92,7 +92,8 @@ CONVENTION = (
     "maps entry is null until they are written)."
 )
 NOTE = (
-    "Derived from state.json on every change and never read back: edit nothing "
+    "Derived from the state files (stack.json, sections/*/section.json) and never read back: "
+    "edit nothing "
     "here. Change a registration through the tools (langslice.open_job in Python, "
     "or a registration agent's MCP tools). Edited maps or label images become a "
     "registration only through a fit (see docs/reference/file_formats.md)."
@@ -137,7 +138,7 @@ def parameters(
     record: SectionRecord,
     atlas: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """The section's registration parameters in public units, as ``state.json`` holds them."""
+    """The section's registration parameters in public units, as its ``section.json`` holds them."""
     transform = record.transform
     held = applied(state, record)
     deformation: dict[str, Any] | None

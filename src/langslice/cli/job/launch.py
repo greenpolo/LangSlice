@@ -28,6 +28,7 @@ from langslice.verbs.descriptions.door_text import (
 )
 from langslice.verbs.descriptions.statement import StatementFacts, statement
 from langslice.verbs.library_reference import write_engine_notes
+from langslice.verbs.tools import SERVED
 
 if TYPE_CHECKING:
     from langslice.mcp.server import Session
@@ -56,7 +57,7 @@ def statement_facts(session: Session) -> StatementFacts:
         session.spec,
         session.state,
         session.ctx,
-        max_resolution=session.box.max_view_edge,
+        max_resolution=session.tools.run.max_view_edge,
     )
 
 
@@ -126,7 +127,7 @@ def launch_prompt(
             lines += review_lines(name, session.job.layout, session.state)
             if not untouched(session.state):
                 lines += [BRAIN_STATUS.format(name=name), status_and_notes(session.state), ""]
-        served = ["start_job", "show_stack", *first.box.names]
+        served = ["start_job", "show_stack", *SERVED]
         lines += [MCP_SERVED.format(served=f"{', '.join(served[:-1])} and {served[-1]}")]
         lines += ["", paragraph]
         if instructions.strip():

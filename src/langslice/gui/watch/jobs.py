@@ -34,12 +34,11 @@ from langslice.job.folder.layout import (
     JOB_DIRNAME,
     JOB_FILE,
     LOGS_DIR,
-    STATE_FILE,
     VIEWS_DIR,
     VIEWS_INDEX,
     held_image_folder,
 )
-from langslice.job.state_file import viewer_stack
+from langslice.job.stack_files import StackReader, stack_from_json
 from langslice.runtime.processes import process_alive
 
 POLL_S = 0.25
@@ -258,7 +257,7 @@ class JobWatcher:
         self.codex = CodexWords(session_roots(f))
         self.scripts: dict[str, dict[str, Any]] = {}
         self.alive_checked = 0.0
-        self.state = _Whole(f / STATE_FILE)
+        self.state = StackReader(f)
         self.job = _Whole(f / JOB_FILE)
         self.items: list[dict[str, Any]] = []
         self.pictures: dict[int, Picture] = {}
@@ -734,14 +733,14 @@ class JobWatcher:
         )
 
     def _rows(self) -> None:
-        """The sections table from ``state.json``."""
+        """The sections table from the job's state files."""
         data = self.state.value
         self.rows, self.stack = [], None
         if not isinstance(data, dict):
             return
         try:
             fields = cast("dict[str, Any]", data)
-            state = viewer_stack(fields)
+            state = stack_from_json(fields)
             ids = {r.id for r in state.slices}
             for row in status_rows(state):
                 key = render_key(state, row["id"]) if row["id"] in ids else None
@@ -785,7 +784,7 @@ class JobWatcher:
                 )
 
     def peek(self) -> None:
-        """Read only ``job.json`` and ``state.json``, without tailing the logs."""
+        """Read only ``job.json`` and the state files, without tailing the logs."""
         with self._lock:
             self.job.read()
             if self.state.read():
@@ -802,11 +801,10 @@ class JobWatcher:
 
     def last_change(self) -> float:
         """When any of the job's files last changed (seconds since the epoch)."""
-        latest = 0.0
+        latest = self.state.changed_at()
         for path in (
             self.events.path,
             self.views.path,
-            self.state.path,
             self.job.path,
         ):
             try:
@@ -825,7 +823,7 @@ class JobWatcher:
     def progress(self) -> dict[str, int]:
         """How far the registration is, in sections: ``sections``, ``placed``, ``aligned``,
         ``warped`` and ``checked`` (shown in a picture the agent looked at). It reads
-        ``state.json`` only, never the agent's logs or transcript, so listing every job stays
+        the state files only, never the agent's logs or transcript, so listing every job stays
         cheap; what the agent looked at counts as of the job's last poll."""
         with self._lock:
             if self.rows_stale:

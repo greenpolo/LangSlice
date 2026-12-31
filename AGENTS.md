@@ -24,9 +24,9 @@ names).
 | Package | Role |
 |---|---|
 | `core/` | the science and the stack's shapes: `stack/` (the stack, its sections and the stored deformation records), `geometry/` (images, transforms, fields, the arithmetic of fits), `atlas/`, section files and renders, pictures, maps; `refusal.py` |
-| `job/` | the `Job` and its folder: state, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
+| `job/` | the `Job` and its folder: state, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
 | `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`deepslice_fit/`, `spomialign_fit/`, each named apart from its call); what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
-| `verbs/` | every agent tool, one module each (`<tool>_tool` over a `Run`); the run's tools built over its job (`build.py`, `jobs.py`), the call pipeline (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `open_job`, `create_job`) |
+| `verbs/` | every agent tool, one module each (a function of a `Run`, its docstring its description); the tools, the ones MCP serves and the wrapper every call goes through (`tools.py`), opening a job (`jobs.py`), the job statement (`descriptions/`), lean replies, the call log and the job folder's reference card; the script door (`handle.py`: `open_job`, `create_job`) |
 | `mcp/`, `gui/` | the ways in: the MCP server and the LangSlice window |
 | `cli/` | the `langslice` command: `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
 | `runtime/` | the machine's CPU and GPU slots (`slots.py`), where a task runs: the engine service, threads or worker processes (`executor.py`), machine facts, the monitor, file writes; imports nothing of LangSlice's |
@@ -58,19 +58,24 @@ connector skills' generator.
   instructions, sentences of the job statement with their reason (a task
   left out, `JobSpec.facts`, a project's instructions). Nonlinear needs a
   linear placement first.
-- A tool is one row of `job/settings/tool_table.py`; every run has every tool.
+- A tool is one function in `verbs/` and one row of `verbs/tools.py`'s `TOOLS`;
+  every run has every tool. MCP serves only the tools that read; every write
+  is a script's.
   There is no text macro language and no `tool:option` switch.
 - A script (`langslice.open_job`) reads the job through `job.atlas`,
   `job.sections` and `job.section(name)`, makes changes as `Registration`s
   (from a section) and writes job state only through `job.write`,
   `job.add_image` and `job.add_layer`.
-- A write sets the state's fields and saves `state.json` once, as the
-  outermost `Job.writing` block ends; there is no history or undo.
+- A write sets the state's fields and saves the files of what it changed
+  (`stack.json` and one `sections/<name>/section.json` per section,
+  `job/stack_files.py`) once, as the outermost `Job.writing` block ends; there
+  is no history, undo or folder lock. A folder made by 0.3 holds `state.json`,
+  read once and never deleted.
   `registration.json` (written at submit and by `export_maps`), pictures and
   maps are derived from it and never read back. A write that replaces a
   section's deformation deletes the replaced record unless a review snapshot
   names it; opening a job folder deletes nothing.
-- A refusal is `RefusedError(code, message, **facts)` with one of the nine
+- A refusal is `RefusedError(code, message, **facts)` with one of the eight
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
   says what to do next.
 - Positions are atlas millimetres from the anterior edge of the volume; axis

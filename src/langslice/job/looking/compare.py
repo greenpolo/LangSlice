@@ -21,7 +21,7 @@ from langslice.core.pictures import look as looks
 from langslice.core.pictures.options import Look
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.folder.records import SNAPSHOT, review_dir
-from langslice.job.state_file import stack_from_json, stack_to_json
+from langslice.job.stack_files import stack_from_json, stack_to_json
 from langslice.runtime.files import write_json_atomic
 
 if TYPE_CHECKING:

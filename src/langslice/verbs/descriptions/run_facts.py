@@ -24,7 +24,6 @@ from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.settings.spec import JobSpec
-from langslice.verbs.descriptions.looking import CELL_FIT_WORDS
 
 Channels = list[str] | dict[str, list[str]]
 
@@ -47,6 +46,15 @@ STARTING_ANGLES = (
     "- Cutting angles: pitch {pitch:.2f} deg, yaw {yaw:.2f} deg, a starting "
     "setting, not a measurement of this brain."
 )
+
+
+CELL_FIT_WORDS = (
+    " A fit reads it by name: `langslice.register`'s fixed (a list of names is stacked as "
+    "channels, beside a stain) or section_image of `langslice.engines.spomialign`. One image "
+    "per channel keeps channels apart; one image of several weighted channels is one blended "
+    "image."
+)
+"""How the engines take an image made from cells."""
 
 
 def mixed_angles() -> str:

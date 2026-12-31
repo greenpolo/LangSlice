@@ -161,9 +161,9 @@ class Writes:
 
     @contextlib.contextmanager
     def writing(self) -> Iterator[Self]:
-        """Hold the job's write lock around several writes: ``state.json`` is saved once, as the
-        block ends. A long computation runs first and applies inside: a registration whose section
-        changed since its digest is refused.
+        """Hold the job's write block around several writes: the state files they change are
+        saved once, as the block ends. A long computation runs first and applies inside: a
+        registration whose section changed since its digest is refused.
         """
         job = self._run.job
         call = self._call

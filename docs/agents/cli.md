@@ -157,7 +157,7 @@ next (an unknown argument's message ends with the command's usage).
 |---|---|
 | 0 | Successful call |
 | 2 | Invalid command, arguments, section or job path |
-| 3 | Job refusal or write-lock timeout |
+| 3 | Job refusal |
 | 4 | Internal error |
 
 A coding agent that writes its own method (an affine, a displacement field, an
@@ -202,7 +202,7 @@ names (its `langslice job FOLDER ...` commands, `open_job(...)` calls and MCP
 copies the transcript into each one's `trace/<harness>_<session id>.jsonl`,
 inline image data replaced by its size.
 When the transcript submitted the job (a `submit` command, call or MCP tool
-call), or the job's own `state.json` says it is submitted (a submit the
+call), or the job's own `stack.json` says it is submitted (a submit the
 transcript does not show: one made in a script, or through a shell variable),
 the job's `env/` is removed (its package list kept).
 

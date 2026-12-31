@@ -32,8 +32,8 @@ Where everything is:
   takes from the library (``langslice.gpu_turn``, ``langslice.map_folds``,
   ``langslice.retried_on_oom`` ...) and the refusal a call raises
   (``langslice.RefusedError``, ``langslice.RefusalCode``).
-- The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,
-  the rest is derived) and its coordinates.
+- The job folder's ``AGENTS.md``: its files (``stack.json`` and each
+  section's ``section.json`` are the truth, the rest is derived) and its coordinates.
 
 Each name is loaded on first use, so ``import langslice`` stays light:
 ``langslice.engines`` is there without an import of its own, and

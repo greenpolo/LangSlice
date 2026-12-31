@@ -14,7 +14,6 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.refusal import FAILED_STATUSES, RefusalCode, RefusedError
 from langslice.job.atlas import Atlas
 from langslice.job.pictures import Pictures
 from langslice.job.registration import Registration
@@ -24,6 +23,7 @@ from langslice.job.settings.spec import JobSpec
 from langslice.job.writes import WriteResult, Writes
 from langslice.verbs.jobs import Opened, open_folder
 from langslice.verbs.replies import Reply, library_reply
+from langslice.verbs.tools import TOOLS
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
@@ -124,8 +124,8 @@ class JobHandle:
 
     @property
     def verbs(self) -> list[str]:
-        """The job's verbs, in registry order."""
-        return self._opened.listed_verbs()
+        """The job's tools, in the order :data:`~langslice.verbs.tools.TOOLS` lists them."""
+        return list(TOOLS)
 
     def _held(self) -> tuple[Reach, Atlas, Writes, Pictures]:
         """The job's sections, atlas, writes and pictures as a script reaches them, made once."""
@@ -198,7 +198,7 @@ class JobHandle:
         return self._held()[2].write(registrations, angles=angles)
 
     def writing(self) -> AbstractContextManager[Writes]:
-        """``with job.writing():`` holds the lock across the writes inside."""
+        """``with job.writing():`` makes the writes inside one save, as the block ends."""
         return self._held()[2].writing()
 
     def add_image(self, section: object, name: str, array: Any, note: str = "") -> dict[str, Any]:
@@ -319,50 +319,36 @@ def _named(value: Any) -> Any:
     return value
 
 
-def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
-    """*tool* as a handle method: sections as filenames, pictures flushed, a script's reply; a
-    refused call raises its ``RefusedError``."""
+def _method(opened: Opened, name: str) -> Callable[..., Reply]:
+    """Tool *name* as a handle method: sections as filenames, pictures flushed, a script's reply;
+    a refused call raises its ``RefusedError``."""
 
     job = opened.job
+    tools = opened.tools()
 
-    @functools.wraps(tool)
+    @functools.wraps(TOOLS[name].declared())
     def method(*args: Any, **kwargs: Any) -> Reply:
-        reply = tool(
+        reply = tools.call(
+            name,
             *(_named(value) for value in args),
-            **{name: _named(value) for name, value in kwargs.items()},
+            **{key: _named(value) for key, value in kwargs.items()},
         )
         job.views.flush()
-        if isinstance(reply, Mapping) and reply.get("status") in FAILED_STATUSES:
-            code = str(reply.get("error") or RefusalCode.INTERNAL)
-            facts = {key: value for key, value in reply.items() if key != "error"}
-            raise RefusedError(code, **facts)
         return library_reply(job, reply)
 
     return method
 
 
-def tool_index(tools: Mapping[str, Callable[..., Any]], groups: Mapping[str, str]) -> str:
-    """The tail of ``help(job)``: the tools grouped as the hosts list them, first line each."""
-    from langslice.core.tool_kinds import GROUPS
-
+def tool_index() -> str:
+    """The tail of ``help(job)``: the tools, first line each."""
     lines = ["This job's tools:"]
-    for group in (*GROUPS, ""):
-        names = [name for name in tools if groups.get(name, "") == group]
-        if not names:
-            continue
-        lines.append(f"\n{group or 'Other'}:")
-        for name in names:
-            first = (inspect.getdoc(tools[name]) or "").split("\n", 1)[0].strip()
-            lines.append(f"- {name}: {first}")
+    lines += [f"- {name}: {tool.summary}" for name, tool in TOOLS.items()]
     return "\n".join(lines)
 
 
 def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHandle:
     """A :class:`JobHandle` of a class made for this job, its tools methods listed in its help."""
-    from langslice.job.settings.tool_table import TOOLS
-
-    tools = {tool.__name__: _method(opened, tool) for tool in opened.tools().tools}
-    groups = {name: verb.group for name, verb in TOOLS.items()}
+    tools = {name: _method(opened, name) for name in TOOLS}
     own_names = sorted(name for name in tools if name in vars(JobHandle))
     if own_names:
         raise ValueError(
@@ -374,7 +360,7 @@ def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHan
         JobHandle.__name__,
         (JobHandle,),
         {
-            "__doc__": f"{guide}\n\n{tool_index(tools, groups)}\n",
+            "__doc__": f"{guide}\n\n{tool_index()}\n",
             "__module__": JobHandle.__module__,
             **{name: staticmethod(method) for name, method in tools.items()},
         },

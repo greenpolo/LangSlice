@@ -1,5 +1,5 @@
-"""The laws of the job folder's lock and the machine's GPU queue that past
-fixes restored, on drawn schedules of threads.
+"""The laws of a job's state gate and files and the machine's GPU queue that
+past fixes restored, on drawn schedules of threads.
 
 Each test starts its threads, lets them go one at a time in a drawn order
 and names the fix whose bug it would have caught. The GPU queue stands on
@@ -18,24 +18,22 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 import langslice
-import langslice.job.job as job_module
 from langslice.core.refusal import RefusedError
-from langslice.job.folder.lock import FolderLock, JobBusy
+from langslice.job.folder.layout import JobLayout
+from langslice.job.gate import StateGate
+from langslice.job.stack_files import STACK_FILE, file_stamp, section_file
 from langslice.runtime import slots
 from langslice.verbs.handle import opened_behind
 from tests.slab_job import POSITIONS, counted_saves, registered, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
-BUSY = "BUSY"
 STALE_INPUT = "STALE_INPUT"
 WAIT_S = 20.0
-SHORT_TIMEOUT_S = 0.1
 QUICK_POLL_S = 0.002
 FEW = settings(max_examples=8, deadline=None, suppress_health_check=list(HealthCheck))
 SOME = settings(max_examples=20, deadline=None, suppress_health_check=list(HealthCheck))
@@ -154,50 +152,44 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
         assert not together.broken
 
 
-writers = st.lists(
-    st.tuples(st.integers(0, 1), st.integers(1, 3), st.booleans()), min_size=2, max_size=5
-)
+writers = st.lists(st.tuples(st.integers(1, 3), st.booleans()), min_size=2, max_size=5)
 
 
 @SOME
 @given(writers)
-def test_the_job_lock_lets_one_writer_in(plans: list[tuple[int, int, bool]]) -> None:
-    """c9e86d07 and 1971c052: of the threads that write through two handles
-    on one job folder, one is inside at a time, however deep it holds the
-    lock and whether or not it was reading first; while it is inside, a
-    caller that will not wait is told so at once, on either handle."""
+def test_the_gate_lets_one_writer_in(plans: list[tuple[int, bool]]) -> None:
+    """c9e86d07 and 1971c052: of the threads that write one job's state, one
+    is inside at a time, however deep it holds the gate and whether or not it
+    was reading first; while it is inside, a caller that will not wait is
+    told so at once."""
     crowd = Crowd()
     leave = [threading.Event() for _ in plans]
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
-        handles = [FolderLock(Path(root)), FolderLock(Path(root))]
+    gate = StateGate()
 
-        def write(who: int) -> None:
-            handle, depth, reads_first = plans[who]
-            lock = handles[handle]
-            with ExitStack() as held:
-                if reads_first:
-                    held.enter_context(lock.shared())
-                for _ in range(depth):
-                    held.enter_context(lock.held())
-                assert lock.held_here()
-                crowd.enter(who)
-                leave[who].wait(WAIT_S)
-                crowd.leave(who)
-            assert not lock.held_here()
+    def write(who: int) -> None:
+        depth, reads_first = plans[who]
+        with ExitStack() as held:
+            if reads_first:
+                held.enter_context(gate.shared())
+            for _ in range(depth):
+                held.enter_context(gate.held())
+            assert gate.held_here()
+            crowd.enter(who)
+            leave[who].wait(WAIT_S)
+            crowd.leave(who)
+        assert not gate.held_here()
 
-        threads = started([lambda who=who: write(who) for who in range(len(plans))])
-        for _ in plans:
-            assert crowd.settles_at(1)
-            for lock in handles:
-                with lock.held_if_free() as free:
-                    assert free is False
-            (goes,) = tuple(crowd.inside)
-            leave[goes].set()
-            assert finished(threads[goes])
-        assert crowd.most == 1
-        for lock in handles:
-            with lock.held_if_free() as free:
-                assert free is True
+    threads = started([lambda who=who: write(who) for who in range(len(plans))])
+    for _ in plans:
+        assert crowd.settles_at(1)
+        with gate.alone_if_free() as alone:
+            assert alone is False
+        (goes,) = tuple(crowd.inside)
+        leave[goes].set()
+        assert finished(threads[goes])
+    assert crowd.most == 1
+    with gate.alone_if_free() as alone:
+        assert alone is True
 
 
 @SOME
@@ -205,59 +197,32 @@ def test_the_job_lock_lets_one_writer_in(plans: list[tuple[int, int, bool]]) -> 
 def test_reads_run_side_by_side_and_keep_a_writer_out(readers: int, depth: int) -> None:
     """c9e86d07: the reads of one turn are inside together, however deep
     each reads, a caller that will not wait cannot write beside them, and
-    the lock is free once the last has left."""
+    the gate is free once the last has left."""
     together = threading.Barrier(readers + 1)
     leave = threading.Event()
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
-        lock = FolderLock(Path(root))
+    gate = StateGate()
 
-        def read() -> None:
-            with ExitStack() as held:
-                for _ in range(depth):
-                    held.enter_context(lock.shared())
-                together.wait(WAIT_S)
-                leave.wait(WAIT_S)
-
-        threads = started([read] * readers)
-        together.wait(WAIT_S)
-        with lock.alone_if_free() as alone:
-            assert alone is False
-        with lock.held_if_free() as free:
-            assert free is False
-        leave.set()
-        assert all(finished(thread) for thread in threads)
-        with lock.held_if_free() as free:
-            assert free is True
-
-
-@SOME
-@given(st.integers(min_value=1, max_value=3), st.integers(min_value=1, max_value=3))
-def test_a_writer_that_waits_too_long_gives_up_holding_nothing(depth: int, tries: int) -> None:
-    """1971c052: a writer that cannot get the folder's lock in its time is
-    told the job is busy, holds nothing afterwards, and gets the lock once
-    the other writer has gone."""
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
-        holder = FolderLock(Path(root))
-        waiter = FolderLock(Path(root), timeout=SHORT_TIMEOUT_S / 4)
+    def read() -> None:
         with ExitStack() as held:
             for _ in range(depth):
-                held.enter_context(holder.held())
-            for _ in range(tries):
-                with pytest.raises(JobBusy), waiter.held():
-                    raise AssertionError("two writers hold the job folder")
-                assert not waiter.held_here()
-                with waiter.alone_if_free() as alone:
-                    assert alone is True
-        with waiter.held():
-            assert waiter.held_here()
-            with holder.held_if_free() as free:
-                assert free is False
+                held.enter_context(gate.shared())
+            together.wait(WAIT_S)
+            leave.wait(WAIT_S)
+
+    threads = started([read] * readers)
+    together.wait(WAIT_S)
+    with gate.alone_if_free() as alone:
+        assert alone is False
+    leave.set()
+    assert all(finished(thread) for thread in threads)
+    with gate.alone_if_free() as alone:
+        assert alone is True
 
 
 def saved(job: Any) -> dict[str, bytes]:
-    """The job's files as they are on disk: its state and every section's files."""
+    """The job's files as they are on disk: its stack file and every section's files."""
     folder = Path(job.folder)
-    names = ["state.json"]
+    names = [STACK_FILE]
     names += [path.relative_to(folder).as_posix() for path in folder.glob("sections/**/*")]
     return {name: Path(folder, name).read_bytes() for name in names if Path(folder, name).is_file()}
 
@@ -276,8 +241,6 @@ def answer(write: Callable[[], Any]) -> dict[str, Any]:
     """A script write's answer as a tool's: ``status`` and, refused, ``error``."""
     try:
         result = write()
-    except JobBusy:
-        return {"status": "error", "error": BUSY}
     except RefusedError as refusal:
         return refusal.payload()
     refused = next((str(row["error"]) for row in result.rows if "error" in row), None)
@@ -305,49 +268,42 @@ def write(job: Any, step: tuple[Any, ...]) -> dict[str, Any]:
         return refusal.payload()
 
 
-@contextmanager
-def impatient_job(**kwargs: Any) -> Iterator[Any]:
-    """A slab job whose writers wait a moment for the folder's lock,
-    not five minutes."""
-
-    def lock(folder: Path) -> FolderLock:
-        return FolderLock(folder, timeout=SHORT_TIMEOUT_S)
-
-    with mock.patch.object(job_module, "FolderLock", lock), slab_job(**kwargs) as job:
-        yield job
+def state_stamps(job: Any) -> dict[str, Any]:
+    """Each state file's identity on disk, by its path in the job folder."""
+    folder = Path(job.folder)
+    layout = JobLayout(folder)
+    paths = [folder / STACK_FILE, *(section_file(layout, name) for name in SECTIONS)]
+    return {path.relative_to(folder).as_posix(): file_stamp(path) for path in paths}
 
 
 @FEW
-@given(st.lists(writes, min_size=1, max_size=3))
-def test_a_write_that_cannot_get_the_lock_is_refused_busy_and_changes_nothing(
-    script: list[tuple[Any, ...]],
-) -> None:
-    """1971c052 and b350f13f: while another writer holds the job folder's
-    lock past a write's patience, the write is answered BUSY and nothing on
-    disk changes, a read still answers, and the same write goes through once
-    the lock is free."""
-    with impatient_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
-        elsewhere = FolderLock(Path(job.folder))
-        before = saved(job)
-        with elsewhere.held():
-            for step in script:
-                reply = write(job, step)
-                assert reply["status"] != OK and reply["error"] == BUSY, reply
-                assert job.status()["status"] == OK
-            assert saved(job) == before
+@given(st.lists(writes, min_size=1, max_size=4))
+def test_a_save_writes_only_the_files_of_what_it_changed(script: list[tuple[Any, ...]]) -> None:
+    """A write saves the file of each section it changed and no other state
+    file, so a process that writes one section never puts back its older copy
+    of another process's sections."""
+    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
+        layout = JobLayout(Path(job.folder))
         for step in script:
-            reply = write(job, step)
-            assert reply["status"] == OK, reply
+            before, rows_before = state_stamps(job), registered(job)["sections"]
+            assert write(job, step)["status"] == OK
+            after, rows_after = state_stamps(job), registered(job)["sections"]
+            moved = {
+                section_file(layout, old["id"]).relative_to(layout.folder).as_posix()
+                for old, new in zip(rows_before, rows_after, strict=True)
+                if old != new
+            }
+            assert {name for name in after if after[name] != before[name]} == moved
 
 
 @FEW
 @given(st.lists(st.tuples(section_names, places), min_size=1, max_size=4))
-def test_a_read_answers_while_another_writer_holds_the_lock(
+def test_a_read_answers_while_another_handle_is_in_its_write_block(
     moves: list[tuple[str, float]],
 ) -> None:
-    """b350f13f: a read never waits for another writer of the job folder:
-    it answers at once with the job as that writer last saved it, which is
-    before the writer's block of writes, saved once as the block ends."""
+    """b350f13f: a read never waits for another handle's writes: it answers
+    at once with the job as that handle last saved it, which is before the
+    handle's block of writes, saved once as the block ends."""
     with (
         slab_job(positions=POSITIONS, tasks=["position", "transform"]) as first,
         langslice.open_job(first.folder) as second,
@@ -425,8 +381,8 @@ meanwhile = st.lists(writes, max_size=4)
 def test_a_result_computed_from_a_changed_section_is_refused_stale(
     section: str, script: list[tuple[Any, ...]]
 ) -> None:
-    """da532b58 and c9e86d07: a long tool computes outside the lock from
-    what it read; when it comes to apply, its result is written exactly when
+    """da532b58 and c9e86d07: a long tool computes outside its write block
+    from what it read; when it comes to apply, its result is written exactly when
     the section still is what it was read as, whatever else was written
     meanwhile, and refused STALE_INPUT with nothing written when it is not."""
     with (

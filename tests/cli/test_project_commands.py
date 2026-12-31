@@ -40,7 +40,7 @@ def test_the_main_agent_builds_and_prepares_a_project(tmp_path: Path) -> None:
     assert project.programs == ["codex"]
     prepared = _result(call(folder, "prepare", [], atlas_loader=lambda _name: AllenSlab()))
     assert prepared["brains"]["F1"]["sections"] == 3 and prepared["failed"] == {}
-    assert (Path(folder) / "brains" / "F1" / "state.json").is_file()
+    assert (Path(folder) / "brains" / "F1" / "stack.json").is_file()
 
 
 def test_a_brain_prepared_before_its_pixel_size_is_remade_until_it_holds_work(

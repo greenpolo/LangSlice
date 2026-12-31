@@ -89,7 +89,7 @@ register the job in /data/M04".
 - `register` starts with `start_job(image_folder=<folder>)`, named in its
   launch message (which holds LangSlice's job statement), reads every
   `show_stack` page (the opening pictures, carried in the tool replies) and
-  finishes with `submit`.
+  finishes with `job.submit(...)` in a script.
 - Its launch message has a paragraph on scripts: the job's own Python (made by `launch`), how to install a package
   into it and how a script opens the job
   ([`docs/agents/cli.md`](../../docs/agents/cli.md)). `AGENTS.md` in the job folder

@@ -207,12 +207,11 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
 
 
 def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
-    from langslice.verbs.descriptions.render import declaration
+    from langslice.verbs.tools import TOOLS
 
-    looked = declaration("look")
-    assert "pictures are numbered" in looked.doc
-    assert "<1 brightens" in declaration("make_image").doc
-    assert "take effect on the next fit" in declaration("mark_damage").doc
+    assert "pictures are numbered" in TOOLS["look"].doc
+    assert "<1 brightens" in TOOLS["make_image"].doc
+    assert "take effect on the next fit" in TOOLS["mark_damage"].doc
 
 
 def test_a_position_past_the_atlas_is_clamped_and_the_reply_says_from_where() -> None:

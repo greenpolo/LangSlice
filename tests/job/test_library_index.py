@@ -19,9 +19,9 @@ from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
 from langslice.job.registration import Registration
 from langslice.job.section import Section
-from langslice.job.settings.tool_table import TOOLS
 from langslice.job.writes import Writes
 from langslice.verbs.handle import JobHandle
+from langslice.verbs.tools import TOOLS
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 SCRIPT_CLASSES = (

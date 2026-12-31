@@ -100,7 +100,7 @@ Motion) by `npx vite build` into `static/index.html`, `ui.js`, `ui.css` and
 
 The window is a page served by `langslice gui` on `127.0.0.1` under a random
 address, reachable only from this computer. The agent viewer watches the job folder's files
-(`logs/events.jsonl`, `views.jsonl`, `state.json`,
+(`logs/events.jsonl`, `views.jsonl`, `stack.json` and the sections' `section.json`,
 `job.json`, and a coding agent's live transcript; see
 [file formats](../reference/file_formats.md)) four times a second while a page looks at the
 job, and serves only the folders it lists. The sections' pictures and their

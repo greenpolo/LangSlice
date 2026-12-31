@@ -144,10 +144,6 @@ def overlay_without_warp(job: Any, reply: dict[str, Any]) -> None:
     assert job.pictures.saved(reply["pictures"][0]["id"]).path.is_file()
 
 
-def overlay_of_registration(job: Any, reply: dict[str, Any]) -> None:
-    assert reply["pictures"] and job.pictures.saved(reply["pictures"][0]["id"]).path.is_file()
-
-
 def no_comments(job: Any, reply: dict[str, Any]) -> None:
     assert reply["comments"] == [] and reply["open"] == 0
 
@@ -158,11 +154,6 @@ def after_fits() -> list[Call]:
             "look",
             {"mode": "overlay", "sections": [FIRST], "warp": "none"},
             overlay_without_warp,
-        ),
-        (
-            "look",
-            {"mode": "overlay", "sections": [FIRST], "registrations": {FIRST: 1}},
-            overlay_of_registration,
         ),
         ("review_comments", {}, no_comments),
         ("export_maps", {"sections": [FIRST]}, files_written),

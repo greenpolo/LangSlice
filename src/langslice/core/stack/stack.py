@@ -1,4 +1,4 @@
-"""The stack state: the checkpoint, the result, and what every tool writes.
+"""The stack state: what the state files hold, the result, and what every tool writes.
 
 One object, one JSON shape, three uses. Corrections are data: ``flip``,
 ``rotation_deg`` and ``index_corrected`` describe a view over the discovered
@@ -54,9 +54,8 @@ def initial_positions(
 class Stack(Shape):
     """Hold the whole stack: its inputs, its sections and run bookkeeping.
 
-    Mutable: the job's live state, written under the job folder's lock and
-    refilled in place (:meth:`replace_with`) when another writer's state is read, since the
-    tools of a run share one stack object.
+    Mutable: the job's live state, written in the job's write block; the tools of a run
+    share one stack object, so another process's saves are read into it in place.
 
     Parameters
     ----------
