@@ -77,28 +77,6 @@ def displacement_in(field_mm: np.ndarray, footprint: np.ndarray) -> np.ndarray:
     )
 
 
-def map_folds(xy: np.ndarray, mask: np.ndarray | None = None) -> dict[str, float]:
-    """How a map *xy* ``(H, W, 2)`` (each pixel's point anywhere, such as a
-    deformation's native atlas pixels) folds: ``fold_fraction``, the share of
-    pixels (of *mask*'s, when given) where the map turns over (its Jacobian
-    determinant is 0 or less, the measure a deformation's record keeps), and
-    ``min_area_ratio`` / ``max_area_ratio``, the least and most a pixel's
-    area changes against the map's median pixel."""
-    values = np.asarray(xy, dtype=np.float64)
-    dx_dy, dx_dx = np.gradient(values[..., 0])
-    dy_dy, dy_dx = np.gradient(values[..., 1])
-    determinant = dx_dx * dy_dy - dx_dy * dy_dx
-    held = determinant if mask is None else determinant[np.asarray(mask, dtype=bool)]
-    if held.size == 0:
-        return {"fold_fraction": 0.0, "min_area_ratio": 1.0, "max_area_ratio": 1.0}
-    typical = float(np.median(np.abs(held))) or 1.0
-    return {
-        "fold_fraction": float(np.mean(held <= 0)),
-        "min_area_ratio": float(held.min() / typical),
-        "max_area_ratio": float(held.max() / typical),
-    }
-
-
 @dataclass(frozen=True)
 class DisplacementReport:
     """The largest and median displacement over the tissue, the tissue's extent, and the limits

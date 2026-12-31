@@ -13,13 +13,13 @@ import logging
 import os
 import re
 import sys
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager, redirect_stdout, suppress
 from dataclasses import dataclass, field
 from functools import partial
 from io import FileIO, TextIOWrapper
 from pathlib import Path
-from typing import Annotated, Any, BinaryIO
+from typing import Annotated, Any, BinaryIO, cast
 
 import anyio
 from anyio import to_thread
@@ -96,7 +96,8 @@ def _parsed(value: object) -> object:
         except json.JSONDecodeError:
             return value
     if isinstance(value, dict):
-        return {k: v for k, v in value.items() if v is not None}
+        given = cast("dict[str, object]", value)
+        return {k: v for k, v in given.items() if v is not None}
     return value
 
 
@@ -137,7 +138,7 @@ class PageArguments(BaseModel):
     brain: str = ""
 
 
-def _untitled(schema: object) -> Any:
+def _untitled(schema: JsonValue) -> JsonValue:
     if isinstance(schema, dict):
         return {k: _untitled(v) for k, v in schema.items() if k != "title"}
     return [_untitled(v) for v in schema] if isinstance(schema, list) else schema
@@ -145,6 +146,7 @@ def _untitled(schema: object) -> Any:
 
 def _listed(name: str, description: str, model: type[BaseModel], read_only: bool | None) -> Tool:
     schema = _untitled(model.model_json_schema())
+    assert isinstance(schema, dict)
     schema.pop("additionalProperties", None)
     schema.pop("description", None)
     hint = None if read_only is None else ToolAnnotations(readOnlyHint=read_only)
@@ -239,9 +241,10 @@ class ToolFailed(Exception):
 def _shortened(value: object, names: Mapping[str, str]) -> JsonValue:
     """*value* as JSON the agent reads: each filename its short name, numbers rounded."""
     if isinstance(value, dict):
-        return {names.get(str(k), str(k)): _shortened(v, names) for k, v in value.items()}
+        given = cast("dict[object, object]", value)
+        return {names.get(str(k), str(k)): _shortened(v, names) for k, v in given.items()}
     if isinstance(value, (list, tuple)):
-        return [_shortened(item, names) for item in value]
+        return [_shortened(item, names) for item in cast("Sequence[object]", value)]
     if isinstance(value, str):
         return names.get(value, value)
     if isinstance(value, float):
@@ -266,7 +269,7 @@ def agent_row(row: StatusRow) -> dict[str, JsonValue]:
     deformation by kind only (the overlay shows whether it sits right)."""
     angles, transform = row["cutting_angles_deg"], row["transform"]
     deformation, landmarks = row["deformation"], row["landmarks"]
-    regions = list(row["damaged_regions"])
+    regions: list[JsonValue] = list(row["damaged_regions"])
     shown: dict[str, JsonValue] = {
         "id": row["id"],
         "position_mm": row["position_mm"],

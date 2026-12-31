@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from filelock import FileLock
+from pydantic import JsonValue
 
 from langslice.cli.job.envelope import Envelope, Failed, Ok, emit, invalid
 from langslice.job import library_copy
@@ -150,6 +151,9 @@ def python(folder: str, rest: list[str]) -> int:
     sys.stderr.flush()
     started = time.perf_counter()
     code = subprocess.call([str(python_of(env_dir(layout))), *rest], stdin=None)
-    outcome = {"exit": code, "seconds": round(time.perf_counter() - started, 3)}
+    outcome: dict[str, JsonValue] = {
+        "exit": code,
+        "seconds": round(time.perf_counter() - started, 3),
+    }
     layout.log(CliCall(door="cli", tool="python", args=tuple(rest), outcome=outcome))
     return code

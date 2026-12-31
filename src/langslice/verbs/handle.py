@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, cast
 
 from pydantic import ConfigDict, JsonValue, with_config
 from typing_extensions import TypedDict
@@ -313,7 +313,7 @@ class JobHandle:
             "atlas_opacity": atlas_opacity,
             "warp": warp,
             "depth": depth,
-            "cutting_angles": None if cutting_angles is None else dict(cutting_angles),
+            "cutting_angles": cast("dict[str, JsonValue] | None", cutting_angles),
             "zoom": [float(value) for value in zoom],
             "region": region.strip(),
         }

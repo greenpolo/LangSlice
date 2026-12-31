@@ -7,7 +7,6 @@ import pytest
 import torch
 
 from langslice.core.refusal import RefusedError
-from langslice.core.stack.deformable_record import map_folds
 from langslice.runtime.slots import gpu_turn, on_gpu
 from tests.allen_slab import STR
 from tests.refusals import refused
@@ -49,15 +48,6 @@ def test_sheets_page_any_number_of_pictures() -> None:
         pages = job.pictures.sheets(tiles, per_sheet=12)
         assert len(pages) == 3
         assert "page 3 of 3" in pages[-1].caption
-
-
-def test_a_map_that_turns_over_is_counted() -> None:
-    y, x = np.mgrid[0:10, 0:10].astype(np.float64)
-    smooth = np.stack([x * 2.0, y], axis=-1)
-    assert map_folds(smooth)["fold_fraction"] == 0.0
-    folded = smooth.copy()
-    folded[:, 5:, 0] = 20.0 - folded[:, 5:, 0]
-    assert map_folds(folded)["fold_fraction"] > 0.3
 
 
 @pytest.mark.slow

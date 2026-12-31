@@ -123,7 +123,7 @@ def result_blocks(
             continue
         held = _decoded(delivered)
         recipe = resized_recipe(old.recipe, picture.image.size, held.size)
-        noted = {"transport_source_picture": old.seq}
+        noted: dict[str, JsonValue] = {"transport_source_picture": old.seq}
         again = Picture(
             held,
             sections=old.sections,

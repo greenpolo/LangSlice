@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import JsonValue
+
 from langslice.cli.job.envelope import (
     EXIT_INTERNAL,
     Artifact,
@@ -135,12 +137,19 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
         return envelope
     match envelope:
         case Failed(message=message):
-            said: dict[str, object] = {"ok": False, "message": message, "warnings": 0}
+            said: dict[str, JsonValue] = {"ok": False, "message": message, "warnings": 0}
         case Ok(warnings=warnings):
             said = {"ok": True, "warnings": len(warnings)}
-    artifacts = [item.path for item in envelope.artifacts] if isinstance(envelope, Ok) else []
+    artifacts: list[JsonValue] = (
+        [item.path for item in envelope.artifacts] if isinstance(envelope, Ok) else []
+    )
     seconds = round(time.perf_counter() - started, 3)
-    outcome = {**said, "exit": envelope.exit, "artifacts": artifacts, "seconds": seconds}
+    outcome: dict[str, JsonValue] = {
+        **said,
+        "exit": envelope.exit,
+        "artifacts": artifacts,
+        "seconds": seconds,
+    }
     layout.log(CliCall(door="cli", tool=name, args=tuple(rest), outcome=outcome))
     return envelope
 

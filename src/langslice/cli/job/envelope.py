@@ -11,7 +11,7 @@ import json
 import os
 import sys
 import typing
-from collections.abc import Iterator
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
 
@@ -78,7 +78,7 @@ def emit(envelope: Envelope) -> int:
 
 
 @contextlib.contextmanager
-def stdout_to_stderr() -> Iterator[None]:
+def stdout_to_stderr() -> Generator[None]:
     """Send what the block prints to stdout to stderr, so stdout holds the envelope alone."""
     sys.stdout.flush()
     try:
