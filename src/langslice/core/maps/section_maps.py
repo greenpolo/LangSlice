@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -17,6 +17,7 @@ from langslice.core.geometry.affine import (
     pixel_center_map,
     turned,
 )
+from langslice.core.geometry.bands import in_bands
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.linear_placement import linear_placement_matrix
 from langslice.core.geometry.placement import Placement, millimetres
@@ -29,8 +30,6 @@ from langslice.core.geometry.transforms import (
 from langslice.core.sections.reading import prepared_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.record_store import FIT_LONG_EDGE
-from langslice.runtime import executor, slots
-from langslice.runtime.machine import cpu_cores
 
 if TYPE_CHECKING:
     from langslice.core.stack.deformable_record import DeformableRecord
@@ -415,21 +414,6 @@ def _section_frame(state: Stack, workspace: Workspace, record: SectionRecord) ->
     )
 
 
-POINT_ROW = 1024
-
-
-def point_rows(values: np.ndarray) -> np.ndarray:
-    """A 1-D array of point coordinates laid out as rows of :data:`POINT_ROW` (the
-    last padded with its last value), for a 2-D sampler; ``[:n]`` of the
-    result's ravel gives the points back.
-    """
-    flat = np.ravel(np.asarray(values, dtype=np.float64))
-    pad = (-len(flat)) % POINT_ROW if len(flat) > POINT_ROW else 0
-    if pad:
-        flat = np.concatenate([flat, np.full(pad, flat[-1])])
-    return flat.reshape(-1, min(len(flat), POINT_ROW) or 1)
-
-
 @dataclass(frozen=True)
 class SectionMaps:
     """One section's maps on one grid (the file resized to ``grid_size``).
@@ -453,53 +437,48 @@ class SectionMaps:
 
 @dataclass(frozen=True)
 class MapTiles:
-    """How a section's maps are cut into tiles, each computed on one thread.
+    """How a section's maps are cut into tiles, the band threads (:mod:`bands`) each taking a band
+    of rows and computing its tiles one by one.
 
     *pixels* is the most a tile holds: small enough that the arrays of its arithmetic are not
-    each a fresh run of the system's pages (several times slower than a cached one), large
-    enough that a thread works for a while between the points where it gives the interpreter's
-    lock up and waits to get it back (on tiles of 16K pixels more threads are no faster than
-    one). *columns* is the widest a tile is: the matrix products of a row of a tile are
-    ``columns`` by 3 by 3, below the size at which the linear algebra library hands a product
-    to threads of its own, so many callers can compute maps at once, which that library does
-    not survive for large products. *workers* is the most tiles in flight: beyond it threads
-    only wait for the lock.
+    each a fresh run of the system's pages (several times slower than a cached one). *columns* is
+    the widest a tile is: the matrix products of a row of a tile are ``columns`` by 3 by 3, below
+    the size at which the linear algebra library hands a product to threads of its own, so many
+    callers can compute maps at once, which that library does not survive for large products.
     """
 
     pixels: int = 1 << 16
     columns: int = 1 << 13
-    workers: int = 8
 
 
 MAP_TILES = MapTiles()
 
 
-def tile_boxes(width: int, height: int) -> list[tuple[int, int, int, int]]:
+def tile_boxes(
+    width: int, height: int, rows: slice | None = None
+) -> list[tuple[int, int, int, int]]:
     """The ``(row start, row stop, column start, column stop)`` of each tile of a *width* by
-    *height* grid, whole rows where a row fits in a tile. Together they cover every pixel once,
-    so the arrays they fill start unwritten."""
+    *height* grid (of its band of *rows* when given), whole rows where a row fits in a tile.
+    Together they cover every pixel once, so the arrays they fill start unwritten."""
+    start, stop = (0, height) if rows is None else (rows.start, rows.stop)
     columns = max(1, min(width, MAP_TILES.columns, MAP_TILES.pixels))
-    rows = max(1, MAP_TILES.pixels // columns)
+    step = max(1, MAP_TILES.pixels // columns)
     return [
-        (r0, min(height, r0 + rows), c0, min(width, c0 + columns))
-        for r0 in range(0, height, rows)
+        (r0, min(stop, r0 + step), c0, min(width, c0 + columns))
+        for r0 in range(start, stop, step)
         for c0 in range(0, width, columns)
     ]
 
 
-def run_tiles(fill: Callable[[tuple[int, int, int, int]], None], boxes: Sequence[Any]) -> None:
-    """Call *fill* on each of *boxes*, on up to ``MAP_TILES.workers`` of the machine's free
-    cores at once. A tile writes its own pixels, so their order does not matter. A caller that
-    already holds a core's turn (:mod:`langslice.runtime.slots`) shares the cores out itself,
-    and its tiles run one by one.
-    """
-    if "cpu" in slots.held() or len(boxes) <= 1:
-        for box in boxes:
+def fill_tiles(fill: Callable[[tuple[int, int, int, int]], None], width: int, height: int) -> None:
+    """Call *fill* on every tile of a *width* by *height* grid, a band of rows on each band
+    thread. A tile writes its own pixels, so their order does not matter."""
+
+    def band(rows: slice) -> None:
+        for box in tile_boxes(width, height, rows):
             fill(box)
-        return
-    each = executor.Cost(cpu=-(-cpu_cores() // MAP_TILES.workers))
-    with executor.turns(executor.Cost(cpu=executor.workers_for(len(boxes), each))):
-        executor.map(fill, boxes, cost=each)
+
+    in_bands(band, (height, width))
 
 
 class GridSampler:
@@ -569,7 +548,7 @@ def section_labels(
             voxels = np.divide(points, resolution, dtype=np.float64).T
             left[r0:r1, c0:c1][inside] = hemispheres.left_of_voxels(voxels)
 
-    run_tiles(fill, tile_boxes(width, height))
+    fill_tiles(fill, width, height)
     inside = labels > 0
     if coords is not None and inside.any():
         points = np.compress(inside.ravel(), coords.reshape(-1, 3), axis=0)
@@ -624,7 +603,7 @@ def section_maps(
             moved[..., 1] -= sampler.rows[r0:r1, None]
             residual[r0:r1, c0:c1] = moved[..., ::-1].astype(np.float32)
 
-    run_tiles(fill, tile_boxes(width, height))
+    fill_tiles(fill, width, height)
     return SectionMaps(
         section_id=frame.section_id,
         grid_size=(width, height),
