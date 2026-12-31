@@ -1,6 +1,7 @@
-"""The registrations the tests run: LangSlice's methods on each section's images with their
-intensities brought to 0..1, resampled to a pixel size and with an edge channel, made here and
-given to ``register`` as a script makes them."""
+"""The registrations the tests run: LangSlice's methods on each section's images, the fixed
+image equalized by CLAHE as the opening image was, with their intensities brought to 0..1,
+resampled to a pixel size and with an edge channel, made here and given to ``register`` as a
+script makes them."""
 
 from __future__ import annotations
 
@@ -39,6 +40,8 @@ COARSE_ITERATIONS = (80, 50, 25)
 EDGE_SIGMA_UM = 30.0
 MOVING_TOP_PERCENTILE = 99.5
 FIXED_WINDOW_PERCENTILES = (1.0, 99.0)
+CLAHE_CLIP = 4.0
+CLAHE_TILES = (8, 8)
 LEAST_PX = 8
 PREPARING = ("fixed", "moving", "initial_transform")
 
@@ -66,6 +69,14 @@ def _edge(image: np.ndarray, sigma_px: float) -> np.ndarray:
     )
     top = float(np.percentile(magnitude, 99.0))
     return np.zeros_like(magnitude) if top <= 0 else np.clip(magnitude / top, 0.0, 1.0)
+
+
+def _equalized(layer: np.ndarray) -> np.ndarray:
+    """*layer* through OpenCV's CLAHE (clip 4 on 8x8 tiles) on its 0..255 range."""
+    clahe = cv2.createCLAHE(clipLimit=CLAHE_CLIP, tileGridSize=CLAHE_TILES)
+    top = float(layer.max()) or 1.0
+    grey = np.clip(layer / top * 255.0, 0, 255).astype(np.uint8)
+    return clahe.apply(grey).astype(np.float32)
 
 
 def _working_grid(fixed: Image, spacing_um: float) -> Image:
@@ -97,10 +108,10 @@ def prepared(
     edges: bool = True,
 ) -> Prepared:
     """The section's images at *plane* (its own by default): the moving image's channels divided
-    by their top percentile inside the atlas brain, the fixed image area-averaged onto a grid of
-    *spacing_um* (at the brain's size) and stretched to 0..1, the moving image read onto that
-    grid through the initial transform (an affine), and with *edges* an edge channel after the
-    first on each side."""
+    by their top percentile inside the atlas brain, the fixed image's channels each equalized by
+    CLAHE, area-averaged onto a grid of *spacing_um* (at the brain's size) and stretched to
+    0..1, the moving image read onto that grid through the initial transform (an affine), and
+    with *edges* an edge channel after the first on each side."""
     scale = float(section.reach.run.workspace.brain_scale)
     plane = section.slice_plane if plane is None else plane
     native = moving_image_from(moving, section, plane)
@@ -116,8 +127,9 @@ def prepared(
     shape = (working.shape[1], working.shape[0])
     fixed_layers = []
     for layer in np.moveaxis(channels(image), -1, 0):
-        same = layer.shape[::-1] == shape
-        down = layer if same else cv2.resize(layer, shape, interpolation=cv2.INTER_AREA)
+        equalized = _equalized(layer)
+        same = equalized.shape[::-1] == shape
+        down = equalized if same else cv2.resize(equalized, shape, interpolation=cv2.INTER_AREA)
         low, high = np.percentile(down, FIXED_WINDOW_PERCENTILES)
         fixed_layers.append(np.clip((down - low) / max(float(high - low), 1e-6), 0.0, 1.0))
     initial = _initial(section, plane, initial_transform)
