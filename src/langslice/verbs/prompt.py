@@ -1,12 +1,6 @@
-"""The launch prompt of a registering agent, and the reviewers' prompts.
-
-The prompt is the role line, the job statement (what a good registration is, how to work, the
-run facts no tool call shows sooner), each brain's opening, notes, open review comments and
-status, the MCP tools, the paragraph on scripts and the person's instructions. Each tool is
-described once, by its own description: the prompt neither lists nor describes the tools. It
-names no atlas region and no absolute position, so the same text runs against every BrainGlobe
-atlas, species and plane. The user's own words are never changed.
-"""
+"""The launch prompt of a registering agent, and the reviewers' prompts. Each tool is
+described once, by its own description; the prompt names no atlas region and no absolute
+position, so it runs against every BrainGlobe atlas, and never changes the user's words."""
 
 from __future__ import annotations
 
@@ -255,9 +249,9 @@ SCRIPT_PYTHON = (
     'use any code or package you judge best. The job\'s own Python is `"{python}"`.'
 )
 SCRIPT_LIBRARY = (
-    '- `langslice.open_job(r"{brain}")` opens a job in a script, every tool a method of '
-    "it. `help(langslice)` says where to find every class and function a script uses (the fits, "
-    "the other engines, masks and pieces), and `help(name)` gives a name's arguments; "
+    '- `langslice.open_job(r"{brain}")` opens a job in a script. `help(langslice)` says where '
+    "to find every class and function a script uses (the fits, the other engines, masks and "
+    "pieces), and `help(name)` gives a name's arguments; "
     "`{brain_card}` ends with worked examples. `{engines_doc}` says what each engine is "
     "built for, what its paper and LangSlice's tests found it does well and badly, and how long "
     "it takes. The engines are optional: a fit you write yourself, in torch or any other "
