@@ -24,9 +24,14 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.jsonable import JsonObject
 from langslice.core.sections.reading import decoded_pixels
-from langslice.core.stack.images import ImageRef
+from langslice.core.stack.images import (
+    ImageRef,
+    ImageSource,
+    OpeningSource,
+    RecipeSource,
+    ScriptSource,
+)
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -85,15 +90,14 @@ def recipe_words(recipe: Mapping[str, Any]) -> str:
     return ", ".join(parts)
 
 
-OPENING_SOURCE: dict[str, Any] = {"opening": "plain"}
+OPENING_SOURCE = OpeningSource(look="plain")
 """The ``source`` of the opening ``preprocessed`` entry."""
 
 
-def opening_words(source: Mapping[str, Any]) -> str:
+def opening_words(source: OpeningSource) -> str:
     """What an opening image is, in the job statement's words; ``adaptive`` is what jobs
     opened before the opening image was always plain hold."""
-    kind = source.get("opening")
-    if kind == "adaptive":
+    if source.look == "adaptive":
         return "automatic channel weights by tissue coverage, CLAHE clip 4 on 8x8 tiles"
     return "the file as read, in gray, unenhanced"
 
@@ -143,15 +147,12 @@ def write_file(
     section_id: str,
     name: str,
     array: np.ndarray,
-    source: JsonObject,
-    *,
-    extra: JsonObject | None = None,
+    source: ImageSource,
 ) -> ImageRef:
     """Save *array* (``(H, W)`` uint8) as image *name* of the section and return its entry.
 
     The entry is not set anywhere. A file of the name with the same pixels is
-    reused; another is never overwritten. *extra* is what else its maker
-    records (the weights a recipe used).
+    reused; another is never overwritten.
     """
     held = np.ascontiguousarray(np.asarray(array))
     if held.ndim != 2 or held.dtype != np.uint8:
@@ -163,13 +164,7 @@ def write_file(
             Image.fromarray(held, mode="L").save(
                 handle, format="PNG", compress_level=PNG_COMPRESS_LEVEL
             )
-    return ImageRef(
-        source=dict(source),
-        file=layout.relative(path),
-        digest=digest,
-        made=_now(),
-        **(extra or {}),
-    )
+    return ImageRef(source=source, file=layout.relative(path), digest=digest, made=_now())
 
 
 def raw_names(ws: Workspace, section_id: str) -> list[str]:
@@ -295,7 +290,7 @@ class ImageView:
     array: np.ndarray
     digest: str | None
     file: str | None
-    source: dict[str, Any] | None
+    source: ImageSource | None
 
     def payload(self) -> dict[str, Any]:
         """``{name, kind, file, digest}``: a fit reply's ``inputs.section_image``."""
@@ -331,7 +326,7 @@ def read_image(ws: Workspace, section: SectionRecord, name: str) -> ImageView:
         array=array,
         digest=entry.digest,
         file=entry.file,
-        source=dict(entry.source),
+        source=entry.source,
     )
 
 
@@ -415,19 +410,21 @@ def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str
 def describe_source(entry: ImageRef | None) -> dict[str, Any]:
     """An entry's source as ``status`` gives it: a recipe in words, a script's note or the
     opening image."""
-    source = dict((entry.source if entry is not None else None) or OPENING_SOURCE)
-    if "recipe" in source:
-        return {"recipe": recipe_words(source["recipe"])}
-    if "script" in source:
-        return {"script": str(source["script"])}
-    return {"opening": opening_words(source), "made": "when the job opened"}
+    match OPENING_SOURCE if entry is None else entry.source:
+        case RecipeSource(recipe=recipe):
+            return {"recipe": recipe_words(recipe)}
+        case ScriptSource(note=note):
+            return {"script": note}
+        case OpeningSource() as opening:
+            return {"opening": opening_words(opening), "made": "when the job opened"}
 
 
 def summary(state: Stack) -> dict[str, Any]:
     """``preprocessed`` for ``status``: its source, the most common one, with ``varies`` (the
     sections whose source differs, with theirs); empty for a stack with no sections."""
-    records = sorted(state.slices, key=lambda section: section.index_original)
-    held = {section.id: describe_source(section.images.get(PREPROCESSED)) for section in records}
+    held = {
+        section.id: describe_source(section.images.get(PREPROCESSED)) for section in state.slices
+    }
     if not held:
         return {}
     texts = [json.dumps(value, sort_keys=True) for value in held.values()]

@@ -445,9 +445,7 @@ def _transform_registration(ready: _Ready, matrix: np.ndarray, note: str) -> Reg
     """The section's transform SPOmiAlign fitted, as a registration not written."""
     pair = ready.pair
     to_native = (pair.from_canvas @ engine.homogeneous(matrix) @ pair.to_canvas)[:2]
-    image = ready.inputs["section_image"]["name"]
-    images = (image,) if isinstance(image, str) and image in ready.section.image_names else ()
-    return ready.section.transform_from(to_native, note=note, images=images, digest=ready.digest)
+    return ready.section.transform_from(to_native, note=note, digest=ready.digest)
 
 
 def _warp_registration(

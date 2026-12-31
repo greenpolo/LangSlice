@@ -24,7 +24,6 @@ from langslice.core.stack.affine import (
     Calibration,
     PhysicalAffine,
     StoredAffine,
-    fit_images_read,
 )
 from langslice.core.stack.deformation import DeformationRef
 from langslice.job.caller import SCRIPT_CALLER, script_provenance
@@ -149,7 +148,7 @@ class Registration:
         footprint, ``fold_fraction``, ``flags``); empty without a deformation.
         """
         warp = self.warp
-        return {} if warp is None else copy.deepcopy(warp.numbers)
+        return {} if warp is None else warp.numbers.to_json()
 
     @property
     def meta(self) -> dict[str, Any]:
@@ -308,7 +307,7 @@ def built_warps(registrations: Sequence[Registration]) -> list[MappedWarp | Refu
 def drawn_reference(warp: MappedWarp) -> DeformationRef:
     """The deformation a section holds while a registration's *warp* is drawn, with no record
     folder."""
-    return DeformationRef(key=warp.key, linear_key=warp.linear_key, steps=(dict(warp.step),))
+    return DeformationRef(key=warp.key, linear_key=warp.linear_key, steps=(warp.step,))
 
 
 DEGENERATE_DET = 1e-9
@@ -365,11 +364,9 @@ def matrix_registration(
     matrix: Any,
     *,
     note: str = "",
-    images: Sequence[str] = (),
     digest: str | None = None,
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
-    fit: Mapping[str, Any] | None = None,
 ) -> Registration:
     """The 2x3 map *matrix* (fixed image grid to native atlas pixels) as the transform LangSlice
     stores: a refinement of the section's current placement, held at the candidate plane when
@@ -401,9 +398,7 @@ def matrix_registration(
         pixel_center_map(frame.render_size, frame.fixed_size),
         step,
     )
-    made = params_registration(
-        reach, record, params, note=note, images=images, digest=digest, fit=fit
-    )
+    made = params_registration(reach, record, params, note=note, digest=digest)
     if position_mm is None and angles is None:
         return made
     return made.at(position_mm=position_mm, angles=angles)
@@ -415,15 +410,12 @@ def params_registration(
     params: Sequence[float],
     *,
     note: str = "",
-    images: Sequence[str] = (),
     digest: str | None = None,
-    fit: Mapping[str, Any] | None = None,
 ) -> Registration:
     """The six normalized numbers *params* as the transform LangSlice stores, with the affine
-    parameters about the section's pivot, its calibration, mirroring and the *images* the method
-    read.
+    parameters about the section's pivot and its calibration.
     """
-    from langslice.core.geometry.affine import decompose_affine, denormalized_affine
+    from langslice.core.geometry.affine import denormalized_affine
     from langslice.core.geometry.calibration import calibrate, physical_params
     from langslice.core.pictures.canvas import canvas_geometry
     from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
@@ -472,12 +464,8 @@ def params_registration(
             pivot=pivot,
         ),
         calibration=Calibration(section_um_per_px=scale, source=source),
-        mirrored=bool(decompose_affine(values)["mirrored"]),
         note=str(note or "").strip(),
-        fit_images=fit_images_read(images),
     )
-    if fit is not None:
-        affine = StoredAffine.from_json({**affine.to_json(), "fit": dict(fit)})
     return Registration(
         id=record.id,
         digest=digest_now(reach, record) if digest is None else str(digest),
@@ -511,6 +499,7 @@ def map_registration(
     :func:`~langslice.job.changing.warps.warp_from_map` takes them.
     """
     from langslice.core.stack import record_store
+    from langslice.core.stack.deformation import FIT_STARTS
     from langslice.job.changing import warps
 
     call = reach.call
@@ -520,10 +509,10 @@ def map_registration(
         json.dumps(plain_meta)
     except (TypeError, ValueError) as exc:
         raise RefusedError(f"meta is JSON values: {exc}") from exc
-    if start not in tuple(record_store.FitStart):
+    if start not in FIT_STARTS:
         raise RefusedError("start is 'linear' or 'current'.")
     on_plane = position_mm is not None or angles is not None
-    if on_plane and start != record_store.FitStart.LINEAR:
+    if on_plane and start != "linear":
         raise RefusedError(
             "a map on a candidate plane is built from the linear placement: start is 'linear'.",
         )
@@ -536,7 +525,7 @@ def map_registration(
         )
     size = linear_frame(reach, record, position_mm=position_mm, angles=angles).fixed_size
     parent_key = None
-    if start == record_store.FitStart.CURRENT:
+    if start == "current":
         parent_key = record.deformation_key
         if parent_key is None:
             raise RefusedError(

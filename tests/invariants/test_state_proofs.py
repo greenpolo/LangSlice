@@ -96,10 +96,7 @@ def derived(job: Any) -> str:
 
 
 def all_states(job: Any) -> str:
-    state = state_json(job.folder)
-    return json.dumps(
-        {"sections": state["slices"], "angles": state["cutting_angles_deg"]}, sort_keys=True
-    )
+    return json.dumps(state_json(job.folder)["slices"], sort_keys=True)
 
 
 @settings(max_examples=12, deadline=None)

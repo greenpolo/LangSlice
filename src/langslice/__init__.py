@@ -113,7 +113,7 @@ LIBRARY: dict[str, str] = {
     "damage_mask": "langslice.job.masks",
     "damage_zone": "langslice.job.masks",
     "dilate": "langslice.job.masks",
-    "flag_words": "langslice.core.stack.record_store",
+    "flag_words": "langslice.core.stack.deformation",
     "gpu_turn": "langslice.runtime.slots",
     "map_folds": "langslice.core.stack.deformable_record",
     "mask_on": "langslice.job.masks",

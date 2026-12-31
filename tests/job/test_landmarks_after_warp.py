@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.placement import Placement
@@ -82,7 +83,8 @@ def test_a_section_s_stored_records_are_its_own_copies() -> None:
         placed = job.section("s0.png")
         assert job.write([placed.deformation_from(placed.native_xy(), digest=placed.digest)]).ok
         seen = job.section("s0.png").deformation
-        assert seen is not None and isinstance(seen.steps[-1], dict)
-        seen.steps[-1]["method"] = "changed by a script"
+        assert seen is not None
+        with pytest.raises(ValidationError, match="frozen"):
+            seen.steps[-1].method = "changed by a script"
         again = job.section("s0.png").deformation
-        assert again is not None and again.steps[-1].get("method") != "changed by a script"
+        assert again is not None and again.steps[-1].method == "script"

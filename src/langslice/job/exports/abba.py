@@ -897,11 +897,12 @@ class _Section:
     placement: AbbaPlacement
     item: AbbaSlice
     record: DeformableRecord | None
+    record_folder: str
 
 
-def project_name(state: Stack) -> str:
+def project_name(image_folder: str) -> str:
     """Name the project file after the image folder."""
-    stem = Path(str(state.image_folder or "")).name or "langslice"
+    stem = Path(image_folder).name or "langslice"
     return f"{stem}.abba"
 
 
@@ -921,20 +922,17 @@ def warp_pairs(
     )
 
 
-def _warp_step(
-    section: SectionRecord, landmarks: WarpLandmarks
-) -> tuple[AbbaWarp, dict[str, float]]:
-    """Make the landmarks a warp step, with its error in micrometres."""
+def _warp_step(record_folder: str, landmarks: WarpLandmarks) -> tuple[AbbaWarp, dict[str, float]]:
+    """Make the landmarks a warp step, with its error in micrometres; *record_folder* is the
+    deformation record's folder relative to the job folder."""
     atlas = landmarks.accuracy.atlas
     error = {
         "median": round(atlas.median_mm * UM_PER_MM, 2),
         "p99": round(atlas.p99_mm * UM_PER_MM, 2),
         "max": round(atlas.max_mm * UM_PER_MM, 2),
     }
-    reference = section.deformation
-    record_path = "" if reference is None else str(reference.record)
     parameters = {
-        "langslice_record": record_path,
+        "langslice_record": record_folder,
         "langslice_points": str(len(landmarks.source_mm)),
         "langslice_p99_error_mm": f"{atlas.p99_mm:.6f}",
         "langslice_max_error_mm": f"{atlas.max_mm:.6f}",
@@ -986,7 +984,7 @@ def _prepare(
         placement = abba_placement(frame, *angles)
         path = Path(placed.workspace.image_path(section.id))
         channels, rgb = image_channels(path)
-        record = placed.warp(section)[0] if warps else None
+        record, stored = placed.warp(section) if warps else (None, None)
     except (OSError, ValueError) as exc:
         logger.warning("Not exported to ABBA: %s", section.id, exc_info=True)
         return exc
@@ -1001,7 +999,7 @@ def _prepare(
         atlas_z_mm=placement.location_mm - LOCATION_TO_ATLAS_Z_MM,
         affine_mm=placement.affine_mm,
     )
-    return _Section(section, frame, placement, item, record)
+    return _Section(section, frame, placement, item, record, stored or "")
 
 
 @dataclass(frozen=True)
@@ -1042,7 +1040,7 @@ def _with_warps(prepared: list[_Section], landmarks: int) -> _Warped:
             logger.warning("No warp for ABBA: %s", entry.section.id, exc_info=pairs)
             skipped.append({"id": entry.section.id, "reason": str(pairs)})
             continue
-        step, error = _warp_step(entry.section, pairs)
+        step, error = _warp_step(entry.record_folder, pairs)
         errors[entry.section.id] = error
         slices.append(replace(entry.item, warp=step))
     return _Warped(slices, skipped, errors)
@@ -1105,7 +1103,7 @@ class Abba:
                 "skipped: place the section first",
                 skipped=skipped,
             )
-        target = out / project_name(state)
+        target = out / project_name(placed.workspace.image_folder)
         names = {item.path.name for item in slices}
         written = [e.section.id for e in prepared if e.item.path.name in names]
         facts = {"warped": sorted(errors), "landmarks": self.landmarks, "warp_error_um": errors}

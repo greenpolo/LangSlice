@@ -292,7 +292,8 @@ changed) gives the section's `transform`: its `kind`, the affine parameters (`ro
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with: the
 registration method's parameters and the inputs it was given). A section with landmark pairs carries `landmarks:
-{total, stale}` (`stale`: placed against an atlas plane the section has left), and `can_change` names
+{total, stale}` (`stale`: placed against an atlas plane the section has left; null
+without pairs), and `can_change` names
 the landmark tools. Replies give a transform's values under
 `transform` everywhere.
 

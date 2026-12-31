@@ -91,7 +91,11 @@ class Placed:
         except RefusedError as exc:
             raise ValueError(exc.message or str(exc)) from exc
         held = applied(self.state, section)
-        return loaded, None if loaded is None or held is None else held.record or None
+        if loaded is None or held is None:
+            return loaded, None
+        return loaded, self.job.layout.relative(
+            self.job.deformations.directory(section.id, held.key)
+        )
 
 
 class ExportGroup(StrEnum):

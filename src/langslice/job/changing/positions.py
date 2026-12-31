@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from langslice.core.refusal import RefusedError
+from langslice.core.stack.section import WRITTEN
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -32,7 +33,7 @@ def _write_positions(
         value = min(high, max(low, requested))
         if value != requested:
             clamped.append((record.id, requested, value))
-        record.set_position(value)
+        record.position_mm, record.position_source = float(value), WRITTEN
         written.append((record.id, value))
     return written, clamped
 

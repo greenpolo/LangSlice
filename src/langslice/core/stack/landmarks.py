@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from langslice.core.stack.part import Flag, Object, Part, Point, Whole
+from langslice.core.stack.part import Object, Part, Point, Whole
 
 
 class Endpoint(Part):
@@ -35,9 +35,8 @@ class Pair(Part):
         section.
     plane
         The atlas plane the pair was placed against (atlas, plane, position,
-        angles).
-    stale
-        Whether that plane is not the section's now.
+        angles); the pair is stale while it is not the section's now
+        (:func:`langslice.core.geometry.landmarks.stale`).
     """
 
     id: str
@@ -46,7 +45,6 @@ class Pair(Part):
     section: Endpoint
     section_fraction_xy: Point
     plane: Object
-    stale: Flag
 
 
 class Landmarks(Part):

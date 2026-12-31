@@ -13,11 +13,14 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.geometry.linear_placement import digest
-from langslice.core.jsonable import JsonObject
+from langslice.core.jsonable import to_jsonable
 from langslice.core.maps.section_maps import SectionFrame, section_frame
 from langslice.core.refusal import RefusedError
-from langslice.core.stack import record_store
-from langslice.job.refusal import PUT_BACK, named_section, unknown_sections
+from langslice.core.stack import record_build, record_store
+from langslice.core.stack.deformable_record import DeformableRecord
+from langslice.core.stack.deformation import FIT_STARTS, FitSummary, Step
+from langslice.core.stack.record_store import PUT_BACK
+from langslice.core.stack.stack import named_section, unknown_sections
 from langslice.job.stale import stale_refusal
 from langslice.runtime.machine import io_threads
 
@@ -55,9 +58,9 @@ class MappedWarp:
     id: str
     key: str
     linear_key: str
-    record: record_store.DeformableRecord
-    step: dict[str, Any]
-    numbers: dict[str, Any]
+    record: DeformableRecord
+    step: Step
+    numbers: FitSummary
     parent_key: str | None = None
 
 
@@ -90,10 +93,10 @@ def warp_from_map(
     ``current``: the map was made on top of the section's deformation, so that record is its
     parent and its steps are kept before its own. *method* names the record's engine and the
     step's ``method``; *settings* (by the tool's names) are the step's ``settings``;
-    *engine_settings* (in the engine's own units) and *engine_version* are the record's
-    ``engine.native_parameters`` and ``engine.version``; *step* adds fields to the step,
-    *provenance* to the record's. *weights* is the weighting the engine estimated, a float
-    ``(H, W)`` array on the fixed image grid in [0, 1]; None when it estimated none. With
+    *engine_settings* (in the engine's own units), *engine_version* and *provenance* go into
+    the record's facts; *step*'s ``note`` is the step's note. *weights* is the weighting the
+    engine estimated, a float ``(H, W)`` array on the fixed image grid in [0, 1] (None when it
+    estimated none), checked and part of the record's key. With
     *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the map is on that candidate plane
     (:func:`trial_placement`, *start* ``linear`` only) and is written only once the section is
     at that plane.
@@ -112,10 +115,10 @@ def warp_from_map(
     """
     state = job.state
     record = named_section(state, section)
-    if start not in tuple(record_store.FitStart):
+    if start not in FIT_STARTS:
         raise RefusedError(message="start is 'linear' or 'current'.")
     if position_mm is not None or angles is not None:
-        if start != record_store.FitStart.LINEAR:
+        if start != "linear":
             raise RefusedError(
                 message="a map on a candidate plane is built from the linear placement: "
                 "start is 'linear'.",
@@ -127,8 +130,8 @@ def warp_from_map(
         frame = section_frame(state, workspace, record)
     except (ValueError, OSError) as exc:
         raise RefusedError(message=f"{record.id}: {exc}") from exc
-    previous: record_store.DeformableRecord | None = None
-    if start == record_store.FitStart.CURRENT:
+    previous: DeformableRecord | None = None
+    if start == "current":
         try:
             previous = job.deformations.current(state, record)
         except ValueError as exc:
@@ -150,7 +153,7 @@ def warp_from_map(
     base_field_mm = None
     if initial_xy is not None:
         initial = checked_map(record.id, initial_xy, frame.fixed_size, "the initial map")
-        base_field_mm = record_store.residual_mm(frame, initial)
+        base_field_mm = record_build.residual_mm(frame, initial)
     elif previous is not None and previous.field_mm.shape == array.shape:
         base_field_mm = np.asarray(previous.field_mm, dtype=np.float32)
     key = digest(
@@ -166,39 +169,40 @@ def warp_from_map(
             ),
         }
     )
-    outcome = record_store.record_from_map(
-        workspace,
+    facts = to_jsonable(
+        {
+            "tool": method,
+            "section_id": frame.section_id,
+            "linear_key": linear,
+            "start": start,
+            "settings": dict(settings or {}),
+            "engine_settings": dict(engine_settings or {}),
+            "engine_version": str(engine_version),
+            **(provenance or {}),
+        }
+    )
+    outcome = record_build.record_from_map(
+        workspace.atlas,
         frame,
         array,
         method=method,
-        provenance={
-            "tool": method,
-            "linear_key": linear,
-            "start": start,
-            **({"settings": dict(settings)} if settings else {}),
-            **(provenance or {}),
-        },
-        native_parameters=dict(engine_settings or {}),
-        engine_version=str(engine_version),
+        facts=facts,
         inverse_xy=inverse,
         base_field_mm=base_field_mm,
         damage=damage_on_plane(state, workspace, record, frame),
     )
-    outcome.weights = stored_weights
-    if previous is not None:
-        outcome.parent = previous
-        outcome.step = previous.step + 1
+    given = dict(step or {})
     return MappedWarp(
         id=record.id,
         key=key,
         linear_key=linear,
         record=outcome,
-        step={
-            "method": method,
-            "start": start,
-            **(step or {}),
-            **({"settings": dict(settings)} if settings else {}),
-        },
+        step=Step(
+            method=method,
+            start="current" if start == "current" else "linear",
+            settings=to_jsonable(dict(settings or {})),
+            note=str(given.get("note") or ""),
+        ),
         numbers=record_store.summary(outcome, previous),
         parent_key=parent_key,
     )
@@ -274,7 +278,7 @@ class WarpApplied:
 
     id: str
     refusal: RefusedError | None = None
-    numbers: JsonObject | None = None
+    numbers: FitSummary | None = None
 
 
 @dataclass(frozen=True)
@@ -341,19 +345,21 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
                 rows.append(WarpApplied(record.id, refusal=stale_refusal()))
                 continue
             try:
-                folder = folders[at].result() if at in folders else _saved(job, warp)
+                if at in folders:
+                    folders[at].result()
+                else:
+                    _saved(job, warp)
             except (OSError, ValueError) as exc:
                 failed = RefusedError(message=str(exc))
                 rows.append(WarpApplied(record.id, refusal=failed))
                 continue
             record.deformation = record_store.reference(
-                folder=job.layout.relative(folder),
-                key=warp.key,
-                linear=warp.linear_key,
-                record=warp.record,
-                step=dict(warp.step),
+                warp.key,
+                warp.linear_key,
+                warp.record,
+                warp.step,
+                warp.numbers,
                 previous=held if warp.parent_key is not None else None,
-                numbers=warp.numbers,
             )
             written.append(record.id)
             rows.append(WarpApplied(record.id, numbers=warp.numbers))

@@ -14,10 +14,10 @@ import langslice
 from langslice.job.folder.layout import JOB_FORMAT_VERSION, JobLayout, read_job_file
 from langslice.job.stack_files import (
     FORMAT_KEY,
+    OLD_STACK_VERSION,
     OLD_STATE_VERSION,
     SECTION_FILE,
     STACK_FILE,
-    stack_to_json,
     stored_stack,
 )
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, state_json
@@ -36,16 +36,75 @@ def read(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def old_row(row: dict[str, Any]) -> dict[str, Any]:
+    """A section's row as 0.3 and the format-11 files held it: its original index, its caveats,
+    its affine's mirrored and stale words, and no empty layers or images."""
+    held = {key: value for key, value in row.items() if key != "cutting_angles_deg"}
+    held["index_original"] = held["index_corrected"]
+    held["caveats"] = []
+    if held.get("transform"):
+        held["transform"] = {**held["transform"], "mirrored": False, "stale": False}
+    for key in ("layers", "images"):
+        if not held[key]:
+            del held[key]
+    return held
+
+
+def old_stack(folder: Path, data: dict[str, Any]) -> dict[str, Any]:
+    """The stack's own fields as 0.3 and format 11 held them, its settings among them."""
+    return {
+        "image_folder": str(folder.parent),
+        "atlas": data["atlas"],
+        "plane": data["plane"],
+        "interval_mm": None,
+        "thickness_mm": None,
+        "spec": read(folder / "job.json")["spec"],
+        "interval_breaks": data["interval_breaks"],
+        "notes": data["notes"],
+        "submitted": data["submitted"],
+        "debrief": "",
+    }
+
+
 def made_old(folder: Path, version: int = OLD_STATE_VERSION) -> Path:
-    """*folder* as LangSlice 0.3 left it: its whole state in ``state.json``, no state files."""
-    state = stored_stack(folder)
-    assert state is not None
+    """*folder* as LangSlice 0.3 left it: its whole state in ``state.json`` (the shared cutting
+    angles written once, on the stack), no state files."""
+    data = state_json(folder)
+    angles = data["slices"][0]["cutting_angles_deg"]
     old = folder / "state.json"
-    old.write_text(json.dumps({FORMAT_KEY: version, **stack_to_json(state)}), encoding="utf-8")
+    whole = {
+        FORMAT_KEY: version,
+        **old_stack(folder, data),
+        "slices": [old_row(row) for row in data["slices"]],
+        "cutting_angles_deg": angles,
+    }
+    old.write_text(json.dumps(whole), encoding="utf-8")
     (folder / STACK_FILE).unlink()
     for held in (folder / "sections").glob(f"*/{SECTION_FILE}"):
         held.unlink()
     return old
+
+
+def made_format_11(folder: Path) -> None:
+    """*folder* as LangSlice wrote it between 0.3.0 and format 12: ``stack.json`` with the
+    stack's settings, each ``section.json`` with the old row keys."""
+    data = state_json(folder)
+    top = folder / STACK_FILE
+    top.write_text(
+        json.dumps(
+            {
+                FORMAT_KEY: OLD_STACK_VERSION,
+                **old_stack(folder, data),
+                "sections": [row["id"] for row in data["slices"]],
+            }
+        ),
+        encoding="utf-8",
+    )
+    for path in (folder / "sections").glob(f"*/{SECTION_FILE}"):
+        row = {key: value for key, value in read(path).items() if key != FORMAT_KEY}
+        path.write_text(
+            json.dumps({FORMAT_KEY: OLD_STACK_VERSION, **old_row(row)}), encoding="utf-8"
+        )
 
 
 def test_an_old_state_file_opens_and_its_first_save_writes_the_new_files(images: Path) -> None:
@@ -66,6 +125,22 @@ def test_an_old_state_file_opens_and_its_first_save_writes_the_new_files(images:
     assert all(rows[row["id"]] == row for row in untouched)
     old.write_text("{}", encoding="utf-8")
     assert state_json(folder) == after
+
+
+def test_format_11_files_open_and_the_first_save_rewrites_them(images: Path) -> None:
+    folder = make_job(images)
+    before = state_json(folder)
+    made_format_11(folder)
+    assert state_json(folder) == before
+    with langslice.open_job(folder) as job:
+        assert job.write([job.section(OLD_SECTION).placed_at(0.2)]).ok
+    assert read(folder / STACK_FILE)[FORMAT_KEY] == OLD_STACK_VERSION + 1
+    for path in (folder / "sections").glob(f"*/{SECTION_FILE}"):
+        held = read(path)
+        assert held[FORMAT_KEY] == OLD_STACK_VERSION + 1 and "caveats" not in held
+    rows = {row["id"]: row for row in state_json(folder)["slices"]}
+    assert rows[OLD_SECTION]["position_mm"] == pytest.approx(0.2)
+    assert all(rows[row["id"]] == row for row in before["slices"] if row["id"] != OLD_SECTION)
 
 
 def test_a_setting_an_older_langslice_wrote_is_left_out(images: Path) -> None:

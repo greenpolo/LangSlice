@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from langslice.core.stack.record_fields import (
+from langslice.core.geometry.warp_fields import (
     BEYOND_GRID,
     warp_padding,
     warp_section_image,

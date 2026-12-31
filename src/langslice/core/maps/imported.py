@@ -110,13 +110,6 @@ class RecoveredPlacement:
     in_plane_error_px: float
     render_size: tuple[int, int]
 
-    def in_plane(self) -> dict[str, Any]:
-        """The six numbers read as rotation, scales, shear and whether they
-        mirror, on the render's pixel frame
-        (:func:`langslice.core.geometry.affine.decompose_affine`).
-        """
-        return decompose_affine(list(self.params), self.render_size)
-
     def physical(self) -> dict[str, Any]:
         """The six numbers as the affine parameters every stored transform carries
         (:func:`langslice.core.geometry.calibration.physical_params`, rounded

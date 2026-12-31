@@ -11,6 +11,7 @@ import numpy as np
 import langslice
 from langslice.core.sections import images
 from langslice.core.sections.renders import drawn_look, render_slice
+from langslice.core.stack.images import RecipeSource
 from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, slab_job
@@ -36,7 +37,7 @@ def test_a_folder_holding_made_images_opens_and_reads_them_only_as_files() -> No
         assert record is not None
         plane = images.image_plane(inner.workspace, record, images.PREPROCESSED)
         entry = images.write_file(
-            inner.layout, FIRST, "density", 255 - plane, {"recipe": CELL_RECIPE}
+            inner.layout, FIRST, "density", 255 - plane, RecipeSource(recipe=CELL_RECIPE)
         )
         with inner.writing():
             held = inner.state.by_id(FIRST)

@@ -106,8 +106,8 @@ def test_unfold_smooths_a_folding_displacement_field_until_it_folds_no_more() ->
         field[:, 30:34, 0] = -6.0
         folded = space.registration(displacement_field=field)
         unfolded = space.registration(displacement_field=field, unfold=True)
-        assert folded.warp.record.diagnostics["fold_fraction"] > 0
-        assert unfolded.warp.record.diagnostics["fold_fraction"] == 0
+        assert folded.warp.record.report.fold_fraction > 0
+        assert unfolded.warp.record.report.fold_fraction == 0
 
 
 def test_masks_of_either_side_resample_into_the_space() -> None:
@@ -176,7 +176,7 @@ def test_unfold_leaves_the_field_far_from_a_fold_as_it_was() -> None:
         field[..., 1] += bump
         folded = space.registration(displacement_field=field)
         unfolded = space.registration(displacement_field=field, unfold=True)
-        assert unfolded.warp.record.diagnostics["fold_fraction"] == 0
+        assert unfolded.warp.record.report.fold_fraction == 0
         before = np.asarray(folded.warp.record.field_mm)
         after = np.asarray(unfolded.warp.record.field_mm)
         rows, cols = before.shape[:2]
@@ -200,8 +200,8 @@ def test_deformation_from_unfolds_a_map_of_ones_own_only_around_its_folds() -> N
         native[..., 1] += bump
         folded = section.deformation_from(native)
         unfolded = section.deformation_from(native, unfold=True)
-        assert folded.warp.record.diagnostics["fold_fraction"] > 0
-        assert unfolded.warp.record.diagnostics["fold_fraction"] == 0
+        assert folded.warp.record.report.fold_fraction > 0
+        assert unfolded.warp.record.report.fold_fraction == 0
         before = np.asarray(folded.warp.record.field_mm)
         after = np.asarray(unfolded.warp.record.field_mm)
         far = (

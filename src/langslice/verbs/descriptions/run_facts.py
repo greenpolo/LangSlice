@@ -183,7 +183,7 @@ def run_facts(
     axis = PLANE_AXIS_LABEL.get(state.plane, "AP")
     facts = [
         RANGE.format(axis=axis, low=low, high=high, low_end=axis_ends[0], high_end=axis_ends[1]),
-        *_interval_fact(state),
+        *_interval_fact(spec),
         _angles_fact(state, supplied=bool(spec.inputs.get("angles"))),
         *_section_facts(spec, state),
         *_change_facts(spec),
@@ -194,13 +194,14 @@ def run_facts(
     return facts
 
 
-def _interval_fact(state: Stack) -> list[str]:
-    if state.interval_mm is None:
-        if state.thickness_mm is None:
+def _interval_fact(spec: JobSpec) -> list[str]:
+    interval_mm, thickness_mm = spec.interval_mm, spec.thickness_mm
+    if interval_mm is None:
+        if thickness_mm is None:
             return []
-        return [THICKNESS_ONLY.format(state.thickness_mm)]
-    thickness = "" if state.thickness_mm is None else THICKNESS.format(state.thickness_mm)
-    return [INTERVAL.format(interval=state.interval_mm, thickness=thickness)]
+        return [THICKNESS_ONLY.format(thickness_mm)]
+    thickness = "" if thickness_mm is None else THICKNESS.format(thickness_mm)
+    return [INTERVAL.format(interval=interval_mm, thickness=thickness)]
 
 
 def _angles_fact(state: Stack, *, supplied: bool) -> str:

@@ -44,6 +44,8 @@ def _section(state: Stack, key: str, name: object) -> SectionRecord:
 
 
 def _host_affine(given: object) -> StoredAffine:
+    """A host's transform record (``kind``, ``params``, ``physical``, ``calibration``,
+    ``note``); ``ValueError`` names a key it does not take."""
     return StoredAffine.from_json(copy.deepcopy(cast("JsonObject", given)))
 
 
@@ -83,7 +85,7 @@ def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
         applied = 0
         for name, value in positions.items():
             record = _section(state, "positions", cast("object", name))
-            record.set_position(float(cast("float", value)), source=INPUT)
+            record.position_mm, record.position_source = float(cast("float", value)), INPUT
             applied += 1
         state.notes.append(f"inputs: {applied} position(s) set by the host")
 

@@ -75,16 +75,10 @@ class ImportedPlacement:
 
     def transform(self) -> dict[str, Any]:
         """The stored-transform dictionary this placement is supplied as."""
-        parts = self.placement.in_plane()
-        mirrored = bool(parts.pop("mirrored", False))
-        parts.pop("translate_x_frac", None)
-        parts.pop("translate_y_frac", None)
         return {
             "kind": IMPORTED_KIND,
             "params": list(self.placement.params),
             "physical": self.placement.physical(),
-            "in_plane": parts,
-            "mirrored": mirrored,
             "calibration": {
                 "section_um_per_px": self.placement.render_um_per_px,
                 "source": self.pixel_size_source,

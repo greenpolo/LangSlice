@@ -67,6 +67,7 @@ class LeanRules:
             "flip": False,
             "mirrored": False,
             "damaged": False,
+            "damage_by_user": False,
             "rotation_deg": 0,
             "position_source": "written",
         }

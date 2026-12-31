@@ -27,17 +27,16 @@ atlas plane at half scale three pixels across."""
 
 def state_json(folder: str | Path) -> dict[str, Any]:
     """The job folder's state as its files hold it, in one stack's JSON form."""
-    from langslice.job.stack_files import stack_to_json, stored_stack
+    from langslice.job.stack_files import stored_stack
 
     state = stored_stack(Path(folder))
     assert state is not None, f"no state in {folder}"
-    return json.loads(json.dumps(stack_to_json(state)))
+    return json.loads(json.dumps(state.to_json()))
 
 
 def registered(job: Any) -> Any:
-    """What a registration is: every section's record and the cutting angles."""
-    state = state_json(job.folder)
-    return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
+    """What a registration is: every section's record, its cutting angles among them."""
+    return {"sections": state_json(job.folder)["slices"]}
 
 
 @contextmanager

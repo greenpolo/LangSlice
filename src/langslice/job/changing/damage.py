@@ -15,7 +15,7 @@ from langslice.core.sections.damage import (
     damage_picture,
     side_pair_refusal,
 )
-from langslice.job.refusal import named_section
+from langslice.core.stack.stack import named_section
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord

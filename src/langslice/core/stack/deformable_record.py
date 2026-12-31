@@ -1,43 +1,27 @@
-"""The canonical per-section result of a deformable fit, and its plausibility report."""
+"""One section's deformation as a record: its fields on the section grid, and the report a fit
+writes about them.
+
+A record is a folder holding ``fields.npz`` (the forward and inverse fields at float16 and the
+footprint) and ``record.json`` (everything else, written last).
+"""
 
 from __future__ import annotations
 
-import hashlib
 import json
-import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Literal
 
 import numpy as np
+from pydantic import Field, JsonValue, ValidationError
 
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.bands import in_bands, joined
 from langslice.core.geometry.placement import Placement
-from langslice.core.jsonable import JsonObject, to_jsonable
-from langslice.core.space import as_plane
-from langslice.core.stack import ome_warp
-from langslice.core.stack.flags import FitFlag
-from langslice.core.stack.json_reads import (
-    list_at,
-    number_at,
-    numbers_at,
-    object_at,
-    optional_at,
-    text_at,
-)
-from langslice.core.stack.ome_warp import (
-    WARP_STORE,
-    at_storage_precision,
-)
-from langslice.core.stack.record_fields import (
-    EngineStep,
-    MeshStep,
-    StoredStep,
-    rebuilt_fields,
-)
-
-logger = logging.getLogger(__name__)
+from langslice.core.space import Plane
+from langslice.core.stack.deformation import FitFlag, FoldsFlag, OutsizedFlag, RegionFlag
+from langslice.core.stack.part import Part, Shape
+from langslice.runtime.files import atomic_file, write_json_atomic
 
 
 @dataclass(frozen=True)
@@ -59,29 +43,15 @@ class FlagLimits:
 
 FLAG_LIMITS = FlagLimits()
 
-RECORD_VERSION = 3
-_RECORD_KEYS = (
-    "version",
-    "step",
-    "parent",
-    "placement",
-    "section_size",
-    "settings",
-    "field_convention",
-    "fields",
-    "inverse_source",
-    "labels",
-    "excluded_ids",
-    "engine",
-    "diagnostics",
-    "atlas",
-    "provenance",
-    "fields_sha256",
-)
-FIELDS_WHOLE = "section_grid"
-FIELDS_ENGINE = "engine_grid"
-FIELDS_MESH = "landmark_mesh"
-FIELDS_KINDS = (FIELDS_WHOLE, FIELDS_ENGINE, FIELDS_MESH)
+RECORD_VERSION = 4
+RECORD_FILE = "record.json"
+FIELDS_FILE = "fields.npz"
+FIELD_DTYPE = np.float16
+
+
+def at_storage_precision(field_mm: np.ndarray) -> np.ndarray:
+    """*field_mm* as a record keeps it: rounded to float16, as float32."""
+    return np.asarray(field_mm).astype(FIELD_DTYPE).astype(np.float32)
 
 
 def jacobian_determinant(field_mm: np.ndarray, mm_per_px: float) -> np.ndarray:
@@ -129,66 +99,58 @@ def map_folds(xy: np.ndarray, mask: np.ndarray | None = None) -> dict[str, float
     }
 
 
+@dataclass(frozen=True)
+class DisplacementReport:
+    """The largest and median displacement over the tissue, the tissue's extent, and the limits
+    DISPLACEMENT_OUTSIZED is raised past (millimetres)."""
+
+    max_mm: float
+    median_mm: float
+    tissue_extent_mm: float
+    max_limit_mm: float
+    median_limit_mm: float
+    measured: bool
+
+    @property
+    def outsized(self) -> bool:
+        """Whether either value passes its limit."""
+        return self.measured and (
+            self.max_mm > self.max_limit_mm or self.median_mm > self.median_limit_mm
+        )
+
+
 def displacement_report(
-    field_mm: np.ndarray,
-    mm_per_px: float,
-    footprint: np.ndarray,
-    brain_scale: float = 1.0,
-) -> dict[str, Any]:
-    """Max and median displacement in *footprint*, their limits, and whether either is passed."""
+    field_mm: np.ndarray, mm_per_px: float, footprint: np.ndarray, brain_scale: float = 1.0
+) -> DisplacementReport:
+    """Max and median displacement in *footprint* and their limits."""
     magnitude = displacement_in(field_mm, footprint)
     rows, cols = np.nonzero(footprint)
-    extent_mm = (
-        float(max(rows.max() - rows.min(), cols.max() - cols.min()) + 1) * mm_per_px
-        if rows.size
-        else 0.0
-    )
-    largest = float(magnitude.max()) if magnitude.size else 0.0
-    median = float(np.median(magnitude)) if magnitude.size else 0.0
+    extent_mm = 0.0
+    if rows.size:
+        extent_mm = float(max(rows.max() - rows.min(), cols.max() - cols.min()) + 1) * mm_per_px
     median_limit = FLAG_LIMITS.outsized_median_mm * brain_scale
-    max_limit = max(FLAG_LIMITS.outsized_max_fraction * extent_mm, median_limit)
-    return {
-        "max_mm": largest,
-        "median_mm": median,
-        "tissue_extent_mm": extent_mm,
-        "max_limit_mm": max_limit,
-        "median_limit_mm": median_limit,
-        "outsized": bool(magnitude.size) and (largest > max_limit or median > median_limit),
-    }
+    return DisplacementReport(
+        max_mm=float(magnitude.max()) if magnitude.size else 0.0,
+        median_mm=float(np.median(magnitude)) if magnitude.size else 0.0,
+        tissue_extent_mm=extent_mm,
+        max_limit_mm=max(FLAG_LIMITS.outsized_max_fraction * extent_mm, median_limit),
+        median_limit_mm=median_limit,
+        measured=bool(magnitude.size),
+    )
 
 
-def diagnose(
-    field_mm: np.ndarray,
-    mm_per_px: float,
+def region_flags(
+    jacobian: np.ndarray,
     warped: np.ndarray,
     placed: np.ndarray,
-    footprint: np.ndarray,
-    *,
-    ventricles: frozenset[int],
-    excluded: frozenset[int],
     acronyms: dict[int, str],
-    brain_scale: float = 1.0,
-    base_field_mm: np.ndarray | None = None,
-) -> dict[str, Any]:
-    """Per-region area ratios from the Jacobian, fold fraction, and flags.
-
-    The millimetre limits are the adult mouse's times the atlas's *brain_scale*.
-    Folds and area ratios are measured on the whole *field_mm*, over *footprint*. With
-    *base_field_mm* (what the warp builds on) DISPLACEMENT_OUTSIZED measures only
-    what *field_mm* adds to it; without, the displacement from the linear
-    placement. A region in *excluded* (marked damage) raises no flag.
-
-    For region R, the warped region is the section pixels whose atlas point
-    lies in R; its placed area follows from the Jacobian J of the
-    section-to-placed map, so ``area_ratio = N_R / sum_{p in R} J(p)`` (below 1
-    the warp compresses the region onto the section). The raster ratio of
-    pixel counts is reported alongside. Area ratios raise no flag (a region
-    changing most is as often moved nearer its true outline as further); a
-    region that vanishes or folds over itself does.
-    """
-    jacobian = jacobian_determinant(field_mm, mm_per_px)
-    in_tissue = jacobian[footprint]
-    fold_fraction = float(np.mean(in_tissue <= 0)) if in_tissue.size else 0.0
+    *,
+    min_area_px: float,
+    excluded: frozenset[int],
+) -> list[FitFlag]:
+    """REGION_VANISHED for a region the warp leaves no pixel of, REGION_FOLDED for one whose
+    pixels' Jacobian determinants sum to 0 or less: over the regions placed on at least
+    *min_area_px* pixels and not *excluded* (marked damage)."""
     shape = (warped.shape[0], warped.shape[1])
     seen = in_bands(lambda rows: np.union1d(warped[rows], placed[rows]), shape)
     ids = np.unique(np.concatenate(seen))
@@ -199,357 +161,199 @@ def diagnose(
     jac_sum = np.bincount(index_warped[valid], weights=jacobian[valid], minlength=len(ids))
     index_placed = joined(lambda rows: np.searchsorted(ids, placed[rows]), shape)
     placed_count = np.bincount(index_placed[placed != 0], minlength=len(ids))
-    pixel_mm2 = mm_per_px**2
-    min_flag_area_mm2 = FLAG_LIMITS.min_region_area_mm2 * brain_scale**2
-    regions: list[dict[str, Any]] = []
-    flags: list[dict[str, Any]] = []
+    vanished: list[str] = []
+    folded: list[str] = []
     for k, uid in enumerate(int(i) for i in ids):
-        ventricle = uid in ventricles
-        placed_mm2 = float(placed_count[k] * pixel_mm2)
-        ratio: float | None = 0.0
-        if count[k]:
-            ratio = float(count[k] / jac_sum[k]) if jac_sum[k] > 0 else None
-        entry = {
-            "id": uid,
-            "acronym": acronyms.get(uid, str(uid)),
-            "placed_area_mm2": placed_mm2,
-            "warped_area_mm2": float(count[k] * pixel_mm2),
-            "area_ratio": ratio,
-            "raster_area_ratio": float(count[k] / placed_count[k]) if placed_count[k] else None,
-            "ventricle": ventricle,
-            "excluded": uid in excluded,
-        }
-        regions.append(entry)
-        if uid in excluded or placed_mm2 < min_flag_area_mm2:
+        if uid in excluded or placed_count[k] < min_area_px:
             continue
-        code = None
+        name = acronyms.get(uid, str(uid))
         if count[k] == 0:
-            code = FitFlag.REGION_VANISHED
-        elif ratio is None:
-            code = FitFlag.REGION_FOLDED
-        if code:
-            flags.append(
-                {
-                    "code": code,
-                    "id": uid,
-                    "acronym": entry["acronym"],
-                    "area_ratio": ratio,
-                    "ventricle": ventricle,
-                }
-            )
+            vanished.append(name)
+        elif jac_sum[k] <= 0:
+            folded.append(name)
+    flags: list[FitFlag] = []
+    if vanished:
+        flags.append(RegionFlag(code="REGION_VANISHED", regions=tuple(vanished)))
+    if folded:
+        flags.append(RegionFlag(code="REGION_FOLDED", regions=tuple(folded)))
+    return flags
+
+
+class InverseGap(Part):
+    """How far the inverse field misses undoing the forward one over the tissue, millimetres."""
+
+    p99: float
+    max: float
+
+
+class FitReport(Part):
+    """What a fit's record says of its fields: the share of the tissue that folds, the flags
+    raised, and the inverse's consistency."""
+
+    fold_fraction: float
+    flags: tuple[FitFlag, ...] = ()
+    inverse_consistency_mm: InverseGap
+
+
+def diagnose(
+    field_mm: np.ndarray,
+    mm_per_px: float,
+    footprint: np.ndarray,
+    *,
+    regions: list[FitFlag],
+    brain_scale: float = 1.0,
+    base_field_mm: np.ndarray | None = None,
+) -> tuple[float, list[FitFlag]]:
+    """``(fold fraction, flags)`` of a composed *field_mm* over *footprint*: the *regions*'
+    flags, FOLDS, and DISPLACEMENT_OUTSIZED measured on what *field_mm* adds to
+    *base_field_mm* (what the warp builds on; without it the linear placement). The millimetre
+    limits are the adult mouse's times the atlas's *brain_scale*."""
+    in_tissue = jacobian_determinant(field_mm, mm_per_px)[footprint]
+    fold_fraction = float(np.mean(in_tissue <= 0)) if in_tissue.size else 0.0
+    flags = list(regions)
     if fold_fraction > FLAG_LIMITS.fold_fraction:
+        flags.append(FoldsFlag(fold_fraction=round(fold_fraction, 5)))
+    added = field_mm if base_field_mm is None else field_mm - base_field_mm
+    shift = displacement_report(added, mm_per_px, footprint, brain_scale)
+    if shift.outsized:
         flags.append(
-            {
-                "code": FitFlag.FOLDS,
-                "fold_fraction": fold_fraction,
-                "limit": FLAG_LIMITS.fold_fraction,
-            }
+            OutsizedFlag(
+                max_mm=round(shift.max_mm, 3),
+                median_mm=round(shift.median_mm, 3),
+                max_limit_mm=round(shift.max_limit_mm, 3),
+                median_limit_mm=round(shift.median_limit_mm, 3),
+            )
         )
-    displacement = displacement_report(
-        field_mm if base_field_mm is None else field_mm - base_field_mm,
-        mm_per_px,
-        footprint,
-        brain_scale,
-    )
-    displacement["measured_from"] = "linear" if base_field_mm is None else "initial"
-    if displacement["outsized"]:
-        flags.append(
-            {
-                "code": FitFlag.DISPLACEMENT_OUTSIZED,
-                **{
-                    key: displacement[key]
-                    for key in ("max_mm", "median_mm", "max_limit_mm", "median_limit_mm")
-                },
-            }
-        )
-    return {
-        "fold_fraction": fold_fraction,
-        "jacobian_in_tissue": {
-            "min": float(in_tissue.min()) if in_tissue.size else None,
-            "p01": float(np.percentile(in_tissue, 1)) if in_tissue.size else None,
-            "p99": float(np.percentile(in_tissue, 99)) if in_tissue.size else None,
-            "max": float(in_tissue.max()) if in_tissue.size else None,
-        },
-        "max_displacement_mm": float(displacement_in(field_mm, footprint).max())
-        if footprint.any()
-        else 0.0,
-        "displacement": displacement,
-        "regions": regions,
-        "flags": flags,
-        "thresholds": {
-            "min_flag_area_mm2": min_flag_area_mm2,
-            "fold_fraction": FLAG_LIMITS.fold_fraction,
-            "outsized_max_fraction": FLAG_LIMITS.outsized_max_fraction,
-            "outsized_median_mm": displacement["median_limit_mm"],
-        },
-        "note": "Reported, never enforced; thresholds are rough biological defaults.",
-    }
+    return fold_fraction, flags
 
 
-def placement_json(placement: Placement, mm_per_px: float) -> dict[str, Any]:
-    """A record's placement as ``record.json`` holds it: the plane and ``atlas_to_section``."""
-    return {
-        "position_mm": float(placement.plane.position_mm),
-        "plane": placement.slicing_plane,
-        "pitch_deg": float(placement.plane.pitch_deg),
-        "yaw_deg": float(placement.plane.yaw_deg),
-        "atlas_to_section": placement.plane_to_pixels(mm_per_px).tolist(),
-        "section_mm_per_px": float(mm_per_px),
-    }
+class PlacementFacts(Part):
+    """A record's linear placement as ``record.json`` holds it: the plane, the section grid's
+    spacing and the native atlas plane to section grid matrix (``atlas_to_section``)."""
+
+    position_mm: float
+    plane: Plane
+    pitch_deg: float
+    yaw_deg: float
+    atlas_to_section: tuple[tuple[float, float, float], ...]
+    section_mm_per_px: float
 
 
-def placement_from_json(value: JsonObject) -> tuple[Placement, float]:
-    """``(placement, section mm per pixel)`` of what :func:`placement_json` wrote."""
-    mm_per_px = number_at(value, "section_mm_per_px")
-    plane = SlicePlane(
-        number_at(value, "position_mm"), number_at(value, "pitch_deg"), number_at(value, "yaw_deg")
-    )
-    to_pixels = np.asarray(value["atlas_to_section"], dtype=np.float64)
-    slicing = as_plane(text_at(value, "plane"))
-    return Placement.from_plane_to_pixels(slicing, plane, to_pixels, mm_per_px), mm_per_px
+def placement_json(placement: Placement, mm_per_px: float) -> dict[str, JsonValue]:
+    """A record's placement as ``record.json`` holds it (:class:`PlacementFacts`)."""
+    to_pixels = placement.plane_to_pixels(mm_per_px)
+    return PlacementFacts(
+        position_mm=float(placement.plane.position_mm),
+        plane=placement.slicing_plane,
+        pitch_deg=float(placement.plane.pitch_deg),
+        yaw_deg=float(placement.plane.yaw_deg),
+        atlas_to_section=tuple((float(a), float(b), float(c)) for a, b, c in to_pixels),
+        section_mm_per_px=float(mm_per_px),
+    ).to_json()
 
 
-def _rounded(field_mm: np.ndarray) -> np.ndarray:
-    """*field_mm* at the precision it is saved at, written over it where it can be."""
-    held = at_storage_precision(field_mm)
-    if field_mm.dtype != held.dtype or not field_mm.flags.writeable:
-        return held
-    field_mm[...] = held
-    return field_mm
+def placement_from_json(value: object) -> tuple[Placement, float]:
+    """``(placement, section mm per pixel)`` of what :func:`placement_json` wrote;
+    ``ValueError`` names a bad key."""
+    facts = PlacementFacts.model_validate(value)
+    plane = SlicePlane(facts.position_mm, facts.pitch_deg, facts.yaw_deg)
+    to_pixels = np.asarray(facts.atlas_to_section, dtype=np.float64)
+    mm = facts.section_mm_per_px
+    return Placement.from_plane_to_pixels(facts.plane, plane, to_pixels, mm), mm
+
+
+class RecordFile(Shape):
+    """``record.json``: the record's placement, the method that made it, how its inverse was
+    made, its report and what its maker recorded (*facts*)."""
+
+    version: Literal[4] = RECORD_VERSION
+    placement: PlacementFacts
+    method: str
+    inverse_source: str
+    report: FitReport
+    facts: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
 
 
 @dataclass
 class DeformableRecord:
-    """One section's linear placement plus its fitted residual deformation, on its section grid."""
+    """One section's linear placement plus its deformation over it, on its section grid.
+
+    ``field_mm`` carries a section pixel to the placed atlas and ``inverse_field_mm`` back,
+    ``(rows, cols, 2)`` ``(dx, dy)`` millimetres at storage precision; ``footprint`` is the
+    tissue the warp places. A record is the whole deformation: composed onto every step
+    before it.
+    """
 
     placement: Placement
     mm_per_px: float
-    section_size: tuple[int, int]
-    settings: dict[str, Any] | None
     field_mm: np.ndarray
-    inverse_field_mm: np.ndarray | None
-    inverse_source: str
-    labels: np.ndarray
+    inverse_field_mm: np.ndarray
     footprint: np.ndarray
-    excluded_ids: list[int]
-    engine: dict[str, Any]
-    diagnostics: dict[str, Any]
-    atlas: dict[str, Any]
-    step: int = 0
-    parent: DeformableRecord | None = field(default=None, repr=False)
-    provenance: dict[str, Any] = field(default_factory=dict)
-    left_out: np.ndarray | None = None
-    weights: np.ndarray | None = None
-    saved_as: str | None = field(default=None, repr=False, compare=False)
-    stored_step: StoredStep | None = field(default=None, repr=False, compare=False)
-
-    def round_to_storage(self) -> None:
-        """Round the fields to their saved precision, so this record equals one read back; in
-        place where they can be written, so that a field held on disk stays there."""
-        self.field_mm = _rounded(self.field_mm)
-        if self.inverse_field_mm is not None:
-            self.inverse_field_mm = _rounded(self.inverse_field_mm)
-        if self.weights is not None:
-            self.weights = np.asarray(self.weights).astype(np.float16)
-
-    def metadata(self) -> dict[str, Any]:
-        """The record's ``record.json``: everything but its arrays."""
-        meta: dict[str, Any] = {
-            "version": RECORD_VERSION,
-            "step": self.step,
-            "parent": None if self.parent is None else self.parent.saved_as,
-            "placement": placement_json(self.placement, self.mm_per_px),
-            "section_size": list(self.section_size),
-            "settings": None if self.settings is None else dict(self.settings),
-            "field_convention": (
-                "field_mm[y, x] = [dx, dy] mm: section pixel (x, y) at (x, y)*mm_per_px "
-                "corresponds to placed-atlas point (x, y)*mm_per_px + field; native = "
-                "inv(placement.atlas_to_section) @ (pixel + field/mm_per_px); stored in "
-                f"{WARP_STORE} as `fields` says"
-            ),
-            "fields": self.fields_kind,
-            "inverse_source": self.inverse_source,
-            "labels": "leaf atlas ids under the composed warp",
-            "excluded_ids": list(self.excluded_ids),
-            "engine": self.engine,
-            "diagnostics": self.diagnostics,
-            "atlas": self.atlas,
-            "provenance": self.provenance,
-        }
-
-        if self.stored_step is not None:
-            meta["fields_sha256"] = fields_digest(self.field_mm, _present(self.inverse_field_mm))
-        return meta
+    report: FitReport
+    method: str
+    inverse_source: str
+    facts: dict[str, JsonValue] = field(default_factory=dict[str, JsonValue])
 
     @property
-    def fields_kind(self) -> str:
-        """How the fields are saved (``record.json``'s ``fields``)."""
-        if isinstance(self.stored_step, EngineStep):
-            return FIELDS_ENGINE
-        if isinstance(self.stored_step, MeshStep):
-            return FIELDS_MESH
-        return FIELDS_WHOLE
+    def section_size(self) -> tuple[int, int]:
+        """The section grid's ``(width, height)``."""
+        height, width = self.field_mm.shape[:2]
+        return (int(width), int(height))
 
     def save(self, directory: str | Path) -> Path:
-        """Write the record in *directory*: its arrays, then ``record.json`` last.
-
-        The parent is named by its folder, a sibling of *directory*, and saved
-        there first if not already; ``ValueError`` for one with no folder name
-        (:attr:`saved_as`).
-        """
+        """Write the record in *directory*: its fields, then ``record.json`` last."""
         out = Path(directory)
-        if self.parent is not None:
-            name = self.parent.saved_as
-            if not name:
-                raise ValueError(
-                    "The parent record has no folder: save it first, in the same parent folder"
-                )
-            if not (out.parent / name / "record.json").exists():
-                self.parent.save(out.parent / name)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "record.json").unlink(missing_ok=True)
-        self.round_to_storage()
-        ome_warp.write(out, self)
-        metadata = to_jsonable(self.metadata(), strict=True)
-        (out / "record.json").write_text(
-            json.dumps(metadata, indent=2) + "\n", encoding="utf-8", newline="\n"
+        (out / RECORD_FILE).unlink(missing_ok=True)
+        with atomic_file(out / FIELDS_FILE) as handle:
+            np.savez_compressed(
+                handle,
+                field=self.field_mm.astype(FIELD_DTYPE),
+                inverse=self.inverse_field_mm.astype(FIELD_DTYPE),
+                footprint=self.footprint.astype(bool),
+            )
+        facts = RecordFile(
+            placement=PlacementFacts.model_validate(placement_json(self.placement, self.mm_per_px)),
+            method=self.method,
+            inverse_source=self.inverse_source,
+            report=self.report,
+            facts=self.facts,
         )
-        self.saved_as = out.name
+        write_json_atomic(out / RECORD_FILE, facts.to_json())
         return out
 
     @classmethod
-    def load(
-        cls, directory: str | Path, _children: frozenset[str] = frozenset()
-    ) -> DeformableRecord:
-        """The record in *directory* and its parent chain; ``ValueError`` for an unreadable one."""
+    def load(cls, directory: str | Path) -> DeformableRecord:
+        """The record in *directory*; ``ValueError`` for an unreadable one."""
         root = Path(directory)
-        meta = cls._metadata(root)
-        if root.name in _children:
-            raise ValueError(f"{root / 'record.json'}: its parent chain comes back to it")
-        parent = (
-            None
-            if meta["parent"] is None
-            else cls.load(root.parent / str(meta["parent"]), _children | {root.name})
-        )
         try:
-            arrays = ome_warp.read(root)
-            field_mm, inverse_mm, stored_step = _read_fields(meta, arrays, parent)
-            _check_rebuilt(root, meta, field_mm, inverse_mm)
-            placement, mm_per_px = placement_from_json(object_at(meta, "placement"))
-            return cls(
-                placement=placement,
-                mm_per_px=mm_per_px,
-                section_size=(int(meta["section_size"][0]), int(meta["section_size"][1])),
-                settings=None if meta["settings"] is None else dict(meta["settings"]),
-                field_mm=field_mm,
-                inverse_field_mm=inverse_mm,
-                inverse_source=str(meta["inverse_source"]),
-                labels=_present(arrays["labels"]),
-                footprint=_present(arrays["footprint"]),
-                excluded_ids=[int(i) for i in meta["excluded_ids"]],
-                engine=meta["engine"],
-                diagnostics=meta["diagnostics"],
-                atlas=meta["atlas"],
-                step=int(meta["step"]),
-                parent=parent,
-                provenance=dict(meta["provenance"]),
-                left_out=arrays["left_out"],
-                weights=arrays["weights"],
-                saved_as=root.name,
-                stored_step=stored_step,
-            )
-        except (OSError, ValueError, KeyError) as exc:
-            raise ValueError(f"{root / 'record.json'}: {exc}") from exc
-
-    @staticmethod
-    def _metadata(root: Path) -> dict[str, Any]:
-        try:
-            meta = json.loads((root / "record.json").read_text(encoding="utf-8"))
-            unknown = sorted(set(meta) - set(_RECORD_KEYS))
-            if unknown:
-                raise ValueError(f"Unknown record key(s) {unknown}")
-            if meta.get("version") != RECORD_VERSION:
-                raise ValueError(
-                    f"record format {meta.get('version')!r}, which "
-                    f"this LangSlice does not read (it reads {RECORD_VERSION})"
-                )
-            if "parent" not in meta:
-                raise KeyError("parent")
-            return meta
-        except (OSError, ValueError, KeyError) as exc:
-            raise ValueError(f"{root / 'record.json'}: {exc}") from exc
-
-
-def _read_fields(
-    meta: JsonObject,
-    arrays: dict[str, np.ndarray | None],
-    parent_record: DeformableRecord | None,
-) -> tuple[np.ndarray, np.ndarray | None, StoredStep | None]:
-    kind = text_at(meta, "fields")
-    if kind == FIELDS_WHOLE:
-        return _present(arrays["field_mm"]), arrays["inverse_field_mm"], None
-    width, height = (int(v) for v in numbers_at(meta, "section_size"))
-    placement = object_at(meta, "placement")
-    mm_per_px = number_at(placement, "section_mm_per_px")
-    engine = object_at(meta, "engine")
-    step: StoredStep
-    if kind == FIELDS_ENGINE:
-        working = numbers_at(object_at(engine, "working_grid"), "size")
-        working_size = (int(working[0]), int(working[1]))
-        step = EngineStep(
-            (width, height),
-            mm_per_px,
-            working_size,
-            _present(arrays["step_field_mm"]),
-            _present(arrays["step_inverse_field_mm"]),
+            held = RecordFile.model_validate(read_record_json(root))
+            with np.load(root / FIELDS_FILE, allow_pickle=False) as arrays:
+                forward = np.asarray(arrays["field"], dtype=np.float32)
+                inverse = np.asarray(arrays["inverse"], dtype=np.float32)
+                footprint = np.asarray(arrays["footprint"], dtype=bool)
+        except (OSError, KeyError, ValidationError) as exc:
+            raise ValueError(f"{root / RECORD_FILE}: {exc}") from exc
+        placement, mm_per_px = placement_from_json(held.placement.to_json())
+        return cls(
+            placement=placement,
+            mm_per_px=mm_per_px,
+            field_mm=forward,
+            inverse_field_mm=inverse,
+            footprint=footprint,
+            report=held.report,
+            method=held.method,
+            inverse_source=held.inverse_source,
+            facts=held.facts,
         )
-    elif kind == FIELDS_MESH:
-        mesh = object_at(engine, "native_parameters")
-        source = np.asarray(list_at(mesh, "source_xy"), dtype=np.float64)
-        target = np.asarray(list_at(mesh, "target_xy"), dtype=np.float64)
-        triangles = np.asarray(list_at(mesh, "simplices"), dtype=np.int32)
-        step = MeshStep(source, target, triangles)
-    else:
-        raise ValueError(f"fields {kind!r} is none of {FIELDS_KINDS}")
-    previous = None
-    if parent_record is not None:
-        parent_inverse_mm = _present(parent_record.inverse_field_mm)
-        previous = (parent_record.field_mm, parent_inverse_mm)
-    field_mm, inverse_mm = rebuilt_fields(step, (width, height), mm_per_px, previous)
-    field_mm = at_storage_precision(field_mm)
-    return field_mm, at_storage_precision(inverse_mm), step
 
 
-def fields_digest(field_mm: np.ndarray, inverse_field_mm: np.ndarray) -> str:
-    """Hash a record's fields as stored: float16, forward then inverse."""
-    digest = hashlib.sha256()
-    for plane in (field_mm, inverse_field_mm):
-        stored = np.ascontiguousarray(plane, dtype=np.float16)
-        digest.update(stored.tobytes())
-    return digest.hexdigest()
-
-
-def _check_rebuilt(
-    root: Path,
-    meta: JsonObject,
-    field_mm: np.ndarray,
-    inverse_field_mm: np.ndarray | None,
-) -> None:
-    """Warn when rebuilt fields differ from the bits the record was made with."""
-    made = optional_at(meta, "fields_sha256", text_at)
-    if made is None or inverse_field_mm is None:
-        return
-    if fields_digest(field_mm, inverse_field_mm) == made:
-        return
-    logger.warning(
-        "%s: the fields were rebuilt with different bits on this machine "
-        "than the ones the record was made with; a fit started from this "
-        "record can differ from one started on the machine that made it",
-        root / "record.json",
-    )
-
-
-def _present(array: np.ndarray | None) -> np.ndarray:
-    if array is None:
-        raise ValueError("an array is missing")
-    return array
+def read_record_json(directory: Path) -> dict[str, JsonValue]:
+    """A record folder's ``record.json`` as JSON; ``ValueError`` when it holds no object."""
+    try:
+        data = json.loads((directory / RECORD_FILE).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"{directory / RECORD_FILE}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{directory / RECORD_FILE} holds no record")
+    return data

@@ -10,9 +10,9 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, cast
+from typing import Any
 
-from langslice.core.jsonable import JsonObject, to_jsonable
+from langslice.core.jsonable import to_jsonable
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import status_rows
 from langslice.gui.labels import label as tool_title
@@ -38,7 +38,7 @@ from langslice.job.folder.layout import (
     VIEWS_INDEX,
     held_image_folder,
 )
-from langslice.job.stack_files import StackReader, stack_from_json
+from langslice.job.stack_files import StackReader
 from langslice.runtime.processes import process_alive
 
 POLL_S = 0.25
@@ -226,13 +226,6 @@ def _duration(seconds: float) -> str:
     if hours < 48:
         return f"{int(hours)} h"
     return f"{int(hours / 24)} days"
-
-
-def _number(value: object) -> float | None:
-    """*value* when it is a number (not a boolean), else None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
 
 
 @dataclass
@@ -734,54 +727,27 @@ class JobWatcher:
 
     def _rows(self) -> None:
         """The sections table from the job's state files."""
-        data = self.state.value
+        state = self.state.value
         self.rows, self.stack = [], None
-        if not isinstance(data, dict):
+        if state is None:
             return
         try:
-            fields = cast("dict[str, Any]", data)
-            state = stack_from_json(fields)
-            ids = {r.id for r in state.slices}
             for row in status_rows(state):
-                key = render_key(state, row["id"]) if row["id"] in ids else None
+                transform, deformation = row["transform"], row["deformation"]
                 self.rows.append(
                     {
                         "id": row["id"],
-                        "position_mm": row.get("position_mm"),
-                        "position_source": row.get("position_source"),
-                        "transform": (row.get("transform") or {}).get("kind"),
-                        "deformation": (row.get("deformation") or {}).get("method"),
-                        "damaged": bool(row.get("damaged")),
-                        "render_key": key,
+                        "position_mm": row["position_mm"],
+                        "position_source": row["position_source"],
+                        "transform": None if transform is None else transform.get("kind"),
+                        "deformation": None if deformation is None else deformation["method"],
+                        "damaged": row["damaged"],
+                        "render_key": render_key(state, row["id"]),
                     }
                 )
             self.stack = state
         except (AttributeError, LookupError, OSError, TypeError, ValueError):
             self.rows, self.stack = [], None
-            slices = _list(data.get("slices"))
-            ordered = sorted(
-                (s for s in slices if isinstance(s, dict)),
-                key=lambda s: (s.get("index_corrected") is None, s.get("index_corrected") or 0),
-            )
-            for s in ordered:
-                position = cast("JsonObject", s).get("position_mm")
-                transform = _dict(s.get("transform"))
-                deformation = _dict(s.get("deformation"))
-                steps = _list(deformation.get("steps"))
-                method = None
-                if deformation:
-                    last = steps[-1] if steps and isinstance(steps[-1], dict) else {}
-                    method = last.get("method") or "deformation"
-                self.rows.append(
-                    {
-                        "id": s.get("id"),
-                        "position_mm": _number(position),
-                        "transform": transform.get("kind"),
-                        "deformation": method,
-                        "damaged": bool(s.get("damaged_regions") or s.get("damaged")),
-                        "render_key": None,
-                    }
-                )
 
     def peek(self) -> None:
         """Read only ``job.json`` and the state files, without tailing the logs."""
@@ -894,10 +860,10 @@ class JobWatcher:
         }
 
     def status(self) -> dict[str, str]:
-        state = _dict(self.state.value)
+        state = self.state.value
         latest = self.last_change()
         quiet_s = self.clock() - latest
-        if state.get("submitted"):
+        if state is not None and state.submitted:
             word = "Submitted"
         elif self.open_tools or quiet_s < RECENT_S:
             word = "Running"
