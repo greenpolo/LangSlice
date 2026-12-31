@@ -24,7 +24,6 @@ marking, the landmark pair and submitting.
 | [`look`](#look) | no | MCP, library |
 | [`zoom`](#zoom) | no | MCP, library |
 | [`status`](#status) | no | MCP, library |
-| [`machine`](#machine) | no | library |
 | [`review_comments`](#review_comments) | no | library |
 | [`mark_damage`](#mark_damage) | yes | library |
 | [`submit`](#submit) | yes | library |
@@ -295,27 +294,6 @@ registration method's parameters and the inputs it was given). A section with la
 {total, stale}` (`stale`: placed against an atlas plane the section has left), and `can_change` names
 the landmark tools. Replies give a transform's values under
 `transform` everywhere.
-
-### `machine`
-
-What the computer is doing, for an agent that shares it with others: the
-newest sample of a monitor that runs in the background
-(`python -m langslice.runtime.monitor`, one per user, started by the first
-call, ending after 30 minutes without one; `~/.cache/langslice/monitor`, or
-`LANGSLICE_MONITOR_FOLDER`) and the minute-by-minute means of the last 15
-minutes. Writes nothing. No arguments.
-
-Every 5 s the monitor samples each GPU's use, memory and power (`nvidia-smi`),
-the processors' use, the memory and page file used, each fixed drive's free
-space, and the processes using the most memory or processor and every one
-holding a GPU: `pid`, `name`, `memory_gb`, `cpu_pct` (percent of one core), `on_gpu`, `gpu_gb` (None
-where the driver does not say, as Windows' does not), `job` (the job folder its
-working folder is in) and `command`. The reply has `now` (that sample),
-`per_minute` (`gpu_use_pct`, `gpu_memory_used_gb`, `cpu_pct`,
-`memory_used_gb`), `this_job` (the pids working in this job), `sampled_every_s`
-and `monitor` (`started now`, `running`). `LANGSLICE_MONITOR=off` starts no
-monitor and answers one sample taken in the caller.
-
 
 ### `review_comments`
 

@@ -1,6 +1,6 @@
 [build-system]
 # setuptools 77 reads the SPDX license expression below (PEP 639).
-requires = ["setuptools>=77.0", "wheel"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -71,10 +71,11 @@ dependencies = [
     "torch>=2.3",
     "SimpleITK>=2.2.1",
     "fireants==1.5.0",
-    # The job folder's cross-process write lock (langslice.job.folder.lock).
+    # Cross-process locks: the CPU and GPU slots (langslice.runtime.slots), the
+    # project file, the call log, slide conversion and the atlas cache.
     "filelock>=3.12",
-    # The machine monitor (langslice.runtime.monitor): processors, memory,
-    # disks and processes.
+    # The machine's memory and each fit's peak memory (langslice.runtime.machine,
+    # langslice.runtime.peaks).
     "psutil>=6",
     # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",

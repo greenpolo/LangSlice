@@ -31,7 +31,7 @@ the job folder's files, its coordinates and worked examples of scripts) and
 
 Every tool is a method of the job a script opens
 (`langslice.open_job(FOLDER).status()`, `.review_comments()`,
-`.export_maps()`, `.machine()`), and a registration agent has most of them as MCP
+`.export_maps()`), and a registration agent has most of them as MCP
 tools; any other command is refused, its message saying so. Every command runs
 in the foreground until it answers.
 

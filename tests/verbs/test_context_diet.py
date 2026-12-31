@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from langslice.job.looking.machine import compact_process
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -52,19 +51,3 @@ def test_set_landmarks_replaces_the_whole_list_and_answers_with_it_not_the_table
         cleared = job.set_landmarks(section=SECTION, delete=["all"], view=False)
         assert cleared["written"] and cleared["landmarks"] == []
 
-
-def test_a_process_is_named_by_its_job_or_a_short_command() -> None:
-    here = compact_process(
-        {"pid": 7, "job": "C:\\runs\\F25_opus_a", "command": "x" * 300, "memory_gb": 2.0}
-    )
-    assert here == {"pid": 7, "job": "F25_opus_a", "memory_gb": 2.0}
-    other = compact_process(
-        {
-            "pid": 8,
-            "job": None,
-            "command": "C:\\Users\\a\\env\\python.exe -m langslice.runtime.executor service --x",
-            "gpu_gb": 3.0,
-        }
-    )
-    assert other["command"].startswith("python.exe -m langslice.runtime.executor")
-    assert "C:" not in other["command"] and len(other["command"]) <= 48
