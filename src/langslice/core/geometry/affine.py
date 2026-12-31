@@ -182,15 +182,6 @@ class AffineParts:
     translate_y_frac: float
     mirrored: bool
 
-    def linear_json(self) -> dict[str, float]:
-        """The linear part's numbers: rotation, scales and shear."""
-        return {
-            "rotation_deg": self.rotation_deg,
-            "scale_x": self.scale_x,
-            "scale_y": self.scale_y,
-            "shear": self.shear,
-        }
-
 
 def decompose_affine(params_or_matrix: Any, size: tuple[int, int] | None = None) -> AffineParts:
     """A 2x3 affine as the numbers a human reads: rotation, scale, shear, shift.
