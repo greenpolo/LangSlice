@@ -120,33 +120,37 @@ is independent of which interface produced the registration.
 
 ## Atlas cache
 
-BrainGlobe keeps the atlases it downloads in `~/.brainglobe`. LangSlice keeps
-the atlas's whole volumes and what it derives from them in
-`~/.langslice/atlas-cache/`, one folder per atlas name and version, each a
-`.npy` file read memory-mapped (`core/atlas/disk_cache.py`): the template,
-annotation, hemispheres and additional reference images as BrainGlobe reads
-them, the template's (and any image's) cubic spline coefficients, from which
-every tilted picture of it is sampled (`core/atlas/planes.py`), the borrowed
-Nissl, each image's brightest voxel and the atlas brain's volume (from which
+BrainGlobe keeps the atlases it downloads in `~/.brainglobe`. LangSlice holds
+an open atlas as one `BrainAtlas` (`core/atlas/atlas.py`): its facts, a reader
+of its volumes, and what it derives from them, each built once per process
+(its region table, axes and ontology as properties, every volume through
+`BrainAtlas.volume`). It keeps the atlas's whole volumes and what it derives
+from them in `~/.langslice/atlas-cache/<atlas>_v<version>/format2/`, each a
+`.npy` file read memory-mapped: the template, annotation, hemispheres and
+additional reference images as BrainGlobe reads them, the template's (and any
+image's) cubic spline coefficients, from which every tilted picture of it is
+sampled (`core/atlas/planes.py`), the borrowed Nissl, each image's brightest
+voxel, the ids the annotation holds and the atlas brain's volume (from which
 `brain_scale` is read). The first process that needs one builds it; later
 processes open it, so a look at a tilted plane or `open_job` reads only the
 planes it needs. Planes sampled from the cache are identical to planes sampled
 without it. BrainGlobe never checks for a newer version: a process opens its
-local copy without asking the network.
+local copy without asking the network. `LANGSLICE_ATLAS_CACHE` names another
+folder, or `off` keeps nothing.
 
-The cache keeps each atlas's facts as well (`facts/<atlas>.json`: its name,
+The cache keeps each atlas's facts as well (`<atlas>.json`: its name,
 orientation, resolution, shape and metadata, its region table without the
 meshes, and the names of its additional reference images), written by the
 process that loads the atlas through BrainGlobe. While the atlas's source
 files are unchanged a process opens the atlas from those facts and the
-cached volumes (`core/atlas/load.py`, `HeldAtlas`) without importing
-`brainglobe_atlasapi`, which takes about 1.5 s and 100 MB off every process
-that opens an atlas. The facts are read only while BrainGlobe's configuration
-file, the atlas's manifest and terminology files and the list of its
-installed versions are as they were when the facts were written; after any
-change BrainGlobe loads the atlas again. BrainGlobe's own object is made, and
-`brainglobe_atlasapi` imported, only to read a volume that is not in the cache
-yet; it is let go once the volume is.
+cached volumes without importing `brainglobe_atlasapi`, which takes about
+1.5 s and 100 MB off every process that opens an atlas. The facts are read
+only while BrainGlobe's configuration file, the atlas's manifest and
+terminology files and the list of its installed versions are as they were
+when the facts were written; after any change, and for a cache an older
+LangSlice wrote, BrainGlobe loads the atlas again. BrainGlobe's own object is
+made, and `brainglobe_atlasapi` imported, only to read a volume that is not in
+the cache yet; it is let go once the volume is.
 
 A coding agent's shell often sets `PYTHONDONTWRITEBYTECODE`, so every script
 compiled LangSlice, torch and BrainGlobe from source again. The first

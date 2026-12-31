@@ -1,9 +1,5 @@
-"""The atlas cache gives the atlas BrainGlobe gave: a second load reads its facts and volumes
-back without BrainGlobe, planes sampled through it equal planes sampled without it, kept facts
-are dropped once what they were read from changes, and nothing is kept with the cache off.
-
-BrainGlobe's object is a stand-in with its attributes; the files its facts were "read from" are
-the test's own."""
+"""A second load reads the atlas back without BrainGlobe (here a stand-in) and samples as it did;
+kept facts are dropped once the files they were read from change; the cache off keeps nothing."""
 
 from __future__ import annotations
 
@@ -24,7 +20,7 @@ ATLAS = "langslice.core.atlas.atlas"
 
 
 class BrainGlobe:
-    """Makes the stand-in BrainGlobe object, counting how often it is asked to."""
+    """Makes the stand-in BrainGlobe object, counting the times."""
 
     def __init__(self) -> None:
         self.times = 0
@@ -54,7 +50,6 @@ class BrainGlobe:
 
 @pytest.fixture
 def made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[BrainGlobe]:
-    """The cache on in a folder of the test, BrainGlobe the stand-in and its source files."""
     monkeypatch.setenv(CACHE_ENV, str(tmp_path / "atlas-cache"))
     monkeypatch.delenv("BRAINGLOBE_CONFIG_DIR", raising=False)
     versions = tmp_path / "atlases" / NAME
@@ -98,31 +93,22 @@ def test_an_atlas_read_through_the_cache_is_the_atlas_brainglobe_gave(
     assert np.array_equal(AtlasPlanes.at(again(), "coronal", 0.3, 4.0).sample(order=3), cached)
 
 
-def edited(sources: tuple[str, ...], _: pytest.MonkeyPatch) -> None:
-    Path(sources[1]).write_text("a manifest edited since, longer", encoding="utf-8")
+CHANGES: dict[str, Callable[[tuple[str, ...], pytest.MonkeyPatch], object]] = {
+    "edited": lambda held, _: Path(held[1]).write_text("edited since, longer", encoding="utf-8"),
+    "touched": lambda held, _: os.utime(held[2], ns=(0, os.stat(held[2]).st_mtime_ns + 2 * 10**9)),
+    "versioned": lambda held, _: (Path(held[3]) / "1_1").mkdir(),
+    "moved": lambda _, patch: patch.setenv("BRAINGLOBE_CONFIG_DIR", "somewhere/else"),
+}
 
 
-def touched(sources: tuple[str, ...], _: pytest.MonkeyPatch) -> None:
-    held = os.stat(sources[2])
-    os.utime(sources[2], ns=(held.st_atime_ns, held.st_mtime_ns + 2_000_000_000))
-
-
-def versioned(sources: tuple[str, ...], _: pytest.MonkeyPatch) -> None:
-    (Path(sources[3]) / "1_1").mkdir()
-
-
-def moved(_: tuple[str, ...], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("BRAINGLOBE_CONFIG_DIR", "somewhere/else")
-
-
-@pytest.mark.parametrize("change", [edited, touched, versioned, moved])
+@pytest.mark.parametrize("change", CHANGES)
 def test_kept_facts_are_dropped_once_what_they_were_read_from_changes(
-    made: BrainGlobe, monkeypatch: pytest.MonkeyPatch, change: Callable[..., None]
+    made: BrainGlobe, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
     sources = load_atlas(NAME).facts.sources
     again()
     assert made.times == 1
-    change(sources, monkeypatch)
+    CHANGES[change](sources, monkeypatch)
     again()
     assert made.times == 2
 

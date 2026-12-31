@@ -70,11 +70,8 @@ def plane_sides(
     planes: AtlasPlanes, native_to_display: np.ndarray | None = None, *, shown: bool = False
 ) -> PlaneSides:
     """The sides of one plane; *shown* asks for the picture's halves too, which need
-    *native_to_display* (the placement's linear part, native plane pixels to the shown section).
-
-    Refused for a sagittal plane, a plane too small to have sides, and, for the halves, a
-    degenerate placement, a plane off the midline and a midline at 45 degrees.
-    """
+    *native_to_display* (the placement's linear part). Refused for a sagittal or too small plane
+    and, for the halves, a degenerate placement, a plane off the midline or a midline at 45 deg."""
     if planes.plane == UNSIDED_PLANE:
         raise RefusedError(
             "A sagittal section lies within one hemisphere, so a "
@@ -254,7 +251,7 @@ class RegionSet:
 
     def mask(self, labels: np.ndarray, sides: PlaneSides | None = None) -> np.ndarray:
         """The pixels of *labels* any entry covers (:meth:`masks`)."""
-        return self.masks(labels, sides).any(axis=0)
+        return np.any(self.masks(labels, sides), axis=0)
 
     def sides_on(
         self, planes: AtlasPlanes, native_to_display: np.ndarray | None = None

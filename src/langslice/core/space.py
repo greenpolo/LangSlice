@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 from brainglobe_space import AnatomicalSpace
 
@@ -30,7 +30,7 @@ def shown_transposed(plane: Plane) -> bool:
 def as_plane(text: str) -> Plane:
     """Return *text* as a cutting plane; ``ValueError`` names the three when it is none."""
     if text in PLANES:
-        return cast("Plane", text)
+        return text
     raise ValueError(f"Unsupported plane {text!r}; expected one of {PLANES}")
 
 

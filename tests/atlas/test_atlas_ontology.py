@@ -12,37 +12,19 @@ from langslice.core.atlas.ontology import Ontology
 from langslice.core.atlas.regions import RegionSet
 from tests.allen_slab import toy_atlas
 
-ALLEN_SLICE: dict[str, tuple[int, str | None]] = {
-    "root": (997, None),
-    "grey": (8, "root"),
-    "CH": (567, "grey"),
-    "Isocortex": (315, "CH"),
-    "BS": (343, "grey"),
-    "IB": (1129, "BS"),
-    "TH": (549, "IB"),
-    "DORsm": (864, "TH"),
-    "DORpm": (856, "TH"),
-    "MTN": (571, "DORpm"),
-    "ATN": (239, "DORpm"),
-    "PVT": (149, "MTN"),
-    "PT": (15, "MTN"),
-    "RE": (181, "MTN"),
-    "Xi": (560, "MTN"),
-    "HY": (1097, "IB"),
-    "MB": (313, "BS"),
-    "HB": (1065, "BS"),
-    "P": (771, "HB"),
-    "MY": (354, "HB"),
-    "CB": (512, "grey"),
+TREE = """root 997 -, grey 8 root, CH 567 grey, Isocortex 315 CH, BS 343 grey, IB 1129 BS,
+TH 549 IB, DORsm 864 TH, DORpm 856 TH, MTN 571 DORpm, ATN 239 DORpm, PVT 149 MTN, PT 15 MTN,
+RE 181 MTN, Xi 560 MTN, HY 1097 IB, MB 313 BS, HB 1065 BS, P 771 HB, MY 354 HB, CB 512 grey"""
+ALLEN_SLICE = {
+    acronym: (int(sid), None if parent == "-" else parent)
+    for acronym, sid, parent in (entry.split() for entry in TREE.split(","))
 }
 
 
 def _atlas() -> BrainAtlas:
-    ids = {acronym: sid for acronym, (sid, _parent) in ALLEN_SLICE.items()}
-
     def route(acronym: str) -> list[int]:
-        parent = ALLEN_SLICE[acronym][1]
-        return [*(route(parent) if parent else []), ids[acronym]]
+        sid, parent = ALLEN_SLICE[acronym]
+        return [*(route(parent) if parent else []), sid]
 
     records = tuple(
         Structure(
@@ -54,7 +36,7 @@ def _atlas() -> BrainAtlas:
         )
         for acronym, (sid, _parent) in ALLEN_SLICE.items()
     )
-    annotation = np.array([[[ids["PVT"], ids["RE"], ids["P"], 0]]], dtype=np.uint32)
+    annotation = np.array([[_ids("PVT", "RE", "P") + [0]]], dtype=np.uint32)
     return toy_atlas(annotation.astype(np.float32), annotation, structures=records)
 
 
@@ -76,14 +58,7 @@ def test_the_tree_walks_from_a_region_to_its_children_descendants_and_ancestors(
     ontology = _atlas().ontology
     mtn = ALLEN_SLICE["MTN"][0]
     assert _acronyms(ontology, ontology.children(mtn)) == {"PVT", "PT", "RE", "Xi"}
-    assert _acronyms(ontology, ontology.ancestors(mtn)) == {
-        "DORpm",
-        "TH",
-        "IB",
-        "BS",
-        "grey",
-        "root",
-    }
+    assert _acronyms(ontology, ontology.ancestors(mtn)) == {*"DORpm TH IB BS grey root".split()}
     assert ontology.ancestors(mtn)[0] == ALLEN_SLICE["DORpm"][0]
     assert ontology.with_descendants([mtn]).tolist() == sorted(_ids("MTN", "PVT", "PT", "RE", "Xi"))
     assert ontology.depth[mtn] == 6 and mtn in ontology and 12345 not in ontology

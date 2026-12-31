@@ -64,12 +64,9 @@ def _high_hemisphere(atlas: BrainAtlas) -> int | None:
 
 
 def left_of_voxels(atlas: BrainAtlas, coords: np.ndarray) -> np.ndarray:
-    """Which voxel index coordinates *coords* ``(3, ...)`` lie in the animal's left hemisphere.
-
-    The halves split where BrainGlobe splits a symmetric atlas (index ``round(n_ml / 2)`` starts
-    the second); an atlas that is not symmetric is split by its ``hemispheres`` volume at the
-    nearest voxel. Which end is left comes from the orientation, never from the volume's labels.
-    """
+    """Which voxel index coordinates *coords* ``(3, ...)`` lie in the animal's left hemisphere:
+    a symmetric atlas splits where BrainGlobe does (index ``round(n_ml / 2)``), another by its
+    ``hemispheres`` at the nearest voxel; which end is left comes from the orientation."""
     axis = atlas.space.ml_axis_index
     high = np.asarray(coords[axis], dtype=np.float64) >= round(atlas.shape[axis] / 2) - 0.5
     label = _high_hemisphere(atlas)
@@ -166,10 +163,6 @@ class AtlasPlanes:
     def batch_shape(self) -> tuple[int, ...]:
         """The shape of the batch of planes: ``()`` for one plane."""
         return tuple(int(n) for n in self.position_mm.shape)
-
-    def slice_planes(self) -> tuple[SlicePlane, ...]:
-        """Each plane as a :class:`SlicePlane`, the batch flattened in order."""
-        return tuple(SlicePlane(*placement) for placement in self._placements())
 
     @property
     def grid_shape(self) -> tuple[int, int]:

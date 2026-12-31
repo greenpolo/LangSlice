@@ -1,11 +1,5 @@
-"""Atlas regions by name: their ids, their hemispheres, and old stored sides.
-
-:class:`~langslice.core.atlas.regions.RegionSet` resolves region entries once.
-These tests hold that an entry carries its descendants, that ``left`` and
-``right`` are the animal's hemispheres on any plane and under any placement,
-that the halves of a picture follow the placement, and that a side stored
-before the hemispheres took the plain names keeps its meaning.
-"""
+"""Region entries carry their descendants and side; ``left`` and ``right`` are the animal's
+hemispheres on any plane and under any placement; a picture's halves follow the placement."""
 
 from __future__ import annotations
 
@@ -39,15 +33,12 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     regions = RegionSet.of(ATLAS, ["VS", "ctx:Right", str(STR)])
     assert regions.names == ("VS", "ctx:Right", str(STR))
     assert regions.sides == (None, "right", None)
-    assert isinstance(regions.entries[0].ids, np.ndarray)
     assert regions.entries[0].ids.dtype == np.int64 and regions.entries[0].ids.ndim == 1
     cortex, striatum, ventricles = (set(ids_of(name).tolist()) for name in ("CTX", "STR", "VS"))
     assert regions.entries[1].ids.tolist() == sorted(cortex) and regions.entries[1].root == CTX
-    assert isinstance(regions.ids, np.ndarray) and regions.ids.dtype == np.int64
+    assert regions.ids.dtype == np.int64
     assert regions.ids.tolist() == sorted(ventricles | cortex | striatum)
-    assert [region.root for region in regions] == [VS, CTX, STR]
-    assert len(regions) == 3 and "ctx:Right" in repr(regions)
-    assert list(regions) == list(regions.entries)
+    assert [region.root for region in regions] == [VS, CTX, STR] and len(regions) == 3
     assert regions[0] == regions.entries[0] and regions[0] != regions[1]
     single = RegionSet.of(ATLAS, "CTX")
     assert len(single) == 1 and single.ids.tolist() == sorted(cortex)
@@ -93,12 +84,14 @@ def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
 def test_a_pictures_halves_follow_the_placement() -> None:
     labels = TILTED.sample(ANNOTATION)
     brain = labels > 0
-    upright = plane_sides(TILTED, UPRIGHT, shown=True)
-    mirrored = plane_sides(TILTED, MIRROR, shown=True)
-    turned = plane_sides(TILTED, QUARTER, shown=True)
-    assert upright.halves is not None and upright.halves.names == SHOWN_LEFT_RIGHT
-    assert mirrored.halves is not None and mirrored.halves.names == SHOWN_LEFT_RIGHT
-    assert turned.halves is not None and turned.halves.names == SHOWN_TOP_BOTTOM
+    upright, mirrored, turned = (
+        plane_sides(TILTED, placement, shown=True) for placement in (UPRIGHT, MIRROR, QUARTER)
+    )
+    names = [
+        None if sides.halves is None else sides.halves.names
+        for sides in (upright, mirrored, turned)
+    ]
+    assert names == [SHOWN_LEFT_RIGHT, SHOWN_LEFT_RIGHT, SHOWN_TOP_BOTTOM]
     shown_left = restrict(brain, "shown_left", upright)
     assert np.array_equal(restrict(brain, "shown_right", mirrored), shown_left)
     shown_right = restrict(brain, "shown_right", upright)

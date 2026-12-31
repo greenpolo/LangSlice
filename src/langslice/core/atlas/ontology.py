@@ -63,7 +63,9 @@ class Ontology:
         return cls(atlas, parent, depth, acronym, name, colour, order, held)
 
     def __contains__(self, sid: object) -> bool:
-        return isinstance(sid, (int, np.integer)) and int(sid) in self.parent
+        if isinstance(sid, np.integer):
+            return sid.item() in self.parent
+        return isinstance(sid, int) and sid in self.parent
 
     def children(self, sid: int) -> tuple[int, ...]:
         """The regions directly below *sid*."""

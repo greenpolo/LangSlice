@@ -1,11 +1,6 @@
-"""The plane a position names is one plane at every cutting angle.
-
-A position is ``position_mm / resolution`` along the slicing axis, between
-voxel planes when it is, with the cutting angles exactly zero as with any
-others. Each test states what that means for one consumer: the plane's
-coordinates, its pictures, a section's maps, a registration written and read
-back, and the caches that keep planes.
-"""
+"""A position is one plane at every cutting angle, at ``position_mm / resolution`` along the
+slicing axis (between voxel planes when it is), for each consumer: the plane's coordinates, its
+pictures, a section's maps, a registration written and read back, and the job's plane cache."""
 
 from __future__ import annotations
 
@@ -53,9 +48,8 @@ off_grid_places = st.lists(
 
 
 def position_at(plane: Plane, fraction: float) -> float:
-    """The position *fraction* of the way through the atlas along *plane*.
-    The drawn fractions stop short of the volume's two faces: a plane tilted
-    there leaves the volume on one side, where it reads zero."""
+    """*fraction* of the way through the atlas along *plane*; short of the faces, where a tilt
+    leaves the volume."""
     low, high = get_position_range_mm(ATLAS, plane=plane)
     return low + fraction * (high - low)
 
@@ -92,25 +86,15 @@ def placement_at(position_mm: float, plane: Plane) -> Placement:
 def test_a_flat_planes_coordinates_are_the_limit_of_a_tilted_planes(
     plane: Plane, fraction: float, pitch_sign: float, yaw_sign: float
 ) -> None:
-    """The atlas index of every pixel of a plane at angles (0, 0) is what a
-    plane tilted by a vanishing angle has, for any position in range and any
-    slicing plane, and the plane sits at ``position_mm / resolution``."""
+    """Each pixel's index at (0, 0) is a vanishing tilt's, at ``position_mm / resolution``."""
     position = position_at(plane, fraction)
     tilt = (pitch_sign * VANISHING_ANGLE_DEG, yaw_sign * VANISHING_ANGLE_DEG)
-    flat = AtlasPlanes.at(ATLAS, plane, position, 0.0, 0.0).pixel_to_index()
-    assert np.allclose(
-        flat,
-        AtlasPlanes.at(ATLAS, plane, position, tilt[0], tilt[1]).pixel_to_index(),
-        atol=LIMIT_TOLERANCE_VOXELS,
-        rtol=0,
-    )
-    grid = AtlasPlanes.at(ATLAS, plane, position, 0.0, 0.0).index_grid()
-    assert np.allclose(
-        grid,
-        AtlasPlanes.at(ATLAS, plane, position, tilt[0], tilt[1]).index_grid(),
-        atol=LIMIT_TOLERANCE_VOXELS,
-        rtol=0,
-    )
+    flat_planes = AtlasPlanes.at(ATLAS, plane, position, 0.0, 0.0)
+    tilted = AtlasPlanes.at(ATLAS, plane, position, *tilt)
+    flat, grid = flat_planes.pixel_to_index(), flat_planes.index_grid()
+    near = {"atol": LIMIT_TOLERANCE_VOXELS, "rtol": 0}
+    assert np.allclose(flat, tilted.pixel_to_index(), **near)
+    assert np.allclose(grid, tilted.index_grid(), **near)
     normal_axis = plane_axes(ATLAS, plane)[0]
     index = position / resolution_mm(plane)
     assert np.allclose(grid[normal_axis], index, atol=SNAP_TOLERANCE_VOXELS, rtol=0)
@@ -122,12 +106,8 @@ def test_a_flat_planes_coordinates_are_the_limit_of_a_tilted_planes(
 def test_a_flat_planes_pictures_are_the_limit_of_a_tilted_planes(
     plane: Plane, fraction: float, sign: float
 ) -> None:
-    """The template, the annotation and the silhouette of a plane at angles
-    (0, 0) are those of the plane tilted by a vanishing angle: the labels
-    equal, the template within one grey level (the stretch to 8 bits
-    truncates). Halfway between two voxel planes the labels have no limit (a
-    vanishing tilt reads the nearer plane on each side of the turning axis),
-    so no position is drawn there."""
+    """Template (within a grey level), labels and silhouette at (0, 0) are a vanishing tilt's;
+    halfway between voxel planes labels have no limit, so no position is drawn there."""
     position = position_at(plane, fraction)
     assume(abs(position / resolution_mm(plane) % 1.0 - 0.5) > HAIR_VOXELS)
     tilt = sign * VANISHING_ANGLE_DEG
@@ -149,10 +129,8 @@ def test_a_flat_planes_pictures_are_the_limit_of_a_tilted_planes(
 def test_a_position_a_hair_off_a_voxel_plane_reads_like_the_voxel_plane(
     plane: Plane, step: int, sign: float
 ) -> None:
-    """A plane on a voxel plane is read off the grid and its neighbour just
-    past the tolerance is sampled; the two pictures agree, so the choice
-    between the two reads never shows. (At the volume's two faces the
-    neighbour is taken inside: outside the volume every plane reads zero.)"""
+    """A plane on a voxel plane (read off the grid) and its neighbour past the tolerance
+    (sampled) show the same picture; at the faces the neighbour is taken inside."""
     count = ATLAS.template.shape[plane_axes(ATLAS, plane)[0]]
     index = step % count
     inward = 1.0 if index == 0 else -1.0 if index == count - 1 else sign
@@ -186,10 +164,7 @@ def test_a_position_a_hair_off_a_voxel_plane_reads_like_the_voxel_plane(
 def test_a_flat_plane_between_voxel_planes_lies_between_them(
     plane: Plane, step: int, part: float
 ) -> None:
-    """Between two voxel planes the flat plane's image is the two planes'
-    mixed by the distance to each (linear sampling), and its labels are the
-    nearer plane's, whichever side of halfway it lies: a position is drawn
-    where it is, not on a voxel plane."""
+    """Between voxel planes the image is the two mixed by distance and the labels the nearer's."""
     assume(abs(part - 0.5) > HAIR_VOXELS)
     volume = np.asarray(ATLAS.template)
     count = volume.shape[plane_axes(ATLAS, plane)[0]]
@@ -210,9 +185,7 @@ def test_a_flat_plane_between_voxel_planes_lies_between_them(
 def test_a_flat_plane_outside_the_volume_is_refused(
     plane: Plane, voxels_out: float, before: bool
 ) -> None:
-    """A flat plane whose nearest voxel plane is outside the volume is
-    refused by every reader, as it was; half a voxel past either end is still
-    read."""
+    """Every reader refuses a plane nearest a voxel plane outside; half a voxel past is read."""
     count = ATLAS.template.shape[plane_axes(ATLAS, plane)[0]]
     index = -voxels_out if before else count - 1 + voxels_out
     position = index * resolution_mm(plane)
@@ -229,9 +202,8 @@ def test_a_flat_plane_outside_the_volume_is_refused(
 
 
 def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
-    """Two positions between the same voxel planes are two planes: asking for
-    one after the other, in either order, gives each its own picture from the
-    job's plane cache, and none is the nearest voxel plane's."""
+    """Two positions between the same voxel planes get their own pictures from the job's cache,
+    in either order, and neither is the nearest voxel plane's."""
     with slab_job(tasks=["position", "transform"]) as job:
         again = opened_again(job)
         workspace, state = again.workspace, again.job.state
@@ -250,9 +222,7 @@ def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
 @FEW
 @given(off_grid_places)
 def test_a_flat_stacks_maps_hold_each_sections_own_position(places: list[float]) -> None:
-    """On a flat stack every pixel of a section's maps is at the section's
-    stored position along the slicing axis, in micrometres, for positions
-    between voxel planes."""
+    """Every pixel of a flat section's maps is at its stored position between voxel planes."""
     with slab_job(tasks=["position", "transform"]) as job:
         placed = job.write(
             [job.section(name).placed_at(mm) for name, mm in zip(SECTIONS, places, strict=True)]
@@ -269,9 +239,7 @@ def test_a_flat_stacks_maps_hold_each_sections_own_position(places: list[float])
 
 
 def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() -> None:
-    """A flat stack at 0.124, 0.126 and 0.137 mm on the 50 um atlas, exported
-    to QuickNII and imported into a new job, holds 0.124, 0.126 and 0.137 mm
-    again, its maps at those micrometres."""
+    """A flat stack off the grid, exported to QuickNII and imported, is at the same mm again."""
     with slab_job(tasks=["position", "transform"]) as job:
         placed = job.write(
             [

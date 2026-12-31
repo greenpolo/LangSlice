@@ -12,7 +12,7 @@ import math
 import os
 import re
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from pathlib import Path
@@ -196,7 +196,7 @@ def stamp(sources: Sequence[str]) -> str | None:
 
 
 @contextlib.contextmanager
-def atlas_lock(atlas_name: str) -> Iterator[None]:
+def atlas_lock(atlas_name: str) -> Generator[None]:
     """Hold the machine-wide lock of *atlas_name*: one process reads BrainGlobe at a time."""
     from filelock import FileLock
 
@@ -206,13 +206,17 @@ def atlas_lock(atlas_name: str) -> Iterator[None]:
         yield
 
 
-def brainglobe_atlas(atlas_name: str) -> Any:
-    """BrainGlobe's own object of *atlas_name*, not asking the network for a newer version."""
+def _brainglobe_class() -> Callable[..., Any]:
+    """BrainGlobe's atlas class, which takes any atlas name BrainGlobe can download."""
     from brainglobe_atlasapi import BrainGlobeAtlas
 
-    make: Callable[..., Any] = BrainGlobeAtlas
+    return BrainGlobeAtlas
+
+
+def brainglobe_atlas(atlas_name: str) -> Any:
+    """BrainGlobe's own object of *atlas_name*, not asking the network for a newer version."""
     with contextlib.redirect_stdout(sys.stderr), atlas_lock(atlas_name):
-        return make(atlas_name, check_latest=False)
+        return _brainglobe_class()(atlas_name, check_latest=False)
 
 
 def brainglobe_sources(made: Any) -> tuple[str, ...]:
@@ -247,7 +251,7 @@ def facts_of(made: Any, sources: tuple[str, ...] = ()) -> BrainGlobeFacts:
                 {key: record[key] for key in Structure.__annotations__}
                 for record in made.structures.values()
             ],
-            "references": list((made.additional_references or {}).keys()),
+            "references": [str(key) for key in made.additional_references or ()],
             "sources": sources,
             "stamp": stamp(sources) if sources else None,
         }
