@@ -2,44 +2,37 @@
 
 `langslice job FOLDER COMMAND` is the command line of the session that sets a
 registration up and checks it: a coding agent with a shell (Claude Code,
-Antigravity, Codex) makes a job with it, writes the message that launches a
-registration agent, reads the job's status and exports its results. It does
-not register: a registration agent works through the
-[MCP tools](mcp.md), and through scripts of its own with the
-Python library (`help(langslice)`) when it has a shell. Every call
-prints one JSON envelope.
+Antigravity, Codex) writes the message that launches a registration agent,
+runs the job's own Python, and runs the fresh-eyes review. It does not
+register: a registration agent works through the [MCP tools](mcp.md), and
+through scripts of its own with the
+`help(langslice)` when it has a shell. Every command
+but `python` prints one JSON envelope.
 
-## Start a job
+## Commands
 
 ```bash
-langslice job sections/ init --tasks position,transform,nonlinear
-langslice job sections/ launch
-langslice job sections/ status
-langslice job sections/ export_maps
+langslice project "D:/Exp12 cFos" prepare
+langslice job "D:/Exp12 cFos/brains/F38" launch
+langslice job "D:/Exp12 cFos/brains/F38" python -c "import langslice; print(langslice.open_job(r'D:/Exp12 cFos/brains/F38').status())"
 ```
 
-`FOLDER` can be the image folder or its job folder. `init` runs no agent.
+`FOLDER` can be the image folder or its job folder; `langslice project`
+makes the job folders, and a script makes one with `langslice.create_job`.
 The job folder holds the `AGENTS.md` reference card (`CLAUDE.md` imports it),
-`LIBRARY.md` and `ENGINES.md`. `langslice job FOLDER schema TOOL` gives a tool's
-description and arguments as JSON; `langslice job FOLDER schema init` lists
-the initialization flags.
+`LIBRARY.md` and `ENGINES.md`.
 
 | Command | What it does |
 |---|---|
-| `init` | Create the job for a folder of section images or slides (each slide's sections converted into the job folder's `converted/` first), or continue the one there |
 | `launch` | The message that launches the registration agent |
-| `status` | The job's sections, their positions, transforms and deformations |
-| `machine` | What the computer is busy with: GPU, processors, memory, disks and the processes using them, each with its job, now and per minute of the last 15 |
-| `review-comments` | The comments left in the LangSlice window, with their pictures saved as files |
-| `export-maps [--sections NAME ...] [--full-resolution]` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
-| `env`, `python SCRIPT` | The job's own Python environment |
+| `env`, `python SCRIPT`, `python -c CODE` | The job's own Python environment |
 | `snapshot`, `compare SNAPSHOT`, `put-back SNAPSHOT SECTION ...` | The fresh-eyes review's steps ([below](#the-fresh-eyes-review)) |
-| `schema [TOOL ...]` | Every tool's description and arguments, or a command's flags |
 
-`status`, `machine`, `review-comments` and `export-maps` (snake case works too:
-`export_maps`) each take `--dry-run` (`export-maps` lists the files it would
-write and writes none) and `--verbose`. Every command runs in the foreground
-until it answers.
+Every tool is a method of the job a script opens
+(`langslice.open_job(FOLDER).status()`, `.review_comments()`,
+`.export_maps()`, `.machine()`), and a registration agent has most of them as MCP
+tools; any other command is refused, its message saying so. Every command runs
+in the foreground until it answers.
 
 ## Projects: `langslice project`
 
@@ -110,7 +103,7 @@ GPU, and that GPU code of its own runs inside `langslice.gpu_turn` to share
 the GPU queue) and where its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
 reflects the job as it stands.
 
-The engines (Elastix, FireANTs, STalign, SPOmiAlign, emlddmm, DeepSlice) are
+The engines (Elastix, FireANTs, SPOmiAlign, DeepSlice) are
 no tools: a script calls them as `langslice.engines.*` and writes their
 registrations with `job.write`.
 
@@ -135,35 +128,18 @@ stays:
 The register-brain skill holds the round: critique, snapshot, the fix, compare,
 judge, put-back, at most `rounds` times.
 
-## The tools are not commands
+## Maps and cell coordinates
 
-The command line runs four tools, `status`, `machine`, `review-comments`
-and `export-maps`. Any other tool (`look`, `mark_damage`, `submit` and the rest) is refused with `TOOL_OFF`, its message saying where it
-is: a registration agent's MCP tool, or `langslice.open_job(FOLDER).TOOL(...)`
-in a script. `langslice job --help` lists the commands.
-
-Tool names and arguments are shared by MCP, the library and the built-in
-agent. `langslice job FOLDER schema TOOL [TOOL ...]` gives the exact arguments
-enabled for that job: one tool's entry, or several (separate or
-comma-separated) under `verbs`, every tool's without one. A FOLDER that holds
-no job declares every argument. Sections
-are named by image filename (a unique stem also works), never by number.
-
-`export_maps` writes the job's maps from its present state, submitted or not
-(`submit` writes no maps). When the job has cell
-maps (`init --cells`), it writes `sections/<name>/cells_ccf.csv`: every cell of
-every channel with its atlas micrometres and region, and `fitted_on`, whether a
-fit of the section's current registration read an image made from that
-channel. The reply's `circular` names the sections and channels where that is
-so (counting those cells is circular), and `cells_skipped` the sections and
-channels with no cells written. It can take minutes:
-
-```bash
-langslice job sections/ export_maps
-```
-
-A harness that ends commands left running past its timeout ends the call;
-run it in the harness's own background mode where it has one.
+`export_maps()` writes the job's maps from its present state, submitted or not
+(`submit` writes no maps). When the job has cell maps, it writes
+`sections/<name>/cells_ccf.csv`: every cell of every channel with its atlas
+micrometres and region, and `fitted_on`, whether a fit of the section's
+current registration read an image made from that channel. The reply's
+`circular` names the sections and channels where that is so (counting those
+cells is circular), and `cells_skipped` the sections and channels with no
+cells written. It can take minutes: a harness that ends commands left running
+past its timeout ends the call; run it in the harness's own background mode
+where it has one.
 
 ## Replies
 
@@ -173,10 +149,9 @@ Stdout contains one JSON envelope; diagnostics go to stderr:
 {"ok":true,"result":{"status":"ok"},"artifacts":[],"warnings":[],"next":[]}
 ```
 
-`result` contains the reply; `--verbose` includes its full text and stack
-rows. `artifacts` lists absolute file paths and kinds. A failed call has an
-`error` with a `code` and a `message` that says what to do next (an unknown
-flag's message ends with the command's usage).
+`result` contains the reply. `artifacts` lists absolute file paths and kinds.
+A failed call has an `error` with a `code` and a `message` that says what to do
+next (an unknown argument's message ends with the command's usage).
 
 | Exit code | Meaning |
 |---|---|
@@ -191,8 +166,8 @@ outside engine's answer) puts its result into the job as a registration through 
 card points to it.
 
 The library caps no pictures per call: `look`, `make_image` and the change
-tools save and return every picture they draw. (LangSlice's own agent and MCP
-keep four pictures per call.)
+tools save and return every picture they draw. (MCP keeps four pictures per
+call.)
 
 ## The job's own Python environment
 
@@ -207,7 +182,8 @@ the environment's packages, pinned, in `scripts/requirements.txt`.
 environment from it. LangSlice's own environment is never changed.
 
 `langslice job FOLDER python SCRIPT [ARGS ...]` runs a script with that
-python (making `env/` first when it is missing). A relative SCRIPT that is not
+python (making `env/` first when it is missing), and `python -c CODE` runs a
+line of code with it. A relative SCRIPT that is not
 a file from the working folder is the job folder's, so `scripts/NAME.py` runs
 the job's script from any folder (`sys.argv[0]` is then its absolute path).
 Its stdout, stderr and exit
@@ -251,5 +227,5 @@ connector:
 
 | Role | Tools |
 |---|---|
-| `register` | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the Python library (`help(langslice)`), run with the job's own Python. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds every brain the agent was given |
+| `register` | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the `help(langslice)`, run with the job's own Python. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds every brain the agent was given |
 

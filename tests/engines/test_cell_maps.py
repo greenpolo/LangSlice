@@ -19,12 +19,10 @@ from langslice.core.sections.cells import (
     cell_channels,
     cell_density,
     density_plane,
-    fitting_channels,
     mask_centroids,
     match_files,
     section_cells,
 )
-from langslice.engines import emlddmm, stalign
 from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
@@ -215,52 +213,13 @@ def test_make_image_draws_cell_maps_as_a_named_image(images: Path) -> None:
         assert looked["status"] == "ok", looked
         mixed = job.make_image(name="mixed", weights={"density": 1, "gray": 1}, view=False)
         assert mixed["status"] == "ok", mixed
-        wrong = job.make_image(name="bad", cells={"TH": 1}, view=False)
-        both = job.make_image(name="bad", cells={"nuclei": 1}, weights={"gray": 1}, view=False)
-        kernel = job.make_image(name="bad", cell_kernel_um=5000.0, cells={"nuclei": 1}, view=False)
+        with refused(RefusalCode.IO_ERROR, "no cell channel 'TH'"):
+            job.make_image(name="bad", cells={"TH": 1}, view=False)
+        with refused(RefusalCode.BAD_ARGUMENT, "no image weights"):
+            job.make_image(name="bad", cells={"nuclei": 1}, weights={"gray": 1}, view=False)
+        with refused(RefusalCode.BAD_ARGUMENT, "cell_kernel_um"):
+            job.make_image(name="bad", cell_kernel_um=5000.0, cells={"nuclei": 1}, view=False)
     assert "density" not in json.dumps(before["result"] if "result" in before else before)
-    assert wrong["status"] == "error" and "no cell channel 'TH'" in wrong["message"], wrong
-    assert both["status"] == "error" and "no image weights" in both["message"], both
-    assert kernel["status"] == "error" and "cell_kernel_um" in kernel["message"], kernel
-
-
-@pytest.mark.slow
-def test_stalign_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
-    with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
-        fit_affine(job, ["s1.png"])
-        made_from_cells(job)
-        found = stalign([job.section("s1.png")], extra_images=["density"], iterations=20)
-        assert not found.failed, found.failed
-        written = job.write(found)
-        assert written.ok, written
-        section = opened_behind(job).job.state.by_id("s1.png")
-        assert section is not None
-        assert fitting_channels(
-            section, opened_behind(job).job.workspace.settings.cell_channels
-        ) == ["nuclei"]
-        with refused(RefusalCode.BAD_ARGUMENT):
-            stalign([job.section("s1.png")], section_image="density", extra_images=["density"])
-
-
-@pytest.mark.slow
-def test_emlddmm_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
-    with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
-        fit_affine(job, list(POSITIONS))
-        made_from_cells(job)
-        found = emlddmm(
-            [job.section(name) for name in POSITIONS],
-            50.0,
-            extra_images=["density"],
-            iterations=4,
-        )
-        assert not found.failed, found.failed
-        written = job.write(found)
-        assert written.ok, written
-        channels = opened_behind(job).job.workspace.settings.cell_channels
-        for name in POSITIONS:
-            section = opened_behind(job).job.state.by_id(name)
-            assert section is not None
-            assert fitting_channels(section, channels) == ["nuclei"], name
 
 
 @pytest.mark.slow

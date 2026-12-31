@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from langslice.cli.job.parsers import Refusal
+from langslice.cli.job.envelope import Refusal
 from langslice.runtime import machine
 from langslice.runtime.machine import machine_words
 
@@ -27,7 +27,7 @@ PAST_RUN_LESSONS = (
     "Zoom in on those structures and align them",
     "Rohlfing 2012",
     "Registration matches images, so the atlas a fit compares should look like the section",
-    "leave them out only through `moving_mask=~AtlasMask.damage(section)`",
+    "every fit made after marking leaves them out",
     "joined back with `section.pieces_deformation`",
     "take many times longer without a GPU",
 )

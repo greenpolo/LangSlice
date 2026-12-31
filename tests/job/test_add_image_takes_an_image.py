@@ -1,4 +1,4 @@
-"""``ctx.writes.add_image`` takes the section's own ``Image`` (``section.image()``,
+"""``job.add_image`` takes the section's own ``Image`` (``section.image()``,
 ``section.raster()``) as well as a working-grid array, so an image read, changed and handed back
 keeps its grey levels and orientation instead of saturating."""
 
@@ -21,10 +21,9 @@ def test_a_sections_image_handed_back_keeps_its_grey_levels_and_orientation(
     with slab_job(positions=POSITIONS, orientation=orientation) as job:
         section = job.section(FIRST)
         image = section.image()
-        writes = job.context.writes
-        writes.add_image(FIRST, "again", image)
-        writes.add_image(FIRST, "file_rgb", section.raster(oriented=False))
-        writes.add_image(FIRST, "oriented_rgb", section.raster())
+        job.add_image(FIRST, "again", image)
+        job.add_image(FIRST, "file_rgb", section.raster(oriented=False))
+        job.add_image(FIRST, "oriented_rgb", section.raster())
         given = np.asarray(image.array)
         for name in ("again", "file_rgb", "oriented_rgb"):
             back = np.asarray(job.section(FIRST).image(name).array)
@@ -38,10 +37,10 @@ def test_grey_levels_past_one_in_an_array_are_refused_not_saturated() -> None:
         section = job.section(FIRST)
         working = np.asarray(section.raster(raw=True, oriented=False).array)[..., 0]
         with pytest.raises(RefusedError) as refused:
-            job.context.writes.add_image(FIRST, "levels", working.astype(np.float32))
+            job.add_image(FIRST, "levels", working.astype(np.float32))
         assert refused.value.code == RefusalCode.BAD_ARGUMENT
         assert "Divide" in str(refused.value)
         with pytest.raises(RefusedError) as volume:
-            job.context.writes.add_image(FIRST, "plane", job.atlas.reslice(section.slice_plane))
+            job.add_image(FIRST, "plane", job.atlas.reslice(section.slice_plane))
         assert volume.value.code == RefusalCode.BAD_ARGUMENT
         assert "millimetres" in str(volume.value)

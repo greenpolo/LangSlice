@@ -31,24 +31,10 @@ from langslice.verbs.library_reference import write_library
 
 if TYPE_CHECKING:
     from langslice.mcp.server import Session
-    from langslice.verbs.jobs import Opened
 
 ROLE = "register"
 
 _NUMBERED = re.compile(r"^(\d{6})_")
-
-
-def facts(opened: Opened) -> dict[str, Any]:
-    """What ``init`` reports of the CLI job: ``look``'s ``resolution`` range on this door, the
-    smallest, the largest and what 0 gives."""
-    from langslice.core.pictures.sizes import AUTO_RESOLUTION, MIN_RESOLUTION, PICTURE_EDGES
-
-    resolution = {
-        "min": MIN_RESOLUTION,
-        "max": int(opened.max_view_edge),
-        "default": PICTURE_EDGES[AUTO_RESOLUTION][1],
-    }
-    return {"resolution": resolution}
 
 
 def start_folder(session: Session) -> str:

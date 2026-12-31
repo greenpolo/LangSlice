@@ -29,7 +29,17 @@ VERBS = (
     "submit",
     "export_maps",
 )
-JOB = ("atlas", "sections", "section", "pictures", "write", "writing", "folder", "context")
+JOB = (
+    "atlas",
+    "sections",
+    "section",
+    "pictures",
+    "write",
+    "writing",
+    "add_image",
+    "add_layer",
+    "folder",
+)
 SECTION = (
     "name",
     "channels",
@@ -126,14 +136,8 @@ ENGINES = (
     "ElastixBSplineRegistration",
     "FireantsAffineRegistration",
     "FireantsSyNRegistration",
-    "LDDMMRegistration",
     "StainPreprocessing",
     "RegistrationResult",
-    "stalign",
-    "stalign_plane",
-    "stalign_3d",
-    "emlddmm",
-    "emlddmm_plane",
     "spomialign",
     "spomialign_matches",
     "deepslice",
@@ -309,19 +313,14 @@ def library_text(folder: str) -> str:
     from langslice.job.pictures import Pictures
     from langslice.job.registration import Registration, Registrations
     from langslice.job.section import Section
-    from langslice.verbs.descriptions.render import summary
     from langslice.verbs.handle import JobHandle
 
-    verbs = [f"- `{name}(...)`: {one_line(summary(name))}" for name in VERBS]
     lines = [
         "# LangSlice library",
         "",
         f'`import langslice; job = langslice.open_job(r"{folder}")`. What each public name is '
-        "for, one line each; `help(name)` gives the arguments and the rest.",
-        "",
-        "## Verbs: methods of `job` (`job.look(...)`), with the tools' arguments",
-        "",
-        *verbs,
+        "for, one line each; `help(name)` gives one name's arguments and the rest. The verbs "
+        "are methods of `job`, listed in `AGENTS.md` beside this file.",
         "",
         *group("job", JobHandle, JOB),
         *group("job.section(name), job.sections", Section, SECTION),
@@ -361,8 +360,8 @@ def library_text(folder: str) -> str:
             IMAGE,
         ),
         *group("Transforms (RegistrationResult.transform)", transforms, TRANSFORMS),
-        "Other names (loss terms, preparation steps, settings): `help(langslice.engines)`, "
-        "`help(langslice.engines.stackfit)`.",
+        "The loss terms are in `langslice.engines.stackfit.losses`, the single preparation "
+        "steps in `langslice.engines.stain`.",
         "",
     ]
     lines.append(OWN_FIT_EXAMPLE.replace("{folder}", folder))

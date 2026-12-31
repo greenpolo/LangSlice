@@ -10,12 +10,15 @@ from typing import Any
 import numpy as np
 import pytest
 import torch
+from scipy import ndimage
 
+from langslice.core.atlas.extent import EXTENT_SHARE
+from langslice.core.atlas.sampler import AtlasSample
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
-from langslice.engines.stackfit.search import SEARCH
-from tests.allen_slab import in_region, plane_labels, plane_of
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from langslice.engines.stackfit.search import SEARCH, PairImages
+from tests.allen_slab import PLANES, VOXEL_MM, in_region, plane_labels, plane_of
+from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job
 
 TRUTH_MM = list(POSITIONS.values())
 MIDLINE_COLUMN = 114
@@ -203,7 +206,7 @@ def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
 
     from langslice.core.refusal import RefusalCode, RefusedError
 
-    def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
+    def broadcast(sample: AtlasSample, images: PairImages) -> torch.Tensor:
         return stackfit.losses.outline(sample.inside, images.tissue, images.background)
 
     with slab_job(positions=POSITIONS) as job:
@@ -500,3 +503,42 @@ def test_a_held_start_keeps_where_the_section_lies_and_a_brain_start_recentres()
             found[start] = matrix[:, :2] @ centre + matrix[:, 2]
         assert np.abs(found["held"] - lies).max() < 0.5
         assert np.abs(found["brain"] - lies).max() > 5.0
+
+
+def test_the_default_metric_leaves_a_sections_marked_damage_out() -> None:
+    """Where a section's marked damage lies, read with ``damage`` (the default), the atlas may
+    read anything: the default metric does not change; read with ``damage=False`` it does. The
+    change lies further inside the damage than the metric's blurs reach."""
+    from langslice.core.atlas.sampler import AtlasSample
+    from langslice.engines.stackfit.search import PairImages, default_metric
+
+    name = next(iter(POSITIONS))
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [name])
+        job.mark_damage(job.section(name), ["CTX:left"])
+        section = job.section(name)
+
+        def loss(images: Any, template: torch.Tensor) -> float:
+            pairs = PairImages(
+                stain=images.stain,
+                tissue=images.tissue,
+                background=images.background,
+                valid=images.valid,
+                masked=images.masked,
+            )
+            return float(
+                default_metric(
+                    AtlasSample({"template": template}, torch.ones_like(template)), pairs
+                )[0]
+            )
+
+        kept = stackfit.StackImages.read([section], um_per_px=50.0)
+        plain = stackfit.StackImages.read([section], um_per_px=50.0, damage=False)
+        left_out = (kept.tissue[0, 0] < 0.5) & (plain.tissue[0, 0] >= 0.5)
+        deep = torch.as_tensor(ndimage.binary_erosion(left_out.numpy(), iterations=12))
+        assert deep.any()
+        template = torch.rand((1, *deep.shape), generator=torch.Generator().manual_seed(0))
+        changed = template.clone()
+        changed[0][deep] = 5.0
+        assert loss(kept, template) == pytest.approx(loss(kept, changed), abs=1e-6)
+        assert abs(loss(plain, template) - loss(plain, changed)) > 0.01

@@ -17,7 +17,8 @@ Windows.
 
 ## Start a job
 
-Create a job with `langslice job FOLDER init`, then launch the host's agent
+Create a job with `langslice project FOLDER prepare` (or
+`langslice.create_job`), then launch the host's agent
 with `langslice job FOLDER launch`'s `result.prompt`, which
 names the folder and holds the job statement (with the status table once
 any section has a position of its own; before that every position is a
@@ -41,6 +42,6 @@ alone, a long fit computing beside the other calls and saving under the job's
 lock.
 
 Opening an existing job keeps its saved settings and checkpoint. For a
-folder without a job, the server's job flags set the defaults. The MCP host controls the conversation, model budget
+folder without a job, a new one takes the default settings. The MCP host controls the conversation, model budget
 and image history; LangSlice supplies the tools.
 

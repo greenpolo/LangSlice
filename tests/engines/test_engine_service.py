@@ -27,9 +27,10 @@ from langslice.core.geometry.registration import RegistrationResult, after_initi
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.devices import parallel_fits
-from langslice.engines.emlddmm_fit.settings import check_iterations
+from langslice.engines.spomialign_fit.api import _check_matching as check_matching
 from langslice.runtime import executor, machine, slots
 from langslice.runtime.processes import build, child_environment, start_detached
+from tests.registration_calls import fireants
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 
@@ -83,9 +84,9 @@ def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
     assert there != os.getpid()
     assert executor.run(os.getpid) == there
     with pytest.raises(RefusedError) as raised:
-        executor.run(check_iterations, 1)
+        executor.run(check_matching, "none", None, 1)
     assert raised.value.code == RefusalCode.BAD_ARGUMENT
-    assert "iterations" in raised.value.message
+    assert "initial_transform" in raised.value.message
     assert (running_service / f"address-{build()}.json").exists()
     with slots.turn("cpu", 1):
         assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == {"cpu"}
@@ -170,16 +171,11 @@ def test_the_engines_answer_the_same_through_the_service(
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         held = [job.section(name) for name in POSITIONS]
-        served = engines.emlddmm(held, slot_um=50.0, iterations=4)
-        bent = engines.stalign(held[0], iterations=20)
+        bent = fireants(held[0])
         assert (running_service / f"address-{build()}.json").exists()
         assert np.abs(bent[0].map - held[0].native_xy()).max() > 0.5
         monkeypatch.setenv(executor.SWITCH_VARIABLE, "off")
-        here = engines.emlddmm(held, slot_um=50.0, iterations=4)
-        bent_here = engines.stalign(held[0], iterations=20)
-    assert [p.id for p in served] == [p.id for p in here]
-    for a, b in zip(served, here, strict=True):
-        assert np.allclose(a.map, b.map, atol=1e-3)
+        bent_here = fireants(held[0])
     assert np.allclose(bent[0].map, bent_here[0].map, atol=1e-3)
 
 

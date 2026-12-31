@@ -1,8 +1,8 @@
 """Pixel work the in-tree engines share: area averaging, the placed atlas outline, the slide's
 level and colour, and sampling an image at points.
 
-STalign, emlddmm and SPOmiAlign each read a section on its fixed image grid
-(``section.image(name)``) and put it, or the atlas, on a grid of their own.
+SPOmiAlign reads a section on its fixed image grid (``section.image(name)``) and puts it, or
+the atlas, on a grid of its own.
 """
 
 from __future__ import annotations
@@ -11,18 +11,6 @@ import cv2
 import numpy as np
 
 from langslice.core.maps.section_maps import point_rows
-
-
-def area_average(image: np.ndarray, factor: float) -> tuple[np.ndarray, tuple[float, float]]:
-    """Average an image down by an area factor, never up.
-
-    Returns ``(image, (sx, sy))``: down pixel ``k`` sits at original pixel ``(k + 0.5) * s - 0.5``.
-    """
-    h, w = image.shape[:2]
-    if factor <= 1.0:
-        return image, (1.0, 1.0)
-    wd, hd = max(1, round(w / factor)), max(1, round(h / factor))
-    return cv2.resize(image, (wd, hd), interpolation=cv2.INTER_AREA), (w / wd, h / hd)
 
 
 def border_pixels(image: np.ndarray) -> np.ndarray:
@@ -37,16 +25,6 @@ def slide_level(grey: np.ndarray) -> float:
 def slide_colour(stain: np.ndarray) -> tuple[float, ...]:
     """The slide's colour: the median of the image's border per channel."""
     return tuple(float(v) for v in np.median(border_pixels(stain), axis=0))
-
-
-def atlas_footprint(labels: np.ndarray, placed: np.ndarray, size: tuple[int, int]) -> np.ndarray:
-    """True where the atlas's annotated plane (*labels* on its native pixels), moved by *placed*
-    (3 x 3, native pixels to fixed image grid pixels), covers a fixed image grid pixel (*size* is
-    ``(width, height)``).
-    """
-    inside = (np.asarray(labels) > 0).astype(np.uint8)
-    moved = cv2.warpAffine(inside, np.asarray(placed)[:2], size, flags=cv2.INTER_NEAREST)
-    return moved > 0
 
 
 def sample_pixels(

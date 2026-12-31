@@ -53,5 +53,5 @@ def test_no_engine_call_shares_its_name_with_a_module() -> None:
     calls = {name for name in dir(engines) if callable(getattr(engines, name))}
     assert modules and calls
     assert not modules & {name for name in calls if not isinstance(getattr(engines, name), type)}
-    importlib.import_module("langslice.engines.emlddmm_fit.stack")
-    assert callable(engines.emlddmm)
+    importlib.import_module("langslice.engines.spomialign_fit.engine")
+    assert callable(engines.spomialign)

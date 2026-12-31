@@ -22,12 +22,9 @@ Where everything is:
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
   tools, grouped, each a method with the agent tool's
   name and arguments (``help(job.look)``). The handle's own methods:
-  ``close``, ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign,
-  DMC-BrainMap, the maps, ``registration.json``).
-- ``help(job.context)``: the rest a method of your own uses, in its parts:
-  ``exchange`` (an outside engine's ITK files, a registration file made
-  elsewhere) and ``writes`` (a section image, a layer or damage marks of
-  your own).
+  ``add_image`` (an image of your own for the fits), ``add_layer`` (marks of
+  your own on the pictures), ``close``, ``section_maps``, ``export`` (ABBA,
+  QuickNII, VisuAlign, DMC-BrainMap, the maps, ``registration.json``).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
   open a job, or make one from a folder of sections.
 - the types these give back (``langslice.Section``, ``langslice.Registration``,
@@ -99,17 +96,16 @@ LIBRARY: dict[str, str] = {
     "CompositeTransform": "langslice.core.geometry.transforms",
     "DisplacementField": "langslice.core.geometry.transforms",
     "ENGINE_FAILURES": "langslice.core.failures",
-    "EdgeChannel": "langslice.engines",
+    "EdgeChannel": "langslice.engines.stain",
     "ElastixAffineRegistration": "langslice.engines",
     "ElastixBSplineRegistration": "langslice.engines",
     "FireantsAffineRegistration": "langslice.engines",
     "FireantsGreedyRegistration": "langslice.engines",
     "FireantsSyNRegistration": "langslice.engines",
-    "FootprintMasks": "langslice.engines",
-    "LDDMMRegistration": "langslice.engines",
+    "FootprintMasks": "langslice.engines.stain",
     "Image": "langslice.core.geometry.image",
     "Layer": "langslice.core.pictures.section_layers",
-    "MaskMovingImage": "langslice.engines",
+    "MaskMovingImage": "langslice.engines.stain",
     "Picture": "langslice.job.picture",
     "Registration": "langslice.job.registration",
     "RefusalCode": "langslice.core.refusal",
@@ -118,20 +114,16 @@ LIBRARY: dict[str, str] = {
     "RegionSet": "langslice.core.atlas.regions",
     "RegistrationInputs": "langslice.core.geometry.registration",
     "RegistrationResult": "langslice.core.geometry.registration",
-    "ResampleToSpacing": "langslice.engines",
-    "RescaleMovingIntensity": "langslice.engines",
+    "ResampleToSpacing": "langslice.engines.stain",
+    "RescaleMovingIntensity": "langslice.engines.stain",
     "Section": "langslice.job.section",
     "SectionMask": "langslice.job.masks",
     "SlicePlane": "langslice.core.atlas.planes",
-    "StackLDDMMRegistration": "langslice.engines",
     "StainPreprocessing": "langslice.engines",
-    "StalignMixture": "langslice.engines",
-    "StalignPreprocessing": "langslice.engines",
-    "SlideTissueLevels": "langslice.engines",
-    "AreaAverage": "langslice.engines",
-    "SquaredDeviationChannel": "langslice.engines",
-    "ToolContext": "langslice.job.context",
-    "WindowFixedIntensity": "langslice.engines",
+    "SlideTissueLevels": "langslice.engines.stain",
+    "AreaAverage": "langslice.engines.stain",
+    "SquaredDeviationChannel": "langslice.engines.stain",
+    "WindowFixedIntensity": "langslice.engines.stain",
     "WriteResult": "langslice.job.writes",
     "flag_words": "langslice.core.stack.record_store",
     "gpu_turn": "langslice.runtime.slots",

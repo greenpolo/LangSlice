@@ -33,9 +33,7 @@ places = st.floats(min_value=0.02, max_value=0.23).map(lambda value: round(value
 
 
 def outcome(result: Any) -> str:
-    """``ok``, or the refusal code of a write or of its first refused row."""
-    if not result.accepted:
-        return str(result.error)
+    """``ok``, or the refusal code of a write's first refused row."""
     return next((str(row["error"]) for row in result.rows if "error" in row), OK)
 
 
@@ -81,7 +79,7 @@ def test_an_identity_deformation_moves_no_point(turn: dict[str, Any]) -> None:
         moved = turned(job, section, turn)
         assert outcome(moved) == OK, moved
         before = np.asarray(job.section_maps(section).coords, dtype=float)
-        frame = job.context.section(section)
+        frame = job.section(section)
         width, height = frame.fixed_size
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
@@ -204,7 +202,7 @@ def attempts(job: Any, section: str) -> dict[str, Callable[[], str]]:
         "orientation": lambda: outcome(turned(job, section, {"flip": True})),
         "affine": lambda: outcome(turned(job, section, {"rotation_deg": 7.0})),
         "damage": lambda: str(
-            job.mark_damage(section=section, regions=["root"], note="").get("error") or OK
+            job.mark_damage(section=section, regions=["root"], note="")["status"]
         ),
     }
 

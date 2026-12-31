@@ -1,13 +1,13 @@
-"""The writes of a script's context (``ctx.writes``): registrations, the stack's cutting
-angles, damage marks, made images and layers, through the operations the native
-tools use. A registration whose section changed since its digest is refused
+"""A script's writes (``job.write``, ``job.add_image``, ``job.add_layer``): registrations, the
+stack's cutting angles, made images and layers, through the operations the native tools use.
+A registration whose section changed since its digest is refused
 (``STALE_INPUT``).
 """
 
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -29,6 +29,9 @@ LUMINANCE = np.array([0.299, 0.587, 0.114])
 """ITU-R 601-2 luma weights of R, G and B, as PIL's ``convert("L")`` reads an RGB picture: an
 RGB image handed to :meth:`Writes.add_image` becomes these grey levels."""
 
+WRITE_REPR_REFUSALS = 3
+"""How many refused rows a printed :class:`WriteResult` names; ``.reply()`` holds them all."""
+
 if TYPE_CHECKING:
     from langslice.core.geometry.image import Image
     from langslice.core.stack.section import SectionRecord
@@ -38,66 +41,60 @@ if TYPE_CHECKING:
 
 @dataclass
 class WriteResult:
-    """What a write did.
-
-    ``accepted`` is False when the call was refused whole (``error`` is the code,
-    ``message`` the words; nothing was written); otherwise ``rows`` has one row per
-    registration (or section) asked, in the order given, ``status`` ``ok`` or ``error``
-    with the code (``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
-    written (one write). :attr:`ok` is True only when every row was written;
-    :meth:`failed` lists the rows that were not.
+    """What a write did: ``rows`` has one row per registration (or section) asked, in the
+    order given, ``status`` ``ok`` or ``error`` with the code (``STALE_INPUT``, ``NOT_FOUND``,
+    ...), and ``written`` the ids written (one write). :attr:`ok` is True only when every row
+    was written; :meth:`failed` lists the rows that were not. A write refused whole raises
+    ``RefusedError`` and writes nothing.
     """
 
-    accepted: bool = True
-    error: str | None = None
-    message: str = ""
     written: list[str] = field(default_factory=list)
     rows: list[dict[str, Any]] = field(default_factory=list)
     details: dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
-        """Whether the call was accepted and every row written."""
-        return self.accepted and all(row.get("status") == "ok" for row in self.rows)
+        """Whether every row was written."""
+        return all(row.get("status") == "ok" for row in self.rows)
 
     def failed(self) -> list[dict[str, Any]]:
-        """The rows that were not written (all, as one row, when the call was refused whole)."""
-        if not self.accepted:
-            return [{"status": "error", "error": self.error, "message": self.message}]
+        """The rows that were not written."""
         return [row for row in self.rows if row.get("status") != "ok"]
-
-    @classmethod
-    def refused(cls, refusal: RefusedError) -> WriteResult:
-        return cls(
-            accepted=False,
-            error=refusal.code,
-            message=str(refusal),
-            details={key: value for key, value in refusal.facts.items() if key != "message"},
-        )
 
     def refusal(self, section: str) -> RefusedError:
         """Why *section* was not written, as the error to raise.
 
-        Its row's code and words, or the whole call's when it was refused whole;
-        ``PRECONDITION`` when neither names a reason.
+        Its row's code and words; ``PRECONDITION`` when its row names no reason.
         """
-        code: object = self.error or RefusalCode.PRECONDITION
-        words: object = self.message
+        code: object = RefusalCode.PRECONDITION
+        words: object = ""
         rows = cast("list[dict[str, object]]", self.rows)
         for row in rows:
             if row.get("id") == section and "error" in row:
                 code, words = row["error"], row.get("message", "")
         return RefusedError(str(code), str(words))
 
+    def __repr__(self) -> str:
+        """How many were written and not, with the first few refusals; :meth:`reply` gives
+        every row."""
+        failed = self.failed()
+        shown = [
+            f"{row.get('id')}: {row.get('error')} {row.get('message', '')}".rstrip()
+            for row in failed[:WRITE_REPR_REFUSALS]
+        ]
+        more = len(failed) - len(shown)
+        tail = "; ".join(shown) + (f"; {more} more" if more > 0 else "")
+        return f"WriteResult({len(self.written)} written, {len(failed)} not" + (
+            f": {tail})" if tail else ")"
+        )
+
     def reply(self) -> dict[str, Any]:
-        """The result as reply fields: ``written`` and ``rows``, or the refusal."""
-        if not self.accepted:
-            return RefusedError(str(self.error), message=self.message, **self.details).payload()
+        """The result as reply fields: ``written`` and ``rows``."""
         return {"written": list(self.written), "rows": [dict(row) for row in self.rows]}
 
 
 class Writes:
-    """Write registrations, damage marks, made images and layers, each one write: ``ctx.writes``."""
+    """Write registrations, made images and layers, each one write."""
 
     def __init__(self, reach: Reach) -> None:
         self._reach = reach
@@ -114,7 +111,7 @@ class Writes:
         section's millimetres) with grey levels 0..255, or RGB (read as luminance): it is
         read onto the section's working grid, the edge pixel carried past its edge. Or a
         ``(H, W)`` array on that working grid in the image FILE's orientation, before the
-        section's quarter turn and flip, as ``ctx.section(...).raster(name, oriented=False)``
+        section's quarter turn and flip, as ``job.section(...).raster(name, oriented=False)``
         gives it (never an oriented ``raster()``'s array: a flipped section's oriented
         pixels handed back here would be a mirror image): ``uint8``, or floats from 0 to 1.
         Saved as ``sections/<stem>/images/<name>.png``, one write; every fit and ``look``
@@ -198,7 +195,7 @@ class Writes:
         finally:
             if outer:
                 self._call.settle()
-        if result.accepted and result.written:
+        if result.written:
             self._script_event(
                 property=list(properties),
                 sections=list(result.written),
@@ -236,8 +233,7 @@ class Writes:
         it with ``start="current"``, keeps its steps before its own; a later change to the
         section's placement clears it). *angles* ``(pitch_deg, yaw_deg)`` sets the stack's
         cutting angles with them, one plane for every section: alone, or with every
-        section's position. A registration made on another job's section refuses the call whole
-        (``BAD_ARGUMENT``).
+        section's position.
 
         A registration made or drawn at a candidate plane (``registration.at``, an engine's
         candidate) writes that plane too: its position, unless the call holds one for that
@@ -250,19 +246,20 @@ class Writes:
         registration was not written while the others were: ``STALE_INPUT`` (the section
         changed since the registration's digest), ``NOT_FOUND``, ``PRECONDITION``. A
         deformation that raised flags says ``flagged`` on its row, its codes in one line
-        (their numbers are ``Registration.summary``'s ``flags``). The call is refused
-        whole, nothing written, for angles given with the positions of only some sections.
+        (their numbers are ``Registration.summary``'s ``flags``). A call refused whole raises
+        ``RefusedError``, nothing written: angles given with the positions of only some
+        sections, a registration of another job's section, an entry that is
+        not a registration.
 
         A batch an engine returned (:class:`~langslice.job.registration.Registrations`) writes its
         registrations; each section with no registration in it, only failed candidates, gets one row
-        after them with its first candidate's refusal, so ``ok`` is False when a fit failed. An
-        entry that is not a registration refuses the call whole (``BAD_ARGUMENT``).
+        after them with its first candidate's refusal, so ``ok`` is False when a fit failed.
         """
         asked = list(registrations)
         _refuse_unwritable(asked)
         unanswered = _failed_alone(registrations, asked)
         result = self._write_asked(asked, angles)
-        if not unanswered or not result.accepted:
+        if not unanswered:
             return result
         rows = [failure.refusal.payload(section_id=failure.section) for failure in unanswered]
         return replace(result, rows=[*result.rows, *rows])
@@ -335,10 +332,7 @@ class Writes:
                     for held in (registrations[at] for at in placed)
                     if held.position_mm is not None
                 ]
-                try:
-                    done = positions.position_sections(job, workspace, todo, angles)
-                except RefusedError as refusal:
-                    return WriteResult.refused(refusal)
+                done = positions.position_sections(job, workspace, todo, angles)
                 moved = dict(done.written)
                 clamped = {name: (asked, used) for name, asked, used in done.clamped}
                 for at in placed:
@@ -406,58 +400,6 @@ class Writes:
         if cleared:
             reply.details["deformation_cleared"] = cleared
         return reply
-
-    def mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
-        """Mark atlas regions a section has lost (``rows``: ``{"id", "regions", "note"?}``;
-        empty regions clear the marks), as ``mark_damage`` does.
-        """
-        return self._logged(
-            ["damage"],
-            lambda: self._mark_damage(rows),
-            lambda result: {
-                str(row.get("id")): str(row.get("note"))
-                for row in rows
-                if row.get("note") and str(row.get("id")) in result.written
-            },
-        )
-
-    def _mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
-        from langslice.job.changing import damage
-
-        job, workspace = self._run.job, self._run.workspace
-        with self.writing():
-            state = self._run.state
-            out: list[dict[str, Any]] = []
-            written: list[str] = []
-            for row in rows:
-                record = state.resolve(row.get("id"))
-                if record is None:
-                    ref = str(row.get("id"))
-                    out.append(unknown_sections(state, [ref]).payload(section_id=ref))
-                    continue
-                name = record.id
-                try:
-                    done = damage.mark_damage(
-                        job,
-                        workspace,
-                        name,
-                        list(row.get("regions") or ()),
-                        str(row.get("note") or ""),
-                    )
-                except RefusedError as refusal:
-                    out.append(refusal.payload(section_id=name))
-                    continue
-                out.append(
-                    {
-                        "id": name,
-                        "status": "ok",
-                        "regions": list(done.regions),
-                        "written": done.written,
-                    }
-                )
-                if done.written:
-                    written.append(name)
-        return WriteResult(written=written, rows=out)
 
     def add_layer(self, section: object, layer: Layer) -> LayerRef:
         """Leave *layer* on the section so ``look`` can draw it (``layers=``) and ``status``

@@ -145,10 +145,10 @@ ZOOM = ToolDescription(
 
 
 CELL_FIT_WORDS = (
-    " An engine reads it by name: section_image of `langslice.engines.stalign`, "
-    "`emlddmm` or `spomialign`, or one of extra_images of `stalign` or `emlddmm`, beside "
-    "a stain. One image per channel keeps channels apart, each its own extra_images "
-    "entry; one image of several weighted channels is one blended image."
+    " A fit reads it by name: `langslice.register`'s fixed (a list of names is stacked as "
+    "channels, beside a stain) or section_image of `langslice.engines.spomialign`. One image "
+    "per channel keeps channels apart; one image of several weighted channels is one blended "
+    "image."
 )
 """How the engines take an image made from cells."""
 

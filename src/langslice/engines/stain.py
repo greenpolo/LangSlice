@@ -545,39 +545,6 @@ class SquaredDeviationChannel:
 
 
 @dataclass(frozen=True)
-class StalignPreprocessing:
-    """STalign's preparation as ``langslice.engines.stalign`` runs it: :attr:`steps`, run in
-    order, the same as ``preprocess=StalignPreprocessing().steps``: :class:`MaskMovingImage` (the
-    moving mask's pixels set to 0 and the mask dropped, so a section's damage reads as background),
-    :class:`SlideTissueLevels` (*slide*, *tissue*), :class:`AreaAverage` (*fixed_spacing_um*,
-    *moving_spacing_um*) and :class:`SquaredDeviationChannel`. It takes a section image as the
-    fixed image, the atlas plane as the moving one, the atlas's region ids there (``labels``) and
-    the section's placement as the initial transform.
-    """
-
-    slide: float | None = None
-    tissue: float | None = None
-    fixed_spacing_um: float = 10.0
-    moving_spacing_um: float = 50.0
-
-    @property
-    def steps(self) -> tuple[Preprocess, ...]:
-        """The steps, in the order they run."""
-        return (
-            MaskMovingImage(keep_mask=False),
-            SlideTissueLevels(self.slide, self.tissue),
-            AreaAverage(self.fixed_spacing_um, self.moving_spacing_um),
-            SquaredDeviationChannel(),
-        )
-
-    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
-        """*inputs* through :attr:`steps` (``ValueError`` from a step that cannot take them)."""
-        for step in self.steps:
-            inputs = step(inputs)
-        return inputs
-
-
-@dataclass(frozen=True)
 class _Levels:
     """The least gap between the slide and tissue levels, the least top level of a further fixed
     channel and the least mean a moving channel is divided by."""

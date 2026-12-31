@@ -7,10 +7,8 @@ tool taken away.
 
 The Python library (`job.TOOL(...)`) has every tool. The MCP server serves `look`,
 `zoom`, `status`, `machine`, `set_landmarks` and `submit`, beside
-`start_job` and `show_stack`. The agent CLI (`langslice job`) sets a job up
-and checks it: of the tools it runs `status`, `machine`, `export_maps` and
-`review_comments` only. The exact arguments of a tool in a
-given job are printed by `langslice job FOLDER schema TOOL`.
+`start_job` and `show_stack`. The agent CLI (`langslice job`) runs no tool:
+the session that set a job up reads it with the library.
 
 ## Summary
 
@@ -208,8 +206,7 @@ edge. The pictures are the ones drawn in turn; a zoom's are drawn in turn.
 
 Draws a pixel box, or one atlas region, of an earlier picture again at the
 size of the picture, or at `resolution`. Writes nothing. A section or overlay picture is read
-again from the original image file, at the file's own resolution; a made
-image, which exists at the working copy's size, is enlarged from it. A
+again from the original image file, at the file's own resolution. A
 positioning picture is drawn from the working copies (the file reduced to at
 most 3072 pixels). Every zoom carries a dashed green grid labelled with the
 pixel numbers of the whole picture it was cut from; those numbers are the
@@ -303,7 +300,7 @@ same name. One write per call. Through the library
 `IO_ERROR`.
 
 A script adds an image it computed with
-`job.context.writes.add_image(id, name, array, note="")`
+`job.add_image(id, name, array, note="")`
 (`help(langslice)`): an `(H, W)` array on
 the section's working grid in the file's orientation, `uint8` or floats from
 0 to 1, or an `Image` of the section's (`section.image()`, `raster()`) with
@@ -355,20 +352,23 @@ the landmark tools. Replies give a transform's values under
 
 ### `machine`
 
-What the computer is doing now, for an agent that shares it with others: one
-sample taken in the caller, its processor shares measured over one second.
-Nothing runs in the background and nothing is kept between calls. Writes
-nothing. No arguments.
+What the computer is doing, for an agent that shares it with others: the
+newest sample of a monitor that runs in the background
+(`python -m langslice.runtime.monitor`, one per user, started by the first
+call, ending after 30 minutes without one; `~/.cache/langslice/monitor`, or
+`LANGSLICE_MONITOR_FOLDER`) and the minute-by-minute means of the last 15
+minutes. Writes nothing. No arguments.
 
-The sample holds each GPU's use, memory and power (`nvidia-smi`), the
-processors' use, the memory and page file used, each fixed drive's free
-space, and the eight processes using the most memory, the eight using the
-most processor and up to eight holding a GPU, each as `pid`, `job` (the name of
-the job folder its working folder is in) or else a short `command`, `gpu_gb`
-(left out where the driver does not say, as Windows' does not), `cpu_pct`
-(percent of one core) and `memory_gb`. The reply has `now` (that sample),
-`this_job` (the pids working in this job) and `gpu_held_idle` (the processes
-holding 1 GB or more of GPU memory while using under 5% of a core).
+Every 5 s the monitor samples each GPU's use, memory and power (`nvidia-smi`),
+the processors' use, the memory and page file used, each fixed drive's free
+space, and the processes using the most memory or processor and every one
+holding a GPU: `pid`, `name`, `memory_gb`, `cpu_pct` (percent of one core), `on_gpu`, `gpu_gb` (None
+where the driver does not say, as Windows' does not), `job` (the job folder its
+working folder is in) and `command`. The reply has `now` (that sample),
+`per_minute` (`gpu_use_pct`, `gpu_memory_used_gb`, `cpu_pct`,
+`memory_used_gb`), `this_job` (the pids working in this job), `sampled_every_s`
+and `monitor` (`started now`, `running`). `LANGSLICE_MONITOR=off` starts no
+monitor and answers one sample taken in the caller.
 
 
 ### `review_comments`
@@ -387,10 +387,10 @@ comment: `id`, `section`, `comment` (the words), `box` (`[x0, y0, x1, y1]`
 fractions of the picture), `state`, and for an open one `picture` (its
 number, which `zoom` takes) and `box_px` (the box in that picture's pixels).
 At most four pictures at the agent tools and MCP; the rest under
-`not_shown`. It is also one of the four tools the command line runs
-(`langslice job FOLDER review-comments`), so the session that set the job up
-can read the comments, look at the pictures and brief a registration agent
-in its own words.
+`not_shown`. The session that set the job up reads them the same way
+(`langslice.open_job(FOLDER).review_comments()`, each picture's `path` in
+`pictures`), looks at the pictures and briefs a registration agent in its own
+words.
 
 A job with open comments says so in the statement the MCP door gives (and so
 the prompt `langslice job FOLDER launch` prints) (`A person reviewed this registration ... left 2
@@ -401,9 +401,10 @@ comments on ...`), so an agent launched on the job starts with them.
 
 Records the atlas regions a section has lost: regions whose tissue is missing
 from the section, or lies folded over other anatomy, including one
-hemisphere. `stalign`, `emlddmm`, `emlddmm_plane` and `spomialign` leave those
-regions out, so intact tissue inside a mark goes unfitted; `stalign_plane` and
-`stalign_3d` fit them; `register` leaves them out only when given a mask. Small tears, bubbles, stains,
+hemisphere. Every fit made after marking leaves those regions out, so intact
+tissue inside a mark goes unfitted (`deepslice` leaves the section out of its
+vote); `register` and `stackfit.StackImages.read` take `damage=False` to
+compare them. Small tears, bubbles, stains,
 low contrast and folds within an intact outline are not marked. A section is
 damaged exactly when it has marked regions. A note supplied in the job's
 [`inputs.damaged`](settings.md#inputs) is information for the agent; only

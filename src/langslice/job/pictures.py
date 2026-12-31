@@ -1,4 +1,4 @@
-"""The pictures of a script's context (``ctx.pictures``, ``job.pictures``): what ``look``
+"""The pictures of a script's context (``job.pictures``): what ``look``
 draws with a registration applied, several pictures on one sheet, and pictures saved.
 """
 
@@ -170,7 +170,7 @@ def _several(pictures: Any) -> list[Any]:
 
 class Pictures:
     """The job's pictures: the positioning picture, captions, several pictures on one sheet,
-    pictures saved at once (``job.pictures``, ``ctx.pictures``).
+    pictures saved at once (``job.pictures``).
     """
 
     def __init__(self, reach: Reach) -> None:

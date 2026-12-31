@@ -91,11 +91,11 @@ def refusals_raised() -> Iterator[tuple[str, int, str]]:
                 yield where, node.lineno, ast.unparse(node.args[0])
 
 
-def test_every_refusal_of_the_package_carries_one_of_the_ten_codes() -> None:
+def test_every_refusal_of_the_package_carries_one_of_the_nine_codes() -> None:
     """Invariant: every refusal LangSlice itself makes names a member of
     ``RefusalCode`` or passes on the code of a refusal it was handed; none
     is made from a text of its own."""
-    assert len(RefusalCode) == 10
+    assert len(RefusalCode) == 9
     members = {f"RefusalCode.{code.name}" for code in RefusalCode}
     strangers = [
         f"{where}:{line} {code}"

@@ -32,9 +32,9 @@ The files most readers use are the exports (`exports/quicknii.json`,
   review.json           the review comments drawn in the LangSlice window
   exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
-  layers/               the layers a script left through job.context (layers.json and the files)
+  layers/               the layers a script left with job.add_layer (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
-                        door, every agent CLI command, a script_write line per write a script's job.context landed,
+                        door, every agent CLI command, a script_write line per write a script landed,
                         a script's script_start and script_end),
                         replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
@@ -269,7 +269,7 @@ before steps named their method has none and is read as one of these),
 `start` (`linear` or `current`), settings (`fit_section`, `fit_atlas`, `mask`,
 `smoothness_um`, and for a stain fit `metric`, `edges` and `detail`; a step
 saved before these were recorded lacks them) and regions; a landmark
-application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.context`
+application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.write`
 (`help(langslice)`), `{"method": "script", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
 the section held, whose steps come first and whose record is its record's
@@ -284,7 +284,8 @@ version and runtime with the call's settings under `meta` and the step's
 `settings` (`fixed`, `moving`, `channels`, `preprocess`, `metric`, `weights`,
 `masks`, `position_mm`, `angles`), and the method's own numbers. A transform a script wrote has the `kind` `script`
 (and its `note`; from `section.registration_from`, under `fit` in `state.json`,
-the method's name, version, runtime and parameters and the call's settings).
+the method's name, version, runtime and plain parameters (numbers, words and flat
+lists; not Elastix's parameter maps) and the call's settings).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 
@@ -426,7 +427,7 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
+| `script_write` | a script's write landed (`job.write`, `job.add_image`, `job.add_layer`) | `property`, `sections`, `notes`, `argv0`, `call` |
 | `script_start` | a script file opened the job through `langslice.open_job` or `create_job` (once per process and job folder) | `script` (its absolute path), `pid`, `source` (the file's text, its first 32,000 characters), `cut` (whether it was longer) |
 | `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
@@ -448,7 +449,7 @@ the job folder (written in the background: a file can appear shortly after the
 line). `failed` is true when the reply's status is `error` or `refused`, or the
 tool raised; `status` is the reply's status word (`ok` when it has none,
 `error` when the tool raised). The reply itself and picture bytes are never
-written. A dry run (`--dry-run`) writes no line.
+written.
 
 The work lines tell the LangSlice window what a script runs. A call over
 sections of several brains writes its `work_start` and `work_end` into each
@@ -479,7 +480,7 @@ Not part of the state: no tool writes one.
 
 ## Recent jobs (`~/.langslice/recent_jobs.jsonl`)
 
-Outside the job folder: every `Job.open` (a run, `langslice job FOLDER init`,
+Outside the job folder: every `Job.open` (a run, `langslice project`,
 `create_job`, an MCP `start_job` that makes or resumes a job) appends one line
 with `folder` (the job folder), `image_folder`, `atlas` and `at` (UTC, ISO
 8601), so the GUI can list the jobs opened on this computer. Past 256 KB the
@@ -634,11 +635,12 @@ DMC-BrainMap animal folder (written against napari-dmc-brainmap 0.2.0b2),
 | `params.json` | `general` (`animal_id`, `chans_imaged`: the channel) and `atlas_info` (`atlas`, `orientation`: the plane, `resolution`: the atlas plane's `[x, y]` voxels, `xyz_dict`: each axis's BrainGlobe name, voxel count and micrometres), as DMC-BrainMap's params widget writes them |
 | `sharpy_track/<channel>/<name>_downsampled.tif` | every section's image (`section_image`, by default `preprocessed`), 8-bit gray, resized to the atlas plane's `x` by `y` voxels; `<name>` as for `sections/<name>/`. Images an earlier export left that this one does not write are removed |
 | `sharpy_track/<channel>/registration.json` | SHARPy-track's registration, keyed by each image's place in the folder's natural-sorted `*.tif` listing: `imgName` every image; `atlasLocation` (`[x_angle_deg, y_angle_deg, z_mm]`), `atlasDots` and `sampleDots` (`[x, y]` pairs on the atlas plane and on the resized image) for each placed section |
+| `langslice_export.json` | `linear_only` (true), `note`, `warps_left_out` (the sections whose applied deformation was not written), `sections` (each section's file and whether it is registered), `not_registered` (each section written without a registration and why: no position, or a plane DMC-BrainMap refuses), `channel`, `section_image`, `job_folder`, `written_by` |
 
 DMC-BrainMap holds a linear registration only. Each section is written with
 its linear placement, and an applied deformation is left out and listed under
-the export's `facts["warps_left_out"]`: on those sections, the regions
-DMC-BrainMap assigns differ from LangSlice's own maps by what the warp moved.
+`warps_left_out`: on those sections, the regions DMC-BrainMap assigns differ
+from LangSlice's own maps by what the warp moved.
 
 How the linear placement is written. DMC-BrainMap fits one projective
 transform from at least five point pairs, so the pairs (a 5 x 5 grid over the
@@ -857,8 +859,8 @@ grid_h)`, then turned and flipped into the display.
 
 ## Importing a registration
 
-Use `langslice job FOLDER init --registration FILE` or `langslice.create_job(FOLDER,
-registration=FILE)`. The file's linear placement becomes supplied positions,
+Use `langslice project FOLDER set --brain NAME --registration FILE` or
+`langslice.create_job(FOLDER, registration=FILE)`. The file's linear placement becomes supplied positions,
 cutting angles, orientation and affine transforms. Tasks default to
 `nonlinear`; explicitly enable linear tasks to revise that placement.
 
@@ -943,7 +945,7 @@ pictures use `transport_snapshot` and subsequent zooms crop that snapshot.
 
 ## Layers
 
-A script leaves layers on sections through `job.context`
+A script leaves layers on sections with `job.add_layer`
 (`help(langslice)`). The files go under `layers/`;
 nothing else of the job is written by it.
 `layers/layers.json` is the manifest of every layer ever made:

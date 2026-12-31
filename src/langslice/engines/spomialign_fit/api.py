@@ -154,7 +154,7 @@ def _refusal(section: Section, mode: str) -> RefusedError | None:
             RefusalCode.PRECONDITION,
             "SPOmiAlign starts from the section's placement: give it a transform first",
         )
-    if mode != engine.WARP and section.context().section(section.id).deformation:
+    if mode != engine.WARP and section.reach.section(section.id).deformation:
         return RefusedError(
             RefusalCode.PRECONDITION,
             "this fit would write a new transform, which clears the "
@@ -278,8 +278,7 @@ def spomialign_matches(
     The matches are the ones :func:`spomialign` fits with the same arguments: the first *matches*
     that *mask*, the marked damage and *max_match_shift_um* leave. Filter, weigh or add to them
     and fit them with ``spomialign(..., landmarks=)``, or give the first two entries to another
-    fit (STalign's ``landmarks=`` reads a third entry as each pair's spread in micrometres, not a
-    certainty). *initial_transform* ``"current"`` matches through the section's deformation,
+    fit. *initial_transform* ``"current"`` matches through the section's deformation,
     ``"linear"`` on its linear placement alone; the other arguments are :func:`spomialign`'s.
     """
     _check_matching(initial_transform, max_match_shift_um, matches)

@@ -1,4 +1,4 @@
-"""The job's atlas (``job.atlas``, ``ctx.atlas``): its facts, its planes, its
+"""The job's atlas (``job.atlas``): its facts, its planes, its
 regions and its volumes."""
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 class Atlas:
-    """The atlas the job registers to: ``job.atlas``, ``ctx.atlas``."""
+    """The atlas the job registers to: ``job.atlas``."""
 
     def __init__(self, run: Run, records: Records) -> None:
         self._run = run
@@ -381,7 +381,7 @@ class Atlas:
         exclude: RegionSet | str | Iterable[str] = (),
     ) -> Any:
         """The atlas as a differentiable function of 3-D points
-        (:class:`langslice.engines.stackfit.AtlasSampler`): *images* read in
+        (:class:`langslice.core.atlas.sampler.AtlasSampler`): *images* read in
         ``[0, 1]``-ish and ``inside`` the brain, at any torch tensor of atlas
         micrometres, on *device* (the GPU when torch sees one). *um* averages the
         volumes to about that many micrometres per voxel first. *exclude* (a region

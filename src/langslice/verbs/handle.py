@@ -4,7 +4,6 @@ and arguments as the agent tools."""
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import faulthandler
 import functools
 import inspect
@@ -15,20 +14,21 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
+from langslice.core.refusal import FAILED_STATUSES, RefusalCode, RefusedError
 from langslice.job.atlas import Atlas
-from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
 from langslice.job.registration import Registration
 from langslice.job.script_run import log_script_start
-from langslice.job.section import Section
+from langslice.job.section import Reach, Records, Section
 from langslice.job.settings.spec import JobSpec
 from langslice.job.writes import WriteResult, Writes
 from langslice.verbs.jobs import Opened, open_folder
 from langslice.verbs.replies import Reply, library_reply
-from langslice.verbs.script_context import ScriptContext
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
+    from langslice.core.pictures.section_layers import Layer
+    from langslice.core.stack.images import LayerRef
     from langslice.job.exports.exporter import Progress, Written
 
 
@@ -92,26 +92,24 @@ class JobHandle:
     to open, ``number`` what ``zoom`` takes, ``image`` the PIL image,
     ``caption`` what it says; the folder beside ``path`` holds its
     ``view.json`` and atlas layers). The tiles of a sheet are numbered under
-    ``reply["tiled"]``: ``job.pictures.saved(number)`` gives one. A refusal is a
-    reply too: check ``reply["status"]`` and ``reply["error"]``.
+    ``reply["tiled"]``: ``job.pictures.saved(number)`` gives one. A refused call
+    raises :class:`~langslice.core.refusal.RefusedError` (``.code``, ``.message``).
 
-    The job's things, for a method of your own (indexed below, each with
-    its own ``help``): :attr:`atlas`, :attr:`sections` and :meth:`section`,
-    :attr:`pictures`. A result of your own is a
+    The job's things, for a method of your own (``LIBRARY.md`` in the job
+    folder lists their members, each with its own ``help``): :attr:`atlas`,
+    :attr:`sections` and :meth:`section`, :attr:`pictures`. A result of your own is a
     registration a section makes (``job.section(name).transform_from(matrix)``,
     ``.deformation_from(native_xy)``, ``.placed_at(position_mm)``,
     or a registration's, ``langslice.register(section, method)``);
     ``registration.picture()`` draws it and :meth:`write`
     writes registrations as one write.
 
-    The handle's own methods: :meth:`close`, :meth:`section_maps` (a section's
-    atlas coordinates and labels as arrays), :meth:`export` (the job in
-    another program's format); and :attr:`verbs`, :attr:`folder`,
-    :attr:`imported`.
-
-    The rest is on :attr:`context` (``help(job.context)``): ``job.context.writes``
-    (a section image, a layer or damage marks of your own) and ``job.context.exchange``
-    (the files of an engine outside LangSlice).
+    The handle's own methods: :meth:`add_image` (an image of your own for the fits and
+    pictures), :meth:`add_layer` (marks of your own on the pictures), :meth:`close`,
+    :meth:`section_maps` (a section's atlas coordinates and labels as arrays), :meth:`export`
+    (the job in another program's format); and :attr:`verbs`, :attr:`folder`,
+    :attr:`imported`. Its writes are recorded as ``script`` and logged as one
+    ``script_write`` line each in ``logs/events.jsonl``.
 
     The job folder's ``AGENTS.md`` describes its files; ``help(langslice)`` lists
     the rest of the library.
@@ -120,7 +118,7 @@ class JobHandle:
     def __init__(self, opened: Opened, imported: dict[str, Any] | None = None) -> None:
         self._opened = opened
         self._imported = imported
-        self._context: ScriptContext | None = None
+        self._parts: tuple[Reach, Atlas, Writes, Pictures] | None = None
         _BEHIND[self] = opened
         _track(opened)
 
@@ -129,15 +127,17 @@ class JobHandle:
         """The job's verbs, in registry order."""
         return self._opened.listed_verbs()
 
-    @property
-    def context(self) -> ScriptContext:
-        """The job's reads, conversions and writes for a method of your own, recorded as
-        ``script`` (:class:`ScriptContext`)."""
-        if self._context is None:
+    def _held(self) -> tuple[Reach, Atlas, Writes, Pictures]:
+        """The job's sections, atlas, writes and pictures as a script reaches them, made once."""
+        if self._parts is None:
+            from langslice.job.caller import SCRIPT_CALLER, Call
+
             run = self._opened.tools().run
             assert run is not None
-            self._context = ScriptContext(run)
-        return self._context
+            records = Records(run)
+            reach = Reach(run, records, Call(f"{SCRIPT_CALLER}-0"))
+            self._parts = (reach, Atlas(run, records), Writes(reach), Pictures(reach))
+        return self._parts
 
     @property
     def folder(self) -> str:
@@ -157,13 +157,17 @@ class JobHandle:
         facts, planes through it at any positions and cutting angles
         (``job.atlas.planes``), regions by name (``job.atlas.regions``,
         ``job.atlas.find``) and its volumes."""
-        return self.context.atlas
+        return self._held()[1]
 
     @property
     def sections(self) -> list[Section]:
         """Every section as it stands now, in stack order
         (:class:`~langslice.job.section.Section`)."""
-        return self.context.sections
+        from langslice.job.section import section_of
+
+        reach = self._held()[0]
+        reach.records.fresh()
+        return [section_of(reach, record) for record in reach.run.state.in_order()]
 
     def section(self, name: object) -> Section:
         """One section as it stands now, by filename (the extension may be left off): its facts
@@ -171,7 +175,7 @@ class JobHandle:
         atlas plane (``.plane``) and points (:class:`~langslice.job.section.Section`). Ask again
         after a write: a section's facts are as of when it was asked for.
         """
-        return self.context.section(name)
+        return self._held()[0].section(name)
 
     @property
     def pictures(self) -> Pictures:
@@ -179,7 +183,7 @@ class JobHandle:
         a section's overlay with a registration drawn, several pictures tiled
         into one sheet, a picture saved in the job for you to open, a saved
         picture's pixels in atlas micrometres."""
-        return self.context.pictures
+        return self._held()[3]
 
     def write(
         self, registrations: Sequence[Registration], *, angles: Sequence[float] | None = None
@@ -188,14 +192,28 @@ class JobHandle:
         ``job.section(name)``) as one write, and with *angles* ``(pitch_deg, yaw_deg)`` the stack's
         cutting angles. The answer (:class:`~langslice.job.writes.WriteResult`) has one row per
         registration, in order: ``ok``, or why it was not written (``STALE_INPUT`` when its section
-        changed since the registration was computed, ...); ``help(job.context.writes.write)`` has
-        the rules.
+        changed since the registration was computed, ...); ``help(Writes.write)``
+        (:class:`~langslice.job.writes.Writes`) has the rules.
         """
-        return self.context.writes.write(registrations, angles=angles)
+        return self._held()[2].write(registrations, angles=angles)
 
     def writing(self) -> AbstractContextManager[Writes]:
         """``with job.writing():`` holds the lock across the writes inside."""
-        return self.context.writes.writing()
+        return self._held()[2].writing()
+
+    def add_image(self, section: object, name: str, array: Any, note: str = "") -> dict[str, Any]:
+        """Give *section* an image of your own, *name*, for the fits (``fixed=name`` in
+        ``register``, ``section_image=name`` in the other engines) and ``look``; *note* says how
+        it was made. *array* is an ``Image`` of the section's (``section.image()`` or
+        ``section.raster(...)`` with its array changed, grey levels 0..255), or an ``(H, W)``
+        array in the image file's orientation (``section.raster(name, oriented=False)``),
+        ``uint8`` or floats from 0 to 1. ``help(Writes.add_image)`` has the rules."""
+        return self._held()[2].add_image(section, name, array, note)
+
+    def add_layer(self, section: object, layer: Layer) -> LayerRef:
+        """Leave *layer* (a :class:`langslice.core.pictures.section_layers.Layer`) on *section*,
+        drawn by ``job.look(..., layers=[name])``; a layer of the same name replaces it."""
+        return self._held()[2].add_layer(section, layer)
 
     def section_maps(self, section: str, *, full_resolution: bool = False) -> SectionMaps:
         """One section's maps in memory, written nowhere: the arrays
@@ -302,7 +320,8 @@ def _named(value: Any) -> Any:
 
 
 def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
-    """*tool* as a handle method: sections as filenames, pictures flushed, a script's reply."""
+    """*tool* as a handle method: sections as filenames, pictures flushed, a script's reply; a
+    refused call raises its ``RefusedError``."""
 
     job = opened.job
 
@@ -313,6 +332,10 @@ def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
             **{name: _named(value) for name, value in kwargs.items()},
         )
         job.views.flush()
+        if isinstance(reply, Mapping) and reply.get("status") in FAILED_STATUSES:
+            code = str(reply.get("error") or RefusalCode.INTERNAL)
+            facts = {key: value for key, value in reply.items() if key != "error"}
+            raise RefusedError(code, **facts)
         return library_reply(job, reply)
 
     return method
@@ -334,57 +357,6 @@ def tool_index(tools: Mapping[str, Callable[..., Any]], groups: Mapping[str, str
     return "\n".join(lines)
 
 
-NOUNS: tuple[tuple[str, type], ...] = (
-    ("job.atlas", Atlas),
-    ("job.section(name), and each of job.sections", Section),
-    ("a registration (a section makes it; job.write writes it)", Registration),
-    ("job.pictures", Pictures),
-    (
-        "a picture (a section, a registration or job.pictures draws it; a reply carries them)",
-        Picture,
-    ),
-)
-
-
-def first_sentence(member: object) -> str:
-    """The first sentence of *member*'s docstring, on one line."""
-    opening = (inspect.getdoc(member) or "").split("\n\n", 1)[0]
-    return " ".join(opening.split()).split(". ", 1)[0].rstrip(".") + "."
-
-
-def shown_signature(function: Callable[..., Any]) -> str:
-    """*function*'s arguments as a caller writes them: no ``self``, no annotations."""
-    signature = inspect.signature(function)
-    kept = [
-        parameter.replace(annotation=inspect.Parameter.empty)
-        for name, parameter in signature.parameters.items()
-        if name != "self"
-    ]
-    return str(signature.replace(parameters=kept, return_annotation=inspect.Signature.empty))
-
-
-def noun_index() -> str:
-    """The head of ``help(job)``'s index: each noun's members, arguments and first sentence."""
-    lines = ["The job's things:"]
-    for label, owner in NOUNS:
-        lines.extend(["", f"{label}:"])
-        if dataclasses.is_dataclass(owner):
-            facts = [
-                item.name
-                for item in dataclasses.fields(owner)
-                if item.repr and not item.name.startswith("_")
-            ]
-            lines.append(f"- facts: {', '.join(facts)}")
-        for name, member in vars(owner).items():
-            if name.startswith("_"):
-                continue
-            if isinstance(member, property):
-                lines.append(f"- .{name}: {first_sentence(member)}")
-            elif inspect.isfunction(member):
-                lines.append(f"- .{name}{shown_signature(member)}: {first_sentence(member)}")
-    return "\n".join(lines)
-
-
 def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHandle:
     """A :class:`JobHandle` of a class made for this job, its tools methods listed in its help."""
     from langslice.job.settings.tool_table import TOOLS
@@ -402,7 +374,7 @@ def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHan
         JobHandle.__name__,
         (JobHandle,),
         {
-            "__doc__": f"{guide}\n\n{noun_index()}\n\n{tool_index(tools, groups)}\n",
+            "__doc__": f"{guide}\n\n{tool_index(tools, groups)}\n",
             "__module__": JobHandle.__module__,
             **{name: staticmethod(method) for name, method in tools.items()},
         },
@@ -417,7 +389,7 @@ def open_job(
     emit: Callable[[str], None] | None = None,
 ) -> JobHandle:
     """Open the job in *folder* (the job folder, or the image folder beside
-    it). Create one with :func:`create_job` or ``langslice job <images> init``.
+    it). Create one with :func:`create_job`.
     *atlas_loader* replaces BrainGlobe's (tests, offline hosts)."""
     opened = open_folder(folder, atlas_loader=atlas_loader, emit=emit)
     try:

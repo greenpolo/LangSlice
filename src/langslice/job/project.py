@@ -46,9 +46,8 @@ BRAINS_DIR = "brains"
 AGENTS_DIR = "agents"
 PROJECT_FORMAT = 1
 SEARCH_OFF = (
-    "Do not run searches for sections' positions or cutting angles (the stackfit searches, "
-    "fit_at_planes, planes_near, stalign_plane, emlddmm_plane or a search of your own): place "
-    "every section's position and angles by eye."
+    "Do not run searches for sections' positions or cutting angles: place every section's "
+    "position and angles by eye."
 )
 _Model = TypeVar("_Model", bound=BaseModel)
 PROJECT_SETTINGS = (
@@ -289,7 +288,8 @@ def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
     Its instructions start with :data:`SEARCH_OFF`: GPU searches for positions and angles
     cost the shared GPU half an hour or more and do not set them on stained histology, so a
     project starts with them off, and the person turns them on by deleting the line (the
-    window's **Position and angle search** box).
+    window's **Position and angle search** box). ``fit_at_planes`` over a few planes the agent
+    chose is a comparison, not a search, and the line leaves it allowed.
     """
     where = Path(folder).expanduser().resolve()
     if project_file(where).exists():
