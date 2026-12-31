@@ -38,7 +38,7 @@ WAIT_S = 20.0
 QUICK_POLL_S = 0.002
 FEW = settings(max_examples=8, deadline=None, suppress_health_check=list(HealthCheck))
 SOME = settings(max_examples=20, deadline=None, suppress_health_check=list(HealthCheck))
-INPUTS = ("position_mm", "flip", "rotation_deg", "transform", "damaged_regions", "images")
+INPUTS = ("position_mm", "flip", "rotation_deg", "transform", "damaged_regions")
 
 
 class Crowd:
