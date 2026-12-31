@@ -292,11 +292,10 @@ script gave them (`engine.native_parameters`, `engine.version`), the
 `provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
 `argv0`: the path of the running script); a deformation from
 `section.registration_from` (`langslice.register`) gives the method's name,
-version and runtime under `meta` and as the step's `settings`, and the method's own
-numbers. A transform a script wrote has the `kind` `script`
-(and its `note`; from `section.registration_from`, under `fit` in its `section.json`,
-the method's name, version, runtime and plain parameters (numbers, words and flat
-lists; not Elastix's parameter maps)).
+version, runtime and settings under `meta` and as the step's `settings`. A transform
+a script wrote has the `kind` `script` (and its `note`; from
+`section.registration_from`, under `fit` in its `section.json`, the method's name,
+version, runtime and settings).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 
@@ -1003,9 +1002,9 @@ source, is kept as it is: a saved picture that names it is drawn from its file,
 and no fit or `look` reads it by name. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
 `preprocessed` alone (an engine's `section_image` and `extra_images`); a
-`langslice.register` fit with `channels` records each pair (`section_image`,
-`atlas_image`, `weight`, `metric`, `normalize`) under its `fit` (a
-deformation: its step's `settings`). The
+`langslice.register` fit records its method, version, runtime and settings
+(`settings`, the method as `repr` writes it) under its `fit` (a deformation: its
+step's `settings`). The
 opening `preprocessed` file is the working copy in gray;
 like every section image file, each reader reads it, resized to its own size.
 The opening images are made on threads when the job opens: as many files at once

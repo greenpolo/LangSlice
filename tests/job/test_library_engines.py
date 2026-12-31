@@ -4,7 +4,6 @@ chooses."""
 
 from __future__ import annotations
 
-import dataclasses
 from pathlib import Path
 from typing import Any
 
@@ -143,8 +142,11 @@ def test_elastix_fits_sections_together_in_its_workers_and_matches_one_at_a_time
     monkeypatch.setattr(elastix_engine, "free_memory_gib", lambda: 64.0)
     with slab_job(positions=POSITIONS) as job:
         sections = [job.section(name) for name in POSITIONS]
-        together = elastix(sections)
-        apart = elastix(sections, at_once=1)
+        method = elastix_engine.ElastixAffineRegistration()
+        assert method.parallel_fits == 2
+        together = engines.register(sections, method)
+        monkeypatch.setattr(elastix_engine, "_parallel_fits", lambda: 1)
+        apart = engines.register(sections, method)
         assert not together.failed and len(together) == len(sections)
         for alone, beside in zip(apart, together, strict=True):
             assert np.array_equal(alone.matrix, beside.matrix)
@@ -225,37 +227,3 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
         result = job.write(list(back))
         assert result.rows[0]["status"] == "ok"
         assert "changed while the fit ran" in str(result.rows[1]["message"])
-
-
-def test_elastix_follows_a_sections_own_corresponding_points() -> None:
-    """Four pairs whose atlas ends lie 150 micrometres along the plane from where the true
-    placement puts them move a rigid Elastix fit that far; without them it stays put."""
-    from langslice.engines import ElastixAffineRegistration
-    from langslice.engines.blocks import moving_image
-    from langslice.engines.pixels import sample_pixels
-    from tests.registration_calls import stain
-    from tests.slab_job import place_affine
-
-    with slab_job(positions=POSITIONS) as job:
-        place_affine(job, [SECTION])
-        section = job.section(SECTION)
-        width, height = section.fixed_size
-        grid_px = np.array([[0.2, 0.3], [0.7, 0.25], [0.5, 0.8], [0.8, 0.7]]) * [width, height]
-        plane = moving_image(section, "annotation")
-        native = plane.physical_to_index(
-            section.transform_points(grid_px, src="fixed", dst="atlas_um")
-        )
-        along = np.array([150.0 / plane.spacing[0], 0.0])
-        for points, moved in ((None, np.zeros(2)), (along, along)):
-            method = ElastixAffineRegistration(transform="rigid")
-            if points is not None:
-                method = dataclasses.replace(
-                    method,
-                    fixed_points=grid_px * section.spacing_mm,
-                    moving_points=plane.index_to_physical(native + points),
-                    points_weight=50.0,
-                )
-            made = engines.register(section, method, preprocess=stain(section))
-            assert not made.failed
-            shift = (sample_pixels(made[0].map, grid_px) - native).mean(axis=0)
-            assert np.allclose(shift, moved, atol=0.5)

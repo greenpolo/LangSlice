@@ -10,14 +10,21 @@ from typing import Any
 import numpy as np
 
 from langslice.core.geometry.affine import orientation_fractions
+from langslice.core.geometry.image import Image
 from langslice.core.geometry.landmarks import section_pairs, transform
-from langslice.engines.blocks import moving_image
+from langslice.job.atlas import Atlas
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = next(iter(POSITIONS))
 ENDS = [((100.0, 100.0), (112.0, 108.0)), ((200.0, 120.0), (212.0, 128.0))]
 ENDS.append(((160.0, 150.0), (172.0, 158.0)))
+
+
+def _annotation(section: Any) -> Image:
+    """The annotation at the section's plane, on the plane's native pixels."""
+    reach = section.reach
+    return Atlas(reach.run, reach.records).reslice(section.slice_plane, "annotation")
 
 
 def _coordinates(section: Any) -> list[dict[str, Any]]:
@@ -32,7 +39,7 @@ def _coordinates(section: Any) -> list[dict[str, Any]]:
     )
     file_px = section.transform_points(fixed_px, src="fixed", dst="file")
     native = np.array([pair.atlas_native_xy for pair in section_pairs(record)])
-    atlas_um = moving_image(section, "annotation").index_to_physical(native)
+    atlas_um = _annotation(section).index_to_physical(native)
     return [
         {"atlas": {"atlas_um": list(um)}, "section": {"file_px": list(px)}}
         for um, px in zip(atlas_um.tolist(), file_px.tolist(), strict=True)
@@ -81,7 +88,7 @@ def test_a_coordinate_endpoint_it_cannot_read_or_off_the_atlas_is_refused() -> N
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION])
         section = job.section(SECTION)
-        plane = moving_image(section, "annotation")
+        plane = _annotation(section)
         inside = plane.index_to_physical(np.array([150.0, 120.0])).tolist()
         off = plane.index_to_physical(np.array([2.0, 2.0])).tolist()
         for pair, words in (

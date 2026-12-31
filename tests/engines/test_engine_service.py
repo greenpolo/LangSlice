@@ -130,6 +130,7 @@ class Served:
     caller's."""
 
     loss: Callable[[], None]
+    parallel_fits: int = 1
 
     def register(self, fixed: Image, moving: Image, **slots: Any) -> RegistrationResult:
         step = executor.run(_step, self, cost=executor.Cost(cpu=0))

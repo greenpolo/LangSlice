@@ -766,15 +766,14 @@ class Section:
         of your own (recorded as method ``script``), as a registration for the
         section, not written: an affine as the in-plane transform, anything else as the
         deformation over the section's fixed image grid, held at *plane* when one is given
-        (:meth:`Registration.at`). Its record keeps the method, its version, runtime and
-        parameters (an affine's plain ones alone), and *record* (what the caller wants kept of
-        how it ran). *digest* is the section's as the registration read it (now by default).
+        (:meth:`Registration.at`). Its record keeps the method, its version and runtime, and
+        *record* (what the caller wants kept of how it ran; ``register`` keeps the method's
+        settings). *digest* is the section's as the registration read it (now by default).
         *taper* (fixed image grid weights in 0..1, :func:`langslice.job.masks.taper`) weighs the
         deformation the method added over its initial transform: 1 keeps it, 0 keeps the
         transform before it (refused for an affine result).
         """
         from langslice.core.geometry.registration import RegistrationResult, collapsed
-        from langslice.core.stack.affine import plain_parameters
         from langslice.job.registration import map_registration, matrix_registration
 
         if isinstance(result, Transform):
@@ -795,7 +794,7 @@ class Section:
             "runtime_s": round(float(result.runtime_s), 2),
             **dict(record or {}),
         }
-        text = " ".join([note or f"{result.method}", *result.parameters.get("warnings", ())])
+        text = " ".join([note or result.method, *([result.warning] if result.warning else [])])
         step = self.spacing_mm
         affine = collapsed(result.transform)
         if affine is not None and taper is not None:
@@ -811,7 +810,7 @@ class Section:
                 digest=digest,
                 position_mm=None if own else here.position_mm,
                 angles=None if own else here.angles,
-                fit={**kept, "parameters": plain_parameters(result.parameters)},
+                fit=kept,
             )
         width, height = self.fixed_size
         fit = Image.grid((height, width), np.diag([step, step, 1.0]))
@@ -823,7 +822,6 @@ class Section:
             note=text,
             meta=kept,
             settings=kept,
-            engine_settings=dict(result.parameters),
             engine_version=result.version,
             digest=digest,
             position_mm=None if own else here.position_mm,

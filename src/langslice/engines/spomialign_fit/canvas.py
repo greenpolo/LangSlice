@@ -7,15 +7,101 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from langslice.engines import blocks
-from langslice.engines.pixels import slide_colour
+from langslice.core.geometry.image import Image
+from langslice.core.refusal import RefusedError
 from langslice.engines.spomialign_fit import engine
 from langslice.engines.spomialign_fit.matching import H as WORK_H
 from langslice.engines.spomialign_fit.matching import W as WORK_W
+from langslice.job.given_images import fixed_on_grid, moving_on_plane
 from langslice.job.masks import damage_mask, damage_zone
 from langslice.job.section import Section
 
 CANVAS_EDGE = 1536
+POINT_ROW = 1024
+
+SectionImage = str | Image | np.ndarray
+"""A section image by name, or one of your own as ``register`` takes it: a fixed image grid array
+or an ``Image`` in the section's millimetres, one grey channel, 0..255."""
+
+AtlasImage = str | Image | np.ndarray
+"""An atlas image by name, a volume on the atlas grid, or an ``Image`` in atlas micrometres."""
+
+
+@dataclass(frozen=True)
+class CanvasSettings:
+    """How a pair is drawn: the warp's Gaussian *smoothness_um*, the *atlas_window* percentiles
+    of the atlas image inside the brain that map to black and to white, and the
+    *max_match_shift_um* a match's two ends may lie apart (None: no limit)."""
+
+    smoothness_um: float
+    atlas_window: tuple[float, float]
+    max_match_shift_um: float | None
+
+
+def point_rows(values: np.ndarray) -> np.ndarray:
+    """A 1-D array of point coordinates laid out as rows of :data:`POINT_ROW` (the
+    last padded with its last value), for a 2-D sampler; ``[:n]`` of the
+    result's ravel gives the points back.
+    """
+    flat = np.ravel(np.asarray(values, dtype=np.float64))
+    pad = (-len(flat)) % POINT_ROW if len(flat) > POINT_ROW else 0
+    if pad:
+        flat = np.concatenate([flat, np.full(pad, flat[-1])])
+    return flat.reshape(-1, min(len(flat), POINT_ROW) or 1)
+
+
+def sample_pixels(array: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """*array* read bilinearly at ``(..., 2)`` ``(x, y)`` pixel *points*, edges replicated; a
+    trailing channel axis for a 3-D *array*."""
+    shape = points.shape[:-1]
+    flat = np.asarray(points, np.float32).reshape(-1, 2)
+    xs, ys = point_rows(flat[:, 0]).astype(np.float32), point_rows(flat[:, 1]).astype(np.float32)
+    planes = [array] if array.ndim == 2 else [array[..., c] for c in range(array.shape[2])]
+    read = [
+        cv2.remap(
+            np.ascontiguousarray(plane, dtype=np.float32),
+            xs,
+            ys,
+            cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE,
+        ).reshape(-1)[: len(flat)]
+        for plane in planes
+    ]
+    if array.ndim == 3:
+        return np.stack(read, -1).reshape(*shape, len(read))
+    return read[0].reshape(shape)
+
+
+def section_rgb(section: Section, image: SectionImage) -> np.ndarray:
+    """The section image *image* on the fixed image grid as RGB ``uint8`` (three equal planes);
+    refused for one of more than one channel."""
+    if isinstance(image, str):
+        grey = np.asarray(section.image(image).array).astype(np.uint8)
+    else:
+        values = np.asarray(fixed_on_grid(image, section).array, dtype=np.float64)
+        if values.ndim != 2:
+            raise RefusedError(
+                f"{section.id}: the section image is one grey channel on the fixed image grid; "
+                f"got {values.shape}",
+            )
+        grey = np.clip(values, 0.0, 255.0).astype(np.uint8)
+    return np.repeat(grey[..., None], 3, axis=2)
+
+
+def atlas_plane_image(section: Section, image: AtlasImage) -> np.ndarray:
+    """The atlas image *image* on the section's native plane pixels, float32."""
+    return np.asarray(moving_on_plane(image, section, section.slice_plane).array, np.float32)
+
+
+def _moving_to_fixed(section: Section) -> np.ndarray:
+    """3x3: native atlas pixels to fixed image grid pixels under the section's linear placement."""
+    return np.linalg.inv(np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]]))
+
+
+def _slide_colour(stain: np.ndarray) -> tuple[float, ...]:
+    """The slide's colour: the median of the image's border per channel."""
+    border = np.concatenate([stain[0], stain[-1], stain[:, 0], stain[:, -1]])
+    return tuple(float(v) for v in np.median(border, axis=0))
 
 
 def _canvas_scale(shape: tuple[int, int]) -> int:
@@ -63,11 +149,11 @@ class Pair:
 
     @property
     def on_grid(self) -> bool:
-        """Say whether the canvas is the fixed image grid, through the section's deformation."""
+        """Whether the canvas is the fixed image grid, through the section's deformation."""
         return self.applied is not None
 
     def engine_pair(self) -> engine.EnginePair:
-        """Return the pair as the engine takes it."""
+        """The pair as the engine takes it."""
         return engine.EnginePair(
             target=self.target,
             source=self.source,
@@ -80,7 +166,7 @@ class Pair:
 
 @dataclass(frozen=True)
 class _Canvas:
-    """Hold one section's canvas before the pair is made."""
+    """One section's canvas before the pair is made."""
 
     plate: np.ndarray
     damage: np.ndarray
@@ -127,7 +213,7 @@ def _grid_canvas(
         else cv2.resize(weights, size, interpolation=cv2.INTER_LINEAR) >= 0.5
     )
     plane_px = float(np.mean(section.plane.px_um))
-    placed = blocks.moving_to_fixed(section)
+    placed = _moving_to_fixed(section)
     scale = engine.resize_map((gw, gh), size)
     return _Canvas(
         plate=plate,
@@ -152,7 +238,7 @@ def _plane_canvas(
     k = _canvas_scale((h, w))
     size = (w * k, h * k)
     scale = engine.resize_map((w, h), size)
-    start = blocks.moving_to_fixed(section)
+    start = _moving_to_fixed(section)
     to_grid = (start @ np.linalg.inv(scale))[:2]
     source = cv2.warpAffine(
         stain,
@@ -160,7 +246,7 @@ def _plane_canvas(
         size,
         flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
         borderMode=cv2.BORDER_CONSTANT,
-        borderValue=slide_colour(stain),
+        borderValue=_slide_colour(stain),
     )
     section_keep = (
         None
@@ -193,18 +279,16 @@ def pair_inputs(
     *,
     weights: np.ndarray | None,
     applied: np.ndarray | None,
-    smoothness_um: float,
-    atlas_window: tuple[float, float],
-    max_match_shift_um: float | None = None,
+    settings: CanvasSettings,
 ) -> Pair:
     """The pair SPOmiAlign sees, on one canvas: the section image *stain* (RGB on the fixed image
     grid) and the atlas image *plane_image* (*labels* its annotation, both on the section's native
     plane), over the atlas plane through the linear placement, or with *applied* (the section's
     deformation as native pixels of every fixed image grid pixel) over the fixed image grid through
     it. *weights* (a section mask on the fixed image grid) becomes ``section_keep``, True where the
-    weight is at least one half. *max_match_shift_um* becomes ``max_shift_px`` in canvas pixels.
+    weight is at least one half.
     """
-    picture = _atlas_picture(plane_image, labels, atlas_window)
+    picture = _atlas_picture(plane_image, labels, settings.atlas_window)
     if section.damaged_regions:
         picture[damage_mask(section)] = 255
         zone = damage_zone(section)
@@ -217,6 +301,7 @@ def pair_inputs(
     size = (canvas.source.shape[1], canvas.source.shape[0])
     keep = ~cv2.resize(canvas.damage, size, interpolation=cv2.INTER_NEAREST).astype(bool)
     work_um = canvas.um_per_px * float(np.mean([size[0] / WORK_W, size[1] / WORK_H]))
+    shift_um = settings.max_match_shift_um
     return Pair(
         target=cv2.resize(canvas.plate, size, interpolation=cv2.INTER_LINEAR),
         source=canvas.source,
@@ -225,6 +310,6 @@ def pair_inputs(
         to_canvas=canvas.to_canvas,
         from_canvas=np.linalg.inv(canvas.scale),
         applied=applied,
-        smoothing_px=smoothness_um / work_um,
-        max_shift_px=None if max_match_shift_um is None else max_match_shift_um / canvas.um_per_px,
+        smoothing_px=settings.smoothness_um / work_um,
+        max_shift_px=None if shift_um is None else shift_um / canvas.um_per_px,
     )

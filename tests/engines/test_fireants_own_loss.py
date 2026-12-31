@@ -9,11 +9,10 @@ import numpy as np
 import pytest
 
 from langslice.core.geometry.image import Image, homogeneous
-from langslice.core.geometry.registration import FixedGrid, RegistrationInputs
+from langslice.core.geometry.registration import FixedGrid, resampled
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.engines import FireantsSyNRegistration
 from langslice.engines.fireants import _batched, _channel_loss, import_fireants
-from langslice.engines.stain import EdgeChannel, ResampleToSpacing
 from tests.allen_slab import (
     PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,
@@ -72,48 +71,48 @@ def test_mutual_information_sees_alignment_when_the_images_have_different_ranges
     assert _information_loss(moving / 25666.0, fixed / 255.0) == pytest.approx(aligned, abs=1e-4)
 
 
-def _prepared() -> RegistrationInputs:
-    """The slab section and atlas plane resampled to 40 um, with an edge channel."""
+def _prepared() -> tuple[Image, Image]:
+    """The slab section at 40 um and the atlas plane read onto its grid through the placement."""
     atlas = AllenSlab()
     drawn, _ = render_section(atlas, SMOOTH_FIELD(), seed=0)
     planes = placement().on(atlas)
     to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
     on_um = homogeneous(to_um[:, :2], to_um[:, 2])
-    gray = np.asarray(drawn.convert("L"), dtype=np.float32)
+    gray = np.asarray(drawn.convert("L"), dtype=np.float32) / 255.0
     step = SECTION_MM_PER_PX
     initial = (
         AffineTransform(on_um)
         @ AffineTransform(PIXELS_TO_PLANE)
         @ AffineTransform(np.diag([1.0 / step, 1.0 / step, 1.0]))
     )
-    raw = RegistrationInputs(
-        fixed=Image.from_spacing(gray, (step, step)),
-        moving=Image(np.asarray(planes.sample("template")), on_um),
-        initial_transform=initial,
-        labels=Image(np.asarray(planes.sample("annotation")), on_um),
+    factor = max(1, round(0.04 / step))
+    small = cv2.resize(
+        gray, (gray.shape[1] // factor, gray.shape[0] // factor), interpolation=cv2.INTER_AREA
     )
-    return EdgeChannel()(ResampleToSpacing(40.0)(raw))
+    fixed = Image.from_spacing(small, (step * factor, step * factor))
+    template = Image(np.asarray(planes.sample("template"), np.float32), on_um)
+    moving = resampled(template, initial, fixed)
+    return fixed, fixed.with_array(moving / max(float(moving.max()), 1e-6))
 
 
 def _fit_with_noise_outside_the_masks(seed: int) -> np.ndarray:
-    inputs = _prepared()
-    rows, cols = inputs.fixed.shape[:2]
+    fixed_image, moving_image = _prepared()
+    rows, cols = fixed_image.shape[:2]
     left_out = np.zeros((rows, cols), dtype=bool)
     left_out[:, : cols // 4] = True
     fixed_mask = ~left_out
     moving_mask = ~left_out
-    fixed, moving = np.asarray(inputs.fixed.array), np.asarray(inputs.moving.array)
+    fixed, moving = np.asarray(fixed_image.array), np.asarray(moving_image.array)
     noise = np.random.default_rng(seed).uniform(0.0, 1.0, (2, *fixed.shape)).astype(np.float32)
     method = FireantsSyNRegistration(iterations=(80, 50, 25), options={"loss_type": "mse"})
     result = method.register(
-        inputs.fixed.with_array(np.where(fixed_mask[..., None], fixed, noise[0])),
-        inputs.moving.with_array(np.where(moving_mask[..., None], moving, noise[1])),
-        initial_transform=inputs.initial_transform,
+        fixed_image.with_array(np.where(fixed_mask, fixed, noise[0])),
+        moving_image.with_array(np.where(moving_mask, moving, noise[1])),
         fixed_mask=fixed_mask,
         moving_mask=moving_mask,
     )
     step = result.transform
-    points = inputs.fixed.index_to_physical(inputs.fixed.index_grid())
+    points = fixed_image.index_to_physical(fixed_image.index_grid())
     return np.asarray(step.transform_points(points))
 
 
