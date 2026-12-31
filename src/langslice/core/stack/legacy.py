@@ -199,12 +199,7 @@ def old_record(folder: Path) -> DeformableRecord:
     try:
         placement, mm_per_px = PlacementFacts.model_validate(meta["placement"]).placement()
         arrays = _old_arrays(folder / OLD_STORE)
-        if meta.get("fields") == "section_grid":
-            forward, inverse = arrays["field"], arrays["inverse"]
-        elif meta.get("fields") == "landmark_mesh":
-            forward, inverse = _old_mesh(meta, engine, folder, mm_per_px)
-        else:
-            raise ValueError(f"fields {meta.get('fields')!r} are not read")
+        forward, inverse = _old_fields(meta, arrays, folder, mm_per_px)
     except (KeyError, TypeError) as exc:
         raise ValueError(f"{folder}: {exc}") from exc
     report = FitReport(
@@ -227,10 +222,14 @@ def old_record(folder: Path) -> DeformableRecord:
     )
 
 
-def _old_mesh(
-    meta: Mapping[str, Any], engine: Mapping[str, Any], folder: Path, mm_per_px: float
+def _old_fields(
+    meta: Mapping[str, Any], arrays: dict[str, np.ndarray], folder: Path, mm_per_px: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    mesh = _object(engine.get("native_parameters"))
+    if meta.get("fields") == "section_grid":
+        return arrays["field"], arrays["inverse"]
+    if meta.get("fields") != "landmark_mesh":
+        raise ValueError(f"fields {meta.get('fields')!r} are not read")
+    mesh = _object(_object(meta.get("engine")).get("native_parameters"))
     width, height = (int(v) for v in meta["section_size"])
     source = np.asarray(mesh["source_xy"], dtype=np.float64)
     target = np.asarray(mesh["target_xy"], dtype=np.float64)
