@@ -193,8 +193,7 @@ new folder; old folders can be deleted at any time.
 
 ## Verification and diagnostics
 
-The tests cover the layer contracts (`tests/repo/test_import_layers.py`), the
-import graph, the state records, the rules on comments and Markdown files and
+The tests cover the import graph, the state records, the rules on comments and Markdown files and
 one registration from start to export on a
 slab of the Allen atlas kept in the repository (`tests/verbs/test_every_tool.py`); it pins no pixel
 and no wording. Picture changes are reviewed by looking at them. Image correctness

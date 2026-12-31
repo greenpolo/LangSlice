@@ -1695,7 +1695,6 @@ dependencies = [
     { name = "deepslice" },
     { name = "filelock" },
     { name = "fireants" },
-    { name = "h5py" },
     { name = "imagecodecs" },
     { name = "itk-elastix" },
     { name = "mcp" },
@@ -1731,7 +1730,6 @@ dev = [
     { name = "sphinx" },
     { name = "sphinx-copybutton" },
     { name = "sphinx-design" },
-    { name = "sympy" },
 ]
 
 [package.metadata]
@@ -1749,7 +1747,6 @@ requires-dist = [
     { name = "deepslice", specifier = "==1.3.1" },
     { name = "filelock", specifier = ">=3.12" },
     { name = "fireants", specifier = "==1.5.0" },
-    { name = "h5py", specifier = ">=3.11" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.100" },
     { name = "imagecodecs" },
     { name = "import-linter", marker = "extra == 'dev'", specifier = ">=2.1" },
@@ -1775,7 +1772,6 @@ requires-dist = [
     { name = "sphinx", marker = "extra == 'dev'", specifier = ">=7.3" },
     { name = "sphinx-copybutton", marker = "extra == 'dev'", specifier = ">=0.5" },
     { name = "sphinx-design", marker = "extra == 'dev'", specifier = ">=0.6" },
-    { name = "sympy", marker = "extra == 'dev'", specifier = ">=1.12" },
     { name = "threadpoolctl" },
     { name = "tifffile" },
     { name = "tiffslide", specifier = ">=3.0.1" },

@@ -18,7 +18,6 @@ ROOT = Path(__file__).resolve().parents[2]
 ALLOWED = (
     r"README\.md",
     r"CONTRIBUTING\.md",
-    r"STYLE\.md",
     r"(.+/)?(CLAUDE|AGENTS)\.md",
     r"docs/.+\.md",
     r"(connectors|packaging|src/langslice/engines)/([^/]+/)?README\.md",

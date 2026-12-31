@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.real_brain import ATLAS_NAME, atlas_or_skip
+from tests.allen_plates import ATLAS_NAME, atlas_or_skip
 
 pytestmark = pytest.mark.slow
 

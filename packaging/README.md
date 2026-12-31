@@ -1,17 +1,5 @@
 # Distribution
 
-## Install from source
-
-In the root folder of a checkout or source archive:
-
-```bash
-conda env create -f environment.yml
-```
-
-It makes a conda environment named `langslice` with Python 3.11 and installs
-LangSlice and its dependencies from `pyproject.toml` with pip: a regular
-installation, not an editable checkout.
-
 ## Build and verify the Python wheel
 
 ```bash

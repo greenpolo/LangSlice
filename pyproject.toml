@@ -38,8 +38,9 @@ dependencies = [
     "numpy",
     "opencv-python-headless",
     "scipy",
-    # Marching squares (skimage.measure.find_contours) traces the run viewer's region borders
-    # (langslice.job.exports.viewer_borders), so neighbouring regions share one line.
+    # A script makes its own tissue masks: the library reference
+    # (langslice.verbs.library_reference) names scikit-image for them, and its
+    # worked example thresholds with skimage.filters.
     "scikit-image",
     # Sets numpy's and SciPy's OpenBLAS, already loaded, to one thread when LangSlice is imported
     # (langslice/__init__.py): several Python threads in its threaded
@@ -58,7 +59,7 @@ dependencies = [
     # store (langslice.core.stack.ome_warp).
     "zarr>=3",
     "itk-elastix",
-    # The deformable engine (langslice.core.stack): fireants_syn fits
+    # The deformable engine (langslice.engines.fireants): FireantsSyNRegistration fits
     # with FireANTs' SyN on torch (on the GPU when
     # torch sees one). FireANTs 1.5.0 is the newest release on PyPI, and PyPI
     # refuses a package whose dependency is a URL; its SGD optimizer composes
@@ -75,8 +76,6 @@ dependencies = [
     # The machine monitor (langslice.runtime.monitor): processors, memory,
     # disks and processes.
     "psutil>=6",
-    # HDF5 reading.
-    "h5py>=3.11",
     # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",
     # The engines run in LangSlice's process (langslice.engines). DeepSlice
@@ -112,15 +111,13 @@ langslice = "langslice.cli:main"
 dev = [
     "pytest",
     "pytest-xdist",
-    # The symbolic proofs (tests/invariants).
-    "sympy>=1.12",
     # The property tests (tests/properties).
     "hypothesis>=6.100",
     # Pinned: a new version can report or format differently.
     "ruff==0.17.3",
     # Pinned: a new version can report differently.
     "basedpyright==1.39.10",
-    # The layer contracts below (tests/repo/test_import_layers.py runs them).
+    # The layer contracts below (`lint-imports` checks them).
     "import-linter>=2.1",
     # The docs build (docs/conf.py, `sphinx-build -W docs <out>`).
     "sphinx>=7.3",
@@ -149,10 +146,10 @@ langslice = [
 ]
 
 # The layered core's dependency rule (docs/developers/architecture.md): each
-# layer imports only the layers below it. tests/repo/test_import_layers.py runs
-# `lint-imports`. Imports under `if TYPE_CHECKING:` are left out: a type
-# named in an annotation is not a dependency at run time. No contract has
-# `ignore_imports`: a violation is fixed by moving code, never listed.
+# layer imports only the layers below it; `lint-imports` checks it. Imports
+# under `if TYPE_CHECKING:` are left out: a type named in an annotation is not
+# a dependency at run time. No contract has `ignore_imports`: a violation is
+# fixed by moving code, never listed.
 [tool.importlinter]
 root_package = "langslice"
 exclude_type_checking_imports = true

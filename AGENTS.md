@@ -16,8 +16,8 @@ imports only the layers below it, and the two ways in of the second level
 never import each other. Domain code (`runtime`, `core`, `job`, `engines`)
 never imports the `mcp` SDK.
 import-linter enforces this
-(`[tool.importlinter]` in `pyproject.toml`, run by `tests/repo/test_import_layers.py`
-and CI) with no exceptions: a violation is fixed by moving code. The script
+(`[tool.importlinter]` in `pyproject.toml`, run by `lint-imports` here and in
+CI) with no exceptions: a violation is fixed by moving code. The script
 API is re-exported by `langslice/__init__.py` (`langslice.LIBRARY` lists its
 names).
 
@@ -32,8 +32,9 @@ names).
 | `runtime/` | the machine's CPU and GPU slots (`slots.py`), where a task runs: the engine service, threads or worker processes (`executor.py`), machine facts, the monitor, file writes; imports nothing of LangSlice's |
 
 `connectors/` holds what is installed into someone else's program: the
-`claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` and `environment.yml` hold the source
-installation.
+`claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` holds the
+wheel's audit, the build and PyPI release steps (its `README.md`) and the
+connector skills' generator.
 
 ## Rules that hold in the code
 
@@ -98,16 +99,26 @@ installation.
   resample, warp, metric, label image, Jacobian determinant, folding. A name
   is never coined where the field has one; a LangSlice-only idea (a section's
   placement) gets a plain name that says what it is.
-- New code follows `STYLE.md`. ruff (100 columns), basedpyright (standard mode)
-  and import-linter run with no baseline: a finding is fixed in the code, never
-  waived and never answered with a new lint rule where the design is what is
-  wrong.
+- ruff (100 columns), basedpyright (standard mode) and import-linter run with
+  no baseline: a finding is fixed in the code, never waived and never answered
+  with a new lint rule where the design is what is wrong.
 - No code comments and no waivers (`tests/repo/test_no_comments_or_waivers.py`, over
   `src/langslice` and `tests`): only docstrings stay. A name says what a line
   or a constant is, the docstring says why. A `# noqa`, `# type: ignore`,
   `# pyright: ignore`, `# pragma` or `# fmt` switch is never added: the code is
-  changed until the tool has nothing to report. Related constants are grouped
-  in a frozen dataclass whose docstring explains them.
+  changed until the tool has nothing to report. A comment is not replaced by a
+  paragraph: related constants are grouped in a frozen dataclass whose
+  docstring explains them and whose field names carry the unit and the meaning.
+- A bad abstraction is fixed at its root, not lived with through a wrapper.
+  When a clean result needs a refactor, do it or say so. When a new path
+  replaces an old one, the old one is deleted; old job folders still open.
+- One definition of each thing (one settings model, `JobSpec`; one atlas
+  loader, `load_atlas`). A typed object crosses a function boundary, not a
+  `dict[str, Any]`, and untrusted input is checked once, where it enters.
+  Objects are composed, not split into mixin base classes. A call's known
+  exceptions are caught by name.
+- Names are plain words with the unit in them (`spacing_um`, `timeout_s`). A
+  docstring says what a caller needs and nothing about history.
 - No Markdown file is written unless the owner asked for that file: no notes,
   plans, summaries or reports in the repository. The allowed kinds are listed
   in `tests/repo/test_markdown_files.py`, which fails on any other; a new kind is

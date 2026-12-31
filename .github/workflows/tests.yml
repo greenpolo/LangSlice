@@ -43,4 +43,4 @@ jobs:
       - name: pytest
         if: matrix.check == 'pytest'
         shell: bash
-        run: uv run --no-sync python -m pytest -n auto --ignore=tests/repo/test_import_layers.py --durations=10 -o faulthandler_timeout=240
+        run: uv run --no-sync python -m pytest -n auto --durations=10 -o faulthandler_timeout=240
