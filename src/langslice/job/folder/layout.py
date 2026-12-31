@@ -20,7 +20,7 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
-from langslice.job.folder.events import EVENT, Event
+from langslice.job.folder.events import Event
 
 JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
@@ -330,10 +330,6 @@ class JobLayout:
                     os.close(descriptor)
         except (OSError, Timeout):
             pass
-
-    def log_event(self, kind: str, **fields: Any) -> None:
-        """:meth:`log` of the event *kind* with *fields*."""
-        self.log(EVENT.validate_python({"kind": kind, **fields}))
 
 
 def relative_to(root: str | os.PathLike[str]) -> Callable[[str], str]:

@@ -16,6 +16,7 @@ import numpy as np
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.deformation import flag_words
 from langslice.core.stack.stack import unknown_sections
+from langslice.job.folder.events import ScriptWrite
 from langslice.job.registration import (
     REGISTRATIONS,
     AffineFit,
@@ -128,12 +129,13 @@ class Writes:
         tilt = None if angles is None else (float(angles[0]), float(angles[1]))
         result = self._write(asked, tilt)
         if result.written:
-            self._run.job.layout.log_event(
-                "script_write",
-                property=_properties(asked, tilt),
-                sections=list(result.written),
-                notes={r.id: r.note for r in asked if r.note and r.id in result.written},
-                argv0=str(sys.argv[0]) if sys.argv else "",
+            self._run.job.layout.log(
+                ScriptWrite(
+                    property=tuple(_properties(asked, tilt)),
+                    sections=tuple(result.written),
+                    notes={r.id: r.note for r in asked if r.note and r.id in result.written},
+                    argv0=str(sys.argv[0]) if sys.argv else "",
+                )
             )
         for failure in _failed_alone(registrations, asked):
             result.rows.append(failure.refusal.payload(section_id=failure.section))
