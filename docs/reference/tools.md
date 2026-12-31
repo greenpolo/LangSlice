@@ -258,10 +258,8 @@ refused with `STALE_INPUT` when no section is left.
 
 `preprocessed` is the made image LangSlice writes for every section when the
 job is created, and the image every fit and `look` read by
-default. With [`preprocess`](settings.md#pictures) `auto` it is each raw
-channel weighted by its squared tissue coverage, CLAHE (clip 4, 8 by 8
-tiles), brightened toward a mid-gray tissue mean; with `none`, the file as
-read, in gray.
+default: the file as read, in gray. Anything else is a made image the agent
+asks for.
 
 | Argument | Default | What it does |
 |---|---|---|

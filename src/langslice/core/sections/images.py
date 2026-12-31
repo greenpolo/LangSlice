@@ -4,8 +4,8 @@ A raw image is a plane of the image file, never edited. A made image is
 produced from the section's others by a recipe or handed in by a script, and
 saved as an unoriented 8-bit gray PNG at the working copy's size with an entry
 in ``SectionRecord.images``. Files are never deleted: a name made again with other
-pixels gets a new file. ``preprocessed`` is written
-for every section when the job opens and is the default of every picture and fit.
+pixels gets a new file. ``preprocessed`` is written for every section when the job opens,
+the file as read in gray, and is the default of every picture and fit.
 """
 
 from __future__ import annotations
@@ -33,7 +33,6 @@ from langslice.core.sections.reading import (
     AUTO_CLAHE_CLIP,
     AUTO_CLAHE_TILE,
     ITK_THREADS,
-    adaptive_preprocess,
     coverage_weights,
     custom_appearance,
     decoded_pixels,
@@ -42,7 +41,7 @@ from langslice.core.sections.reading import (
 from langslice.core.stack.images import ImageRef
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
-from langslice.core.workspace import ImageSettings, Workspace
+from langslice.core.workspace import Workspace
 from langslice.runtime.files import atomic_file
 from langslice.runtime.machine import (
     GIB,
@@ -202,9 +201,6 @@ def _cell_sources(
     return {"cells": held, "cell_kernel_um": kernel}
 
 
-OPENING_RECIPE: dict[str, Any] = validate_recipe()
-
-
 def recipe_words(recipe: Mapping[str, Any]) -> str:
     """A recipe in a caption's words: ``weights auto, CLAHE 4 on 8x8 tiles, N4``."""
     held = recipe.get("weights")
@@ -248,15 +244,13 @@ def compact_recipe(recipe: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def opening_source(settings: ImageSettings) -> dict[str, Any]:
-    """The ``source`` of the opening ``preprocessed`` entry for a job of *settings*."""
-    if settings.preprocess == "auto":
-        return {"opening": "adaptive"}
-    return {"opening": "plain"}
+OPENING_SOURCE: dict[str, Any] = {"opening": "plain"}
+"""The ``source`` of the opening ``preprocessed`` entry."""
 
 
 def opening_words(source: Mapping[str, Any]) -> str:
-    """What an opening image is, in the job statement's words."""
+    """What an opening image is, in the job statement's words; ``adaptive`` is what jobs
+    opened before the opening image was always plain hold."""
     kind = source.get("opening")
     if kind == "adaptive":
         return "automatic channel weights by tissue coverage, CLAHE clip 4 on 8x8 tiles"
@@ -264,13 +258,10 @@ def opening_words(source: Mapping[str, Any]) -> str:
 
 
 def opening_render(ws: Workspace, section_id: str) -> Image.Image:
-    """The opening ``preprocessed`` image: unoriented 8-bit gray at the working copy's size."""
+    """The opening ``preprocessed`` image: the file as read, unoriented 8-bit gray at the
+    working copy's size."""
     source, _factor = ws.working_source(section_id)
-    image = source
-    settings = ws.settings
-    if settings.preprocess == "auto":
-        image = adaptive_preprocess(source)
-    return image.convert("L")
+    return source.convert("L")
 
 
 def digest_of(array: np.ndarray) -> str:
@@ -505,7 +496,7 @@ def read_image(ws: Workspace, section: SectionRecord, name: str) -> ImageView:
             array=array,
             digest=digest_of(array),
             file=None,
-            source=opening_source(ws.settings),
+            source=OPENING_SOURCE,
         )
     return ImageView(
         name=name,
@@ -636,7 +627,7 @@ def make(
 def opening_entry(ws: Workspace, layout: ImageLayout, section_id: str) -> ImageRef:
     """Write the opening ``preprocessed`` image of one section and return its entry."""
     array = np.asarray(opening_render(ws, section_id), dtype=np.uint8)
-    source = opening_source(ws.settings)
+    source = OPENING_SOURCE
     return write_file(layout, section_id, PREPROCESSED, array, source)
 
 
@@ -699,26 +690,17 @@ def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str
     return written
 
 
-def describe_source(
-    entry: ImageRef | None, settings: ImageSettings | None = None
-) -> dict[str, Any]:
-    """An entry's source as ``status`` gives it: a recipe, a script's note or the opening recipe."""
-    given: Mapping[str, Any] = {}
-    if entry is not None:
-        given = entry.source
-    if not given and settings is not None:
-        given = opening_source(settings)
-    source = dict(given)
+def describe_source(entry: ImageRef | None) -> dict[str, Any]:
+    """An entry's source as ``status`` gives it: a recipe, a script's note or the opening image."""
+    source = dict((entry.source if entry is not None else None) or OPENING_SOURCE)
     if "recipe" in source:
         return compact_recipe(source["recipe"])
     if "script" in source:
         return {"script": str(source["script"])}
-    if source.get("opening") == "adaptive":
-        return {**compact_recipe(OPENING_RECIPE), "made": "when the job opened"}
     return {"opening": opening_words(source), "made": "when the job opened"}
 
 
-def summary(state: Stack, settings: ImageSettings) -> dict[str, Any]:
+def summary(state: Stack) -> dict[str, Any]:
     """The made images of the stack for ``status``: each name with its source.
 
     A source not shared by every section holding it is the most common one with
@@ -732,7 +714,7 @@ def summary(state: Stack, settings: ImageSettings) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for name in names:
         held = {
-            section.id: describe_source(section.images.get(name), settings)
+            section.id: describe_source(section.images.get(name))
             for section in records
             if name in section.images or name == PREPROCESSED
         }
@@ -766,7 +748,6 @@ __all__ = [
     "ImageView",
     "SectionLook",
     "MADE",
-    "OPENING_RECIPE",
     "PREPROCESSED",
     "RAW",
     "compact_recipe",
@@ -782,7 +763,7 @@ __all__ = [
     "make",
     "opening_entry",
     "opening_render",
-    "opening_source",
+    "OPENING_SOURCE",
     "opening_words",
     "plane_of",
     "raw_names",

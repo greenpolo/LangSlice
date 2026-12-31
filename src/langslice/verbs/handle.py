@@ -479,7 +479,7 @@ def create_job(
     says what was placed; the warnings go to *emit* as well.
 
     *resume* False starts over instead of continuing the folder's job. *settings* are
-    any :class:`JobSpec` fields (``atlas``, ``plane``, ``preprocess``,
+    any :class:`JobSpec` fields (``atlas``, ``plane``,
     ``position={"interval_um": 40}``...), checked by it.
     """
     from langslice.verbs.jobs import create, with_registration

@@ -169,7 +169,6 @@ def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
         images,
         positions=POSITIONS,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         tasks=["transform"],
         inputs={"cells": entries},
     ) as job:
@@ -195,7 +194,6 @@ def open_with_cells(images: Path, **settings: object) -> langslice.JobHandle:
         images,
         positions=POSITIONS,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         inputs={"cells": entries},
         **settings,
     )

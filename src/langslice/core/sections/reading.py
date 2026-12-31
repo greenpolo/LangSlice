@@ -143,17 +143,6 @@ def _stretched(values: np.ndarray) -> np.ndarray:
     return out
 
 
-def adaptive_preprocess(image: Image.Image) -> Image.Image:
-    """CLAHE, a blend of the three planes weighted to the structural one, and a brightness boost.
-
-    Weights come from :func:`coverage_weights`: whatever lights the whole
-    tissue counts most, sparse tracer channels little.
-    """
-    arr = np.asarray(normalize_image(image), dtype=np.uint8)
-    planes = [arr[:, :, k] for k in range(3)]
-    return _blend_channels(planes, coverage_weights(planes), clahe_clip=AUTO_CLAHE_CLIP)
-
-
 AUTO_CLAHE_CLIP = 4.0
 AUTO_CLAHE_TILE = (8, 8)
 

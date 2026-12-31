@@ -184,7 +184,6 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
     with langslice.create_job(
         images,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         tasks=["position", "transform", "nonlinear"],
     ) as job:
         placed = job.write(

@@ -24,6 +24,6 @@ def status_tool(run: Run) -> dict[str, object]:
         del reply["rows"]
         reply["note"] = f"{count} sections, none placed yet (all at their starting positions)."
     reply["raw_channels"] = raw_channels(run)
-    reply["section_images"] = section_images.summary(job.state, run.workspace.settings)
+    reply["section_images"] = section_images.summary(job.state)
     reply["can_change"] = can_change(run)
     return reply

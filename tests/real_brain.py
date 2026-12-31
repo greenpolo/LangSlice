@@ -166,9 +166,7 @@ def real_job(**kwargs: Any) -> Iterator[Any]:
         write_sections(folder)
         kwargs.setdefault("tasks", ["position", "transform", "nonlinear"])
         kwargs.setdefault("atlas", ATLAS_NAME)
-        with langslice.create_job(
-            folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", **kwargs
-        ) as job:
+        with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM, **kwargs) as job:
             yield job
 
 

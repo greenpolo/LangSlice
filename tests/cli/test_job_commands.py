@@ -11,9 +11,7 @@ from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 
 def _job(images: Path) -> str:
-    with langslice.create_job(
-        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"
-    ) as job:
+    with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
         return str(job.folder)
 
 

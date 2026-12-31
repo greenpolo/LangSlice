@@ -16,7 +16,6 @@ def test_submit_removes_the_candidates_engine_calls_kept_and_leaves_scratch(imag
     with langslice.create_job(
         images,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         tasks=["position", "transform"],
         atlas_loader=lambda _name: AllenSlab(),
     ) as made:

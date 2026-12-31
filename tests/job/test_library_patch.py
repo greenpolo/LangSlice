@@ -22,7 +22,6 @@ def held_job(images: Path) -> Job:
     with langslice.create_job(
         images,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         tasks=["position", "transform"],
         atlas_loader=lambda _name: AllenSlab(),
     ) as made:

@@ -983,7 +983,8 @@ with other pixels gets a new file
 `images`, absent while empty: `source` (`{"recipe": {...}}` with the recipe's
 `weights` (`"auto"` or `{image name: weight}`), `clahe_clip`, `clahe_tiles`,
 `n4`, `contrast` (`[low, high]` or null), `gamma` (or null),
-`invert`; `{"script": note}`; or `{"opening": "adaptive" | "plain"}`,
+`invert`; `{"script": note}`; or `{"opening": "plain"}` (`"adaptive"` in jobs opened
+before the opening image was always the file in gray),
 with the host's `settings` for `host`), `file`, `digest` (8 hex digits of the
 pixels and their shape), `made` (ISO time) and, for a recipe with automatic
 weights and no `cells`, `weights_used` (the weights it resolved to, by raw
@@ -994,7 +995,7 @@ images its fit read under `fit_images` when they were other than
 `langslice.register` fit with `channels` records each pair (`section_image`,
 `atlas_image`, `weight`, `metric`, `normalize`) under its `fit` (a
 deformation: its step's `settings`). The
-opening `preprocessed` file is the automatic path run on the working copy;
+opening `preprocessed` file is the working copy in gray;
 like every made image, each reader reads the file, resized to its own size.
 The opening images are made on threads when the job opens: as many files at once
 as the processor's cores (`LANGSLICE_CPU_CORES` sets the core count) and as fit

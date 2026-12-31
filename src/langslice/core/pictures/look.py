@@ -161,7 +161,7 @@ def image_text(ws: Workspace, record: SectionRecord, name: str) -> str:
         return "raw channel, as the file holds it"
     entry = images_.entry_of(record, name)
     source = None if entry is None else entry.source
-    held: dict[str, Any] = dict(source or images_.opening_source(ws.settings))
+    held: dict[str, Any] = dict(source or images_.OPENING_SOURCE)
     if "recipe" in held:
         return images_.recipe_words(held["recipe"])
     if "script" in held:

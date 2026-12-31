@@ -25,10 +25,10 @@ from langslice.core.workspace import ImageSettings
 from langslice.job.settings.walk import Cli, Holds
 
 Task = Literal["position", "transform", "nonlinear"]
-Preprocess = Literal["auto", "none"]
 ImageResolution = Literal["low", "medium", "high", "auto"]
-RETIRED_SETTINGS = frozenset({"model", "reasoning", "debrief"})
-"""Settings of the removed built-in agent that an older ``job.json`` may hold."""
+RETIRED_SETTINGS = frozenset({"model", "reasoning", "debrief", "preprocess"})
+"""Settings an older ``job.json`` may hold that no longer exist: the built-in agent's and the
+choice of an enhanced opening image."""
 
 ALL_TASKS: tuple[Task, ...] = get_args(Task)
 
@@ -381,17 +381,6 @@ class JobSpec(Strict):
         ),
         Cli(),
     ] = "coronal"
-    preprocess: Annotated[
-        Preprocess,
-        Field(
-            description="How each section's preprocessed image is made: auto blends the "
-            "channels with local contrast enhancement, none takes the file as "
-            "read, in gray. It is the image the agent sees first "
-            "and the one every fit reads unless the agent "
-            "names another section image. The image files are never modified"
-        ),
-        Cli(),
-    ] = "auto"
     image_resolution: Annotated[
         ImageResolution,
         Field(description="Size of the pictures the agent is shown; auto lets it choose per call"),
@@ -486,7 +475,6 @@ class JobSpec(Strict):
         return ImageSettings(
             atlas=self.atlas,
             plane=as_plane(self.plane),
-            preprocess=self.preprocess,
             supplied_pixel_size=supplied,
             stack_pixel_size_um=stack_um,
             file_pixel_sizes_um=file_um,
@@ -526,8 +514,8 @@ class JobSpec(Strict):
     def from_dict(cls, data: dict[str, Any]) -> JobSpec:
         """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence.
 
-        The settings of LangSlice's own agent loop (:data:`RETIRED_SETTINGS`), which job folders
-        made before it was removed still hold, are read past."""
+        Settings that no longer exist (:data:`RETIRED_SETTINGS`), which older job folders still
+        hold, are read past."""
         kept = {key: value for key, value in data.items() if key not in RETIRED_SETTINGS}
         try:
             return cls.model_validate(kept)

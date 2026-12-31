@@ -205,7 +205,6 @@ def qupath_job(root: Path) -> Iterator[tuple[Any, Path, dict[str, int]]]:
         jobs_on(AllenSlab(), root),
         langslice.create_job(
             Path(images[0]).parent,
-            preprocess="none",
             tasks=["position", "transform", "nonlinear"],
             positions={converted: POSITIONS[name] for converted, name in sections.items()},
         ) as job,

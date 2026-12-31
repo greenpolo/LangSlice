@@ -130,9 +130,7 @@ def test_one_opening_page_is_not_a_range() -> None:
 
 
 def test_writing_only_cutting_angles_says_so(images: Path) -> None:
-    with langslice.create_job(
-        images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", tasks=["position"]
-    ) as job:
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, tasks=["position"]) as job:
         reply = job.write([], angles=(1.0, 0.0))
         held = job.status()["cutting_angles_deg"]
     assert reply.ok, reply
@@ -141,9 +139,7 @@ def test_writing_only_cutting_angles_says_so(images: Path) -> None:
 
 
 def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None:
-    with langslice.create_job(
-        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"
-    ) as job:
+    with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
         before = job.status()["cutting_angles_deg"]
         tilted = {"pitch_deg": 4.0, "yaw_deg": -3.0}
         looked = job.look(mode="atlas", positions_mm=[0.15], cutting_angles=tilted)
@@ -156,9 +152,7 @@ def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None
 
 
 def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path) -> None:
-    with langslice.create_job(
-        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"
-    ) as job:
+    with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
         name = job.sections[0].id
         tilted = {"pitch_deg": 2.0, "yaw_deg": 0.0}
         looked = job.look(
@@ -194,7 +188,6 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         images,
         positions=POSITIONS,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         tasks=["transform"],
     ) as job:
         section = next(iter(POSITIONS))

@@ -17,9 +17,7 @@ from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 def make_job(images: Path) -> Path:
     """Position the slab job's sections, then close the job."""
-    with langslice.create_job(
-        images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", tasks=["position"]
-    ) as job:
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, tasks=["position"]) as job:
         assert job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()]).ok
         return Path(job.folder)
 

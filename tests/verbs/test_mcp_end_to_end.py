@@ -47,9 +47,7 @@ def reply_of(blocks: list[Any]) -> dict[str, Any]:
 
 
 def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -> None:
-    with langslice.create_job(
-        images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", tasks=["position", "transform"]
-    ):
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, tasks=["position", "transform"]):
         pass
     sessions: dict[str, Session] = {}
     server = build_server(

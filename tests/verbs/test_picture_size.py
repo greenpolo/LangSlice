@@ -81,7 +81,6 @@ def test_tools_whose_bodies_never_name_the_size_draw_at_it(images: Path) -> None
     with langslice.create_job(
         images,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         tasks=["position", "transform", "nonlinear"],
         image_resolution="auto",
     ) as job:

@@ -96,7 +96,7 @@ def _records(job: Job, sections: Sequence[str] | None) -> list[SectionRecord]:
 
 
 def _in_force(workspace: Workspace, job: Job, name: str) -> dict[str, Any]:
-    return dict(images.summary(job.state, workspace.settings).get(name) or {})
+    return dict(images.summary(job.state).get(name) or {})
 
 
 def make_section_image(
@@ -187,14 +187,12 @@ def make_section_image(
                     message=str(exc),
                     images=images.image_names(workspace, record),
                 ) from exc
-    reset = label == PREPROCESSED and recipe == images.OPENING_RECIPE
     read = {record.id: _sources_of(record, recipe) for record in records}
     making = _Making(
         job,
         workspace,
         label,
         recipe,
-        reset,
         _n4_in_workers,
         tuple(record.id for record in state.slices),
     )
@@ -258,7 +256,6 @@ class _Making:
     workspace: Workspace
     label: str
     recipe: JsonObject
-    reset: bool
     enhance: images.Enhance
     section_ids: tuple[str, ...] = ()
 
@@ -267,8 +264,6 @@ def _made(making: _Making, section: SectionRecord) -> ImageRef:
     """Make *section*'s image and write its file; ``IO_ERROR`` refused."""
     layout, recipe = making.job.layout, making.recipe
     try:
-        if making.reset:
-            return images.opening_entry(making.workspace, layout, section.id)
         array, used = images.make(
             making.workspace,
             section.id,

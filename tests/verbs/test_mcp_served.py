@@ -24,7 +24,7 @@ def no_new_job(folder: str) -> JobSpec:
 def test_mcp_lists_only_the_looking_tools(images: Path) -> None:
     import langslice
 
-    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"):
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM):
         pass
     sessions: dict[str, Session] = {}
     build = build_server(
@@ -51,7 +51,7 @@ def test_one_server_holds_two_brains_and_each_call_names_one(images: Path) -> No
     second = images.parent / "F38"
     shutil.copytree(images, second)
     for folder in (images, second):
-        with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"):
+        with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM):
             pass
     sessions: dict[str, Session] = {}
     build = build_server(no_new_job, atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
@@ -80,7 +80,7 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
     import langslice
     from langslice.mcp.server import ToolFailed
 
-    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"):
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM):
         pass
     sessions: dict[str, Session] = {}
     build = build_server(
@@ -111,9 +111,7 @@ def test_brains_with_other_picture_sizes_share_one_tool_list_and_the_door_logs_i
     second = images.parent / "F39"
     shutil.copytree(images, second)
     for folder, size in ((images, "medium"), (second, "auto")):
-        with langslice.create_job(
-            folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", image_resolution=size
-        ):
+        with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM, image_resolution=size):
             pass
     sessions: dict[str, Session] = {}
     build = build_server(no_new_job, atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
@@ -159,9 +157,7 @@ def test_f0054_a_brain_already_written_to_asks_for_no_opening_page_again(images:
     from tests.allen_slab import allen_slab
     from tests.slab_job import POSITIONS
 
-    with langslice.create_job(
-        images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", tasks=["position"]
-    ):
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, tasks=["position"]):
         pass
     with langslice.open_job(str(images), atlas_loader=allen_slab) as job:
         placed = job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()])

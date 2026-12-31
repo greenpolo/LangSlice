@@ -19,7 +19,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.options import BORDERS
 from langslice.core.pictures.sizes import MIN_RESOLUTION
 from langslice.core.sections.cells import CellChannel
-from langslice.core.sections.images import opening_source, opening_words
+from langslice.core.sections.images import OPENING_SOURCE, opening_words
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -287,7 +287,7 @@ def channel_facts(
         facts.append(CHANNELS_PER_SECTION.format(names=names))
 
     settings = spec.image_settings()
-    opening = opening_words(opening_source(settings))
+    opening = opening_words(OPENING_SOURCE)
     if opening:
         facts.append(section_images(opening))
     facts += cell_facts(settings.cell_channels)

@@ -89,7 +89,7 @@ untouched.
 The defaults are those of every door. `tasks` None turns every task on
 except `position` when `positions` names every section and `transform` when
 `transforms` does; set `tasks` to override. Any other `JobSpec` field is a
-keyword (`atlas`, `plane`, `preprocess`, `position={"interval_um": 100}`...),
+keyword (`atlas`, `plane`, `position={"interval_um": 100}`...),
 checked by the model. Passing a `JobSpec` as the first
 argument uses it directly; only `atlas_loader` and `emit`
 may accompany it.
@@ -1307,7 +1307,7 @@ What the pixels are depends on `image`, `images`, and `raw`:
 
 | Call | Pixels |
 |---|---|
-| no `image` / `images` | The section's `preprocessed` image (gray RGB), what the native fits read by default: its file, resized (the opening one is the automatic path run once on the working copy: CLAHE and coverage-weighted blend with `preprocess="auto"`, the file in gray with `preprocess="none"`) |
+| no `image` / `images` | The section's `preprocessed` image (gray RGB), what the native fits read by default: its file, resized (the opening one is the working copy in gray) |
 | `image=name` or `images=[name]` | That section image alone, gray RGB (three equal planes): a raw channel as the file holds it, a made image from its file |
 | `images=[names]` | Those raw channels together, each in its own colour with automatic contrast; a made image among several is `BAD_ARGUMENT` |
 | `raw=True` | The file as an image viewer shows it, 8-bit RGB: no preprocessing, no contrast changes. For a PNG or JPEG this is the delivered image (in file orientation when `oriented=False`) |

@@ -84,9 +84,7 @@ def test_the_package_help_names_every_way_in() -> None:
 
 
 def test_help_of_a_job_lists_every_tool_with_its_arguments(images: Path) -> None:
-    with langslice.create_job(
-        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"
-    ) as job:
+    with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
         text = pydoc.render_doc(job, renderer=pydoc.plaintext)
         verbs = job.verbs
         unlisted = [name for name in verbs if f"- {name}: " not in text]
@@ -101,9 +99,7 @@ def test_help_of_a_job_lists_every_tool_with_its_arguments(images: Path) -> None
 
 
 def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path) -> None:
-    with langslice.create_job(
-        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"
-    ) as job:
+    with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
         text = pydoc.render_doc(job, renderer=pydoc.plaintext)
         section = job.section(next(iter(POSITIONS)))
         shown = repr(section), repr(job.atlas)

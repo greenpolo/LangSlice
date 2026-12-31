@@ -98,7 +98,7 @@ def job_of(write: Callable[[Path], None], **kwargs: Any) -> Iterator[Any]:
         folder = Path(root) / "stack"
         write(folder)
         kwargs.setdefault("tasks", ["position", "transform", "nonlinear"])
-        with langslice.create_job(folder, preprocess="none", **kwargs) as job:
+        with langslice.create_job(folder, **kwargs) as job:
             yield job
 
 
@@ -274,7 +274,6 @@ def test_a_warp_adds_the_linear_layer_and_another_job_a_layer_of_its_own() -> No
         with langslice.create_job(
             images,
             job_dir=other_folder,
-            preprocess="none",
             tasks=["position", "transform", "nonlinear"],
             pixel_size_um=PIXEL_SIZE_UM,
             positions=moved,

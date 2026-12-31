@@ -98,7 +98,7 @@ def slab_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
         write_sections(folder)
         kwargs.setdefault("tasks", ["position", "transform", "nonlinear"])
         kwargs.setdefault("pixel_size_um", PIXEL_SIZE_UM)
-        with langslice.create_job(folder, preprocess="none", **kwargs) as job:
+        with langslice.create_job(folder, **kwargs) as job:
             yield job
 
 
