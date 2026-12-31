@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
+from langslice.core.refusal import FAILED_STATUSES, RefusedError
 from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
@@ -92,8 +93,8 @@ class JobHandle:
     to open, ``number`` what ``zoom`` takes, ``image`` the PIL image,
     ``caption`` what it says; the folder beside ``path`` holds its
     ``view.json`` and atlas layers). The tiles of a sheet are numbered under
-    ``reply["tiled"]``: ``job.pictures.saved(number)`` gives one. A refusal is a
-    reply too: check ``reply["status"]`` and ``reply["error"]``.
+    ``reply["tiled"]``: ``job.pictures.saved(number)`` gives one. A refused call
+    raises :class:`~langslice.core.refusal.RefusedError` (``.code``, ``.message``).
 
     The job's things, for a method of your own (indexed below, each with
     its own ``help``): :attr:`atlas`, :attr:`sections` and :meth:`section`,
@@ -302,7 +303,8 @@ def _named(value: Any) -> Any:
 
 
 def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
-    """*tool* as a handle method: sections as filenames, pictures flushed, a script's reply."""
+    """*tool* as a handle method: sections as filenames, pictures flushed, a script's reply; a
+    refused call raises its ``RefusedError``."""
 
     job = opened.job
 
@@ -313,6 +315,9 @@ def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
             **{name: _named(value) for name, value in kwargs.items()},
         )
         job.views.flush()
+        if isinstance(reply, Mapping) and reply.get("status") in FAILED_STATUSES:
+            facts = {key: value for key, value in reply.items() if key != "error"}
+            raise RefusedError(str(reply.get("error", "")), **facts)
         return library_reply(job, reply)
 
     return method

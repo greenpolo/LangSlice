@@ -35,8 +35,9 @@ a JSON key: the reply's pictures as `Picture` objects, each saved (`image`,
 the PIL image; `number`, what `zoom` takes; `path`, its `view.jpg`, beside
 which the folder holds its `view.json` and atlas layers; `caption`;
 `atlas_um()`). A sheet's tiles are numbered under `reply["tiled"]`, and
-`job.pictures.saved(number)` gives any saved picture. Refusals are replies too: check `status` and `error` and,
-for batch calls, the individual section results. Pictures are saved before
+`job.pictures.saved(number)` gives any saved picture. A refused call raises
+`RefusedError` (`code`, `message`); a batch call's reply holds each section's
+own result. Pictures are saved before
 the method returns. `look(resolution=N)` is bounded by source pixels, with
 no model-viewer cap.
 
@@ -178,8 +179,8 @@ candidate plane: its picture, `matrix` and `map` hold there, and a write
 writes that position and those angles for its section too, so what is written
 is what the picture showed (a write that sets `angles=` for every section
 refuses the row of a registration made at other angles). `job.write` answers a `WriteResult`: `ok` only
-when every row was written, `failed()` the rows that were not, `accepted`
-False when the call was refused whole.
+when every row was written, `failed()` the rows that were not; a write refused
+whole raises `RefusedError`, nothing written.
 `c.pictures.positioning_picture(ids, registrations=[...], angles=None)` draws the
 positioning picture the same way. `job.pictures.planes(section,
 positions_mm=[...], angles=None)` draws the section beside the atlas plane at

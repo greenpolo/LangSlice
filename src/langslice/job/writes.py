@@ -38,14 +38,11 @@ if TYPE_CHECKING:
 
 @dataclass
 class WriteResult:
-    """What a write did.
-
-    ``accepted`` is False when the call was refused whole (``error`` is the code,
-    ``message`` the words; nothing was written); otherwise ``rows`` has one row per
-    registration (or section) asked, in the order given, ``status`` ``ok`` or ``error``
-    with the code (``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
-    written (one write). :attr:`ok` is True only when every row was written;
-    :meth:`failed` lists the rows that were not.
+    """What a write did: ``rows`` has one row per registration (or section) asked, in the
+    order given, ``status`` ``ok`` or ``error`` with the code (``STALE_INPUT``, ``NOT_FOUND``,
+    ...), and ``written`` the ids written (one write). :attr:`ok` is True only when every row
+    was written; :meth:`failed` lists the rows that were not. A write refused whole raises
+    ``RefusedError`` and writes nothing, so ``accepted`` is True on every result.
     """
 
     accepted: bool = True
@@ -65,15 +62,6 @@ class WriteResult:
         if not self.accepted:
             return [{"status": "error", "error": self.error, "message": self.message}]
         return [row for row in self.rows if row.get("status") != "ok"]
-
-    @classmethod
-    def refused(cls, refusal: RefusedError) -> WriteResult:
-        return cls(
-            accepted=False,
-            error=refusal.code,
-            message=str(refusal),
-            details={key: value for key, value in refusal.facts.items() if key != "message"},
-        )
 
     def refusal(self, section: str) -> RefusedError:
         """Why *section* was not written, as the error to raise.
@@ -236,8 +224,7 @@ class Writes:
         it with ``start="current"``, keeps its steps before its own; a later change to the
         section's placement clears it). *angles* ``(pitch_deg, yaw_deg)`` sets the stack's
         cutting angles with them, one plane for every section: alone, or with every
-        section's position. A registration made on another job's section refuses the call whole
-        (``BAD_ARGUMENT``).
+        section's position.
 
         A registration made or drawn at a candidate plane (``registration.at``, an engine's
         candidate) writes that plane too: its position, unless the call holds one for that
@@ -250,13 +237,14 @@ class Writes:
         registration was not written while the others were: ``STALE_INPUT`` (the section
         changed since the registration's digest), ``NOT_FOUND``, ``PRECONDITION``. A
         deformation that raised flags says ``flagged`` on its row, its codes in one line
-        (their numbers are ``Registration.summary``'s ``flags``). The call is refused
-        whole, nothing written, for angles given with the positions of only some sections.
+        (their numbers are ``Registration.summary``'s ``flags``). A call refused whole raises
+        ``RefusedError``, nothing written: angles given with the positions of only some
+        sections, a registration of another job's section, an entry that is
+        not a registration.
 
         A batch an engine returned (:class:`~langslice.job.registration.Registrations`) writes its
         registrations; each section with no registration in it, only failed candidates, gets one row
-        after them with its first candidate's refusal, so ``ok`` is False when a fit failed. An
-        entry that is not a registration refuses the call whole (``BAD_ARGUMENT``).
+        after them with its first candidate's refusal, so ``ok`` is False when a fit failed.
         """
         asked = list(registrations)
         _refuse_unwritable(asked)
@@ -335,10 +323,7 @@ class Writes:
                     for held in (registrations[at] for at in placed)
                     if held.position_mm is not None
                 ]
-                try:
-                    done = positions.position_sections(job, workspace, todo, angles)
-                except RefusedError as refusal:
-                    return WriteResult.refused(refusal)
+                done = positions.position_sections(job, workspace, todo, angles)
                 moved = dict(done.written)
                 clamped = {name: (asked, used) for name, asked, used in done.clamped}
                 for at in placed:

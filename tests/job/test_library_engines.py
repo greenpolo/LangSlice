@@ -644,7 +644,7 @@ def test_stalign_3d_lists_a_section_it_cannot_read_as_failed_and_goes_on(
 ) -> None:
     from langslice.engines.stalign_fit import slice3d
 
-    def unreadable(section: Any, image: str) -> Any:
+    def unreadable(section: Any, image: str, *, damage: bool) -> Any:
         raise ValueError("the fixed image's tissue and slide read alike")
 
     monkeypatch.setattr(slice3d, "target", unreadable)

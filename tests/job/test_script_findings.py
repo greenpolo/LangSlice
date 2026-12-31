@@ -19,11 +19,13 @@ import pytest
 import langslice
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
+from langslice.core.refusal import RefusalCode
 from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
 from langslice.job.registration import Registration
 from langslice.job.section import Section
 from langslice.verbs.descriptions.door_text import opening_line
+from tests.refusals import refused
 from tests.registration_calls import elastix
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job
 
@@ -147,11 +149,11 @@ def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None
         before = job.status()["cutting_angles_deg"]
         tilted = {"pitch_deg": 4.0, "yaw_deg": -3.0}
         looked = job.look(mode="atlas", positions_mm=[0.15], cutting_angles=tilted)
-        refused = job.look(mode="overlay", cutting_angles=tilted)
+        with refused(RefusalCode.BAD_ARGUMENT):
+            job.look(mode="overlay", cutting_angles=tilted)
         after = job.status()["cutting_angles_deg"]
     assert looked["status"] == "ok", looked
     assert "yaw -3" in looked["pictures"][0]["caption"], looked["pictures"][0]["caption"]
-    assert refused["status"] == "error", refused
     assert before == after
 
 
@@ -164,12 +166,12 @@ def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path
         looked = job.look(
             mode="planes", sections=[name], positions_mm=[0.05, 0.15], cutting_angles=tilted
         )
-        two = job.look(mode="planes", sections=[], positions_mm=[0.05])
+        with refused(RefusalCode.BAD_ARGUMENT):
+            job.look(mode="planes", sections=[], positions_mm=[0.05])
         drawn = job.pictures.planes(name, positions_mm=[0.05, 0.1], angles=[(0, 0), (3, 0)])
     assert looked["status"] == "ok", looked
     caption = looked["pictures"][0]["caption"]
     assert "one scale" in caption and "0.15 mm" in caption, caption
-    assert two["status"] == "error", two
     assert len(drawn) == 2
 
 
