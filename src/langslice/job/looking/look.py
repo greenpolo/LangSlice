@@ -20,14 +20,12 @@ from langslice.core.pictures.requests import (
     box_window,
     refused,
 )
-from langslice.core.pictures.sizes import clamp_resolution
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import named_sections
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
-    from langslice.job.run import Run
 
 LOOK_TOOL = "look"
 Shown = TypeVar("Shown")
@@ -111,7 +109,7 @@ def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list
     out: list[NotShown] = []
     for picture in pictures:
         held = picture.noted.get("position_mm")
-        position = None if held is None else float(held)
+        position = float(held) if isinstance(held, (int, float)) else None
         ask = f"mode={mode!r}" + (
             f", sections={list(picture.sections)!r}" if picture.sections else ""
         )
@@ -124,17 +122,6 @@ def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list
         )
         out.append(NotShown(mode, picture.sections, position, picture.caption, how))
     return out
-
-
-def requested_edge(run: Run, resolution: float | None) -> tuple[int | None, str]:
-    """``(edge, note)``: the long edge a tool's ``resolution`` asks for, clamped to what the model
-    takes (None: the run's default), and the note when clamped; refused if not a number."""
-    if not resolution:
-        return None, ""
-    try:
-        return clamp_resolution(resolution, run.max_view_edge)
-    except (TypeError, ValueError):
-        raise RefusedError("resolution is a whole number of pixels.") from None
 
 
 def look_requests(

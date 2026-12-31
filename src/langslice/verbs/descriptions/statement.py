@@ -30,7 +30,7 @@ from typing import cast
 
 from langslice.core.atlas.images import default_image
 from langslice.core.pictures.opening import DEFAULT_IMAGE_LIMIT
-from langslice.core.pictures.options import available_atlas_channels
+from langslice.core.pictures.requests import available_atlas_channels
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.settings.spec import JobSpec

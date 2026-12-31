@@ -15,8 +15,7 @@ from langslice.core.atlas.images import (
     NISSL,
 )
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.pictures.options import BORDERS
-from langslice.core.pictures.sizes import MIN_RESOLUTION
+from langslice.core.pictures.requests import BORDERS, MIN_RESOLUTION
 from langslice.core.sections.cells import CellChannel
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack

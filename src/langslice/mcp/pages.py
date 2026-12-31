@@ -12,13 +12,17 @@ from mcp.types import ContentBlock, ImageContent, TextContent
 from PIL import Image
 
 from langslice.core.pictures.frame import resized_recipe
-from langslice.core.pictures.jpeg import JPEG_QUALITY, encode_jpeg
-from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import (
     CLAUDE_IMAGE_LIMIT,
     opening_items,
 )
-from langslice.core.pictures.picture import Picture, picture_of
+from langslice.core.pictures.picture import (
+    JPEG_QUALITY,
+    TOOL_MEDIA_PARTS_KEY,
+    Picture,
+    encode_jpeg,
+    picture_of,
+)
 from langslice.job.job import Job
 from langslice.verbs.call_log import save_reply
 from langslice.verbs.lean import lean_reply

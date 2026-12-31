@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.jsonable import JsonValue
-from langslice.job.looking.look import LookMode, look_pictures, look_requests, requested_edge
+from langslice.job.looking.look import LookMode, look_pictures, look_requests
 from langslice.job.run import Run, as_list, pictured
 from langslice.verbs.arguments import CuttingAngles, asked_angles
 
@@ -61,7 +61,6 @@ def look(
     Returns: The pictures drawn: in a script all of them; over MCP up to 4, the rest in
       not_shown.
     """
-    edge, note = requested_edge(run, resolution)
     given: dict[str, Any] = {
         "positions_mm": tuple(float(value) for value in as_list(positions_mm)),
         "images": tuple(str(name) for name in as_list(images)),
@@ -86,7 +85,7 @@ def look(
     }
     fields = {key: value for key, value in given.items() if value != defaults[key]}
     names = [str(name) for name in as_list(sections)]
-    requests = look_requests(run.job, mode, names, {**fields, "long_edge": edge})
+    requests = look_requests(run.job, mode, names, {**fields, "long_edge": resolution or None})
     arguments: dict[str, JsonValue] = {"mode": mode, "sections": list(names)}
     for key in ("positions_mm", "zoom"):
         if key in fields:
@@ -101,7 +100,4 @@ def look(
         zoom=fields.get("zoom", ()),
         region=fields.get("region", ""),
     )
-    reply: dict[str, object] = {"status": "ok"}
-    if note:
-        reply["resolution_note"] = note
-    return pictured(reply, looked)
+    return pictured({"status": "ok"}, looked)

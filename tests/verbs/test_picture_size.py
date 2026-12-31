@@ -1,8 +1,5 @@
-"""One picture size for every tool that answers with a picture.
-
-Every tool that can answer with a picture takes the same optional ``resolution``;
-the size a call asks for reaches every picture the call draws, whichever tool draws it.
-"""
+"""One picture size for every tool that answers with a picture: the same optional
+``resolution``, reaching every picture the call draws."""
 
 from __future__ import annotations
 
@@ -11,7 +8,6 @@ from pathlib import Path
 from PIL import Image
 
 import langslice
-from langslice.core.pictures.sizes import DEFAULT_EDGE_PX, asked_edge, picture_edge
 from langslice.verbs.replies import Reply
 from langslice.verbs.tools import PICTURE_SIZE, TOOLS
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
@@ -39,14 +35,6 @@ def test_every_tool_that_draws_takes_the_one_size() -> None:
         assert "long edge" in TOOLS[name].doc.split(f"{PICTURE_SIZE}:", 1)[1].lower(), name
     for name in set(TOOLS) - set(drawing):
         assert PICTURE_SIZE not in TOOLS[name].signature.parameters, name
-
-
-def test_the_size_a_call_asks_for_is_held_only_while_the_call_draws() -> None:
-    assert picture_edge() == DEFAULT_EDGE_PX
-    assert picture_edge(requested=ASKED) == ASKED
-    with asked_edge(ASKED):
-        assert picture_edge(requested=2 * ASKED) == ASKED
-    assert picture_edge() == DEFAULT_EDGE_PX
 
 
 def test_tools_whose_bodies_never_name_the_size_draw_at_it(images: Path) -> None:

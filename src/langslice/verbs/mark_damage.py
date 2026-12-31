@@ -6,8 +6,8 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
-from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-from langslice.core.pictures.sizes import picture_edge as sized_edge
+from langslice.core.pictures.picture import TOOL_MEDIA_PARTS_KEY
+from langslice.core.pictures.requests import DEFAULT_EDGE_PX
 from langslice.job.changing.damage import mark_damage as marked
 from langslice.job.run import Run, as_list
 
@@ -42,7 +42,7 @@ def mark_damage(
         section,
         as_list(regions),
         note,
-        picture_edge=sized_edge(),
+        picture_edge=resolution or DEFAULT_EDGE_PX,
     )
 
     result: dict[str, Any] = {

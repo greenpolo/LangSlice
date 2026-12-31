@@ -13,7 +13,7 @@ import random
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
@@ -167,8 +167,6 @@ def _drawn(job: Job, workspace: Workspace, state: Stack, section: str) -> Image.
     """The ``look`` overlay of *section* under *state*, its caption cut off."""
     request = OverlayRequest(section=section)
     picture = looks.look(workspace, state, request, store=job.deformations)
-    shown = (picture.recipe or {}).get("shown")
-    if isinstance(shown, list | tuple) and len(shown) == 2:
-        width, height = (int(v) for v in cast("list[int]", shown))
-        return picture.image.crop((0, 0, width, height))
-    return picture.image
+    if picture.frame is None:
+        return picture.image
+    return picture.image.crop((0, 0, *picture.frame.size))

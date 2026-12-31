@@ -32,20 +32,32 @@ from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.atlas_plane import template_picture
 from langslice.core.pictures.captions import ScaleBar, caption, scale_bar
 from langslice.core.pictures.frame import AtlasView, Frame, section_view
-from langslice.core.pictures.layer import CasedLines, PaintLayer, painted
 from langslice.core.pictures.lines import (
     REGION_CONTEXT_ALPHA,
     border_words,
     cased_coverage,
+    lay_cased,
     line_coverage,
     region_polys,
     resolve_border_color,
     zoom_box,
 )
-from langslice.core.pictures.options import Look, zoom_fractions
 from langslice.core.pictures.panels import atlas_image_picture
 from langslice.core.pictures.picture import Picture
+from langslice.core.pictures.requests import (
+    BORDERS,
+    OverlayRequest,
+    atlas_channels,
+    atlas_images_of,
+    atlas_name,
+    drawn_edge,
+    highlighted,
+    section_look,
+    shown_images,
+    zoom_fractions,
+)
 from langslice.core.refusal import RefusedError
+from langslice.core.sections.channels import colour_words
 from langslice.core.sections.images import SectionLook
 from langslice.core.sections.renders import (
     PREVIEW_LONG_EDGE,
@@ -275,15 +287,17 @@ def compose_view(layers: PlacementLayers) -> Image.Image:
     """The finished picture of *layers*: cased atlas borders, scale bar, then caption band."""
     image = layers.section.convert("RGB").copy()
     core = layers.border_color
-    drawn: list[PaintLayer] = []
     if core is not None:
-        drawn += [
-            CasedLines(layers.borders, layers.borders_casing, core, layers.context_alpha),
-            CasedLines(layers.highlighted, layers.highlighted_casing, core),
-        ]
+        pixels = np.asarray(image, dtype=np.uint8).copy()
+        for line, casing, alpha in (
+            (layers.borders, layers.borders_casing, layers.context_alpha),
+            (layers.highlighted, layers.highlighted_casing, 1.0),
+        ):
+            if line.any():
+                lay_cased(pixels, core, line=line, casing=casing, alpha=alpha)
+        image = Image.fromarray(pixels, mode="RGB")
     if layers.scale_bar is not None:
-        drawn.append(layers.scale_bar)
-    painted(image, layers.frame, drawn)
+        layers.scale_bar.paint(image, layers.frame)
     return caption(image, layers.caption, min_width=layers.caption_width)
 
 
@@ -343,16 +357,17 @@ def _blend_screen(
 logger = logging.getLogger(__name__)
 
 AFFINE_PARAMETER_KEYS = ("rotation_deg", "scale_x", "scale_y", "translate_x_mm", "translate_y_mm")
-WARPED_PLACEMENT_MODES = ("overlay", "section")
 
 
-def canvas_label(label: str, look: Look, ws: Workspace, record: SectionRecord) -> str:
+def canvas_label(label: str, look: OverlayRequest, ws: Workspace, record: SectionRecord) -> str:
     """A physical picture's caption head: what of the section, and any atlas image under it."""
     under = ""
-    opacity = look.opacity(ws)
-    if look.mode == "overlay" and look.atlas_picture_layers(ws) and opacity > 0:
-        under = f"  atlas {look.atlas_name(ws)} under at {opacity:g}"
-    return label + look.section_tag(ws, record) + under
+    opacity = look.atlas_opacity
+    if atlas_images_of(ws, look.atlas_layers) and opacity > 0:
+        under = f"  atlas {atlas_name(ws, look.atlas_layers)} under at {opacity:g}"
+    names, image = shown_images(ws, record, look.images)
+    shown = "raw " + colour_words(names) if names else image
+    return f"{label}  [{shown}]{under}"
 
 
 def _shown_render(
@@ -360,7 +375,7 @@ def _shown_render(
     record: SectionRecord,
     section: Image.Image,
     um_per_px: float,
-    look: Look,
+    look: OverlayRequest,
     edge: int,
     span: float,
 ) -> tuple[Image.Image, float, tuple[float, float]]:
@@ -373,7 +388,7 @@ def _shown_render(
         record,
         section,
         um_per_px,
-        look.section_look(ws, record),
+        section_look(ws, record, look.images),
         long_edge=render_edge,
     )
 
@@ -386,7 +401,7 @@ def canvas_layers(
     um_per_px: float,
     position: float,
     matrix: np.ndarray,
-    look: Look,
+    look: OverlayRequest,
     *,
     mode: ViewMode = "overlay",
     zoom_px: tuple[float, ...] = (),
@@ -418,7 +433,7 @@ def canvas_layers(
     :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick in every mode, the outlines
     then at :data:`REGION_CONTEXT_ALPHA`. *matrix_label* names the matrix in the caption.
     """
-    edge = look.edge()
+    edge = drawn_edge(look)
     planes = AtlasPlanes.at(ws.atlas, state.plane, position, record.pitch_deg, record.yaw_deg)
     window: list[float] = []
     if zoom_px:
@@ -434,7 +449,7 @@ def canvas_layers(
     if shown is not section:
         matrix = rescale_section_matrix(matrix, fx, fy)
     detail = (
-        _file_detail(ws, record, look.section_look(ws, record), shown.size, warp_record)
+        _file_detail(ws, record, section_look(ws, record, look.images), shown.size, warp_record)
         if window
         else None
     )
@@ -464,13 +479,12 @@ def canvas_layers(
         borderValue=fill,
     )
     outlines = _Outlines.of(ws, look, planes, geometry, matrix)
-    atlas_picture = atlas_image_picture(
-        ws, state, look.atlas_channels(ws), position, angles=record.angles
-    )
+    channels = atlas_channels(ws, look.atlas_layers)
+    atlas_picture = atlas_image_picture(ws, state, channels, position, angles=record.angles)
     box = zoom_box(window, geometry.size)
     zoomed = box != (0, 0, geometry.size[0], geometry.size[1])
     bare = warped.copy() if detail is not None and zoomed and mode != "template" else None
-    opacity = float(np.clip(look.opacity(ws), 0.0, 1.0))
+    opacity = float(np.clip(look.atlas_opacity, 0.0, 1.0))
 
     def template_canvas() -> np.ndarray:
         plate = np.zeros_like(warped)
@@ -481,7 +495,8 @@ def canvas_layers(
         case "section":
             drawn, head, context = warped, label, []
         case "template":
-            drawn, head, context = template_canvas(), f"atlas {look.atlas_name(ws)}", outlines.atlas
+            head = f"atlas {atlas_name(ws, look.atlas_layers)}"
+            drawn, context = template_canvas(), outlines.atlas
         case "overlay":
             if opacity > 0.0:
                 _blend_template(warped, planes, geometry, opacity, atlas_picture)
@@ -584,12 +599,12 @@ class _Outlines:
     def of(
         cls,
         ws: Workspace,
-        look: Look,
+        look: OverlayRequest,
         planes: AtlasPlanes,
         geometry: CanvasGeometry,
         matrix: np.ndarray,
     ) -> _Outlines:
-        drawn = look.borders(ws) and look.outlines != "none"
+        drawn = BORDERS in atlas_channels(ws, look.atlas_layers) and not look.highlight_only
         atlas = (
             region_outlines(
                 planes.atlas,
@@ -602,7 +617,7 @@ class _Outlines:
             if drawn
             else []
         )
-        regions = look.regions(ws)
+        regions = highlighted(ws, look.highlight)
         if not regions:
             return cls(atlas, [], (), "")
         linear = _as_3x3(matrix)[:2, :2]
@@ -652,7 +667,7 @@ def _content_frame(
     return Frame(size, (0, 0), atlas_view, section_part)
 
 
-def compose_canvas(layers: PlacementLayers, mode: str, **facts: Any) -> Picture:
+def compose_canvas(layers: PlacementLayers, mode: str) -> Picture:
     """The captioned picture of *layers* in *mode*, with its frame and borders."""
     section = layers.frame.section
     return Picture(
@@ -661,9 +676,6 @@ def compose_canvas(layers: PlacementLayers, mode: str, **facts: Any) -> Picture:
         mode=mode,
         frame=layers.frame,
         parts={"borders": layers.coverage},
-        deformation=layers.deformation,
-        um_per_px=layers.um_per_px,
-        facts=facts,
     )
 
 
@@ -755,35 +767,32 @@ def current_warp(
         return None
 
 
+@dataclass(frozen=True)
+class OverlayFacts:
+    """What an overlay's caption says of how it was drawn."""
+
+    uncalibrated: bool
+    transform_words: str
+    deformation: Literal["drawn", "not_drawable", "none"]
+
+
 def placement_layers(
     ws: Workspace,
     state: Stack,
     record: SectionRecord,
-    position: float,
-    look: Look,
+    look: OverlayRequest,
     *,
     zoom_px: tuple[float, ...] = (),
     store: RecordStore | None = None,
-) -> tuple[PlacementLayers, dict[str, Any]]:
-    """One section-position pair's layers and facts (calibration, transform drawn, deformation
-    drawn).
-
-    The section is drawn under its complete current registration: the stored in-plane transform
-    (identity when it has none) and, at the position it was fitted at, the applied deformation from
-    *store* (unless *look*'s ``warp`` is ``none``).
-    """
+) -> tuple[PlacementLayers, OverlayFacts]:
+    """*record*'s overlay layers under its stored transform and, unless *look*'s ``warp`` is
+    ``none``, its applied deformation from *store*; and the facts its caption says."""
+    position = record.position_mm
     section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, source = calibrate(state, ws, record, section)
-    row: dict[str, Any] = {"calibration": {"um_per_px": round(um_per_px, 3), "source": source}}
     params, kind = stored_placement(record, section)
-    warp = (
-        current_warp(store, state, record)
-        if store is not None
-        and look.warp == "applied"
-        and position == record.position_mm
-        and look.mode in WARPED_PLACEMENT_MODES
-        else None
-    )
+    applied = look.warp == "applied"
+    warp = current_warp(store, state, record) if store is not None and applied else None
     layers = canvas_layers(
         ws,
         state,
@@ -798,15 +807,8 @@ def placement_layers(
         matrix_label=transform_words(record, kind, warp=warp is not None),
         warp_record=warp,
     )
-    row["transform"] = kind
-    row["transform_words"] = transform_words(record, kind, index=True)
-    if warp is not None:
-        row["deformation_drawn"] = True
-    elif (
-        look.mode in WARPED_PLACEMENT_MODES
-        and record.deformation
-        and position == record.position_mm
-        and look.warp == "applied"
-    ):
-        row["deformation_drawn"] = False
-    return layers, row
+    drawn = "drawn" if warp is not None else "none"
+    if warp is None and record.deformation and applied:
+        drawn = "not_drawable"
+    words = transform_words(record, kind, index=True)
+    return layers, OverlayFacts(source == "uncalibrated", words, drawn)

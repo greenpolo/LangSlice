@@ -25,9 +25,9 @@ from mcp.server.stdio import stdio_server
 from mcp.types import ContentBlock, ImageContent, TextContent, Tool, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
-from langslice.core.pictures.jpeg import JPEG_QUALITY
 from langslice.core.pictures.opening import CLAUDE_MAX_VIEW_EDGE
-from langslice.core.pictures.sizes import asked_edge, picture_edge
+from langslice.core.pictures.picture import JPEG_QUALITY
+from langslice.core.pictures.requests import DEFAULT_EDGE_PX
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -404,15 +404,13 @@ class Door:
         sent = {key: value for key, value in given.items() if key != "brain"}
 
         small = self.antigravity
-        halve = small and not sent.get(PICTURE_SIZE)
-
-        def invoke() -> object:
-            if halve:
-                with asked_edge(picture_edge() // 2):
-                    return session.tools.call(name, **sent)
-            return session.tools.call(name, **sent)
-
-        result = await to_thread.run_sync(invoke)
+        if (
+            small
+            and not sent.get(PICTURE_SIZE)
+            and PICTURE_SIZE in TOOLS[name].signature.parameters
+        ):
+            sent[PICTURE_SIZE] = DEFAULT_EDGE_PX // 2
+        result = await to_thread.run_sync(lambda: session.tools.call(name, **sent))
         quality = ANTIGRAVITY_JPEG_QUALITY if small else JPEG_QUALITY
         blocks = self.counted(result_blocks(result, job=session.job, tool=name, quality=quality))
         if small and name == "status" and not any(isinstance(b, ImageContent) for b in blocks):

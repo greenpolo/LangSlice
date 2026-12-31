@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 from PIL import Image as PILImage
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.geometry.affine import orientation_fractions, pixel_center_map
@@ -221,57 +222,116 @@ class Frame:
         target[np.ix_(np.nonzero(keep_r)[0], np.nonzero(keep_c)[0])] = block
         return out
 
-    def to_json(self) -> dict[str, Any]:
+    def to_json(self) -> dict[str, JsonValue]:
         """The frame as plain JSON (:meth:`from_json` reads it)."""
-        out: dict[str, Any] = {"size": list(self.size), "origin": list(self.origin)}
-        if self.atlas is not None:
-            plane = self.atlas.plane
-            out["atlas"] = {
-                "plane": self.atlas.slicing_plane,
-                "position_mm": float(plane.position_mm),
-                "pitch_deg": float(plane.pitch_deg),
-                "yaw_deg": float(plane.yaw_deg),
-                "native_size": list(self.atlas.native_size),
-                "pixel_to_native": self.atlas.grid.affine.tolist(),
-                "section": self.atlas.section,
-            }
-        if self.section is not None:
-            out["section"] = {
-                "id": self.section.id,
-                "render_size": list(self.section.render_size),
-                "pixel_to_render": self.section.grid.affine.tolist(),
-                "orientation": self.section.orientation.tolist(),
-                "warp_key": self.section.warp_key,
-            }
-        return out
+        return FrameModel.of(self).model_dump(mode="json", exclude_unset=True)
 
     @classmethod
-    def from_json(cls, data: Any) -> Frame:
-        """The frame :meth:`to_json` wrote."""
-        size = (int(data["size"][0]), int(data["size"][1]))
+    def from_json(cls, data: object) -> Frame:
+        """The frame :meth:`to_json` wrote; ``ValidationError`` for anything else."""
+        return FrameModel.model_validate(data).frame()
+
+
+Matrix = tuple[tuple[float, float, float], ...]
+
+
+class _AtlasJson(BaseModel):
+    plane: Plane
+    position_mm: float
+    pitch_deg: float
+    yaw_deg: float
+    native_size: tuple[int, int]
+    pixel_to_native: Matrix
+    section: str | None = None
+
+
+class _SectionJson(BaseModel):
+    id: str
+    render_size: tuple[int, int]
+    pixel_to_render: Matrix
+    orientation: Matrix
+    warp_key: str | None = None
+
+
+class FrameModel(BaseModel):
+    """A :class:`Frame` as a saved picture's recipe holds it."""
+
+    model_config = ConfigDict(frozen=True)
+    size: tuple[int, int]
+    origin: tuple[int, int] = (0, 0)
+    atlas: _AtlasJson | None = None
+    section: _SectionJson | None = None
+
+    @classmethod
+    def of(cls, frame: Frame) -> FrameModel:
+        """*frame* as JSON fields."""
+        parts: dict[str, _AtlasJson | _SectionJson] = {}
+        if frame.atlas is not None:
+            view, plane = frame.atlas, frame.atlas.plane
+            parts["atlas"] = _AtlasJson(
+                plane=view.slicing_plane,
+                position_mm=float(plane.position_mm),
+                pitch_deg=float(plane.pitch_deg),
+                yaw_deg=float(plane.yaw_deg),
+                native_size=view.native_size,
+                pixel_to_native=view.grid.affine.tolist(),
+                section=view.section,
+            )
+        if frame.section is not None:
+            held = frame.section
+            parts["section"] = _SectionJson(
+                id=held.id,
+                render_size=held.render_size,
+                pixel_to_render=held.grid.affine.tolist(),
+                orientation=held.orientation.tolist(),
+                warp_key=held.warp_key,
+            )
+        return cls.model_validate({"size": frame.size, "origin": frame.origin, **parts})
+
+    def frame(self) -> Frame:
+        """The :class:`Frame` these fields describe."""
         atlas = section = None
-        if data.get("atlas"):
-            held = data["atlas"]
+        if self.atlas is not None:
+            held = self.atlas
             atlas = AtlasView(
-                held["plane"],
-                SlicePlane(
-                    float(held["position_mm"]), float(held["pitch_deg"]), float(held["yaw_deg"])
-                ),
-                _grid(size, held["pixel_to_native"]),
-                (int(held["native_size"][0]), int(held["native_size"][1])),
-                held.get("section"),
+                held.plane,
+                SlicePlane(held.position_mm, held.pitch_deg, held.yaw_deg),
+                _grid(self.size, held.pixel_to_native),
+                held.native_size,
+                held.section,
             )
-        if data.get("section"):
-            held = data["section"]
+        if self.section is not None:
+            view = self.section
             section = SectionView(
-                str(held["id"]),
-                _grid(size, held["pixel_to_render"]),
-                (int(held["render_size"][0]), int(held["render_size"][1])),
-                np.asarray(held["orientation"], dtype=np.float64),
-                held.get("warp_key"),
+                view.id,
+                _grid(self.size, view.pixel_to_render),
+                view.render_size,
+                np.asarray(view.orientation, dtype=np.float64),
+                view.warp_key,
             )
-        origin = (int(data["origin"][0]), int(data["origin"][1]))
-        return cls(size, origin, atlas, section)
+        return Frame(self.size, self.origin, atlas, section)
+
+
+class Recipe(BaseModel):
+    """What drew a saved picture: its ``renderer``, its request as ``args`` (``args.zoom`` the
+    window shown), its content size ``shown``, its ``frames``, the registration a picture of a
+    section was drawn under, and what of a registration it draws ``unwritten``."""
+
+    model_config = ConfigDict(frozen=True)
+    renderer: str = ""
+    args: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    shown: tuple[float, float] | None = None
+    frames: tuple[FrameModel, ...] = ()
+    registration_context: dict[str, Any] = Field(default_factory=dict[str, Any])
+    unwritten: str = ""
+
+    def frames_drawn(self) -> list[Frame]:
+        """The frames of the picture's panels."""
+        return [held.frame() for held in self.frames]
+
+    def to_json(self) -> dict[str, JsonValue]:
+        """The recipe as a saved picture's files hold it."""
+        return self.model_dump(mode="json", exclude_unset=True)
 
 
 def atlas_frame(slicing_plane: Plane, plane: SlicePlane, size: tuple[int, int]) -> Frame:
@@ -286,9 +346,9 @@ def section_frame(section_id: str, rotation_deg: int, flip: bool, size: tuple[in
     return Frame(held, section=section_view(section_id, rotation_deg, flip, held, np.eye(3), held))
 
 
-def frames_of(recipe: Any) -> list[Frame]:
+def frames_of(recipe: Recipe | None) -> list[Frame]:
     """The frames a picture's recipe holds (none for one without)."""
-    return [Frame.from_json(item) for item in (recipe or {}).get("frames") or []]
+    return [] if recipe is None else recipe.frames_drawn()
 
 
 @dataclass(frozen=True)
@@ -312,40 +372,37 @@ class Rendered:
 
 
 def resized_recipe(
-    recipe: dict[str, Any] | None, source: tuple[int, int], target: tuple[int, int]
-) -> dict[str, Any] | None:
+    recipe: Recipe | None, source: tuple[int, int], target: tuple[int, int]
+) -> Recipe | None:
     """A saved picture's recipe after a door resizes the captioned image from *source* to *target*.
 
-    ``look`` recipes stay redrawable; any other becomes a snapshot whose next crop starts from the
-    delivered image.
+    A ``look`` recipe keeps its request; any other becomes a snapshot of the delivered image.
     """
     if recipe is None:
         return None
-    out = dict(recipe)
     to_source = pixel_center_map(target, source)
     sx, sy = source[0] / target[0], source[1] / target[1]
-    frames = []
-    for frame in frames_of(recipe):
+    frames: list[FrameModel] = []
+    for frame in recipe.frames_drawn():
         x0, y0, x1, y1 = frame.bounds
         low = (round(x0 / sx), round(y0 / sy))
         size = (max(1, round(x1 / sx) - low[0]), max(1, round(y1 / sy) - low[1]))
         local = np.array([[1.0, 0.0, low[0]], [0.0, 1.0, low[1]], [0.0, 0.0, 1.0]])
         back = np.array([[1.0, 0.0, -x0], [0.0, 1.0, -y0], [0.0, 0.0, 1.0]])
-        frames.append(frame.resampled(back @ to_source @ local, size, low).to_json())
-    if frames:
-        out["frames"] = frames
-    if out.get("shown"):
-        out["shown"] = (np.asarray(out["shown"]) / [sx, sy]).tolist()
-    if out.get("renderer") != "look":
-        out["renderer"] = "transport_snapshot"
-        out["args"] = {}
-        out.pop("source_frames", None)
-    return out
+        frames.append(FrameModel.of(frame.resampled(back @ to_source @ local, size, low)))
+    update: dict[str, object] = {"frames": tuple(frames)} if frames else {}
+    if recipe.shown is not None:
+        update["shown"] = (recipe.shown[0] / sx, recipe.shown[1] / sy)
+    if recipe.renderer != "look":
+        update |= {"renderer": "transport_snapshot", "args": {}}
+    return recipe.model_copy(update=update)
 
 
 __all__ = [
     "AtlasView",
     "Frame",
+    "FrameModel",
+    "Recipe",
     "Rendered",
     "SectionView",
     "atlas_frame",

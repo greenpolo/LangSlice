@@ -263,7 +263,7 @@ class Section:
         size.
         """
         from langslice.core.maps.section_maps import render_sizes
-        from langslice.core.pictures.sizes import picture_edge
+        from langslice.core.pictures.requests import DEFAULT_EDGE_PX
         from langslice.core.sections.images import (
             PREPROCESSED_LOOK,
             Channels,
@@ -304,7 +304,7 @@ class Section:
                 )
             edge = int(long_edge)
         elif oriented:
-            edge = picture_edge()
+            edge = DEFAULT_EDGE_PX
         else:
             edge = max(workspace.working_size(record.id)[0])
 

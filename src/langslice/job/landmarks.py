@@ -186,7 +186,7 @@ def _endpoint(
             )
             + ". Use the picture number a look reply gave.",
         )
-    recipe = picture.recipe or {}
+    recipe = picture.recipe
     every = frames_of(recipe)
     panels = [held for held in every if held.shown(role) == record.id]
     if not panels:
@@ -216,7 +216,7 @@ def _endpoint(
             ),
         )
     panel = eligible[0]
-    held = recipe.get("registration_context") or {}
+    held = {} if recipe is None else recipe.registration_context
     if role == "atlas":
         now = geometry.plane_context(job.state, record)
         if held.get("plane") != now:

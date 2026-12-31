@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
-from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
+from langslice.core.pictures.picture import TOOL_MEDIA_PARTS_KEY
 from langslice.core.stack.stack import Stack
 from langslice.job.job import Job
 

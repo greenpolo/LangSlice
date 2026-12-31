@@ -9,8 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw
 
 from langslice.core.pictures.captions import angles_label, caption
+from langslice.core.pictures.requests import OPENING_EDGE_PX
 from langslice.core.pictures.scale import atlas_at, pair_scale, section_at
-from langslice.core.pictures.sizes import OPENING_EDGE_PX
 from langslice.core.stack.section import INITIAL, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -111,7 +111,7 @@ def compose_strip(columns: Sequence[Sequence[Image.Image]], tile: int) -> Image.
 
 def jpeg_bytes(image: Image.Image) -> int:
     """The size of *image* in the doors' JPEG encoding (:mod:`.jpeg`)."""
-    from langslice.core.pictures.jpeg import encode_jpeg
+    from langslice.core.pictures.picture import encode_jpeg
 
     return len(encode_jpeg(image))
 

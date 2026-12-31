@@ -15,13 +15,16 @@ import functools
 import inspect
 import logging
 import uuid
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-from langslice.core.pictures.picture import Picture, picture_of
-from langslice.core.pictures.sizes import MAX_IMAGES_PER_CALL, asked_edge, clamp_resolution
+from langslice.core.pictures.picture import TOOL_MEDIA_PARTS_KEY, Picture, picture_of
+from langslice.core.pictures.requests import (
+    DEFAULT_EDGE_PX,
+    MAX_IMAGES_PER_CALL,
+    clamp_resolution,
+)
 from langslice.core.refusal import FAILED_STATUSES, RefusedError
 from langslice.job.job import Job
 from langslice.job.run import Run
@@ -214,8 +217,8 @@ class Tools:
             except TypeError as wrong:
                 raise RefusedError(f"{tool.name}: {wrong}") from None
             bound.apply_defaults()
-            with self._sized(given.get(PICTURE_SIZE)) as note:
-                reply = tool.body(self.run, **bound.arguments)
+            note = self._sized(bound.arguments)
+            reply = tool.body(self.run, **bound.arguments)
             if note and isinstance(reply, dict):
                 cast("dict[str, object]", reply).setdefault("resolution_note", note)
             return reply
@@ -224,19 +227,17 @@ class Tools:
                 raise
             return refused.payload()
 
-    @contextlib.contextmanager
-    def _sized(self, asked: object) -> Generator[str]:
-        """Hold the picture size a call asked for while its body draws; the note when the size
-        was clamped."""
+    def _sized(self, arguments: dict[str, Any]) -> str:
+        """Clamp the picture size a call asked for in *arguments*; the note when clamped."""
+        asked = arguments.get(PICTURE_SIZE)
         if not asked:
-            yield ""
-            return
+            return ""
         try:
-            edge, note = clamp_resolution(cast("float | str", asked), self.run.max_view_edge)
+            edge, note = clamp_resolution(asked, self.run.max_view_edge, DEFAULT_EDGE_PX)
         except (TypeError, ValueError):
             raise RefusedError("resolution is a whole number of pixels.") from None
-        with asked_edge(edge):
-            yield note
+        arguments[PICTURE_SIZE] = edge
+        return note
 
 
 def _given(tool: Tool, args: tuple[object, ...], kwargs: Mapping[str, object]) -> dict[str, object]:

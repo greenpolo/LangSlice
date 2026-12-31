@@ -16,13 +16,14 @@ import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Annotated, Any
 
 from filelock import FileLock
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, ValidatorFunctionWrapHandler
+from pydantic.functional_validators import WrapValidator
 
-from langslice.core.pictures.jpeg import encode_jpeg
-from langslice.core.pictures.picture import Picture
+from langslice.core.pictures.frame import Recipe
+from langslice.core.pictures.picture import Picture, encode_jpeg
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.files import retried, write_json_atomic
 
@@ -33,6 +34,14 @@ PICTURE_FILE = "view.jpg"
 VIEW_FILE = "view.json"
 
 _NAME_PART = re.compile(r"[^a-zA-Z0-9_]+")
+
+
+def _recipe_or_none(value: object, handler: ValidatorFunctionWrapHandler) -> Recipe | None:
+    """A saved recipe, or None for one this version cannot read (the picture still shows)."""
+    try:
+        return handler(value)
+    except ValidationError:
+        return None
 
 
 class PictureRecord(BaseModel):
@@ -48,7 +57,7 @@ class PictureRecord(BaseModel):
     sections: tuple[str, ...] = ()
     mode: str | None = None
     caption: str | None = None
-    recipe: dict[str, Any] | None = None
+    recipe: Annotated[Recipe | None, WrapValidator(_recipe_or_none)] = None
 
 
 class _Counter(BaseModel):
@@ -198,6 +207,7 @@ class ViewStore:
         data = encode_jpeg(picture.image)
         (folder / PICTURE_FILE).write_bytes(data)
         caption = picture.caption or None
+        recipe = None if picture.recipe is None else picture.recipe.to_json()
         view: dict[str, Any] = {
             "format_version": VIEW_FORMAT_VERSION,
             "seq": seq,
@@ -209,7 +219,7 @@ class ViewStore:
             "of": call.pictures,
             "arguments": call.arguments,
             "caption": caption,
-            "recipe": picture.recipe,
+            "recipe": recipe,
             "sections": list(sections),
             "mode": picture.mode,
             "picture": {"file": PICTURE_FILE, "size": list(picture.image.size), "bytes": len(data)},
@@ -226,7 +236,7 @@ class ViewStore:
             "sections": list(sections),
             "mode": picture.mode,
             **({"caption": caption} if caption is not None else {}),
-            **({"recipe": picture.recipe} if picture.recipe is not None else {}),
+            **({"recipe": recipe} if recipe is not None else {}),
         }
         saved = replace(picture, number=seq, path=folder / PICTURE_FILE)
         return saved, json.dumps(line, default=str) + "\n"

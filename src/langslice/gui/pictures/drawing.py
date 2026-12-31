@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from PIL import Image
 
-from langslice.core.pictures.options import MAX_OVERLAY_CHANNELS
+from langslice.core.pictures.requests import MAX_OVERLAY_CHANNELS
 from langslice.core.sections.channels import colour_page
 from langslice.core.sections.images import (
     Channels,

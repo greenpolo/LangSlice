@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from langslice.engines.landmarks import landmark_triangulation as triangulated
-from langslice.job.looking.look import requested_edge, show_result
+from langslice.job.looking.look import show_result
 from langslice.job.run import Run, pictured
 
 
@@ -25,14 +25,15 @@ def landmark_triangulation(
       view: Return overlay.
       resolution: Long edge px (0=default).
     """
-    edge, note = requested_edge(run, resolution)
     applied = triangulated(run.job, run.workspace, section)
     result = applied.reply()
-    if note:
-        result["resolution_note"] = note
     if not view:
         return result
     shown = show_result(
-        run.job, run.workspace, "landmark_triangulation", [applied.section], resolution=edge
+        run.job,
+        run.workspace,
+        "landmark_triangulation",
+        [applied.section],
+        resolution=resolution or None,
     )
     return pictured(result, shown)

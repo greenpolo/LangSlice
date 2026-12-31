@@ -14,6 +14,7 @@ from PIL import Image
 from pydantic import ValidationError
 
 from langslice.core.jsonable import to_jsonable
+from langslice.core.pictures.frame import Recipe
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import OverlayRequest, PlanesRequest, refused
 from langslice.core.refusal import RefusedError
@@ -44,7 +45,7 @@ def pictures_of(
             shown = replace(
                 shown,
                 noted={**shown.noted, "registrations": {}},
-                recipe={"renderer": SNAPSHOT_RENDERER, "args": {}, "unwritten": unwritten},
+                recipe=Recipe(renderer=SNAPSHOT_RENDERER, unwritten=unwritten),
             )
         if not framed:
             shown = replace(shown, frame=None, parts={})
@@ -346,7 +347,7 @@ class Pictures:
             elif sections:
                 named = tuple(str(name) for name in sections)
                 picture = replace(picture, sections=named, mode=picture.mode or "script")
-            unwritten = None if picture.recipe is None else picture.recipe.get("unwritten")
+            unwritten = None if picture.recipe is None else picture.recipe.unwritten
             if unwritten and NOT_WRITTEN not in picture.caption:
                 picture = captioned(picture, UNWRITTEN_CAPTION.format(what=unwritten))
             ready.append(picture)
@@ -354,9 +355,9 @@ class Pictures:
         if not fresh:
             return ready
         registrations = [
-            held.recipe["unwritten"]
+            held.recipe.unwritten
             for held in fresh
-            if held.recipe is not None and held.recipe.get("unwritten")
+            if held.recipe is not None and held.recipe.unwritten
         ]
         arguments: dict[str, Any] = {
             "sections": list(dict.fromkeys(name for held in fresh for name in held.sections))

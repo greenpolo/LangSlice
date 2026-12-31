@@ -91,9 +91,9 @@ def _outlined(
     assert record is not None
     request = OverlayRequest(section=section)
     picture = looks.look(workspace, state, request, store=job.deformations)
-    width, height = cast("list[int]", (picture.recipe or {})["shown"])
     boxes = [(f"#{c.id}", _corners(c.box)) for c in marked]
-    pixels = ReviewBoxes(tuple(boxes)).paint(picture.image, Frame((width, height)))
+    frame = picture.frame or Frame(picture.image.size)
+    pixels = ReviewBoxes(tuple(boxes)).paint(picture.image, Frame(frame.size))
     ids = [c.id for c in marked]
     return _Picture(picture, dict(zip(ids, pixels, strict=True)))
 

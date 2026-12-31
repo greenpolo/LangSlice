@@ -22,7 +22,14 @@ from langslice.core.pictures.lines import (
     resolve_border_color,
     zoom_box,
 )
-from langslice.core.pictures.options import BORDERS, Look, zoom_fractions
+from langslice.core.pictures.requests import (
+    BORDERS,
+    AtlasRequest,
+    atlas_channels,
+    atlas_images_of,
+    atlas_name,
+    zoom_fractions,
+)
 from langslice.core.sections.channels import channel_colors
 from langslice.core.sections.images import SectionLook
 from langslice.core.sections.reading import mask_box
@@ -128,7 +135,7 @@ def framed_atlas(
     ctx: Workspace,
     state: Stack,
     position_mm: float,
-    look: Look,
+    look: AtlasRequest,
     *,
     long_edge: int,
     zoom_px: tuple[float, ...] = (),
@@ -159,16 +166,15 @@ def framed_atlas(
         return atlas_sized(picture, edge)
 
     pitch, yaw = plane_angles(state, angles)
-    lines = look.borders(ctx)
-    if look.atlas_picture_layers(ctx) == ("template",) and not lines and not zoom_px:
+    channels = atlas_channels(ctx, look.atlas_layers)
+    lines = BORDERS in channels
+    if atlas_images_of(ctx, channels) == ("template",) and not lines and not zoom_px:
         whole = atlas_plane(ctx, state, position_mm, frame=True, angles=(pitch, yaw))
         return whole.cropped(sized(whole.image))
     plane = state.plane
     planes = AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw)
     labels = np.asarray(planes.sample(ANNOTATION))
-    picture = atlas_image_picture(
-        ctx, state, look.atlas_channels(ctx), position_mm, angles=(pitch, yaw)
-    )
+    picture = atlas_image_picture(ctx, state, channels, position_mm, angles=(pitch, yaw))
     if picture is None:
         picture = template_picture(planes)
     native = (labels.shape[1], labels.shape[0])
@@ -236,7 +242,7 @@ def atlas_caption(
     ws: Workspace,
     state: Stack,
     position_mm: float,
-    look: Look,
+    look: AtlasRequest,
     *,
     angles: Angles | None = None,
     median: bool = False,
@@ -245,7 +251,7 @@ def atlas_caption(
     from langslice.core.pictures.captions import view_angles_label
 
     shown = view_angles_label(plane_angles(state, angles), median=median)
-    name = look.atlas_name(ws)
+    name = atlas_name(ws, look.atlas_layers)
     extra = "" if name == TEMPLATE else f" {name}"
     return f"atlas {position_mm:.2f} mm{shown}{extra}"
 
