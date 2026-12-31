@@ -1,7 +1,7 @@
-"""The registrations the tests run: LangSlice's methods on each section's images, the fixed
-image equalized by CLAHE as the opening image was, with their intensities brought to 0..1,
-resampled to a pixel size and with an edge channel, made here and given to ``register`` as a
-script makes them."""
+"""The registrations the tests run: LangSlice's methods on each section's images (the fixed
+image of real tissue equalized by CLAHE as its opening image was), with their intensities
+brought to 0..1, resampled to a pixel size and with an edge channel, made here and given to
+``register`` as a script makes them."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ FIXED_WINDOW_PERCENTILES = (1.0, 99.0)
 CLAHE_CLIP = 4.0
 CLAHE_TILES = (8, 8)
 LEAST_PX = 8
-PREPARING = ("fixed", "moving", "initial_transform")
+PREPARING = ("fixed", "moving", "initial_transform", "equalize")
 
 
 @dataclass(frozen=True)
@@ -106,12 +106,14 @@ def prepared(
     initial_transform: Transform | Registration | None = None,
     spacing_um: float = 20.0,
     edges: bool = True,
+    equalize: bool = False,
 ) -> Prepared:
     """The section's images at *plane* (its own by default): the moving image's channels divided
-    by their top percentile inside the atlas brain, the fixed image's channels each equalized by
-    CLAHE, area-averaged onto a grid of *spacing_um* (at the brain's size) and stretched to
-    0..1, the moving image read onto that grid through the initial transform (an affine), and
-    with *edges* an edge channel after the first on each side."""
+    by their top percentile inside the atlas brain; the fixed image's channels (with *equalize*
+    through CLAHE first, as real tissue's opening image was) area-averaged onto a grid of
+    *spacing_um* (at the brain's size) and stretched to 0..1; the moving image read onto that
+    grid through the initial transform (an affine); and with *edges* an edge channel after the
+    first on each side."""
     scale = float(section.reach.run.workspace.brain_scale)
     plane = section.slice_plane if plane is None else plane
     native = moving_image_from(moving, section, plane)
@@ -127,7 +129,7 @@ def prepared(
     shape = (working.shape[1], working.shape[0])
     fixed_layers = []
     for layer in np.moveaxis(channels(image), -1, 0):
-        equalized = _equalized(layer)
+        equalized = _equalized(layer) if equalize else layer.astype(np.float32)
         same = equalized.shape[::-1] == shape
         down = equalized if same else cv2.resize(equalized, shape, interpolation=cv2.INTER_AREA)
         low, high = np.percentile(down, FIXED_WINDOW_PERCENTILES)
