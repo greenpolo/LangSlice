@@ -444,9 +444,8 @@ CLI) or `library` (a script). `execution_id` pairs a call's two lines.
 call's arguments as JSON; past 2048 bytes they are that JSON cut to 2048
 bytes, as a string, and the line adds `args_truncated: true`. `step` is the
 number of the latest write after the call, as a picture's `step` in `views.jsonl`.
-`views` are the `view.jpg` paths of the pictures the call saved, relative to
-the job folder (written in the background: a file can appear shortly after the
-line). `failed` is true when the reply's status is `error` or `refused`, or the
+`views` are the `view.jpg` paths of the saved pictures the reply lists, relative
+to the job folder. `failed` is true when the reply's status is `error` or `refused`, or the
 tool raised; `status` is the reply's status word (`ok` when it has none,
 `error` when the tool raised). The reply itself and picture bytes are never
 written.
