@@ -1,10 +1,9 @@
 """Every picture the model was shown, saved in the job folder.
 
 Per picture, one folder ``<seq>_<tool>[_<mode>]`` (``seq`` zero-padded, one number per picture
-across the job's life): under ``sections/<name>/views/`` for a picture of one section, else under
+across the job's life) under ``sections/<name>/views/`` for a picture of one section, else under
 ``views/``, holding ``view.jpg`` and ``view.json``; ``views.jsonl`` indexes them in order. A save
-is written before it returns, numbered under ``views.seq``'s lock, which every process that
-saves in the folder takes.
+is written before it returns, numbered under ``views.seq``'s lock.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ import re
 import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Annotated, Any
 
 from filelock import FileLock
@@ -69,27 +68,16 @@ class _Counter(BaseModel):
     call: int = 0
 
 
-@dataclass(frozen=True)
-class _Call:
-    """One save: the tool, its call number and id, its arguments and how many pictures."""
-
-    tool: str
-    number: int
-    call_id: str | None
-    arguments: object
-    pictures: int
-
-
 def view_name(seq: int, tool: str, mode: str | None) -> str:
     """``<seq>_<tool>[_<mode>]``: six-digit sequence, then what drew it."""
     parts = [f"{seq:06d}", _NAME_PART.sub("-", tool).strip("-") or "picture"]
     if mode:
-        parts.append(_NAME_PART.sub("-", str(mode)).strip("-"))
+        parts.append(_NAME_PART.sub("-", mode).strip("-"))
     return "_".join(part for part in parts if part)
 
 
 class ViewStore:
-    """The job folder's saved pictures, read back by number. *persist* False numbers the
+    """The job folder's saved pictures, read back by number; *persist* False numbers the
     pictures it is given and writes nothing."""
 
     def __init__(self, layout: JobLayout, *, persist: bool = True) -> None:
@@ -108,7 +96,7 @@ class ViewStore:
         arguments: object = None,
         call_id: str | None = None,
     ) -> list[Picture]:
-        """Save one call's pictures, in the order the model received them, and return each
+        """Save one call's pictures in the order the model received them; each comes back
         numbered, its ``path`` the saved ``view.jpg`` (None when the store writes nothing)."""
         if not pictures:
             return []
@@ -116,13 +104,10 @@ class ViewStore:
             numbers.call += 1
             first, numbers.seq = numbers.seq, numbers.seq + len(pictures)
             if not self.persist:
-                return [
-                    replace(picture, number=first + index, path=None)
-                    for index, picture in enumerate(pictures)
-                ]
-            call = _Call(tool, numbers.call, call_id, arguments, len(pictures))
+                return [replace(p, number=first + i, path=None) for i, p in enumerate(pictures)]
+            call = {"tool": tool, "call": numbers.call, "call_id": call_id, "of": len(pictures)}
             written = [
-                self._written(picture, first + index, index, call)
+                self._written(picture, first + index, index, call, arguments)
                 for index, picture in enumerate(pictures)
             ]
             with self.layout.views_index.open("a", encoding="utf-8", newline="\n") as handle:
@@ -141,15 +126,11 @@ class ViewStore:
 
     def latest(self, exclude_tool: str | None = None) -> PictureRecord | None:
         """The picture with the highest number not drawn by *exclude_tool*, or None."""
-        found: PictureRecord | None = None
-        for record in self.records():
-            if record.tool != exclude_tool and (found is None or record.seq > found.seq):
-                found = record
-        return found
+        drawn = [record for record in self.records() if record.tool != exclude_tool]
+        return max(drawn, key=lambda record: record.seq, default=None)
 
     def _take_in(self) -> None:
-        """Read the whole lines the index gained since the last read (from its start when it
-        shrank)."""
+        """Read the whole lines the index gained since the last read (all when it shrank)."""
         try:
             with self.layout.views_index.open("rb") as handle:
                 size = handle.seek(0, os.SEEK_END)
@@ -192,32 +173,39 @@ class ViewStore:
         finally:
             lock.release()
 
-    def _written(self, picture: Picture, seq: int, index: int, call: _Call) -> tuple[Picture, str]:
+    def _written(
+        self, picture: Picture, seq: int, index: int, call: dict[str, Any], arguments: object
+    ) -> tuple[Picture, str]:
         """Write *picture*'s folder, the *index*-th of *call*'s; the picture as saved and its
         index line."""
-        name = view_name(seq, call.tool, picture.mode)
+        name = view_name(seq, call["tool"], picture.mode)
         sections = picture.sections
-        root = (
-            self.layout.section_views_dir(sections[0])
-            if len(sections) == 1
-            else self.layout.views_dir
-        )
-        folder = root / name
+        one = len(sections) == 1
+        folder = self.layout.section_views_dir(sections[0]) if one else self.layout.views_dir
+        folder = folder / name
         folder.mkdir(parents=True, exist_ok=True)
         data = encode_jpeg(picture.image)
         (folder / PICTURE_FILE).write_bytes(data)
         caption = picture.caption or None
         recipe = None if picture.recipe is None else picture.recipe.to_json()
-        view: dict[str, Any] = {
-            "format_version": VIEW_FORMAT_VERSION,
+        line: dict[str, Any] = {
             "seq": seq,
             "name": name,
-            "tool": call.tool,
-            "call": call.number,
-            "call_id": call.call_id,
+            "path": self.layout.relative(folder),
+            "tool": call["tool"],
+            "call": call["call"],
+            "sections": list(sections),
+            "mode": picture.mode,
+            **({"caption": caption} if caption is not None else {}),
+            **({"recipe": recipe} if recipe is not None else {}),
+        }
+        view = {
+            "format_version": VIEW_FORMAT_VERSION,
+            **{key: line[key] for key in ("seq", "name", "tool", "call")},
+            "call_id": call["call_id"],
             "index": index,
-            "of": call.pictures,
-            "arguments": call.arguments,
+            "of": call["of"],
+            "arguments": arguments,
             "caption": caption,
             "recipe": recipe,
             "sections": list(sections),
@@ -227,16 +215,5 @@ class ViewStore:
         }
         text = json.dumps(view, indent=1, default=str) + "\n"
         (folder / VIEW_FILE).write_text(text, encoding="utf-8", newline="\n")
-        line: dict[str, Any] = {
-            "seq": seq,
-            "name": name,
-            "path": self.layout.relative(folder),
-            "tool": call.tool,
-            "call": call.number,
-            "sections": list(sections),
-            "mode": picture.mode,
-            **({"caption": caption} if caption is not None else {}),
-            **({"recipe": recipe} if recipe is not None else {}),
-        }
         saved = replace(picture, number=seq, path=folder / PICTURE_FILE)
         return saved, json.dumps(line, default=str) + "\n"

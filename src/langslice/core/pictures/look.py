@@ -28,7 +28,12 @@ from langslice.core.pictures.canvas import (
 from langslice.core.pictures.captions import angles_label, caption, view_angles_label
 from langslice.core.pictures.frame import Frame, FrameModel, Recipe, Rendered
 from langslice.core.pictures.landmarks import Landmarks
-from langslice.core.pictures.panels import atlas_caption, framed_atlas, framed_section
+from langslice.core.pictures.panels import (
+    atlas_caption,
+    framed_atlas,
+    framed_section,
+    framed_um_per_px,
+)
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import (
     AtlasRequest,
@@ -43,7 +48,6 @@ from langslice.core.pictures.requests import (
     section_look,
     shown_images,
 )
-from langslice.core.pictures.scale import framed_um_per_px
 from langslice.core.refusal import RefusedError
 from langslice.core.sections import images as images_
 from langslice.core.sections.channels import colour_words
@@ -82,18 +86,15 @@ SECTION_FIELDS: tuple[str, ...] = (
 logger = logging.getLogger(__name__)
 
 
-def snapshot(state: Stack, ids: Sequence[str], *, view_angles: bool = False) -> dict[str, Any]:
-    """The facts of *state* a picture of *ids* depends on, plus *view_angles* for atlas pictures."""
+def snapshot(state: Stack, ids: Sequence[str]) -> dict[str, Any]:
+    """The facts of *state* a picture of *ids* depends on (a render cache's key)."""
     sections: dict[str, Any] = {}
     for section_id in ids:
         section = state.by_id(section_id)
         if section is not None:
             row = section.to_json()
             sections[section_id] = {key: row[key] for key in SECTION_FIELDS}
-    data: dict[str, Any] = {"sections": sections}
-    if view_angles:
-        data["view_angles"] = list(state.view_angles)
-    return to_jsonable(data)
+    return to_jsonable({"sections": sections})
 
 
 def image_text(ws: Workspace, record: SectionRecord, name: str) -> str:
@@ -489,9 +490,8 @@ def content_size(
             record = _record(state, whole.section)
             return overlay_layers(ws, state, record, whole, store=store).frame.size
         case AtlasRequest():
-            recipe = _atlas_picture(ws, state, whole)[0].recipe
-            width, height = recipe.shown if recipe is not None and recipe.shown else (0, 0)
-            return int(width), int(height)
+            frame = _atlas_picture(ws, state, whole)[0].frame
+            return (0, 0) if frame is None else frame.size
 
 
 def look(
@@ -517,15 +517,11 @@ def look(
 
 @dataclass(frozen=True)
 class _Together:
-    """How many pictures of one look are drawn at once, on threads.
-
-    As many as the machine's threads for opening images, and as fit in *free_share* of the memory
-    free when the look starts: a picture in the making holds about *bytes_per_pixel* for each
-    pixel of a square of its long edge, most of it the borders' rasters at eight times the size.
-    A zoom's pictures are drawn in turn, since one is drawn from a render as much larger as the
-    zoom is deep. The first picture is drawn before the others, so what they all read (the atlas,
-    its lookups) is read once.
-    """
+    """How many pictures of one look are drawn at once on threads: as many as the machine's
+    image threads and as fit in *free_share* of the free memory, a picture holding about
+    *bytes_per_pixel* per pixel of a square of its long edge (most of it the borders' rasters
+    at eight times the size). A zoom's pictures are drawn in turn; the first picture is drawn
+    before the others so what they all read is read once."""
 
     bytes_per_pixel: int = 128
     free_share: float = 0.25

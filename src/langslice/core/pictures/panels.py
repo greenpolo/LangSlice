@@ -13,7 +13,13 @@ from langslice.core.atlas.borders import region_outlines
 from langslice.core.atlas.images import TEMPLATE
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.pictures.atlas_plane import template_picture
+from langslice.core.pictures.atlas_plane import (
+    atlas_mask,
+    atlas_plane,
+    atlas_sized,
+    resized,
+    template_picture,
+)
 from langslice.core.pictures.frame import Rendered, atlas_frame, section_frame
 from langslice.core.pictures.lines import (
     border_words,
@@ -33,7 +39,7 @@ from langslice.core.pictures.requests import (
 from langslice.core.sections.channels import channel_colors
 from langslice.core.sections.images import SectionLook
 from langslice.core.sections.reading import mask_box
-from langslice.core.sections.renders import render_slice
+from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_scale, render_slice
 from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, plane_angles
 from langslice.core.workspace import Workspace
@@ -94,6 +100,14 @@ def atlas_image_picture(
     return Image.fromarray(np.clip(total, 0, 255).astype(np.uint8), mode="RGB")
 
 
+def framed_um_per_px(
+    ws: Workspace, record: SectionRecord, working_um: float, *, long_edge: int
+) -> float:
+    """Micrometres per pixel of the render at *long_edge*; *working_um* the working copy's."""
+    working = render_scale(ws, record.id, PREVIEW_LONG_EDGE)
+    return float(working_um) * render_scale(ws, record.id, long_edge) / working
+
+
 def _crop_fraction(whole: Rendered, zoom: tuple[float, ...]) -> Rendered:
     box = zoom_box(list(zoom), whole.image.size)
     return whole.cropped(whole.image.crop(box), box)
@@ -151,12 +165,6 @@ def framed_atlas(
     picture.
     """
     from langslice.core.atlas.borders import atlas_um_per_px
-    from langslice.core.pictures.atlas_plane import (
-        atlas_mask,
-        atlas_plane,
-        atlas_sized,
-    )
-    from langslice.core.pictures.scale import resized
 
     edge = int(long_edge)
 

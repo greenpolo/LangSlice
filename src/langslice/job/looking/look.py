@@ -1,4 +1,4 @@
-"""The ``look`` tool, and the pictures change tools show of what they wrote."""
+"""The ``look`` tool, and the overlays change tools show of what they wrote."""
 
 from __future__ import annotations
 
@@ -50,7 +50,6 @@ class ShownPicture:
     caption: str
 
     def reply(self) -> dict[str, JsonValue]:
-        """The reply's entry: ``id`` and ``caption``."""
         return {"id": self.number, "caption": self.caption}
 
 
@@ -65,7 +64,6 @@ class NotShown:
     how: str
 
     def reply(self) -> dict[str, JsonValue]:
-        """The reply's entry."""
         return {
             "mode": self.mode,
             "sections": list(self.sections),
@@ -86,10 +84,7 @@ class Looked:
 
 
 def save_pictures(
-    job: Job,
-    tool: str,
-    drawn: Sequence[Picture],
-    arguments: Mapping[str, JsonValue],
+    job: Job, tool: str, drawn: Sequence[Picture], arguments: Mapping[str, JsonValue]
 ) -> list[ShownPicture]:
     """Save *drawn* through the job's picture store, in order."""
     saved = job.views.write(tool=tool, pictures=list(drawn), arguments=dict(arguments))
@@ -98,9 +93,7 @@ def save_pictures(
 
 def split_shown(job: Job, drawn: Sequence[Shown]) -> tuple[list[Shown], list[Shown]]:
     """The pictures a reply shows and the rest: all, or the first ``Job.picture_cap``."""
-    cap = job.picture_cap
-    if cap is None:
-        return list(drawn), []
+    cap = len(drawn) if job.picture_cap is None else job.picture_cap
     return list(drawn[:cap]), list(drawn[cap:])
 
 
@@ -110,10 +103,10 @@ def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list
     for picture in pictures:
         held = picture.noted.get("position_mm")
         position = float(held) if isinstance(held, (int, float)) else None
-        ask = f"mode={mode!r}" + (
-            f", sections={list(picture.sections)!r}" if picture.sections else ""
-        )
-        if position is not None and not picture.sections:
+        ask = f"mode={mode!r}"
+        if picture.sections:
+            ask += f", sections={list(picture.sections)!r}"
+        elif position is not None:
             ask += f", positions_mm=[{position}]"
         how = (
             f"{verb} with {ask}"
@@ -129,12 +122,8 @@ def look_requests(
 ) -> list[PictureRequest]:
     """One request per picture of a ``look`` call: per section (``section``, ``overlay``, an
     ``atlas`` of named sections), per position (``atlas`` without sections), or one (``planes``).
-
-    *fields* are the call's other arguments given (not at their defaults), ``long_edge`` among
-    them; one another mode takes is refused, as is a section the stack does not know.
-    """
-    others = {key: value for key, value in fields.items() if key != "long_edge"}
-    stray = sorted(set(others) - MODE_FIELDS[mode] - {"zoom", "region"})
+    *fields* are the call's other arguments given; one *mode* does not take is refused."""
+    stray = sorted(set(fields) - MODE_FIELDS[mode] - {"zoom", "region", "long_edge"})
     if stray:
         raise RefusedError(
             f"mode {mode!r} takes {', '.join(sorted(MODE_FIELDS[mode]))}; not "
@@ -161,8 +150,7 @@ def look_requests(
             raise RefusedError("planes mode draws one section; name one.")
         rows = [{**drawn, "section": records[0].id}]
     else:
-        chosen = records or list(state.slices)
-        rows = [{**drawn, "section": record.id} for record in chosen]
+        rows = [{**drawn, "section": record.id} for record in records or state.slices]
     try:
         return [REQUESTS.validate_python({**row, "kind": mode}) for row in rows]
     except ValidationError as error:
@@ -191,7 +179,7 @@ def _zoomed(
         zoomed, base = looks.region_window(workspace, state, request, region, store=store)
         return looks.look(workspace, state, zoomed, store=store, base=base)
     base = looks.content_size(workspace, state, request, store=store)
-    window = box_window(tuple(float(value) for value in zoom), base)
+    window = box_window([float(value) for value in zoom], base)
     try:
         zoomed = REQUESTS.validate_python({**request.model_dump(), "zoom": window})
     except ValidationError as error:
@@ -208,32 +196,26 @@ def look_pictures(
     zoom: Sequence[float] = (),
     region: str = "",
 ) -> Looked:
-    """Draw, save and list the pictures of *requests* (one zoomed to *zoom* or *region* when
-    either is given). At most ``Job.picture_cap`` are shown, the rest ``not_shown``."""
+    """Draw, save and list the pictures of *requests* (one zoomed to *zoom* or *region*); at
+    most ``Job.picture_cap`` are shown, the rest ``not_shown``."""
     if zoom or region:
         drawn = [_zoomed(job, workspace, requests, zoom, region)]
     else:
         drawn = looks.look_all(workspace, job.state, requests, store=job.deformations)
     shown, rest = split_shown(job, drawn)
-    mode = str(arguments.get("mode") or "")
     return Looked(
         pictures=[picture.image for picture in shown],
         entries=save_pictures(job, LOOK_TOOL, shown, arguments),
-        not_shown=not_shown(rest, mode),
+        not_shown=not_shown(rest, str(arguments.get("mode") or "")),
     )
 
 
 def show_result(
-    job: Job,
-    workspace: Workspace,
-    tool: str,
-    sections: Sequence[str],
-    *,
-    resolution: int | None = None,
+    job: Job, workspace: Workspace, tool: str, sections: Sequence[str], *, resolution: int | None
 ) -> Looked:
-    """The overlays a change tool shows of the *sections* it wrote, as ``look`` draws them, at
-    *resolution* (None: the job's size). At most ``Job.picture_cap`` are shown, the rest
-    ``not_shown``; a failure is ``failed``."""
+    """The overlays a change tool shows of the *sections* it wrote, at *resolution* (None: the
+    default size); at most ``Job.picture_cap`` shown, the rest ``not_shown``, failures
+    ``failed``."""
     drawn: list[Picture] = []
     failed: list[dict[str, str]] = []
     for section in sections:
@@ -253,16 +235,3 @@ def show_result(
         not_shown=not_shown(rest, "overlay", verb=LOOK_TOOL),
         failed=failed,
     )
-
-
-__all__ = [
-    "LOOK_TOOL",
-    "Looked",
-    "NotShown",
-    "ShownPicture",
-    "look_pictures",
-    "look_requests",
-    "not_shown",
-    "save_pictures",
-    "show_result",
-]
