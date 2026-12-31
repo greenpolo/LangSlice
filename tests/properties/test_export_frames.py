@@ -224,15 +224,9 @@ def stored_params(section: Any, params: Any) -> Registration:
 def corners(size: Any) -> np.ndarray:
     """The four corner pixels and the middle of an image, as ``[row, col, 1]``."""
     width, height = size
-    return np.array(
-        [
-            [0.0, 0.0, 1.0],
-            [0.0, width - 1.0, 1.0],
-            [height - 1.0, 0.0, 1.0],
-            [height - 1.0, width - 1.0, 1.0],
-            [(height - 1) // 2, (width - 1) // 2, 1.0],
-        ]
-    )
+    rows = [0.0, 0.0, height - 1.0, height - 1.0, (height - 1) // 2]
+    cols = [0.0, width - 1.0, 0.0, width - 1.0, (width - 1) // 2]
+    return np.column_stack([rows, cols, np.ones(5)])
 
 
 @given(st.sampled_from(ORIENTATIONS), shapes, st.tuples(*[voxel_sizes] * 3), triples)
@@ -387,9 +381,19 @@ def placed_job(**kwargs: Any) -> Any:
     return slab_job(ALLEN, atlas=ALLEN.atlas_name, **kwargs)
 
 
+def abba_layout(slices: list[dict[str, Any]]) -> str:
+    """*slices* as ABBA's "Export registered slices to QuickNII dataset" writes them
+    (``ExportSlicesToQuickNIIDatasetCommand``)."""
+    keys = ("filename", "anchoring", "height", "width")
+    rows = [{**{key: row[key] for key in keys}, "nr": index} for index, row in enumerate(slices)]
+    for row in rows:
+        row["height"], row["width"] = float(row["height"]), float(row["width"])
+    return json.dumps({"slices": rows}, indent=2)
+
+
 @FEW
 @given(stack_places, cuts, stack_affine_parameters)
-def test_a_registration_read_back_places_every_section_where_it_was(
+def test_a_registration_read_back_in_either_layout_places_every_section_where_it_was(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
 ) -> None:
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
@@ -400,54 +404,24 @@ def test_a_registration_read_back_places_every_section_where_it_was(
         with placed_job(registration=file, tasks=["nonlinear"]) as again:
             read = registration(again)
             six_read = {name: affine_params(again, name) for name in SECTIONS}
+        abba_file = Path(job.folder, "abba_dataset.json")
+        abba_file.write_text(abba_layout(json.loads(file.read_text("utf-8"))["slices"]), "utf-8")
+        with placed_job(registration=abba_file, tasks=["nonlinear"]) as again:
+            read_abba = registration(again)
         for name in SECTIONS:
             before, after = written[name], read[name]
             pixels = corners(before["size"]).T
             there = np.asarray(before["pixel_to_atlas_um"]) @ pixels
             assert np.allclose(np.asarray(after["pixel_to_atlas_um"]) @ pixels, there, atol=0.01)
+            from_abba = np.asarray(read_abba[name]["pixel_to_atlas_um"]) @ pixels
+            assert np.allclose(from_abba, there, atol=0.01)
             plane, plane_again = before["plane"], after["plane"]
-            moved = abs(plane_again["position_mm"] - plane["position_mm"])
-            assert moved <= 1e-5, (file.name, name)
+            assert abs(plane_again["position_mm"] - plane["position_mm"]) <= 1e-5, name
             assert abs(plane_again["pitch_deg"] - plane["pitch_deg"]) < 1e-4
             assert abs(plane_again["yaw_deg"] - plane["yaw_deg"]) < 1e-4
-            assert (after["rotation_deg"], after["flip"]) == (
-                before["rotation_deg"],
-                before["flip"],
-            ), (file.name, name)
-            assert np.allclose(six_read[name], six[name], atol=1e-5), (file.name, name)
-
-
-def abba_layout(slices: list[dict[str, Any]]) -> str:
-    """*slices* as ABBA's "Export registered slices to QuickNII dataset" writes them
-    (``ExportSlicesToQuickNIIDatasetCommand``."""
-    rows = [
-        {
-            "filename": row["filename"],
-            "anchoring": row["anchoring"],
-            "height": float(row["height"]),
-            "width": float(row["width"]),
-            "nr": index,
-        }
-        for index, row in enumerate(slices)
-    ]
-    return json.dumps({"slices": rows}, indent=2)
-
-
-def test_a_quicknii_dataset_in_abbas_layout_places_every_section() -> None:
-    with placed_job(tasks=["position", "transform"]) as job:
-        place(job, [3.0, 6.5, 9.0], (2.5, -1.5), [{}, {"rotation_deg": 10.0}, {}])
-        written = registration(job)
-        exported = json.loads(Path(job.folder, "exports", "quicknii.json").read_text("utf-8"))
-        file = Path(job.folder, "abba_dataset.json")
-        file.write_text(abba_layout(exported["slices"]), encoding="utf-8")
-        with placed_job(registration=file, tasks=["nonlinear"]) as again:
-            read = registration(again)
-        for name in SECTIONS:
-            pixels = corners(written[name]["size"]).T
-            there = np.asarray(written[name]["pixel_to_atlas_um"]) @ pixels
-            assert np.allclose(
-                np.asarray(read[name]["pixel_to_atlas_um"]) @ pixels, there, atol=0.01
-            )
+            turn = (after["rotation_deg"], after["flip"])
+            assert turn == (before["rotation_deg"], before["flip"]), name
+            assert np.allclose(six_read[name], six[name], atol=1e-5), name
 
 
 def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map() -> None:

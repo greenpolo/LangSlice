@@ -22,7 +22,7 @@ from langslice.core.atlas.ontology import ontology_of
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.job.converting import converted_from, section_images
-from langslice.job.exports.placed import QuPathFacts, Written
+from langslice.job.exports.placed import QuPathFacts
 from langslice.job.exports.qupath import (
     atlas_name,
     ontology_file,
@@ -45,12 +45,6 @@ QUPATH_UM = 2.0
 FIRST_ENTRY = 7
 
 
-def calibrated(um: float) -> dict[str, Any]:
-    """QuPath's ``serverBuilder.metadata`` with only a pixel size set."""
-    size = {"value": um, "unit": MICROMETRE}
-    return {"pixelCalibration": {"pixelWidth": size, "pixelHeight": size}}
-
-
 def entry(
     entry_id: int,
     uri: str,
@@ -60,57 +54,33 @@ def entry(
     builder: str = "uri",
 ) -> dict[str, Any]:
     """One image of a QuPath project as QuPath 0.5 writes it."""
-    server: dict[str, Any] = {
-        "builderType": builder,
-        "uri": uri,
-        "args": [] if series is None else ["--series", str(series)],
-    }
+    server: dict[str, Any] = {"builderType": builder, "uri": uri, "args": []}
+    if series is not None:
+        server["args"] = ["--series", str(series)]
     if um is not None:
-        server["metadata"] = calibrated(um)
-    return {
-        "serverBuilder": server,
-        "entryID": entry_id,
-        "imageName": f"image {entry_id}",
-        "metadata": {},
-    }
+        size = {"value": um, "unit": MICROMETRE}
+        server["metadata"] = {"pixelCalibration": {"pixelWidth": size, "pixelHeight": size}}
+    return {"serverBuilder": server, "entryID": entry_id, "imageName": f"image {entry_id}"}
 
 
 def write_project(folder: Path, images: list[dict[str, Any]], *, uri: str = "") -> Path:
     """A ``project.qpproj`` listing *images*."""
     folder.mkdir(parents=True, exist_ok=True)
-    data: dict[str, Any] = {
-        "version": "0.5.1",
-        "createTimestamp": 1,
-        "modifyTimestamp": 1,
-        "lastID": max(item["entryID"] for item in images),
-        "images": images,
-    }
-    if uri:
-        data["uri"] = uri
+    data = {"version": "0.5.1", "lastID": max(item["entryID"] for item in images)}
     path = folder / "project.qpproj"
-    path.write_text(json.dumps(data), encoding="utf-8")
+    path.write_text(json.dumps({**data, "images": images, **({"uri": uri} if uri else {})}))
     return path
 
 
 def write_series(path: Path, planes: list[np.ndarray], um: float) -> None:
     """A multi-series OME-TIFF of RGB planes at *um* micrometres per pixel."""
     with tifffile.TiffWriter(path, ome=True) as tif:
-        for index, plane in enumerate(planes):
-            tif.write(
-                plane,
-                photometric="rgb",
-                metadata={
-                    "axes": "YXS",
-                    "Name": f"scene {index}",
-                    "PhysicalSizeX": um,
-                    "PhysicalSizeY": um,
-                },
-            )
+        for plane in planes:
+            sizes = {"PhysicalSizeX": um, "PhysicalSizeY": um}
+            tif.write(plane, photometric="rgb", metadata={"axes": "YXS", **sizes})
 
 
 def test_a_qupath_project_lists_its_files_series_and_pixel_sizes(tmp_path: Path) -> None:
-    """Each local image comes with its series and QuPath's pixel size; an OMERO image, a
-    transformed image and a missing file are left out with why."""
     slide = tmp_path / "images" / "slide.ome.tif"
     slide.parent.mkdir()
     write_series(slide, [np.zeros((40, 50, 3), np.uint8)] * 3, 0.5)
@@ -138,9 +108,7 @@ def test_a_qupath_project_lists_its_files_series_and_pixel_sizes(tmp_path: Path)
     ]
 
 
-def test_a_moved_qupath_project_finds_the_images_it_carried(tmp_path: Path) -> None:
-    """A project moved together with the images inside its folder reads them where they are
-    now, by where they sat beside the project before."""
+def test_a_moved_qupath_project_finds_its_images_by_their_file_uris(tmp_path: Path) -> None:
     before = tmp_path / "old" / "qp"
     now = tmp_path / "new" / "qp"
     image = now / "images" / "a.png"
@@ -153,18 +121,11 @@ def test_a_moved_qupath_project_finds_the_images_it_carried(tmp_path: Path) -> N
     )
     (found,) = read_qupath_project(project).images
     assert Path(found.path) == image
-
-
-def test_a_file_uri_names_the_local_file() -> None:
-    """QuPath writes ``file:/C:/...`` on Windows and ``file:/home/...`` elsewhere; spaces come
-    escaped."""
     assert uri_path("https://example.org/a.czi") is None
     assert uri_path(Path.cwd().joinpath("a b.czi").as_uri()) == Path.cwd() / "a b.czi"
 
 
 def test_a_qupath_image_is_converted_at_the_pixel_size_set_in_qupath(tmp_path: Path) -> None:
-    """Adding a QuPath project converts only the series each image names, at QuPath's pixel
-    size, and the brain is the QuPath project."""
     slide = tmp_path / "slide.ome.tif"
     planes = [np.full((40 + 10 * index, 50, 3), 40 * index, np.uint8) for index in range(3)]
     write_series(slide, planes, 0.5)
@@ -185,7 +146,7 @@ def test_a_qupath_image_is_converted_at_the_pixel_size_set_in_qupath(tmp_path: P
 @contextmanager
 def qupath_job(root: Path) -> Iterator[tuple[Any, Path, dict[str, int]]]:
     """A job on the slab's three sections, listed in a QuPath project as the three series of
-    one OME-TIFF and added from it: the job, the QuPath project and each section's entry id."""
+    one OME-TIFF and added from it."""
     import langslice
 
     pngs = root / "pngs"
@@ -219,8 +180,7 @@ def qupath_job(root: Path) -> Iterator[tuple[Any, Path, dict[str, int]]]:
 
 def roi_masks(path: Path, size: tuple[int, int]) -> dict[str, np.ndarray]:
     """Each ROI of an ImageJ ROI set by name, filled on an image of *size* ``(width, height)``
-    (a composite ROI's rings even-odd, as ImageJ fills them); every ring is checked to lie on
-    the image."""
+    (a composite ROI's rings even-odd, as ImageJ fills them)."""
     width, height = size
     with zipfile.ZipFile(path) as archive:
         entries = archive.namelist()
@@ -245,8 +205,7 @@ def roi_masks(path: Path, size: tuple[int, int]) -> dict[str, np.ndarray]:
 
 def atlas_to_pixel(record: dict[str, Any], atlas_mm: np.ndarray) -> np.ndarray:
     """Points of the atlas (x, y, z millimetres) through the transform file's chain, as ABBA's
-    QuPath extension reads it: each affine row-packed, the spline from its ``srcPts`` to its
-    ``tgtPts`` in the first two coordinates."""
+    QuPath extension reads it."""
     assert record["type"] == "InvertibleRealTransformSequence"
     points = np.asarray(atlas_mm, dtype=np.float64)
     for index in range(record["size"]):
@@ -267,10 +226,7 @@ def atlas_to_pixel(record: dict[str, Any], atlas_mm: np.ndarray) -> np.ndarray:
 
 
 def check_entry(job: Any, section: str, folder: Path, atlas: str) -> None:
-    """One section's ROI set and transform in its image's data folder: every region with every
-    region above it to the root once, named by its id, both hemispheres, each region over the
-    region's pixels of the section's maps; and the transform takes each pixel's atlas point
-    back to the pixel."""
+    """One section's ROI set and transform in its image's data folder."""
     ontology = ontology_of(AllenSlab())
     maps = job.section_maps(section, full_resolution=True)
     height, width = maps.labels.shape
@@ -304,8 +260,7 @@ def check_entry(job: Any, section: str, folder: Path, atlas: str) -> None:
 
 
 def check_ontology(project: Path, atlas: str) -> None:
-    """The ontology beside the project as ABBA writes it: named for the atlas, every region
-    once under the root with its id, acronym and name as text and its colour opaque."""
+    """The ontology beside the project as ABBA writes it."""
     record = json.loads((project.parent / ontology_file(atlas)).read_text("utf-8"))
     assert record["name"] == atlas and record["namingProperty"] == "acronym"
     ontology = ontology_of(AllenSlab())
@@ -326,31 +281,21 @@ def check_ontology(project: Path, atlas: str) -> None:
     assert sorted(seen) == sorted(ontology.parent)
 
 
-def qupath_facts(written: Written) -> QuPathFacts:
-    """A QuPath export's facts."""
-    assert isinstance(written.facts, QuPathFacts)
-    return written.facts
-
-
 def test_the_regions_go_back_into_the_qupath_project_on_its_image_pixels(
     tmp_path: Path,
 ) -> None:
-    """Each section's regions go into its image's data folder in the QuPath project it came
-    from, as ABBA writes them, with the atlas ontology beside the project."""
     with qupath_job(tmp_path) as (job, project, entries):
         written = job.export("qupath")
         assert sorted(written.sections) == sorted(entries)
         atlas = atlas_name(AllenSlab())
-        facts = qupath_facts(written)
-        assert facts.atlas == atlas and not facts.no_transform
+        facts = written.facts
+        assert isinstance(facts, QuPathFacts) and facts.atlas == atlas and not facts.no_transform
         check_ontology(project, atlas)
         for section, entry_id in entries.items():
             check_entry(job, section, project.parent / "data" / str(entry_id), atlas)
 
 
-def test_a_warped_section_s_transform_follows_its_warp() -> None:
-    """A section with a deformation gets the spline that follows it: each pixel's atlas point
-    goes back to the pixel."""
+def test_sections_from_no_qupath_project_get_one_whose_warped_transform_follows_the_warp() -> None:
     section = "s1.png"
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [section])
@@ -361,39 +306,24 @@ def test_a_warped_section_s_transform_follows_its_warp() -> None:
         native = (points @ np.vstack([fit.fixed_to_moving, [0.0, 0.0, 1.0]]).T)[..., :2]
         away = (cols - 0.5 * width) ** 2 + (rows - 0.4 * height) ** 2
         native[..., 0] += 2.0 * np.exp(-away / (2.0 * (width / 6.0) ** 2))
-        stored = job.write(
-            [job.section(section).deformation_from(native.astype(np.float32), note="bump")]
-        )
+        stored = job.write([fit.deformation_from(native.astype(np.float32), note="bump")])
         assert section in stored.written, stored
         written = job.export("qupath")
-        atlas = qupath_facts(written).atlas
-        assert set(qupath_facts(written).warp_error_um) == {section}
-        listed = json.loads(Path(written.path).read_text(encoding="utf-8"))
-        (entry_id,) = [
-            image["entryID"] for image in listed["images"] if image["imageName"] == section
-        ]
-        folder = Path(written.path).parent / "data" / str(entry_id)
-        record = json.loads((folder / transform_file(atlas)).read_text("utf-8"))
-        assert record["size"] == 3
-        check_entry(job, section, folder, atlas)
-
-
-def test_sections_from_no_qupath_project_get_one_of_their_own() -> None:
-    """Without a QuPath source the export writes a QuPath project of the section images; a
-    second export keeps each image's entry."""
-    with slab_job(positions=POSITIONS) as job:
-        first = job.export("qupath")
-        project = Path(first.path)
+        facts = written.facts
+        assert isinstance(facts, QuPathFacts) and set(facts.warp_error_um) == {section}
+        project = Path(written.path)
         assert project.name == "project.qpproj" and project.parent.name == "qupath"
-        listed = json.loads(project.read_text(encoding="utf-8"))
-        assert [image["imageName"] for image in listed["images"]] == list(POSITIONS)
-        for image in listed["images"]:
+        listed = json.loads(project.read_text(encoding="utf-8"))["images"]
+        assert [image["imageName"] for image in listed] == list(POSITIONS)
+        for image in listed:
             source = uri_path(image["serverBuilder"]["uri"])
             assert source is not None and source.is_file()
             folder = project.parent / "data" / str(image["entryID"])
-            assert (folder / roi_set_file(qupath_facts(first).atlas)).is_file()
+            assert (folder / roi_set_file(facts.atlas)).is_file()
+            if image["imageName"] == section:
+                record = json.loads((folder / transform_file(facts.atlas)).read_text("utf-8"))
+                assert record["size"] == 3
+                check_entry(job, section, folder, facts.atlas)
         job.export("qupath")
-        again = json.loads(project.read_text(encoding="utf-8"))
-        assert [image["entryID"] for image in again["images"]] == [
-            image["entryID"] for image in listed["images"]
-        ]
+        again = json.loads(project.read_text(encoding="utf-8"))["images"]
+        assert [image["entryID"] for image in again] == [image["entryID"] for image in listed]

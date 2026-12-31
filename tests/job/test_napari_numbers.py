@@ -19,31 +19,17 @@ def numbered_by_definition(
     regions: np.ndarray, left: np.ndarray
 ) -> tuple[np.ndarray, list[int], list[bool]]:
     """Each (id, side) present from 1 in the order of the ids, left before right; 0 for no id."""
-    keys = sorted(
-        {
-            (int(region), 0 if on_left else 1)
-            for region, on_left in zip(regions.ravel(), left.ravel(), strict=True)
-            if region > 0
-        }
-    )
+    pairs = [(int(r), 0 if on else 1) for r, on in zip(regions.ravel(), left.ravel(), strict=True)]
+    keys = sorted({pair for pair in pairs if pair[0] > 0})
     number = {key: place for place, key in enumerate(keys, start=1)}
-    values = [
-        number.get((int(region), 0 if on_left else 1), 0)
-        for region, on_left in zip(regions.ravel(), left.ravel(), strict=True)
-    ]
-    return (
-        np.array(values).reshape(regions.shape),
-        [region for region, _side in keys],
-        [side == 0 for _region, side in keys],
-    )
+    values = np.array([number.get(pair, 0) for pair in pairs]).reshape(regions.shape)
+    return values, [region for region, _side in keys], [side == 0 for _region, side in keys]
 
 
 @pytest.mark.parametrize("seed", range(7))
 def test_the_label_values_number_each_region_and_side_present_in_the_order_of_the_ids(
     seed: int,
 ) -> None:
-    """A pixel's value is the place of its (atlas id, side) among those present, ids ascending
-    and left before right, 0 outside the atlas, in 16 bits until the places pass them."""
     generator = np.random.default_rng(seed)
     if seed < 6:
         regions = generator.choice(SIDE_ID_CHOICES[: 3 + seed], size=(40, 55)).astype(np.uint32)
@@ -62,9 +48,6 @@ def test_the_label_values_number_each_region_and_side_present_in_the_order_of_th
 def test_a_level_is_the_mean_of_each_2x2_block_rounded_half_to_even_for_whole_numbers(
     name: str,
 ) -> None:
-    """Whole-number samples of any width come out as numpy's float mean of each block, rounded
-    half to even (the sum of four is often an odd number of quarters), at the extremes of the
-    sample type too."""
     dtype = np.dtype(name)
     generator = np.random.default_rng(1)
     shape = (3, 31, 33)
@@ -96,8 +79,6 @@ def written_files(folder: Path) -> dict[str, bytes]:
 
 
 def test_sections_written_at_once_are_the_sections_written_one_at_a_time() -> None:
-    """The same files, byte for byte, whether the export has one core to write its sections on
-    or all of them."""
     with slab_job(positions=POSITIONS) as job:
         with mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "1"}):
             one_at_a_time = written_files(Path(job.export("napari").path))
