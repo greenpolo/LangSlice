@@ -13,8 +13,8 @@ its own.
 
 ## Install
 
-LangSlice itself must be installed first (the conda environment of
-`environment.yml`). Claude Code must then find `langslice` on PATH: the MCP server runs `langslice mcp`, the hook runs
+LangSlice itself must be installed first (the conda environment named
+`langslice`, [install guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)). Claude Code must then find `langslice` on PATH: the MCP server runs `langslice mcp`, the hook runs
 `langslice`, and the skills run `langslice job`.
 The Claude desktop app reads PATH from the login shell (`$SHELL -ilc`) on macOS and
 Linux, and from the user and system environment variables on Windows.
