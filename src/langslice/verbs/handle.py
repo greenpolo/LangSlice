@@ -55,6 +55,18 @@ logger = logging.getLogger(__name__)
 OPEN_MAX_VIEW_EDGE = 1 << 15
 DEFAULT_ATLAS_OPACITY = 0.5
 Warp = Literal["applied", "none"]
+LOOK_DEFAULTS: dict[str, JsonValue] = {
+    "positions_mm": [],
+    "images": [],
+    "atlas_layers": [],
+    "atlas_opacity": DEFAULT_ATLAS_OPACITY,
+    "warp": "applied",
+    "depth": OVERLAY_DEPTH,
+    "cutting_angles": None,
+    "zoom": [],
+    "region": "",
+}
+"""``look``'s arguments left at these are not passed on: a mode refuses one it does not take."""
 SectionName = str | Section
 T = TypeVar("T")
 
@@ -69,17 +81,15 @@ class CuttingAngles(TypedDict, total=False):
 
 @dataclass(frozen=True, kw_only=True)
 class Reply:
-    """A tool's answer. ``pictures`` are the pictures it drew, each saved
-    (:class:`~langslice.job.picture.Picture`: ``path`` the file to open, ``number`` what
-    ``set_landmarks`` names, ``image``, ``caption``)."""
+    """A tool's answer: the pictures it drew, each saved (``path`` the file to open, ``number``
+    what ``set_landmarks`` names, ``image``, ``caption``)."""
 
     pictures: tuple[Picture, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class LookReply(Reply):
-    """``look``'s answer: the pictures, those left out (MCP shows at most four) and the
-    sections that could not be drawn."""
+    """``look``'s answer: the pictures, those left out (MCP shows four) and the failures."""
 
     not_shown: tuple[NotShown, ...] = ()
     render_failed: tuple[dict[str, str], ...] = ()
@@ -88,9 +98,8 @@ class LookReply(Reply):
 
 @dataclass(frozen=True, kw_only=True)
 class StatusReply(Reply):
-    """``status``'s answer: one row per section in stack order, the cutting angles (or
-    ``"per section"``), the filenames after each interval break and the raw channels (one list,
-    or each section's)."""
+    """``status``'s answer: a row per section in stack order, the cutting angles (or ``"per
+    section"``), the sections after each interval break and the raw channels."""
 
     rows: tuple[StatusRow, ...]
     cutting_angles_deg: Angles | Literal["per section"]
@@ -109,8 +118,7 @@ class ReviewReply(Reply):
 
 @dataclass(frozen=True, kw_only=True)
 class Shown(Reply, Generic[T]):
-    """A landmark tool's answer: what it did (``result``), its pictures, and why they could not
-    be drawn."""
+    """A landmark tool's answer: what it did, its pictures, and why they could not be drawn."""
 
     result: T
     render_failed: str = ""
@@ -239,8 +247,8 @@ class JobHandle:
         return tool_call(self.job, self.door, name, ids, arguments)
 
     def _edge(self, resolution: int) -> tuple[int | None, str]:
-        """The long edge *resolution* asks for (0: None, the default size) held to the door's
-        largest picture, and the reply's note when it was clamped."""
+        """The long edge *resolution* asks for (0: None, the default) held to the door's
+        largest picture, and the note when it was clamped."""
         if not resolution:
             return None, ""
         try:
@@ -254,7 +262,6 @@ class JobHandle:
     def _saved(
         self, entries: Sequence[ShownPicture], images: Sequence[Image.Image]
     ) -> tuple[Picture, ...]:
-        """The saved pictures *entries* number, with the *images* drawn for them."""
         return tuple(
             saved_picture(self.job, entry.number, image=image, caption=entry.caption)
             for entry, image in zip(entries, images, strict=False)
@@ -310,61 +317,46 @@ class JobHandle:
         from langslice.job.looking.look import look_pictures, look_requests
 
         names = [_name(section) for section in sections]
-        given: dict[str, object] = {
-            "mode": mode,
-            "sections": list(names),
+        given: dict[str, JsonValue] = {
             "positions_mm": [float(value) for value in positions_mm],
             "images": [str(name) for name in images],
             "atlas_layers": [str(name) for name in atlas_layers],
             "atlas_opacity": atlas_opacity,
             "warp": warp,
-            "resolution": resolution,
             "depth": depth,
             "cutting_angles": None if cutting_angles is None else dict(cutting_angles),
             "zoom": [float(value) for value in zoom],
             "region": region.strip(),
         }
+        logged = {"mode": mode, "sections": list(names), **given, "resolution": resolution}
         every = not names and mode != "atlas"
-        with self._call("look", self._every() if every else names, given) as call:
+        with self._call("look", self._every() if every else names, logged) as call:
             edge, note = self._edge(resolution)
-            asked: dict[str, Any] = {
-                "positions_mm": tuple(float(value) for value in positions_mm),
-                "images": tuple(images),
-                "atlas_layers": tuple(atlas_layers),
-                "atlas_opacity": atlas_opacity,
-                "warp": warp,
-                "depth": depth,
-                "cutting_angles": self._angles(cutting_angles),
-                "zoom": tuple(float(value) for value in zoom),
-                "region": region.strip(),
+            fields: dict[str, object] = {
+                key: value
+                for key, value in given.items()
+                if value != LOOK_DEFAULTS[key] and key != "cutting_angles"
             }
-            unset: dict[str, Any] = {
-                "positions_mm": (),
-                "images": (),
-                "atlas_layers": (),
-                "atlas_opacity": DEFAULT_ATLAS_OPACITY,
-                "warp": "applied",
-                "depth": OVERLAY_DEPTH,
-                "cutting_angles": None,
-                "zoom": (),
-                "region": "",
-            }
-            fields = {key: value for key, value in asked.items() if value != unset[key]}
+            if cutting_angles:
+                pitch, yaw = self.job.state.view_angles
+                try:
+                    pitch = float(cutting_angles.get("pitch_deg", pitch))
+                    yaw = float(cutting_angles.get("yaw_deg", yaw))
+                except (TypeError, ValueError):
+                    raise RefusedError(
+                        "cutting_angles takes numbers pitch_deg and yaw_deg."
+                    ) from None
+                fields["cutting_angles"] = (pitch, yaw)
             requests = look_requests(self.job, mode, names, {**fields, "long_edge": edge})
             recipe: dict[str, JsonValue] = {"mode": mode, "sections": list(names)}
-            if positions_mm:
-                recipe["positions_mm"] = [float(value) for value in positions_mm]
-            if zoom:
-                recipe["zoom"] = [float(value) for value in zoom]
-            if region.strip():
-                recipe["region"] = region.strip()
+            recipe |= {key: given[key] for key in ("positions_mm", "zoom", "region") if given[key]}
             looked = look_pictures(
                 self.job,
                 self.workspace,
                 requests,
                 recipe,
-                zoom=fields.get("zoom", ()),
-                region=fields.get("region", ""),
+                zoom=[float(value) for value in zoom],
+                region=region.strip(),
             )
             pictures = self._saved(looked.entries, looked.pictures)
             call.shown(pictures)
@@ -374,15 +366,6 @@ class JobHandle:
                 render_failed=tuple(looked.failed),
                 resolution_note=note,
             )
-
-    def _angles(self, given: CuttingAngles | None) -> tuple[float, float] | None:
-        if not given:
-            return None
-        pitch, yaw = self.job.state.view_angles
-        try:
-            return float(given.get("pitch_deg", pitch)), float(given.get("yaw_deg", yaw))
-        except (TypeError, ValueError):
-            raise RefusedError("cutting_angles takes numbers pitch_deg and yaw_deg.") from None
 
     def status(self) -> StatusReply:
         """Return stack state (sections, transforms, deformations, damage, raw channels,
