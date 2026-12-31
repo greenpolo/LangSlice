@@ -82,11 +82,15 @@ def window_fixed(inputs: RegistrationInputs) -> RegistrationInputs:
     return replace(inputs, fixed=inputs.fixed.with_array(_stacked(layers)))
 
 
-def stain(sections: Any, *, edges: bool = True, spacing_um: float = 20.0) -> tuple[Preprocess, ...]:
-    """The sections equalized by CLAHE, with their intensities on 0..1, resampled to
-    *spacing_um*, with an edge channel, at their brain size."""
+def stain(
+    sections: Any, *, edges: bool = True, spacing_um: float = 20.0, equalize: bool = False
+) -> tuple[Preprocess, ...]:
+    """The sections with their intensities on 0..1, resampled to *spacing_um*, with an edge
+    channel, at their brain size; with *equalize*, the fixed image through CLAHE first, as the
+    opening image of real tissue was."""
     scale = _scale(sections)
-    steps = (equalize_fixed, scale_moving, ResampleToSpacing(spacing_um * scale), window_fixed)
+    steps = (scale_moving, ResampleToSpacing(spacing_um * scale), window_fixed)
+    steps = (equalize_fixed, *steps) if equalize else steps
     return (*steps, EdgeChannel(EDGE_SIGMA_UM * scale)) if edges else steps
 
 
@@ -96,11 +100,13 @@ def elastix(
     transform: str = "affine",
     parameters: Mapping[str, Any] | None = None,
     edges: bool = True,
+    equalize: bool = False,
     **slots: Any,
 ) -> Any:
-    """The Elastix affine on the resampled sections."""
+    """The Elastix affine on the resampled sections (*equalize*: as :func:`stain`)."""
     method = ElastixAffineRegistration(transform=transform, parameters=parameters)
-    return engines.register(sections, method, preprocess=stain(sections, edges=edges), **slots)
+    prep = stain(sections, edges=edges, equalize=equalize)
+    return engines.register(sections, method, preprocess=prep, **slots)
 
 
 def fireants(sections: Any, *, coarse: bool = True, **slots: Any) -> Any:

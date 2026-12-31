@@ -56,7 +56,7 @@ def medians(job: Any, registrations: Any) -> list[float]:
 
 
 def test_an_affine_fit_from_allens_plane_lands_near_allens_alignment(job: Any) -> None:
-    found = medians(job, elastix(list(job.sections)))
+    found = medians(job, elastix(list(job.sections), equalize=True))
     assert max(found) < REACHED.worst_plate_um
     assert float(np.median(found)) < REACHED.middle_plate_um
 
@@ -72,7 +72,7 @@ def test_a_plate_fits_its_own_plane_better_than_planes_away(job: Any) -> None:
                 plate.position_mm + AWAY_MM,
             )
         ]
-        made = [elastix(section, at=plane) for plane in planes]
+        made = [elastix(section, at=plane, equalize=True) for plane in planes]
         assert all(len(one) == 1 and not one.failed for one in made), made
         before, own, after = (error_um(job, plate, one[0])["median_um"] for one in made)
         assert own < before and own < after, (plate.name, before, own, after)
