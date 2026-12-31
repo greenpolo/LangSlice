@@ -10,14 +10,17 @@ import shutil
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import IO, Any, TypeVar
+from typing import IO, Any, TypeAlias, TypeVar
 
 Result = TypeVar("Result")
 
 RETRY_S = 1.0
 RETRY_POLL_S = 0.02
+FILE_PERMISSIONS = 0o644
+
+Json: TypeAlias = None | bool | int | float | str | Sequence["Json"] | Mapping[str, "Json"]
 
 
 def retried(operation: Callable[[], Result]) -> Result:
@@ -39,9 +42,7 @@ def replace_file(source: str | os.PathLike[str], target: str | os.PathLike[str])
 
 
 @contextlib.contextmanager
-def atomic_file(
-    path: str | os.PathLike[str], mode: str = "wb", *, permissions: int = 0o644
-) -> Iterator[IO[Any]]:
+def atomic_file(path: str | os.PathLike[str], mode: str = "wb") -> Iterator[IO[Any]]:
     """Write *path* through a uniquely named temporary file and a rename.
 
     Two writers never share a temporary and a reader never sees half a file. The file is replaced
@@ -58,7 +59,7 @@ def atomic_file(
             handle = os.fdopen(fd, mode, encoding="utf-8", newline="\n")
         with handle:
             yield handle
-        os.chmod(tmp_path, permissions)
+        os.chmod(tmp_path, FILE_PERMISSIONS)
         replace_file(tmp_path, path)
     except BaseException:
         if os.path.exists(tmp_path):
@@ -68,22 +69,20 @@ def atomic_file(
 
 def write_json_atomic(
     path: str | os.PathLike[str],
-    data: Any,
+    data: Json,
     *,
     indent: int | None = 2,
-    allow_nan: bool = True,
-    permissions: int = 0o644,
 ) -> None:
-    """Write *data* as JSON to *path* (:func:`atomic_file`); ``allow_nan=False`` refuses NaN.
+    """Write *data* as JSON to *path* (:func:`atomic_file`).
 
     Compact JSON is encoded whole with ``json.dumps``, which runs the C encoder (``json.dump``
     streams through the pure-Python one, several times slower on a large document).
     """
-    with atomic_file(path, "w", permissions=permissions) as handle:
+    with atomic_file(path, "w") as handle:
         if indent is None:
-            handle.write(json.dumps(data, separators=(",", ":"), allow_nan=allow_nan))
+            handle.write(json.dumps(data, separators=(",", ":")))
         else:
-            json.dump(data, handle, indent=indent, allow_nan=allow_nan)
+            json.dump(data, handle, indent=indent)
 
 
 def remove_tree(path: str | os.PathLike[str]) -> None:

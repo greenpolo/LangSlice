@@ -37,7 +37,6 @@ from langslice.verbs.events import EventLog, plain, reply_status, target_ids
 from langslice.verbs.export_maps import export_maps
 from langslice.verbs.landmark_triangulation import landmark_triangulation
 from langslice.verbs.look import look
-from langslice.verbs.machine import machine
 from langslice.verbs.mark_damage import mark_damage
 from langslice.verbs.review_comments import review_comments
 from langslice.verbs.set_landmarks import set_landmarks
@@ -102,7 +101,6 @@ TOOLS: dict[str, Tool] = {
         Tool(look),
         Tool(zoom),
         Tool(status),
-        Tool(machine),
         Tool(review_comments),
         Tool(mark_damage, writes=True),
         Tool(set_landmarks, writes=True),
@@ -151,7 +149,7 @@ class Tools:
             if not self.answers:
                 raise
             logger.exception("Tool %s failed", name)
-            return RefusedError.from_exception(error).payload()
+            return RefusedError(f"{type(error).__name__}: {error}").payload()
 
     def _holding(self, tool: Tool) -> contextlib.AbstractContextManager[object]:
         """The job held as *tool* needs it: a long tool waits for writes in progress and then
@@ -184,7 +182,7 @@ class Tools:
             with captured() as saved:
                 reply = self._drawn(tool, given)
         except Exception as error:
-            crash = RefusedError.from_exception(error).payload()
+            crash = RefusedError(f"{type(error).__name__}: {error}").payload()
             self._notify({"kind": "tool_end", **fields, "failed": True, "response": crash})
             raise
         response = plain(reply)

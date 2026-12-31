@@ -370,7 +370,7 @@ def _warped(state: Stack) -> list[str]:
 
 def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
     """Give DMC's frame of the job's atlas and plane."""
-    context = atlas_space_context(cast("object", workspace.atlas))
+    context = atlas_space_context(workspace.atlas)
     try:
         return dmc_frame(
             context.atlas_name,

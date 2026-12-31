@@ -22,7 +22,7 @@ its names listed in `langslice.LIBRARY`).
 | `engines` | Every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`deepslice_fit/`, `spomialign_fit/`); what they share beside them, one module each (`stain.py`, `blocks.py`, `pixels.py`, ...) |
 | `job` | The `Job` and its folder: checkpoint, inputs, submit and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, QuPath, `registration.json`), imports (`imports/`: registrations made elsewhere, QuPath projects) and the slides converted when images are added (`converting.py`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
 | `core` | The science and the stack's shapes: the stack and section state and the stored deformation records (`stack/`), geometry with the transform and field arithmetic (`geometry/`), atlas access (`atlas/`), the section files and images (`sections/`, the slide readers and the OME-TIFF writer in `slides.py`), pictures, maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
-| `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts, a sample of what the machine is doing and file writes; imports nothing of LangSlice's |
+| `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts and file writes; imports nothing of LangSlice's |
 
 `runtime`, `core`, `job` and `engines` import no MCP SDK.
 
@@ -56,9 +56,8 @@ decodes nothing.
 
 A workspace keeps in memory the working copies it read last and the channel
 planes it read last (`source_cache`, `channel_cache`), each within a sixteenth
-of this process's share of the machine's memory (`KeptImages`; the share is the
-memory divided among the LangSlice processes that keep caches, 16 GB when the
-system does not say how much it has). The one read last is always kept, and a
+of the memory free when one is added (`KeptImages`; 16 GB when the system does
+not say how much is free). The one read last is always kept, and a
 section dropped is read from its file again. The window keeps eight of each.
 
 `verbs/tools.py` lists the tools (`TOOLS`), what each writes, the ones MCP

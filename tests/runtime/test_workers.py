@@ -17,8 +17,9 @@ from langslice.runtime.processes import process_alive
 UNGUARDED = """
 print("script ran")
 from langslice.runtime import executor
-print(executor.map(abs, [-1, -2, -3, -4, -5, -6], processes=True))
-print(executor.map(abs, [-7, -8], keep="test"))
+with executor.WorkerPool(6) as pool:
+    print(list(pool.map(abs, [-1, -2, -3, -4, -5, -6])))
+print([executor.run(abs, number, keep="test") for number in (-7, -8)])
 """
 
 
@@ -75,8 +76,3 @@ def test_a_task_that_cannot_be_pickled_fails_alone_and_the_worker_lives_on() -> 
         with pytest.raises(TypeError, match="could not be sent to a worker"):
             pool.submit(abs, threading.Lock()).result()
         assert pool.submit(abs, -5).result(timeout=60) == 5
-
-
-def test_tasks_sent_one_after_another_stay_in_one_worker() -> None:
-    with WorkerPool(3) as pool:
-        assert len({pool.submit(os.getpid).result(timeout=60) for _ in range(6)}) == 1
