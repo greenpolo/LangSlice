@@ -108,10 +108,9 @@ def with_registration(
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
 ) -> tuple[JobSpec, dict[str, Any]]:
-    """*spec* with the linear registration in the file *registration* (QuickNII/VisuAlign
-    JSON or XML, DeepSlice CSV/JSON/XML, a LangSlice ``registration.json``) as its supplied
-    inputs, and the import report (sections placed, what did not match, refusals, ``warnings``,
-    each also said through *emit*).
+    """*spec* with the linear registration in the file *registration* (the QuickNII,
+    VisuAlign or DeepSlice JSON) as its supplied inputs, and the import report (sections
+    placed, what did not match, refusals, ``warnings``, each also said through *emit*).
 
     The file's inputs replace those *spec* holds. ``ValueError`` when its entries cannot be
     matched one to one, or when no section could be placed.

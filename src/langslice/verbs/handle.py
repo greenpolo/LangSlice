@@ -417,9 +417,8 @@ def create_job(
     (:func:`langslice.job.settings.spec.default_tasks`, the rule of every
     door; the spec is made by :meth:`JobSpec.make`).
 
-    Or *registration*: a linear registration made elsewhere (a QuickNII or
-    VisuAlign JSON/XML, a DeepSlice CSV/JSON/XML, a LangSlice
-    ``registration.json``), imported as every section's position, cutting
+    Or *registration*: a linear registration made elsewhere (the QuickNII,
+    VisuAlign or DeepSlice JSON), imported as every section's position, cutting
     angles, orientation and transform (``langslice.verbs.jobs.with_registration``; not
     with *positions*, *transforms*, *angles* or *orientation*; VisuAlign
     markers are not imported). *tasks* None is then ``["nonlinear"]``: the

@@ -130,8 +130,8 @@ class ProjectCells(Strict):
 class ProjectBrain(Strict):
     """One brain: its image files in section order, and what differs from the project.
 
-    ``registration`` is a file to start this brain from (QuickNII, VisuAlign,
-    DeepSlice or LangSlice's own); ``stain`` and ``notes`` reach its agent as
+    ``registration`` is a file to start this brain from (the QuickNII,
+    VisuAlign or DeepSlice JSON); ``stain`` and ``notes`` reach its agent as
     facts about the brain; ``cells`` are its cell maps, one per channel.
     """
 

@@ -99,8 +99,8 @@ def status_rows(state: Stack) -> list[dict[str, Any]]:
     regions (``damaged``: it has some); a ``damage_note`` may stand alone. When
     the sections' cutting angles differ, each row also carries its own
     ``cutting_angles_deg``. A section with landmark pairs carries
-    ``landmarks``: their ``total``, ``pending`` (not in the landmark warp
-    applied now) and ``stale`` (placed against another atlas plane) counts. A
+    ``landmarks``: their ``total`` and ``stale`` (placed against another atlas
+    plane) counts. A
     section with layers carries ``layers`` (name, kind, frame and tool of each).
     """
     from langslice.core.geometry.landmarks import landmark_counts

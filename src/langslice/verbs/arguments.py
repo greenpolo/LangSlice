@@ -43,9 +43,8 @@ class LandmarkPoint(TypedDict, total=False):
 
 @with_config(ConfigDict(extra="forbid"))
 class LandmarkPair(TypedDict, total=False):
-    """New pair or partial endpoint update of a stable pair ID."""
+    """One pair of the section's list: its atlas and section endpoints."""
 
-    id: str
     atlas: LandmarkPoint
     section: LandmarkPoint
 

@@ -45,12 +45,10 @@ def test_set_landmarks_replaces_the_whole_list_and_answers_with_it_not_the_table
         assert one["written"] and len(one["landmarks"]) == 1
         listing = job.set_landmarks(section=SECTION, view=False)
         assert not listing["written"] and len(listing["landmarks"]) == 1
-        for refused_call in (
-            {"pairs": [{"id": "L1", **pair(*ENDS[0])}]},
-            {"delete": ["L1"]},
-        ):
-            with refused("whole list"):
-                job.set_landmarks(section=SECTION, view=False, **refused_call)
+        with refused(r"Unknown key\(s\) in pairs\[0\]: id"):
+            job.set_landmarks(section=SECTION, pairs=[{"id": "L1", **pair(*ENDS[0])}], view=False)
+        with refused("whole list"):
+            job.set_landmarks(section=SECTION, delete=["L1"], view=False)
         cleared = job.set_landmarks(section=SECTION, delete=["all"], view=False)
         assert cleared["written"] and cleared["landmarks"] == []
 

@@ -23,12 +23,13 @@ def set_landmarks(
     view: bool = True,
     resolution: int = 0,
 ) -> dict[str, Any]:
-    """Add, update, or delete corresponding landmark pairs for a section. Does not apply a warp.
+    """Set a section's corresponding landmark pairs: *pairs* is its whole list and replaces the
+    pairs it had. Does not apply a warp.
 
-    Rules: at most 4 pairs per call with view=true; landmark_triangulation needs at least 3
-    pairs in all; an atlas endpoint must lie inside the atlas outline (not on blank ground) and
-    a section endpoint on the section's tissue, both read on the picture they are drawn on. The
-    reply lists only the pairs this call changed, with a count of all.
+    Rules: at most 4 pairs with view=true; landmark_triangulation needs at least 3 pairs; an
+    atlas endpoint must lie inside the atlas outline (not on blank ground) and a section
+    endpoint on the section's tissue, both read on the picture they are drawn on. The pairs
+    take the ids L1, L2, ... in list order, and the reply lists them all.
 
     Endpoints are x,y px from whole-picture top-left (including panel offsets; no fractions). On
     a zoom, use grid numbers (whole-picture px), naming zoom or whole picture. Or give
@@ -43,9 +44,9 @@ def set_landmarks(
 
     Args:
       section: Filename.
-      pairs: New pairs omit id; updates include id and any changed endpoint. Max 4 with
+      pairs: Every pair of the section, each its atlas and section endpoints. Max 4 with
         view=true.
-      delete: Pair IDs, or ["all"].
+      delete: ["all"] to clear the pairs.
       view: Show atlas template / preprocessed crops per edited pair.
       resolution: Long edge px (0=default).
     """
@@ -55,8 +56,7 @@ def set_landmarks(
             f"You sent {len(pairs)} pairs with view true, and a call draws one "
             "picture per pair for at most four. Nothing was written. Send "
             f"the same {len(pairs)} pairs again with view false (no pair "
-            "pictures; the pairs are listed in the reply), or send them in "
-            "calls of four or fewer.",
+            "pictures; the pairs are listed in the reply).",
         )
     edited = edited_landmarks(
         job, workspace, section, cast("Sequence[dict[str, Any]]", pairs), delete
