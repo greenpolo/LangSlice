@@ -132,7 +132,7 @@ def turn(resource: Resource, n: int = 1) -> Generator[Turn, None, None]:
                 time.sleep(SLOT_POLL_S)
         if resource == "gpu":
             _wait_for_memory(total, taken)
-    token = _HELD.set(_HELD.get() | {resource})
+    token = _HELD.set(_HELD.get() | frozenset((resource,)))
     try:
         yield Turn(slots=len(taken), waited_s=time.perf_counter() - started)
     finally:
