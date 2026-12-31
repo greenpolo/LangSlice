@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import break_ids, normalize_to_atlas_order
-from langslice.job.library_patch import write_library_patch
+from langslice.job.library_copy import write_library_patch
 from langslice.job.refusal import named_sections
 
 if TYPE_CHECKING:

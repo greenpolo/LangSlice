@@ -1,18 +1,19 @@
-"""A registering agent's own copy of LangSlice's library.
+"""A registering agent's own copy of LangSlice's library, and its diff written at submit.
 
 Every agent a launch starts gets a full, editable copy of the library, made from the release
 LangSlice runs from: ``<the agent's own folder>/library/langslice/``. The copy holds whole
 subpackages (:data:`COPIED`) and the package's own files; its ``__init__.py`` ends by adding the
 release's package folder to ``__path__``, so the subpackages it lacks (the doors, the runtime)
 load from the release. An agent's edits stay in its copy: another agent's copy and a later
-launch start from the release again.
+launch start from the release again. At submit, ``logs/library.patch`` holds what the agent
+changed.
 """
 
 from __future__ import annotations
 
-import functools
-import hashlib
+import difflib
 import json
+import logging
 import os
 import shutil
 from pathlib import Path
@@ -30,7 +31,10 @@ ENV_VARIABLE = "LANGSLICE_LIBRARY"
 """Names the copy's parent folder in the agent's Python and the processes it starts."""
 RECORD_FILE = "library_copy.json"
 """In a brain's ``logs/``: the copy of the agent last launched on the brain."""
+PATCH_NAME = "library.patch"
 SKIPPED = shutil.ignore_patterns("__pycache__", "*.pyc")
+
+logger = logging.getLogger(__name__)
 
 
 def release_folder() -> Path:
@@ -67,44 +71,6 @@ def make_copy(own: str | os.PathLike[str]) -> Path:
     return package
 
 
-def copy_hash(parent: str | os.PathLike[str]) -> str:
-    """SHA-256 of the copy in *parent*: each file's path within it and its bytes, bytecode left
-    out. Files are read again only when a name, size or time changed, since every write of a job
-    records it."""
-    package = Path(parent) / PACKAGE
-    files = sorted(
-        path
-        for path in package.rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-    )
-    stats = [(path, path.stat()) for path in files]
-    seen = tuple(
-        (path.relative_to(package).as_posix(), held.st_size, held.st_mtime_ns)
-        for path, held in stats
-    )
-    return _hashed(str(package), seen)
-
-
-@functools.lru_cache(maxsize=8)
-def _hashed(package: str, seen: tuple[tuple[str, int, int], ...]) -> str:
-    digest = hashlib.sha256()
-    for name, _size, _time in seen:
-        digest.update(name.encode())
-        digest.update(b"\0")
-        digest.update((Path(package) / name).read_bytes())
-        digest.update(b"\0")
-    return digest.hexdigest()
-
-
-def provenance(job_folder: str | os.PathLike[str]) -> dict[str, str]:
-    """What a job's provenance adds for the copy its agent works with: its folder and
-    ``library_copy_hash``; nothing when the job names no copy."""
-    parent = recorded_copy(job_folder)
-    if parent is None:
-        return {}
-    return {"library_copy": str(parent / PACKAGE), "library_copy_hash": copy_hash(parent)}
-
-
 def record_copy(job_folder: str | os.PathLike[str], parent: str | os.PathLike[str]) -> None:
     """Note in the brain's job folder which copy its agent works with."""
     path = Path(job_folder) / LOGS_DIR / RECORD_FILE
@@ -120,3 +86,61 @@ def recorded_copy(job_folder: str | os.PathLike[str]) -> Path | None:
     except (OSError, ValueError, KeyError, TypeError):
         return None
     return parent if (parent / PACKAGE / "__init__.py").is_file() else None
+
+
+def _files_under(root: Path) -> dict[str, Path]:
+    found: dict[str, Path] = {}
+    for name in COPIED:
+        base = root / name
+        if base.is_dir():
+            for path in sorted(base.rglob("*")):
+                if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
+                    found[path.relative_to(root).as_posix()] = path
+    return found
+
+
+def _lines_of(path: Path | None) -> list[str]:
+    if path is None:
+        return []
+    return path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+
+
+def library_patch(copy: Path, release: Path) -> str:
+    """A unified diff of every file under *copy*'s subpackages against *release*'s; a last line
+    without a newline is marked as git marks it, so the patch applies."""
+    mine = _files_under(copy)
+    theirs = _files_under(release)
+    parts: list[str] = []
+    for name in sorted(set(mine) | set(theirs)):
+        old, new = _lines_of(theirs.get(name)), _lines_of(mine.get(name))
+        if old == new:
+            continue
+        for line in difflib.unified_diff(
+            old,
+            new,
+            fromfile="/dev/null" if name not in theirs else f"a/langslice/{name}",
+            tofile="/dev/null" if name not in mine else f"b/langslice/{name}",
+        ):
+            parts.append(line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n")
+    return "".join(parts)
+
+
+def write_library_patch(logs_dir: Path, job_folder: Path | None = None) -> Path | None:
+    """Write ``library.patch`` in *logs_dir* when the run has an agent's copy: the one
+    ``LANGSLICE_LIBRARY`` names, else the one recorded for *job_folder* at launch (a submit
+    through the MCP server, which runs the release). Never raises."""
+    folder = os.environ.get(ENV_VARIABLE)
+    if not folder and job_folder is not None:
+        recorded = recorded_copy(job_folder)
+        folder = str(recorded) if recorded is not None else None
+    if not folder:
+        return None
+    try:
+        text = library_patch(Path(folder) / PACKAGE, release_folder())
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        target = logs_dir / PATCH_NAME
+        target.write_text(text, encoding="utf-8")
+    except OSError:
+        logger.warning("Could not write the library patch at submit", exc_info=True)
+        return None
+    return target

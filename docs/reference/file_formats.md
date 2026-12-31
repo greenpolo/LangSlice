@@ -232,7 +232,7 @@ Written atomically from the state at submit and by `export_maps` (the
 |---|---|
 | `format_version` | 1 |
 | `written_by` | the LangSlice version |
-| `source` | the code that wrote it: `version`, `commit` (the git commit of the LangSlice checkout, null for an installed package) and `uncommitted_changes` (whether that checkout had uncommitted edits to tracked files), read once per process; when the brain's agent was launched with its own copy of the library (`logs/library_copy.json` names it), also `library_copy` (the copy's folder) and `library_copy_hash` (SHA-256 of the copy's files as they are now) |
+| `source` | the code that wrote it: `version`, `commit` (the git commit of the LangSlice checkout, null for an installed package) and `uncommitted_changes` (whether that checkout had uncommitted edits to tracked files), read once per process |
 | `note`, `convention` | what the file is; the conventions above, in words |
 | `atlas` | `name`, `version`, `orientation`, `shape` (voxels per axis), `resolution_um` (per axis) |
 | `plane` | `coronal`, `sagittal` or `horizontal` |
