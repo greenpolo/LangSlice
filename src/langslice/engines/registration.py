@@ -174,7 +174,7 @@ def _fixed_mask(value: Mask, section: Section) -> Image | None:
     return Image.from_spacing(mask_weights(value, section), (step, step))
 
 
-def _moving_mask(value: Mask, section: Section, damage: bool) -> Image | None:
+def _moving_mask(value: object, section: Section, damage: bool) -> Image | None:
     """A native plane array as an ``Image``, times 0 on the marked damage with *damage*."""
     from langslice.job.atlas import Atlas
     from langslice.job.masks import damage_margin_um, damage_mask
@@ -182,24 +182,27 @@ def _moving_mask(value: Mask, section: Section, damage: bool) -> Image | None:
     native = Atlas(section.reach.run, section.reach.records).reslice(
         section.slice_plane, "annotation"
     )
-    if isinstance(value, np.ndarray):
-        if value.shape[:2] != native.shape[:2]:
-            raise RefusedError(
-                f"moving_mask is a bool array on the native plane {native.shape[:2]} or an Image"
-            )
-        value = native.with_array(np.asarray(value, np.float32))
+    mask: Image | None
+    if value is None or isinstance(value, Image):
+        mask = value
+    elif isinstance(value, np.ndarray) and value.shape[:2] == native.shape[:2]:
+        mask = native.with_array(np.asarray(value, np.float32))
+    else:
+        raise RefusedError(
+            f"moving_mask is a bool array on the native plane {native.shape[:2]} or an Image"
+        )
     if not damage or not section.damaged_regions:
-        return value
+        return mask
     margin = damage_margin_um(section)
     kept = native.with_array((~damage_mask(section, margin_um=margin)).astype(np.float32))
-    if value is None:
+    if mask is None:
         return kept
-    if value.shape == kept.shape and np.allclose(value.affine, kept.affine):
-        on_value = np.asarray(kept.array, np.float32)
+    if mask.shape == kept.shape and np.allclose(mask.affine, kept.affine):
+        on_mask = np.asarray(kept.array, np.float32)
     else:
-        points = value.index_to_physical(value.index_grid())
-        on_value = np.asarray(kept.values_at(points, order=0, fill=1.0), np.float32)
-    return value.with_array(np.asarray(value.array, np.float32) * on_value)
+        points = mask.index_to_physical(mask.index_grid())
+        on_mask = np.asarray(kept.values_at(points, order=0, fill=1.0), np.float32)
+    return mask.with_array(np.asarray(mask.array, np.float32) * on_mask)
 
 
 def _result(answer: object, runtime_s: float) -> RegistrationResult | Transform | None:

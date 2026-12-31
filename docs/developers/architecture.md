@@ -91,8 +91,8 @@ call a script makes (`langslice.engines.spomialign`,
 `core/stack/landmarks.py`, drawn by `core/pictures/landmarks.py`) are the one
 deformation with tools in the tool table (`set_landmarks`,
 `landmark_triangulation`); the engines are calls a script makes and writes with
-`job.write` (see `help(langslice)`). A script's context
-(`job/context.py`) writes through the same operations the tools use.
+`job.write` (see `help(langslice)`). A script's sections
+(`job/section.py`) write through the same operations the tools use.
 
 The state is `stack.json` (the stack's atlas, plane, interval breaks, notes and section
 ids) and one `sections/<name>/section.json` per section (`job/stack_files.py`), saved

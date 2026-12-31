@@ -35,8 +35,10 @@ def section_size(images: Path, name: str) -> tuple[int, int]:
 
 def cell_points(images: Path, name: str, seed: int) -> np.ndarray:
     """Cells spread over the middle of the section, in the file's pixels."""
-    size = np.asarray(section_size(images, name), dtype=np.float64)
-    return np.random.default_rng(seed).uniform(0.3 * size, 0.7 * size, (CELLS_PER_SECTION, 2))
+    width, height = section_size(images, name)
+    rng = np.random.default_rng(seed)
+    xs = rng.uniform(0.3 * width, 0.7 * width, CELLS_PER_SECTION)
+    return np.column_stack([xs, rng.uniform(0.3 * height, 0.7 * height, CELLS_PER_SECTION)])
 
 
 @pytest.mark.parametrize(

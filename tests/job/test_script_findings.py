@@ -85,4 +85,4 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         assert registration.picture().image.width > 0
         assert job.status().rows == before
     assert registration.kind == "affine" and registration.position_mm == at.position_mm
-    assert registration.transform.fit is not None
+    assert registration.note.startswith("ElastixAffineRegistration"), registration.note

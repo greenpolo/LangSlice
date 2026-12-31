@@ -39,7 +39,7 @@ dependencies = [
     "opencv-python-headless",
     "scipy",
     # A script makes its own tissue masks: the worked examples in the job
-    # folder's card (langslice.verbs.library_reference) threshold with
+    # folder's card (langslice.verbs.reference_card) threshold with
     # skimage.filters.
     "scikit-image",
     # Sets numpy's and SciPy's OpenBLAS, already loaded, to one thread when LangSlice is imported
@@ -55,8 +55,8 @@ dependencies = [
     # (langslice.job.exports.fiji).
     "roifile",
     # Windowed and pyramid-level TIFF reads (langslice.core.sections.native) go through
-    # tifffile's zarr store; a deformation record's arrays are an OME-Zarr
-    # store (langslice.core.stack.ome_warp).
+    # tifffile's zarr store; an older deformation record's arrays are an OME-Zarr
+    # store (langslice.core.stack.legacy).
     "zarr>=3",
     "itk-elastix",
     # The deformable engine (langslice.engines.fireants): FireantsSyNRegistration fits
@@ -75,7 +75,7 @@ dependencies = [
     # project file, the call log, slide conversion and the atlas cache.
     "filelock>=3.12",
     # The machine's memory and each fit's peak memory (langslice.runtime.machine,
-    # langslice.runtime.peaks).
+    # langslice.runtime.executor).
     "psutil>=6",
     # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",
