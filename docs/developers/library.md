@@ -570,7 +570,7 @@ section changed since (`STALE_INPUT`); `langslice.Registrations` is the class
 (`langslice.engines.Registrations` too). A registration that is not written is
 dropped with the script. An engine call over more than one candidate writes a
 line to standard error as each ends (flushed). A displacement field is held as
-the full map the method gave (float32); LangSlice builds the record it stores
+the full map the method gave; LangSlice builds the record it stores
 from it, with its inverse, when it is drawn or written.
 
 Before any fit, `register` estimates the call on this computer and writes the

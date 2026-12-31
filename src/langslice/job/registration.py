@@ -42,9 +42,10 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class FullMap:
     """A displacement field as a method gave it: *native_xy*, the native atlas pixel ``[x, y]``
-    under each fixed image grid pixel centre (linear placement and deformation composed, float32),
-    and what its record keeps. LangSlice builds the record it stores (the residual over the
-    linear placement and its inverse) only when the registration is drawn or written.
+    under each fixed image grid pixel centre (linear placement and deformation composed, a copy of
+    the method's array), and what its record keeps. LangSlice builds the record it stores (the
+    residual over the linear placement and its inverse) only when the registration is drawn or
+    written.
     *linear_key* and *parent_key* are the linear placement and the deformation it was made on.
     """
 
@@ -545,7 +546,7 @@ def map_registration(
     text = str(note or "").strip()
     given = to_jsonable(dict(provenance or {}), strict=True)
     full_map = FullMap(
-        native_xy=np.ascontiguousarray(array, dtype=np.float32),
+        native_xy=np.array(array),
         method=SCRIPT_CALLER,
         step={"note": text} if text else {},
         provenance={
@@ -702,7 +703,7 @@ def _read_back(item: dict[str, Any], arrays: dict[str, np.ndarray], reach: Reach
         linear = np.asarray(held["linear"], dtype=np.float64)
         weights = arrays.get(f"weights_{index}")
         full_map = FullMap(
-            native_xy=(_affine_grid(linear, width, height) + residual).astype(np.float32),
+            native_xy=_affine_grid(linear, width, height) + residual,
             method=str(held["method"]),
             step=dict(held["step"]),
             provenance=dict(held["provenance"]),
@@ -740,7 +741,8 @@ def _failure_kept(failure: Failed) -> dict[str, Any]:
 
 def _failure_read(item: dict[str, Any]) -> Failed:
     angles = item["angles"]
-    refusal = RefusedError(str(item["code"]), status=item["status"], **dict(item["facts"]))
+    code = str(item["code"])
+    refusal = RefusedError(code, status=item["status"], **dict(item["facts"]))
     return Failed(
         str(item["section"]),
         item["position_mm"],
