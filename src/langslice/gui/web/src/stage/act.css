@@ -58,22 +58,7 @@
   to { clip-path: polygon(0 0, 200% 0, 0 200%); }
 }
 
-/* On the cutting axis: a plane search sweeps the ruler; the places a look or lookup
-   asked for are marked on it. */
-.cut-sweep {
-  position: absolute; height: 18px; pointer-events: none;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--focus) 45%, transparent), transparent) no-repeat;
-  background-size: 18% 100%; animation: cut-sweep 1.8s var(--ease-in-out) infinite alternate;
-  mask: linear-gradient(transparent, #000 45%, #000 55%, transparent);
-}
-@keyframes cut-sweep { from { background-position: -20% 0; } to { background-position: 120% 0; } }
-.cut-asked {
-  position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; rotate: 45deg;
-  background: var(--focus); box-shadow: 0 0 0 2px var(--ground); pointer-events: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .cut-sweep { animation: none; }
   .tile.act-running .picture-borders, .act-glyph i, .picture-marks.reveal { animation: none; }
   .act-travel { display: none; }
 }
@@ -85,13 +70,6 @@
   box-shadow: 0 0 0 1.5px var(--focus), 0 0 18px 2px color-mix(in srgb, var(--focus) 30%, transparent);
 }
 .regions { position: absolute; inset: 0; pointer-events: none; }
-.cut-said {
-  position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; rotate: 45deg;
-  border: 1.5px solid var(--focus); background: var(--ground); pointer-events: none;
-}
-.cut-angles { position: absolute; white-space: nowrap; pointer-events: none; font-size: var(--size-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
-.cut-angles b { color: var(--focus); font-weight: var(--weight-strong); }
-.cut-thumb.named { border-color: var(--focus); opacity: 1; box-shadow: 0 0 10px color-mix(in srgb, var(--focus) 40%, transparent); }
 /* While the words name regions, the other borders step back so the named ones read. */
 .tile.has-regions .picture-borders { opacity: 0.35; transition: opacity var(--dur-enter) var(--ease-out); }
 .picture-borders { transition: opacity var(--dur-enter) var(--ease-out); }

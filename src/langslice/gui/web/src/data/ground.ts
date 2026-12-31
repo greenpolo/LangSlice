@@ -1,4 +1,4 @@
-// The slides' own ground (the strip's `ground`: the glass of the job's middle section, as
+// The slides' own ground (`jobs/<n>/ground`: the glass of the job's middle section, as
 // pictures/parts.py reads it). The window takes it for its own ground, as ABBA's
 // brightfield and darkfield modes do, so the pictures are shown as their files hold them,
 // never cut out of a ground of ours: bright glass makes the light look, dark glass the dark.

@@ -100,7 +100,7 @@ Node. How the window works is in `docs/developers/gui.md`.
   (`static/tokens.css`). Motion values live in `web/src/ui/motion.ts` and
   `tokens.css` and are the same family.
 - Pictures are read through the page's polled store (`web/src/data/run.ts`): the job
-  list every 2 s, the shown job every 300 ms, its positioning strip at most
+  list every 2 s, the shown job every 300 ms, its slide ground at most
   every 1.5 s. Projects through `web/src/data/projects.ts`: the list every
   2 s, the chosen project every 0.8 s (only its version while unchanged), its
   run every 1.5 s. Do not add a second channel.

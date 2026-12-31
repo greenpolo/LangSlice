@@ -1,6 +1,6 @@
 // The run as the window knows it, learned by polling the local server: the job list every
 // 2 s, the shown job's snapshot every 300 ms (its new items after a cursor, its tables when
-// the state moved), its strip (the axis) when the sections change. One store, read by the
+// the state moved), its slide ground when the sections change. One store, read by the
 // components through `useRun(select)`, each re-drawn only when what it selects changes.
 // The run's log keeps every entry in order (the agent's words and reasoning, its calls,
 // the pictures it looked at, notes) for the activity log.
@@ -8,7 +8,6 @@ import { useSyncExternalStore } from 'react';
 
 export type Row = {
   id: string;
-  order?: number;
   position_mm: number | null;
   // Who set the position: 'initial' (the job's start and spacing), 'input' or 'written'.
   position_source?: string | null;
@@ -48,15 +47,6 @@ export type Pointed = {
   region_words?: string[]; region_names?: string[];
 };
 export type Words = { kind: 'agent' | 'reasoning'; text: string; at: string; n: number; pointed?: Pointed; seenAt: number };
-export type Axis = { low: string; high: string; min_mm: number; max_mm: number };
-// The strip: the atlas thumbnails' places along the axis and each section's thumbnail key.
-export type Strip = {
-  step_mm: number;
-  atlas: { k: number; position_mm: number }[];
-  angles: string;
-  sections: { id: string; order: number; position_mm: number; position_source: string; thumb_key: string }[];
-  ground: [number, number, number];   // the slides' own glass, which the window takes for its ground
-};
 export type Progress = { sections: number; placed: number; aligned: number; warped: number; checked: number };
 export type Job = { index: number; name: string; path: string; changed_at?: number; status?: string; given?: boolean; review?: string; progress?: Progress };
 // A review comment: its box as [x0, y0, x1, y1] fractions of the section's picture as
@@ -74,7 +64,7 @@ export type RunState = {
   jobs: Job[] | null;
   home: string;              // the home folder, which the window writes ~ in paths
   job: number | null;
-  status: string;            // Running, Submitted, Waiting, Idle, Failed
+  status: string;            // Running, Submitted, Waiting, Idle
   sentence: string;
   model: string;
   rows: Row[];
@@ -84,16 +74,15 @@ export type RunState = {
   focusAt: number;           // when the focus last changed, on the window's clock
   calls: Call[];             // in order
   words: Words | null;       // the agent's latest words
-  axis: Axis | null;
-  strip: Strip | null;
-  unreadable: string | null; // why the job's folder cannot be read (the strip's refusal), else null
+  ground: [number, number, number] | null; // the slides' own glass, which the window takes for its ground
+  unreadable: string | null; // why the job's folder cannot be read (the ground's refusal), else null
   comments: Comment[];
   log: Entry[];              // the run so far, in order (at most LOG_MAX entries)
   seen: Seen[];              // the pictures the agent saw, in order
   header: Record<string, unknown>;
 };
 
-const SNAPSHOT_MS = 300, JOBS_MS = 2000, STRIP_MS = 1500, LOG_MAX = 4000;
+const SNAPSHOT_MS = 300, JOBS_MS = 2000, GROUND_MS = 1500, LOG_MAX = 4000;
 
 type Item = {
   kind: string; key?: string; phase?: string; name?: string; title?: string;
@@ -115,7 +104,7 @@ function seen(call: Call, shown: { number: number; sections: string[]; zoom: num
 
 let state: RunState = {
   connected: false, jobs: null, home: '', job: null, status: '', sentence: '', model: '',
-  rows: [], loaded: false, focus: null, focusCall: null, focusAt: 0, calls: [], words: null, axis: null, strip: null, unreadable: null, comments: [],
+  rows: [], loaded: false, focus: null, focusCall: null, focusAt: 0, calls: [], words: null, ground: null, unreadable: null, comments: [],
   log: [], seen: [], header: {},
 };
 const listeners = new Set<() => void>();
@@ -165,14 +154,14 @@ function select(index: number | null) {
   claims = new Map(); loose = new Map();
   set({
     job: index, status: '', sentence: '', model: '', rows: [], loaded: false, focus: null,
-    focusCall: null, focusAt: 0, calls: [], words: null, axis: null, strip: null, unreadable: null, comments: [], log: [], seen: [], header: {},
+    focusCall: null, focusAt: 0, calls: [], words: null, ground: null, unreadable: null, comments: [], log: [], seen: [], header: {},
   });
   if (index === null) return;
   const params = new URLSearchParams(location.hash.slice(1));
   params.set('job', String(index));
   history.replaceState(null, '', '#' + params.toString());
-  lastStrip = 0;
-  fetchStrip();
+  lastGround = 0;
+  fetchGround();
 }
 function pickJob(all: Job[]) {
   const jobs = allowed ? all.filter(j => allowed!.has(j.index)) : all;
@@ -308,7 +297,7 @@ function take(snap: any) {
     watch.sv = snap.state_version;
     patch.rows = Array.isArray(snap.sections) ? snap.sections : [];
     patch.loaded = true;
-    fetchStrip();
+    fetchGround();
   }
   const focus = snap.focus ? (snap.focus.sections || []) : null;
   if (JSON.stringify(focus) !== JSON.stringify(state.focus) || (snap.focus?.call ?? null) !== state.focusCall) {
@@ -342,39 +331,34 @@ function firstParagraph(text: string): string {
 
 // A job folder that could not be read is asked about again this often, so a fixed one comes back.
 const UNREADABLE_AGAIN_MS = 4000;
-let lastStrip = 0, stripTimer = 0, stripBusy = false;
-async function fetchStrip() {
+let lastGround = 0, groundTimer = 0, groundBusy = false;
+async function fetchGround() {
   const job = state.job;
-  if (job === null || stripBusy) return;
-  const wait = lastStrip + STRIP_MS - Date.now();
+  if (job === null || groundBusy) return;
+  const wait = lastGround + GROUND_MS - Date.now();
   if (wait > 0) {
-    if (!stripTimer) stripTimer = window.setTimeout(() => { stripTimer = 0; fetchStrip(); }, wait);
+    if (!groundTimer) groundTimer = window.setTimeout(() => { groundTimer = 0; fetchGround(); }, wait);
     return;
   }
-  stripBusy = true;
-  lastStrip = Date.now();
+  groundBusy = true;
+  lastGround = Date.now();
   try {
-    const r = await fetch(`jobs/${job}/strip`, { cache: 'no-store' });
+    const r = await fetch(`jobs/${job}/ground`, { cache: 'no-store' });
     if (!r.ok && r.status !== 503 && job === state.job) {
       const said = await r.json().catch(() => null);
       const why = typeof said?.error === 'string' ? said.error : `the server answered ${r.status}`;
       if (why !== state.unreadable) set({ unreadable: why });
-      if (!stripTimer) stripTimer = window.setTimeout(() => { stripTimer = 0; lastStrip = 0; fetchStrip(); }, UNREADABLE_AGAIN_MS);
+      if (!groundTimer) groundTimer = window.setTimeout(() => { groundTimer = 0; lastGround = 0; fetchGround(); }, UNREADABLE_AGAIN_MS);
     }
     if (r.ok && job === state.job) {
       const info = await r.json();
-      const a = info?.axis;
       const patch: Partial<RunState> = {};
       if (state.unreadable) patch.unreadable = null;
-      if (a && JSON.stringify(a) !== JSON.stringify(state.axis)) patch.axis = a;
-      if (info && Array.isArray(info.atlas)) {
-        const strip: Strip = { step_mm: info.step_mm, atlas: info.atlas, angles: info.angles || '', sections: info.sections || [], ground: info.ground || [0, 0, 0] };
-        if (JSON.stringify(strip) !== JSON.stringify(state.strip)) patch.strip = strip;
-      }
+      if (info && Array.isArray(info.ground) && JSON.stringify(info.ground) !== JSON.stringify(state.ground)) patch.ground = info.ground;
       if (Object.keys(patch).length) set(patch);
     }
   } catch { /* asked again when the sections change */ }
-  finally { stripBusy = false; }
+  finally { groundBusy = false; }
 }
 
 let started = false;

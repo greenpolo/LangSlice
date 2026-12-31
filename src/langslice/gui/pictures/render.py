@@ -19,7 +19,6 @@ from typing import TypeVar
 import numpy as np
 from PIL import Image
 
-from langslice.core.pictures.captions import view_angles_label
 from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.look import (
     snapshot,
@@ -31,7 +30,7 @@ from langslice.core.stack.record_store import RecordStore
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
-from langslice.gui.pictures.drawing import draw_atlas, draw_thumb, raw_channels
+from langslice.gui.pictures.drawing import draw_thumb, raw_channels
 from langslice.gui.pictures.outlines import overlay_outlines
 from langslice.gui.pictures.parts import (
     Part,
@@ -65,10 +64,6 @@ CACHE_ENTRIES = 96
 WAIT_S = 60.0
 WORKERS = 2
 KEY_DIGITS = 12
-NOMINAL_STEP_MM = 0.5
-ROUND_STEPS_MM = (0.1, 0.2, 0.25, 0.5, 1.0)
-MIN_THUMBNAILS = 12
-MAX_THUMBNAILS = 32
 KEPT_SOURCES = 8
 KEPT_PLANES = 16
 KEPT_RENDERS = 64
@@ -91,7 +86,7 @@ class RenderError(Exception):
 
 
 class UnknownSection(LookupError):
-    """A section the job does not hold, or an atlas position past the strip."""
+    """A section the job does not hold."""
 
 
 class RenderBusy(TimeoutError):
@@ -103,57 +98,12 @@ class _Superseded(Exception):
 
 
 @dataclass(frozen=True)
-class Axis:
-    """The cutting axis the strip is drawn along."""
-
-    low: str
-    high: str
-    min_mm: float
-    max_mm: float
-
-
-@dataclass(frozen=True)
-class AtlasThumb:
-    """One atlas thumbnail of the strip: its index and position."""
-
-    k: int
-    position_mm: float
-
-
-@dataclass(frozen=True)
-class StripSection:
-    """One section on the strip, in stack order."""
-
-    id: str
-    order: int
-    position_mm: float
-    position_source: str
-    render_key: str
-    thumb_key: str
-
-
-@dataclass(frozen=True)
-class Strip:
-    """The positioning strip's facts (``GET jobs/<n>/strip``)."""
-
-    axis: Axis
-    step_mm: float
-    atlas: tuple[AtlasThumb, ...]
-    angles: str
-    sections: tuple[StripSection, ...]
-    ground: tuple[int, int, int] = (0, 0, 0)
-
-
-@dataclass(frozen=True)
 class _Opened:
-    """A job read for drawing: its workspace, records and strip axis."""
+    """A job read for drawing: its workspace and records."""
 
     workspace: Workspace
     thickness_um: int | None
     store: RecordStore
-    axis: Axis
-    step_mm: float
-    positions_mm: tuple[float, ...]
     stamp: tuple[int, int] | None
 
 
@@ -195,30 +145,6 @@ def encode_cutout(picture: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def atlas_positions(min_mm: float, max_mm: float, step_mm: float) -> tuple[float, ...]:
-    """Every multiple of *step_mm* strictly inside the axis's range."""
-    first = math.floor(min_mm / step_mm + 1e-6) + 1
-    last = math.ceil(max_mm / step_mm - 1e-6) - 1
-    return tuple(round(k * step_mm, 4) for k in range(first, last + 1))
-
-
-def strip_step(min_mm: float, max_mm: float, brain_scale: float) -> float:
-    """The round spacing of the strip's atlas thumbnails nearest :data:`NOMINAL_STEP_MM` scaled."""
-    nominal = NOMINAL_STEP_MM * brain_scale
-    return min(
-        ROUND_STEPS_MM,
-        key=lambda step: _step_rank(step, min_mm, max_mm, nominal),
-    )
-
-
-def _step_rank(
-    step_mm: float, min_mm: float, max_mm: float, nominal_mm: float
-) -> tuple[int, float]:
-    count = len(atlas_positions(min_mm, max_mm, step_mm))
-    outside = max(MIN_THUMBNAILS - count, count - MAX_THUMBNAILS, 0)
-    return outside, abs(math.log(step_mm / nominal_mm))
-
-
 class JobRenderer:
     """The pictures of one watched job: *stack* returns its current stack, *executor* is the
     server's pool, *atlas_loader* loads an atlas by name (None: BrainGlobe's)."""
@@ -253,29 +179,13 @@ class JobRenderer:
         opened = self._opened
         return None if opened is None else opened.workspace.atlas
 
-    def strip(self) -> Strip:
-        """The positioning strip: the axis, the atlas thumbnails' positions and the view angles,
-        every section in stack order with its position and keys."""
+    def ground(self) -> tuple[int, int, int]:
+        """The job's slide ground (``GET jobs/<n>/ground``); black before it has a stack."""
         opened = self._open()
         state = self._stack()
-        thumbs = tuple(AtlasThumb(k, mm) for k, mm in enumerate(opened.positions_mm))
         if state is None:
-            return Strip(opened.axis, opened.step_mm, thumbs, "", ())
-        sections = tuple(
-            StripSection(
-                section.id,
-                order,
-                _rounded_mm(section.position_mm),
-                section.position_source,
-                render_key(state, section.id),
-                thumb_key(state, section.id),
-            )
-            for order, section in enumerate(state.in_order(), 1)
-        )
-        angles = state.view_angles
-        words = view_angles_label(angles, median=state.drawn_at_median(angles))
-        ground = self._ground(opened, state)
-        return Strip(opened.axis, opened.step_mm, thumbs, words.strip(), sections, ground)
+            return (0, 0, 0)
+        return self._ground(opened, state)
 
     def _ground(self, opened: _Opened, state: Stack) -> tuple[int, int, int]:
         """The job's slide ground, read once from its middle section; black when unreadable."""
@@ -350,18 +260,6 @@ class JobRenderer:
         key = ("thumb", section_id, edge, thumb_key(state, section_id))
         draw = partial(draw_thumb, opened, section, edge)
         return self._picture(key, opened, draw, current=self._still(thumb_key, section_id, key[3]))
-
-    def atlas_thumb(self, k: int, edge: int) -> bytes:
-        """A JPEG of the strip's *k*-th atlas thumbnail, framed to its anatomy, no borders."""
-        state = self._state()
-        opened = self._open()
-        if not 0 <= k < len(opened.positions_mm):
-            raise UnknownSection(f"The strip has no atlas thumbnail {k}.")
-        position_mm = opened.positions_mm[k]
-        pitch, yaw = state.view_angles
-        key = ("atlas", f"{position_mm:.4f}", edge, f"{pitch:.4f} {yaw:.4f}")
-        draw = partial(draw_atlas, opened, state, position_mm, edge)
-        return self._picture(key, opened, draw)
 
     def tiled(self, section_id: str) -> TiledSection:
         """A section's deep-zoom pyramid as the Review tab reads it."""
@@ -561,7 +459,9 @@ def _open_job(
     stamp: tuple[int, int] | None,
     atlas_loader: Callable[[str], object] | None,
 ) -> _Opened:
-    """Read *folder*'s job for drawing, opened read-only; :class:`RenderError` when unreadable."""
+    """Read *folder*'s job for drawing, opened read-only, with its atlas loaded and its slicing
+    axis read, so an atlas that cannot be used is refused here; :class:`RenderError` when
+    unreadable."""
     try:
         job = open_folder(folder, persist=False, atlas_loader=atlas_loader).job
     except (NoJob, OSError, ValueError) as exc:
@@ -570,15 +470,11 @@ def _open_job(
     assert workspace is not None
     store = RecordStore(root=layout.sections_dir, folder_of=layout.deformable_dir)
     try:
-        min_mm, max_mm = workspace.position_range
-        low, high = workspace.axis_ends
-        step_mm = strip_step(min_mm, max_mm, workspace.brain_scale)
+        _ = workspace.position_range, workspace.axis_ends, workspace.brain_scale
     except Exception as exc:
         raise RenderError(ATLAS_FAILED.format(atlas=spec.atlas, reason=exc)) from exc
-    axis = Axis(low, high, round(min_mm, 4), round(max_mm, 4))
-    positions = atlas_positions(min_mm, max_mm, step_mm)
     thickness_um = spec.position.thickness_um
-    return _Opened(workspace, thickness_um, store, axis, step_mm, positions, stamp)
+    return _Opened(workspace, thickness_um, store, stamp)
 
 
 def _drawn_tiles(opened: _Opened, state: Stack, section: SectionRecord) -> SectionTiles:
@@ -629,10 +525,6 @@ def _section(state: Stack, section_id: str) -> SectionRecord:
     if section is None:
         raise UnknownSection(f"The job has no section {section_id!r}.")
     return section
-
-
-def _rounded_mm(position_mm: float) -> float:
-    return round(position_mm, 3)
 
 
 def _stamp(path: Path) -> tuple[int, int] | None:
