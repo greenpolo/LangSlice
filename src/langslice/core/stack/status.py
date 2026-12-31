@@ -12,6 +12,7 @@ from typing import Literal, TypedDict
 from langslice.core.jsonable import JsonValue
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
+from langslice.core.stack.landmarks import landmark_counts
 from langslice.core.stack.section import INITIAL, PositionSource, SectionRecord
 from langslice.core.stack.stack import Stack
 
@@ -127,8 +128,6 @@ def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> lis
     differ, else null. ``landmarks`` counts the section's pairs (null without
     any).
     """
-    from langslice.core.geometry.landmarks import landmark_counts
-
     ordered = state.in_order()
     mixed = state.mixed_angles
     rows: list[StatusRow] = []

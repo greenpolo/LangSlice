@@ -275,7 +275,7 @@ before steps named their method has none and is read as one of these),
 `start` (`linear` or `current`), settings (`fit_section`, `fit_atlas`, `mask`,
 `smoothness_um`, and for a stain fit `metric`, `edges` and `detail`; a step
 saved before these were recorded lacks them) and regions; a landmark
-application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.write`
+application's `method` `landmark_triangulation` (settings `landmark_count`); a deformation a script wrote through the library's `job.write`
 (`help(langslice)`), `{"method": "script", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
 the section held, whose steps come first and whose records follow its own
@@ -350,7 +350,7 @@ reads. Opening a job deletes nothing. It holds:
   `section_mm_per_px`), `method`, `inverse_source`, `report`
   (`fold_fraction`, `flags` and `inverse_consistency_mm` `p99` and `max`)
   and `facts`, what the record's maker recorded (a landmark application's
-  `pairs` and `mesh`; a script's `start`, `settings`, `engine_settings`,
+  `mesh`; a script's `start`, `settings`, `engine_settings`,
   `engine_version` and its `script`).
 
 A record of format 3, saved by 0.3 (`warp.ome.zarr`, a Zarr v3 store with
@@ -856,33 +856,31 @@ as a new job's deformation. VisuAlign markers produce a warning.
 
 ## Landmarks
 
-Each section's `section.json` stores its authoritative `landmarks` object:
-`next_id` and a list of `pairs`, written whole by each `set_landmarks` write:
-the pairs take the ids `L1`, `L2`, ... in list order and `next_id` is one past
-the last (a job saved by an earlier version may hold other ids; they are read
-as they are). Every pair has an `id`,
+Each section's `section.json` stores its `landmarks` object: `next_id` and the
+list of `pairs`, written whole by each `set_landmarks` write: the pairs take
+the ids `L1`, `L2`, ... in list order and `next_id` is one past the last (a job
+saved by an earlier version may hold other ids; they are read as they are).
+Every pair has an `id`, its `atlas` and `section` endpoints as given
+(`{picture, x, y}`, or `{atlas_um, off_plane_um}` and `{file_px}`),
 `section_fraction_xy` (edge fractions of the original, unrotated, unflipped
-image) and `atlas_native_xy` (pixel centres in that section's native atlas
-plane). `plane` records atlas, plane, position and cutting angles; a pair is
-stale when it differs from the section's current plane. The endpoint records `section`
-and `atlas` include `canonical_xy`, input `picture` number, input `pixel_xy`,
-its `registration_context` and the exact saved `geometry` used to resolve it.
-Appearance does not enter the correspondence's staleness test.
+image) and `atlas_native_xy` (pixel centres in the section's native atlas
+plane). `plane` holds the `atlas`, `plane`, `position_mm` and `angles` the pair
+was placed against; a pair is stale while it differs from the section's
+plane now. Appearance does not enter the staleness test. A pair saved by an
+earlier version (endpoints with `canonical_xy`, `pixel_xy`,
+`registration_context` and `geometry`) is read into this form.
 
-A landmark application records, under its deformation's `landmark`, the
-pairs' `revision`, `pairs` (each applied pair id with a digest of its two
-endpoints) and `folds` (`area_fraction` and the pair ids of each folded
-triangle, empty when none); its record's `facts` hold the full pair set
-(`pairs`) and the `mesh` (`source_xy`, `target_xy` and `simplices`; the
-vertices are the four fixed corners, then the pairs). A 0.3 reference keeps
-these as `landmark_`-prefixed keys and may carry automatic holds
-(`landmark_holds`, `hold_count`, `automatic_holds_xy`, fold vertices named
-`~K`); they are read and the holds dropped. `baseline_key` and
-`baseline_steps` identify the registration before the current landmark
-method, whose record follows the landmark record in `records`. Consecutive landmark
-applications replace the landmark method on that baseline. Maps and exports
-consume the composed residual field through
-the same path as other applied deformations.
+A landmark application's deformation holds `landmark`: the pairs' `revision`
+and, when the mesh folds, `folds` (`area_fraction` and the pair ids of each
+folded triangle). Its record's `facts` hold the `mesh` (`source_xy`,
+`target_xy` and `simplices`; the vertices are the four fixed corners, then the
+pairs). Its last step is the landmark step and its second record, when it has
+one, is the deformation it was composed on: a later application replaces the
+landmark step on that one. A 0.3 reference keeps these as `landmark_`-prefixed
+keys and may carry automatic holds (`landmark_holds`, `hold_count`,
+`automatic_holds_xy`, fold vertices named `~K`); they are read and the holds
+dropped. Maps and exports consume the composed field through the same path as
+other applied deformations.
 
 Saved look recipes carry `frames`, one per content area of the
 picture: its `size` and `origin` in the picture's pixels, and the spaces it
@@ -893,8 +891,8 @@ oriented render, `orientation` from the render's fractions to the image
 file's, and `warp_key`, the applied deformation drawn). The matrices act on
 a content pixel `[x, y, 1]` (pixel centres at integers, the content's
 top-left pixel `(0, 0)`); they are separate from the `[row, col, 1]`
-convention of public atlas maps. `registration_context` identifies the atlas
-plane and registration drawn. Side-by-side pictures keep each frame's
+convention of public atlas maps. `registration_context` holds the atlas
+`plane` a picture of a section was drawn at. Side-by-side pictures keep each frame's
 origin.
 
 When MCP shrinks a numbered picture to fit its reply budget, the delivered

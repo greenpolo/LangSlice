@@ -13,7 +13,7 @@ import pytest
 from langslice import engines
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.affine import orientation_fractions
-from langslice.core.geometry.landmarks import section_pairs, transform
+from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusedError
 from langslice.job.registration import Registration, Registrations
 from tests.allen_slab import plane_of
@@ -154,10 +154,12 @@ def test_elastix_fits_sections_together_in_its_workers_and_matches_one_at_a_time
 
 def landmark_error(registration: Registration, record: Any) -> np.ndarray:
     gh, gw = registration.map.shape[:2]
-    pairs = section_pairs(record)
+    pairs = record.pairs
     fractions = [pair.section_fraction_xy for pair in pairs]
     ends = (
-        transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
+        AffineTransform(orientation_fractions(record.rotation_deg, record.flip)).transform_points(
+            fractions
+        )
         * np.array([gw, gh])
         - 0.5
     )
@@ -169,9 +171,11 @@ def landmark_error(registration: Registration, record: Any) -> np.ndarray:
 def _saved_pair_ends(section: Any, record: Any) -> np.ndarray:
     """The section ends of *record*'s saved pairs, fixed image grid pixels."""
     width, height = section.fixed_size
-    fractions = [pair.section_fraction_xy for pair in section_pairs(record)]
+    fractions = [pair.section_fraction_xy for pair in record.pairs]
     return (
-        transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
+        AffineTransform(orientation_fractions(record.rotation_deg, record.flip)).transform_points(
+            fractions
+        )
         * np.array([width, height])
         - 0.5
     )

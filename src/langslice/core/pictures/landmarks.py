@@ -1,22 +1,21 @@
-"""Landmark pairs drawn: the endpoints and folds layer of every picture (:class:`Landmarks`)
-and the side-by-side picture of one pair (:func:`pair_picture`)."""
+"""Landmark pairs drawn: the endpoints and folds layer of a picture (:class:`Landmarks`) and
+the side-by-side picture of one pair (:func:`pair_picture`)."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-from langslice.core.geometry.landmarks import landmark_warp, section_pairs, stale
-from langslice.core.jsonable import JsonObject
+from langslice.core.pictures.captions import caption
 from langslice.core.pictures.frame import Frame, frames_of
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import AtlasRequest, SectionRequest
 from langslice.core.pictures.sizes import picture_edge
-from langslice.core.stack.landmarks import Pair
+from langslice.core.stack.landmarks import Pair, stale
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -34,6 +33,15 @@ MERGE_PX = 12.0
 FOLD_COLOUR = "#ff2bd6"
 """The colour of a folded triangle's outline."""
 
+LABEL_MOVES = 12
+"""How many times a label covering another moves down before it is drawn where it is."""
+
+Box = tuple[float, float, float, float]
+
+
+def _overlaps(box: tuple[float, float, float, float], taken: list[Box]) -> bool:
+    return any(box[0] < t[2] and t[0] < box[2] and box[1] < t[3] and t[1] < box[3] for t in taken)
+
 
 def glyph(
     image: Image.Image,
@@ -42,48 +50,31 @@ def glyph(
     role: Role,
     *,
     old: bool = False,
-    taken: list[tuple[float, float, float, float]] | None = None,
+    taken: list[Box] | None = None,
 ) -> None:
-    """Open-centre circle (section) / diamond (atlas), dual contrast outlines.
-
-    *taken* lists the label boxes already drawn: a label that would cover one
-    is moved down until free, and its box is added.
-    """
+    """An open-centre circle (section) or diamond (atlas) with dual contrast outlines, and its
+    *label*; a label that would cover a box of *taken* moves down until free, and joins it."""
     x, y = (float(v) for v in xy)
     draw = ImageDraw.Draw(image)
-    radius = 7
+    r = 7
     for colour, width in (("black", 5), ("white", 3), ("#ffaa00" if old else "#00ffff", 1)):
         if role == "atlas":
-            draw.line(
-                [
-                    (x, y - radius),
-                    (x + radius, y),
-                    (x, y + radius),
-                    (x - radius, y),
-                    (x, y - radius),
-                ],
-                fill=colour,
-                width=width,
-            )
+            diamond = [(x, y - r), (x + r, y), (x, y + r), (x - r, y), (x, y - r)]
+            draw.line(diamond, fill=colour, width=width)
         else:
-            draw.ellipse(
-                (x - radius, y - radius, x + radius, y + radius), outline=colour, width=width
-            )
+            draw.ellipse((x - r, y - r, x + r, y + r), outline=colour, width=width)
     if not label:
         return
     text = label + (" stale" if old else "")
     top = y - 7
     box = draw.textbbox((x + 10, top), text)
-    for _ in range(12):
-        padded = (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)
-        if taken is None or not any(
-            padded[0] < t[2] and t[0] < padded[2] and padded[1] < t[3] and t[1] < padded[3]
-            for t in taken
-        ):
+    padded = (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)
+    for _ in range(LABEL_MOVES):
+        if taken is None or not _overlaps(padded, taken):
             break
         top += box[3] - box[1] + 4
         box = draw.textbbox((x + 10, top), text)
-    padded = (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)
+        padded = (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)
     if taken is not None:
         taken.append(padded)
     draw.rectangle(padded, fill="black", outline="white")
@@ -91,19 +82,14 @@ def glyph(
 
 
 def draw_folds(
-    image: Image.Image,
-    frame: Frame,
-    section: SectionRecord,
-    *,
-    warp: DeformableRecord | None = None,
+    image: Image.Image, frame: Frame, section: SectionRecord, warp: DeformableRecord | None
 ) -> None:
-    """Outline the folded triangles of the applied warp between the pairs' section endpoints."""
-    warp_facts = landmark_warp(section)
-    folds: JsonObject = {} if warp_facts is None else warp_facts.folds
-    triangles = cast("list[list[str]]", folds.get("triangles", []))
-    by_id = {pair.id: pair.section_fraction_xy for pair in section_pairs(section)}
+    """Outline the folded triangles of the section's landmark warp, drawn through *warp*."""
+    held = section.deformation
+    folds = None if held is None or held.landmark is None else held.landmark.folds
+    by_id = {pair.id: pair.section_fraction_xy for pair in section.pairs}
     draw = ImageDraw.Draw(image)
-    for ids in triangles:
+    for ids in () if folds is None else folds.triangles:
         points = [
             tuple(float(v) for v in frame.from_section(by_id[i], warp)[0])
             for i in ids
@@ -133,11 +119,9 @@ def _near(group: list[Mark], other: list[Mark]) -> bool:
 
 @dataclass(frozen=True, eq=False)
 class Landmarks:
-    """*section*'s landmark endpoints as a picture layer
-    (:class:`~langslice.core.pictures.layer.PaintLayer`): the section endpoints
-    where the frame shows the section (through *warp* where it shows the
-    deformation drawn), the atlas ones where it shows the atlas plane, and
-    the folds of the applied landmark warp."""
+    """*section*'s pairs as a picture layer: section endpoints where the frame shows the section
+    (through *warp* where it shows the deformation), atlas endpoints where it shows the atlas
+    plane, and the landmark warp's folds."""
 
     state: Stack
     section: SectionRecord
@@ -145,25 +129,25 @@ class Landmarks:
 
     def marks(self, frame: Frame) -> list[Mark]:
         """The endpoints *frame* shows, each pair's section endpoint before its atlas one."""
-        state, section = self.state, self.section
         marks: list[Mark] = []
-        for pair in section_pairs(section):
+        for pair in self.section.pairs:
+            old = stale(self.state, self.section, pair)
+            shown: list[tuple[Role, np.ndarray]] = []
             if frame.section is not None:
                 drawn = self.warp if frame.section.warp_key else None
-                xy = frame.from_section(pair.section_fraction_xy, drawn)[0]
-                if frame.contains(xy):
-                    old = stale(state, section, pair)
-                    marks.append(Mark("section", np.asarray(xy, dtype=float), pair.id, old))
+                shown.append(("section", frame.from_section(pair.section_fraction_xy, drawn)[0]))
             if frame.atlas is not None:
-                xy = frame.from_native(pair.atlas_native_xy)
-                if frame.contains(xy):
-                    old = stale(state, section, pair)
-                    marks.append(Mark("atlas", np.asarray(xy, dtype=float), pair.id, old))
+                shown.append(("atlas", frame.from_native(pair.atlas_native_xy)))
+            marks += [
+                Mark(role, np.asarray(xy, dtype=float), pair.id, old)
+                for role, xy in shown
+                if frame.contains(xy)
+            ]
         return marks
 
     def paint(self, image: Image.Image, frame: Frame) -> None:
         if frame.section is not None and frame.section.warp_key:
-            draw_folds(image, frame, self.section, warp=self.warp)
+            draw_folds(image, frame, self.section, self.warp)
         groups: list[list[Mark]] = []
         for mark in self.marks(frame):
             group = next((g for g in groups if g[0].role == mark.role and _near(g, [mark])), None)
@@ -171,7 +155,7 @@ class Landmarks:
                 groups.append([mark])
             else:
                 group.append(mark)
-        taken: list[tuple[float, float, float, float]] = []
+        taken: list[Box] = []
         labelled: list[list[Mark]] = []
         for group in groups:
             first = group[0]
@@ -251,8 +235,6 @@ def pair_picture(
         "registration_context": (left.recipe or {})["registration_context"],
         "shown": list(image.size),
     }
-    from langslice.core.pictures.captions import caption
-
     image = caption(image, text)
     return Picture(
         image=image,
