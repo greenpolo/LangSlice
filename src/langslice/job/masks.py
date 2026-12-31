@@ -63,14 +63,14 @@ def damage_mask(
     leave out ``damage_mask(s, margin_um=damage_margin_um(s))``. Empty while nothing is marked."""
     from langslice.core.atlas.planes import ANNOTATION
     from langslice.core.geometry.affine import IDENTITY_PARAMS
-    from langslice.core.sections.damage import exclusions
+    from langslice.core.sections.damage import marked_entries
     from langslice.job.section import linear_frame
 
     held = section.plane if planes is None else planes
     rows, cols = held.grid_shape
     shape = (int(rows), int(cols))
     record = section.reach.records.get(section.id)
-    _, marked = exclusions(record)
+    marked = marked_entries(record)
     if not marked:
         return np.zeros(shape, dtype=bool)
     lost = RegionSet.of(section.reach.run.workspace.atlas, marked)

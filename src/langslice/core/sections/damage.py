@@ -120,28 +120,15 @@ def side_pair_refusal(
     return None
 
 
-def exclusions(
-    record: SectionRecord,
-    restrict_to: Sequence[str] = (),
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """``(restrict_to, exclude)`` one fit of *record* runs with.
-
-    *restrict_to* (empty: every region) is kept as given. *exclude* is the
-    section's marked regions, except an entry *restrict_to* names exactly (same
-    region and side): an explicit request wins. Repeats are dropped.
-    """
-    restrict = tuple(str(name).strip() for name in restrict_to if str(name).strip())
-    named = {entry_key(name) for name in restrict}
-    marked = [name for name in record.damaged_regions if entry_key(name) not in named]
-    seen: set[tuple[str, str | None]] = set()
-    excluded: list[str] = []
-    for name in marked:
+def marked_entries(record: SectionRecord) -> tuple[str, ...]:
+    """The regions marked as lost on *record*, blanks and repeats (same region and side)
+    dropped."""
+    kept: dict[tuple[str, str | None], str] = {}
+    for name in record.damaged_regions:
         text = str(name).strip()
-        if not text or entry_key(text) in seen:
-            continue
-        seen.add(entry_key(text))
-        excluded.append(text)
-    return restrict, tuple(excluded)
+        if text:
+            kept.setdefault(entry_key(text), text)
+    return tuple(kept.values())
 
 
 def marked_area(

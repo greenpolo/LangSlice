@@ -168,10 +168,10 @@ def damage_on_plane(
     from langslice.core.atlas.planes import ANNOTATION
     from langslice.core.atlas.regions import RegionSet
     from langslice.core.geometry.affine import IDENTITY_PARAMS
-    from langslice.core.sections.damage import exclusions
+    from langslice.core.sections.damage import marked_entries
     from langslice.core.stack.affine import StoredAffine
 
-    _, marked = exclusions(record)
+    marked = marked_entries(record)
     if not marked:
         return None
     lost = RegionSet.of(workspace.atlas, marked)
