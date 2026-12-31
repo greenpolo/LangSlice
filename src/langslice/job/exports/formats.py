@@ -13,8 +13,8 @@ from langslice.core.stack.stack import named_section, named_sections
 from langslice.job.exports.placed import Progress, Written, placed, quiet
 
 if TYPE_CHECKING:
-    from langslice.core.maps.section_maps import SectionMaps
     from langslice.core.workspace import Workspace
+    from langslice.job.exports.maps import SectionMaps
     from langslice.job.job import Job
 
 Format = Literal[
@@ -36,8 +36,8 @@ Group = Literal["adjust", "analyse"]
 
 @dataclass(frozen=True)
 class MenuRow:
-    """One format as the window's Export panel lists it, under ``group``; ``slow`` is what
-    people are told while a format that takes minutes is written."""
+    """One format as the window's Export panel lists it; ``slow`` is said while one that takes
+    minutes is written."""
 
     name: Format
     label: str
@@ -121,7 +121,7 @@ GROUPS: dict[Group, str] = {
     "adjust": "Adjust the registration by hand",
     "analyse": "Analyse",
 }
-"""The window's Export panel's groups, in its order, each with its heading."""
+"""The Export panel's groups, in order, with their headings."""
 
 
 def is_format(name: str) -> TypeGuard[Format]:
@@ -139,13 +139,8 @@ def export(
     full_resolution: bool = False,
     compare: Sequence[str] = (),
 ) -> Written:
-    """Write *job*'s registration in the format *fmt* from the stack as it stands; *sections*
-    (names, every section when empty) limits the per-section formats, *full_resolution* puts
-    the maps on the files' own pixels and *compare* adds other jobs' borders to the run viewer;
-    *progress* is called ``(done, total)`` as a format that writes its sections one by one goes.
-
-    Refused for an unknown format or section name, and the format's refusals.
-    """
+    """Write *job*'s registration as *fmt* from the stack as it stands (see
+    ``JobHandle.export``); refused for an unknown format or section, and by the format."""
     if not is_format(fmt):
         raise RefusedError(f"LangSlice cannot export {fmt!r}; the formats: {', '.join(FORMATS)}")
     started = time.perf_counter()
@@ -181,19 +176,19 @@ def export(
 
             written = write_viewer(stack, ids, compare)
         case "maps":
-            from langslice.job.exports.public_files import write_maps
+            from langslice.job.exports.maps import write_maps
 
             written = write_maps(stack, ids, full_resolution)
         case "registration":
-            from langslice.job.exports.public_files import write_registration
+            from langslice.job.exports.registration import write_registration
 
             written = write_registration(stack)
     return replace(written, seconds=time.perf_counter() - started)
 
 
 def write_stack(job: Job, workspace: Workspace) -> list[Written]:
-    """What ``submit`` writes of the stack: the QUINT files with their images (none when no
-    section is placed) and ``registration.json``."""
+    """What ``submit`` writes: the QUINT files and images (none when no section is placed) and
+    ``registration.json``."""
     written: list[Written] = []
     with contextlib.suppress(RefusedError):
         written.append(export(job, workspace, "quicknii"))
@@ -204,9 +199,8 @@ def write_stack(job: Job, workspace: Workspace) -> list[Written]:
 def section_maps(
     job: Job, workspace: Workspace, section: str, *, full_resolution: bool = False
 ) -> SectionMaps:
-    """One section's maps in memory, from the stack as it stands; refused for a name that is no
-    section's."""
-    from langslice.job.exports.public_files import section_maps as maps_of
+    """One section's maps in memory, from the stack as it stands; refused for an unknown name."""
+    from langslice.job.exports.maps import placed_maps
 
     stack = placed(job, workspace)
-    return maps_of(stack, named_section(stack.state, section), full_resolution=full_resolution)
+    return placed_maps(stack, named_section(stack.state, section), full_resolution=full_resolution)

@@ -25,7 +25,7 @@ from langslice.verbs.replies import Reply, library_reply
 from langslice.verbs.tools import TOOLS
 
 if TYPE_CHECKING:
-    from langslice.core.maps.section_maps import SectionMaps
+    from langslice.job.exports.maps import SectionMaps
     from langslice.job.exports.placed import Progress, Written
 
 
@@ -159,7 +159,7 @@ class JobHandle:
     def section_maps(self, section: str, *, full_resolution: bool = False) -> SectionMaps:
         """One section's maps in memory, written nowhere: the arrays
         ``export_maps`` writes to ``sections/<name>/``
-        (:class:`langslice.core.maps.section_maps.SectionMaps`). ``coords``
+        (:class:`langslice.job.exports.maps.SectionMaps`). ``coords``
         ``(rows, cols, 3)`` float32 atlas micrometres (NaN outside the atlas volume, as
         ``coords.tif``), ``labels`` ``(rows, cols)`` uint32 atlas ids, ``residual``
         ``(rows, cols, 2)`` float32 ``(d_row, d_col)`` grid pixels over the

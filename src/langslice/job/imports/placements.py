@@ -19,6 +19,7 @@ from langslice.core.maps.imported import (
     placement_from_pixel_map,
 )
 from langslice.core.maps.section_maps import SWAP
+from langslice.core.space import AtlasFacts, atlas_facts
 from langslice.job.exports.quint import (
     from_target_grid,
     quicknii_points_to_atlas_um,
@@ -106,10 +107,7 @@ class ImportResult:
     pixel_size_source: str
 
 
-def _fraction_map_from_anchoring(
-    anchoring: Sequence[float],
-    atlas: dict[str, Any],
-) -> np.ndarray:
+def _fraction_map_from_anchoring(anchoring: Sequence[float], atlas: AtlasFacts) -> np.ndarray:
     """3x3 map ``[fy, fx, 1]`` (fractions of height and width) -> atlas micrometres."""
     o, u, v = (np.asarray(anchoring[i : i + 3], dtype=np.float64) for i in (0, 3, 6))
     corner, right, down = quicknii_points_to_atlas_um(np.stack([o, o + u, o + v]), atlas)
@@ -126,18 +124,18 @@ def pixel_map_on(fraction_map: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 
 
 def _entry_fraction_map(
-    entry: RegistrationEntry, atlas: dict[str, Any], target: str | None
+    entry: RegistrationEntry, atlas: AtlasFacts, target: str | None
 ) -> np.ndarray:
     """The entry as a fraction map in the job atlas's micrometres; ``ValueError`` if unreadable."""
-    job_target = quicknii_target(str(atlas["name"]))
+    job_target = quicknii_target(atlas.name)
     if entry.anchoring is None:
         raise ValueError(entry.problem or "no anchoring")
     if target is not None and target != job_target:
         raise ValueError(
             f"registered to the target {target}; the job's atlas "
-            f"{atlas['name']} is exported to {job_target}"
+            f"{atlas.name} is exported to {job_target}"
         )
-    on_grid = from_target_grid(entry.anchoring, str(atlas["name"]), atlas["resolution_um"])
+    on_grid = from_target_grid(entry.anchoring, atlas)
     return _fraction_map_from_anchoring(on_grid, atlas)
 
 
@@ -208,7 +206,6 @@ def import_placements(
     """
     from langslice.core.maps.section_maps import render_sizes
     from langslice.core.sections.discovery import section_files
-    from langslice.core.space import atlas_facts
 
     if registered_on not in ("file", "oriented"):
         raise ValueError(f"registered_on is 'file' or 'oriented'; got {registered_on!r}")

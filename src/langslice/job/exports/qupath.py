@@ -1,33 +1,7 @@
-"""A job's atlas regions in a QuPath project, as ABBA writes them, for QuPath's ABBA extension.
-
-Each placed section's regions are traced on its working copy over both hemispheres at once
-(:mod:`langslice.job.exports.outlines`) and written in the pixels of its image file at
-full resolution (QuPath's coordinates: x right, y down from the top left corner), so they land
-on the image QuPath opens. A section converted from a QuPath project's image
-(:mod:`langslice.job.converting`) goes back into that project, beside the image's own data;
-every other section goes into a QuPath project of its own, ``exports/qupath/project.qpproj``,
-whose images are the section files.
-
-The files are the ones ABBA's "Export registrations to QuPath project" writes, named for the
-atlas as ABBA names a BrainGlobe atlas, ``<atlas>@<version>`` (``allen_mouse_25um@3.1``):
-
-- ``<atlas>-Ontology.json`` beside the ``.qpproj``: the atlas ontology, each region's ``id``,
-  ``acronym`` and ``name`` and its colour.
-- ``data/<entry>/ABBA-RoiSet-<atlas>.zip`` per image: an ImageJ ROI set with one ROI per
-  region on the section, every region above it up to the ontology's root included, named by
-  its atlas id and holding the region and its subregions on both hemispheres; and the ROIs
-  ``Left`` and ``Right``, each hemisphere's outline.
-- ``data/<entry>/ABBA-Transform-<atlas>.json`` per image: the map from an atlas point (x
-  left-right, y dorsal-ventral, z anterior-posterior, millimetres from the centre of the atlas
-  volume's first voxel) to the image's pixels, as ABBA's typed transform chain. A linear
-  placement is one affine; a deformation is a thin-plate spline in the section's plane between
-  two affines, fitted to it (:func:`~langslice.job.exports.abba.world_landmarks`) and written
-  only when it stays within :data:`MAX_SPLINE_ERROR_UM` of the deformation.
-
-``Extensions > ABBA > Load Atlas Annotations into Open Image`` (or
-``AtlasTools.loadWarpedAtlasAnnotations``) builds the annotations from the ROI set and the
-ontology; the extension's atlas-coordinate script reads the transform.
-"""
+"""A job's atlas regions in QuPath projects, as ABBA writes them for QuPath's ABBA extension
+(``docs/reference/file_formats.md``): per image an ROI set and an atlas-to-pixel transform, and
+the ontology beside each project. A section converted from a QuPath project's image goes back
+into that project; the others go into ``exports/qupath/project.qpproj``."""
 
 from __future__ import annotations
 
@@ -43,13 +17,12 @@ import numpy as np
 from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.maps.section_maps import section_frame
+from langslice.core.space import atlas_facts
 from langslice.job.converting import converted_from
-from langslice.job.exports.abba import world_landmarks
 from langslice.job.exports.fiji import outline_roi, write_roi_set
 from langslice.job.exports.outlines import SectionOutlines, outline_cost, section_outlines
 from langslice.job.exports.placed import (
     UM_PER_MM,
-    AtlasFacts,
     ErrorUm,
     Placed,
     QuPathFacts,
@@ -59,6 +32,7 @@ from langslice.job.exports.placed import (
     placed_records,
     split,
 )
+from langslice.job.exports.tps_landmarks import world_landmarks
 from langslice.job.imports.qupath import QUPATH_PROJECT_FILE, uri_path
 from langslice.runtime.files import atomic_file, write_json_atomic
 
@@ -72,15 +46,13 @@ if TYPE_CHECKING:
 
 QUPATH_VERSION = "0.5.1"
 HEMISPHERE_COLOUR = (255, 255, 255)
-
-
 SPLINE_TOLERANCE_MM = 0.005
 MAX_SPLINE_ERROR_UM = 10.0
 
 
 def atlas_name(atlas: SpacedAtlas) -> str:
     """The atlas as ABBA names a BrainGlobe atlas: ``<name>@<version>``."""
-    facts = AtlasFacts.of(atlas)
+    facts = atlas_facts(atlas)
     name = facts.name or "atlas"
     return f"{name}@{facts.version}" if facts.version else name
 
@@ -110,8 +82,7 @@ def _node(ontology: Ontology, sid: int) -> dict[str, Any]:
 
 
 def ontology_record(ontology: Ontology, atlas: str) -> dict[str, Any]:
-    """The ontology as ABBA's ``<atlas>-Ontology.json`` holds it, named *atlas*.
-    ``ValueError`` for an ontology without exactly one root."""
+    """The ontology as ABBA's ``<atlas>-Ontology.json``; ``ValueError`` without one root."""
     roots = [sid for sid in ontology.order if not ontology.parent[sid]]
     if len(roots) != 1:
         raise ValueError(f"the atlas ontology has {len(roots)} roots; ABBA's holds one")
@@ -144,13 +115,9 @@ def _homogeneous(matrix: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class PlaneFrame:
-    """A section's plane in ABBA's atlas millimetres (x, y, z the atlas's axes 2, 1, 0), with
-    the image's pixels on it (QuPath's: a pixel spanning one unit from its top left corner).
-
-    ``to_plane`` (3x4) takes an atlas point to ``(u, v, w)``: millimetres along the plane's
-    orthonormal axes from the plane's point at pixel ``(0, 0)``, and off it. ``pixel_to_plane``
-    (3x3) takes a pixel ``[x, y, 1]`` to ``(u, v)`` by the linear placement.
-    """
+    """A section's plane in ABBA's atlas millimetres (x, y, z the atlas's axes 2, 1, 0):
+    ``to_plane`` (3x4) an atlas point to ``(u, v, w)`` along the plane's orthonormal axes from
+    pixel ``(0, 0)``, ``pixel_to_plane`` (3x3) a QuPath pixel ``[x, y, 1]`` to ``(u, v)``."""
 
     to_plane: np.ndarray
     pixel_to_plane: np.ndarray
@@ -187,9 +154,7 @@ class PlaneFrame:
         return matrix
 
     def index_to_plane(self, frame: SectionFrame) -> tuple[np.ndarray, np.ndarray]:
-        """``(file_to_world, native_to_world)`` of :func:`world_landmarks` on this plane: file
-        pixel indices (a pixel's centre at its index) and native atlas-plane pixels to ``(u, v)``.
-        """
+        """``(file_to_world, native_to_world)`` of :func:`world_landmarks` on this plane."""
         index_to_pixel = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])
         file_to_world = self.pixel_to_plane @ index_to_pixel
         native_to_world = file_to_world @ np.linalg.inv(frame.file_to_native())
@@ -198,8 +163,7 @@ class PlaneFrame:
 
 @dataclass(frozen=True)
 class Transform:
-    """A section's transform file, and the spline's distance from the deformation when it has
-    one."""
+    """A section's transform file, and its spline's error when it has one."""
 
     record: dict[str, Any]
     error_um: ErrorUm | None = None
@@ -223,9 +187,8 @@ def _sequence(steps: list[dict[str, Any]]) -> dict[str, Any]:
 def section_transform(
     frame: SectionFrame, warp: DeformableRecord | None
 ) -> Transform | NoTransform:
-    """The atlas-to-pixel transform of a section (see the module text); a deformation whose
-    spline is farther than :data:`MAX_SPLINE_ERROR_UM` from it at any held-out tissue point has
-    none, so the extension never reads an atlas point farther off than that."""
+    """The atlas-to-pixel transform of a section: one affine, or with a deformation a
+    thin-plate spline between two, none when it errs over :data:`MAX_SPLINE_ERROR_UM`."""
     plane = PlaneFrame.of(frame)
     if warp is None:
         return Transform(
@@ -235,7 +198,7 @@ def section_transform(
     marks = world_landmarks(
         frame, warp, file_to_world, native_to_world, tolerance_mm=SPLINE_TOLERANCE_MM
     )
-    atlas = marks.accuracy.atlas
+    atlas = marks.error
     error = ErrorUm.of_mm(atlas.median_mm, atlas.p99_mm, atlas.max_mm)
     if error.max > MAX_SPLINE_ERROR_UM:
         reason = f"its warp as a spline is up to {error.max:.0f} µm from LangSlice's"
@@ -264,8 +227,8 @@ def _file_uri(path: Path) -> str:
 
 
 def _new_entries(project_file: Path, images: list[Path]) -> dict[str, int]:
-    """Write *project_file* (a QuPath project) listing *images*, keeping the images and data
-    of the project already there; each image's entry id by its file."""
+    """Write the QuPath project *project_file* listing *images*, keeping what it held; each
+    image's entry id by its file."""
     now = int(time.time() * 1000)
     data: dict[str, Any] = {
         "version": QUPATH_VERSION,
@@ -320,8 +283,8 @@ class QuPathTarget:
 
 
 def _targets(stack: Placed, records: list[SectionRecord]) -> list[QuPathTarget]:
-    """Each section's project and entry: the QuPath project its image was converted from, else
-    ``exports/qupath/project.qpproj``, where its image is listed when it is not yet."""
+    """Each section's project and entry: the one its image was converted from, else
+    ``exports/qupath/project.qpproj``."""
     own = stack.out / "qupath" / QUPATH_PROJECT_FILE
     targets: list[QuPathTarget] = []
     mine: list[tuple[SectionRecord, Path]] = []
@@ -340,8 +303,8 @@ def _targets(stack: Placed, records: list[SectionRecord]) -> list[QuPathTarget]:
 
 def write_qupath(stack: Placed, sections: Sequence[str]) -> Written:
     """Write the regions, transforms, ontologies and projects of the placed sections among
-    *sections* (every one when empty; see the module text). Refused when none is placed, and
-    for an atlas whose ontology has several roots."""
+    *sections* (every one when empty); refused when none is placed or the ontology has
+    several roots."""
     records, skipped = placed_records(stack, sections)
     atlas = atlas_name(stack.workspace.atlas)
     ontology = ontology_record(ontology_of(stack.workspace.atlas), atlas)

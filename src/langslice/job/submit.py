@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import break_ids, named_sections, normalize_to_atlas_order
+from langslice.job.exports.formats import write_stack
 from langslice.job.library_copy import write_library_patch
 
 if TYPE_CHECKING:
@@ -39,19 +40,11 @@ def submit(
     interval_breaks: Sequence[str] = (),
     workspace: Workspace | None = None,
 ) -> Submitted:
-    """End the run: ONE write. Nothing is refused: what the registration holds is what it is.
-
-    The write: the interval breaks (*interval_breaks*: the filenames of the sections after
-    each gap; kept as corrected indices, sorted, unique), the corrected order reversed when it
-    runs against the atlas (a convention, not an inference: noted, never asked of the agent),
-    the non-blank *notes* and a ``submit: <summary>`` note, ``submitted``. Then every queued
-    picture is written to the job folder before this returns, and, with *workspace*, the
-    stack's exports (:func:`langslice.job.exports.formats.write_stack`: QuickNII, VisuAlign,
-    ``registration.json``; a failure there is logged, the submit stands). The per-section
-    maps are not written: the ``export_maps`` verb writes them on demand. Last,
-    ``logs/partial`` goes: engine calls keep each finished candidate there only so a script
-    can read them while the call runs, and a job kept them up to 4 GiB after its end.
-    """
+    """End the run in one write that refuses nothing: the *interval_breaks* (the sections
+    after each gap), the corrected order turned the atlas way (noted), the non-blank *notes*
+    and ``submit: <summary>``, ``submitted``. Then, with *workspace*, the stack's exports
+    (QUINT and ``registration.json``; a failure is logged and the submit stands), and
+    ``logs/partial`` (the engine calls' candidates, kept only while a call runs) goes."""
     named = named_sections(job.state, interval_breaks, unique=False)
     state = job.state
     state.interval_breaks = sorted({record.index_corrected for record in named})
@@ -66,8 +59,6 @@ def submit(
     state.submitted = True
     job.commit()
     if workspace is not None and job.persist:
-        from langslice.job.exports.formats import write_stack
-
         try:
             write_stack(job, workspace)
         except (RefusedError, OSError, ValueError):

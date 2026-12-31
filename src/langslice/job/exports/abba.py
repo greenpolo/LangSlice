@@ -9,35 +9,17 @@ import math
 import statistics
 import zipfile
 from dataclasses import dataclass, replace
-from functools import cached_property, partial
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from xml.etree import ElementTree
 
 import numpy as np
 import tifffile
-from numpy.typing import NDArray
 from PIL import Image
 
-from langslice.core.geometry.affine import pixel_center_map
-from langslice.core.geometry.transforms import AffineTransform, Transform
 from langslice.core.jsonable import Json, JsonObject
 from langslice.core.maps.section_maps import SWAP, section_frame
-from langslice.core.maps.tps_landmarks import (
-    Accuracy,
-    BoolArray,
-    FloatArray,
-    Pairs,
-    Samples,
-    Spacing,
-    accuracy,
-    determinants,
-    folded_at,
-    pairs_at,
-    pullback,
-    refine,
-)
-from langslice.core.maps.tps_landmarks import Placed as PlacedPairs
 from langslice.core.refusal import RefusedError
 from langslice.job.exports.placed import (
     AbbaFacts,
@@ -49,328 +31,17 @@ from langslice.job.exports.placed import (
     placed_records,
     split,
 )
+from langslice.job.exports.tps_landmarks import world_landmarks
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame
-    from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
 logger = logging.getLogger(__name__)
-
-MAX_POINTS = 33 * 33
-START_POINTS = 17 * 17
-SMALL_START_POINTS = 9 * 9
-START_MARGIN = 0.05
-FRAME_SIDE = 9
-SEARCH_SIDE = 320
-MIN_GAP_STEPS = 1.5
-BATCH_GAP_STEPS = 8.0
-GRID_SIDES = (33, 25, 17, 9)
-TOLERANCE_MM = 0.005
-SCREEN_SIDE = 65
-MIN_REGION_FRACTION = 0.01
-
-
-@dataclass(frozen=True)
-class WarpLandmarks:
-    """A deformation's landmark pairs for ABBA, with the spline's accuracy and placement details."""
-
-    source_mm: FloatArray
-    target_mm: FloatArray
-    placement: str
-    region: str
-    accuracy: Accuracy
-    tolerance_mm: float
-    min_exact_jacobian: float
-    rounds: int
-    dropped: int
-
-
-@dataclass(frozen=True)
-class _WorldMap:
-    """The deformation as world-millimetre pairs of snapshot file points."""
-
-    frame: SectionFrame
-    record: DeformableRecord
-    file_to_world: FloatArray
-    native_to_world: FloatArray
-
-    def pairs(self, points_px: FloatArray) -> tuple[FloatArray, FloatArray]:
-        native = self.warped_native(points_px)
-        before = _apply(self.file_to_world, points_px)
-        return before, _apply(self.native_to_world, native)
-
-    @cached_property
-    def file_to_native(self) -> Transform:
-        """File pixels to native atlas-plane pixels through the deformation, built once: building
-        it converts the record's fields, which every one of a section's samples would repeat."""
-        return self.frame.to_native(self.record, with_inverse=False) @ AffineTransform(
-            self.frame.grid().affine
-        )
-
-    def warped_native(self, points_px: FloatArray) -> FloatArray:
-        return self.file_to_native.transform_points(points_px)
-
-    def stretch(self, points_px: FloatArray) -> FloatArray:
-        """Differentiate the deformation's target by its source (central differences)."""
-        epsilon = _half_cell_px(self.frame, self.record)
-        source_columns: list[FloatArray] = []
-        target_columns: list[FloatArray] = []
-        for axis in _steps(epsilon):
-            source_ahead, target_ahead = self.pairs(points_px + axis)
-            source_behind, target_behind = self.pairs(points_px - axis)
-            source_columns.append(source_ahead - source_behind)
-            target_columns.append(target_ahead - target_behind)
-        per_source = np.linalg.inv(np.stack(source_columns, axis=2))
-        return np.stack(target_columns, axis=2) @ per_source
-
-    def in_overlap(self, points_px: FloatArray) -> BoolArray:
-        """Mark the points inside the record's footprint or carried into the atlas brain."""
-        footprint = np.asarray(self.record.footprint, dtype=bool)
-        fixed_size = (footprint.shape[1], footprint.shape[0])
-        to_px = 1.0 / self.frame.spacing_mm
-        to_footprint = (
-            pixel_center_map(self.frame.fixed_size, fixed_size)
-            @ np.diag([to_px, to_px, 1.0])
-            @ self.frame.grid().affine
-        )
-        on_fit = _apply(to_footprint, points_px)
-        pixel = np.rint(on_fit).astype(np.int64)
-        column, row = pixel[:, 0], pixel[:, 1]
-        inside = cast(
-            "BoolArray",
-            (column >= 0) & (column < fixed_size[0]) & (row >= 0),
-        )
-        inside &= cast("BoolArray", row < fixed_size[1])
-        on_footprint = np.zeros(len(points_px), dtype=bool)
-        on_footprint[inside] = footprint[row[inside], column[inside]]
-
-        native = self.warped_native(points_px)
-        labels = cast("NDArray[np.uint32]", self.frame.plane.values(native, order=0, fill=0))
-        in_brain = cast("BoolArray", labels.reshape(-1) != 0)
-        return on_footprint | in_brain
-
-
-def world_landmarks(
-    frame: SectionFrame,
-    record: DeformableRecord,
-    file_to_world: FloatArray,
-    native_to_world: FloatArray,
-    *,
-    tolerance_mm: float = TOLERANCE_MM,
-) -> WarpLandmarks:
-    """Place a warp step's landmark pairs in any ABBA world frame: grown greedily where the
-    spline errs most until it is *tolerance_mm* from the deformation or holds
-    :data:`MAX_POINTS` pairs, else (when every start folds) the largest even grid whose
-    spline does not fold."""
-    exact = _WorldMap(
-        frame,
-        record,
-        np.asarray(file_to_world, dtype=np.float64),
-        np.asarray(native_to_world, dtype=np.float64),
-    )
-
-    step_px = max(frame.file_size) / SEARCH_SIDE
-    search, region = _samples(exact, step_px, step_px)
-    probes, _ = _samples(exact, 2.0 * step_px, step_px, region=region)
-    spacing = Spacing(
-        min_gap_px=MIN_GAP_STEPS * step_px,
-        batch_gap_px=BATCH_GAP_STEPS * step_px,
-        step_px=step_px,
-    )
-
-    adaptive = _adaptive(exact, search, spacing, tolerance_mm)
-    if adaptive is not None:
-        pairs, placement = adaptive.pairs, "adaptive"
-        rounds, dropped = adaptive.rounds, adaptive.dropped
-    else:
-        pairs, placement = _even_grid(exact, search), "grid"
-        rounds = dropped = 0
-
-    kernel = pullback(pairs.source_mm, pairs.target_mm)
-    landmarks = WarpLandmarks(
-        source_mm=pairs.source_mm,
-        target_mm=pairs.target_mm,
-        placement=placement,
-        region=region,
-        accuracy=accuracy(kernel, probes),
-        tolerance_mm=float(tolerance_mm),
-        min_exact_jacobian=_exact_jacobian(exact),
-        rounds=rounds,
-        dropped=dropped,
-    )
-
-    atlas = landmarks.accuracy.atlas
-    logger.info(
-        "ABBA warp of %s: %d pairs (%s, %d rounds, %d dropped for folds); "
-        "over the %s the spline is %.1f um from the deformation at the "
-        "median, %.1f um at 99%% and %.1f um at most (%d held-out points)",
-        frame.section_id,
-        len(pairs.source_mm),
-        placement,
-        rounds,
-        dropped,
-        region,
-        atlas.median_mm * 1000,
-        atlas.p99_mm * 1000,
-        atlas.max_mm * 1000,
-        landmarks.accuracy.probes,
-    )
-    return landmarks
-
-
-def _apply(matrix: FloatArray, points: FloatArray) -> FloatArray:
-    return points @ matrix[:2, :2].T + matrix[:2, 2]
-
-
-def _lattice(size: tuple[int, int], step_px: float, first_px: float) -> FloatArray:
-    """Lay a square lattice of file points over the snapshot."""
-    xs = np.arange(-0.5 + first_px, size[0] - 0.5, step_px)
-    ys = np.arange(-0.5 + first_px, size[1] - 0.5, step_px)
-    grid_x, grid_y = np.meshgrid(xs, ys)
-    return np.column_stack((grid_x.ravel(), grid_y.ravel())).astype(np.float64)
-
-
-def _samples(
-    exact: _WorldMap,
-    step_px: float,
-    first_px: float,
-    *,
-    region: str | None = None,
-) -> tuple[Samples, str]:
-    """Sample the deformation on a lattice and mark the region."""
-    points = _lattice(exact.frame.file_size, step_px, first_px)
-    source, target = exact.pairs(points)
-    overlap = exact.in_overlap(points)
-    if region is None:
-        enough = float(np.mean(overlap)) >= MIN_REGION_FRACTION
-        region = "atlas overlap" if enough else "whole snapshot"
-    inside = overlap
-    if region != "atlas overlap":
-        inside = np.ones(len(points), dtype=bool)
-    stretch = exact.stretch(points)
-    return Samples(points, source, target, inside, stretch), region
-
-
-def _adaptive(
-    exact: _WorldMap,
-    search: Samples,
-    spacing: Spacing,
-    tolerance_mm: float,
-) -> PlacedPairs | None:
-    """Place pairs greedily from the first start that does not fold."""
-    for count in (START_POINTS, SMALL_START_POINTS):
-        start = _start(exact.frame.file_size, search, count, FRAME_SIDE)
-        adaptive = refine(
-            pairs_at(exact, start),
-            exact,
-            search,
-            spacing,
-            budget=MAX_POINTS,
-            tolerance_mm=tolerance_mm,
-        )
-        if adaptive is not None:
-            return adaptive
-    return None
-
-
-def _start(size: tuple[int, int], search: Samples, count: int, frame_side: int) -> FloatArray:
-    """Lay the start's file points."""
-    inside = search.points_px[search.in_region]
-    x_low, x_high = _padded(inside[:, 0], size[0])
-    y_low, y_high = _padded(inside[:, 1], size[1])
-
-    width, height = x_high - x_low, y_high - y_low
-    columns = max(2, round(math.sqrt(count * width / height)))
-    rows = max(2, round(count / columns))
-    box = _even((x_low, x_high), (y_low, y_high), columns, rows)
-
-    spacing = max(width / (columns - 1), height / (rows - 1))
-    frame = _even(*_snapshot(size), frame_side, frame_side)
-    outside_x = np.maximum(x_low - frame[:, 0], frame[:, 0] - x_high)
-    outside_y = np.maximum(y_low - frame[:, 1], frame[:, 1] - y_high)
-    away = np.maximum(outside_x, outside_y) > spacing
-    return np.vstack((box, frame[away]))
-
-
-def _padded(values: FloatArray, length: int) -> tuple[float, float]:
-    """Find the span of *values* widened by the start margin."""
-    low, high = float(np.min(values)), float(np.max(values))
-    margin = START_MARGIN * (high - low)
-    return max(low - margin, -0.5), min(high + margin, length - 0.5)
-
-
-def _snapshot(
-    size: tuple[int, int],
-) -> tuple[tuple[float, float], tuple[float, float]]:
-    """Give the snapshot's span in x and in y, pixel edge to pixel edge."""
-    return (-0.5, size[0] - 0.5), (-0.5, size[1] - 0.5)
-
-
-def _even(
-    x_span: tuple[float, float],
-    y_span: tuple[float, float],
-    columns: int,
-    rows: int,
-) -> FloatArray:
-    """Lay an even grid of *columns* by *rows* over two spans."""
-    grid_x, grid_y = np.meshgrid(
-        np.linspace(x_span[0], x_span[1], columns),
-        np.linspace(y_span[0], y_span[1], rows),
-    )
-    return np.column_stack((grid_x.ravel(), grid_y.ravel())).astype(np.float64)
-
-
-def _even_grid(exact: _WorldMap, search: Samples) -> Pairs:
-    """Find the largest even snapshot grid whose spline does not fold."""
-    snapshot = _snapshot(exact.frame.file_size)
-    for side in GRID_SIDES:
-        grid = pairs_at(exact, _even(*snapshot, side, side))
-        try:
-            kernel = pullback(grid.source_mm, grid.target_mm)
-        except ValueError:
-            continue
-        if not np.any(folded_at(kernel, search.target_mm)):
-            return grid
-    raise ValueError(
-        "the deformation's thin-plate spline folds at every start and "
-        f"every grid up to {GRID_SIDES[0]}x{GRID_SIDES[0]} points"
-    )
-
-
-def _exact_jacobian(exact: _WorldMap) -> float:
-    """Find the deformation's smallest Jacobian on a snapshot screen."""
-    frame = exact.frame
-    screen = _even(*_snapshot(frame.file_size), SCREEN_SIDE, SCREEN_SIDE)
-    epsilon = _half_cell_px(frame, exact.record)
-    file_to_native = np.asarray(frame.file_to_native(), dtype=np.float64)
-    to_linear = np.linalg.inv(file_to_native).astype(np.float64)
-
-    columns: list[FloatArray] = []
-    for axis in _steps(epsilon):
-        ahead = _apply(to_linear, exact.warped_native(screen + axis))
-        behind = _apply(to_linear, exact.warped_native(screen - axis))
-        columns.append((ahead - behind) / (2.0 * epsilon))
-    determinant = determinants(np.stack(columns, axis=2))
-    if not np.isfinite(determinant).all():
-        return float("nan")
-    return float(np.min(determinant))
-
-
-def _half_cell_px(frame: SectionFrame, record: DeformableRecord) -> float:
-    """Give a finite-difference step: a quarter of a fixed image grid pixel."""
-    fit_px = frame.file_size[0] / max(1, record.section_size[0])
-    return 0.25 * max(float(fit_px), 1e-3)
-
-
-def _steps(epsilon: float) -> tuple[FloatArray, FloatArray]:
-    """Give the steps of *epsilon* along x and along y."""
-    return np.array([epsilon, 0.0]), np.array([0.0, epsilon])
-
 
 CENTRE_MM = (5.69, 4.0)
 AXIS_OFFSET_MM = 0.985
@@ -446,12 +117,7 @@ def _planar(matrix: np.ndarray) -> np.ndarray:
 
 def abba_placement(frame: SectionFrame, rotation_x: float, rotation_y: float) -> AbbaPlacement:
     """Carry a section's linear placement into ABBA's world."""
-    facts = cast("dict[str, object]", frame.atlas)
-    check_atlas(
-        str(facts.get("name", "")),
-        str(facts.get("orientation", "")),
-        frame.placement.slicing_plane,
-    )
+    check_atlas(frame.atlas.name, frame.atlas.orientation, frame.placement.slicing_plane)
     to_world = atlas_um_to_world(rotation_x, rotation_y)
     native_to_um = np.asarray(frame.native_to_um, dtype=np.float64) @ SWAP
     native_world = to_world[:, :3] @ native_to_um
@@ -468,7 +134,7 @@ def abba_placement(frame: SectionFrame, rotation_x: float, rotation_y: float) ->
             [width - 0.5, height - 0.5, 1.0],
         ]
     )
-    depth = cast("FloatArray", corners @ file_world[2])
+    depth = corners @ file_world[2]
     spread = float(np.ptp(depth))
     if spread > PLANE_TOLERANCE_MM:
         raise ValueError(
@@ -871,13 +537,25 @@ class _Warped:
     error: ErrorUm | None
 
 
-def abba_slice(stack: Placed, angles: tuple[float, float], section: SectionRecord) -> _Warped:
-    """One section's file, linear placement and warp step in ABBA's terms;
-    ``OSError`` or ``ValueError`` when it cannot be written."""
-    frame = section_frame(stack.state, stack.workspace, section)
-    placement = abba_placement(frame, *angles)
-    path = Path(stack.workspace.image_path(section.id))
-    channels, rgb = image_channels(path)
+def abba_slice(
+    stack: Placed, angles: tuple[float, float], section: SectionRecord
+) -> _Warped | Skipped:
+    """One section's file, linear placement and warp step in ABBA's terms, or the section
+    skipped with why."""
+    try:
+        frame = section_frame(stack.state, stack.workspace, section)
+        placement = abba_placement(frame, *angles)
+        path = Path(stack.workspace.image_path(section.id))
+        channels, rgb = image_channels(path)
+        record = stack.warp(section)
+        landmarks = (
+            None
+            if record is None
+            else world_landmarks(frame, record, placement.file_to_world, placement.native_to_world)
+        )
+    except (OSError, ValueError) as exc:
+        logger.warning("Not exported to ABBA: %s", section.id, exc_info=True)
+        return Skipped(section.id, str(exc))
     item = AbbaSlice(
         path=path.resolve(),
         size=(int(frame.file_size[0]), int(frame.file_size[1])),
@@ -888,20 +566,19 @@ def abba_slice(stack: Placed, angles: tuple[float, float], section: SectionRecor
         atlas_z_mm=placement.location_mm - LOCATION_TO_ATLAS_Z_MM,
         affine_mm=placement.affine_mm,
     )
-    record = stack.warp(section)
-    if record is None:
+    if landmarks is None:
         return _Warped(item, None)
-    landmarks = world_landmarks(frame, record, placement.file_to_world, placement.native_to_world)
-    atlas = landmarks.accuracy.atlas
+    error = landmarks.error
     parameters = {
         "langslice_record": stack.stored(section) or "",
         "langslice_points": str(len(landmarks.source_mm)),
-        "langslice_p99_error_mm": f"{atlas.p99_mm:.6f}",
-        "langslice_max_error_mm": f"{atlas.max_mm:.6f}",
+        "langslice_p99_error_mm": f"{error.p99_mm:.6f}",
+        "langslice_max_error_mm": f"{error.max_mm:.6f}",
     }
     step = AbbaWarp(landmarks.source_mm, landmarks.target_mm, parameters)
-    error = ErrorUm.of_mm(atlas.median_mm, atlas.p99_mm, atlas.max_mm)
-    return _Warped(replace(item, warp=step), error)
+    return _Warped(
+        replace(item, warp=step), ErrorUm.of_mm(error.median_mm, error.p99_mm, error.max_mm)
+    )
 
 
 def write_abba(stack: Placed) -> Written:
@@ -913,9 +590,7 @@ def write_abba(stack: Placed) -> Written:
     _check_stack(stack.workspace, state)
     records, skipped = placed_records(stack)
     angles = rotations(*state.stack_angles)
-    outcomes = executor.map(
-        partial(_abba_or_skipped, stack, angles), records, cost=executor.ONE_CORE
-    )
+    outcomes = executor.map(partial(abba_slice, stack, angles), records, cost=executor.ONE_CORE)
     done, failed = split(records, outcomes)
     skipped += failed
     if not done:
@@ -939,14 +614,3 @@ def write_abba(stack: Placed) -> Written:
         skipped=skipped,
         facts=AbbaFacts(warped=sorted(errors), warp_error_um=errors),
     )
-
-
-def _abba_or_skipped(
-    stack: Placed, angles: tuple[float, float], section: SectionRecord
-) -> _Warped | Skipped:
-    """:func:`abba_slice`, or the section skipped with why."""
-    try:
-        return abba_slice(stack, angles, section)
-    except (OSError, ValueError) as exc:
-        logger.warning("Not exported to ABBA: %s", section.id, exc_info=True)
-        return Skipped(section.id, str(exc))

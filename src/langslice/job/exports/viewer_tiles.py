@@ -1,20 +1,12 @@
-"""A section's image as the run viewer's deep-zoom pyramid: JPEG tiles in display pixels.
-
-Level 0 is the image file at its own resolution (or reduced by a power of two, ``skip``),
-turned and flipped as LangSlice shows the section; level ``L`` is level 0 reduced ``2 ** L``
-times by area averaging. The file is read a block at a time: a block of ``2 ** block_levels``
-level-0 tiles a side (with a margin, so the tiles' overlaps come out of the same block) gives
-the tiles of levels 0 to ``block_levels`` at once, and the coarser levels come from the whole
-image at ``block_levels``, held in memory. A windowable TIFF is read window by window
-(:func:`langslice.core.sections.native.read_region`); any other file is decoded once. The
-file's samples become tile values as they become the working planes
-(:func:`langslice.core.sections.native.window_planes`), 0 to 255.
-"""
+"""A section's image as the run viewer's deep-zoom pyramid of tiles in display pixels: level 0
+the file turned and flipped as LangSlice shows it, each level above half the one below. A block
+of ``2 ** block_levels`` level-0 tiles a side gives its tiles of the levels up to
+``block_levels``; the levels above come from the whole image at ``block_levels``."""
 
 from __future__ import annotations
 
-import contextlib
 import math
+import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -40,20 +32,14 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Tiling:
-    """The pyramid's shape and how it is built.
-
-    Tiles are ``size_px`` level pixels square, each extended by ``overlap_px`` on every side
-    that is not the image's edge (Deep Zoom's convention). A block of ``2 ** block_levels``
-    tiles a side is read and reduced at once; the whole image at that level is held for the
-    coarser levels. A read of the file holds at most ``chunk_max_px`` file pixels a side.
-    ``max_skip`` is the most halvings of the file a pixel-size cap may ask for.
-    """
+    """Tiles of ``size_px`` level pixels, extended by ``overlap_px`` on every side but the
+    image's edge (Deep Zoom's convention), blocks of ``2 ** block_levels`` tiles a side, and
+    reads of the file at most ``chunk_max_px`` a side."""
 
     size_px: int = 512
     overlap_px: int = 1
     block_levels: int = 2
     chunk_max_px: int = 4096
-    max_skip: int = 6
 
 
 TILING = Tiling()
@@ -66,13 +52,9 @@ def shift(dx: float, dy: float) -> np.ndarray:
 
 @dataclass(frozen=True)
 class Orientation:
-    """How a section's file lies on its display: turned by ``rotation_deg`` then flipped.
-
-    ``to_display`` is 3x3 on continuous ``[x, y, 1]`` (pixel ``(i, j)`` covers ``[i, i + 1) x
-    [j, j + 1)``) from the file onto the display at the file's resolution, made from
-    LangSlice's own grids of the section (:func:`section_grid`, as stored and as shown);
-    ``size`` is the display's ``(width, height)``.
-    """
+    """How a section's file lies on its display, turned then flipped: ``to_display`` 3x3 on
+    continuous ``[x, y, 1]``, from LangSlice's own grids of the section, and the display's
+    ``size``."""
 
     file_size: tuple[int, int]
     size: tuple[int, int]
@@ -118,39 +100,39 @@ class Orientation:
 @dataclass
 class Source:
     """One section file's pixels as working-plane values (float32, 0 to 255, one plane per
-    channel): a windowable TIFF read window by window, any other file decoded once per pass."""
+    channel): a windowable TIFF read window by window, any other file decoded once until
+    :meth:`release`."""
 
     path: str
     names: tuple[str, ...]
     ranges: dict[str, IntensityRange]
     pages: int
     file_size: tuple[int, int]
-    decoded: list[np.ndarray] | None = field(default=None, repr=False)
     is_windowed: bool = False
+    decoded: list[np.ndarray] | None = field(default=None, repr=False)
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @classmethod
     def open(cls, workspace: Workspace, section_id: str) -> Source:
         """The file of *section_id*, with its channels as the workspace reads them."""
         path = workspace.image_path(section_id)
-        names = workspace.channel_names(section_id)
+        names = tuple(workspace.channel_names(section_id))
         ranges = intensity_ranges(workspace, section_id)
         if windowed(path):
             size = read_region(path, (0, 0, 1, 1)).file_size
-            return cls(path, tuple(names), ranges, page_count(path), size, is_windowed=True)
-        size = header_size(path)
-        return cls(path, tuple(names), ranges, page_count(path), size, is_windowed=False)
+            return cls(path, names, ranges, page_count(path), size, is_windowed=True)
+        return cls(path, names, ranges, page_count(path), header_size(path))
 
-    @contextlib.contextmanager
-    def loaded(self) -> Iterator[Source]:
-        """Decode a non-windowed file once for the duration of a tile pass, then release it."""
-        if self.is_windowed or self.decoded is not None:
-            yield self
-            return
-        self.decoded = read_pages(self.path)
-        try:
-            yield self
-        finally:
+    def release(self) -> None:
+        """Let a decoded file go."""
+        with self.lock:
             self.decoded = None
+
+    def _decoded(self) -> list[np.ndarray]:
+        with self.lock:
+            if self.decoded is None:
+                self.decoded = read_pages(self.path)
+            return self.decoded
 
     def planes(self, box: tuple[int, int, int, int]) -> np.ndarray:
         """The file pixels in *box* ``(x0, y0, x1, y1)``, ``(channels, rows, cols)``."""
@@ -161,8 +143,7 @@ class Source:
                 raise ValueError(f"{self.path}: a window of {box} was not read at full resolution")
             pages = region.pages
         else:
-            held = self.decoded if self.decoded is not None else read_pages(self.path)
-            pages = [page[y0:y1, x0:x1] for page in held]
+            pages = [page[y0:y1, x0:x1] for page in self._decoded()]
         if len(pages) == 1 and pages[0].dtype == np.uint8:
             page = pages[0]
             if page.ndim == 2:
@@ -170,17 +151,17 @@ class Source:
             if self.names == ("gray",):
                 return np.ascontiguousarray(page[None, ..., 0], dtype=np.float32)
             return np.ascontiguousarray(page[..., :3].transpose(2, 0, 1), dtype=np.float32)
-        planes = window_planes(pages, self.names, self.ranges)
-        stacked = np.stack(planes).astype(np.float32, copy=False)
+        stacked = np.stack(window_planes(pages, self.names, self.ranges)).astype(
+            np.float32, copy=False
+        )
         stacked *= np.float32(255.0)
         return stacked
 
-    def chunk_px(self, skip: int) -> int:
-        """File pixels a side of one read: as many as one read takes, whole halvings."""
+    @property
+    def chunk_px(self) -> int:
+        """File pixels a side of one read."""
         pixels = MAX_READ_PIXELS / float(max(1, self.pages))
-        edge = min(TILING.chunk_max_px, int(math.sqrt(pixels)))
-        unit = 1 << skip
-        return max(unit, edge // unit * unit)
+        return max(1, min(TILING.chunk_max_px, int(math.sqrt(pixels))))
 
 
 def halve(planes: np.ndarray) -> np.ndarray:
@@ -200,35 +181,25 @@ def halve(planes: np.ndarray) -> np.ndarray:
     )
 
 
-def reduced(planes: np.ndarray, times: int) -> np.ndarray:
-    """*planes* halved *times* times."""
-    for _ in range(times):
-        planes = halve(planes)
-    return planes
-
-
 @dataclass(frozen=True)
 class Pyramid:
-    """One section's levels: level 0 of ``size`` display pixels (the file reduced ``2 **
-    skip`` times), ``count`` levels, the last one fitting in one tile."""
+    """One section's levels: level 0 of ``size`` display pixels, ``count`` levels, the last
+    one fitting in one tile."""
 
     orientation: Orientation
-    skip: int
     size: tuple[int, int]
     count: int
 
     @classmethod
-    def of(cls, orientation: Orientation, skip: int) -> Pyramid:
-        """The pyramid of a section shown as *orientation*, the file reduced *skip* times."""
-        width, height = orientation.size
-        unit = 1 << skip
-        size = (max(1, -(-width // unit)), max(1, -(-height // unit)))
+    def of(cls, orientation: Orientation) -> Pyramid:
+        """The pyramid of a section shown as *orientation*."""
+        size = orientation.size
         count = 1
         while max(-(-size[0] // (1 << (count - 1))), -(-size[1] // (1 << (count - 1)))) > (
             TILING.size_px
         ):
             count += 1
-        return cls(orientation, skip, size, count)
+        return cls(orientation, size, count)
 
     @property
     def block_levels(self) -> int:
@@ -275,31 +246,21 @@ class Pyramid:
 
 def read_display(source: Source, pyramid: Pyramid, box: tuple[int, int, int, int]) -> np.ndarray:
     """Level-0 display pixels *box* ``(x0, y0, x1, y1)``, ``(channels, rows, cols)`` float32."""
-    orientation, skip = pyramid.orientation, pyramid.skip
-    unit = 1 << skip
-    width, height = orientation.size
+    orientation = pyramid.orientation
     x0, y0, x1, y1 = box
-    fx0, fy0 = x0 * unit, y0 * unit
-    fx1, fy1 = min(x1 * unit, width), min(y1 * unit, height)
-    step = source.chunk_px(skip)
-    if fx1 - fx0 <= step and fy1 - fy0 <= step:
-        shown = orientation.orient(source.planes(orientation.file_box((fx0, fy0, fx1, fy1))))
-        if shown.shape[1:] != (fy1 - fy0, fx1 - fx0):
-            raise ValueError(f"{source.path}: read {shown.shape[1:]} for {fy1 - fy0, fx1 - fx0}")
-        return reduced(shown, skip)
-    out: np.ndarray | None = None
-    for cy in range(fy0, fy1, step):
-        for cx in range(fx0, fx1, step):
-            cx1, cy1 = min(cx + step, fx1), min(cy + step, fy1)
+    step = source.chunk_px
+    out = np.empty((0, 0, 0), dtype=np.float32)
+    for cy in range(y0, y1, step):
+        for cx in range(x0, x1, step):
+            cx1, cy1 = min(cx + step, x1), min(cy + step, y1)
             shown = orientation.orient(source.planes(orientation.file_box((cx, cy, cx1, cy1))))
             if shown.shape[1:] != (cy1 - cy, cx1 - cx):
                 raise ValueError(f"{source.path}: read {shown.shape[1:]} for {cy1 - cy, cx1 - cx}")
-            small = reduced(shown, skip)
-            if out is None:
-                out = np.empty((small.shape[0], y1 - y0, x1 - x0), dtype=np.float32)
-            top, left = (cy - fy0) // unit, (cx - fx0) // unit
-            out[:, top : top + small.shape[1], left : left + small.shape[2]] = small
-    assert out is not None
+            if (cx, cy) == (x0, y0):
+                if (cx1, cy1) == (x1, y1):
+                    return shown
+                out = np.empty((shown.shape[0], y1 - y0, x1 - x0), dtype=np.float32)
+            out[:, cy - y0 : cy1 - y0, cx - x0 : cx1 - x0] = shown
     return out
 
 
@@ -345,7 +306,7 @@ def block(
     source: Source, pyramid: Pyramid, at: tuple[int, int], keep_from: int, encode: Encode
 ) -> Block:
     """The block *at* ``(bx, by)``: its tiles of levels 0 to ``block_levels``, and its part of
-    each level from *keep_from* to ``block_levels``, rounded to 8 bits."""
+    each level from *keep_from* up, in 8 bits."""
     top = pyramid.block_levels
     span = TILING.size_px << top
     margin = 1 << top
@@ -384,8 +345,7 @@ def block(
 def upper_levels(
     pyramid: Pyramid, whole: np.ndarray, encode: Encode
 ) -> Iterator[tuple[int, np.ndarray, list[tuple[str, bytes]]]]:
-    """``(level, its whole image, its tiles)`` of each level above ``block_levels``, from
-    *whole*, the image at ``block_levels``."""
+    """``(level, its whole image, its tiles)`` of each level above ``block_levels``."""
     planes = whole.astype(np.float32)
     for level in range(pyramid.block_levels + 1, pyramid.count):
         planes = halve(planes)

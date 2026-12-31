@@ -1,17 +1,5 @@
-"""A job's atlas regions as ImageJ ROI sets, one per section, for Fiji's ROI Manager.
-
-``exports/fiji/<name>.zip`` (``<name>`` as for ``sections/<name>/``) holds the section's
-regions traced per hemisphere (:mod:`langslice.job.exports.outlines`), on the pixels
-of its image file at full resolution. Each region of each hemisphere is one ROI
-named ``Left: <acronym>`` or ``Right: <acronym>``, outlined in the atlas colour, listed after
-the region above it (``root`` first) so a region and its subregions are both there to measure.
-A region in one piece without holes is a polygon ROI; any other is a composite ROI of its
-pieces and holes. Each ROI carries the properties ``id``, ``parent_id``, ``acronym``, ``name``
-and ``hemisphere``.
-
-In Fiji, open the section's image file, then drag the .zip onto Fiji (or ROI Manager > More >
-Open).
-"""
+"""A job's atlas regions as one ImageJ ROI set per section, ``exports/fiji/<name>.zip``, for
+Fiji's ROI Manager (``docs/reference/file_formats.md``)."""
 
 from __future__ import annotations
 
@@ -85,8 +73,7 @@ def outline_roi(polygons: list[Polygon], name: str, colour: tuple[int, int, int]
 
 
 def region_roi(region: RegionOutline) -> ImagejRoi:
-    """One region of one hemisphere as an ImageJ ROI in its file's pixels (see the module
-    text)."""
+    """One region of one hemisphere as an ImageJ ROI with its properties."""
     roi = outline_roi(region.polygons, region.label, region.colour)
     roi.props = "".join(
         f"{key}: {value}\n"
@@ -102,9 +89,8 @@ def region_roi(region: RegionOutline) -> ImagejRoi:
 
 
 def write_roi_set(path: Path, rois: list[ImagejRoi]) -> int:
-    """Write *rois* as one ImageJ ROI set; how many ROIs it holds. Each entry is named
-    ``<name>.roi``: the ROI Manager lists a ROI by its entry's name (an acronym's ``/``, as
-    in ``ACAd2/3``, stays: ImageJ reads the entry name whole)."""
+    """Write *rois* as one ROI set of ``<name>.roi`` entries (ImageJ reads an acronym's ``/``
+    whole); how many it holds."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with (
         atomic_file(path, "wb") as handle,

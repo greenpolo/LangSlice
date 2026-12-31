@@ -1,27 +1,6 @@
-"""A section's atlas regions as outlines: polygons on its image file for the QuPath and Fiji
-exports, and border rings in display pixels for the run viewer.
-
-Both trace each region's mask with OpenCV's ``findContours``, a region's mask holding the pixels
-of its own id and of every subregion's.
-
-The QuPath and Fiji regions are traced on the section's maps on its working-copy grid (the
-deformation included), simplified, and scaled to the image file's full-resolution pixels (x
-right, y down from the top left corner of the image, a pixel spanning one unit), which QuPath and
-ImageJ both use. Every region on the section is traced with every region above it, nested as the
-atlas ontology nests them: per hemisphere (the animal's, from each pixel's atlas point) for the
-Fiji export, or once over both hemispheres with each hemisphere's outline beside them for the
-QuPath export, as ABBA writes them.
-
-The run viewer's labels come from the same placement on a grid of the image file about a third
-of an atlas voxel a pixel. Each grid point takes the region with the most weight among the 4 x 4
-atlas voxels around it, weighted by a narrow Gaussian of the distance, rather than the one
-nearest voxel: the borders follow the atlas's regions without the staircase of its voxels, which
-shows as soon as a slide is zoomed past the atlas's resolution, and the regions still tile the
-section. Each region's line runs through the midpoints between its inside and outside pixels
-(its pixels four-connected, the outside eight-connected, as marching squares at iso 0.5 draws
-it), so two neighbouring regions trace the very same line: ``findContours`` follows it on the
-mask at doubled resolution (:func:`_doubled`). Only exactly collinear points are dropped.
-"""
+"""A section's atlas regions as outlines: polygons in its file's pixels for QuPath and Fiji,
+and border rings in display pixels for the run viewer, each region's mask (its own pixels and
+its subregions') traced with OpenCV's ``findContours``."""
 
 from __future__ import annotations
 
@@ -38,8 +17,9 @@ from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.atlas.regions import HEMISPHERES, LEFT, Hemisphere
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.maps.section_maps import GridSampler, section_frame, section_labels
+from langslice.core.maps.section_maps import section_frame
 from langslice.core.sections.reading import working_size
+from langslice.job.exports.maps import GridSampler, section_labels
 from langslice.job.exports.placed import sections_cost
 from langslice.runtime import executor
 
@@ -56,9 +36,8 @@ Box = tuple[slice, slice]
 
 @dataclass(frozen=True)
 class RoiTracing:
-    """How the QuPath and Fiji regions are traced: rings simplified to ``tolerance_px`` working
-    pixels, pieces smaller than ``min_area_px`` working pixels left out, coordinates rounded to
-    ``decimals``."""
+    """The QuPath and Fiji regions, traced on the section's working copy: rings simplified to
+    ``tolerance_px``, pieces under ``min_area_px`` left out, coordinates to ``decimals``."""
 
     tolerance_px: float = 0.75
     min_area_px: float = 4.0
@@ -70,13 +49,11 @@ ROI_TRACING = RoiTracing()
 
 @dataclass(frozen=True)
 class BorderTracing:
-    """How the run viewer's rings are traced: the label grid holds ``grid_px_per_voxel``
-    pixels per atlas voxel along each axis, never finer than the file and at most
-    ``max_grid_px`` on its long edge; rings of fewer than ``min_points`` points or smaller than
-    ``min_area_px`` grid pixels are left out. ``smooth_voxels`` is the Gaussian's width in atlas
-    voxels that weighs the voxels around a grid point (small enough that a region one voxel
-    wide keeps its voxels); ``chunk_points`` how many grid points are weighed at once, and
-    ``block_rows`` how many rows of the label grid are placed at once."""
+    """The run viewer's rings: a label grid of ``grid_px_per_voxel`` pixels per atlas voxel
+    (no finer than the file, at most ``max_grid_px`` long), each pixel the region weighing most
+    among the 4 x 4 voxels around it under a Gaussian ``smooth_voxels`` wide (borders without
+    the voxels' staircase); ``chunk_points`` weighed and ``block_rows`` placed at once; rings
+    under ``min_points`` or ``min_area_px`` left out."""
 
     grid_px_per_voxel: float = 3.0
     smooth_voxels: float = 0.7
@@ -92,8 +69,7 @@ BORDER_TRACING = BorderTracing()
 
 @dataclass(frozen=True)
 class _Leaves:
-    """A label image's ids in ascending order (``ids``), each pixel's place among them
-    (``index``) and the rows and columns each id spans (``boxes``)."""
+    """A label image's sorted ``ids``, each pixel's place among them and each id's box."""
 
     ids: np.ndarray
     index: np.ndarray
@@ -119,12 +95,9 @@ class _Leaves:
 
 @dataclass(frozen=True)
 class RegionOutline:
-    """One region on one hemisphere of a section, or on both (``side`` None).
-
-    ``polygons`` are its pieces in file pixels, each an outer ring and then its holes, every
-    ring an ``(n, 2)`` array of ``x, y`` closed (its last point its first); ``children`` its
-    subregions on the section.
-    """
+    """One region on one hemisphere of a section, or on both (``side`` None): its pieces in
+    file pixels, each an outer ring then its holes (closed ``(n, 2)`` ``x, y``), and its
+    subregions."""
 
     region_id: int
     parent_id: int
@@ -150,10 +123,8 @@ class RegionOutline:
 
 @dataclass(frozen=True)
 class SectionOutlines:
-    """A section's regions: ``regions`` holds the top regions (of each hemisphere, or of both),
-    ``hemispheres`` each hemisphere's outline by side when the regions hold both (every pixel of
-    the file, the ones outside the atlas going with the nearest one inside), ``file_size`` is the
-    image file's ``(width, height)``."""
+    """A section's top regions (of each hemisphere, or of both) and, with both, each
+    hemisphere's outline over the whole file."""
 
     section_id: str
     file_size: tuple[int, int]
@@ -171,8 +142,8 @@ class SectionOutlines:
 def rings(
     mask: np.ndarray, scale: tuple[float, float], origin: tuple[int, int] = (0, 0)
 ) -> list[Polygon]:
-    """The polygons (outer ring, then its holes, each a closed ``(n, 2)`` array) of *mask*, a
-    window of the working grid whose top left pixel is *origin* ``(x, y)``, in file pixels."""
+    """The polygons of *mask*, a window of the working grid from *origin* ``(x, y)``, in file
+    pixels."""
     contours, hierarchy = cv2.findContours(
         mask.view(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE
     )
@@ -206,8 +177,8 @@ def rings(
 def _hemispheres(
     labels: np.ndarray, left: np.ndarray, scale: tuple[float, float]
 ) -> dict[Hemisphere, list[Polygon]]:
-    """Each hemisphere's outline over the whole grid: a pixel inside the atlas on its own side,
-    every other pixel on the side of the nearest pixel inside."""
+    """Each hemisphere's outline over the whole grid, a pixel outside the atlas going with the
+    nearest one inside."""
     inside = labels > 0
     if not inside.any():
         return {}
@@ -220,8 +191,7 @@ def _hemispheres(
 def _region_outlines(
     ontology: Ontology, labels: np.ndarray, side: Hemisphere | None, scale: tuple[float, float]
 ) -> list[RegionOutline]:
-    """The regions of *labels* (0 where the side's pixels are not) with every region above
-    them, each traced over its own pixels and its subregions', the top regions first."""
+    """The regions of *labels* with every region above them, nested, the top ones first."""
     leaves = _Leaves.of(labels)
     members: dict[int, list[int]] = {}
     for place, sid in enumerate(leaves.ids.tolist()):
@@ -252,11 +222,8 @@ def _region_outlines(
 
 
 def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> SectionOutlines:
-    """One placed section's regions traced on its working copy, in its file's pixels: each
-    hemisphere's apart when *split*, else both at once with the hemispheres' outlines.
-
-    ``ValueError`` when its applied record or image file cannot be read.
-    """
+    """One placed section's regions in its file's pixels: each hemisphere's apart when *split*,
+    else both at once with the hemispheres' outlines; ``ValueError`` when it cannot be read."""
     frame = section_frame(placed.state, placed.workspace, record)
     labelled = section_labels(placed.workspace, frame, placed.warp(record))
     labels, left = labelled.labels, labelled.left
@@ -283,10 +250,8 @@ OUTLINE_BYTES_PER_WORKING_PX = 96
 
 
 def outline_cost(stack: Placed, records: Sequence[SectionRecord]) -> executor.Cost:
-    """The cores each section holds while it is traced, so as many run at once as fit in
-    memory: tracing a section holds its maps, leaf places, masks and the nearest pixel inside
-    the atlas of each pixel on its working grid, about :data:`OUTLINE_BYTES_PER_WORKING_PX` a
-    pixel. Loads the atlas's ontology first, once, which every section reads."""
+    """The cores each section holds while it is traced (about
+    :data:`OUTLINE_BYTES_PER_WORKING_PX` a working pixel); loads the ontology once first."""
     ontology_of(stack.workspace.atlas)
     largest = 0
     for record in records:
@@ -302,17 +267,14 @@ def outline_cost(stack: Placed, records: Sequence[SectionRecord]) -> executor.Co
 
 @dataclass(frozen=True)
 class LabelGrid:
-    """A section's atlas ids on a grid of its image file and the animal's left hemisphere:
-    ``labels`` (rows, cols) uint32, 0 outside the atlas; ``left`` bool; ``size`` the grid's
-    ``(width, height)``."""
+    """A section's atlas ids (0 outside the atlas) and left hemisphere on a grid of its file."""
 
     labels: np.ndarray
     left: np.ndarray
     size: tuple[int, int]
 
     def to_file(self, file_size: tuple[int, int]) -> np.ndarray:
-        """3x3 on ``[x, y, 1]``: a grid pixel centre ``(col, row)`` to continuous file
-        coordinates (pixel ``(i, j)`` covering ``[i, i + 1) x [j, j + 1)``)."""
+        """3x3: a grid pixel centre ``[col, row, 1]`` to continuous file coordinates."""
         sx = file_size[0] / float(self.size[0])
         sy = file_size[1] / float(self.size[1])
         return np.array([[sx, 0.0, 0.5 * sx], [0.0, sy, 0.5 * sy], [0.0, 0.0, 1.0]])
@@ -320,7 +282,7 @@ class LabelGrid:
 
 def grid_size(frame: SectionFrame) -> tuple[int, int]:
     """The label grid's ``(width, height)`` for *frame*'s file (:class:`BorderTracing`)."""
-    voxel_um = min(float(value) for value in frame.atlas["resolution_um"])
+    voxel_um = min(float(value) for value in frame.atlas.resolution_um)
     target_um = voxel_um / BORDER_TRACING.grid_px_per_voxel
     scale = min(1.0, frame.file_um_per_px / target_um)
     width = max(1, round(frame.file_size[0] * scale))
@@ -333,8 +295,7 @@ def grid_size(frame: SectionFrame) -> tuple[int, int]:
 
 
 def _uniform(annotation: np.ndarray) -> np.ndarray:
-    """Where the 4 x 4 window ``[row - 1..row + 2, col - 1..col + 2]`` of each ``(row, col)``
-    lies inside *annotation* and holds a single id."""
+    """Where the 4 x 4 window from ``(row - 1, col - 1)`` lies inside and holds one id."""
     rows, cols = annotation.shape[:2]
     uniform = np.zeros((rows, cols), dtype=bool)
     if rows < 4 or cols < 4:
@@ -345,8 +306,8 @@ def _uniform(annotation: np.ndarray) -> np.ndarray:
 
 
 def _smooth_points(annotation: np.ndarray, uniform: np.ndarray, points: np.ndarray) -> np.ndarray:
-    """The Gaussian-weighted mode of the 4 x 4 atlas voxels around each of ``(n, 2)`` native
-    points of *annotation* (``0`` off the plane); on a tie, the id met first in the window."""
+    """The Gaussian-weighted mode of the 4 x 4 voxels around each native point (0 off the
+    plane; a tie goes to the id met first)."""
     rows, cols = annotation.shape[:2]
     base = np.floor(points).astype(np.int64)
     base_col, base_row = base[:, 0], base[:, 1]
@@ -376,12 +337,11 @@ def _smooth_points(annotation: np.ndarray, uniform: np.ndarray, points: np.ndarr
 
 
 def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None) -> LabelGrid:
-    """The section's labels and left hemisphere on its :func:`grid_size` grid, placed by its
-    frame and through *warp* when given, as :func:`~langslice.core.maps.section_maps.section_maps`
-    places them."""
+    """The section's labels and left hemisphere on its :func:`grid_size` grid, through *warp*
+    when given."""
     width, height = grid_size(frame)
     sampler = GridSampler(frame, warp, (width, height))
-    resolution = np.asarray(frame.atlas["resolution_um"], dtype=np.float64)
+    resolution = np.asarray(frame.atlas.resolution_um, dtype=np.float64)
     annotation = frame.plane.array
     uniform = _uniform(annotation)
     labels = np.zeros((height, width), dtype=np.uint32)
@@ -402,12 +362,9 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
 
 
 def _doubled(mask: np.ndarray) -> np.ndarray:
-    """*mask* padded by one empty pixel, as a grid of twice its resolution plus a border, set
-    where the region's line runs or outside it: a pixel's own place, set when it is outside; the
-    midpoint between two neighbours, set unless both are inside; the centre of four pixels, set
-    unless three or four are inside (two inside on a diagonal leave it outside, so the outside is
-    eight-connected). Every border of the set part but its outermost is then one of the region's
-    lines through the midpoints, in doubled coordinates of the padded mask plus one."""
+    """*mask* padded by one pixel at doubled resolution, set outside the region: its borders
+    are the region's lines through the midpoints between inside and outside pixels (inside
+    four-connected), so two neighbouring regions trace the same line."""
     padded = np.pad(mask.astype(bool), 1)
     height, width = padded.shape
     doubled = np.zeros((2 * height + 1, 2 * width + 1), dtype=np.uint8)
@@ -421,8 +378,8 @@ def _doubled(mask: np.ndarray) -> np.ndarray:
 
 
 def _stored(points: np.ndarray, offset: tuple[int, int], to_display: np.ndarray) -> list[int]:
-    """One traced line (``(n, 2)`` doubled ``x, y`` of the padded mask) as a stored ring, or an
-    empty list when it is under :data:`BORDER_TRACING`'s ``min_points`` or ``min_area_px``."""
+    """One traced line (doubled ``x, y`` of the padded mask) as a stored ring, empty when too
+    small; only exactly collinear points are dropped."""
     before, after = np.roll(points, 1, axis=0), np.roll(points, -1, axis=0)
     turn = (points - before)[:, ::-1] * (after - points)
     points = points[turn[:, 0] != turn[:, 1]]
@@ -441,10 +398,9 @@ def _stored(points: np.ndarray, offset: tuple[int, int], to_display: np.ndarray)
 def mask_rings(
     mask: np.ndarray, offset: tuple[int, int], to_display: np.ndarray
 ) -> list[list[int]]:
-    """The rings of *mask* (a crop of the grid whose top-left pixel is grid ``offset`` ``(row,
-    col)``), in display coordinates (*to_display*, 3x3 from a grid pixel centre ``[col, row,
-    1]``), each a flat ``[x0, y0, x1 - x0, y1 - y0, ...]`` list in :data:`RING_UNIT_PX` pixels
-    (:func:`ring_points` reads one back)."""
+    """The rings of *mask* (a crop of the grid from ``offset`` ``(row, col)``) in display
+    coordinates (*to_display*, 3x3 from ``[col, row, 1]``), each ``[x0, y0, dx1, dy1, ...]`` in
+    :data:`RING_UNIT_PX` pixels."""
     contours, hierarchy = cv2.findContours(_doubled(mask), cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
     if hierarchy is None:
         return []
@@ -458,15 +414,10 @@ def mask_rings(
     return found
 
 
-def ring_points(ring: list[int], unit: float) -> np.ndarray:
-    """A stored ring's points, ``(n, 2)`` display pixels: the running sum of its steps."""
-    return np.cumsum(np.asarray(ring, dtype=np.int64).reshape(-1, 2), axis=0) * unit
-
-
 @dataclass
 class Traced:
     """One layer of a section: per detail level ``[[id, [ring, ...]], ...]``, the left
-    hemisphere's rings, and every id drawn."""
+    hemisphere's rings and every id drawn."""
 
     levels: list[list[list[object]]] = field(default_factory=list[list[list[object]]])
     left: list[list[int]] = field(default_factory=list[list[int]])
@@ -479,9 +430,8 @@ def trace(
     levels: Iterable[DetailLevel],
     to_display: np.ndarray,
 ) -> Traced:
-    """Every detail level's region rings of *grid*, and its left hemisphere's, in display
-    coordinates (*to_display*, 3x3 from a grid pixel centre ``[col, row, 1]``). A region is
-    traced in its own bounding box, and once for every level that draws the same pixels."""
+    """Every detail level's region rings of *grid* and its left hemisphere's, in display
+    coordinates; a region is traced once for all levels that draw the same pixels."""
     leaves = _Leaves.of(grid.labels)
     cached: dict[tuple[int, ...], list[list[int]]] = {}
     traced = Traced()

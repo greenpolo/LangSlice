@@ -14,6 +14,7 @@ import json
 import math
 import zipfile
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,8 @@ from hypothesis import strategies as st
 
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.maps.section_maps import section_frame
-from langslice.job.exports.abba import MAX_POINTS, abba_placement, atlas_um_to_world, rotations
+from langslice.core.space import AtlasFacts
+from langslice.job.exports.abba import abba_placement, atlas_um_to_world, rotations
 from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
 from langslice.job.exports.placed import AbbaFacts
 from langslice.job.exports.quint import (
@@ -35,6 +37,7 @@ from langslice.job.exports.quint import (
     quicknii_points_to_atlas_um,
     to_target_grid,
 )
+from langslice.job.exports.tps_landmarks import MAX_POINTS, world_landmarks
 from langslice.job.imports.placements import import_placements
 from langslice.job.registration import Registration, params_registration
 from tests.slab_job import POSITIONS, moved_placement, opened_again, slab_job
@@ -84,12 +87,7 @@ class AllenGrid:
 
 
 ALLEN = AllenGrid()
-ALLEN_RECORD = {
-    "name": ALLEN.atlas_name,
-    "orientation": ALLEN.orientation,
-    "shape": list(ALLEN.shape),
-    "resolution_um": list(ALLEN.resolution),
-}
+ALLEN_RECORD = AtlasFacts(ALLEN.atlas_name, None, ALLEN.orientation, ALLEN.shape, ALLEN.resolution)
 
 coordinates = st.floats(min_value=-500.0, max_value=500.0)
 triples = st.lists(st.tuples(coordinates, coordinates, coordinates), min_size=1, max_size=6)
@@ -249,12 +247,7 @@ def test_quicknii_voxels_run_from_the_left_back_bottom_corner(
 ) -> None:
     """b0ed7477: atlas micrometres become QuickNII voxels by QuickNII's own
     definition whatever the atlas's axes, and the way back is the inverse."""
-    atlas = {
-        "name": "any",
-        "orientation": orientation,
-        "shape": list(shape),
-        "resolution_um": list(voxel_um),
-    }
+    atlas = AtlasFacts("any", None, orientation, shape, voxel_um)
     given_um = np.asarray(points) * 20.0
     voxels = atlas_um_to_quicknii_points(given_um, atlas)
     assert np.allclose(voxels, quicknii_voxels(given_um, orientation, shape, voxel_um), atol=1e-6)
@@ -269,18 +262,13 @@ def test_the_augmented_atlas_is_the_allen_grid_fourteen_planes_on(
     fourteen planes nearer the front are one QuickNII voxel, both ways."""
     from langslice.core.atlas.images import AUGMENTED_ATLAS
 
-    allen = {
-        "name": "allen_mouse_25um",
-        "orientation": "asr",
-        "shape": [528, 320, 456],
-        "resolution_um": [25.0, 25.0, 25.0],
-    }
-    augmented = {**allen, "name": AUGMENTED_ATLAS, "shape": [542, 320, 456]}
+    allen = AtlasFacts("allen_mouse_25um", None, "asr", (528, 320, 456), (25.0, 25.0, 25.0))
+    augmented = replace(allen, name=AUGMENTED_ATLAS, shape=(542, 320, 456))
     on_allen = np.asarray(points) * 20.0
     on_augmented = on_allen + [FRONT_EXTENSION_PLANES * 25.0, 0.0, 0.0]
     voxels = atlas_um_to_quicknii_points(on_augmented, augmented)
     assert np.allclose(voxels, atlas_um_to_quicknii_points(on_allen, allen), atol=1e-6)
-    assert np.allclose(voxels, quicknii_voxels(on_allen, "asr", allen["shape"], 25.0), atol=1e-6)
+    assert np.allclose(voxels, quicknii_voxels(on_allen, "asr", allen.shape, 25.0), atol=1e-6)
     assert np.allclose(quicknii_points_to_atlas_um(voxels, augmented), on_augmented, atol=1e-6)
 
 
@@ -294,12 +282,11 @@ def test_an_anchoring_changes_grid_by_the_ratio_of_the_voxels(
 ) -> None:
     """b0ed7477: an Allen atlas of any voxel size is written on QuickNII's
     25 um grid and read back from it; another atlas keeps its own grid."""
-    name = f"{family}_{voxel_um:g}um"
-    sizes = [voxel_um] * 3
-    written = to_target_grid(list(numbers), name, sizes)
+    atlas = AtlasFacts(f"{family}_{voxel_um:g}um", None, "asr", (8, 8, 8), (voxel_um,) * 3)
+    written = to_target_grid(list(numbers), atlas)
     factor = voxel_um / QUICKNII_TARGET_UM if family == "allen_mouse" else 1.0
     assert np.allclose(written, np.asarray(numbers) * factor, atol=1e-6)
-    assert np.allclose(from_target_grid(written, name, sizes), numbers, atol=1e-5)
+    assert np.allclose(from_target_grid(written, atlas), numbers, atol=1e-5)
 
 
 @given(
@@ -317,7 +304,7 @@ def test_an_anchoring_names_the_atlas_point_of_every_pixel(
     """a4c0b3ce and fec77a33: QuickNII measures an image from its top-left
     corner in fractions of its size and LangSlice from pixel centres; the
     anchoring of a pixel map gives every pixel the atlas point the map gives."""
-    atlas = {**ALLEN_RECORD, "orientation": orientation}
+    atlas = replace(ALLEN_RECORD, orientation=orientation)
     matrix = np.asarray(numbers).reshape(3, 3) * [0.05, 0.05, 20.0]
     width, height = size
     anchoring = anchoring_from_pixel_map(matrix, width, height, atlas)
@@ -763,7 +750,6 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     more pairs than asked for, and the spline through them stays near the
     deformation."""
     from langslice.core.geometry.transforms import AffineTransform
-    from langslice.job.exports.abba import world_landmarks
 
     assume(abs(push_px) >= 0.5)
     section = SECTIONS[1]
@@ -797,7 +783,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     moved_mm = np.abs(marks.target_mm - marks.source_mm).max()
     assert moved_mm <= abs(push_px) * ALLEN.resolution[0] / 1000.0 + 0.01
     assert moved_mm >= 0.2 * abs(push_px) * ALLEN.resolution[0] / 1000.0
-    assert marks.accuracy.atlas.median_mm <= 0.01
+    assert marks.error.median_mm <= 0.01
 
 
 @SOME

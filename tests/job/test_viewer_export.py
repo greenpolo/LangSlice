@@ -18,10 +18,8 @@ import numpy as np
 import tifffile
 from PIL import Image
 
-from langslice.core.atlas.detail import detail_levels
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.sections.native import windowed
-from langslice.job.exports.outlines import mask_rings, ring_points
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, jobs_on, slab_job, write_sections
 
@@ -120,6 +118,11 @@ def tile_extent(length: int, index: int) -> int:
     return min((index + 1) * TILE + OVERLAP, length) - start
 
 
+def ring_points(ring: list[int], unit: float) -> np.ndarray:
+    """A stored ring's points in display pixels: the running sum of its steps."""
+    return np.cumsum(np.asarray(ring, dtype=np.int64).reshape(-1, 2), axis=0) * unit
+
+
 def read_zip(path: str) -> tuple[zipfile.ZipFile, dict[str, Any]]:
     archive = zipfile.ZipFile(path)
     return archive, json.loads(archive.read("run.json"))
@@ -172,6 +175,8 @@ def test_the_zip_holds_each_section_s_pyramid_and_borders_in_display_pixels() ->
         assert [channel["name"] for channel in run["image"]["channels"]] == ["gray"]
         assert run["levels"][-1] == {"key": "leaf", "label": "All regions", "depth": None}
         assert 2 <= len(run["levels"]) <= 6
+        depths = [level["depth"] for level in run["levels"][:-1]]
+        assert depths == sorted(set(depths))
         assert [layer["key"] for layer in run["layers"]] == ["final"]
         ontology = ontology_of(AllenSlab())
         regions = {int(sid): entry for sid, entry in run["regions"].items()}
@@ -317,27 +322,3 @@ def test_many_channels_are_read_window_by_window() -> None:
             tile = decoded(archive, f"sections/000/tiles/0/0_0_{channel}.jpg").astype(np.float32)
             rows, cols = min(tile.shape[0], file_h), min(tile.shape[1], file_w)
             assert np.abs(tile[:rows, :cols] - stretched[:rows, :cols]).mean() < 2.0
-
-
-def test_the_detail_levels_end_with_every_region_and_differ_from_each_other() -> None:
-    levels = detail_levels(ontology_of(AllenSlab()))
-    assert levels[-1].depth is None and len(levels) <= 6
-    depths = [level.depth for level in levels[:-1]]
-    assert depths == sorted(depths) and len(set(depths)) == len(depths)
-
-
-def corners(ring: list[int]) -> list[tuple[float, float]]:
-    """A stored ring's points, sorted, in display pixels."""
-    return sorted((float(x), float(y)) for x, y in ring_points(ring, 0.25))
-
-
-def test_a_region_s_line_runs_through_the_midpoints_and_its_pixels_touch_only_by_edges() -> None:
-    """A block of pixels is the ring through its edges' midpoints, its corners cut, and two
-    blocks touching only at a corner are two rings."""
-    block = [(4.5, 3.0), (4.5, 4.0), (5.0, 2.5), (5.0, 4.5), (6.0, 2.5), (6.0, 4.5), (6.5, 3.0)]
-    block.append((6.5, 4.0))
-    (ring,) = mask_rings(np.ones((2, 2), dtype=bool), (3, 5), np.eye(3))
-    assert corners(ring) == block
-    corner = np.kron(np.eye(2, dtype=bool), np.ones((2, 2), dtype=bool))
-    traced = sorted(corners(ring) for ring in mask_rings(corner, (3, 5), np.eye(3)))
-    assert traced == [block, sorted((x + 2.0, y + 2.0) for x, y in block)]
