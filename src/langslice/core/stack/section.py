@@ -17,7 +17,7 @@ from pydantic import (
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.images import ImageRef
-from langslice.core.stack.landmarks import Landmarks
+from langslice.core.stack.landmarks import Landmarks, Pair
 from langslice.core.stack.part import Flag, Number, Shape, Whole
 
 ROTATIONS = (0, 90, 180, 270)
@@ -131,6 +131,11 @@ class SectionRecord(Shape):
     def damaged(self) -> bool:
         """Return whether the section has damaged regions."""
         return bool(self.damaged_regions)
+
+    @property
+    def pairs(self) -> tuple[Pair, ...]:
+        """The section's landmark pairs, in list order."""
+        return () if self.landmarks is None else self.landmarks.pairs
 
     @property
     def deformation_key(self) -> str | None:

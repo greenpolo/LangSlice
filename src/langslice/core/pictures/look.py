@@ -15,7 +15,6 @@ from PIL import Image
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.calibration import calibrate
-from langslice.core.geometry.landmarks import context as landmark_context
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures import sheet as sheets
 from langslice.core.pictures.atlas_plane import atlas_section
@@ -41,6 +40,7 @@ from langslice.core.sections.channels import colour_words
 from langslice.core.sections.native import framed_window
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.images import OpeningSource, RecipeSource, ScriptSource
+from langslice.core.stack.landmarks import PairPlane
 from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.core.workspace import Workspace
@@ -156,7 +156,7 @@ def _recipe(
     state: Stack | None = None,
 ) -> dict[str, Any]:
     """The saved recipe: the request as ``args``, the content size, the frame and, for a picture
-    of a section, the registration it was drawn under."""
+    of a section, the atlas plane it was drawn at."""
     recipe: dict[str, Any] = {
         "renderer": RENDERER,
         "args": request.model_dump(mode="json"),
@@ -165,7 +165,7 @@ def _recipe(
     if frame is not None:
         recipe["frames"] = [frame.to_json()]
     if record is not None and state is not None:
-        recipe["registration_context"] = landmark_context(state, record)
+        recipe["registration_context"] = {"plane": PairPlane.of(state, record).to_json()}
     return recipe
 
 

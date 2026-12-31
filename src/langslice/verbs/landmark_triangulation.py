@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from langslice.engines.landmarks import landmark_triangulation as triangulated
+from langslice.job.landmarks import landmark_triangulation as triangulated
 from langslice.job.looking.look import requested_edge, show_result
 from langslice.job.run import Run, pictured
 

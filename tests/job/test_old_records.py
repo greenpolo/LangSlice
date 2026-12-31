@@ -13,7 +13,10 @@ import zarr
 
 import langslice
 from langslice.core.stack.deformable_record import FIELDS_FILE, RECORD_FILE
-from langslice.core.stack.legacy import OLD_FIELDS, OLD_RECORD_VERSION, OLD_STORE
+from langslice.core.stack.deformation import LandmarkWarp
+from langslice.core.stack.landmarks import AtlasPoint, PairPlane, PicturePoint
+from langslice.core.stack.legacy import OLD_FIELDS, OLD_RECORD_VERSION, OLD_STORE, whole_stack
+from langslice.core.stack.stack import Stack
 from tests.job.test_old_job_folders import made_old
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -122,3 +125,41 @@ def test_a_script_warp_and_a_landmark_warp_on_it_open_from_0_3_and_draw_as_befor
             assert np.abs(opened.native_xy() - script_warp).max() > 0.5
             drawn = again.look(mode="overlay", sections=[SECTION])
             assert drawn["status"] == "ok" and drawn["pictures"]
+
+
+def test_an_older_pair_and_landmark_warp_read_as_today_s() -> None:
+    old_end = {"canonical_xy": [1, 2], "registration_context": {}, "geometry": {"size": [4, 4]}}
+    plane = {"atlas": "x", "plane": "coronal", "position_mm": 5, "angles": [0, 0]}
+    pair = {
+        "id": "L1",
+        "atlas": {**old_end, "picture": 0, "pixel_xy": [1, 2], "geometry": {"atlas_um": [1, 2, 3]}},
+        "atlas_native_xy": [1, 2],
+        "section": {**old_end, "picture": 4, "pixel_xy": [10, 20.5]},
+        "section_fraction_xy": [0.25, 0.75],
+        "plane": plane,
+        "stale": True,
+    }
+    row = {
+        "id": "a.tif",
+        "index_corrected": 0,
+        "landmarks": {"next_id": 2, "pairs": [pair]},
+        "deformation": {
+            "key": "k",
+            "linear_key": "l",
+            "steps": [{"method": "landmark_triangulation"}],
+            "records": ["k"],
+            "landmark": {
+                "revision": "r",
+                "pairs": {"L1": "d"},
+                "folds": {},
+                "baseline_key": None,
+                "baseline_steps": [],
+            },
+        },
+    }
+    section = Stack.from_json(whole_stack({"slices": [row]}, None)).slices[0]
+    assert section.pairs[0].atlas == AtlasPoint(atlas_um=(1, 2, 3))
+    assert section.pairs[0].section == PicturePoint(picture=4, x=10, y=20.5)
+    assert section.pairs[0].plane == PairPlane.model_validate(plane)
+    assert section.deformation is not None
+    assert section.deformation.landmark == LandmarkWarp(revision="r")

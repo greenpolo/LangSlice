@@ -59,11 +59,12 @@ PHYSICAL_KEYS = (
     "shear",
     "pivot",
 )
-WARP_KEYS = ("revision", "pairs", "folds", "baseline_key", "baseline_steps")
 STEP_FACTS = ("method", "start", "note", "trace", "settings", "include", "exclude")
 STEP_NAMES = {"fit_section": "section_image", "fit_atlas": "atlas_image"}
-ENDPOINT_KEYS = ("canonical_xy", "picture", "pixel_xy", "registration_context", "geometry")
-PAIR_KEYS = ("id", "atlas", "atlas_native_xy", "section", "section_fraction_xy", "plane")
+PAIR_KEYS = ("id", "atlas_native_xy", "section_fraction_xy")
+PLANE_KEYS = ("atlas", "plane", "position_mm", "angles")
+PLANE_DEFAULTS = {"atlas": "", "plane": "coronal", "position_mm": 0.0, "angles": [0.0, 0.0]}
+COORDINATE_KEYS = ("file_px", "atlas_um", "off_plane_um")
 OLD_STORE = "warp.ome.zarr"
 OLD_FIELDS = {
     "field": "coordinateTransformations/field/s0",
@@ -135,9 +136,22 @@ def section_row(data: Mapping[str, Any], job_folder: Path | None) -> Row:
 
 def _pair(pair: Mapping[str, Any]) -> Row:
     held = _kept(pair, PAIR_KEYS)
+    held["plane"] = {**PLANE_DEFAULTS, **_kept(_object(pair.get("plane")), PLANE_KEYS)}
     for end in ("atlas", "section"):
-        held[end] = _kept(_object(pair.get(end)), ENDPOINT_KEYS)
+        held[end] = _endpoint(_object(pair.get(end)))
     return held
+
+
+def _endpoint(end: Mapping[str, Any]) -> Row:
+    """An endpoint as format 12 holds it: ``{picture, x, y}``, or the coordinates it was given
+    in (an older endpoint, picture 0, held them in its ``geometry``)."""
+    if "pixel_xy" not in end:
+        return dict(end)
+    given = _kept(_object(end.get("geometry")), COORDINATE_KEYS)
+    if end.get("picture") or not given:
+        x, y = end["pixel_xy"]
+        return {"picture": end.get("picture", 0), "x": x, "y": y}
+    return given
 
 
 def _image_source(source: Mapping[str, Any]) -> Row:
@@ -187,11 +201,17 @@ def _deformation(given: Mapping[str, Any], job_folder: Path | None) -> Row:
         if name.startswith(LANDMARK_PREFIX)
     }
     if warp.get("revision"):
-        landmark = _kept(warp, WARP_KEYS)
-        landmark["baseline_key"] = warp.get("baseline_key")
-        landmark["baseline_steps"] = [step(_object(s)) for s in warp.get("baseline_steps") or []]
-        landmark["folds"] = dict(_object(warp.get("folds")))
-        held["landmark"] = landmark
+        folds = _object(warp.get("folds"))
+        triangles = [
+            [str(i) for i in tri if not str(i).startswith("~")]
+            for tri in folds.get("triangles") or []
+        ]
+        held["landmark"] = {
+            "revision": warp["revision"],
+            "folds": {"area_fraction": folds.get("area_fraction", 0.0), "triangles": triangles}
+            if triangles
+            else None,
+        }
     return held
 
 

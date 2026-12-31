@@ -2,7 +2,7 @@
 on, the footprint of the tissue it places and its report.
 
 The live deformations are a full map made elsewhere (:func:`record_from_map`: an engine's
-registration, a script's map) and a landmark mesh (``engines/landmarks.py``); both are on the
+registration, a script's map) and a landmark mesh (``job/landmarks.py``); both are on the
 section grid itself, so a record is built from fields at every section pixel.
 """
 

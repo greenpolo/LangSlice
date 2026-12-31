@@ -366,7 +366,7 @@ section endpoint `{"file_px": [x, y]}` in the pixels of the section's image
 file as stored, an atlas endpoint `{"atlas_um": [x, y, z]}` in atlas
 micrometres (the atlas's axis order), projected onto the section's atlas
 plane now, its distance off the plane listed as `off_plane_um`. They are
-saved as the same pairs a picture gives (picture 0), with the same bounds
+saved as pairs like those a picture gives, with the same bounds
 and off-atlas refusals, the nearest point inside given in atlas
 micrometres. A change of the
 section's position or cutting angles keeps the pairs and marks their atlas

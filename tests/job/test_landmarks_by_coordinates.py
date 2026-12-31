@@ -11,7 +11,7 @@ import numpy as np
 
 from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.image import Image
-from langslice.core.geometry.landmarks import section_pairs, transform
+from langslice.core.geometry.transforms import AffineTransform
 from langslice.job.atlas import Atlas
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -31,14 +31,16 @@ def _coordinates(section: Any) -> list[dict[str, Any]]:
     """The section's saved pairs as coordinates, read through the library's own maps."""
     record = section.reach.records.get(section.id)
     width, height = section.fixed_size
-    fractions = [pair.section_fraction_xy for pair in section_pairs(record)]
+    fractions = [pair.section_fraction_xy for pair in record.pairs]
     fixed_px = (
-        transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
+        AffineTransform(orientation_fractions(record.rotation_deg, record.flip)).transform_points(
+            fractions
+        )
         * np.array([width, height])
         - 0.5
     )
     file_px = section.transform_points(fixed_px, src="fixed", dst="file")
-    native = np.array([pair.atlas_native_xy for pair in section_pairs(record)])
+    native = np.array([pair.atlas_native_xy for pair in record.pairs])
     atlas_um = _annotation(section).index_to_physical(native)
     return [
         {"atlas": {"atlas_um": list(um)}, "section": {"file_px": list(px)}}
@@ -59,7 +61,7 @@ def test_pairs_given_as_coordinates_are_the_pairs_a_picture_gives() -> None:
         ]
         assert job.set_landmarks(section=SECTION, pairs=drawn, view=False)["status"] == "ok"
         section = job.section(SECTION)
-        before = section_pairs(section.reach.records.get(section.id))
+        before = section.reach.records.get(section.id).pairs
         drawn_warp = job.landmark_triangulation(section=SECTION, view=False)
         assert drawn_warp["status"] == "ok", drawn_warp
         drawn_map = job.section(SECTION).native_xy()
@@ -74,7 +76,7 @@ def test_pairs_given_as_coordinates_are_the_pairs_a_picture_gives() -> None:
         assert abs(listed["atlas"]["off_plane_um"]) < 1e-6
 
         section = job.section(SECTION)
-        after = section_pairs(section.reach.records.get(section.id))
+        after = section.reach.records.get(section.id).pairs
         for old, new in zip(before, after, strict=True):
             assert np.allclose(old.atlas_native_xy, new.atlas_native_xy, atol=1e-6)
             assert np.allclose(old.section_fraction_xy, new.section_fraction_xy, atol=1e-9)
@@ -99,4 +101,4 @@ def test_a_coordinate_endpoint_it_cannot_read_or_off_the_atlas_is_refused() -> N
         ):
             with refused(words):
                 job.set_landmarks(section=SECTION, pairs=[pair], view=False)
-        assert not section_pairs(job.section(SECTION).reach.records.get(SECTION))
+        assert not job.section(SECTION).reach.records.get(SECTION).pairs
