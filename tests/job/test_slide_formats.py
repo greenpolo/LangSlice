@@ -20,7 +20,7 @@ from PIL import Image
 
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.native import read_original
-from langslice.core.sections.reading import read_pixel_size_um, read_working_pages
+from langslice.core.sections.reading import read_pixel_size_um, working_copy
 from langslice.core.sections.slides import (
     Pyramid,
     is_slide,
@@ -290,7 +290,7 @@ def full_pyramid_working_pages(svs: Path, out: Path) -> list[np.ndarray]:
         write_scene(reader, reader.scenes[0], out)
     finally:
         reader.close()
-    return read_working_pages(out)[0]
+    return working_copy(out).planes
 
 
 def test_a_large_svs_keeps_a_working_copy_and_reads_full_resolution_from_the_slide(
@@ -309,7 +309,7 @@ def test_a_large_svs_keeps_a_working_copy_and_reads_full_resolution_from_the_sli
     assert width == level_sizes((3200, 2400))[working_level(level_sizes((3200, 2400)))][0]
     expected = full_pyramid_working_pages(svs, tmp_path / "full.ome.tif")
     assert all(
-        np.array_equal(a, b) for a, b in zip(read_working_pages(path)[0], expected, strict=True)
+        np.array_equal(a, b) for a, b in zip(working_copy(path).planes, expected, strict=True)
     )
     original = original_scene(path)
     assert original is not None and original.size == (3200, 2400)

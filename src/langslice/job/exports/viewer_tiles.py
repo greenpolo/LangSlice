@@ -17,7 +17,6 @@ import numpy as np
 
 from langslice.core.geometry.affine import turned
 from langslice.core.maps.section_maps import section_grid
-from langslice.core.sections.channels import intensity_ranges
 from langslice.core.sections.native import (
     MAX_READ_PIXELS,
     read_original,
@@ -120,7 +119,7 @@ class Source:
         """The file of *section_id*, with its channels as the workspace reads them."""
         path = workspace.image_path(section_id)
         names = tuple(workspace.channel_names(section_id))
-        ranges = intensity_ranges(workspace, section_id)
+        ranges = workspace.intensity_ranges(section_id)
         original = workspace.originals.get(section_id)
         size = workspace.file_size(section_id)
         is_windowed = original is not None or windowed(path)
