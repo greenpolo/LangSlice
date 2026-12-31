@@ -9,33 +9,25 @@ layout is refused.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-from typing import Any
-
 import numpy as np
 import pytest
 
+from langslice.core.atlas.atlas import BrainAtlas
 from langslice.core.atlas.planes import AtlasPlanes, plane_axes
-from langslice.core.space import PLANES, Plane, atlas_space_context, shown_transposed
+from langslice.core.space import PLANES, Plane, shown_transposed
+from tests.allen_slab import toy_atlas
 
 SHAPE = (20, 12, 16)
 ACROSS = {"coronal": "ml", "horizontal": "ml", "sagittal": "ap"}
 DOWN = {"coronal": "dv", "horizontal": "ap", "sagittal": "dv"}
 
 
-def atlas() -> Any:
-    volume = np.zeros(SHAPE, dtype=np.uint8)
-    return SimpleNamespace(
-        atlas_name="layout",
-        orientation="asr",
-        template=volume,
-        annotation=volume,
-        resolution=(25.0, 25.0, 25.0),
-    )
+def atlas() -> BrainAtlas:
+    return toy_atlas(np.zeros(SHAPE, dtype=np.uint8))
 
 
 def axis_named(name: str) -> int:
-    context = atlas_space_context(atlas())
+    context = atlas().space
     return {
         "ap": context.ap_axis_index,
         "dv": context.dv_axis_index,

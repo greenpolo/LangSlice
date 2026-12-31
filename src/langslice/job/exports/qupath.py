@@ -39,8 +39,8 @@ from langslice.runtime.files import atomic_file, write_json_atomic
 if TYPE_CHECKING:
     from roifile import ImagejRoi
 
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.maps.section_maps import SectionFrame
-    from langslice.core.space import SpacedAtlas
     from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import SectionRecord
 
@@ -50,7 +50,7 @@ SPLINE_TOLERANCE_MM = 0.005
 MAX_SPLINE_ERROR_UM = 10.0
 
 
-def atlas_name(atlas: SpacedAtlas) -> str:
+def atlas_name(atlas: BrainAtlas) -> str:
     """The atlas as ABBA names a BrainGlobe atlas: ``<name>@<version>``."""
     facts = atlas_facts(atlas)
     name = facts.name or "atlas"

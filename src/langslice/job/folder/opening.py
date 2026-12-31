@@ -5,9 +5,9 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
-from langslice.core.atlas.load import load_atlas
+from langslice.core.atlas.atlas import load_atlas
 from langslice.core.workspace import Workspace
 from langslice.job.converting import original_scene
 from langslice.job.folder.layout import (
@@ -20,6 +20,9 @@ from langslice.job.folder.layout import (
 from langslice.job.settings.spec import JobSpec
 from langslice.job.stack_files import holds_state
 
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
+
 SETTINGS = frozenset(JobSpec.model_fields)
 
 
@@ -31,7 +34,7 @@ def context(
     spec: JobSpec,
     job_folder: str | os.PathLike[str],
     *,
-    atlas_loader: Callable[[str], Any] | None = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     emit: Callable[[str], None] | None = None,
 ) -> Workspace:
     """The workspace of *spec*'s images with its job folder *job_folder*."""

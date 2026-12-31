@@ -8,8 +8,9 @@ import subprocess
 import sys
 import textwrap
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING
 
 from langslice.cli.job.envelope import (
     EXIT_INTERNAL,
@@ -28,6 +29,9 @@ from langslice.job import library_copy
 from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.opening import NoJob, find
 from langslice.verbs.handle import JobHandle
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +127,13 @@ def run(args: argparse.Namespace) -> int:
     return emit(envelope)
 
 
-def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
+def execute(
+    folder: str,
+    verb: str,
+    rest: list[str],
+    *,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
+) -> Envelope:
     """One command (see the module text); never raises. Every call on a job is logged."""
     started = time.perf_counter()
     name = canonical_verb(verb)
@@ -138,7 +148,9 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
     return envelope
 
 
-def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
+def _execute(
+    folder: str, name: str, rest: list[str], *, atlas_loader: Callable[[str], BrainAtlas] | None
+) -> Envelope:
     command = COMMANDS.get(name)
     if command is None:
         commands = ", ".join(COMMANDS).replace("_", "-")
@@ -168,7 +180,9 @@ def _layout(folder: str) -> JobLayout:
         raise Refusal(invalid(str(exc))) from exc
 
 
-def _review(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
+def _review(
+    folder: str, name: str, rest: list[str], *, atlas_loader: Callable[[str], BrainAtlas] | None
+) -> Envelope:
     """One of the fresh-eyes review's commands (:mod:`langslice.cli.job.review`)."""
     from langslice.cli.job import review
 
@@ -201,7 +215,7 @@ def record(folder: str, verb: str, rest: list[str], envelope: Envelope, *, secon
     layout.log(CliCall(door="cli", tool=verb, args=tuple(rest), outcome=outcome))
 
 
-def _open(folder: str, *, atlas_loader: Any) -> JobHandle:
+def _open(folder: str, *, atlas_loader: Callable[[str], BrainAtlas] | None) -> JobHandle:
     from langslice.verbs.handle import open_folder
 
     try:
@@ -212,7 +226,9 @@ def _open(folder: str, *, atlas_loader: Any) -> JobHandle:
         raise Refusal(failure(str(exc))) from exc
 
 
-def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
+def launch(
+    folder: str, rest: list[str], *, atlas_loader: Callable[[str], BrainAtlas] | None = None
+) -> Envelope:
     """``launch``: the prompt that launches the registering agent, saved in ``logs/launches/``."""
     from langslice.cli.job import launch as launches
 

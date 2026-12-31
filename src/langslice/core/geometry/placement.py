@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.space import PLANES, Plane
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 
 def millimetres(spacing_mm: float) -> np.ndarray:
@@ -91,7 +94,7 @@ class Placement:
         to_px = 1.0 / float(spacing_mm)
         return np.diag([to_px, to_px, 1.0]) @ np.linalg.inv(self.section_to_plane.matrix)
 
-    def on(self, atlas: Any) -> AtlasPlanes:
+    def on(self, atlas: BrainAtlas) -> AtlasPlanes:
         """The plane of *atlas* the placement puts the section on."""
         return self.plane.on(atlas, self.slicing_plane)
 

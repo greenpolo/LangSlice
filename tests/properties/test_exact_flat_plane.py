@@ -18,7 +18,7 @@ import pytest
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
-from langslice.core.atlas.load import get_position_range_mm
+from langslice.core.atlas.atlas import get_position_range_mm
 from langslice.core.atlas.planes import (
     ANNOTATION,
     SNAP_TOLERANCE_VOXELS,

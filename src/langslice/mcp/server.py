@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from io import FileIO, TextIOWrapper
 from pathlib import Path
-from typing import Annotated, Any, BinaryIO
+from typing import TYPE_CHECKING, Annotated, Any, BinaryIO
 
 import anyio
 from anyio import to_thread
@@ -48,6 +48,9 @@ from langslice.verbs.handle import (
     create,
 )
 from langslice.verbs.prompt import untouched
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +180,7 @@ def brain_name(session: Session) -> str:
     return safe_name(named.name)
 
 
-def open_folder(path: str, atlas_loader: Callable[[str], Any] | None) -> Session:
+def open_folder(path: str, atlas_loader: Callable[[str], BrainAtlas] | None) -> Session:
     """The brain of the folder the host names, an image folder or its job folder, capped at
     Claude's pictures; ``NoJob``, saying how to make one, for a folder without a job."""
     folder = find(path)
@@ -350,7 +353,7 @@ class Door:
     def __init__(
         self,
         *,
-        atlas_loader: Callable[[str], Any] | None = None,
+        atlas_loader: Callable[[str], BrainAtlas] | None = None,
         sessions: dict[str, Session] | None = None,
         harness: str = "",
     ) -> None:
@@ -510,7 +513,7 @@ class Door:
 def build_server(
     folder: str | None = None,
     *,
-    atlas_loader: Callable[[str], Any] | None = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     sessions: dict[str, Session] | None = None,
     harness: str = "",
 ) -> Door:

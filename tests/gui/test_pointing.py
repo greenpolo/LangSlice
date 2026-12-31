@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import numpy as np
+
+from langslice.core.atlas.atlas import BrainAtlas, Structure
 from langslice.gui.watch.pointing import pointed
+from tests.allen_slab import toy_atlas
 
 
-class Atlas:
+def Atlas() -> BrainAtlas:
     """An atlas with three regions, as the BrainGlobe atlas lists them."""
-
-    structures = (
-        {"id": 1, "acronym": "HIP", "name": "Hippocampal region"},
-        {"id": 2, "acronym": "CB", "name": "Cerebellum"},
-        {"id": 3, "acronym": "CA1", "name": "Field CA1"},
+    named = ((1, "HIP", "Hippocampal region"), (2, "CB", "Cerebellum"), (3, "CA1", "Field CA1"))
+    return toy_atlas(
+        np.zeros((2, 2, 2)),
+        structures=tuple(
+            Structure(
+                id=sid, acronym=acronym, name=name, structure_id_path=[sid], rgb_triplet=[0] * 3
+            )
+            for sid, acronym, name in named
+        ),
     )
 
 

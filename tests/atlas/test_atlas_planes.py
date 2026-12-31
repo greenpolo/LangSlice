@@ -10,16 +10,15 @@ axes.
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 import pytest
 from scipy.ndimage import map_coordinates
 
+from langslice.core.atlas.atlas import BrainAtlas
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, plane_axes
 from langslice.core.atlas.regions import PlaneSides, RegionSet
-from langslice.core.space import PLANES, Plane, atlas_space_context
-from tests.allen_slab import AllenSlab
+from langslice.core.space import PLANES, Plane
+from tests.allen_slab import AllenSlab, toy_atlas
 
 SHAPE = (14, 10, 12)
 RESOLUTION_UM = (40.0, 50.0, 25.0)
@@ -27,23 +26,14 @@ TILTED = (0.21, 7.0, -4.0)
 BIG_ID = 484682516
 
 
-class Varied:
-    """A small atlas that differs along every axis, with unequal voxels and
-    an id float32 cannot hold."""
-
-    atlas_name = "varied"
-    resolution = RESOLUTION_UM
-
-    def __init__(self, orientation: str) -> None:
-        random = np.random.default_rng(3)
-        self.orientation = orientation
-        self.template = random.uniform(1.0, 200.0, SHAPE).astype(np.float32)
-        self.annotation = random.integers(0, 5, SHAPE).astype(np.uint32)
-        self.annotation[self.annotation == 4] = BIG_ID
-
-
-def atlas(orientation: str = "asr") -> Any:
-    return Varied(orientation)
+def atlas(orientation: str = "asr") -> BrainAtlas:
+    """A small atlas that differs along every axis, with unequal voxels and an id float32
+    cannot hold."""
+    random = np.random.default_rng(3)
+    template = random.uniform(1.0, 200.0, SHAPE).astype(np.float32)
+    annotation = random.integers(0, 5, SHAPE).astype(np.uint32)
+    annotation[annotation == 4] = BIG_ID
+    return toy_atlas(template, annotation, orientation=orientation, resolution=RESOLUTION_UM)
 
 
 def grid_xy(planes: AtlasPlanes) -> np.ndarray:
@@ -131,7 +121,7 @@ def test_the_left_hemisphere_follows_the_atlas_axes(orientation: str, left_is_hi
     held = atlas(orientation)
     planes = AtlasPlanes.at(held, "coronal", 0.2, 3.0, 9.0)
     assert planes.left_is_high_index is left_is_high
-    axis = atlas_space_context(held).ml_axis_index
+    axis = held.space.ml_axis_index
     ml = planes.index_grid()[axis]
     high = ml >= SHAPE[axis] / 2 - 0.5
     left = planes.left_hemisphere()

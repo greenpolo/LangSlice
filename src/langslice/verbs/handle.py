@@ -45,6 +45,7 @@ from langslice.verbs.reference_card import write_card
 if TYPE_CHECKING:
     from PIL import Image
 
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.job.exports.maps import SectionMaps
     from langslice.job.exports.placed import Progress, Skipped, Written
     from langslice.job.landmarks import LandmarksApplied, LandmarksEdited
@@ -754,7 +755,7 @@ class JobHandle:
 def open_folder(
     path: str | os.PathLike[str],
     *,
-    atlas_loader: Callable[[str], Any] | None = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     emit: Callable[[str], None] | None = None,
     persist: bool = True,
     door: Door = "library",
@@ -776,7 +777,7 @@ def create(
     spec: JobSpec,
     *,
     folder: str | os.PathLike[str] | None = None,
-    atlas_loader: Callable[[str], Any] | None = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     emit: Callable[[str], None] | None = None,
     door: Door = "library",
     imported: dict[str, Any] | None = None,
@@ -796,7 +797,7 @@ def with_registration(
     spec: JobSpec,
     registration: str | os.PathLike[str],
     *,
-    atlas_loader: Callable[[str], Any] | None = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     emit: Callable[[str], None] | None = None,
 ) -> tuple[JobSpec, dict[str, Any]]:
     """*spec* with the linear registration in the file *registration* (QuickNII, VisuAlign or
@@ -822,7 +823,7 @@ def with_registration(
 def open_job(
     folder: str | os.PathLike[str],
     *,
-    atlas_loader: Callable[[str], Any] | None = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     emit: Callable[[str], None] | None = None,
 ) -> JobHandle:
     """Open the job in *folder* (the job folder, or the image folder beside it). Create one
@@ -846,7 +847,7 @@ def create_job(
     inputs: Mapping[str, Any] | None = None,
     registration: str | os.PathLike[str] | None = None,
     resume: bool = True,
-    atlas_loader: Callable[[str], Any] | None = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     emit: Callable[[str], None] | None = None,
     **settings: Any,
 ) -> JobHandle:

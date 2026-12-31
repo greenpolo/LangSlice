@@ -22,6 +22,7 @@ import numpy as np
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
+from langslice.core.atlas.atlas import BrainAtlas, BrainGlobeFacts, Structure
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.space import AtlasFacts
@@ -59,31 +60,24 @@ ORIENTATIONS = [
 ]
 
 
-class AllenGrid:
+def AllenGrid() -> BrainAtlas:
     """A stand-in for BrainGlobe's Allen mouse atlas at 100 um: its name,
     orientation, shape and voxel size, around one block of one region."""
-
-    atlas_name = "allen_mouse_100um"
-    orientation = "asr"
-    resolution = (100.0, 100.0, 100.0)
-    shape = (132, 80, 114)
-    metadata = {"species": "mouse"}
-
-    def __init__(self) -> None:
-        self.annotation = np.zeros(self.shape, dtype=np.int32)
-        self.annotation[4:-4, 6:-6, 8:-8] = 2
-        self.template = np.where(self.annotation > 0, 100.0, 0.0).astype(np.float32)
-        self.reference = self.template
-        self.structures = {
-            uid: {
-                "id": uid,
-                "acronym": name,
-                "name": name,
-                "structure_id_path": path,
-                "rgb_triplet": [200, 200, 200],
-            }
-            for uid, name, path in ((1, "root", [1]), (2, "CTX", [1, 2]))
-        }
+    annotation = np.zeros((132, 80, 114), dtype=np.int32)
+    annotation[4:-4, 6:-6, 8:-8] = 2
+    template = np.where(annotation > 0, 100.0, 0.0).astype(np.float32)
+    structures = [
+        Structure(id=uid, acronym=name, name=name, structure_id_path=path, rgb_triplet=[200] * 3)
+        for uid, name, path in ((1, "root", [1]), (2, "CTX", [1, 2]))
+    ]
+    facts = BrainGlobeFacts(
+        atlas_name="allen_mouse_100um",
+        orientation="asr",
+        resolution=(100.0, 100.0, 100.0),
+        shape=(132, 80, 114),
+        structures=tuple(structures),
+    )
+    return BrainAtlas.from_arrays(facts, {"template": template, "annotation": annotation})
 
 
 ALLEN = AllenGrid()
@@ -260,7 +254,7 @@ def test_the_augmented_atlas_is_the_allen_grid_fourteen_planes_on(
 ) -> None:
     """b0ed7477: a point of the augmented CCFv3 atlas and the Allen point
     fourteen planes nearer the front are one QuickNII voxel, both ways."""
-    from langslice.core.atlas.images import AUGMENTED_ATLAS
+    from langslice.core.atlas.atlas import AUGMENTED_ATLAS
 
     allen = AtlasFacts("allen_mouse_25um", None, "asr", (528, 320, 456), (25.0, 25.0, 25.0))
     augmented = replace(allen, name=AUGMENTED_ATLAS, shape=(542, 320, 456))

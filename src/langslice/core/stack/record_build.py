@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from langslice.core.atlas.brain_size import brain_scale
+from langslice.core.atlas.atlas import brain_scale
 from langslice.core.atlas.planes import ANNOTATION
 from langslice.core.atlas.regions import structure_acronyms
 from langslice.core.geometry.bands import joined
@@ -33,8 +33,7 @@ from langslice.core.stack.deformable_record import (
 )
 
 if TYPE_CHECKING:
-    from brainglobe_atlasapi import BrainGlobeAtlas
-
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.maps.section_maps import SectionFrame
 
 
@@ -68,7 +67,7 @@ def _labels_at(
 
 
 def deformation_record(
-    atlas: BrainGlobeAtlas,
+    atlas: BrainAtlas,
     placement: Placement,
     mm_per_px: float,
     forward_mm: np.ndarray,
@@ -198,7 +197,7 @@ def residual_mm(frame: SectionFrame, native_xy: np.ndarray) -> np.ndarray:
 
 
 def record_from_map(
-    atlas: BrainGlobeAtlas,
+    atlas: BrainAtlas,
     frame: SectionFrame,
     native_xy: np.ndarray,
     *,

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from langslice.cli.job import environment
 from langslice.job import library_copy
@@ -17,6 +17,7 @@ from langslice.verbs.prompt import Brain, folder_slots, launch_text, scripting
 from langslice.verbs.reference_card import write_engine_notes
 
 if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.mcp.server import Session
 
 ROLE = "register"
@@ -45,7 +46,7 @@ def launch_prompt(
     project: str = "",
     notes: Mapping[str, str] | None = None,
     instructions: str = "",
-    atlas_loader: Any = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     library: str | Path | None = None,
 ) -> str:
     """The prompt that launches a registering agent on its brains' job *folders*, each named as

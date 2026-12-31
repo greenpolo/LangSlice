@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -14,11 +14,14 @@ from langslice.core.geometry.affine import denormalized_affine, normalized_affin
 from langslice.core.pictures.canvas import CanvasGeometry, canvas_geometry
 from langslice.core.space import Plane
 
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
+
 
 def linear_placement_matrix(
     image_size: tuple[int, int],
     um_per_px: float,
-    atlas: Any,
+    atlas: BrainAtlas,
     position_mm: float,
     plane: Plane,
     pitch_deg: float,

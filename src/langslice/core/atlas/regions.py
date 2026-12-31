@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Literal, cast
 
 import numpy as np
 
-from langslice.core.atlas.ontology import ontology_of
+from langslice.core.atlas.atlas import BrainAtlas
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.refusal import RefusedError
-from langslice.core.space import atlas_space_context
 
 Hemisphere = Literal["left", "right"]
 PictureHalf = Literal["shown_left", "shown_right", "shown_top", "shown_bottom"]
@@ -70,15 +69,11 @@ class PlaneSides:
 def plane_sides(
     planes: AtlasPlanes, native_to_display: np.ndarray | None = None, *, shown: bool = False
 ) -> PlaneSides:
-    """The sides of one plane.
+    """The sides of one plane; *shown* asks for the picture's halves too, which need
+    *native_to_display* (the placement's linear part, native plane pixels to the shown section).
 
-    *native_to_display* is the placement's linear part (2x2, or the 3x3/2x3
-    matrix; only the first two columns of the first two rows are read) mapping
-    native plane pixels to the displayed section frame; *shown* asks for the
-    picture's halves too, which need it. Refused for a sagittal plane,
-    a plane too small to have sides, and, for the picture's halves, a
-    degenerate placement, a plane that does not cross the midline and a midline
-    at 45 degrees.
+    Refused for a sagittal plane, a plane too small to have sides, and, for the halves, a
+    degenerate placement, a plane off the midline and a midline at 45 degrees.
     """
     if planes.plane == UNSIDED_PLANE:
         raise RefusedError(
@@ -92,7 +87,7 @@ def plane_sides(
         return PlaneSides(left)
     if native_to_display is None:
         raise ValueError("A side of the picture needs the section's placement")
-    axis = atlas_space_context(planes.atlas).ml_axis_index
+    axis = planes.atlas.space.ml_axis_index
     gradient = np.asarray(planes.pixel_to_index()[axis, :2], dtype=np.float64)
     high = left if planes.left_is_high_index else ~left
     linear = np.asarray(native_to_display, dtype=np.float64)[:2, :2]
@@ -117,9 +112,8 @@ def sides_for(
     planes: AtlasPlanes,
     native_to_display: np.ndarray | None = None,
 ) -> PlaneSides | None:
-    """The sides of one plane that *entries* need: None when no entry names a
-    side, the picture's halves only when one names them.
-    """
+    """The sides of one plane that *entries* need: None when no entry names a side, the
+    picture's halves only when one names them."""
     named: list[Side | None] = [split_side(entry)[1] for entry in entries]
     if not any(named):
         return None
@@ -127,11 +121,8 @@ def sides_for(
 
 
 def restrict(mask: np.ndarray, side: Side | None, sides: PlaneSides | None) -> np.ndarray:
-    """*mask* limited to one side (unchanged for no side).
-
-    *sides* is the plane's (:func:`sides_for`); a half the picture does not
-    have is refused with the pair it has.
-    """
+    """*mask* limited to one side of the plane's *sides* (:func:`sides_for`); a half the
+    picture does not have is refused with the pair it has."""
     if side is None:
         return mask
     if sides is None:
@@ -155,10 +146,8 @@ def restrict(mask: np.ndarray, side: Side | None, sides: PlaneSides | None) -> n
 
 @dataclass(frozen=True, eq=False)
 class Region:
-    """One resolved entry: ``entry`` as given, the ``name`` and ``side`` it splits
-    into, the id it names (``root``) and its ``ids`` (sorted 1-D ``int64``
-    array, descendants included).
-    """
+    """One resolved entry: ``entry`` as given, its ``name`` and ``side``, the id it names
+    (``root``) and its ``ids`` (sorted 1-D ``int64``, descendants included)."""
 
     entry: str
     name: str
@@ -177,24 +166,16 @@ class Region:
 
 @dataclass(frozen=True, eq=False)
 class RegionSet:
-    """Region entries resolved against an atlas (:meth:`of`).
+    """Region entries resolved against an atlas (:meth:`of`), one :class:`Region` each."""
 
-    Attributes
-    ----------
-    entries
-        One :class:`Region` per entry, in the order given.
-    """
-
-    atlas: Any
+    atlas: BrainAtlas
     entries: tuple[Region, ...]
 
     @classmethod
-    def of(cls, atlas: Any, entries: str | int | Iterable[str | int]) -> RegionSet:
-        """*entries* (acronyms, full names or ids, any case, each optionally with
-        a side) resolved against *atlas*. :class:`RefusedError` for an unknown side,
-        and for unknown structures, listing the closest in this atlas.
-        """
-        tree = ontology_of(atlas)
+    def of(cls, atlas: BrainAtlas, entries: str | int | Iterable[str | int]) -> RegionSet:
+        """*entries* (acronyms, names or ids, any case, each optionally with a side) resolved;
+        :class:`RefusedError` for an unknown side or structure, listing the closest."""
+        tree = atlas.ontology
         by_acronym = {text.lower(): sid for sid, text in tree.acronym.items()}
         by_name = {text.lower(): sid for sid, text in tree.name.items()}
         items: Iterable[str | int] = (entries,) if isinstance(entries, (str, int)) else entries
@@ -231,9 +212,9 @@ class RegionSet:
         )
 
     @classmethod
-    def of_ids(cls, atlas: Any, ids: Iterable[int]) -> RegionSet:
+    def of_ids(cls, atlas: BrainAtlas, ids: Iterable[int]) -> RegionSet:
         """The regions *ids* of *atlas*, each once, each entry its acronym."""
-        tree = ontology_of(atlas)
+        tree = atlas.ontology
         made = (
             Region(tree.acronym[sid], tree.acronym[sid], None, sid, tree.with_descendants([sid]))
             for sid in dict.fromkeys(int(sid) for sid in ids)
@@ -251,7 +232,7 @@ class RegionSet:
 
     def __repr__(self) -> str:
         listed = ", ".join(f"{region.entry} ({len(region.ids)} ids)" for region in self.entries)
-        return f"RegionSet({getattr(self.atlas, 'atlas_name', 'atlas')}: {listed})"
+        return f"RegionSet({self.atlas.atlas_name}: {listed})"
 
     @property
     def ids(self) -> np.ndarray:
@@ -273,12 +254,11 @@ class RegionSet:
     @property
     def acronyms(self) -> tuple[str, ...]:
         """Each entry's acronym in the atlas, its side left aside."""
-        return tuple(ontology_of(self.atlas).acronym[region.root] for region in self.entries)
+        return tuple(self.atlas.ontology.acronym[region.root] for region in self.entries)
 
     def masks(self, labels: np.ndarray, sides: PlaneSides | None = None) -> np.ndarray:
-        """``(R, *labels.shape)`` bool: the pixels of the label map *labels*
-        each entry covers. *sides* (:meth:`sides_on`) is needed only when an entry
-        names a side."""
+        """``(R, *labels.shape)`` bool: the pixels of *labels* each entry covers; *sides*
+        (:meth:`sides_on`) is needed when an entry names a side."""
         if not self.entries:
             return np.zeros((0, *np.shape(labels)), dtype=bool)
         return np.stack(
@@ -299,7 +279,7 @@ class RegionSet:
         return sides_for(self.names, planes, native_to_display)
 
 
-def structure_acronyms(atlas: Any, ids: Iterable[int]) -> dict[int, str]:
+def structure_acronyms(atlas: BrainAtlas, ids: Iterable[int]) -> dict[int, str]:
     """Acronym per id (the id itself when the atlas has no record)."""
-    named = ontology_of(atlas).acronym
+    named = atlas.ontology.acronym
     return {int(i): named.get(int(i), str(int(i))) for i in ids}

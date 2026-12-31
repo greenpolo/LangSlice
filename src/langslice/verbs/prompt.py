@@ -13,9 +13,8 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
 
-from langslice.core.atlas.images import AUGMENTED_ATLAS, BORROWED_NISSL, NISSL, default_image
+from langslice.core.atlas.atlas import AUGMENTED_ATLAS, BORROWED_NISSL, NISSL, default_image
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.requests import BORDERS, MIN_RESOLUTION, available_atlas_channels
 from langslice.core.sections.cells import CellChannel
@@ -489,7 +488,7 @@ def _image_facts(brain: Brain) -> list[str]:
     images = [name for name in atlas_channels if name not in (BORDERS, NISSL)]
     if images:
         line = ATLAS_IMAGES.format(images=", ".join(images))
-        nissl = default_image(cast("object", brain.workspace.atlas))
+        nissl = default_image(brain.workspace.atlas)
         if nissl:
             line += DEFAULT_NISSL.format(nissl=NISSL, image=nissl)
         facts.append(line)

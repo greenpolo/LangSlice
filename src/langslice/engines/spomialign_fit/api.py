@@ -8,7 +8,7 @@ from typing import Literal
 import cv2
 import numpy as np
 
-from langslice.core.atlas.images import resolve_image
+from langslice.core.atlas.atlas import resolve_image
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusedError

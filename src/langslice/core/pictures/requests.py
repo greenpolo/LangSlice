@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from annotated_types import Ge, Le, Len
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from langslice.core.atlas.images import atlas_images
+from langslice.core.atlas.atlas import atlas_images
 from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.lines import AUTO_BORDER_COLOR

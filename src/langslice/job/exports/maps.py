@@ -24,6 +24,7 @@ from langslice.job.exports.placed import MapsFacts, Placed, Skipped, Written, pl
 from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.sections.cells import SectionCells
     from langslice.core.stack.deformable_record import DeformableRecord
@@ -242,7 +243,7 @@ def _float_channels(
 
 
 def _labels(
-    folder: Path, labels: np.ndarray, atlas: object, um_per_px: float, info: dict[str, Any]
+    folder: Path, labels: np.ndarray, atlas: BrainAtlas, um_per_px: float, info: dict[str, Any]
 ) -> list[Path]:
     """``labels.tif``, ``labels_fiji.tif`` (each id's place, with the atlas colours) and
     ``labels.csv`` (each place's id)."""
@@ -294,7 +295,7 @@ def _labels(
 
 
 def _maps_files(
-    folder: Path, maps: SectionMaps, atlas: object, deformation_record: str | None
+    folder: Path, maps: SectionMaps, atlas: BrainAtlas, deformation_record: str | None
 ) -> list[Path]:
     """One section's map files in *folder*, removing a residual no longer there."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -365,7 +366,7 @@ def _placed_cells(
     return out, unread
 
 
-def _cells_file(folder: Path, placed: Sequence[PlacedCells], atlas: object) -> list[Path]:
+def _cells_file(folder: Path, placed: Sequence[PlacedCells], atlas: BrainAtlas) -> list[Path]:
     """``cells_ccf.csv`` of one section, or none (an earlier one removed) without cells."""
     path = folder / CELLS_FILE
     if not placed:

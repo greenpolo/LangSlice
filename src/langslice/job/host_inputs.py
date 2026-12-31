@@ -106,7 +106,7 @@ def check_damaged_regions(state: Stack, spec: JobSpec, workspace: Workspace) -> 
     the section and what is wrong with its marks.
     """
     marks = spec.inputs.damaged_regions or {}
-    atlas = cast("object", workspace.atlas)
+    atlas = workspace.atlas
     for name, regions in marks.items():
         record = _section(state, "damaged_regions", name)
         where = f"inputs.damaged_regions[{name!r}]"

@@ -22,6 +22,7 @@ from langslice.core.atlas.detail import RING_UNIT_PX, at_depth, detail_levels, r
 from langslice.core.atlas.ontology import ontology_of
 
 if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.pictures.tiles import SectionTiles
 
 
@@ -49,7 +50,7 @@ def _rings(polys: list[np.ndarray], to_full: np.ndarray) -> list[list[int]]:
     return rings
 
 
-def overlay_outlines(atlas: Any, tiles: SectionTiles) -> dict[str, Any]:
+def overlay_outlines(atlas: BrainAtlas, tiles: SectionTiles) -> dict[str, Any]:
     """The rings of *tiles*' section in full-size pyramid pixels: ``unit``, ``levels`` (the
     detail levels), ``layers`` (the layers' labels), ``borders`` (``{"layers": {"final": [...]},
     "left": {}}`` as a zip's ``borders.json`` holds them) and ``regions`` (every region drawn

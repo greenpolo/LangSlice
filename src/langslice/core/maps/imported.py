@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -24,6 +24,9 @@ from langslice.core.pictures.canvas import canvas_geometry
 from langslice.core.space import Plane, atlas_space_context
 from langslice.core.stack.section import ROTATIONS
 
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
+
 ANGLE_EPSILON_DEG = 1e-6
 MAX_TILT_DEG = 45.0
 
@@ -36,7 +39,7 @@ def implied_pixel_size_um(pixel_to_atlas_um: Any) -> float:
     return float(math.sqrt(np.linalg.norm(np.cross(matrix[:, 0], matrix[:, 1]))))
 
 
-def plane_angles(normal: np.ndarray, atlas: Any, plane: Plane) -> tuple[float, float]:
+def plane_angles(normal: np.ndarray, atlas: BrainAtlas, plane: Plane) -> tuple[float, float]:
     """``(pitch_deg, yaw_deg)`` of the plane whose PHYSICAL normal (atlas axis
     order) is *normal*: the inverse of the basis
     :func:`langslice.core.atlas.planes.build_rotation_matrix` builds.
@@ -67,7 +70,9 @@ def plane_angles(normal: np.ndarray, atlas: Any, plane: Plane) -> tuple[float, f
     return pitch, yaw
 
 
-def plane_position_mm(origin_um: np.ndarray, normal: np.ndarray, atlas: Any, plane: Plane) -> float:
+def plane_position_mm(
+    origin_um: np.ndarray, normal: np.ndarray, atlas: BrainAtlas, plane: Plane
+) -> float:
     """The position (atlas-native mm along the normal axis) at which the plane
     through *origin_um* with physical *normal* crosses the volume's in-plane
     centre.
@@ -131,7 +136,7 @@ class RecoveredPlacement:
 def placement_from_pixel_map(
     pixel_to_atlas_um: Any,
     *,
-    atlas: Any,
+    atlas: BrainAtlas,
     plane: Plane,
     sizes: RenderSizes,
     file_um_per_px: float,

@@ -34,6 +34,7 @@ from langslice.job.imports.readers import (
 from langslice.job.settings.spec import Inputs, read_inputs
 
 if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.maps.section_maps import RenderSizes
     from langslice.core.workspace import Workspace
 
@@ -162,7 +163,7 @@ class _Prepared:
     problems: list[str]
 
 
-def _width_mapped_um_per_px(atlas: Any, plane: Any, placement: RecoveredPlacement) -> float:
+def _width_mapped_um_per_px(atlas: BrainAtlas, plane: Any, placement: RecoveredPlacement) -> float:
     """The file's micrometres per pixel when the job maps the oriented image's width onto the
     atlas plane's width at *placement*'s plane, as an uncalibrated job draws it
     (:func:`langslice.core.geometry.calibration.calibrate`)."""
