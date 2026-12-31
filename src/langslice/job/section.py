@@ -8,11 +8,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+import numpy.typing as npt
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.geometry.affine import IDENTITY_PARAMS, affine_grid
-from langslice.core.geometry.image import Image, homogeneous
-from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
+from langslice.core.geometry.image import Image, homogeneous, inside
+from langslice.core.geometry.transforms import (
+    AffineTransform,
+    DisplacementField,
+    Transform,
+    as_affine,
+)
 from langslice.core.maps.section_maps import render_sizes, section_grid
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusedError
@@ -32,8 +38,7 @@ if TYPE_CHECKING:
 
 Space = Literal["file", "fixed", "native", "atlas_um"]
 """A section's coordinate spaces: the image file's pixels, the fixed image grid (the section
-turned and flipped as its orientation sets it, at the size the fits run at), the native atlas
-plane's pixels and atlas micrometres."""
+oriented, at the size the fits run at), the native atlas plane's pixels and atlas micrometres."""
 
 SPACES: tuple[Space, ...] = ("file", "fixed", "native", "atlas_um")
 
@@ -66,9 +71,8 @@ def linear_frame(
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
 ) -> SectionFrame:
-    """*record*'s linear frame at its written transform (the identity before it has one), or
-    with the six numbers *params*, at its own plane or the candidate *position_mm* and
-    *angles*. Refused when it cannot be placed there."""
+    """*record*'s linear frame at its written transform (or the six numbers *params*), at its
+    own plane or the candidate one; refused when it cannot be placed there."""
     from langslice.core.maps.section_maps import section_frame
     from langslice.core.stack.affine import StoredAffine
 
@@ -98,11 +102,10 @@ class Reach:
 
 
 class Section:
-    """One section of the job (``job.section(name)``, ``job.sections``). Every attribute reads
-    the section as it stands when it is read. A result for the section is a registration
-    (:meth:`placed_at`, :meth:`transform_from`, :meth:`deformation_from`,
-    :meth:`registration_from`), which ``job.write([registration])`` writes; :meth:`overlay`
-    draws the section as it stands or with a registration."""
+    """One section of the job (``job.section(name)``, ``job.sections``), read as it stands
+    whenever an attribute is read. :meth:`placed_at`, :meth:`transform_from`,
+    :meth:`deformation_from` and :meth:`registration_from` make registrations, which
+    ``job.write([registration])`` writes; :meth:`overlay` draws it."""
 
     def __init__(self, reach: Reach, name: str) -> None:
         self._at = reach
@@ -139,8 +142,7 @@ class Section:
 
     @property
     def file_size(self) -> tuple[int, int]:
-        """The image file's full-resolution ``(width, height)`` in pixels (a slide section's
-        scene's, read with :meth:`read_region`)."""
+        """The image file's full-resolution ``(width, height)`` (a slide's scene's)."""
         width, height = render_sizes(self._at.run.workspace, self.id).file_size
         return int(width), int(height)
 
@@ -176,8 +178,7 @@ class Section:
 
     @property
     def affine(self) -> StoredAffine | None:
-        """The in-plane transform as stored (``kind``, ``params``, ``physical``, ``note``...);
-        None before it has one."""
+        """The in-plane transform as stored; None before it has one."""
         held = self._record().transform
         return None if held is None else held.model_copy(deep=True)
 
@@ -215,7 +216,7 @@ class Section:
 
     def plane_of(self, registration: Registration | None = None) -> AtlasPlanes:
         """The atlas plane the section lies on: its own, or *registration*'s candidate plane."""
-        if registration is None or (registration.position_mm, registration.angles) == (None, None):
+        if registration is None:
             return self.plane
         record = self._record()
         at = record.position_mm if registration.position_mm is None else registration.position_mm
@@ -233,8 +234,7 @@ class Section:
 
     @property
     def image_names(self) -> tuple[str, ...]:
-        """Every section image a fit or a picture reads by name: the raw channels and
-        ``preprocessed``."""
+        """Every section image a fit or a picture reads by name: raw channels, ``preprocessed``."""
         from langslice.core.sections.images import image_names
 
         return tuple(image_names(self._at.run.workspace, self._record()))
@@ -245,9 +245,8 @@ class Section:
         from langslice.core.sections.renders import render_slice
         from langslice.core.stack.record_store import FIT_LONG_EDGE
 
-        width, height = render_slice(
-            self._at.run.workspace, self._record(), long_edge=FIT_LONG_EDGE
-        ).size
+        workspace = self._at.run.workspace
+        width, height = render_slice(workspace, self._record(), long_edge=FIT_LONG_EDGE).size
         return int(width), int(height)
 
     @property
@@ -258,7 +257,7 @@ class Section:
     @property
     def fixed_to_moving(self) -> np.ndarray:
         """2x3: fixed image grid pixels ``[x, y, 1]`` to native atlas pixels under the written
-        transform (the identity when there is none); the deformation is not in it."""
+        transform (the identity without one), the deformation left out."""
         frame = self._frame()
         return frame.placement.pixels_to_plane(frame.spacing_mm)[:2]
 
@@ -272,8 +271,8 @@ class Section:
 
     def image(self, name: str = "preprocessed") -> Image:
         """The section image *name* (:attr:`image_names`) on the fixed image grid, grey 0..255
-        float32, in the section's millimetres (pixel ``(0, 0)`` at the origin, :attr:`spacing_mm`
-        apart): the fixed image of a registration."""
+        float32, pixel ``(0, 0)`` at the origin and :attr:`spacing_mm` apart: a fit's fixed
+        image."""
         from langslice.core.stack import record_store
 
         try:
@@ -286,10 +285,9 @@ class Section:
         return Image.from_spacing(np.asarray(picture.convert("L"), np.float32), (step, step))
 
     def read_region(self, box: Sequence[int], *, step: int = 1) -> Region:
-        """The file's own pixels in *box* ``(x0, y0, x1, y1)`` of :attr:`file_size`, in its sample
-        type, one per about *step* file pixels: ``pages`` holds ``(rows, cols, 3)`` for colour or
-        one ``(rows, cols)`` per channel (``origin``, ``stride``, ``downsample`` say where they
-        sit). A slide section is read from its slide; refused when the slide is gone."""
+        """The file's own pixels in *box* ``(x0, y0, x1, y1)`` of :attr:`file_size`, one per
+        about *step* file pixels: ``pages`` holds ``(rows, cols, 3)`` for colour or one
+        ``(rows, cols)`` per channel. A slide section is read from its slide."""
         from langslice.core.sections.native import section_region
 
         corners = [int(value) for value in box if isinstance(value, (int, np.integer))]
@@ -315,10 +313,9 @@ class Section:
         long_edge: int | None = None,
         images: Sequence[str] | None = None,
     ) -> Image:
-        """The section's pixels as RGB ``uint8`` (never larger than the working copy), placed in
-        its millimetres as :meth:`image` is: one section image *image*, raw channels *images*
-        drawn in their colours, or ``preprocessed``. At most one size: *um_per_px* or
-        *long_edge* (default: the picture size, ``DEFAULT_EDGE_PX``)."""
+        """The section's pixels as RGB ``uint8``, placed in its millimetres as :meth:`image`
+        is: one section image *image*, raw channels *images* in their colours, or
+        ``preprocessed``; at *um_per_px* or *long_edge* (default ``DEFAULT_EDGE_PX``)."""
         from langslice.core.pictures.requests import DEFAULT_EDGE_PX
         from langslice.core.sections.images import Channels, OneImage, SectionLook, kind_of
         from langslice.core.sections.renders import render_slice
@@ -329,6 +326,7 @@ class Section:
             raise RefusedError("give image or images, not both")
         if long_edge is not None and um_per_px is not None:
             raise RefusedError("give long_edge or um_per_px, not both")
+        edge = DEFAULT_EDGE_PX
         if um_per_px is not None:
             if isinstance(um_per_px, bool) or not np.isfinite(um_per_px) or um_per_px <= 0:
                 raise RefusedError(f"um_per_px must be a positive finite number; got {um_per_px!r}")
@@ -342,15 +340,12 @@ class Section:
             if isinstance(long_edge, bool) or not isinstance(long_edge, int) or long_edge < 1:
                 raise RefusedError(f"long_edge must be a positive integer; got {long_edge!r}")
             edge = long_edge
-        else:
-            edge = DEFAULT_EDGE_PX
         names = [str(image)] if image is not None else [str(name) for name in images or ()]
-        known = self.image_names
-        unknown = [name for name in names if name not in known]
+        unknown = [name for name in names if name not in self.image_names]
         if unknown:
             raise RefusedError(
                 f"{record.id} has no section image {', '.join(map(repr, unknown))}; "
-                f"its images: {', '.join(known)}",
+                f"its images: {', '.join(self.image_names)}",
             )
         look: SectionLook = OneImage(names[0]) if len(names) == 1 else OneImage()
         if len(names) > 1:
@@ -362,22 +357,15 @@ class Section:
         except ValueError as exc:
             raise RefusedError(str(exc)) from exc
         array = np.asarray(rendered.convert("RGB")).copy()
-        placed = section_grid(
-            (int(array.shape[1]), int(array.shape[0])),
-            self.fixed_size,
-            int(record.rotation_deg),
-            bool(record.flip),
-            space="oriented",
-            spacing_mm=self.spacing_mm,
-        )
-        return placed.with_array(array)
+        size = (int(array.shape[1]), int(array.shape[0]))
+        return self._grid(size, "oriented").with_array(array)
 
     def cell_density(self, channel: str, *, kernel_um: float = DENSITY.blur_um) -> Image:
         """The density of the job's cell channel *channel* (``inputs.cells``) on the fixed image
         grid, placed as :meth:`image` is: each cell a Gaussian of *kernel_um*, the sum scaled to
         0..255 at its top percentile, float32; a fit's fixed image."""
+        from langslice.core.geometry.registration import resampled
         from langslice.core.sections.cells import cell_plane
-        from langslice.job.given_images import fixed_on_grid
 
         if isinstance(kernel_um, bool) or not np.isfinite(kernel_um) or kernel_um <= 0:
             raise RefusedError(f"kernel_um is a positive number of micrometres; got {kernel_um!r}")
@@ -389,76 +377,84 @@ class Section:
             raise RefusedError(str(exc)) from exc
         except (OSError, KeyError) as exc:
             raise RefusedError(f"{self.id}: {exc}") from exc
-        working = section_grid(
-            render_sizes(run.workspace, self.id).working_size,
-            self.fixed_size,
-            self.rotation_deg,
-            self.flip,
-            space="stored",
-            spacing_mm=self.spacing_mm,
+        working = self._grid(render_sizes(run.workspace, self.id).working_size, "stored")
+        fixed = self._grid(None, "fixed")
+        held = working.with_array(plane.astype(np.float32))
+        return fixed.with_array(resampled(held, AffineTransform.identity(2), fixed))
+
+    def _grid(
+        self, size: tuple[int, int] | None, space: Literal["file", "fixed", "stored", "oriented"]
+    ) -> Image:
+        """A grid of the section's pixels in its millimetres: the fixed image grid, the file,
+        or an image of *size* as stored or oriented."""
+        width, height = self.fixed_size
+        step = self.spacing_mm
+        if space == "fixed":
+            return Image.grid((height, width), np.diag([step, step, 1.0]))
+        held = self.file_size if size is None else size
+        grid_space = "oriented" if space == "oriented" else "stored"
+        return section_grid(
+            held, (width, height), self.rotation_deg, self.flip, space=grid_space, spacing_mm=step
         )
-        fixed = fixed_on_grid(working.with_array(plane.astype(np.float32)), self)
-        return fixed.with_array(np.asarray(fixed.array, dtype=np.float32))
 
     def transform_points(
         self,
-        xy: Any,
+        xy: npt.ArrayLike,
         *,
         src: Space | Image,
         dst: Space | Image,
         registration: Registration | None = None,
     ) -> np.ndarray:
-        """Points *xy* (``(..., 2)`` ``[x, y]`` pixels, ``(..., 3)`` for ``atlas_um``) from *src*
-        to *dst*, a :data:`Space` or the pixels of an image of the section's (:meth:`raster`).
-        Through the section's registration, deformation included, or *registration* (at its
-        candidate plane); a registration's displacement field is not inverted. Points off the
-        atlas come back NaN in ``atlas_um``; atlas points are projected onto the plane."""
-        _checked_space(src)
-        _checked_space(dst)
+        """Points *xy* (``(..., 2)`` pixels, ``(..., 3)`` for ``atlas_um``) from *src* to
+        *dst*, a :data:`Space` or an image of the section's (:meth:`raster`), through the
+        section's registration (deformation included) or *registration*. A registration's
+        field is not inverted; points off the atlas are NaN in ``atlas_um``."""
+        for space in (src, dst):
+            if not isinstance(space, Image) and space not in SPACES:
+                raise RefusedError(
+                    f"a coordinate space is one of {', '.join(SPACES)} or an image of the "
+                    f"section's; got {space!r}",
+                )
         points = np.asarray(xy, dtype=np.float64)
-        width = 3 if _named(src) == "atlas_um" else 2
+        width = 3 if src == "atlas_um" else 2
         if points.shape[-1:] != (width,):
             name = "an image's pixels" if isinstance(src, Image) else src
             raise RefusedError(f"xy in {name} is (..., {width}); got shape {points.shape}")
         if isinstance(src, str) and src == dst:
             return points.copy()
-        if not _is_atlas(src) and not _is_atlas(dst):
-            route = AffineTransform(self._grid(dst).affine).inverse() @ AffineTransform(
-                self._grid(src).affine
-            )
-            return route.transform_points(points)
-        to_native, plane, volume = self._to_atlas(registration)
-        if _named(src) == "native":
+        atlas = ("native", "atlas_um")
+        if src not in atlas and dst not in atlas:
+            route = AffineTransform(self._space(dst).affine).inverse()
+            return (route @ AffineTransform(self._space(src).affine)).transform_points(points)
+        to_native, plane = self._to_atlas(registration)
+        if src == "native":
             native = points
-        elif _named(src) == "atlas_um":
+        elif src == "atlas_um":
             native = plane.physical_to_index(points)
         else:
-            native = (to_native @ AffineTransform(self._grid(src).affine)).transform_points(points)
-        if _named(dst) == "native":
+            native = (to_native @ AffineTransform(self._space(src).affine)).transform_points(points)
+        if dst == "native":
             return native
-        if _named(dst) == "atlas_um":
+        if dst == "atlas_um":
             um = plane.index_to_physical(native)
-            um[~volume.contains(um)] = np.nan
+            um[~self._in_volume(um)] = np.nan
             return um
-        back = self._inverse(to_native, registration)
-        to_dst = AffineTransform(self._grid(dst).affine).inverse()
-        return (to_dst @ back).transform_points(native)
+        back = AffineTransform(self._space(dst).affine).inverse() @ self._inverse(
+            to_native, registration
+        )
+        return back.transform_points(native)
 
-    def _grid(self, space: Space | Image) -> Image:
+    def _space(self, space: Space | Image) -> Image:
         if isinstance(space, Image):
             return space
-        width, height = self.fixed_size
-        step = self.spacing_mm
-        if space == "fixed":
-            return Image.grid((height, width), np.diag([step, step, 1.0]))
-        return section_grid(
-            self.file_size,
-            (width, height),
-            self.rotation_deg,
-            self.flip,
-            space="stored",
-            spacing_mm=step,
-        )
+        return self._grid(None, "fixed" if space == "fixed" else "file")
+
+    def _in_volume(self, um: np.ndarray) -> np.ndarray:
+        from langslice.core.space import atlas_space_context
+
+        context = atlas_space_context(self._at.run.workspace.atlas)
+        index = np.asarray(um, dtype=np.float64) / np.asarray(context.resolution_um)
+        return inside(index[..., ::-1], tuple(int(n) for n in context.shape)[::-1])
 
     def _frame(self) -> SectionFrame:
         """The section's linear frame; refused while it has none."""
@@ -483,11 +479,8 @@ class Section:
             raise RefusedError(f"{self.id}: {exc.message or exc} {PUT_BACK}") from exc
         return frame.to_native(warp)
 
-    def _to_atlas(self, registration: Registration | None) -> tuple[Transform, Image, Image]:
-        """Section millimetres to the native plane, the plane in um, and the atlas volume."""
-        from langslice.core.maps.section_maps import volume_grid
-        from langslice.core.space import atlas_space_context
-
+    def _to_atlas(self, registration: Registration | None) -> tuple[Transform, Image]:
+        """Section millimetres to the native plane, and the plane in atlas um."""
         if registration is None:
             to_native = self._placed()
         else:
@@ -501,9 +494,7 @@ class Section:
                 moved = AffineTransform(np.vstack([registration.matrix, [0.0, 0.0, 1.0]]))
             to_native = moved @ to_fit
         planes = self.plane_of(registration)
-        plane = Image.grid(planes.grid_shape, _plane_affine(planes))
-        context = atlas_space_context(self._at.run.workspace.atlas)
-        return to_native, plane, volume_grid(context.shape, context.resolution_um)
+        return to_native, Image.grid(planes.grid_shape, _plane_affine(planes))
 
     def _inverse(self, to_native: Transform, registration: Registration | None) -> Transform:
         from langslice.core.stack.record_store import PUT_BACK
@@ -521,23 +512,22 @@ class Section:
     @plain_numbers
     def native_xy(
         self,
-        matrix: Any = None,
+        matrix: npt.ArrayLike | None = None,
         *,
         warp: Literal["applied", "linear"] = "applied",
         stride: int = 1,
     ) -> np.ndarray:
         """``(H', W', 2)``: the native atlas pixel ``[x, y]`` under each (*stride*-th) fixed image
-        grid pixel centre, the map ``deformation_from`` takes. *matrix* is a candidate 2x3
-        placement (a registration's ``matrix``); without it *warp* ``applied`` is the section's
-        registration, deformation included, and ``linear`` its :attr:`fixed_to_moving`."""
+        grid pixel centre, the map ``deformation_from`` takes: under the candidate 2x3 *matrix*,
+        else the section's registration (*warp* ``applied``, deformation included) or its
+        :attr:`fixed_to_moving` (``linear``)."""
         if warp not in ("applied", "linear"):
             raise RefusedError(f"warp is 'applied' or 'linear'; got {warp!r}")
         if isinstance(stride, bool) or not isinstance(stride, int) or stride < 1:
             raise RefusedError(f"stride must be a positive integer; got {stride!r}")
         width, height = self.fixed_size
         if matrix is None and warp == "applied" and self._record().deformation:
-            step = self.spacing_mm
-            grid = Image.grid((height, width), np.diag([step, step, 1.0]))
+            grid = self._grid(None, "fixed")
             points = grid.index_to_physical(grid.index_grid()[::stride, ::stride])
             in_um = self.transform(deformation=True).transform_points(points)
             plane = self.plane
@@ -555,13 +545,13 @@ class Section:
         self,
         plane: SlicePlane | None = None,
         *,
-        initial_transform: Any = None,
+        initial_transform: object = None,
         deformation: bool = False,
     ) -> Transform:
-        """The section's placement from its millimetres to atlas micrometres, the initial
-        transform of a registration: at *plane* (its own by default) with its written transform,
-        or *initial_transform* (an affine registration of the section, or a 2x3 / 3x3 matrix of
-        fixed image grid to native pixels). *deformation* adds the one it holds (own plane)."""
+        """The section's placement from its millimetres to atlas micrometres, a registration's
+        initial transform: at *plane* (its own by default) under its written transform, or
+        *initial_transform* (an affine registration or a 2x3 / 3x3 fixed-to-native matrix);
+        *deformation* adds the one it holds (own plane)."""
         from langslice.job.registration import REGISTRATIONS, AffineFit, placement_matrix
 
         record = self._record()
@@ -579,7 +569,7 @@ class Section:
             registration = (
                 initial_transform
                 if isinstance(initial_transform, REGISTRATIONS)
-                else self.transform_from(initial_transform)
+                else self.transform_from(np.asarray(initial_transform, dtype=np.float64))
             )
             if registration.id != self.id or not isinstance(registration, AffineFit):
                 raise RefusedError(
@@ -602,9 +592,12 @@ class Section:
         """The section at *position_mm* (atlas millimetres along the slicing axis): ``job.write``
         moves it there (clamped into the atlas and reported) and orders the stack by position.
         *digest* is the section as an earlier answer read it (default: now)."""
-        from langslice.job.registration import position_registration
+        from langslice.job.registration import Move
 
-        return position_registration(self._at, self._record(), position_mm, digest=digest)
+        value = float(position_mm)
+        if not np.isfinite(value):
+            raise RefusedError("position_mm must be finite")
+        return Move(self.id, digest or self.digest, self._at, value)
 
     def registration_from(
         self,
@@ -616,10 +609,10 @@ class Section:
         settings: str = "",
     ) -> Registration:
         """A method's *result* (section millimetres to atlas micrometres at *plane*, its own by
-        default), or such a ``Transform`` of your own (method ``script``), as a registration: an
-        affine as the in-plane transform, anything else as the displacement field. *settings*
-        is kept with a field's record."""
-        from langslice.core.geometry.registration import RegistrationResult, collapsed
+        default), or such a ``Transform`` of your own, as a registration: an affine as the
+        in-plane transform, anything else as the displacement field (*settings* kept with
+        it)."""
+        from langslice.core.geometry.registration import RegistrationResult
         from langslice.job.registration import (
             SCRIPT_KIND,
             FitFacts,
@@ -641,7 +634,7 @@ class Section:
         native = Image.grid(planes.grid_shape, _plane_affine(planes))
         text = " ".join([note or result.method, *([result.warning] if result.warning else [])])
         step = self.spacing_mm
-        affine = collapsed(result.transform)
+        affine = as_affine(result.transform)
         if affine is not None:
             to_index = AffineTransform(native.affine).inverse().matrix
             return matrix_registration(
@@ -653,8 +646,7 @@ class Section:
                 position_mm=position_mm,
                 angles=angles,
             )
-        width, height = self.fixed_size
-        fit = Image.grid((height, width), np.diag([step, step, 1.0]))
+        fit = self._grid(None, "fixed")
         points = result.transform.transform_points(fit.index_to_physical(fit.index_grid()))
         return map_registration(
             self._at,
@@ -674,7 +666,7 @@ class Section:
 
     def transform_from(
         self,
-        matrix: Any,
+        matrix: npt.ArrayLike,
         *,
         note: str = "",
         digest: str | None = None,
@@ -682,9 +674,8 @@ class Section:
         angles: Sequence[float] | None = None,
     ) -> Registration:
         """The 2x3 (or 3x3) *matrix* from fixed image grid pixels to native atlas pixels as the
-        section's in-plane transform, held at the candidate *position_mm* and *angles* when
-        given. *digest* is the section's as the answer read it (default: now). Refused for a
-        degenerate map."""
+        section's in-plane transform, at the candidate *position_mm* and *angles* when given.
+        *digest* is the section's as the answer read it (default: now)."""
         from langslice.job.registration import matrix_registration
 
         return matrix_registration(
@@ -699,7 +690,7 @@ class Section:
 
     def deformation_from(
         self,
-        native_xy: Any,
+        native_xy: npt.ArrayLike,
         *,
         note: str = "",
         initial_transform: Literal["linear", "current"] = "linear",
@@ -709,11 +700,9 @@ class Section:
         unfold: bool = False,
     ) -> Registration:
         """The float ``(H, W, 2)`` map *native_xy* (the native atlas pixel under each fixed image
-        grid pixel centre, placement and deformation composed) as the section's displacement
-        field. *initial_transform* ``linear`` replaces the deformation the section holds;
-        ``current`` builds on it and is written only while the section still holds it. At the
-        candidate *position_mm* and *angles* the map is that plane's. *unfold* smooths a folding
-        map around its folds until no Jacobian determinant is below 5% of the median."""
+        grid pixel centre) as the section's displacement field, replacing its deformation
+        (``linear``) or built on it (``current``); at the candidate plane when given. *unfold*
+        smooths a folding map around its folds until no Jacobian is below 5% of the median."""
         from langslice.job.registration import map_registration
 
         mapped_xy = native_xy
@@ -731,12 +720,12 @@ class Section:
             note=note,
             start=initial_transform,
             digest=digest,
-            position_mm=None if position_mm is None else float(position_mm),
-            angles=None if angles is None else (float(angles[0]), float(angles[1])),
+            position_mm=position_mm,
+            angles=angles,
         )
 
     def pieces_deformation(
-        self, moves: Sequence[tuple[Any, Any]], *, note: str = ""
+        self, moves: Sequence[tuple[npt.ArrayLike, npt.ArrayLike]], *, note: str = ""
     ) -> Registration:
         """A field carrying each tissue piece (a fixed image grid mask, as
         :func:`langslice.job.masks.pieces` makes) by its own map (a 2x3 matrix or an
@@ -754,10 +743,9 @@ class Section:
         **look: Any,
     ) -> Picture:
         """The section with the atlas borders on it, as it stands or with *registration* drawn
-        and not written; *resolution* is the long edge. *space* ``atlas`` draws the overlay
-        ``look`` draws (*look* holds its fields: ``images``, ``atlas_layers``, ``warp``,
-        ``zoom``, ``highlight``, ``depth``...); ``section`` the section's own pixels with the
-        borders its registration puts on them (*look*: ``image``, ``images``, ``depth``)."""
+        and not written; *resolution* is the long edge. *space* ``atlas`` draws ``look``'s
+        overlay (*look* holds its fields); ``section`` the section's own pixels with the
+        borders on them (*look*: ``image``, ``images``, ``depth``)."""
         from langslice.job.pictures import overlay_picture, section_overlay
 
         if space == "atlas":
@@ -787,19 +775,3 @@ def section_of(reach: Reach, record: SectionRecord) -> Section:
 def _plane_affine(planes: AtlasPlanes) -> np.ndarray:
     to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
     return homogeneous(to_um[:, :2], to_um[:, 2])
-
-
-def _named(space: Space | Image) -> str:
-    return "" if isinstance(space, Image) else space
-
-
-def _checked_space(space: object) -> None:
-    if not isinstance(space, Image) and space not in SPACES:
-        raise RefusedError(
-            f"a coordinate space is one of {', '.join(SPACES)} or an image of the section's; "
-            f"got {space!r}",
-        )
-
-
-def _is_atlas(space: Space | Image) -> bool:
-    return _named(space) in ("native", "atlas_um")

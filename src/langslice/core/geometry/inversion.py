@@ -26,17 +26,9 @@ FIXED_POINT = FixedPoint()
 
 
 def invert_normalized(displacement: Any, guess: Any, size: tuple[int, int]) -> Any:
-    """The inverse of *displacement*, a torch ``(1, H, W, 2)`` field in
-    ``grid_sample``'s normalized units (``align_corners=True``) on a grid of
-    *size* ``(width, height)``, from *guess* (same shape and device).
-
-    A pixel's inverse depends on no other pixel's, so one that a step leaves as it was keeps that
-    value to the end: every :attr:`FixedPoint.settle_every` steps the settled pixels are set aside
-    and the iteration goes on with the rest. Where the field folds, a few pixels never settle and
-    the iteration runs to its last step for them alone. (A settled pixel's step may still be a
-    little over the tolerance, too small to change its value; the iteration then runs to its last
-    step, as it would with every pixel in it.)
-    """
+    """The inverse of *displacement*, a torch ``(1, H, W, 2)`` field in ``grid_sample``'s
+    normalized units on a grid of *size*, from *guess*. Every ``settle_every`` steps the pixels
+    a step left unchanged are set aside (a pixel's inverse depends on no other's)."""
     import torch
     import torch.nn.functional as F
 
@@ -82,11 +74,8 @@ def _put(inverse: Any, moving: Any, v: Any) -> Any:
 
 
 def _read(u: Any, points: Any) -> Any:
-    """The ``(1, 2, H, W)`` field *u* read bilinearly at *points* ``(n, 2)``, as ``(n, 2)``.
-
-    On the CPU the points go as one batch per torch thread: ``grid_sample`` runs one image's
-    points on one thread there.
-    """
+    """The ``(1, 2, H, W)`` field *u* read bilinearly at *points* ``(n, 2)``, one batch per
+    torch thread on the CPU (``grid_sample`` runs one image on one thread there)."""
     import torch
     import torch.nn.functional as F
 

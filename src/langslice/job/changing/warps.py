@@ -53,8 +53,8 @@ def trial_placement(
 
 @dataclass(frozen=True)
 class MappedWarp:
-    """A displacement field as the record LangSlice stores, not written (:func:`field_record`):
-    *linear_key* and *parent_key* are the placement and deformation it was built on."""
+    """A displacement field as the record LangSlice stores, not written (:func:`field_record`),
+    with the placement and deformation keys it was built on."""
 
     id: str
     key: str
@@ -66,11 +66,10 @@ class MappedWarp:
 
 
 def field_record(fit: FieldFit) -> MappedWarp:
-    """*fit* as the record of the section's deformation: the residual over its current linear
-    placement (at the fit's candidate plane), with its inverse (*inverse_xy*, else LangSlice's
-    inversion). The record's DISPLACEMENT_OUTSIZED counts what *initial_xy* (else, made on
-    ``current``, the section's deformation) leaves out; its flags leave out marked damage.
-    Refused when the section changed since the fit was made, or the record cannot be built."""
+    """*fit* as the record of the section's deformation: the residual over its linear placement
+    with its inverse; DISPLACEMENT_OUTSIZED counts what *initial_xy* (or the deformation it is
+    built on) leaves out, its flags leave out marked damage. Refused when the section changed
+    since the fit was made, or the record cannot be built."""
     reach = fit.reach
     job, workspace = reach.run.job, reach.run.workspace
     state = reach.run.state
@@ -141,53 +140,18 @@ def field_record(fit: FieldFit) -> MappedWarp:
     )
 
 
-def checked_map(
-    section_id: str, native_xy: object, size: tuple[int, int], what: str = "the map"
-) -> np.ndarray:
-    """The map as an array; refused unless finite floats of the grid's ``(H, W, 2)``."""
-    width, height = size
-    array = np.asarray(native_xy)
-    if not np.issubdtype(array.dtype, np.floating):
-        raise RefusedError(f"{section_id}: {what} is a float array, not {array.dtype}.")
-    if array.shape != (height, width, 2):
-        raise RefusedError(
-            f"{section_id}: {what} is (H, W, 2) = ({height}, {width}, 2) on the fixed image "
-            f"grid; got {array.shape}.",
-            expected_shape=[height, width, 2],
-        )
-    if not np.isfinite(array).all():
-        raise RefusedError(f"{section_id}: {what} has values that are not finite.")
-    return array
-
-
 def damage_on_plane(
     state: Stack, workspace: Workspace, record: SectionRecord, frame: SectionFrame
 ) -> np.ndarray | None:
     """The section's marked damage on the native atlas plane of *frame*, bool, its sides read
     as :func:`~langslice.job.masks.damage_mask` reads them; None while nothing is marked."""
-    from langslice.core.atlas.planes import ANNOTATION
-    from langslice.core.atlas.regions import RegionSet
-    from langslice.core.geometry.affine import IDENTITY_PARAMS
-    from langslice.core.sections.damage import marked_entries
-    from langslice.core.stack.affine import StoredAffine
+    from langslice.job.masks import marked_on_plane
 
-    marked = marked_entries(record)
-    if not marked:
-        return None
-    lost = RegionSet.of(workspace.atlas, marked)
-    unturned = record.model_copy(
-        update={"transform": StoredAffine(params=IDENTITY_PARAMS), "deformation": None}
-    )
-    identity = section_frame(state, workspace, unturned)
-    planes = frame.placement.on(workspace.atlas)
-    labels = np.asarray(planes.sample(ANNOTATION, order=0)).reshape(planes.grid_shape)
-    to_fit = identity.placement.plane_to_pixels(identity.spacing_mm)
-    return np.asarray(lost.mask(labels, lost.sides_on(planes, to_fit)), dtype=bool)
+    return marked_on_plane(state, workspace, record, frame.placement.on(workspace.atlas))
 
 
 def _still_holds(record: SectionRecord, state: Stack, warp: MappedWarp) -> bool:
-    """Whether *record* still has the placement, and any parent deformation, *warp* was built
-    on (a write's moves and transforms land before its fields)."""
+    """Whether *record* still has the placement and parent deformation *warp* was built on."""
     return record_store.linear_key(state, record) == warp.linear_key and (
         warp.parent_key is None or record.deformation_key == warp.parent_key
     )
@@ -199,8 +163,8 @@ def _saved(job: Job, warp: MappedWarp) -> Path:
 
 
 def _saved_together(job: Job, warps: Sequence[MappedWarp]) -> dict[int, Future[Path]]:
-    """Save each warp that can be written on threads, by its place in *warps*; a section named
-    twice is saved in turn, since whether its second warp holds depends on the first."""
+    """Save each warp that can be written on threads, by its place; a section named twice is
+    saved in turn."""
     named = Counter(warp.id for warp in warps)
     able = [
         at
@@ -218,8 +182,7 @@ def _saved_together(job: Job, warps: Sequence[MappedWarp]) -> dict[int, Future[P
 
 def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> list[FitSummary | RefusedError]:
     """Write each warp as its section's deformation, in one write block: its numbers, or why it
-    was not written (the section's placement or parent deformation changed, its record could
-    not be saved). A warp made on ``current`` keeps the parent's steps before its own."""
+    was not written. A warp made on ``current`` keeps the parent's steps before its own."""
     answers: list[FitSummary | RefusedError] = []
     with job.writing():
         folders = _saved_together(job, warps)

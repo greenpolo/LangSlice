@@ -17,6 +17,9 @@ from langslice.core.sections.mask_shapes import disk, grown
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import AtlasPlanes
+    from langslice.core.stack.section import SectionRecord
+    from langslice.core.stack.stack import Stack
+    from langslice.core.workspace import Workspace
     from langslice.job.registration import Registration
     from langslice.job.section import Section
 
@@ -35,9 +38,8 @@ def _shape(section: Section) -> tuple[int, int]:
 
 
 def mask_weights(mask: Any, section: Section) -> np.ndarray:
-    """*mask* (anything numpy reads as a bool or 0..1 ``(rows, cols)`` array on *section*'s fixed
-    image grid, 1 in the mask) as float32 weights in 0..1; refused for anything else.
-    A pixel at least half in the mask is in it where a fit asks in or out."""
+    """*mask* (a bool or 0..1 ``(rows, cols)`` array on *section*'s fixed image grid) as float32
+    weights in 0..1; refused for anything else."""
     try:
         values = np.asarray(mask, dtype=np.float32)
     except (TypeError, ValueError) as exc:
@@ -54,38 +56,52 @@ def mask_weights(mask: Any, section: Section) -> np.ndarray:
     return np.clip(np.nan_to_num(values), 0.0, 1.0)
 
 
+def marked_on_plane(
+    state: Stack, workspace: Workspace, record: SectionRecord, planes: AtlasPlanes
+) -> np.ndarray | None:
+    """The damage marked on *record*, bool on the native plane *planes* (its sides read through
+    the section's identity placement); None while nothing is marked."""
+    from langslice.core.atlas.planes import ANNOTATION
+    from langslice.core.geometry.affine import IDENTITY_PARAMS
+    from langslice.core.maps.section_maps import section_frame
+    from langslice.core.sections.damage import marked_entries
+    from langslice.core.stack.affine import StoredAffine
+
+    marked = marked_entries(record)
+    if not marked:
+        return None
+    lost = RegionSet.of(workspace.atlas, marked)
+    unturned = record.model_copy(
+        update={"transform": StoredAffine(params=IDENTITY_PARAMS), "deformation": None}
+    )
+    identity = section_frame(state, workspace, unturned)
+    to_fit = identity.placement.plane_to_pixels(identity.spacing_mm)
+    labels = np.asarray(planes.sample(ANNOTATION, order=0)).reshape(planes.grid_shape)
+    return np.asarray(lost.mask(labels, lost.sides_on(planes, to_fit)), dtype=bool)
+
+
 def damage_mask(
     section: Section, planes: AtlasPlanes | None = None, *, margin_um: float = 0.0
 ) -> np.ndarray:
     """Bool ``(rows, cols)`` on the native atlas plane *planes* (the section's own by default):
-    the damage marked on *section* (``mark_damage``: its regions, their sides applied, a side of
-    the picture read through the section's placement), widened by *margin_um*. LangSlice's fits
-    leave out ``damage_mask(s, margin_um=damage_margin_um(s))``. Empty while nothing is marked."""
-    from langslice.core.atlas.planes import ANNOTATION
-    from langslice.core.geometry.affine import IDENTITY_PARAMS
-    from langslice.core.sections.damage import marked_entries
-    from langslice.job.section import linear_frame
-
+    the damage marked on *section*, its sides applied, widened by *margin_um*. LangSlice's
+    fits leave out ``damage_mask(s, margin_um=damage_margin_um(s))``."""
     held = section.plane if planes is None else planes
-    rows, cols = held.grid_shape
-    shape = (int(rows), int(cols))
+    run = section.reach.run
     record = section.reach.records.get(section.id)
-    marked = marked_entries(record)
-    if not marked:
-        return np.zeros(shape, dtype=bool)
-    lost = RegionSet.of(section.reach.run.workspace.atlas, marked)
-    identity = linear_frame(section.reach, record, IDENTITY_PARAMS)
-    to_fit = identity.placement.plane_to_pixels(identity.spacing_mm)
-    labels = np.asarray(held.sample(ANNOTATION, order=0)).reshape(shape)
-    marked_px = np.asarray(lost.mask(labels, lost.sides_on(held, to_fit)), dtype=bool)
-    if margin_um <= 0 or not marked_px.any():
-        return marked_px
-    return dilate(marked_px, margin_um, um_per_px=float(min(held.px_um)))
+    try:
+        marked = marked_on_plane(run.state, run.workspace, record, held)
+    except ValueError as exc:
+        raise RefusedError(f"{record.id}: {exc}") from exc
+    if marked is None:
+        return np.zeros(tuple(int(n) for n in held.grid_shape), dtype=bool)
+    if margin_um <= 0 or not marked.any():
+        return marked
+    return dilate(marked, margin_um, um_per_px=float(min(held.px_um)))
 
 
 def damage_margin_um(section: Section) -> float:
-    """The margin LangSlice's damage-aware fits leave around marked damage, um at the atlas's
-    brain size."""
+    """The margin LangSlice's fits leave around marked damage, um at the atlas's brain size."""
     from langslice.core.atlas.brain_size import brain_scale
 
     return round(
@@ -94,9 +110,8 @@ def damage_margin_um(section: Section) -> float:
 
 
 def dilate(mask: Any, um: float, *, um_per_px: float) -> np.ndarray:
-    """*mask* (a ``(rows, cols)`` array) widened by *um* micrometres, *um_per_px* its pixel size
-    (``section.spacing_mm * 1000`` on the fixed image grid, ``min(planes.px_um)`` on a native atlas
-    plane); negative *um* erodes. A bool mask comes back bool, weights as float32 weights."""
+    """*mask* (``(rows, cols)``) widened by *um* micrometres at *um_per_px* (negative erodes);
+    a bool mask comes back bool, weights as float32 weights."""
     held = np.asarray(mask)
     widened = grown(held, float(um) / float(um_per_px))
     return widened >= 0.5 if held.dtype == bool else widened
@@ -109,14 +124,9 @@ def pieces(
     min_area_mm2: float = 0.5,
     split_um: float = 0.0,
 ) -> list[np.ndarray]:
-    """The separate pieces of *tissue* (a mask of your own on the fixed image grid; its
-    connected parts of at least *min_area_mm2*), largest first, each a bool mask of that piece:
-    a detached piece's own fit, or :func:`pieces_deformation`, starts from one. *split_um* above
-    0 also splits pieces that touch through a bridge narrower than twice it: the tissue is eroded
-    by a disc of that radius, the parts left of at least *min_area_mm2* are the pieces, and every
-    tissue pixel goes to the piece nearest it. To split along a line of your own, set it out of
-    *tissue* first.
-    """
+    """The connected parts of *tissue* (a fixed image grid mask) of at least *min_area_mm2*,
+    largest first, each a bool mask. *split_um* above 0 also splits pieces joined by a bridge
+    narrower than twice it (eroded by a disc of that radius, each pixel to the nearest part)."""
     import cv2
 
     inside = mask_weights(tissue, section) >= 0.5
@@ -166,21 +176,11 @@ def pieces_deformation(
     *,
     note: str = "",
 ) -> Registration:
-    """A deformation that carries each tissue piece by its own map, as a registration, not written:
-    *moves* pairs a piece (a fixed image grid mask of the piece, as :func:`pieces` makes) with
-    its map from fixed image grid pixels to native atlas pixels: a 2x3 matrix (the form
-    ``section.transform_from`` takes), or an ``(H, W, 2)`` map on the fixed image grid (a
-    registration's ``map``, a field of your own). Inside a piece its own map holds. The ground
-    between is a log-Euclidean polyaffine transform (:mod:`langslice.core.geometry.polyaffine`):
-    each piece's affine (an ``(H, W, 2)`` map's own least-squares affine over the piece) is
-    turned along its logarithm and the ground follows the flow that blends them, so the pieces'
-    affines never fold the ground between and the inverse is that flow run backwards; what an
-    ``(H, W, 2)`` map adds to its affine is blended in before the flow by the same weights. A
-    piece is drawn where its map carries it, past the section's linear placement too.
-    DISPLACEMENT_OUTSIZED counts only what the maps add to the pieces' affines: a piece moved on
-    purpose is not outsized. Refused for a map of another shape, not finite, or one
-    that mirrors a piece or turns it by half a turn (a flow cannot), and for an empty piece.
-    """
+    """A deformation carrying each piece (a fixed image grid mask, as :func:`pieces` makes) by
+    its own map (2x3, or ``(H, W, 2)`` on the fixed image grid), not written. The ground between
+    is a log-Euclidean polyaffine flow of the pieces' affines, which never folds; a map's own
+    residual over its affine is blended in first. Refused for a map that mirrors or half-turns a
+    piece, or an empty piece."""
     from langslice.core.geometry.polyaffine import Polyaffine
     from langslice.job.registration import map_registration
 

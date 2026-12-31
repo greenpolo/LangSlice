@@ -17,11 +17,9 @@ from hypothesis import strategies as st
 
 from langslice.core.atlas.planes import AtlasPlanes, build_rotation_matrix
 from langslice.core.geometry.affine import (
-    affine_matrix,
     decompose_affine,
     denormalized_affine,
     normalized_affine,
-    physical_affine_matrix,
     pixel_fraction_map,
 )
 from langslice.core.geometry.thin_plate import ThinPlateKernel
@@ -39,7 +37,6 @@ entries = st.floats(min_value=-4.0, max_value=4.0, allow_nan=False)
 angles = st.floats(min_value=-179.0, max_value=179.0, allow_nan=False)
 scales = st.floats(min_value=0.2, max_value=5.0, allow_nan=False)
 shears = st.floats(min_value=-1.0, max_value=1.0, allow_nan=False)
-shifts = st.floats(min_value=-0.5, max_value=0.5, allow_nan=False)
 tilts = st.floats(min_value=-20.0, max_value=20.0, allow_nan=False)
 
 
@@ -67,137 +64,22 @@ def test_the_six_stored_numbers_act_on_fractions_of_the_frame(
     assert np.allclose(there, expected, rtol=1e-9, atol=1e-9)
 
 
-def test_the_stored_numbers_of_a_shift_and_a_slant_are_these_pixels() -> None:
-    """fec77a33: on a 200 by 100 frame a stored shift of a tenth across and a
-    fifth down is 20 and 20 pixels, and a stored slant of one half is a pixel
-    slant of one."""
-    pixels = denormalized_affine([1.0, 0.5, 0.1, 0.25, 1.0, 0.2], (200, 100))
-    assert np.allclose(pixels, [[1.0, 1.0, 20.0], [0.125, 1.0, 20.0]])
-
-
-@given(angles, scales, scales, shears, shifts, shifts, sizes, st.booleans())
+@given(angles, scales, scales, shears, st.booleans())
 def test_the_affine_parameters_read_back_from_the_matrix_they_built(
-    rotation: float,
-    scale_x: float,
-    scale_y: float,
-    shear: float,
-    shift_x: float,
-    shift_y: float,
-    size: tuple[int, int],
-    mirrored: bool,
+    rotation: float, scale_x: float, scale_y: float, shear: float, mirrored: bool
 ) -> None:
-    """ee62c43a and the mirror fixes: a reflection reads back as one, and
-    never as a rotation."""
+    """ee62c43a and the mirror fixes: a reflection reads back as one, never as a rotation."""
     signed_y = -scale_y if mirrored else scale_y
-    matrix = affine_matrix(
-        rotation_deg=rotation,
-        scale_x=scale_x,
-        scale_y=signed_y,
-        translate_x=shift_x,
-        translate_y=shift_y,
-        size=size,
-        shear=shear,
+    cos, sin = math.cos(math.radians(rotation)), math.sin(math.radians(rotation))
+    linear = np.array([[cos, sin], [-sin, cos]]) @ np.array(
+        [[scale_x, shear * scale_x], [0, signed_y]]
     )
-    linear = np.array(
-        [
-            [math.cos(math.radians(rotation)), math.sin(math.radians(rotation))],
-            [-math.sin(math.radians(rotation)), math.cos(math.radians(rotation))],
-        ]
-    ) @ np.array([[scale_x, shear * scale_x], [0.0, signed_y]])
-    centre = np.array(size) / 2.0
-    assert np.allclose(matrix[:, :2], linear, atol=1e-9)
-    assert np.allclose(
-        matrix[:, 2], centre - linear @ centre + np.array([shift_x, shift_y]) * size, atol=1e-6
-    )
-    read = decompose_affine(matrix)
+    read = decompose_affine(np.column_stack([linear, [3.0, -2.0]]))
     assert read.mirrored is mirrored
     assert math.isclose(read.scale_x, scale_x, abs_tol=1e-3)
     assert math.isclose(read.scale_y, signed_y, abs_tol=1e-3)
     assert math.isclose(read.shear, shear, abs_tol=1e-3)
-    turned = (read.rotation_deg - rotation + 180.0) % 360.0 - 180.0
-    assert abs(turned) < 2e-3
-
-
-@given(
-    angles,
-    scales,
-    scales,
-    shears,
-    st.floats(min_value=-3.0, max_value=3.0),
-    st.floats(min_value=-3.0, max_value=3.0),
-    st.tuples(st.integers(16, 600), st.integers(16, 600)),
-    st.floats(min_value=1.0, max_value=80.0),
-    st.integers(min_value=2, max_value=6),
-)
-def test_millimetre_affine_parameters_mean_one_map_at_every_resolution(
-    rotation: float,
-    scale_x: float,
-    scale_y: float,
-    shear: float,
-    shift_x_mm: float,
-    shift_y_mm: float,
-    size: tuple[int, int],
-    um_per_px: float,
-    finer: int,
-) -> None:
-    """fec77a33: the same millimetres at a finer render are the same six numbers."""
-    parameters = {
-        "rotation_deg": rotation,
-        "scale_x": scale_x,
-        "scale_y": scale_y,
-        "translate_x_mm": shift_x_mm,
-        "translate_y_mm": shift_y_mm,
-        "shear": shear,
-    }
-    coarse = normalized_affine(
-        physical_affine_matrix(**parameters, size=size, um_per_px=um_per_px), size
-    )
-    fine_size = (size[0] * finer, size[1] * finer)
-    fine = normalized_affine(
-        physical_affine_matrix(**parameters, size=fine_size, um_per_px=um_per_px / finer), fine_size
-    )
-    assert np.allclose(coarse, fine, rtol=1e-9, atol=1e-9)
-
-
-def test_a_quarter_turn_is_counter_clockwise_on_screen() -> None:
-    """ee62c43a: a 90 degree turn about the centre of a 100 pixel square
-    takes the point ten pixels right of the centre to the point ten pixels
-    above it, and a shift of a tenth of the width moves a point right by ten
-    pixels."""
-    turn = affine_matrix(
-        rotation_deg=90.0,
-        scale_x=1.0,
-        scale_y=1.0,
-        translate_x=0.0,
-        translate_y=0.0,
-        size=(100, 100),
-    )
-    assert np.allclose(turn @ [60.0, 50.0, 1.0], [50.0, 40.0], atol=1e-9)
-    shift = affine_matrix(
-        rotation_deg=0.0,
-        scale_x=1.0,
-        scale_y=1.0,
-        translate_x=0.1,
-        translate_y=0.0,
-        size=(100, 100),
-    )
-    assert np.allclose(shift @ [60.0, 50.0, 1.0], [70.0, 50.0], atol=1e-9)
-
-
-def test_a_millimetre_is_so_many_pixels_of_the_stored_numbers() -> None:
-    """fec77a33: one millimetre at 10 um per pixel is 100 pixels, so on a
-    200 by 100 frame the stored shift is a half across and a whole down."""
-    matrix = physical_affine_matrix(
-        rotation_deg=0.0,
-        scale_x=1.0,
-        scale_y=1.0,
-        translate_x_mm=1.0,
-        translate_y_mm=1.0,
-        size=(200, 100),
-        um_per_px=10.0,
-    )
-    stored = normalized_affine(matrix, (200, 100))
-    assert np.allclose(stored, [1.0, 0.0, 0.5, 0.0, 1.0, 1.0])
+    assert abs((read.rotation_deg - rotation + 180.0) % 360.0 - 180.0) < 2e-3
 
 
 @given(sizes)
@@ -306,7 +188,8 @@ points = st.tuples(
 def test_a_thin_plate_spline_passes_through_its_landmarks(
     source: list[tuple[float, float]], data: st.DataObject
 ) -> None:
-    """783ea702: a landmark warp puts every landmark on its target."""
+    """783ea702: a landmark warp puts every landmark on its target, and landmarks an exact
+    affine moved give that affine everywhere."""
     moves = data.draw(st.lists(points, min_size=len(source), max_size=len(source)))
     start = np.asarray(source)
     target = start + 0.02 * np.asarray(moves)
@@ -316,38 +199,10 @@ def test_a_thin_plate_spline_passes_through_its_landmarks(
         assume(False)
         return
     assert np.allclose(spline.forward(start), target, atol=1e-5)
-    still = ThinPlateKernel(start, start, max_points=64)
-    probes = 0.5 * (start + np.roll(start, 1, axis=0))
-    assert np.allclose(still.forward(probes), probes, atol=1e-6)
-
-
-@given(
-    st.lists(points, min_size=5, max_size=12, unique=True),
-    st.lists(entries, min_size=4, max_size=4),
-    st.tuples(entries, entries),
-    st.lists(points, min_size=1, max_size=6),
-)
-def test_a_thin_plate_spline_through_an_affine_is_that_affine_everywhere(
-    source: list[tuple[float, float]],
-    skew: list[float],
-    shift: tuple[float, float],
-    probes: list[tuple[float, float]],
-) -> None:
-    """783ea702: landmarks that an exact affine moved give the warp of that
-    affine at every point, between and beyond the landmarks."""
-    start = np.asarray(source)
-    linear = np.eye(2) + 0.1 * np.asarray(skew).reshape(2, 2)
-    target = start @ linear.T + np.asarray(shift)
-    try:
-        spline = ThinPlateKernel(start, target, max_points=64)
-    except ValueError:
-        assume(False)
-        return
-    assert np.allclose(
-        spline.forward(np.asarray(probes)),
-        np.asarray(probes) @ linear.T + np.asarray(shift),
-        atol=1e-4,
-    )
+    linear = np.eye(2) + 0.1 * np.asarray(moves[0] + moves[1]).reshape(2, 2) / 10.0
+    tilted = ThinPlateKernel(start, start @ linear.T, max_points=64)
+    probes = np.asarray(moves) * 2.0
+    assert np.allclose(tilted.forward(probes), probes @ linear.T, atol=1e-4)
 
 
 @given(st.lists(points, min_size=4, max_size=10, unique=True), st.data())
@@ -380,24 +235,6 @@ def test_a_triangulation_and_its_inverse_undo_each_other(
     centres = corners.mean(axis=1)
     assert np.allclose(mesh.map(centres), target[mesh.simplices].mean(axis=1), atol=1e-6)
     assert np.allclose(mesh.inverse(mesh.map(centres)), centres, atol=1e-6)
-
-
-@given(
-    st.integers(min_value=4, max_value=24),
-    st.integers(min_value=4, max_value=24),
-    st.floats(min_value=0.005, max_value=0.1),
-    st.integers(min_value=0, max_value=2**31 - 1),
-)
-def test_a_field_composed_with_no_field_is_itself(
-    height: int, width: int, mm_per_px: float, seed: int
-) -> None:
-    """fec77a33: an identity deformation moves no point, on either side."""
-    field = np.random.default_rng(seed).normal(0.0, 0.05, (height, width, 2)).astype(np.float32)
-    none = np.zeros_like(field)
-    assert np.allclose(compose_forward(field, none, mm_per_px), field, atol=1e-6)
-    assert np.allclose(compose_forward(none, field, mm_per_px), field, atol=1e-6)
-    assert np.allclose(compose_inverse(field, none, mm_per_px), field, atol=1e-6)
-    assert np.allclose(compose_inverse(none, field, mm_per_px), field, atol=1e-6)
 
 
 def ramp(

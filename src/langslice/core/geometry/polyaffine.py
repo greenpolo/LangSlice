@@ -1,18 +1,7 @@
-"""A log-Euclidean polyaffine transform: pieces of an image each moved by its own affine, the
-ground between carried by the flow that blends the affines' logarithms (Arsigny, Commowick,
-Pennec and Ayache, "A Fast and Log-Euclidean Polyaffine Framework for Locally Linear
-Registration", J Math Imaging Vis 2009).
-
-Piece ``i`` moves along ``exp(t L_i)``, ``L_i = log(A_i)`` of its 3x3 homogeneous affine, for
-``t`` from 0 to 1. A point at ``x`` at time ``t`` moves with the velocity
-``sum_i w_i L_i x / sum_i w_i``, where ``w_i = 1 / d_i**2`` and ``d_i`` is the distance, in grid
-pixels, from the piece's starting pixels to ``exp(-t L_i) x``, the point carried back along the
-piece's own path. The weights travel with the pieces: a point of piece ``i`` keeps ``d_i = 0`` and
-so moves by ``A_i`` alone, however far the piece turns (fixed weights would let a point that
-turns out of its piece's footprint take its neighbours' velocity). The map is the flow of a smooth
-velocity field, so it is invertible and never folds; its inverse is the same flow run backwards
-from ``t = 1``, exact up to the integration's error. The weights are those of inverse distance to
-the power 2, whose normalized form has no slope where a piece ends.
+"""A log-Euclidean polyaffine transform (Arsigny et al., J Math Imaging Vis 2009): pieces of an
+image each moved by its own affine, the ground between carried by the flow that blends the
+affines' logarithms, weighted by inverse squared distance to each piece carried back along its
+own path, so a piece moves by its affine alone. The flow never folds; its inverse runs it back.
 """
 
 from __future__ import annotations
@@ -27,10 +16,8 @@ from langslice.core.geometry.bands import joined
 
 @dataclass(frozen=True)
 class FlowSteps:
-    """How the flow is integrated: *steps* fourth-order Runge-Kutta steps over ``t`` in [0, 1]
-    (measured 0.015 px at most from the affine inside a 500 px piece turned 93 degrees); a pixel of
-    a piece counts as *inside_px* from it, so the other pieces' weight there is at most
-    ``(inside_px / gap)**2`` of its own."""
+    """*steps* fourth-order Runge-Kutta steps over ``t`` in [0, 1] (0.015 px at most from the
+    affine in a 500 px piece turned 93 degrees); a piece's own pixel counts *inside_px* from it."""
 
     steps: int = 8
     inside_px: float = 1e-3
@@ -40,9 +27,8 @@ FLOW_STEPS = FlowSteps()
 
 
 def affine_log(affine: np.ndarray) -> np.ndarray:
-    """The real logarithm of a 3x3 homogeneous affine. ``ValueError`` for one that mirrors or
-    flattens (its linear part's determinant is 0 or less) or turns by half a turn, which have
-    none."""
+    """The real logarithm of a 3x3 homogeneous affine; ``ValueError`` for one that mirrors,
+    flattens or turns by half a turn, which have none."""
     from scipy.linalg import logm
 
     held = np.asarray(affine, dtype=np.float64)
@@ -66,9 +52,8 @@ class Polyaffine:
 
     @classmethod
     def of(cls, insides: Sequence[np.ndarray], affines: Sequence[np.ndarray]) -> Polyaffine:
-        """The pieces *insides* (bool, one grid) moved by *affines* (3x3, grid pixels to grid
-        pixels). ``ValueError`` for an empty piece or an affine with no real logarithm
-        (:func:`affine_log`)."""
+        """The pieces *insides* (bool, one grid) moved by *affines* (3x3 on grid pixels);
+        ``ValueError`` for an empty piece or an affine with no real logarithm."""
         from scipy import ndimage
 
         if len(insides) != len(affines) or not insides:
@@ -131,8 +116,7 @@ class Polyaffine:
         return vx / total, vy / total
 
     def _weight(self, at: int, x: np.ndarray, y: np.ndarray, t: float) -> np.ndarray:
-        """``1 / d**2`` of piece *at* at time *t*: *d* its distance at the point carried back
-        along its path, read bilinearly, plus how far that point lies past the grid's edge."""
+        """``1 / d**2`` of piece *at* at time *t*, *d* its distance at the point carried back."""
         import cv2
         from scipy.linalg import expm
 

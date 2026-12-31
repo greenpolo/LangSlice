@@ -7,10 +7,8 @@ from scipy.spatial import Delaunay
 
 
 class DegenerateMesh(ValueError):
-    """Input no triangulation can use; ``vertices`` are the offending vertex
-    indices into the mesh's vertex list, and ``repeated`` is True for repeated
-    points, False for collapsed triangles.
-    """
+    """Input no triangulation can use: the offending ``vertices`` (indices), ``repeated`` for
+    repeated points rather than collapsed triangles."""
 
     def __init__(self, message: str, vertices: list[list[int]], *, repeated: bool) -> None:
         super().__init__(message)
@@ -19,20 +17,10 @@ class DegenerateMesh(ValueError):
 
 
 class PiecewiseAffine:
-    """Map corresponding vertices through a Delaunay mesh of source pixels.
-
-    The inverse uses the very same triangles, so a different destination
-    Delaunay diagonal cannot change the registration. Outside the mesh the map
-    is undefined (NaN).
-
-    Like VisuAlign, a *folded* triangle (its target winds the other way from
-    its source, or collapses) is accepted: the forward map is unchanged. Where
-    target triangles overlap, the inverse takes the first containing triangle,
-    unfolded ones tried before folded ones, each group in simplex order, so a
-    fold never overrides sound anatomy. Repeated section points, points so
-    close that the triangulation leaves one out, and zero-area source triangles
-    are refused (:class:`DegenerateMesh`).
-    """
+    """Corresponding vertices mapped through a Delaunay mesh of the source pixels, the inverse
+    through the same triangles (NaN outside). As in VisuAlign a folded triangle is kept; where
+    targets overlap the inverse takes unfolded triangles first. Repeated or too-close points
+    and zero-area source triangles are refused (:class:`DegenerateMesh`)."""
 
     def __init__(
         self, source_xy: np.ndarray, target_xy: np.ndarray, simplices: np.ndarray | None = None
@@ -89,8 +77,7 @@ class PiecewiseAffine:
         return self.simplices[self.folded]
 
     def folded_fraction(self, points: np.ndarray) -> float:
-        """Fraction of the section-frame *points* (pixel positions, any
-        leading shape) that lie in a folded triangle of the source mesh."""
+        """The fraction of *points* (section pixels) in a folded triangle of the mesh."""
         flat = np.asarray(points, dtype=np.float64).reshape(-1, 2)
         if not flat.size or not self.folded.any() or self.delaunay is None:
             return 0.0

@@ -35,12 +35,8 @@ def folds(points: np.ndarray) -> bool:
 
 
 def unfold(points: np.ndarray, linear: np.ndarray) -> tuple[np.ndarray, float]:
-    """*points* ``(H, W, 2)`` (each pixel's point, any units) with their residual over *linear*
-    (the same pixels under an affine) smoothed only around their folds: at each of
-    :class:`Unfolding`'s widths in turn the residual near the folded pixels blends toward its
-    smoothed self, the rest kept as it is, until nothing folds; the last width tried. Only the
-    folds' surroundings are smoothed because a whole-map blur also flattens warps far from any
-    fold."""
+    """*points* ``(H, W, 2)`` with their residual over *linear* smoothed only near their folds,
+    at each of :class:`Unfolding`'s widths in turn until nothing folds; and the last width."""
     import cv2
 
     base = np.asarray(linear, dtype=np.float32)

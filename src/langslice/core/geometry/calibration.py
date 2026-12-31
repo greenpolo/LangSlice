@@ -35,15 +35,8 @@ def calibrate(
 def physical_params(
     matrix: np.ndarray, *, pivot: tuple[float, float], um_per_px: float
 ) -> dict[str, float]:
-    """A 2x3 in canvas pixels as the affine parameters, about *pivot*.
-
-    The inverse of
-    :func:`langslice.core.geometry.affine.physical_affine_matrix`: rotation,
-    scales and ``shear`` come out of the linear part (the convention of
-    :func:`~langslice.core.geometry.affine.decompose_affine`), and the shift is
-    what is left of the translation once the pivot's own displacement is taken
-    out.
-    """
+    """A 2x3 in canvas pixels as rotation, scales and shear (``decompose_affine``) and the
+    shift left once *pivot*'s own displacement is taken out, in millimetres."""
     values = np.asarray(matrix, dtype=np.float64).reshape(2, 3)
     linear, offset = values[:, :2], values[:, 2]
     centre = np.asarray(pivot, dtype=np.float64)

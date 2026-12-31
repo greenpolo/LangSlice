@@ -17,9 +17,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class SectionsPositioned:
-    """What :func:`position_sections` wrote: each section and the position it took, each one
-    clamped into the atlas range (its id, the position asked and the one written), and the
-    stack's cutting angles ``(pitch_deg, yaw_deg)`` when they were set."""
+    """What :func:`position_sections` wrote: ``(id, position)`` pairs, the clamped ones ``(id,
+    asked, written)``, and the stack's cutting angles when set."""
 
     written: list[tuple[str, float]] = field(default_factory=list)
     clamped: list[tuple[str, float, float]] = field(default_factory=list)
@@ -43,17 +42,15 @@ def position_sections(
     positions: Sequence[tuple[str, float]],
     angles: tuple[float, float] | None = None,
 ) -> SectionsPositioned:
-    """Set where sections sit, ``(section id, position_mm)`` pairs clamped into the atlas range,
-    and the stack's cutting angles ``(pitch_deg, yaw_deg)`` (None: kept); ONE write. Afterwards
-    the stack runs in the order of the positions. An id the stack lacks is skipped. Refused,
-    nothing written, for a position or angle that is not finite, or nothing asked.
-    """
+    """Set ``(section id, position_mm)`` pairs (clamped into the atlas range; an unknown id
+    skipped) and the stack's cutting angles (None: kept) as one write, the stack then in
+    position order; refused for a value that is not finite, or nothing asked."""
     if not all(math.isfinite(value) for _, value in positions):
-        raise RefusedError(message="position_mm must be finite")
+        raise RefusedError("position_mm must be finite")
     if angles is not None and not all(math.isfinite(value) for value in angles):
-        raise RefusedError(message="cutting angles must be finite")
+        raise RefusedError("cutting angles must be finite")
     if not positions and angles is None:
-        raise RefusedError(message="give sections or cutting_angles")
+        raise RefusedError("give sections or cutting_angles")
     low, high = workspace.position_range
     written: list[tuple[str, float]] = []
     clamped: list[tuple[str, float, float]] = []
