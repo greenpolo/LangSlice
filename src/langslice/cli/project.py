@@ -7,8 +7,11 @@ import json
 import logging
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
+
+from pydantic import JsonValue
 
 from langslice.cli.job.envelope import Envelope, Failed, Ok, emit, invalid, stdout_to_stderr
 from langslice.job import project as projects
@@ -21,6 +24,7 @@ from langslice.job.project import Project
 if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
 
+HELP = "One command on a LangSlice project, JSON on stdout (for a coding agent)"
 COMMANDS = {
     "new": "make the project in FOLDER (made when missing): new [--name NAME]",
     "show": "print the project and what the LangSlice window shows now",
@@ -44,7 +48,18 @@ COMMANDS = {
     "launch": "prepare the agents' brains and write each agent's launch prompt (a brain "
     "no agent has is left out): launch [--agent NAME]",
 }
-ARGUMENTS: dict[str, tuple[tuple[str, dict[str, Any]], ...]] = {
+
+
+class Options(TypedDict, total=False):
+    """The ``add_argument`` options a command's argument takes."""
+
+    nargs: str
+    default: str
+    required: bool
+    metavar: str
+
+
+ARGUMENTS: dict[str, tuple[tuple[str, Options], ...]] = {
     "new": (("--name", {"default": ""}),),
     "add": (("paths", {"nargs": "+"}), ("--brain", {"default": ""})),
     "move": (("images", {"nargs": "+"}), ("--to", {"required": True})),
@@ -57,22 +72,19 @@ ARGUMENTS: dict[str, tuple[tuple[str, dict[str, Any]], ...]] = {
 REVIEW_ROLE = "review"
 JSON_FILE_SETTINGS = ("pixel_size_um", "cells")
 """The settings whose value may be the path of a JSON file holding it."""
+AtlasLoader = Callable[[str], "BrainAtlas"] | None
 
 
-def add_project_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    listed = "\n".join(f"  {name}: {text}" for name, text in COMMANDS.items())
-    p = subparsers.add_parser(
-        "project",
-        help="One command on a LangSlice project, JSON on stdout (for a coding agent)",
-        description="One command on a LangSlice project, JSON on stdout:\n\n" + listed,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+def add_project_parser(p: argparse.ArgumentParser) -> None:
+    p.description = "One command on a LangSlice project, JSON on stdout:\n\n" + "\n".join(
+        f"  {name}: {text}" for name, text in COMMANDS.items()
     )
     p.add_argument("folder", help="The project folder")
     p.add_argument("action", metavar="COMMAND", choices=sorted(COMMANDS))
     p.add_argument("rest", nargs=argparse.REMAINDER, help="The command's own arguments")
 
 
-def shown() -> dict[str, Any]:
+def shown() -> JsonValue:
     """What the window shows: ``open`` false when no window is open, else its view's fields."""
     view = current_view()
     return view.model_dump(mode="json") if view is not None and view.open else {"open": False}
@@ -92,26 +104,30 @@ def converting_lines() -> Callable[[Converting], None]:
     return hear
 
 
-def described(folder: Path, project: Project) -> dict[str, Any]:
+def described(folder: Path, project: Project) -> dict[str, JsonValue]:
     """The project as a command's ``result`` prints it."""
+    unknown: dict[str, JsonValue] = {
+        brain: list[JsonValue](images)
+        for brain, images in projects.unknown_pixel_sizes(project).items()
+    }
     return {
         "folder": str(folder),
         "project": project.model_dump(mode="json"),
-        "problems": projects.problems(project),
-        "unassigned": projects.unassigned(project),
-        "pixel_size_unknown": projects.unknown_pixel_sizes(project),
+        "problems": list(projects.problems(project)),
+        "unassigned": list(projects.unassigned(project)),
+        "pixel_size_unknown": unknown,
     }
 
 
-def pixel_size_warnings(project: Project) -> list[str]:
-    return [
+def pixel_size_warnings(project: Project) -> tuple[str, ...]:
+    return tuple(
         f"brain {name}: {len(files)} of its files give no pixel size ({files[0]}, ...): ask the "
         "person for the micrometres per pixel of the scans and set pixel_size_um"
         for name, files in projects.unknown_pixel_sizes(project).items()
-    ]
+    )
 
 
-def setting_value(key: str, text: str) -> object:
+def setting_value(key: str, text: str) -> JsonValue:
     """``set``'s value of *key*: JSON, else the text; for :data:`JSON_FILE_SETTINGS` also the
     contents of the JSON file *text* names."""
     path = Path(text).expanduser()
@@ -128,7 +144,7 @@ def setting_value(key: str, text: str) -> object:
         return text
 
 
-def edit_request(command: str, args: argparse.Namespace) -> dict[str, object]:
+def edit_request(command: str, args: argparse.Namespace) -> dict[str, JsonValue]:
     """The project edit (:data:`~langslice.job.project.ProjectEdit`) a command asks for."""
     match command:
         case "add":
@@ -140,15 +156,16 @@ def edit_request(command: str, args: argparse.Namespace) -> dict[str, object]:
         case "rename":
             return {"op": "rename", "brain": args.old, "to": args.new}
         case "assign":
+            brain, agent, model, effort = args.brain, args.agent, args.model, args.effort
             return {
                 "op": "assign",
-                "brain": args.brain,
-                "agent": args.agent,
-                "model": args.model or None,
-                "effort": args.effort or None,
+                "brain": brain,
+                "agent": agent,
+                "model": model,
+                "effort": effort,
             }
         case _:
-            settings: dict[str, object] = {}
+            settings: dict[str, JsonValue] = {}
             for given in args.settings:
                 key, equals, text = str(given).partition("=")
                 if not equals or not key:
@@ -156,41 +173,49 @@ def edit_request(command: str, args: argparse.Namespace) -> dict[str, object]:
                 settings[key] = setting_value(key, text)
             if args.brain:
                 return {"op": "facts", "brain": args.brain, "facts": settings}
-            only = sorted(
+            if only := sorted(
                 set(settings) & set(projects.BRAIN_FACTS) - set(projects.PROJECT_SETTINGS)
-            )
-            if only:
+            ):
                 raise ValueError(f"{', '.join(only)}: a brain's setting; add --brain NAME")
             return {"op": "settings", "settings": settings}
 
 
-def prepare(
-    folder: Path, project: Project, *, atlas_loader: Callable[[str], BrainAtlas] | None = None
-) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Prepared:
+    """Each brain's job folder made or continued, and each brain that failed, with why."""
+
+    brains: dict[str, JsonValue]
+    failed: dict[str, str]
+
+    def to_json(self) -> dict[str, JsonValue]:
+        return {"brains": self.brains, "failed": {name: why for name, why in self.failed.items()}}
+
+
+def prepare(folder: Path, project: Project, *, atlas_loader: AtlasLoader = None) -> Prepared:
     """Make or continue each brain's job folder; each brain made and the failures.
 
     A brain whose job was made from other settings is remade when its job holds no
     registration yet; with one, the refusal stands."""
     from langslice.job.host_inputs import InputsChanged
-    from langslice.verbs.handle import create, with_registration
+    from langslice.verbs.handle import create
 
-    made: dict[str, Any] = {}
+    made: dict[str, JsonValue] = {}
     failed: dict[str, str] = {}
     for name, brain in project.brains.items():
         spec = projects.brain_spec(folder, project, name)
         remade = False
         try:
-            if brain.registration:
-                spec, _report = with_registration(
-                    spec, brain.registration, atlas_loader=atlas_loader
-                )
             try:
-                opened = create(spec, atlas_loader=atlas_loader, door="cli")
+                opened = create(
+                    spec, registration=brain.registration, atlas_loader=atlas_loader, door="cli"
+                )
             except InputsChanged:
                 if not projects.nothing_registered(folder, name):
                     raise
                 fresh = spec.with_changes(resume=False)
-                opened = create(fresh, atlas_loader=atlas_loader, door="cli")
+                opened = create(
+                    fresh, registration=brain.registration, atlas_loader=atlas_loader, door="cli"
+                )
                 remade = True
         except (OSError, ValueError) as exc:
             failed[name] = str(exc)
@@ -200,15 +225,11 @@ def prepare(
             "sections": len(opened.job.state.slices),
             "remade": remade,
         }
-    return {"brains": made, "failed": failed}
+    return Prepared(made, failed)
 
 
 def launch(
-    folder: Path,
-    project: Project,
-    agent: str,
-    *,
-    atlas_loader: Callable[[str], BrainAtlas] | None = None,
+    folder: Path, project: Project, agent: str, *, atlas_loader: AtlasLoader = None
 ) -> Envelope:
     """``launch``: the agents' brains prepared, each agent's prompt saved in its ``launches/``.
 
@@ -226,19 +247,18 @@ def launch(
     running = [name for held in (project.agents[a] for a in chosen) for name in held.brains]
     project = project.model_copy(update={"brains": {n: project.brains[n] for n in running}})
     made = prepare(folder, project, atlas_loader=atlas_loader)
-    if made["failed"]:
-        failed = "; ".join(f"brain {name}: {why}" for name, why in made["failed"].items())
-        return invalid(failed, result=made)
-    agents: dict[str, Any] = {}
+    if made.failed:
+        failed = "; ".join(f"brain {name}: {why}" for name, why in made.failed.items())
+        return invalid(failed, result=made.to_json())
+    agents: dict[str, JsonValue] = {}
     for name in chosen:
         held = project.agents[name]
         layout = JobLayout(projects.agent_folder(folder, name))
-        brains = [project.brains[brain] for brain in held.brains]
         notes = {
             brain: " ".join(
                 part for part in (f"Stain: {b.stain}." if b.stain else "", b.notes) if part
             )
-            for brain, b in zip(held.brains, brains, strict=True)
+            for brain, b in ((brain, project.brains[brain]) for brain in held.brains)
         }
         prompt = launch_prompt(
             [projects.brain_folder(folder, brain) for brain in held.brains],
@@ -250,7 +270,7 @@ def launch(
             library=make_copy(layout.folder),
         )
         agents[name] = {
-            "brains": held.brains,
+            "brains": list(held.brains),
             "model": held.model,
             "effort": held.effort,
             "library": str(package_folder(layout.folder)),
@@ -261,43 +281,61 @@ def launch(
     result = {**described(folder, project), "agents": agents}
     if project.review is not None:
         result["review"] = review_launch(folder, project)
-    return Ok(result=result, warnings=tuple(pixel_size_warnings(project)))
+    return Ok(result=result, warnings=pixel_size_warnings(project))
 
 
-def review_launch(folder: Path, project: Project) -> dict[str, Any]:
+def review_launch(folder: Path, project: Project) -> dict[str, JsonValue]:
     """The fresh-eyes review as ``launch`` prints it: the reviewers' ``model``, ``effort``,
     ``role``, the most ``rounds`` a brain gets, and each brain's ``critique`` prompt."""
     from langslice.verbs.prompt import critique_prompt
 
     review = project.review or projects.ProjectReview()
-    critique = {
-        name: critique_prompt(name, projects.brain_folder(folder, name)) for name in project.brains
-    }
     return {
         "model": review.model,
         "effort": review.effort,
         "rounds": review.rounds,
         "role": REVIEW_ROLE,
-        "critique": critique,
+        "critique": {
+            brain: critique_prompt(brain, projects.brain_folder(folder, brain))
+            for brain in project.brains
+        },
     }
 
 
-def call(
-    folder: str,
-    command: str,
-    rest: list[str],
-    *,
-    atlas_loader: Callable[[str], BrainAtlas] | None = None,
-) -> Envelope:
-    """Run one command on the project in *folder*; its envelope."""
-    where = Path(folder).expanduser().resolve()
+def _parsed(command: str, rest: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog=f"langslice project FOLDER {command}", exit_on_error=False
     )
     for name, options in ARGUMENTS.get(command, ()):
         parser.add_argument(name, **options)
+    return parser.parse_args(rest)
+
+
+def _edited(where: Path, project: Project, command: str, args: argparse.Namespace) -> Envelope:
+    said: tuple[str, ...] = ()
+    if command == "add":
+        with stdout_to_stderr():
+            found = section_images(args.paths, where / CONVERTED_DIR, progress=converting_lines())
+        args.paths = found.images
+        said = (f"Left out: {describe_skipped(found.skipped)}",) if found.skipped else ()
     try:
-        args = parser.parse_args(rest)
+        changed = projects.edited(project, edit_request(command, args))
+        checked = Project.model_validate_json(changed.model_dump_json())
+        written = projects.write_project(where, checked)
+    except projects.StaleProjectError as exc:
+        return Failed(message=str(exc))
+    except ValueError as exc:
+        return invalid(str(exc))
+    return Ok(result=described(where, written), warnings=said)
+
+
+def call(
+    folder: str, command: str, rest: list[str], *, atlas_loader: AtlasLoader = None
+) -> Envelope:
+    """Run one command on the project in *folder*; its envelope."""
+    where = Path(folder).expanduser().resolve()
+    try:
+        args = _parsed(command, rest)
         if command == "new":
             return Ok(result=described(where, projects.new_project(where, args.name)))
         project = projects.read_project(where)
@@ -307,35 +345,22 @@ def call(
         )
     except (argparse.ArgumentError, SystemExit, FileExistsError, ValueError) as exc:
         return invalid(f"{command}: {exc}")
-    if command == "show":
-        return Ok(result={**described(where, project), "window": shown()})
     if command in ("launch", "prepare") and (found := projects.problems(project)):
         return invalid("; ".join(found), result=described(where, project))
-    if command == "launch":
-        with stdout_to_stderr():
-            return launch(where, project, args.agent, atlas_loader=atlas_loader)
-    if command == "prepare":
-        with stdout_to_stderr():
-            made = prepare(where, project, atlas_loader=atlas_loader)
-        failed = [f"brain {name}: {why}" for name, why in made["failed"].items()]
-        warnings = (*failed, *pixel_size_warnings(project))
-        return Ok(result={**described(where, project), **made}, warnings=warnings)
-    said: list[str] = []
-    if command == "add":
-        with stdout_to_stderr():
-            found = section_images(args.paths, where / CONVERTED_DIR, progress=converting_lines())
-        args.paths = found.images
-        if found.skipped:
-            said.append(f"Left out: {describe_skipped(found.skipped)}")
-    try:
-        changed = projects.edited(project, edit_request(command, args))
-        checked = Project.model_validate_json(changed.model_dump_json())
-        written = projects.write_project(where, checked)
-    except projects.StaleProject as exc:
-        return Failed(message=str(exc))
-    except ValueError as exc:
-        return invalid(str(exc))
-    return Ok(result=described(where, written), warnings=tuple(said))
+    match command:
+        case "show":
+            return Ok(result={**described(where, project), "window": shown()})
+        case "launch":
+            with stdout_to_stderr():
+                return launch(where, project, args.agent, atlas_loader=atlas_loader)
+        case "prepare":
+            with stdout_to_stderr():
+                made = prepare(where, project, atlas_loader=atlas_loader)
+            said = [f"brain {name}: {why}" for name, why in made.failed.items()]
+            warnings = (*said, *pixel_size_warnings(project))
+            return Ok(result={**described(where, project), **made.to_json()}, warnings=warnings)
+        case _:
+            return _edited(where, project, command, args)
 
 
 def run(args: argparse.Namespace) -> int:

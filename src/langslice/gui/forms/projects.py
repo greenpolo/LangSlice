@@ -121,7 +121,7 @@ def edit(request: object) -> Callable[[Project], Project]:
         if isinstance(change, MoveImages | Unsort):
             _held(project, change.images)
         try:
-            edited = change.apply(project)
+            edited = projects.applied(project, change)
         except (KeyError, ValueError) as exc:
             raise EditError(str(exc).strip("'\"")) from exc
         before = set(projects.problems(project))

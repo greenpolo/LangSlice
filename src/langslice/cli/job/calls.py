@@ -24,7 +24,7 @@ from langslice.cli.job.envelope import (
     Failed,
     JobParser,
     Ok,
-    Refusal,
+    RefusalError,
     emit,
     invalid,
     stdout_to_stderr,
@@ -91,18 +91,17 @@ COMMANDS: dict[str, Command] = {
 }
 
 
-def add_job_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+HELP = "One command on a job folder, JSON on stdout (for a coding agent)"
+
+
+def add_job_parser(p: argparse.ArgumentParser) -> None:
     commands = "\n".join(
         f"  {command.usage}\n"
         + textwrap.fill(command.about, width=90, initial_indent="    ", subsequent_indent="    ")
         for command in COMMANDS.values()
     )
-    p = subparsers.add_parser(
-        "job",
-        help="One command on a job folder, JSON on stdout (for a coding agent)",
-        description="One command on a LangSlice job folder, JSON on stdout. COMMAND is one "
-        "of:\n\n" + commands,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+    p.description = (
+        "One command on a LangSlice job folder, JSON on stdout. COMMAND is one of:\n\n" + commands
     )
     p.add_argument("folder", help="The job folder, or the image folder beside it")
     p.add_argument("verb", metavar="COMMAND", help="A command, as listed above")
@@ -132,7 +131,7 @@ def execute(
     name = verb.strip().replace("-", "_")
     try:
         envelope = _execute(folder, name, rest, atlas_loader=atlas_loader)
-    except Refusal as refusal:
+    except RefusalError as refusal:
         envelope = refusal.envelope
     except RefusedError as refusal:
         facts = {k: v for k, v in refusal.facts.items() if k != "message"}
@@ -188,9 +187,9 @@ def _execute(
     try:
         handle = open_folder(folder, atlas_loader=atlas_loader, emit=progress, door="cli")
     except NoJob as exc:
-        raise Refusal(invalid(str(exc))) from exc
+        raise RefusalError(invalid(str(exc))) from exc
     except (FileNotFoundError, ValueError) as exc:
-        raise Refusal(Failed(message=str(exc))) from exc
+        raise RefusalError(Failed(message=str(exc))) from exc
     return REVIEW_COMMANDS[name](handle, rest)
 
 
@@ -202,7 +201,7 @@ def _layout(folder: str) -> JobLayout:
     try:
         return JobLayout(find(folder))
     except NoJob as exc:
-        raise Refusal(invalid(str(exc))) from exc
+        raise RefusalError(invalid(str(exc))) from exc
 
 
 def launch(

@@ -4,13 +4,15 @@ its pixel size (``metadata.pixelCalibration``), which LangSlice uses over the fi
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, cast
 from urllib.parse import unquote, urlparse
+
+from pydantic import JsonValue, ValidationError
+
+from langslice.job.imports.readers import JSON_OBJECT
 
 QUPATH_PROJECT_FILE = "project.qpproj"
 MICROMETRE = "\u00b5m"
@@ -75,27 +77,38 @@ def _moved(found: Path, previous: str, here: Path) -> Path:
     return moved if moved.exists() else found
 
 
-def _image(entry: dict[str, Any], previous: str, here: Path) -> QuPathImage | str:
+def _field(value: JsonValue, *keys: str) -> JsonValue:
+    """``value[keys[0]][keys[1]]...``, None where a key is missing or a value is no object."""
+    for key in keys:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def _name(entry: dict[str, JsonValue]) -> str:
+    return str(entry.get("imageName") or entry.get("entryID") or "")
+
+
+def _image(entry: dict[str, JsonValue], previous: str, here: Path) -> QuPathImage | str:
     """One entry of ``project.qpproj`` as an image, or why it is left out."""
     builder = entry.get("serverBuilder")
     if not isinstance(builder, dict) or builder.get("builderType") != "uri":
         return "transformed in QuPath"
-    server = cast("dict[str, Any]", builder)
-    file = uri_path(str(server.get("uri") or ""))
+    file = uri_path(str(builder.get("uri") or ""))
     if file is None:
         return "not a file on this computer"
     file = _moved(file, previous, here)
     if not file.exists():
         return f"{file} is missing"
-    args = [str(arg) for arg in server.get("args") or []]
+    given = builder.get("args")
+    args = [str(arg) for arg in given] if isinstance(given, list) else []
     flags = [index for index, arg in enumerate(args[:-1]) if arg in ("--series", "-s")]
     series = args[flags[0] + 1] if flags else ""
-    metadata = server.get("metadata") or {}
-    width = (metadata.get("pixelCalibration") or {}).get("pixelWidth") or {}
-    size = width.get("value") if width.get("unit") == MICROMETRE else None
+    width = _field(builder, "metadata", "pixelCalibration", "pixelWidth")
+    size = _field(width, "value") if _field(width, "unit") == MICROMETRE else None
+    number = entry.get("entryID")
     return QuPathImage(
-        entry_id=int(entry.get("entryID") or 0),
-        name=str(entry.get("imageName") or entry.get("entryID") or ""),
+        entry_id=number if isinstance(number, int) else 0,
+        name=_name(entry),
         path=str(file),
         series=int(series) if series.isdigit() else None,
         pixel_size_um=float(size) if isinstance(size, int | float) and size > 0 else None,
@@ -110,20 +123,19 @@ def read_qupath_project(path: str | os.PathLike[str]) -> QuPathProject:
     if found is None:
         raise ValueError(f"{path} is not a QuPath project (no {QUPATH_PROJECT_FILE})")
     try:
-        data = json.loads(found.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        held = JSON_OBJECT.validate_json(found.read_bytes())
+    except (OSError, ValidationError) as exc:
         raise ValueError(f"{found} cannot be read as a QuPath project: {exc}") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("images", []), list):
+    entries = held.get("images", [])
+    if not isinstance(entries, list):
         raise ValueError(f"{found} is not a QuPath project")
-    held = cast("dict[str, Any]", data)
     images: list[QuPathImage] = []
     skipped: list[dict[str, str]] = []
-    for entry in held.get("images", []):
+    for entry in entries:
         if isinstance(entry, dict):
-            image = _image(cast("dict[str, Any]", entry), str(held.get("uri") or ""), found.parent)
+            image = _image(entry, str(held.get("uri") or ""), found.parent)
             if isinstance(image, QuPathImage):
                 images.append(image)
             else:
-                name = str(entry.get("imageName") or entry.get("entryID") or "")
-                skipped.append({"name": name, "reason": image})
+                skipped.append({"name": _name(entry), "reason": image})
     return QuPathProject(found, images, skipped)

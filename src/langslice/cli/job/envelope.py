@@ -97,7 +97,7 @@ def stdout_to_stderr() -> Generator[None]:
             os.close(saved)
 
 
-class Refusal(Exception):
+class RefusalError(Exception):
     """A command's own refusal carried out of a call, its envelope made where it is raised."""
 
     def __init__(self, envelope: Failed) -> None:
@@ -106,8 +106,8 @@ class Refusal(Exception):
 
 
 class JobParser(argparse.ArgumentParser):
-    """argparse that raises :class:`Refusal` instead of exiting."""
+    """argparse that raises :class:`RefusalError` instead of exiting."""
 
     def error(self, message: str) -> typing.NoReturn:
         usage = " ".join(self.format_usage().removeprefix("usage:").split())
-        raise Refusal(invalid(f"{message}. Usage: {usage}"))
+        raise RefusalError(invalid(f"{message}. Usage: {usage}"))

@@ -62,7 +62,7 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
     import pytest
 
     import langslice
-    from langslice.mcp.server import ToolFailed
+    from langslice.mcp.server import ToolFailedError
 
     with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM):
         pass
@@ -81,7 +81,7 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
     numbered = {"mode": "section", "sections": [0]}
     unnamed = json.loads(_text(anyio.run(build.call_tool, "look", numbered)))
     assert unnamed["status"] == "error" and "filename" in unnamed["message"]
-    with pytest.raises(ToolFailed, match="Unknown tool: mark_damage"):
+    with pytest.raises(ToolFailedError, match="Unknown tool: mark_damage"):
         anyio.run(build.call_tool, "mark_damage", {})
 
 

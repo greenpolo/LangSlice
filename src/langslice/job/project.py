@@ -22,7 +22,7 @@ from langslice.core.sections.slides import slide_stem
 from langslice.core.space import Plane
 from langslice.core.stack.section import WRITTEN
 from langslice.job.converting import converted_from
-from langslice.job.folder.layout import JobLayout, read_job_file
+from langslice.job.folder.opening import read_spec
 from langslice.job.folder.recent import remember_project
 from langslice.job.settings.spec import (
     ALL_TASKS,
@@ -31,7 +31,7 @@ from langslice.job.settings.spec import (
     PositionSpec,
     Strict,
     Task,
-    read_inputs,
+    absolute_path,
 )
 from langslice.job.stack_files import stored_stack
 from langslice.runtime.files import write_json_atomic
@@ -72,7 +72,6 @@ BrainFact = Literal[
 ]
 BRAIN_FACTS: tuple[BrainFact, ...] = get_args(BrainFact)
 ExportProgram = Literal["quint", "dmc-brainmap", "abba", "qupath", "fiji", "napari"]
-EXPORT_PROGRAMS: tuple[ExportProgram, ...] = get_args(ExportProgram)
 AgentProgram = Literal["claude-code", "codex", "antigravity"]
 AGENT_PROGRAMS: tuple[AgentProgram, ...] = get_args(AgentProgram)
 NAME_PATTERN = re.compile(r"[A-Za-z0-9_\-][A-Za-z0-9 _.\-]*")
@@ -102,7 +101,7 @@ class ProjectCells(Strict):
         cell_channels([self.entry()])
         return self
 
-    def entry(self) -> dict[str, object]:
+    def entry(self) -> dict[str, JsonValue]:
         """The channel as an ``inputs.cells`` entry."""
         left_out = {"channel", "units", "folder" if self.table else "section_column"}
         given = self.model_dump(exclude_defaults=True, exclude=left_out)
@@ -117,7 +116,7 @@ class ProjectBrain(Strict):
     (``registration`` a QuickNII, VisuAlign or DeepSlice file to start from; ``stain`` and
     ``notes`` reach its agent)."""
 
-    images: list[str] = Field(default_factory=list)
+    images: list[str] = Field(default_factory=list[str])
     atlas: str | None = None
     plane: Plane | None = None
     thickness_um: float | None = None
@@ -126,14 +125,14 @@ class ProjectBrain(Strict):
     stain: str = ""
     registration: str = ""
     notes: str = ""
-    cells: list[ProjectCells] = Field(default_factory=list)
+    cells: list[ProjectCells] = Field(default_factory=list[ProjectCells])
 
 
 class ProjectAgent(Strict):
     """One registration agent: its brains, and the model and effort its launch asks for
     (empty: the main session's own)."""
 
-    brains: list[str] = Field(default_factory=list)
+    brains: list[str] = Field(default_factory=list[str])
     model: str = ""
     effort: str = ""
 
@@ -166,15 +165,15 @@ class Project(Strict):
     pixel_size_um: float | None = None
     tasks: list[Task] = Field(default_factory=lambda: list(ALL_TASKS))
     instructions: str = ""
-    exports: list[ExportProgram] = Field(default_factory=list)
-    programs: list[AgentProgram] = Field(default_factory=list)
+    exports: list[ExportProgram] = Field(default_factory=list[ExportProgram])
+    programs: list[AgentProgram] = Field(default_factory=list[AgentProgram])
     review: ProjectReview | None = None
-    brains: dict[str, ProjectBrain] = Field(default_factory=dict)
-    agents: dict[str, ProjectAgent] = Field(default_factory=dict)
-    unsorted: list[str] = Field(default_factory=list)
+    brains: dict[str, ProjectBrain] = Field(default_factory=dict[str, ProjectBrain])
+    agents: dict[str, ProjectAgent] = Field(default_factory=dict[str, ProjectAgent])
+    unsorted: list[str] = Field(default_factory=list[str])
 
 
-class StaleProject(ValueError):
+class StaleProjectError(ValueError):
     """The project file changed since the project being written was read."""
 
 
@@ -207,11 +206,11 @@ def read_project(folder: str | os.PathLike[str]) -> Project:
 
 def write_project(folder: str | os.PathLike[str], project: Project) -> Project:
     """Write *project* in one step, only while the file still holds the revision it was read at;
-    the project at the next revision. ``StaleProject`` when someone wrote it since."""
+    the project at the next revision. ``StaleProjectError`` when someone wrote it since."""
     path = project_file(folder)
     with FileLock(str(Path(folder) / PROJECT_LOCK), timeout=30):
         if path.exists() and (held := read_project(folder).revision) != project.revision:
-            raise StaleProject(
+            raise StaleProjectError(
                 f"{path} changed since it was read (revision {held}, not "
                 f"{project.revision}): read it again and redo the change."
             )
@@ -239,10 +238,10 @@ def image_files(paths: list[str]) -> list[str]:
     """The image files *paths* name (each folder's in natural order), absolute, each once."""
     found: list[str] = []
     for given in paths:
-        path = os.path.abspath(os.path.expanduser(given))
-        if os.path.isdir(path):
+        path = absolute_path(given)
+        if Path(path).is_dir():
             found += discover_slices(path)
-        elif os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS:
+        elif Path(path).suffix.lower() in IMAGE_EXTENSIONS:
             found.append(path)
     return list(dict.fromkeys(found))
 
@@ -301,7 +300,7 @@ def propose_brains(files: list[str]) -> dict[str, list[str]]:
 
 def brain_of(project: Project, image: str) -> str | None:
     """The brain holding *image*, None when none does."""
-    wanted = os.path.normcase(os.path.abspath(image))
+    wanted = os.path.normcase(absolute_path(image))
     for name, brain in project.brains.items():
         if any(os.path.normcase(path) == wanted for path in brain.images):
             return name
@@ -321,19 +320,8 @@ def add_images(project: Project, paths: list[str], brain: str = "") -> Project:
     return project.model_copy(update={"brains": brains, "unsorted": unsorted})
 
 
-def add_unsorted(project: Project, paths: list[str]) -> Project:
-    """Add the images *paths* name that the project lacks to its unsorted images."""
-    held = {os.path.normcase(path) for path in project.unsorted}
-    new = [
-        path
-        for path in image_files(paths)
-        if brain_of(project, path) is None and os.path.normcase(path) not in held
-    ]
-    return project.model_copy(update={"unsorted": [*project.unsorted, *new]})
-
-
 def _without(paths: list[str], images: list[str]) -> list[str]:
-    keys = {os.path.normcase(os.path.abspath(path)) for path in images}
+    keys = {os.path.normcase(absolute_path(path)) for path in images}
     return [path for path in paths if os.path.normcase(path) not in keys]
 
 
@@ -358,7 +346,7 @@ def _with(project: Project, brains: dict[str, ProjectBrain], unsorted: list[str]
 def move_images(project: Project, images: list[str], to: str) -> Project:
     """Move *images* (from brains or the unsorted ones) to brain *to* (made when new), after its
     images; a brain left empty is dropped."""
-    wanted = [os.path.abspath(path) for path in images]
+    wanted = [absolute_path(path) for path in images]
     brains = _out(project, wanted)
     held = brains.get(to, ProjectBrain())
     brains[to] = held.model_copy(update={"images": [*held.images, *wanted]})
@@ -386,16 +374,36 @@ def unassigned(project: Project) -> list[str]:
 def section_ids(brain: ProjectBrain) -> dict[str, str]:
     """Each image's section name, in the brain's order: its file name, with its folder's name in
     front when two files of the brain share a name."""
-    counts = Counter(os.path.basename(path).lower() for path in brain.images)
+    counts = Counter(Path(path).name.lower() for path in brain.images)
     named: dict[str, str] = {}
     for path in brain.images:
-        name = os.path.basename(path)
+        name = Path(path).name
         if counts[name.lower()] > 1:
             name = f"{safe_name(Path(path).parent.name)}_{name}"
         while name in named:
             name = f"_{name}"
         named[name] = path
     return named
+
+
+def _brain_problems(name: str, brain: ProjectBrain) -> list[str]:
+    found = [] if brain.images else [f"brain {name} has no images"]
+    found += [
+        f"brain {name}: {path} is missing" for path in brain.images if not Path(path).is_file()
+    ]
+    found += [
+        f"brain {name}: cell map {cells.channel}'s {cells.place()} is missing"
+        for cells in brain.cells
+        if not Path(cells.place()).exists()
+    ]
+    if isinstance(brain.pixel_size_um, dict):
+        known = {*section_ids(brain), *(Path(path).name for path in brain.images)}
+        if stray := sorted(set(brain.pixel_size_um) - known):
+            found.append(f"brain {name}: pixel sizes name files it lacks: {', '.join(stray)}")
+    channels = Counter(cells.channel for cells in brain.cells)
+    return found + [
+        f"brain {name} has two cell maps named {c}" for c, n in channels.items() if n > 1
+    ]
 
 
 def problems(project: Project) -> list[str]:
@@ -409,21 +417,9 @@ def problems(project: Project) -> list[str]:
     ]
     owners: dict[str, list[str]] = {}
     for name, brain in project.brains.items():
-        if not brain.images:
-            found.append(f"brain {name} has no images")
+        found += _brain_problems(name, brain)
         for path in brain.images:
             owners.setdefault(os.path.normcase(path), []).append(name)
-            if not os.path.isfile(path):
-                found.append(f"brain {name}: {path} is missing")
-        for cells in brain.cells:
-            if not os.path.exists(cells.place()):
-                found.append(f"brain {name}: cell map {cells.channel}'s {cells.place()} is missing")
-        if isinstance(brain.pixel_size_um, dict):
-            known = {*section_ids(brain), *(Path(path).name for path in brain.images)}
-            if stray := sorted(set(brain.pixel_size_um) - known):
-                found.append(f"brain {name}: pixel sizes name files it lacks: {', '.join(stray)}")
-        channels = Counter(cells.channel for cells in brain.cells)
-        found += [f"brain {name} has two cell maps named {c}" for c, n in channels.items() if n > 1]
     found += [f"{p} is in brains {', '.join(n)}" for p, n in owners.items() if len(n) > 1]
     taken: dict[str, list[str]] = {}
     for name, agent in project.agents.items():
@@ -463,9 +459,8 @@ def nothing_registered(folder: str | os.PathLike[str], brain: str) -> bool:
         state = stored_stack(where)
         if state is None:
             return True
-        held = ((read_job_file(JobLayout(where)) or {}).get("spec") or {}).get("inputs") or {}
-        given = read_inputs(held).transforms or {}
-    except (OSError, ValueError, TypeError, AttributeError):
+        given = read_spec(where).inputs.transforms or {}
+    except (OSError, LookupError, ValueError, TypeError):
         return False
     return not any(
         section.position_source == WRITTEN
@@ -498,7 +493,7 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
         inputs["cells"] = [cells.entry() for cells in held.cells]
     return JobSpec.make(
         where,
-        tasks=list(project.tasks),
+        tasks=project.tasks,
         inputs=inputs,
         registration=bool(held.registration),
         job_dir=where,
@@ -512,21 +507,6 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     )
 
 
-def _brain(project: Project, name: str) -> str:
-    if name not in project.brains:
-        raise ValueError(f"The project has no brain {name}.")
-    return name
-
-
-def _ordered(project: Project, brain: str, images: list[str]) -> Project:
-    held = project.brains[brain]
-    wanted = [os.path.abspath(path) for path in images]
-    if sorted(map(os.path.normcase, wanted)) != sorted(map(os.path.normcase, held.images)):
-        raise ValueError(f"the order must list exactly brain {brain}'s images")
-    brains = {**project.brains, brain: held.model_copy(update={"images": wanted})}
-    return project.model_copy(update={"brains": brains})
-
-
 class AddImages(Strict):
     """Add images no brain holds yet: to *brain* (made when new), into proposed brains, one brain
     per folder (``group="folder"``), or to the unsorted images. ``preview``: the window's
@@ -538,24 +518,6 @@ class AddImages(Strict):
     group: Literal["folder", "unsorted"] | None = None
     preview: bool = False
 
-    def apply(self, project: Project) -> Project:
-        if self.group == "unsorted":
-            return add_unsorted(project, self.paths)
-        if self.group is None:
-            return add_images(project, self.paths, self.brain)
-        folders: dict[str, list[str]] = {}
-        for image in image_files(self.paths):
-            folder = grouped_as(image)[1]
-            folders.setdefault(str(folder), []).append(image)
-        names = [safe_name(Path(folder).name) for folder in folders]
-        if doubled := sorted({name for name in names if names.count(name) > 1}):
-            raise ValueError(
-                f"Two folders map to {doubled[0]}. Add them separately and rename one."
-            )
-        for name, images in zip(names, folders.values(), strict=True):
-            project = add_images(project, images, name)
-        return project
-
 
 class MoveImages(Strict):
     """Move *images* to brain *to* (made when new), then put its images in *order*."""
@@ -565,21 +527,12 @@ class MoveImages(Strict):
     to: str
     order: list[str] | None = None
 
-    def apply(self, project: Project) -> Project:
-        moved = move_images(project, self.images, self.to)
-        return moved if self.order is None else _ordered(moved, self.to, self.order)
-
 
 class Unsort(Strict):
     """Take *images* out of their brains into the unsorted images."""
 
     op: Literal["unsort"]
     images: list[str]
-
-    def apply(self, project: Project) -> Project:
-        wanted = [os.path.abspath(p) for p in self.images if brain_of(project, p) is not None]
-        unsorted = [*_without(project.unsorted, wanted), *wanted]
-        return _with(project, _out(project, wanted), unsorted)
 
 
 class Order(Strict):
@@ -589,9 +542,6 @@ class Order(Strict):
     brain: str
     images: list[str]
 
-    def apply(self, project: Project) -> Project:
-        return _ordered(project, _brain(project, self.brain), self.images)
-
 
 class Rename(Strict):
     """Call brain *brain* *to*."""
@@ -599,19 +549,6 @@ class Rename(Strict):
     op: Literal["rename"]
     brain: str
     to: str
-
-    def apply(self, project: Project) -> Project:
-        old, new = _brain(project, self.brain), self.to
-        if new in project.brains and new != old:
-            raise ValueError(f"a brain is already called {new}")
-        brains = {(new if name == old else name): b for name, b in project.brains.items()}
-        agents = {
-            name: agent.model_copy(
-                update={"brains": [new if b == old else b for b in agent.brains]}
-            )
-            for name, agent in project.agents.items()
-        }
-        return project.model_copy(update={"brains": brains, "agents": agents})
 
 
 class Merge(Strict):
@@ -621,26 +558,12 @@ class Merge(Strict):
     brains: list[str]
     into: str
 
-    def apply(self, project: Project) -> Project:
-        into = _brain(project, self.into)
-        images = [
-            path
-            for name in self.brains
-            if name != into and name in project.brains
-            for path in project.brains[name].images
-        ]
-        return move_images(project, images, into) if images else project
-
 
 class Remove(Strict):
     """Take *images* out of the project (the files stay where they are)."""
 
     op: Literal["remove"]
     images: list[str]
-
-    def apply(self, project: Project) -> Project:
-        unsorted = _without(project.unsorted, self.images)
-        return _with(project, _out(project, self.images), unsorted)
 
 
 class AgentChanges(Strict):
@@ -657,11 +580,6 @@ class AgentSettings(Strict):
     agent: str
     settings: AgentChanges
 
-    def apply(self, project: Project) -> Project:
-        held = project.agents.get(self.agent, ProjectAgent())
-        updated = held.model_copy(update=self.settings.model_dump(exclude_none=True))
-        return project.model_copy(update={"agents": {**project.agents, self.agent: updated}})
-
 
 class Assign(Strict):
     """Give brain *brain* to agent *agent* (made when new), with its *model* and *effort*."""
@@ -672,11 +590,6 @@ class Assign(Strict):
     model: str | None = None
     effort: str | None = None
 
-    def apply(self, project: Project) -> Project:
-        project = assign(project, _brain(project, self.brain), self.agent)
-        changes = AgentChanges(model=self.model, effort=self.effort)
-        return AgentSettings(op="agent", agent=self.agent, settings=changes).apply(project)
-
 
 class Unassign(Strict):
     """Take brain *brain* off whichever agent registers it."""
@@ -684,19 +597,12 @@ class Unassign(Strict):
     op: Literal["unassign"]
     brain: str
 
-    def apply(self, project: Project) -> Project:
-        return assign(project, _brain(project, self.brain), "")
-
 
 class RemoveAgent(Strict):
     """Drop agent *agent*; its brains are left on no agent."""
 
     op: Literal["remove_agent"]
     agent: str
-
-    def apply(self, project: Project) -> Project:
-        agents = {name: held for name, held in project.agents.items() if name != self.agent}
-        return project.model_copy(update={"agents": agents})
 
 
 class BrainFacts(Strict):
@@ -708,22 +614,12 @@ class BrainFacts(Strict):
     brains: list[str] | None = None
     facts: dict[BrainFact, JsonValue]
 
-    def apply(self, project: Project) -> Project:
-        for name in [self.brain] if self.brains is None else self.brains:
-            held = project.brains[_brain(project, name)]
-            updated = ProjectBrain.model_validate({**held.model_dump(), **self.facts})
-            project = project.model_copy(update={"brains": {**project.brains, name: updated}})
-        return project
-
 
 class ProjectSettings(Strict):
     """Change the project's settings, checked as the project file checks them."""
 
     op: Literal["settings"]
     settings: dict[ProjectSetting, JsonValue]
-
-    def apply(self, project: Project) -> Project:
-        return Project.model_validate({**project.model_dump(), **self.settings})
 
 
 ProjectEdit = Annotated[
@@ -746,7 +642,111 @@ ProjectEdit = Annotated[
 EDITS: TypeAdapter[ProjectEdit] = TypeAdapter(ProjectEdit)
 
 
+def _brain(project: Project, name: str) -> str:
+    if name not in project.brains:
+        raise ValueError(f"The project has no brain {name}.")
+    return name
+
+
+def _ordered(project: Project, brain: str, images: list[str]) -> Project:
+    held = project.brains[brain]
+    wanted = [absolute_path(path) for path in images]
+    if sorted(map(os.path.normcase, wanted)) != sorted(map(os.path.normcase, held.images)):
+        raise ValueError(f"the order must list exactly brain {brain}'s images")
+    brains = {**project.brains, brain: held.model_copy(update={"images": wanted})}
+    return project.model_copy(update={"brains": brains})
+
+
+def add_unsorted(project: Project, paths: list[str]) -> Project:
+    """Add the images *paths* name that the project lacks to its unsorted images."""
+    held = {os.path.normcase(path) for path in project.unsorted}
+    new = [
+        path
+        for path in image_files(paths)
+        if brain_of(project, path) is None and os.path.normcase(path) not in held
+    ]
+    return project.model_copy(update={"unsorted": [*project.unsorted, *new]})
+
+
+def _added(project: Project, edit: AddImages) -> Project:
+    if edit.group == "unsorted":
+        return add_unsorted(project, edit.paths)
+    if edit.group is None:
+        return add_images(project, edit.paths, edit.brain)
+    folders: dict[str, list[str]] = {}
+    for image in image_files(edit.paths):
+        folders.setdefault(str(grouped_as(image)[1]), []).append(image)
+    names = [safe_name(Path(folder).name) for folder in folders]
+    if doubled := sorted({name for name in names if names.count(name) > 1}):
+        raise ValueError(f"Two folders map to {doubled[0]}. Add them separately and rename one.")
+    for name, images in zip(names, folders.values(), strict=True):
+        project = add_images(project, images, name)
+    return project
+
+
+def _agent(project: Project, agent: str, model: str | None, effort: str | None) -> Project:
+    changes = AgentChanges(model=model, effort=effort).model_dump(exclude_none=True)
+    updated = project.agents.get(agent, ProjectAgent()).model_copy(update=changes)
+    return project.model_copy(update={"agents": {**project.agents, agent: updated}})
+
+
+def applied(project: Project, edit: ProjectEdit) -> Project:
+    """*project* with *edit* applied; ``ValueError`` for an edit that does not apply."""
+    match edit:
+        case AddImages():
+            return _added(project, edit)
+        case MoveImages(images=images, to=to, order=order):
+            moved = move_images(project, images, to)
+            return moved if order is None else _ordered(moved, to, order)
+        case Unsort(images=images):
+            wanted = [absolute_path(p) for p in images if brain_of(project, p) is not None]
+            return _with(
+                project, _out(project, wanted), [*_without(project.unsorted, wanted), *wanted]
+            )
+        case Order(brain=brain, images=images):
+            return _ordered(project, _brain(project, brain), images)
+        case Rename(brain=old, to=new):
+            if _brain(project, old) != new and new in project.brains:
+                raise ValueError(f"a brain is already called {new}")
+            brains = {(new if name == old else name): b for name, b in project.brains.items()}
+            agents = {
+                name: agent.model_copy(
+                    update={"brains": [new if b == old else b for b in agent.brains]}
+                )
+                for name, agent in project.agents.items()
+            }
+            return project.model_copy(update={"brains": brains, "agents": agents})
+        case Merge(brains=names, into=into):
+            held = _brain(project, into)
+            images = [
+                path
+                for name in names
+                if name != held and name in project.brains
+                for path in project.brains[name].images
+            ]
+            return move_images(project, images, into) if images else project
+        case Remove(images=images):
+            return _with(project, _out(project, images), _without(project.unsorted, images))
+        case Assign(brain=brain, agent=agent, model=model, effort=effort):
+            return _agent(assign(project, _brain(project, brain), agent), agent, model, effort)
+        case Unassign(brain=brain):
+            return assign(project, _brain(project, brain), "")
+        case AgentSettings(agent=agent, settings=settings):
+            return _agent(project, agent, settings.model, settings.effort)
+        case RemoveAgent(agent=agent):
+            agents = {name: held for name, held in project.agents.items() if name != agent}
+            return project.model_copy(update={"agents": agents})
+        case BrainFacts(brain=brain, brains=brains, facts=facts):
+            for name in [brain] if brains is None else brains:
+                held = project.brains[_brain(project, name)]
+                updated = ProjectBrain.model_validate({**held.model_dump(), **facts})
+                project = project.model_copy(update={"brains": {**project.brains, name: updated}})
+            return project
+        case ProjectSettings(settings=settings):
+            return Project.model_validate({**project.model_dump(), **settings})
+
+
 def edited(project: Project, request: object) -> Project:
     """*project* with the edit *request* applied; ``ValueError`` (``ValidationError`` among them)
     for an edit that is malformed or does not apply."""
-    return EDITS.validate_python(request).apply(project)
+    return applied(project, EDITS.validate_python(request))
