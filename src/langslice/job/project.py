@@ -456,56 +456,26 @@ def move_images(project: Project, images: list[str], to: str) -> Project:
     return _without_empty(project.model_copy(update={"unsorted": unsorted}), brains)
 
 
-def unsort_images(project: Project, images: list[str]) -> Project:
-    """Take *images* out of their brains into the unsorted images; a brain left
-    without images is dropped, from its agent too."""
-    wanted = [os.path.abspath(path) for path in images if brain_of(project, path) is not None]
-    brains = {
-        name: brain.model_copy(update={"images": _without(brain.images, wanted)})
-        for name, brain in project.brains.items()
+def assign(project: Project, brain: str, agent: str) -> Project:
+    """Give brain *brain* to agent *agent* (made when new), taking it from any other; to no
+    agent when *agent* is empty."""
+    agents = {
+        name: held.model_copy(update={"brains": [b for b in held.brains if b != brain]})
+        for name, held in project.agents.items()
     }
-    unsorted = [*_without(project.unsorted, wanted), *wanted]
-    return _without_empty(project.model_copy(update={"unsorted": unsorted}), brains)
+    if agent:
+        held = agents.get(agent, ProjectAgent())
+        agents[agent] = held.model_copy(update={"brains": [*held.brains, brain]})
+    return project.model_copy(update={"agents": agents})
 
 
-def order_images(project: Project, brain: str, images: list[str]) -> Project:
-    """Put brain *brain*'s images in the order *images* gives (the same files);
-    ``KeyError`` for no such brain, ``ValueError`` when *images* is not exactly its
-    images.
-    """
+def _ordered(project: Project, brain: str, images: list[str]) -> Project:
     held = project.brains[brain]
     wanted = [os.path.abspath(path) for path in images]
     if sorted(map(os.path.normcase, wanted)) != sorted(map(os.path.normcase, held.images)):
         raise ValueError(f"the order must list exactly brain {brain}'s images")
     brains = {**project.brains, brain: held.model_copy(update={"images": wanted})}
     return project.model_copy(update={"brains": brains})
-
-
-def rename_brain(project: Project, old: str, new: str) -> Project:
-    """Call brain *old* *new*, on its agent too; ``KeyError`` for no brain *old*,
-    ``ValueError`` when a brain is already called *new*.
-    """
-    if new in project.brains and new != old:
-        raise ValueError(f"a brain is already called {new}")
-    brains = {(new if name == old else name): b for name, b in project.brains.items()}
-    if old not in project.brains:
-        raise KeyError(old)
-    agents = {
-        name: agent.model_copy(update={"brains": [new if b == old else b for b in agent.brains]})
-        for name, agent in project.agents.items()
-    }
-    return project.model_copy(update={"brains": brains, "agents": agents})
-
-
-def assign(project: Project, brain: str, agent: str) -> Project:
-    """Give brain *brain* to agent *agent* (made when new), taking it from any other."""
-    agents = {
-        name: held.model_copy(update={"brains": [b for b in held.brains if b != brain]})
-        for name, held in project.agents.items()
-    }
-    held = agents.get(agent, ProjectAgent())
-    agents[agent] = held.model_copy(update={"brains": [*held.brains, brain]})
-    return project.model_copy(update={"agents": agents})
 
 
 def unassigned(project: Project) -> list[str]:
@@ -667,33 +637,6 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     )
 
 
-def remove_agent(project: Project, agent: str) -> Project:
-    """Drop agent *agent*; its brains are left on no agent."""
-    agents = {name: held for name, held in project.agents.items() if name != agent}
-    return project.model_copy(update={"agents": agents})
-
-
-def unassign(project: Project, brain: str) -> Project:
-    """Take brain *brain* off whichever agent registers it."""
-    agents = {
-        name: held.model_copy(update={"brains": [b for b in held.brains if b != brain]})
-        for name, held in project.agents.items()
-    }
-    return project.model_copy(update={"agents": agents})
-
-
-def remove_images(project: Project, images: list[str]) -> Project:
-    """Take *images* out of the project, from brains or the unsorted images (the
-    files stay where they are); a brain left without images is dropped, from
-    its agent too."""
-    brains = {
-        name: brain.model_copy(update={"images": _without(brain.images, images)})
-        for name, brain in project.brains.items()
-    }
-    unsorted = _without(project.unsorted, images)
-    return _without_empty(project.model_copy(update={"unsorted": unsorted}), brains)
-
-
 def _brain(project: Project, name: str) -> str:
     if name not in project.brains:
         raise ValueError(f"The project has no brain {name}.")
@@ -739,7 +682,7 @@ class MoveImages(Strict):
 
     def apply(self, project: Project) -> Project:
         moved = move_images(project, self.images, self.to)
-        return moved if self.order is None else order_images(moved, self.to, self.order)
+        return moved if self.order is None else _ordered(moved, self.to, self.order)
 
 
 class Unsort(Strict):
@@ -749,7 +692,15 @@ class Unsort(Strict):
     images: list[str]
 
     def apply(self, project: Project) -> Project:
-        return unsort_images(project, self.images)
+        wanted = [
+            os.path.abspath(path) for path in self.images if brain_of(project, path) is not None
+        ]
+        brains = {
+            name: brain.model_copy(update={"images": _without(brain.images, wanted)})
+            for name, brain in project.brains.items()
+        }
+        unsorted = [*_without(project.unsorted, wanted), *wanted]
+        return _without_empty(project.model_copy(update={"unsorted": unsorted}), brains)
 
 
 class Order(Strict):
@@ -760,7 +711,7 @@ class Order(Strict):
     images: list[str]
 
     def apply(self, project: Project) -> Project:
-        return order_images(project, _brain(project, self.brain), self.images)
+        return _ordered(project, _brain(project, self.brain), self.images)
 
 
 class Rename(Strict):
@@ -771,7 +722,17 @@ class Rename(Strict):
     to: str
 
     def apply(self, project: Project) -> Project:
-        return rename_brain(project, _brain(project, self.brain), self.to)
+        old, new = _brain(project, self.brain), self.to
+        if new in project.brains and new != old:
+            raise ValueError(f"a brain is already called {new}")
+        brains = {(new if name == old else name): b for name, b in project.brains.items()}
+        agents = {
+            name: agent.model_copy(
+                update={"brains": [new if b == old else b for b in agent.brains]}
+            )
+            for name, agent in project.agents.items()
+        }
+        return project.model_copy(update={"brains": brains, "agents": agents})
 
 
 class Merge(Strict):
@@ -799,7 +760,12 @@ class Remove(Strict):
     images: list[str]
 
     def apply(self, project: Project) -> Project:
-        return remove_images(project, self.images)
+        brains = {
+            name: brain.model_copy(update={"images": _without(brain.images, self.images)})
+            for name, brain in project.brains.items()
+        }
+        unsorted = _without(project.unsorted, self.images)
+        return _without_empty(project.model_copy(update={"unsorted": unsorted}), brains)
 
 
 class Assign(Strict):
@@ -828,7 +794,7 @@ class Unassign(Strict):
     brain: str
 
     def apply(self, project: Project) -> Project:
-        return unassign(project, _brain(project, self.brain))
+        return assign(project, _brain(project, self.brain), "")
 
 
 class AgentChanges(Strict):
@@ -858,7 +824,8 @@ class RemoveAgent(Strict):
     agent: str
 
     def apply(self, project: Project) -> Project:
-        return remove_agent(project, self.agent)
+        agents = {name: held for name, held in project.agents.items() if name != self.agent}
+        return project.model_copy(update={"agents": agents})
 
 
 class BrainFacts(Strict):
