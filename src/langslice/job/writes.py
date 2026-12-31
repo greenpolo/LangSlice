@@ -45,35 +45,29 @@ class WriteResult:
     order given, ``status`` ``ok`` or ``error`` with the code (``STALE_INPUT``, ``NOT_FOUND``,
     ...), and ``written`` the ids written (one write). :attr:`ok` is True only when every row
     was written; :meth:`failed` lists the rows that were not. A write refused whole raises
-    ``RefusedError`` and writes nothing, so ``accepted`` is True on every result.
+    ``RefusedError`` and writes nothing.
     """
 
-    accepted: bool = True
-    error: str | None = None
-    message: str = ""
     written: list[str] = field(default_factory=list)
     rows: list[dict[str, Any]] = field(default_factory=list)
     details: dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
-        """Whether the call was accepted and every row written."""
-        return self.accepted and all(row.get("status") == "ok" for row in self.rows)
+        """Whether every row was written."""
+        return all(row.get("status") == "ok" for row in self.rows)
 
     def failed(self) -> list[dict[str, Any]]:
-        """The rows that were not written (all, as one row, when the call was refused whole)."""
-        if not self.accepted:
-            return [{"status": "error", "error": self.error, "message": self.message}]
+        """The rows that were not written."""
         return [row for row in self.rows if row.get("status") != "ok"]
 
     def refusal(self, section: str) -> RefusedError:
         """Why *section* was not written, as the error to raise.
 
-        Its row's code and words, or the whole call's when it was refused whole;
-        ``PRECONDITION`` when neither names a reason.
+        Its row's code and words; ``PRECONDITION`` when its row names no reason.
         """
-        code: object = self.error or RefusalCode.PRECONDITION
-        words: object = self.message
+        code: object = RefusalCode.PRECONDITION
+        words: object = ""
         rows = cast("list[dict[str, object]]", self.rows)
         for row in rows:
             if row.get("id") == section and "error" in row:
@@ -83,8 +77,6 @@ class WriteResult:
     def __repr__(self) -> str:
         """How many were written and not, with the first few refusals; :meth:`reply` gives
         every row."""
-        if not self.accepted:
-            return f"WriteResult(refused {self.error}: {self.message})"
         failed = self.failed()
         shown = [
             f"{row.get('id')}: {row.get('error')} {row.get('message', '')}".rstrip()
@@ -97,9 +89,7 @@ class WriteResult:
         )
 
     def reply(self) -> dict[str, Any]:
-        """The result as reply fields: ``written`` and ``rows``, or the refusal."""
-        if not self.accepted:
-            return RefusedError(str(self.error), message=self.message, **self.details).payload()
+        """The result as reply fields: ``written`` and ``rows``."""
         return {"written": list(self.written), "rows": [dict(row) for row in self.rows]}
 
 
@@ -205,7 +195,7 @@ class Writes:
         finally:
             if outer:
                 self._call.settle()
-        if result.accepted and result.written:
+        if result.written:
             self._script_event(
                 property=list(properties),
                 sections=list(result.written),
@@ -269,7 +259,7 @@ class Writes:
         _refuse_unwritable(asked)
         unanswered = _failed_alone(registrations, asked)
         result = self._write_asked(asked, angles)
-        if not unanswered or not result.accepted:
+        if not unanswered:
             return result
         rows = [failure.refusal.payload(section_id=failure.section) for failure in unanswered]
         return replace(result, rows=[*result.rows, *rows])
