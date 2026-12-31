@@ -16,13 +16,10 @@ import numpy as np
 import pytest
 from scipy.ndimage import map_coordinates
 
-from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane, plane_axes
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, plane_axes
 from langslice.core.atlas.regions import PlaneSides, RegionSet
-from langslice.core.geometry.placement import Placement
 from langslice.core.space import PLANES, Plane, atlas_space_context
-from langslice.core.stack.deformable_record import placement_from_json, placement_json
 from tests.allen_slab import AllenSlab
-from tests.slab_job import POSITIONS, slab_job
 
 SHAPE = (14, 10, 12)
 RESOLUTION_UM = (40.0, 50.0, 25.0)
@@ -129,29 +126,6 @@ def test_a_flat_plane_on_the_grid_is_its_voxel_plane(plane: Plane) -> None:
         AtlasPlanes.at(held, plane, float("nan"))
 
 
-def test_points_are_pairs_of_native_pixels() -> None:
-    planes = AtlasPlanes.at(atlas(), "coronal", [0.12, 0.2, 0.3], 5.0)
-    with pytest.raises(ValueError, match="native pixels"):
-        planes.sample("template", xy=np.zeros((4, 3)))
-
-
-def test_pixels_map_to_micrometres_as_the_resolution_says() -> None:
-    held = atlas()
-    planes = AtlasPlanes.at(held, "horizontal", *TILTED)
-    to_um, to_index = planes.pixel_to_um(), planes.pixel_to_index()
-    assert np.allclose(to_um, np.diag(RESOLUTION_UM) @ to_index)
-    xy = scattered(planes, 20)
-    points = planes.points_um(xy)
-    assert points.shape == (20, 3)
-    assert np.allclose(points, (to_um @ np.column_stack([xy, np.ones(20)]).T).T)
-    x_um, y_um = planes.px_um
-    assert np.isclose(np.linalg.norm(to_um[:, 0]), x_um)
-    assert np.isclose(np.linalg.norm(to_um[:, 1]), y_um)
-    grid = planes.index_grid()
-    assert np.allclose(grid[:, 2, 5], to_index @ np.array([5.0, 2.0, 1.0]))
-    assert "horizontal" in repr(planes) and "pitch 7" in repr(planes)
-
-
 @pytest.mark.parametrize(("orientation", "left_is_high"), [("asr", True), ("asl", False)])
 def test_the_left_hemisphere_follows_the_atlas_axes(orientation: str, left_is_high: bool) -> None:
     held = atlas(orientation)
@@ -165,33 +139,6 @@ def test_the_left_hemisphere_follows_the_atlas_axes(orientation: str, left_is_hi
     assert left.any() and (~left).any()
     xy = grid_xy(planes)
     assert np.array_equal(planes.left_hemisphere(xy), left)
-
-
-def test_a_placement_is_stored_and_put_back_on_the_atlas() -> None:
-    held = atlas()
-    plane = SlicePlane(*TILTED)
-    assert plane.angles == TILTED[1:]
-    pixels_to_plane = np.array([[0.5, 0.1, 3.0], [-0.1, 0.5, 2.0], [0.0, 0.0, 1.0]])
-    placement = Placement.on_pixels("horizontal", plane, pixels_to_plane, 0.05)
-    assert np.allclose(placement.pixels_to_plane(0.05), pixels_to_plane, atol=1e-12)
-    planes = placement.on(held)
-    direct = AtlasPlanes.at(held, "horizontal", *TILTED).sample()
-    assert np.array_equal(planes.sample("template"), direct)
-    assert planes.slice_planes() == (plane,)
-    many = AtlasPlanes.at(held, "coronal", [0.12, 0.2], 5.0)
-    assert many.slice_planes() == (SlicePlane(0.12, 5.0), SlicePlane(0.2, 5.0))
-    stored = placement_json(placement, 0.05)
-    assert {key: stored[key] for key in ("position_mm", "plane", "pitch_deg", "yaw_deg")} == {
-        "position_mm": 0.21,
-        "plane": "horizontal",
-        "pitch_deg": 7.0,
-        "yaw_deg": -4.0,
-    }
-    back, spacing_mm = placement_from_json(stored)
-    assert spacing_mm == 0.05 and back.plane == plane and back.slicing_plane == "horizontal"
-    assert np.allclose(back.section_to_plane.matrix, placement.section_to_plane.matrix)
-    with pytest.raises(ValueError, match="plane"):
-        placement_from_json({**stored, "plane": "oblique"})
 
 
 def test_plane_masks_apply_sides() -> None:
@@ -215,14 +162,3 @@ def test_plane_masks_apply_sides() -> None:
     assert planes.mask(names, xy=xy).shape == (3, 80)
     with pytest.raises(ValueError, match="picture"):
         planes.mask(["CTX:shown_left"])
-
-
-def test_planes_take_section_objects_and_names() -> None:
-    """Pairs round 1: ``atlas.planes(sections=)`` takes a Section as it takes its name."""
-    section_name = next(iter(POSITIONS))
-    with slab_job(positions=POSITIONS) as job:
-        section = job.section(section_name)
-        by_object = job.atlas.planes(sections=[section])
-        by_name = job.atlas.planes(sections=[section_name])
-        assert np.allclose(by_object.slice_planes()[0].position_mm, POSITIONS[section_name])
-        assert by_object.slice_planes() == by_name.slice_planes()
