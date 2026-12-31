@@ -49,12 +49,11 @@ STARTING_ANGLES = (
 
 
 CELL_FIT_WORDS = (
-    " A fit reads it by name: `langslice.register`'s fixed (a list of names is stacked as "
-    "channels, beside a stain) or section_image of `langslice.engines.spomialign`. One image "
-    "per channel keeps channels apart; one image of several weighted channels is one blended "
-    "image."
+    " A fit takes it as its fixed image: `langslice.register`'s fixed or section_image of "
+    "`langslice.engines.spomialign`, alone or stacked as a channel beside a stain (arrays "
+    "on the fixed image grid, channels last)."
 )
-"""How the engines take an image made from cells."""
+"""How the engines take a cell density."""
 
 
 def mixed_angles() -> str:
@@ -110,16 +109,13 @@ CHANNELS_PER_SECTION = "- Raw channels of each section's file: {names}."
 
 def section_images(opening: str) -> str:
     """The fact on the section images, with *opening* saying how ``preprocessed`` was made."""
-    return (
-        "- The default section image `preprocessed` was made when the job opened: "
-        f"{opening}. make_image makes others."
-    )
+    return f"- The default section image `preprocessed` was made when the job opened: {opening}."
 
 
 def cell_facts(channels: Sequence[CellChannel]) -> list[str]:
     """Return the one bullet on the user's cell maps (none without them): each channel and its
-    marker, how an image is made from them, how a fit reads it and why counting a channel a fit
-    read is circular."""
+    marker, how its density is drawn, how a fit takes it and where export_maps writes the
+    cells."""
     if not channels:
         return []
     named = "; ".join(
@@ -127,16 +123,12 @@ def cell_facts(channels: Sequence[CellChannel]) -> list[str]:
         for channel in channels
     )
     made = (
-        " Nothing is drawn from them until you make an image: make_image with cells "
-        "({channel: weight}) and cell_kernel_um draws their density as a section image "
-        "you name, for a section with a cell table and no useful stain, or a marker used "
-        f"as an anatomical landmark.{CELL_FIT_WORDS}"
+        " Nothing is drawn from them until you ask: `job.section(name).cell_density(channel, "
+        "kernel_um=60)` draws a channel's density on the section's fixed image grid, for a "
+        "section with a cell table and no useful stain, or a marker used as an anatomical "
+        f"landmark.{CELL_FIT_WORDS}"
     )
-    counted = (
-        " export_maps writes every channel's cells with their atlas region (cells_ccf.csv) "
-        "and marks the channels a fit of that section read: counting the cells that pulled "
-        "the borders onto themselves is circular."
-    )
+    counted = " export_maps writes every channel's cells with their atlas region (cells_ccf.csv)."
     return [
         f"- Cell maps from the user (segmented cells, by channel): {named}. A channel's "
         "density shows where cells are dense whatever the stain; a marker's density "

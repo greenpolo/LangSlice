@@ -104,10 +104,9 @@ class JobHandle:
     ``registration.picture()`` draws it and :meth:`write`
     writes registrations as one write.
 
-    The handle's own methods: :meth:`add_image` (an image of your own for the fits and
-    pictures), :meth:`add_layer` (marks of your own on the pictures), :meth:`close`,
-    :meth:`section_maps` (a section's atlas coordinates and labels as arrays), :meth:`export`
-    (the job in another program's format); and :attr:`verbs`, :attr:`folder`,
+    The handle's own methods: :meth:`add_layer` (marks of your own on the pictures),
+    :meth:`close`, :meth:`section_maps` (a section's atlas coordinates and labels as arrays),
+    :meth:`export` (the job in another program's format); and :attr:`verbs`, :attr:`folder`,
     :attr:`imported`. Its writes are recorded as ``script`` and logged as one
     ``script_write`` line each in ``logs/events.jsonl``.
 
@@ -200,15 +199,6 @@ class JobHandle:
     def writing(self) -> AbstractContextManager[Writes]:
         """``with job.writing():`` makes the writes inside one save, as the block ends."""
         return self._held()[2].writing()
-
-    def add_image(self, section: object, name: str, array: Any, note: str = "") -> dict[str, Any]:
-        """Give *section* an image of your own, *name*, for the fits (``fixed=name`` in
-        ``register``, ``section_image=name`` in the other engines) and ``look``; *note* says how
-        it was made. *array* is an ``Image`` of the section's (``section.image()`` or
-        ``section.raster(...)`` with its array changed, grey levels 0..255), or an ``(H, W)``
-        array in the image file's orientation (``section.raster(name, oriented=False)``),
-        ``uint8`` or floats from 0 to 1. ``help(Writes.add_image)`` has the rules."""
-        return self._held()[2].add_image(section, name, array, note)
 
     def add_layer(self, section: object, layer: Layer) -> LayerRef:
         """Leave *layer* (a :class:`langslice.core.pictures.section_layers.Layer`) on *section*,

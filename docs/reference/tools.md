@@ -23,7 +23,6 @@ marking, the landmark pair and submitting.
 |---|---|---|
 | [`look`](#look) | no | MCP, library |
 | [`zoom`](#zoom) | no | MCP, library |
-| [`make_image`](#make_image) | yes | library |
 | [`status`](#status) | no | MCP, library |
 | [`machine`](#machine) | no | library |
 | [`review_comments`](#review_comments) | no | library |
@@ -126,7 +125,7 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
 - **Calls side by side.** Calls the agent makes together run side by
   side: reads run together, and a write runs alone. Processes share no lock;
   of two that save the same section, the later save stands.
-- **Conflicts.** The long tools (`make_image`, `export_maps`, and the engines'
+- **Conflicts.** The long tools (`export_maps`, and the engines'
   fits a script writes) compute outside the job's write
   block and check their inputs again before they apply: a section whose
   inputs changed meanwhile is `STALE_INPUT`, and the other sections'
@@ -143,7 +142,7 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `mode` | (required) | `section`: each section alone, as oriented. `atlas`: the atlas plane at each of `positions_mm`, or at each named section's own position and cutting angles. `overlay`: each section under its current registration with atlas borders on it. `positioning`: sections and atlas planes along the slicing axis, as ABBA lays them out, sections joined by a line to their position; at most 6 sections per picture. `planes`: one named section beside the atlas plane at each of `positions_mm` (at most 15), every tile at one scale with the section at its registered size, to choose a section's depth and angles by eye. |
 | `sections` | every section | Filenames. |
 | `positions_mm` | none | Atlas positions to draw (`atlas`, `positioning`, `planes`). |
-| `images` | `preprocessed` | One [section image](#make_image) alone in gray, or up to 6 raw channels together, each in its own colour. |
+| `images` | `preprocessed` | One [section image](#section-images) alone in gray, or up to 6 raw channels together, each in its own colour. |
 | `atlas_layers` | per mode | Atlas images (`template` and any other reference image the atlas ships) and `borders`. Default: borders in `overlay`, template in `atlas` and `positioning`. |
 | `atlas_opacity` | 0.5 | How strongly an atlas image shows under the section in `overlay`. |
 | `warp` | `applied` | `applied` draws each section with its deformation, `none` with its linear placement only. |
@@ -178,9 +177,8 @@ refused `BAD_ARGUMENT` unless it is the sections' own positions.
 contrast per section: black at the background and full colour at the tissue's
 95th percentile on a dark background, the 1st and 99.5th percentiles on a
 light one. A colour file's `red`, `green` and `blue` drawn together are the
-file in its own colours, unstretched. There are no display settings: a stretched, inverted or
-gamma-corrected view is a made image, which a fit can read too. Every caption
-names the image drawn and what it is (its recipe, a script's note, or how the
+file in its own colours, unstretched. There are no display settings. Every
+caption names the image drawn and what it is (a raw channel, or how the
 opening image was made).
 
 `borders` draws the boundaries between regions at one `depth` of the atlas
@@ -239,86 +237,33 @@ takes the box on the tile holding most of it and zooms that tile's own
 picture (the reply's `sheet` and `box`, the box in that picture's pixels);
 `region` is refused on a sheet, and a box over no tile is `BAD_ARGUMENT`.
 
-### `make_image`
+### Section images
 
-Makes, replaces or deletes a named section image: a grayscale picture
-of each section that `look` draws and every fit reads by name. A section has
-two kinds of section image. **Raw** images are the planes of the image file
+A section image is a grayscale picture of each section that `look` draws and
+every fit reads by name. **Raw** images are the planes of the image file
 (`red`, `green`, `blue` for a colour file, `gray`, or the channel names a host
-gives, else `ch1`, `ch2`, and so on), never edited. **Made** images are made
-here, by a script, or when the job opens, and saved as
-`sections/<stem>/images/<name>.png`. The sections of a call are made at once;
-`n4` runs in worker processes of eight threads each, as many as the
-processor's cores allow (`LANGSLICE_CPU_CORES` sets the core count), each
-section taking eight cores of the machine's CPU queue, which every LangSlice
-process on the machine shares. The
-images are made beside the agent's other calls and saved together, one
-write; a section whose source images (the made images `weights` names) were
-remade meanwhile is left out and listed under `stale`, and the call is
-refused with `STALE_INPUT` when no section is left.
+gives, else `ch1`, `ch2`, and so on), never edited. `preprocessed` is written
+for every section when the job is created, as
+`sections/<stem>/images/preprocessed.png`: the file as read, in gray, and the
+image every fit and `look` read by default. An image a script computes goes to
+a fit as an array or an `Image` (`register`'s `fixed`), not by name.
 
-`preprocessed` is the made image LangSlice writes for every section when the
-job is created, and the image every fit and `look` read by
-default: the file as read, in gray. Anything else is a made image the agent
-asks for.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `name` | (required) | The image's name; not a raw channel's. An existing name is replaced. |
-| `sections` | every section | Sections to make it for. |
-| `weights` | each raw channel by how much tissue it lights | The images to blend and their weights, by name: `{"dapi": 1, "gfp": 0.3}`. |
-| `cells` | none | The job's cell channels ([cell maps](settings.md#cell-maps)) to make the image from instead, and their weights: `{"nuclei": 1, "TH": 2}`. Takes no `weights` and no `n4`; a channel with no file for a named section refuses the call (`IO_ERROR`): name the sections that have one. |
-| `cell_kernel_um` | 60 | With `cells`: the Gaussian's standard deviation around each cell, 2 to 1000 um. 60 is STalign's own (its `rasterize` at its defaults: 2 x `blur` 1 x `dx` 30 um), so the default image is the one STalign fits. |
-| `clahe_clip` | 4; none with `cells` | Local contrast enhancement (CLAHE) clip limit, 0 (none) to 40. An image made from cells takes none by default: a density is smooth already, and CLAHE turns it into speckle. |
-| `clahe_tiles` | 8 | CLAHE tiles per side, 1 to 32. |
-| `n4` | false | Correct uneven illumination (N4). |
-| `contrast` | none | `[low, high]`, fractions of the blended image's range, stretched to the full range. |
-| `gamma` | 0 (linear) | 0.1 to 10: each value (0 to 1) raised to this power, so below 1 brightens the mid-tones and above 1 darkens them. |
-| `invert` | false | Bright as dark. |
-| `delete` | false | Remove the image. `preprocessed` cannot be deleted. |
-| `view` | true | Return up to 4 sections drawn as `look`'s `section` mode draws the image. |
-
-The steps run in this order on each source: N4, CLAHE; then the
-weighted blend, brightened to a mid-gray tissue mean; then `contrast`,
-`gamma`, `invert`. With `cells` each source is a channel's cell density. An
-image made from cells is how a section with a cell table and no useful stain
-is fitted, or a marker used as an anatomical landmark; a fit on a channel's
-cells makes counting that channel's cells by region circular
-(`export_maps` marks it). Files are never deleted: a name made again with other
-pixels gets a new file (`<name>.2.png`).
-
-
-**Details.** For a job whose host sends preprocessing settings,
-`preprocessed` is the host's channel blend. It is made once on the working
-copy and saved as its file; from then on every reader (the fits, the image
-model, `look`, zooms) reads that file, resized to the size it works
-at, so a fit reply's file and digest are exactly what the engine read.
-`make_image("preprocessed")` with every argument at its default writes the
-same file again. A recipe image is likewise computed once on the working copy
-and read back from its file. `weights` empty is every raw channel by its
-tissue coverage; an image cannot be its own source, and a raw channel's name
-cannot be made. Naming `sections` remakes the image for them alone under the
-same name. One write per call. Through the library
-`view` returns every section. Refusals: `BAD_ARGUMENT`, `NOT_FOUND`,
-`IO_ERROR`.
-
-A script adds an image it computed with
-`job.add_image(id, name, array, note="")`
-(`help(langslice)`): an `(H, W)` array on
-the section's working grid in the file's orientation, `uint8` or floats from
-0 to 1, or an `Image` of the section's (`section.image()`, `raster()`) with
-grey levels 0..255, read onto that grid; recorded with the note as its
-source, one write.
+`job.section(name).cell_density(channel, kernel_um=60)` draws one of the job's
+cell channels ([cell maps](settings.md#cell-maps)) as a density on the
+section's fixed image grid, placed as `section.image()` is: a Gaussian of
+standard deviation `kernel_um` around each cell (two working-copy pixels on a
+section with no pixel size), the sum scaled to 0..255 at its 99.9th
+percentile. 60 um is STalign's own kernel (its `rasterize` at its defaults:
+2 x `blur` 1 x `dx` 30 um). It is how a section with a cell table and no
+useful stain is fitted, or a marker used as an anatomical landmark. A channel
+the job lacks, or one with no file for the section, is `NOT_FOUND`.
 
 Every fit reply's `inputs.section_image` is `{name, kind, file, digest}` (for
 a raw channel, the section's image file and no digest); a fit's
-picture is drawn on that image. A fit's
-cache key holds the image's digest, so an image made again while a fit
-computes makes that section `STALE_INPUT`. `status` lists the raw channels
-and the made images (`section_images`: each name with its recipe, a script's
-note or the opening image's recipe, `varies` with the sections that differ,
-and `only` / `except` where it exists on some sections). No image changes
-geometry: every image is held at the working copy's size.
+picture is drawn on that image. `status` lists the raw channels and
+`section_images`: `preprocessed` with how it was made, and `varies` with the
+sections where that differs. No image changes geometry: every image is held
+at the working copy's size.
 
 The job statement says what the section images are and how `preprocessed` was
 made, that a channel whose signal is sparse shows little of the anatomy the
@@ -447,9 +392,8 @@ Arguments: `sections` (default
 every section) and `full_resolution` (default false: the working copy's grid;
 true: the image file's own pixels). Changes no registration. Offered on the
 agent CLI and in the library only. A job with cell maps also gets each
-section's `cells_ccf.csv`; the reply's `circular` lists the sections whose
-registration was fitted on a channel's cells (with `circular_note`), and
-`cells_skipped` each section and channel whose cell file could not be read,
+section's `cells_ccf.csv`; the reply's
+`cells_skipped` lists each section and channel whose cell file could not be read,
 or whose `cells_ccf.csv` could not be written, with the reason. The reply
 also gives `written`, `skipped` (each with its reason), `files` and
 `seconds`; with every section named skipped it is refused `PRECONDITION`.

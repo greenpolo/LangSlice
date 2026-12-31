@@ -27,10 +27,6 @@ Reads your Review comments.
 
 ## Prepare
 
-### `make_image`
-
-Makes a section image to fit on: blended channels, contrast, cell density.
-
 ### `mark_damage`
 
 Marks atlas regions a section has lost.

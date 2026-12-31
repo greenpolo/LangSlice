@@ -104,7 +104,7 @@ holds its state in `state.json`: it is read as it stands, the first save writes 
 new files beside it, and it is never deleted. Each agent CLI call is a process of its
 own. Within one process the calls an agent makes together run together: reads side by
 side, each write alone (`job/gate.py`); long operations (the engines' fits,
-`make_image`, `export_maps`) compute outside the write block beside the other calls,
+`export_maps`) compute outside the write block beside the other calls,
 then validate their inputs before applying; conflicting section results are refused as
 `STALE_INPUT`.
 

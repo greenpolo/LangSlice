@@ -71,11 +71,3 @@ def section_maps(
     stack = placed(job, workspace)
     record = named_section(stack.state, section)
     return public_files.section_maps(stack, record, full_resolution=full_resolution)
-
-
-CIRCULAR_NOTE = (
-    "These sections' registrations were fitted on these channels' cell images, so the "
-    "atlas borders were pulled onto those very cells: their regions in cells_ccf.csv "
-    "(fitted_on true) are not independent counts. Count a channel no fit read, or "
-    "refit without it."
-)

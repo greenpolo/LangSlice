@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.exports.export import CIRCULAR_NOTE, export_stack, write_format
+from langslice.job.exports.export import export_stack, write_format
 from langslice.job.run import Run, as_list
 
 
@@ -54,7 +54,4 @@ def export_maps(
     )
     if maps.facts["cells_skipped"]:
         result["cells_skipped"] = maps.facts["cells_skipped"]
-    if maps.facts["circular"]:
-        result["circular"] = maps.facts["circular"]
-        result["circular_note"] = CIRCULAR_NOTE
     return result

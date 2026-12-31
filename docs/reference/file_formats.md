@@ -25,11 +25,11 @@ The files most readers use are the exports (`exports/quicknii.json`,
   sections/<name>/      per section (<name>: the filename's stem): section.json (the
                         truth for the section: its order, flip and quarter turn, position,
                         cutting angles, affine, deformation, damage, landmarks, layers and
-                        made images), its maps
+                        section images), its maps
                         (written by export_maps), landmarks.json (readable
                         corresponding pairs, written with registration.json),
                         deformation records (deformable/),
-                        its made section images (images/<name>.png), its pictures
+                        its section images (images/<name>.png), its pictures
                         (views/)
   views/                pictures of several sections
   views.jsonl           the picture index: number, tool, sections, caption
@@ -321,7 +321,7 @@ The maps cover every pixel that maps into the atlas volume.
 | `labels_fiji.tif` | uint16, ImageJ, `(rows, cols)`: a dense index of the section's regions (1..n in the order of their atlas ids, 0 none), with an ImageJ lookup table giving each index its atlas colour (display range 0-255; a section with more than 255 regions shows the rest without their colour). Opens in Fiji as is. |
 | `labels.csv` | `index,id,acronym,name,r,g,b`: the dense index -> atlas id, acronym, name and RGB colour (the atlas structure tree's). |
 | `residual.tif` | only with an applied deformation. float32, ImageJ, axes CYX, `(2, rows, cols)`: `(d_row, d_col)` in grid pixels, defined on the whole grid, such that `atlas_um = pixel_to_atlas_um @ [row + d_row, col + d_col, 1]` (`maps.json`'s matrix). Its source is the deformation record named in `registration.json`. |
-| `cells_ccf.csv` | only for a job with cell maps (`inputs.cells`). One row per cell of every channel: `channel`, `marker`, `cell` (its 0-based row in its table, or its label in its mask), `x_px`, `y_px` (to 0.001 px; the image file's pixels, column and row, centres at integers), `axis0_um`..`axis2_um` (atlas micrometres, empty outside the atlas volume), `region_id` (0 outside), `acronym`, `fitted_on` (`true` when a fit of the section's current registration, its transform or a step of its deformation, read an image made from that channel, directly or through an image blended from one). Cells are placed exactly as the maps place a pixel. `export_maps`'s reply lists the sections and channels with `fitted_on` under `circular`. |
+| `cells_ccf.csv` | only for a job with cell maps (`inputs.cells`). One row per cell of every channel: `channel`, `marker`, `cell` (its 0-based row in its table, or its label in its mask), `x_px`, `y_px` (to 0.001 px; the image file's pixels, column and row, centres at integers), `axis0_um`..`axis2_um` (atlas micrometres, empty outside the atlas volume), `region_id` (0 outside), `acronym`. Cells are placed exactly as the maps place a pixel. |
 | `maps.json` | `format_version` 1, `section`, `grid_size` (`[width, height]`), `full_resolution`, `um_per_px`, `pixel_to_atlas_um` (the grid's), `parameters_digest` (what they were written from; `registration.json` compares it), `deformation_record`, `files`. |
 
 Float maps are deflate-compressed without TIFF's floating-point predictor,
@@ -438,7 +438,7 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `script_write` | a script's write landed (`job.write`, `job.add_image`, `job.add_layer`) | `property`, `sections`, `notes`, `argv0`, `call` |
+| `script_write` | a script's write landed (`job.write`, `job.add_layer`) | `property`, `sections`, `notes`, `argv0`, `call` |
 | `script_start` | a script file opened the job through `langslice.open_job` or `create_job` (once per process and job folder) | `script` (its absolute path), `pid`, `source` (the file's text, its first 32,000 characters), `cut` (whether it was longer) |
 | `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
@@ -989,29 +989,25 @@ copies the layers the sections show to `exports/layers/` with a
 
 ## Section images (`sections/<stem>/images/<name>.png`)
 
-One 8-bit gray PNG per made section image a section holds (`make_image`, a
-script's `add_image`, and the opening `preprocessed`; see [`make_image`](tools.md#make_image)):
+One 8-bit gray PNG per section image a section holds (the opening
+`preprocessed`; see [section images](tools.md#section-images)):
 the working copy's size, in the image file's orientation (the quarter turn and
-flip are applied where it is drawn). Files are never deleted: a name made again
-with other pixels gets a new file
+flip are applied where it is drawn). Files are never deleted: a name written
+again with other pixels gets a new file
 (`<name>.2.png`, ...). The section's `section.json` holds the entry under its
-`images`, absent while empty: `source` (`{"recipe": {...}}` with the recipe's
-`weights` (`"auto"` or `{image name: weight}`), `clahe_clip`, `clahe_tiles`,
-`n4`, `contrast` (`[low, high]` or null), `gamma` (or null),
-`invert`; `{"script": note}`; or `{"opening": "plain"}` (`"adaptive"` in jobs opened
-before the opening image was always the file in gray),
-with the host's `settings` for `host`), `file`, `digest` (8 hex digits of the
-pixels and their shape), `made` (ISO time) and, for a recipe with automatic
-weights and no `cells`, `weights_used` (the weights it resolved to, by raw
-channel). An image made from cell maps has `cells` (`{channel: weight}`) and
-`cell_kernel_um` in its recipe, `weights` `"auto"`, and no `weights_used`. A section's stored transform records the section
+`images`, absent while empty: `source` (`{"opening": "plain"}`, `"adaptive"` in
+jobs opened before the opening image was always the file in gray), `file`,
+`digest` (8 hex digits of the pixels and their shape) and `made` (ISO time).
+An entry of another name, or with a `{"recipe": {...}}` or `{"script": note}`
+source, is kept as it is: a saved picture that names it is drawn from its file,
+and no fit or `look` reads it by name. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
 `preprocessed` alone (an engine's `section_image` and `extra_images`); a
 `langslice.register` fit with `channels` records each pair (`section_image`,
 `atlas_image`, `weight`, `metric`, `normalize`) under its `fit` (a
 deformation: its step's `settings`). The
 opening `preprocessed` file is the working copy in gray;
-like every made image, each reader reads the file, resized to its own size.
+like every section image file, each reader reads it, resized to its own size.
 The opening images are made on threads when the job opens: as many files at once
 as the processor's cores (`LANGSLICE_CPU_CORES` sets the core count) and as fit
 in half of the memory free at that moment, counting 12 bytes for each pixel the

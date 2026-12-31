@@ -133,11 +133,8 @@ judge, put-back, at most `rounds` times.
 `export_maps()` writes the job's maps from its present state, submitted or not
 (`submit` writes no maps). When the job has cell maps, it writes
 `sections/<name>/cells_ccf.csv`: every cell of every channel with its atlas
-micrometres and region, and `fitted_on`, whether a fit of the section's
-current registration read an image made from that channel. The reply's
-`circular` names the sections and channels where that is so (counting those
-cells is circular), and `cells_skipped` the sections and channels with no
-cells written. It can take minutes: a harness that ends commands left running
+micrometres and region. The reply's `cells_skipped` names the sections and
+channels with no cells written. It can take minutes: a harness that ends commands left running
 past its timeout ends the call; run it in the harness's own background mode
 where it has one.
 
@@ -165,8 +162,7 @@ outside engine's answer) puts its result into the job as a registration through 
 `job.write` (`help(langslice)`); the job folder's
 card points to it.
 
-The library caps no pictures per call: `look`, `make_image` and the change
-tools save and return every picture they draw. (MCP keeps four pictures per
+The library caps no pictures per call: `look` and the change tools save and return every picture they draw. (MCP keeps four pictures per
 call.)
 
 ## The job's own Python environment

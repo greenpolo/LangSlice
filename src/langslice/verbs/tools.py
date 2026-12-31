@@ -38,7 +38,6 @@ from langslice.verbs.export_maps import export_maps
 from langslice.verbs.landmark_triangulation import landmark_triangulation
 from langslice.verbs.look import look
 from langslice.verbs.machine import machine
-from langslice.verbs.make_image import make_image
 from langslice.verbs.mark_damage import mark_damage
 from langslice.verbs.review_comments import review_comments
 from langslice.verbs.set_landmarks import set_landmarks
@@ -102,7 +101,6 @@ TOOLS: dict[str, Tool] = {
     for tool in (
         Tool(look),
         Tool(zoom),
-        Tool(make_image, writes=True, long=True),
         Tool(status),
         Tool(machine),
         Tool(review_comments),

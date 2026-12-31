@@ -22,9 +22,9 @@ Where everything is:
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
   tools, grouped, each a method with the agent tool's
   name and arguments (``help(job.look)``). The handle's own methods:
-  ``add_image`` (an image of your own for the fits), ``add_layer`` (marks of
-  your own on the pictures), ``close``, ``section_maps``, ``export`` (ABBA,
-  QuickNII, VisuAlign, DMC-BrainMap, the maps, ``registration.json``).
+  ``add_layer`` (marks of your own on the pictures), ``close``,
+  ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign, DMC-BrainMap, the
+  maps, ``registration.json``).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
   open a job, or make one from a folder of sections.
 - the types these give back (``langslice.Section``, ``langslice.Registration``,

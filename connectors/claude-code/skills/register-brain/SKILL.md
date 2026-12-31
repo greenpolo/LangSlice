@@ -222,8 +222,7 @@ export writes the brain as it stands: after a correction, export again.
 - **QUINT tools (PyNutil, QuickNII, VisuAlign) and VERSO.** Run the job's
   `export_maps()`. When the brain has cell maps, it
   also writes `sections/<name>/cells_ccf.csv` (every cell with its atlas
-  coordinates and region, and `fitted_on`); tell the user that counts of a
-  channel a fit read (`circular` in the reply) are not independent. In the
+  coordinates and region). In the
   brain folder's `exports/` it writes `visualign.json` (the placement and the
   warps: give this one to PyNutil, VisuAlign and VERSO), `quicknii.json` (the
   placement only, for QuickNII) and a PNG copy of each section beside them

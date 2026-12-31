@@ -259,10 +259,3 @@ def global_threads(threader: Threader, count: int) -> Generator[None, None, None
             if counts[0] == 0:
                 threader.SetGlobalDefaultNumberOfThreads(counts[1])
                 del _THREAD_COUNTS[key]
-
-
-def simpleitk_threader() -> Threader:
-    """SimpleITK's thread settings (``ProcessObject``), for :func:`global_threads`."""
-    import SimpleITK as sitk
-
-    return sitk.ProcessObject

@@ -68,7 +68,6 @@ CELLS_COLUMNS = (
     "axis2_um",
     "region_id",
     "acronym",
-    "fitted_on",
 )
 SECTION_FILES: dict[str, str] = {
     "coords": COORDS_FILE,
@@ -449,12 +448,11 @@ def write_labels(
 
 @dataclass(frozen=True)
 class PlacedCells:
-    """One channel's cells of one section, placed in the atlas, and whether a fit read it."""
+    """One channel's cells of one section, placed in the atlas."""
 
     cells: SectionCells
     atlas_um: np.ndarray
     region_ids: np.ndarray
-    fitted_on: bool
 
 
 def write_cells(
@@ -489,7 +487,6 @@ def write_cells(
                         *("" if not np.isfinite(v) else round(float(v), 2) for v in um),
                         uid,
                         str(table.get(uid, {}).get("acronym", "")) if uid else "",
-                        str(held.fitted_on).lower(),
                     ]
                 )
     return [(path, "cells")]
@@ -597,10 +594,9 @@ def placed_cells(
 ) -> tuple[list[PlacedCells], list[dict[str, str]]]:
     """Each cell channel's cells placed in the atlas, and each channel left unread."""
     from langslice.core.geometry.transforms import AffineTransform
-    from langslice.core.sections.cells import fitting_channels, section_cells
+    from langslice.core.sections.cells import section_cells
 
     channels = workspace.settings.cell_channels
-    fitted = set(fitting_channels(record, channels))
     ids = [section.id for section in state.slices]
     out: list[PlacedCells] = []
     unread: list[dict[str, str]] = []
@@ -614,7 +610,7 @@ def placed_cells(
             continue
         to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(frame.grid().affine)
         um, regions = frame.place(to_native.transform_points(cells.xy_px[:, :2]))
-        out.append(PlacedCells(cells, um, regions, fitted_on=channel.name in fitted))
+        out.append(PlacedCells(cells, um, regions))
     return out, unread
 
 
@@ -637,13 +633,12 @@ def section_maps(
 @dataclass(frozen=True)
 class SectionOutcome:
     """What the maps export came to for one section: the files it wrote (or lists), whether it
-    is among the sections done, why it was skipped, the channels its fit read, and the cell
-    channels it could not place."""
+    is among the sections done, why it was skipped, and the cell channels it could not
+    place."""
 
     files: list[tuple[str, str]] = field(default_factory=list)
     done: bool = False
     skipped: dict[str, str] | None = None
-    circular: dict[str, Any] | None = None
     cells_skipped: list[dict[str, str]] = field(default_factory=list)
 
 
@@ -699,11 +694,9 @@ def _write_section(
         return SectionOutcome(
             skipped={"id": record.id, "reason": str(exc)}, cells_skipped=cells_skipped
         )
-    fitted = [held.cells.channel.name for held in cells if held.fitted_on]
     return SectionOutcome(
         files=[(str(path), kind) for path, kind in written],
         done=True,
-        circular={"id": record.id, "channels": fitted} if fitted else None,
         cells_skipped=cells_skipped,
     )
 
@@ -761,7 +754,6 @@ class Maps:
         files: list[tuple[str, str]] = []
         done: list[str] = []
         skipped: list[dict[str, str]] = []
-        circular: list[dict[str, Any]] = []
         cells_skipped: list[dict[str, str]] = []
         for record, outcome in zip(records, outcomes, strict=True):
             files += outcome.files
@@ -769,8 +761,6 @@ class Maps:
                 done.append(record.id)
             if outcome.skipped is not None:
                 skipped.append(outcome.skipped)
-            if outcome.circular is not None:
-                circular.append(outcome.circular)
             cells_skipped += outcome.cells_skipped
         return Written(
             path=str(placed.job.layout.sections_dir),
@@ -782,7 +772,6 @@ class Maps:
             seconds=time.perf_counter() - started,
             facts={
                 "full_resolution": bool(self.full_resolution),
-                "circular": circular,
                 "cells_skipped": cells_skipped,
             },
         )

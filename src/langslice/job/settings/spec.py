@@ -287,8 +287,8 @@ class Inputs(Strict):
             '{"channel": name, "marker": what it marks, and its cells by "files" '
             '({filename: table or label mask}), "folder" (matched to the sections by '
             'name) or "table" (one table, rows named by "section_column"); optional '
-            '"columns", "units" (px|um), "pixel_size_um", "transform"}. make_image '
-            "draws a channel's cells as an image (its cells recipe); export_maps places "
+            '"columns", "units" (px|um), "pixel_size_um", "transform"}. Section.cell_density '
+            "draws a channel's cells as an image; export_maps places "
             "every cell in the atlas (cells_ccf.csv)"
         ),
     ] = None

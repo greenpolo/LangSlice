@@ -15,7 +15,6 @@ import numpy as np
 from langslice.core.geometry.image import Image
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
 
 Units = Literal["px", "um"]
@@ -531,61 +530,10 @@ def cell_plane(
     cells = section_cells(ws, channel, section_id, section_ids)
     if cells is None:
         raise ValueError(
-            f"cell channel {name!r} has no file for {section_id}; make the image for the "
-            "sections that have one"
+            f"cell channel {name!r} has no file for {section_id}; draw it on a section that has one"
         )
     size, factor = ws.working_size(section_id)
     return density_plane(cells, size, factor, ws.calibration(section_id)[0], kernel_um)
-
-
-def _string_values(value: object) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, Mapping):
-        held = cast("Mapping[object, object]", value)
-        return [text for item in held.values() for text in _string_values(item)]
-    if isinstance(value, list | tuple):
-        listed = cast("Sequence[object]", value)
-        return [text for item in listed for text in _string_values(item)]
-    return []
-
-
-def image_channels(
-    section: SectionRecord, name: str, seen: frozenset[str] = frozenset()
-) -> set[str]:
-    """The cell channels image *name* was made from, through its recipe and blended images."""
-    entry = section.images.get(name)
-    if entry is None or name in seen:
-        return set()
-    recipe = entry.source.get("recipe")
-    if not isinstance(recipe, Mapping):
-        return set()
-    held = cast("Mapping[str, object]", recipe)
-    found: set[str] = set()
-    cells = held.get("cells")
-    if isinstance(cells, Mapping):
-        weights = cast("Mapping[str, float]", cells)
-        found |= {str(channel) for channel, value in weights.items() if value > 0}
-    blended = held.get("weights")
-    if isinstance(blended, Mapping):
-        weights = cast("Mapping[str, float]", blended)
-        for source, value in weights.items():
-            if value > 0:
-                found |= image_channels(section, str(source), seen | {name})
-    return found
-
-
-def fitting_channels(section: SectionRecord, channels: Sequence[CellChannel]) -> list[str]:
-    """The cell channels the section's current registration was fitted on."""
-    held: list[str] = []
-    if section.transform is not None:
-        held += _string_values(section.transform.model_dump(mode="json"))
-    if section.deformation is not None:
-        held += _string_values(section.deformation.model_dump(mode="json"))
-    found: set[str] = set()
-    for name in dict.fromkeys(held):
-        found |= image_channels(section, name)
-    return [channel.name for channel in channels if channel.name in found]
 
 
 __all__ = [
@@ -600,8 +548,6 @@ __all__ = [
     "channel_files",
     "channel_named",
     "density_plane",
-    "fitting_channels",
-    "image_channels",
     "mask_centroids",
     "match_files",
     "section_cells",

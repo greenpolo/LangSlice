@@ -69,5 +69,4 @@ def can_change(run: Run) -> list[str]:
         out.append(
             "deformations (landmark pairs by set_landmarks, applied by landmark_triangulation)"
         )
-    out.append("the section images the pictures and fits read (make_image)")
     return out

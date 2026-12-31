@@ -48,20 +48,6 @@ def pictures_saved(job: Any, reply: dict[str, Any]) -> None:
         assert job.pictures.saved(shown["id"]).path.is_file()
 
 
-def image_made(job: Any, reply: dict[str, Any]) -> None:
-    assert "inv" in reply["section_images"]
-    assert all("inv" in job.section(name).image_names for name in SECTIONS)
-
-
-def image_made_for_one(job: Any, reply: dict[str, Any]) -> None:
-    assert "soft" in job.section(FIRST).image_names
-    assert "soft" not in job.section(SECTIONS[1]).image_names
-
-
-def image_deleted(job: Any, reply: dict[str, Any]) -> None:
-    assert all("soft" not in job.section(name).image_names for name in SECTIONS)
-
-
 def damage_is(regions: tuple[str, ...]) -> Effect:
     def check(job: Any, reply: dict[str, Any]) -> None:
         assert tuple(job.section(FIRST).damaged_regions) == regions
@@ -115,13 +101,6 @@ def looking() -> list[Call]:
         ("look", {"mode": "overlay", "sections": [FIRST]}, pictures_saved),
         ("zoom", {"box": [30.0, 30.0, 110.0, 90.0]}, pictures_saved),
         ("zoom", {"region": "root"}, pictures_saved),
-        ("make_image", {"name": "inv", "invert": True, "clahe_clip": 2.0}, image_made),
-        (
-            "make_image",
-            {"name": "soft", "gamma": 0.5, "sections": [FIRST], "view": False},
-            image_made_for_one,
-        ),
-        ("make_image", {"name": "soft", "delete": True}, image_deleted),
         (
             "mark_damage",
             {"section": FIRST, "regions": ["root"], "note": "tear"},
@@ -186,7 +165,8 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
         run(job, looking(), called)
         fit_affine(job, SECTIONS)
         assert all(job.section(name).affine is not None for name in SECTIONS)
-        fit_affine(job, [FIRST], fixed="inv")
+        own = job.section(FIRST).image()
+        fit_affine(job, [FIRST], fixed=own.with_array(255.0 - own.array))
         root = job.section(FIRST).plane.mask(job.atlas.regions(["root"]))
         fit_affine(job, [FIRST], moving_mask=root)
         warped = job.write(fireants([job.section(name) for name in SECTIONS]))

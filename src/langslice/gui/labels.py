@@ -5,7 +5,6 @@ from __future__ import annotations
 TOOL_LABELS: dict[str, str] = {
     "look": "Compare sections with the atlas",
     "zoom": "Zoom in on a section",
-    "make_image": "Adjust contrast or mix image channels",
     "status": "Check registration progress",
     "machine": "Check system resources",
     "review_comments": "Read review comments",
@@ -15,6 +14,11 @@ TOOL_LABELS: dict[str, str] = {
     "submit": "Finish the run",
     "export_maps": "Export coordinate maps",
 }
+
+OLD_TOOL_LABELS: dict[str, str] = {
+    "make_image": "Adjust contrast or mix image channels",
+}
+"""Names of tools a run no longer has, for the calls of older runs' logs."""
 
 TASK_LABELS: dict[str, str] = {
     "position": "Positioning",
@@ -38,5 +42,5 @@ STEP_LABELS: dict[str, str] = {
 
 
 def label(name: str) -> str:
-    """The label of a tool name; the name itself for one the table does not have."""
-    return TOOL_LABELS.get(name, name)
+    """The label of a tool name; the name itself for one neither table has."""
+    return TOOL_LABELS.get(name) or OLD_TOOL_LABELS.get(name, name)

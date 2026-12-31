@@ -51,8 +51,6 @@ def target_ids(state: Stack, name: str, args: Mapping[str, object]) -> list[str]
     sections = args.get("sections")
     if name in _STACK_TOOLS:
         return every
-    if name == "make_image" and not sections:
-        return every
     if name == "look" and not sections and args.get("mode") != "atlas":
         return every
     refs: list[object] = []

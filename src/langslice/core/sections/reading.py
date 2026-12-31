@@ -21,28 +21,6 @@ DEFAULT_MAX_PIXELS = 12_000_000
 DEFAULT_MAX_LONG_EDGE = 4096
 
 
-@dataclass(frozen=True)
-class BlendLevels:
-    """Grey levels (0 to 255) the automatic blend and N4 tell tissue from ground by.
-
-    A pixel over *tissue_level* (in any channel for :func:`coverage_weights`, in its
-    own plane for :func:`n4_correct`) is tissue, and a channel covers a tissue pixel
-    where it is over *covered_level*. :func:`_blend_channels` brightens the blend
-    toward a mean of *target_mean* over its pixels above *lit_level*, by at most
-    *max_boost*, and leaves it as it is when the boost would be at most *min_boost*.
-    """
-
-    tissue_level: float = 15.0
-    covered_level: float = 40.0
-    lit_level: float = 10.0
-    target_mean: float = 90.0
-    max_boost: float = 3.0
-    min_boost: float = 1.05
-
-
-BLEND = BlendLevels()
-
-
 _LENGTH_UM: dict[str, float] = {"nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6}
 
 
@@ -141,10 +119,6 @@ def _stretched(values: np.ndarray) -> np.ndarray:
         band *= 255.0
         out[top : top + rows] = band.astype(np.uint8)
     return out
-
-
-AUTO_CLAHE_CLIP = 4.0
-AUTO_CLAHE_TILE = (8, 8)
 
 
 WORKING_MIN_EDGE = 1536
@@ -310,59 +284,6 @@ def _page_channel(page: np.ndarray) -> np.ndarray:
     if array.ndim == 3 and array.shape[-1] == 1:
         array = array[..., 0]
     return _page_8bit(array)
-
-
-def _blend_channels(
-    channels: list[np.ndarray],
-    weights: list[float],
-    *,
-    clahe_clip: float | None,
-    tile: tuple[int, int] = AUTO_CLAHE_TILE,
-) -> Image.Image:
-    """Per-channel CLAHE (unless *clahe_clip* is None), weighted blend, brightness boost."""
-    import cv2
-
-    total = float(sum(weights))
-    normalized = [value / total for value in weights] if total > 0 else weights
-    if clahe_clip is not None:
-        clahe = cv2.createCLAHE(clipLimit=clahe_clip, tileGridSize=tile)
-        enhanced = [clahe.apply(channel).astype(np.float32) for channel in channels]
-    else:
-        enhanced = [channel.astype(np.float32) for channel in channels]
-    blended = np.zeros(channels[0].shape, dtype=np.float32)
-    for weight, channel in zip(normalized, enhanced, strict=True):
-        blended = blended + weight * channel
-    blended = np.clip(blended, 0, 255)
-    lit = blended > BLEND.lit_level
-    if lit.sum() > 0:
-        current_mean = float(blended[lit].mean())
-        boost = min(BLEND.target_mean / max(current_mean, 1.0), BLEND.max_boost)
-    else:
-        boost = 1.0
-    if boost > BLEND.min_boost:
-        blended = blended * boost
-    out = np.clip(blended, 0, 255).astype(np.uint8)
-    return Image.fromarray(np.stack([out, out, out], axis=-1))
-
-
-def coverage_weights(channels: list[np.ndarray]) -> list[float]:
-    """Automatic channel weights: squared tissue coverage, normalized.
-
-    The structural stain (DAPI, Nissl, a fill) lights most of the tissue and
-    dominates; a sparse tracer lighting small patches gets little weight.
-    """
-    stack = np.stack(channels, axis=-1)
-    tissue = stack.max(axis=-1) > BLEND.tissue_level
-    weights = [1.0] * len(channels)
-    if tissue.any():
-        coverage = np.array(
-            [float((channel[tissue] > BLEND.covered_level).mean()) for channel in channels],
-            dtype=np.float64,
-        )
-        squared = coverage**2
-        if squared.sum() > 0:
-            weights = [float(value) for value in squared / squared.sum()]
-    return weights
 
 
 def read_working_pages(
@@ -564,75 +485,6 @@ def working_intensity_ranges(
         if found is not None:
             return [_array_range(plane) for plane in np.asarray(found[0].asarray())]
         return [_array_range(np.asarray(page.asarray())) for page in handle.pages]
-
-
-ITK_THREADS = 8
-N4_SHRINK = 4
-N4_ITERATIONS = (50, 50, 50, 50)
-N4_TOLERANCE = 1e-7
-N4_CONTROL_POINTS = 4
-
-
-def _n4_corrected(array: np.ndarray, tissue: np.ndarray | None) -> np.ndarray:
-    """N4 bias-field correction of a positive float32 plane, inside *tissue*."""
-    import SimpleITK as sitk
-
-    image = sitk.GetImageFromArray(array)
-    mask = sitk.GetImageFromArray(
-        (tissue if tissue is not None else np.ones(array.shape, bool)).astype(np.uint8)
-    )
-    shrunk = sitk.Shrink(image, [N4_SHRINK] * 2)
-    shrunk_mask = sitk.Shrink(mask, [N4_SHRINK] * 2)
-    n4 = sitk.N4BiasFieldCorrectionImageFilter()
-    n4.SetNumberOfThreads(ITK_THREADS)
-    n4.SetMaximumNumberOfIterations(list(N4_ITERATIONS))
-    n4.SetConvergenceThreshold(N4_TOLERANCE)
-    n4.SetNumberOfControlPoints([N4_CONTROL_POINTS] * 2)
-    n4.Execute(shrunk, shrunk_mask)
-    field = n4.GetLogBiasFieldAsImage(image)
-    return sitk.GetArrayFromImage(image / sitk.Exp(field)).astype(np.float32)
-
-
-def n4_correct(plane: np.ndarray) -> np.ndarray:
-    """N4 bias-field correction of one 8-bit plane (SimpleITK).
-
-    The result is scaled back to the plane's own mean inside the tissue, so a
-    dim channel stays dim; outside the tissue the plane is kept.
-    """
-    array = plane.astype(np.float32) + 1.0
-    tissue = plane > BLEND.tissue_level
-    out = _n4_corrected(array, tissue if tissue.any() else None)
-    region = tissue if tissue.any() else np.ones(plane.shape, dtype=bool)
-    level = float(out[region].mean())
-    if not np.isfinite(level) or level <= 0:
-        return plane
-    scaled = out * (float(array[region].mean()) / level) - 1.0
-    return np.where(region, np.clip(scaled, 0, 255), plane).astype(np.uint8)
-
-
-def custom_appearance(
-    planes: list[np.ndarray],
-    *,
-    channel_weights: list[float] | None = None,
-    clahe_clip: float = AUTO_CLAHE_CLIP,
-    clahe_tiles: int = AUTO_CLAHE_TILE[0],
-) -> Image.Image:
-    """The grayscale image an explicit appearance draws from raw planes (8-bit RGB, equal channels).
-
-    Each plane is CLAHE-enhanced at *clahe_clip* over *clahe_tiles* x
-    *clahe_tiles* tiles (0 = none), then the planes are blended by *channel_weights* (None =
-    :func:`coverage_weights`) and brightened.
-    """
-    weights = list(channel_weights) if channel_weights is not None else coverage_weights(planes)
-    if len(weights) != len(planes):
-        raise ValueError(f"Expected {len(planes)} channel weight(s); got {len(weights)}")
-    tiles = max(1, int(clahe_tiles))
-    return _blend_channels(
-        planes,
-        weights,
-        clahe_clip=clahe_clip if clahe_clip > 0 else None,
-        tile=(tiles, tiles),
-    )
 
 
 FRAME_MARGIN = 0.06

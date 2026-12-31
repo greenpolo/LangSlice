@@ -133,7 +133,7 @@ Each entry of `inputs.cells` is one channel of cells:
 
 | Key | Content |
 |---|---|
-| `channel` | The channel's name (1-26 letters, digits, `_` or `-`, starting with a letter or digit), as `make_image`'s `cells` names it. |
+| `channel` | The channel's name (1-26 letters, digits, `_` or `-`, starting with a letter or digit), as `section.cell_density` names it. |
 | `marker` | Optional: what the channel marks, in your words (`"TH: dopamine neurons"`); the agent is told it. |
 | `files` | `{filename: file}`: each section's file. |
 | `folder` | A folder of files, each matched to the section image whose name shares its leading words (split at `_`, `-`, `.` and spaces), all of them or all but the section's last (`s01_dapi.tif` and `s01_cells.csv`). |
@@ -155,23 +155,16 @@ the section file's micrometres per pixel, and that is all; pixels (given, or
 from the transform) are scaled from an image of `pixel_size_um` to the section
 file's.
 
-Nothing is drawn from the cells when the job opens. The agent (or a script)
-makes a section image from them with [`make_image`](tools.md#make_image)'s
-`cells` (`{channel: weight}`) and `cell_kernel_um`: each channel's density, a
-Gaussian of that width around each cell on the working copy (default 60 um,
-STalign's own `rasterize` kernel; 2 to 1000 um; 2 working pixels on a section
-with no pixel size), scaled so its top 0.1% saturates, then
-weighted and blended as images are (no CLAHE by default). At the defaults
-the image is the one STalign makes from the same cells. The image has
-the name the call gives it; `look` draws it and the fits read it by that name
-(`register`'s `fixed`, where a list of names is stacked as channels, or
-`section_image` of `spomialign`). One call per channel keeps channels apart;
-one call with several weighted channels makes one blended image. The job statement lists the channels and their markers.
-`export_maps` writes every cell with its atlas position and region
-(`cells_ccf.csv`, [file formats](file_formats.md#per-section-maps-sectionsname))
-and marks a channel that a fit of the section's current registration read,
-traced through the recipes of the images the fit read: those cells pulled the
-borders onto themselves, so counting them by region is circular.
+Nothing is drawn from the cells when the job opens. A script draws a
+channel's density with `job.section(name).cell_density(channel, kernel_um=60)`
+([section images](tools.md#section-images)): a Gaussian of that width around
+each cell on the working copy (default 60 um, STalign's own `rasterize`
+kernel; 2 working pixels on a section with no pixel size), scaled so its top
+0.1% saturates, on the section's fixed image grid. A fit takes it as its fixed
+image (`register`'s `fixed`, or `section_image` of `spomialign`), alone or
+stacked as a channel beside a stain. The job statement lists the channels and
+their markers. `export_maps` writes every cell with its atlas position and
+region (`cells_ccf.csv`, [file formats](file_formats.md#per-section-maps-sectionsname)).
 
 Supply `pixel_size_um` when the image files carry no pixel size in their
 TIFF or OME tags. Without one, a section's scale comes from its width mapped

@@ -23,6 +23,7 @@ from langslice.core.geometry.transforms import (
 from langslice.core.maps.section_maps import section_grid
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.sections.cells import DENSITY
 from langslice.core.stack.section import SectionRecord
 from langslice.job.caller import Call
 from langslice.job.refusal import unknown_sections
@@ -718,6 +719,36 @@ class Section:
         gray = np.asarray(picture.convert("L"), dtype=np.float32)
         step = self.spacing_mm
         return Image.from_spacing(gray, (step, step))
+
+    def cell_density(self, channel: str, *, kernel_um: float = DENSITY.blur_um) -> Image:
+        """The density of the job's cell channel *channel* (``inputs.cells``) on the section's
+        fixed image grid, placed as :meth:`image` is: each cell a Gaussian of standard deviation
+        *kernel_um* micrometres (two working-copy pixels on a section with no pixel size), the
+        sum scaled to 0..255 at its top percentile, float32. A fit takes it as its fixed image
+        (``register(..., fixed=density)``), alone or stacked beside a stain. ``NOT_FOUND`` for a
+        channel the job lacks or with no file for the section, ``IO_ERROR`` for a file that
+        cannot be read.
+        """
+        from langslice.core.sections.cells import cell_plane
+        from langslice.job.given_images import fixed_on_grid
+
+        if isinstance(kernel_um, bool) or not np.isfinite(kernel_um) or kernel_um <= 0:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"kernel_um is a positive number of micrometres; got {kernel_um!r}",
+            )
+        record = self._record()
+        run = self._at.run
+        ids = [section.id for section in run.state.slices]
+        try:
+            plane = cell_plane(run.workspace, str(channel), record.id, ids, float(kernel_um))
+        except ValueError as exc:
+            raise RefusedError(RefusalCode.NOT_FOUND, str(exc)) from exc
+        except (OSError, KeyError) as exc:
+            raise RefusedError(RefusalCode.IO_ERROR, f"{record.id}: {exc}") from exc
+        working = self._grid(CoordinateSpace.WORKING).with_array(plane.astype(np.float32))
+        fixed = fixed_on_grid(working, self)
+        return fixed.with_array(np.asarray(fixed.array, dtype=np.float32))
 
     def transform(
         self,
