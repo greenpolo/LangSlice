@@ -28,9 +28,9 @@ from typing import Any
 from filelock import FileLock, Timeout
 
 from langslice.runtime import executor
+from langslice.runtime.executor import Peak
 from langslice.runtime.files import replace_file
 from langslice.runtime.machine import GIB, free_memory_gib
-from langslice.runtime.peaks import Peak
 
 ITERATION_KEYS = ("iterations", "MaximumNumberOfIterations")
 SWITCH_VARIABLE = "LANGSLICE_ESTIMATES"
