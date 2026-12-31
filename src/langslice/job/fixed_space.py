@@ -78,21 +78,18 @@ class FixedSpace:
 
     def mask(self, mask: Any) -> np.ndarray:
         """*mask* resampled into the space, bool ``(H, W)``: a ``SectionMask`` of the section
-        (its tissue, pieces, regions, a polygon) or an ``AtlasMask`` (``AtlasMask.damage(
-        section)``, ``AtlasMask.from_regions(job.atlas.regions([...]))``), the atlas one
-        through the initial transform as ``moving`` is."""
-        from langslice.job.masks import AtlasMask, SectionMask
+        (pieces, regions, a polygon, a mask of your own), a fixed image grid array, or an
+        ``AtlasMask`` (``AtlasMask.damage(section)``,
+        ``AtlasMask.from_regions(job.atlas.regions([...]))``), the atlas one through the initial
+        transform as ``moving`` is."""
+        from langslice.job.masks import AtlasMask, as_section_mask
 
-        if isinstance(mask, SectionMask):
-            return np.asarray(mask.on(self.reference)) >= 0.5
         if isinstance(mask, AtlasMask):
             native = np.asarray(mask.on(self.section), dtype=np.float32)
             plane = _resliced(self.section, self.plane, "annotation").with_array(native)
             on_space = resampled(plane, self.initial_transform, self.reference, order=0)
             return np.asarray(on_space).astype(bool)
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, "mask is a SectionMask or an AtlasMask of the section"
-        )
+        return np.asarray(as_section_mask(mask, self.section).on(self.reference)) >= 0.5
 
     def transformed_points(self, affine: Any = None, displacement_field: Any = None) -> np.ndarray:
         """Where every pixel of the space samples the moving image, ``(H, W, 2)`` pixels

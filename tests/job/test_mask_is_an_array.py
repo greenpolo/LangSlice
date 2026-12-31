@@ -17,7 +17,7 @@ def test_a_mask_reads_as_bool_pixels_and_combines_with_plain_arrays() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         image = np.asarray(section.image("preprocessed"))
-        tissue = SectionMask.tissue(section)
+        tissue = SectionMask.from_array(section, image < 200.0)
         assert np.asarray(tissue).dtype == bool and np.asarray(tissue).shape == image.shape
         assert image[tissue].size == np.count_nonzero(tissue) == int(tissue.inside.sum())
         assert tissue[0, 0] == tissue.inside[0, 0]

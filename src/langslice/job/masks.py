@@ -58,7 +58,9 @@ class SectionMask:
     ``np.count_nonzero(mask)`` and every numpy function read it as a bool array (the pixels at
     least half in it; ``weights`` holds a soft mask's 0..1 values). ``|``, ``&``, ``-`` and
     ``~`` keep it a mask, with a bool array of the grid's shape on either side. Anywhere a
-    mask is taken, a plain bool array on the fixed image grid does as well.
+    mask is taken, a plain bool or 0..1 array on the fixed image grid does as well. LangSlice
+    makes no tissue mask: make one from ``section.image(name).array`` with numpy, scipy or
+    scikit-image.
 
     Attributes
     ----------
@@ -108,15 +110,6 @@ class SectionMask:
         return cls(section.id, np.ones(_shape(section), np.float32), section.spacing_um, "full")
 
     @classmethod
-    def tissue(cls, section: Section, *, soft: bool = False, **cut: Any) -> SectionMask:
-        """The tissue, as LangSlice's tissue cut finds it with *cut*'s settings
-        (``section.tissue_mask``'s arguments: ``image``, ``images``, ``signal``,
-        ``brightfield``, ``floor_factor``, ``fill_holes`` ...).
-        """
-        tissue = np.asarray(section.tissue_mask(grid="fixed", soft=soft, **cut), np.float32)
-        return cls(section.id, tissue, section.spacing_um, "tissue")
-
-    @classmethod
     def unobserved(cls, section: Section, *, edge_um: float = 100.0) -> SectionMask:
         """The band *edge_um* wide along the section image's own border: a crop edge, or a
         cut medial edge, where the image says nothing about where the brain ends. A loss
@@ -133,14 +126,13 @@ class SectionMask:
 
     @classmethod
     def seen_background(
-        cls, section: Section, *, edge_um: float = 100.0, tissue: Any = None, **cut: Any
+        cls, section: Section, tissue: Any, *, edge_um: float = 100.0
     ) -> SectionMask:
-        """The background the image shows: off the tissue (*tissue*, a mask or a fixed image grid
-        array; else :meth:`tissue` with *cut*) and away from the image's border
-        (:meth:`unobserved`); with them it splits the section into tissue, seen background
-        and unobserved.
+        """The background the image shows: off *tissue* (a mask of your own: a ``SectionMask``
+        or a fixed image grid array) and away from the image's border (:meth:`unobserved`);
+        with them it splits the section into tissue, seen background and unobserved.
         """
-        held = cls.tissue(section, **cut) if tissue is None else as_section_mask(tissue, section)
+        held = as_section_mask(tissue, section)
         seen = ~held - cls.unobserved(section, edge_um=edge_um)
         return replace(seen, source="seen background")
 
@@ -148,14 +140,13 @@ class SectionMask:
     def pieces(
         cls,
         section: Section,
+        tissue: Any,
         *,
         min_area_mm2: float = 0.5,
         split_um: float = 0.0,
-        tissue: Any = None,
-        **cut: Any,
     ) -> list[SectionMask]:
-        """The tissue's separate pieces (connected parts of *tissue*, a mask or a fixed image grid
-        array, else :meth:`tissue` with *cut*; at least *min_area_mm2*), largest first,
+        """The separate pieces of *tissue* (a mask of your own: a ``SectionMask`` or a fixed
+        image grid array; its connected parts of at least *min_area_mm2*), largest first,
         each a mask of that piece: a detached piece's own fit, or
         :func:`pieces_deformation`, starts from one. *split_um* above 0 also splits pieces
         that touch through a bridge narrower than twice it: the tissue is eroded by a disc
@@ -165,8 +156,7 @@ class SectionMask:
         """
         import cv2
 
-        held = cls.tissue(section, **cut) if tissue is None else as_section_mask(tissue, section)
-        inside = held.inside
+        inside = as_section_mask(tissue, section).inside
         px_mm2 = (section.spacing_um / 1000.0) ** 2
         if split_um > 0:
             labels, count = _split_pieces(
@@ -265,7 +255,7 @@ class SectionMask:
                 borderMode=cv2.BORDER_CONSTANT,
                 borderValue=0.0,
             )
-        return cls(section.id, np.clip(held, 0.0, 1.0), section.spacing_um, "array")
+        return cls(section.id, np.clip(np.nan_to_num(held), 0.0, 1.0), section.spacing_um, "array")
 
     def on(self, grid: Grid) -> np.ndarray:
         """The mask's weights on *grid*, an image of its section's (``section.raster(...)``, any
@@ -378,7 +368,7 @@ class SectionMask:
 
     def hull(self, *, per_piece: bool = False, min_area_mm2: float = 0.5) -> SectionMask:
         """The convex hull of the mask's parts of at least *min_area_mm2* (smaller specks
-        left out), or with *per_piece* each such part's own hull. A tissue cut on a
+        left out), or with *per_piece* each such part's own hull. A threshold on a
         brightfield stain can read pale white matter and ventricles as slide, breaking the
         outline into a ring and a core; the hull closes it. It fills concave edges too, so
         use it on a section whose outline is near convex.
@@ -466,8 +456,8 @@ def _inside(value: Any) -> Any:
 
 
 def as_section_mask(mask: Any, section: Section) -> SectionMask:
-    """*mask* (a :class:`SectionMask` of *section*, or a bool / 0..1 array on
-    its fixed image grid, 1 in the mask) as a :class:`SectionMask`."""
+    """*mask* (a :class:`SectionMask` of *section*, or anything numpy reads as a bool or 0..1
+    ``(rows, cols)`` array on its fixed image grid, 1 in the mask) as a :class:`SectionMask`."""
     if isinstance(mask, SectionMask):
         if mask.section_id != section.id:
             raise RefusedError(
@@ -475,12 +465,15 @@ def as_section_mask(mask: Any, section: Section) -> SectionMask:
                 f"the mask belongs to {mask.section_id}, not {section.id}",
             )
         return mask
-    if isinstance(mask, np.ndarray):
-        return SectionMask.from_array(section, mask)
-    raise RefusedError(
-        RefusalCode.BAD_ARGUMENT,
-        "a section mask is a SectionMask or a (rows, cols) array on the section's fixed image grid",
-    )
+    try:
+        values = np.asarray(mask, dtype=np.float32)
+    except (TypeError, ValueError) as exc:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            "a section mask is a SectionMask or a (rows, cols) array on the section's fixed "
+            f"image grid; got {type(mask).__name__}",
+        ) from exc
+    return SectionMask.from_array(section, values)
 
 
 PlaneMask = Callable[["Section", "AtlasPlanes"], np.ndarray]

@@ -65,8 +65,19 @@ class Page:
     lines: BorderInk = BorderInk((44, 52, 120), 0.7)
 
 
+@dataclass(frozen=True)
+class SlideGround:
+    """How the window tells a bright slide from a dark one, to pick ink that shows on it: the
+    ground is the median of the picture's outermost *rim_px* pixels, bright when its grey (0 to
+    255) is over *bright_median*."""
+
+    rim_px: int = 3
+    bright_median: float = 140.0
+
+
 STAGE = Stage()
 PAGE = Page()
+SLIDE = SlideGround()
 
 
 def raw_channels(opened: Opened, section: SectionRecord) -> tuple[str, ...]:

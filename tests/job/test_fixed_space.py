@@ -118,8 +118,10 @@ def test_masks_of_either_kind_resample_into_the_space() -> None:
         assert np.array_equal(resampled_mask, np.isin(space.labels, regions.ids))
         tissue = space.mask(SectionMask.full(section))
         assert tissue.shape == space.shape and tissue.mean() > 0.9
+        width, height = section.fixed_size
+        assert np.array_equal(space.mask(np.ones((height, width), bool)), tissue)
         with pytest.raises(RefusedError) as refused:
-            space.mask(np.ones(space.shape, bool))
+            space.mask(np.ones((3, 3), bool))
         assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 

@@ -14,6 +14,7 @@ import numpy as np
 import torch
 
 from langslice.core.geometry.image import Image
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.proposal import digest_now
 from langslice.job.section import Section
 
@@ -76,13 +77,15 @@ class StackImages:
         """Read *sections* at *um_per_px*, their image *image*, onto *device*.
 
         *tissue* is each section's tissue, if the caller has one: a dict
-        ``{section id: mask}`` (a ``SectionMask`` or a fixed image grid array; a
-        section without an entry compares every observed pixel), a function
-        ``(section, raster) -> (H, W)`` weights on the raster, or None: no
+        ``{section id: mask}`` or a list in the order of *sections* (each a ``SectionMask``
+        or a fixed image grid array; a section without one compares every observed pixel), a
+        function ``(section, raster) -> (H, W)`` weights on the raster, or None: no
         mask, every observed pixel compared, and the default loss then reads
         the whole section (:func:`~langslice.engines.stackfit.search.default_metric`).
         A stack read some other way is built directly with a tensor per field.
         """
+        if isinstance(tissue, list | tuple) and len(tissue) != len(sections):
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "give one tissue mask per section")
         rasters = [section.raster(image, um_per_px=um_per_px) for section in sections]
         height = max(int(r.array.shape[0]) for r in rasters)
         width = max(int(r.array.shape[1]) for r in rasters)
@@ -100,7 +103,7 @@ class StackImages:
                 gray = 1.0 - gray
             y, x = np.mgrid[0:h, 0:w]
             seen = (x >= edge_px) & (x < w - edge_px) & (y >= edge_px) & (y < h - edge_px)
-            soft = _tissue(section, raster, tissue)
+            soft = _tissue(section, raster, tissue, i)
             stain[i, 0, :h, :w] = gray
             if soft is None:
                 tissues[i, 0, :h, :w] = seen
@@ -143,13 +146,25 @@ class StackImages:
         )
 
 
-def _tissue(section: Section, raster: Image, given: Any) -> np.ndarray | None:
-    """The section's tissue on *raster*, soft, from *given*, or None where *given* has none."""
+def _tissue(section: Section, raster: Image, given: Any, at: int) -> np.ndarray | None:
+    """The section's tissue on *raster*, soft, from *given* (the *at*-th section's), or None
+    where *given* has none."""
     from langslice.job.masks import as_section_mask
 
+    if given is None:
+        return None
     if callable(given):
         return np.asarray(given(section, raster), dtype=np.float32)
-    own = given.get(section.id) if isinstance(given, dict) else None
+    if isinstance(given, dict):
+        own = given.get(section.id)
+    elif isinstance(given, list | tuple):
+        own = given[at]
+    else:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            "tissue is a dict {section id: mask}, a list of masks in the sections' order or a "
+            f"function (section, raster) -> weights; got {type(given).__name__}",
+        )
     if own is None:
         return None
     return as_section_mask(own, section).on(raster)

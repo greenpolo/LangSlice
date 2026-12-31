@@ -68,8 +68,9 @@ def test_tissue_seen_background_and_unobserved_split_the_section() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         edge = SectionMask.unobserved(section, edge_um=100.0)
-        seen = SectionMask.seen_background(section, edge_um=100.0)
-        tissue = SectionMask.tissue(section)
+        grey = section.image("preprocessed").array
+        tissue = SectionMask.from_array(section, grey < 200.0)
+        seen = SectionMask.seen_background(section, tissue, edge_um=100.0)
         assert edge.inside[0].all() and not edge.inside[edge.shape[0] // 2].all()
         assert tissue.inside.any() and seen.inside.any()
         assert not (seen.inside & edge.inside).any()

@@ -354,112 +354,6 @@ class Section:
             initial_transform=initial_transform,
         )
 
-    def tissue_mask(
-        self,
-        *,
-        image: str = "preprocessed",
-        images: Sequence[str] | None = None,
-        signal: Any = None,
-        grid: str | Image = "fixed",
-        soft: bool = False,
-        threshold: float = 0.5,
-        **settings: Any,
-    ) -> np.ndarray:
-        """Cut the section's tissue out of one of its images with LangSlice's tissue cut
-        (:func:`langslice.core.sections.tissue.tissue_alpha`), any of its settings changed.
-
-        *image* names the section image to cut (default ``"preprocessed"``, or any name
-        in :attr:`image_names`), or *images* several raw channels drawn together;
-        *signal* is a signal of your own instead, ``(H, W)`` on *grid*, 0 to 255, tissue
-        high (cell density, local contrast, a channel sum: anything that stands above its
-        ground), every pixel of it read as scanned: the floor is read over all of it and
-        every large piece above the floor is tissue, as on a brightfield slide. *grid*
-        picks the output grid: ``"fixed"`` (the oriented fixed image grid, default), ``"working"``
-        (the unoriented working grid), or an image of this section's (:meth:`raster`).
-        Returns a boolean mask thresholded at *threshold*, or ``float32`` weights in
-        ``[0, 1]`` when *soft* is True.
-
-        *settings* change the cut's settings by name
-        (:class:`~langslice.core.sections.tissue.TissueRules`: ``brightfield=False``,
-        ``floor_factor=1.2``, ``grain_fraction=0``, ``fill_holes=False``,
-        ``debris=False``, ``piece_fraction=0.001`` ...); ``RULES.settings()`` there lists
-        every one with its default. No setting fits every stain: when the cut misses
-        tissue, change one, or cut a *signal* of your own, or make the mask yourself
-        (scikit-image, scipy) and hand it on as ``SectionMask.from_array``.
-        """
-        from langslice.core.sections.images import image_plane
-        from langslice.core.sections.native import unorient
-        from langslice.core.sections.renders import render_slice
-        from langslice.core.sections.tissue import RULES, tissue_alpha, tissue_mask
-        from langslice.core.stack.record_store import FIT_LONG_EDGE
-
-        record = self._record()
-        workspace = self._at.run.workspace
-        known = self.image_names
-        names = [str(name) for name in images] if images is not None else [str(image)]
-        unknown = [name for name in names if name not in known]
-        if unknown:
-            raise RefusedError(
-                RefusalCode.NOT_FOUND,
-                f"{record.id} has no section image {', '.join(map(repr, unknown))}; "
-                f"its images: {', '.join(known)}",
-            )
-        if (
-            isinstance(threshold, bool)
-            or not isinstance(threshold, (int, float))
-            or not np.isfinite(threshold)
-        ):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                f"threshold must be a finite number; got {threshold!r}",
-            )
-        try:
-            rules = RULES.with_settings(**settings)
-        except (TypeError, ValueError) as exc:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
-        look: Any = {"image": names[0]} if images is None else {"overlay": names}
-        if grid == "fixed":
-            size = self.fixed_size
-        elif grid == "working":
-            plane = image_plane(workspace, record, names[0])
-            size = (int(plane.shape[1]), int(plane.shape[0]))
-        elif isinstance(grid, Image):
-            size = (int(grid.shape[1]), int(grid.shape[0]))
-        else:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                f"grid is 'fixed', 'working' or an image of the section's; got {grid!r}",
-            )
-        if signal is not None:
-            values = np.asarray(signal, dtype=np.float32)
-            if values.shape != (size[1], size[0]):
-                raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
-                    f"signal is {values.shape} on a grid of {(size[1], size[0])} (rows, cols)",
-                )
-            alpha = tissue_mask(
-                np.clip(np.nan_to_num(values), 0.0, 255.0),
-                rules.segmentation,
-                scanned=np.ones(values.shape, dtype=bool),
-                rules=rules,
-            )
-        else:
-            if grid == "fixed":
-                pil_image = render_slice(workspace, record, long_edge=FIT_LONG_EDGE, look=look)
-            elif grid == "working" and images is None:
-                pil_image = PIL.Image.fromarray(image_plane(workspace, record, names[0]))
-            else:
-                oriented = isinstance(grid, Image) and self._is_oriented(grid)
-                pil_image = render_slice(workspace, record, long_edge=max(size), look=look)
-                if not oriented:
-                    pil_image = unorient(pil_image, int(record.rotation_deg), bool(record.flip))
-            if pil_image.size != size:
-                pil_image = pil_image.resize(size, PIL.Image.Resampling.BILINEAR)
-            alpha = tissue_alpha(pil_image, rules)
-        if soft:
-            return np.asarray(alpha, dtype=np.float32)
-        return np.asarray(alpha >= float(threshold), dtype=bool)
-
     @plain_numbers
     def raster(
         self,
@@ -601,21 +495,6 @@ class Section:
             spacing_mm=self.spacing_mm,
         )
         return placed.with_array(array)
-
-    def _is_oriented(self, grid: Image) -> bool:
-        """Whether *grid*, an image of the section's, holds its pixels turned and flipped as
-        the section's orientation sets them."""
-        record = self._record()
-        width, height = int(grid.shape[1]), int(grid.shape[0])
-        placed = section_grid(
-            (width, height),
-            self.fixed_size,
-            int(record.rotation_deg),
-            bool(record.flip),
-            oriented=True,
-            spacing_mm=self.spacing_mm,
-        )
-        return bool(np.allclose(placed.affine, grid.affine))
 
     def _to_fit(self, grid: Image) -> np.ndarray:
         """3x3: pixel centres ``[x, y, 1]`` of *grid* (an image of the section's) to fixed image
@@ -949,7 +828,7 @@ class Section:
     ) -> Proposal:
         """A deformation carrying each tissue piece by its own map, the ground
         between blended (:func:`langslice.job.masks.pieces_deformation`):
-        *moves* pairs each piece (``SectionMask.pieces(section)`` or a
+        *moves* pairs each piece (``SectionMask.pieces(section, tissue)`` or a
         fixed image grid array) with its fixed image grid to native map (a 2x3 matrix or an
         ``(H, W, 2)`` map). A proposal, not written."""
         from langslice.job.masks import pieces_deformation
