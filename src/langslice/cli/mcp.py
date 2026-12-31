@@ -15,13 +15,6 @@ def add_mcp_parser(
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument(
-        "image_folder",
-        nargs="?",
-        default=None,
-        help="Open this folder at startup: its job as saved, else a new one. Without it "
-        "the host names the folder through the start_job tool",
-    )
-    p.add_argument(
         "--harness",
         default="",
         help="The host that starts this server, when it needs pictures of its own "
@@ -36,6 +29,5 @@ def run_mcp(args: argparse.Namespace) -> None:
 
     serve(
         lambda folder: JobSpec.make(folder, progress=ConvertingLines()),
-        args.image_folder,
-        args.harness,
+        harness=args.harness,
     )

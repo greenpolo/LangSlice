@@ -1,4 +1,5 @@
-"""LIBRARY.md's worked example stays in step with the library it calls."""
+"""The worked examples the job folder's ``AGENTS.md`` ends with stay in step with the library
+they call, and the launch prompt points at them and at ``ENGINES.md``."""
 
 from __future__ import annotations
 
@@ -10,10 +11,12 @@ from pathlib import Path
 
 import langslice
 from langslice import engines
+from langslice.job.folder.layout import JobLayout
 from langslice.job.masks import AtlasMask, SectionMask
 from langslice.job.section import Section
 from langslice.verbs.descriptions.door_text import folder_slots, scripting
-from langslice.verbs.library_reference import PIECE_EXAMPLE, library_text
+from langslice.verbs.library_reference import OWN_FIT_EXAMPLE, PIECE_EXAMPLE
+from langslice.verbs.reference_card import card_text
 
 
 def example_code(text: str) -> str:
@@ -40,13 +43,14 @@ def keywords_and_arity_fit(call: ast.Call, target: Callable[..., object]) -> boo
     return (takes_any or named <= set(parameters)) and not too_many
 
 
-def test_library_ends_with_the_piece_example_for_its_job(tmp_path: Path) -> None:
-    text = library_text(str(tmp_path))
-    example = PIECE_EXAMPLE.format(folder=tmp_path).rstrip()
-    assert text.rstrip().endswith(example)
-    code = example_code(text)
-    assert f'langslice.open_job(r"{tmp_path}")' in code
-    ast.parse(code)
+def test_the_card_ends_with_the_examples_for_its_job(tmp_path: Path) -> None:
+    text = card_text(JobLayout(tmp_path))
+    for example in (OWN_FIT_EXAMPLE, PIECE_EXAMPLE):
+        assert example.replace("{folder}", str(tmp_path)) in text
+    assert text.rstrip().endswith(PIECE_EXAMPLE.replace("{folder}", str(tmp_path)).rstrip())
+    for code in re.findall(r"```python\n(.*?)```", text, re.S):
+        assert f'langslice.open_job(r"{tmp_path}")' in code
+        ast.parse(code)
 
 
 def test_every_call_of_the_piece_example_fits_the_library_it_calls() -> None:
@@ -87,13 +91,14 @@ def test_every_call_of_the_piece_example_fits_the_library_it_calls() -> None:
     assert not misfits, f"the piece example calls {misfits} with arguments they do not take"
 
 
-def test_the_launch_paragraph_sends_pieces_to_the_library_and_leaves_no_blank() -> None:
-    assert "pieces_deformation" in library_text("B") and hasattr(Section, "pieces_deformation")
+def test_the_launch_paragraph_sends_scripts_to_help_and_the_examples_and_leaves_no_blank() -> None:
+    assert "pieces_deformation" in PIECE_EXAMPLE and hasattr(Section, "pieces_deformation")
     for several in (False, True):
         paragraph = scripting(several=several).format(
             **folder_slots("F", "B"), python="py", machine="a GPU", slots=2
         )
-        assert f"`{Path('B') / 'LIBRARY.md'}` documents every class and function" in paragraph
+        assert "`help(langslice)` says where to find every class and function" in paragraph
+        assert f"`{Path('B') / 'AGENTS.md'}` ends with worked examples" in paragraph
         assert "pieces" in paragraph and "help(name)" in paragraph
         assert not re.search(r"\{[a-z_]+\}", paragraph)
 
@@ -101,10 +106,11 @@ def test_the_launch_paragraph_sends_pieces_to_the_library_and_leaves_no_blank() 
 def test_the_job_folder_gets_the_engine_notes_and_the_launch_paragraph_points_at_them(
     tmp_path: Path,
 ) -> None:
-    from langslice.verbs.library_reference import ENGINES_FILE, engines_text, write_library
+    from langslice.verbs.library_reference import ENGINES_FILE, engines_text, write_engine_notes
 
-    assert write_library(tmp_path) == tmp_path / "LIBRARY.md"
+    assert write_engine_notes(tmp_path) == tmp_path / ENGINES_FILE
     assert (tmp_path / ENGINES_FILE).read_text(encoding="utf-8") == engines_text()
+    assert not (tmp_path / "LIBRARY.md").exists()
     paragraph = scripting(several=False).format(
         **folder_slots("F", "B"), python="py", machine="a GPU", slots=2
     )
@@ -112,8 +118,8 @@ def test_the_job_folder_gets_the_engine_notes_and_the_launch_paragraph_points_at
 
 
 def test_every_name_the_engine_notes_give_exists() -> None:
-    import langslice
-    from langslice.verbs.library_reference import VERBS, engines_text
+    from langslice.job.settings.tool_table import TOOLS
+    from langslice.verbs.library_reference import engines_text
 
     named = re.findall(r"`((?:langslice\.engines\.)?[A-Za-z_]+)`", engines_text())
     missing = [
@@ -122,7 +128,7 @@ def test_every_name_the_engine_notes_give_exists() -> None:
         if not (
             hasattr(langslice.engines, name.removeprefix("langslice.engines."))
             or hasattr(langslice, name)
-            or name in VERBS
+            or name in TOOLS
         )
     ]
     assert named and not missing, f"ENGINES.md names {missing}, which the library does not have"

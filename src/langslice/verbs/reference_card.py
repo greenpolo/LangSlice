@@ -7,9 +7,7 @@ from pathlib import Path
 
 import langslice
 from langslice.job.folder.layout import JobLayout
-from langslice.verbs.descriptions.render import summary
-from langslice.verbs.library_reference import VERBS, one_line
-from langslice.verbs.served import SERVED
+from langslice.verbs.library_reference import worked_examples
 
 logger = logging.getLogger(__name__)
 
@@ -19,19 +17,16 @@ CLAUDE_IMPORT = "@AGENTS.md\n"
 
 def card_text(layout: JobLayout) -> str:
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
-    served = ", ".join(f"`{name}`" for name in ("start_job", "show_stack", *SERVED))
-    verbs = "\n".join(f"- `{name}`: {one_line(summary(name), 110)}" for name in VERBS)
-    script_only = [f"`{name}`" for name in VERBS if name not in SERVED]
-    in_scripts = f"{', '.join(script_only[:-1])} and {script_only[-1]}"
     return f"""# LangSlice job folder
 
 One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
 Written by LangSlice {langslice.__version__} from its code; regenerated on open, so do not edit it.
+`help(langslice)` and `help(job)` describe the library; this card says where the job's files are
+and ends with worked examples of scripts.
 
 ## Files: settings, state and derived outputs
-- `state.json`: THE TRUTH. Order, positions, flips, transforms and the applied
-  deformation of every section. Change it through `job.write` and the verbs below; a
-  running agent picks up a script's writes.
+- `state.json`: the checkpoint. Order, positions, flips, transforms and the applied
+  deformation of every section, written by `job.write` and the tools.
 - `registration.json`: the same registrations in public units (read only, written at
   submit and by `export_maps`): per section its parameters and
   `pixel_to_atlas_um` (image file pixel [row, col, 1] -> atlas um).
@@ -52,32 +47,7 @@ are (row, col) in arrays and in `registration.json`, centres at integers; the li
 (`transform_points`, landmarks, `to_atlas_um`) are [x, y], x the column. Section positions in
 `state.json` and the verbs are millimetres along the slicing axis.
 
-## Tools
-The MCP serves {served} and no other. Every verb below is also a method of `job` in a script
-(`help(job.TOOL)` for one's arguments); {in_scripts} are called from a script only.
-{verbs}
-
-## Python
-`import langslice; job = langslice.open_job(r"{layout.folder}")`; the verbs are methods
-with the tools' arguments. `LIBRARY.md` lists the names a script uses, one line each, and
-`ENGINES.md` what each engine is for;
-`help(job)` lists the job's, `help(job.NAME)` one's arguments, `help(langslice)` the rest
-of the library. Each returns, once its pictures are
-on disk, a JSON-safe dict: the tool's reply in full (status rows with every field, null
-where unset); `reply.pictures` holds its pictures, each with `.path` (the file to open),
-`.number` (what `zoom` takes), `.caption` and `.image` (PIL).
-A script's writes and a registration agent's tools share the folder's lock; a long fit
-re-checks each section before it applies (`STALE_INPUT`: run it again for that section).
-The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
-its volumes) and a section is `job.section("<file>")`; `LIBRARY.md` lists both's members.
-Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scratch/`.
-Run a script with the job's own Python, `env/` here; `langslice job {layout.folder} env install
-PACKAGE` adds packages.
-Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
-displacement field, a position) is a registration the section makes (`.transform_from`,
-`.deformation_from`, `.placed_at`): `r.picture()` draws it, `job.write([r])` writes it, and a
-registration you do not write is dropped (`help(job)`).
-"""
+{worked_examples(str(layout.folder))}"""
 
 
 def write_card(layout: JobLayout) -> list[Path]:

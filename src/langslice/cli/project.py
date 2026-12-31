@@ -20,7 +20,7 @@ from langslice.job import project as projects
 from langslice.job.converting import CONVERTED_DIR, describe_skipped, section_images
 from langslice.job.folder.layout import JobLayout
 from langslice.job.library_copy import make_copy, package_folder
-from langslice.job.project import Project, ProjectReview
+from langslice.job.project import Project
 
 COMMANDS = {
     "new": "make the project in FOLDER (made when missing): new [--name NAME]",
@@ -32,12 +32,13 @@ COMMANDS = {
     "order": "put a brain's images in order: order BRAIN IMAGE [IMAGE ...]",
     "rename": "rename a brain: rename OLD NEW",
     "set": "set the project's settings, or one brain's with --brain NAME: set [--brain NAME] "
-    "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N or JSON] "
-    "[--stain TEXT] [--registration FILE] [--notes TEXT] [--cells JSON] (the last four per "
-    "brain) [--tasks position,transform,nonlinear] [--instructions TEXT] "
-    "[--exports quint,dmc-brainmap,abba,qupath,fiji,napari] "
-    "[--programs claude-code,codex,antigravity] "
-    "[--review MODEL|session|off] [--review-effort E] [--review-rounds N]",
+    "KEY=VALUE [KEY=VALUE ...], each VALUE JSON (a bare word is text; null gives a brain's "
+    "setting back to the project's). The project's: atlas, plane, thickness_um, interval_um, "
+    "pixel_size_um, tasks, instructions, exports, programs, and review "
+    '({"model": M, "effort": E, "rounds": N}, model "" the main session\'s; null: no review). '
+    "A brain's: atlas, plane, "
+    "thickness_um, interval_um, pixel_size_um, stain, registration, notes, cells; pixel_size_um "
+    "and cells also take a JSON file's path",
     "assign": "give a brain to an agent (made when new): assign BRAIN --agent NAME "
     "[--model M] [--effort E]",
     "prepare": "make or continue each brain's job folder from the project",
@@ -105,22 +106,7 @@ def _parser(command: str) -> argparse.ArgumentParser:
         p.add_argument("new")
     elif command == "set":
         p.add_argument("--brain")
-        p.add_argument("--atlas")
-        p.add_argument("--plane", choices=["coronal", "sagittal", "horizontal"])
-        p.add_argument("--thickness-um", type=float)
-        p.add_argument("--interval-um", type=float)
-        p.add_argument("--pixel-size-um")
-        p.add_argument("--stain")
-        p.add_argument("--registration")
-        p.add_argument("--notes")
-        p.add_argument("--cells")
-        p.add_argument("--tasks")
-        p.add_argument("--instructions")
-        p.add_argument("--exports")
-        p.add_argument("--programs")
-        p.add_argument("--review")
-        p.add_argument("--review-effort")
-        p.add_argument("--review-rounds", type=int)
+        p.add_argument("settings", nargs="+", metavar="KEY=VALUE")
     elif command == "launch":
         p.add_argument("--agent", default="")
     elif command == "assign":
@@ -146,92 +132,42 @@ def pixel_size_warnings(project: Project) -> list[str]:
     """One warning per brain whose files have no pixel size, saying what to ask."""
     return [
         f"brain {name}: {len(files)} of its files give no pixel size ({files[0]}, ...): ask the "
-        "person for the micrometres per pixel of the scans and set --pixel-size-um"
+        "person for the micrometres per pixel of the scans and set pixel_size_um"
         for name, files in projects.unknown_pixel_sizes(project).items()
     ]
 
 
 REVIEW_ROLE = "review"
-SHARED = ("atlas", "plane", "thickness_um", "interval_um", "pixel_size_um")
-BRAIN_ONLY = ("stain", "registration", "notes", "cells")
+JSON_FILE_SETTINGS = ("pixel_size_um", "cells")
+"""The settings whose value may be the path of a JSON file holding it."""
 
 
-def _listed(text: str) -> list[str]:
-    return [item.strip() for item in text.split(",") if item.strip()]
+def setting_value(key: str, text: str) -> object:
+    """The value ``set`` gives *key* from *text*: JSON, else the text itself; for
+    :data:`JSON_FILE_SETTINGS` also a JSON file's path (:func:`load_json_arg`)."""
+    if key in JSON_FILE_SETTINGS:
+        return load_json_arg(text, key)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
 
 
 def _set(project: Project, args: argparse.Namespace) -> Project:
-    """*project* with the settings ``set`` names: the project's, or with ``--brain`` that brain's.
-
-    ``--stain``, ``--registration``, ``--notes`` and ``--cells`` are a brain's only."""
-    shared = {key: getattr(args, key) for key in SHARED if getattr(args, key) is not None}
-    own: dict[str, Any] = {
-        key: getattr(args, key) for key in BRAIN_ONLY if getattr(args, key) is not None
-    }
-    if "cells" in own:
-        own["cells"] = load_json_arg(own["cells"], "--cells")
-    if "pixel_size_um" in shared:
-        shared["pixel_size_um"] = pixel_sizes(shared["pixel_size_um"], brain=bool(args.brain))
+    """*project* with the ``KEY=VALUE`` settings ``set`` names: the project's, or with
+    ``--brain`` that brain's; each checked as the project file checks it."""
+    settings: dict[str, object] = {}
+    for given in args.settings:
+        key, equals, text = given.partition("=")
+        if not equals or not key:
+            raise ValueError(f"set takes KEY=VALUE settings; got {given!r}")
+        settings[key] = setting_value(key, text)
     if args.brain:
-        project = projects.set_brain(project, args.brain, **shared, **own)
-    elif own:
-        raise ValueError(
-            "--stain, --registration, --notes and --cells are a brain's: add --brain NAME"
-        )
-    else:
-        project = projects.set_project(project, **shared)
-    asked: dict[str, Any] = {}
-    if args.tasks is not None:
-        asked["tasks"] = _listed(args.tasks)
-    if args.instructions is not None:
-        asked["instructions"] = args.instructions
-    if args.exports is not None:
-        asked["exports"] = _listed(args.exports)
-    if args.programs is not None:
-        asked["programs"] = _listed(args.programs)
-    review = _review(project, args)
-    if review is not project.review:
-        asked["review"] = review
-    return projects.set_project(project, **asked)
-
-
-REVIEW_OFF = "off"
-REVIEW_SESSION = "session"
-
-
-def _review(project: Project, args: argparse.Namespace) -> ProjectReview | None:
-    """The review ``set`` leaves: ``--review MODEL`` turns it on with that model (``session``:
-    the main session's own), ``off`` turns it off; ``--review-effort`` and ``--review-rounds``
-    change one that is on."""
-    held = project.review
-    if args.review == REVIEW_OFF:
-        if args.review_effort is not None or args.review_rounds is not None:
-            raise ValueError("--review off takes no --review-effort or --review-rounds")
-        return None
-    changes: dict[str, Any] = {}
-    if args.review is not None:
-        changes["model"] = "" if args.review == REVIEW_SESSION else args.review
-    if args.review_effort is not None:
-        changes["effort"] = args.review_effort
-    if args.review_rounds is not None:
-        changes["rounds"] = args.review_rounds
-    if not changes:
-        return held
-    if held is None and args.review is None:
-        raise ValueError("the review is off: turn it on with --review MODEL (or session)")
-    return ProjectReview.model_validate({**(held or ProjectReview()).model_dump(), **changes})
-
-
-def pixel_sizes(text: str, *, brain: bool) -> object:
-    """``--pixel-size-um``: one number, or JSON ``{file name: um}`` when a brain's files differ."""
-    try:
-        return float(text)
-    except ValueError:
-        if not brain:
-            raise ValueError(
-                "--pixel-size-um per file is a brain's: add --brain NAME, or give one number"
-            ) from None
-    return load_json_arg(text, "--pixel-size-um")
+        return projects.set_brain(project, args.brain, **settings)
+    brain_only = sorted(set(settings) & set(projects.BRAIN_FACTS) - set(projects.PROJECT_SETTINGS))
+    if brain_only:
+        raise ValueError(f"{', '.join(brain_only)}: a brain's setting; add --brain NAME")
+    return projects.set_project(project, **settings)
 
 
 def _assign(project: Project, args: argparse.Namespace) -> Project:

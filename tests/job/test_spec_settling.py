@@ -28,3 +28,17 @@ def test_a_registration_file_is_not_combined_with_what_it_supplies() -> None:
     with pytest.raises(ValueError, match="cannot be combined with"):
         JobSpec.make(".", registration=True, inputs={"positions": {"a.png": 1.0}})
     assert JobSpec.make(".", registration=True).tasks == ["nonlinear"]
+
+
+def test_an_old_job_file_opens_without_the_settings_that_are_gone() -> None:
+    old = {
+        "image_folder": ".",
+        "model": "gpt",
+        "preprocess": "auto",
+        "position": {"thickness_um": 40, "playbook": True, "notes": "start at the bulb"},
+        "transform": {"notes": "left is notched"},
+        "nonlinear": {"notes": ""},
+    }
+    opened = JobSpec.from_dict(old)
+    assert opened.position.thickness_um == 40
+    assert "nonlinear" not in opened.to_dict() and "notes" not in opened.to_dict()["position"]

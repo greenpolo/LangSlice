@@ -25,9 +25,15 @@ from langslice.core.workspace import ImageSettings
 
 Task = Literal["position", "transform", "nonlinear"]
 ImageResolution = Literal["low", "medium", "high", "auto"]
-RETIRED_SETTINGS = frozenset({"model", "reasoning", "debrief", "preprocess"})
-"""Settings an older ``job.json`` may hold that no longer exist: the built-in agent's and the
-choice of an enhanced opening image."""
+RETIRED_SETTINGS = frozenset({"model", "reasoning", "debrief", "preprocess", "nonlinear"})
+"""Settings an older ``job.json`` may hold that no longer exist: the built-in agent's, the
+choice of an enhanced opening image and the nonlinear task's notes."""
+RETIRED_TASK_SETTINGS: dict[str, frozenset[str]] = {
+    "position": frozenset({"playbook", "notes"}),
+    "transform": frozenset({"notes"}),
+}
+"""Settings of a task an older ``job.json`` may hold that no longer exist: the positioning
+playbook and each task's notes."""
 
 ALL_TASKS: tuple[Task, ...] = get_args(Task)
 
@@ -184,21 +190,6 @@ class PositionSpec(Strict):
             "centre the stack in the atlas"
         ),
     ] = None
-    playbook: Annotated[
-        bool,
-        Field(
-            description="Add optional positioning guidance: compare candidate planes "
-            "and regions, write supported placements, revisit uncertainty and "
-            "review the stack"
-        ),
-    ] = False
-    notes: Annotated[
-        str,
-        Field(
-            description="The user's notes for the position task, shown to the agent "
-            "with the task (one line each; PositionSpec.notes)"
-        ),
-    ] = ""
 
     @field_validator("start_mm")
     @classmethod
@@ -219,26 +210,6 @@ class TransformSpec(Strict):
         bool,
         Field(description="Let the agent set the cutting angles"),
     ] = False
-    notes: Annotated[
-        str,
-        Field(
-            description="The user's notes for the transform task, shown to the agent "
-            "with the task (one line each; TransformSpec.notes)"
-        ),
-    ] = ""
-
-
-class NonlinearSpec(Strict):
-    """Settings of the ``nonlinear`` task: a deformation per section on top of
-    its linear placement, fitted to the stain."""
-
-    notes: Annotated[
-        str,
-        Field(
-            description="The user's notes for the nonlinear task, shown to the agent "
-            "with the task (one line each; NonlinearSpec.notes)"
-        ),
-    ] = ""
 
 
 class Inputs(Strict):
@@ -383,7 +354,6 @@ class JobSpec(Strict):
     ] = None
     position: PositionSpec = Field(default_factory=PositionSpec)
     transform: TransformSpec = Field(default_factory=TransformSpec)
-    nonlinear: NonlinearSpec = Field(default_factory=NonlinearSpec)
     force_view: Annotated[
         bool,
         Field(
@@ -486,9 +456,16 @@ class JobSpec(Strict):
     def from_dict(cls, data: dict[str, Any]) -> JobSpec:
         """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence.
 
-        Settings that no longer exist (:data:`RETIRED_SETTINGS`), which older job folders still
-        hold, are read past."""
+        Settings that no longer exist (:data:`RETIRED_SETTINGS`, :data:`RETIRED_TASK_SETTINGS`),
+        which older job folders still hold, are read past."""
         kept = {key: value for key, value in data.items() if key not in RETIRED_SETTINGS}
+        for task, retired in RETIRED_TASK_SETTINGS.items():
+            held = kept.get(task)
+            if isinstance(held, dict):
+                task_settings = cast("dict[str, Any]", held)
+                kept[task] = {
+                    key: value for key, value in task_settings.items() if key not in retired
+                }
         try:
             return cls.model_validate(kept)
         except ValidationError as exc:

@@ -24,9 +24,9 @@ SCRIPT_PYTHON = (
 )
 SCRIPT_LIBRARY = (
     '- `langslice.open_job(r"{brain}")` opens a job in a script, every tool a method of '
-    "it. `{library_doc}` documents every class and function a script uses (the fits, the "
-    "other engines, masks and pieces), one line each: read it first, then "
-    "`help(name)` when you need a name's arguments. `{engines_doc}` says what each engine is "
+    "it. `help(langslice)` says where to find every class and function a script uses (the fits, "
+    "the other engines, masks and pieces), and `help(name)` gives a name's arguments; "
+    "`{brain_card}` ends with worked examples. `{engines_doc}` says what each engine is "
     "built for, what its paper and LangSlice's tests found it does well and badly, and how long "
     "it takes. The engines are optional: a fit you write yourself, in torch or any other "
     "package, is as much a route, and the atlas planes, the sampler and atlas images painted from "
@@ -71,10 +71,9 @@ BRAINS_ROLE = (
     'start_job(image_folder="<its folder>").'
 )
 OPENING_BRAIN = (
-    'Opening pictures of {name}: show_stack(brain="{name}", page=1) '
-    'through show_stack(brain="{name}", page={pages}).'
+    'Opening pictures of {name}: show_stack(brain="{name}", page=1) and the pages after it that '
+    "start_job names."
 )
-OPENING_BRAIN_PAGE = 'Opening pictures of {name}: show_stack(brain="{name}", page=1).'
 MCP_SERVED = (
     'Your MCP tools are {served}; pass brain="<name>" to every one but start_job. '
     "Every other tool named here is a method of a brain's job in your scripts "
@@ -118,12 +117,12 @@ NOTES_KEY = "notes"
 
 def folder_slots(own: str | Path, brain: str | Path) -> dict[str, str]:
     """The path slots of the paragraph on scripts, in this system's separators: ``brain`` a
-    brain's job folder, ``library_doc`` its LIBRARY.md, ``engines_doc`` its ENGINES.md, and the
+    brain's job folder, ``brain_card`` its AGENTS.md, ``engines_doc`` its ENGINES.md, and the
     agent's own folder *own*'s ``scripts``, ``scratch`` and ``card`` (AGENTS.md)."""
     folder = Path(own)
     return {
         "brain": str(brain),
-        "library_doc": str(Path(brain) / "LIBRARY.md"),
+        "brain_card": str(Path(brain) / "AGENTS.md"),
         "engines_doc": str(Path(brain) / "ENGINES.md"),
         "scripts": str(folder / "scripts"),
         "scratch": str(folder / "scratch"),
@@ -201,10 +200,10 @@ def read_notes(layout: JobLayout) -> str:
     return str(record.get(NOTES_KEY) or "")
 
 
-def opening_line(name: str, pages: int) -> str:
-    """Return the launch prompt's line on brain *name*'s opening: its ``show_stack`` pages."""
-    template = OPENING_BRAIN_PAGE if pages == 1 else OPENING_BRAIN
-    return template.format(name=name, pages=pages)
+def opening_line(name: str) -> str:
+    """Return the launch prompt's line on brain *name*'s opening: its ``show_stack`` pages, which
+    ``start_job``'s reply counts."""
+    return OPENING_BRAIN.format(name=name)
 
 
 def review_lines(name: str, layout: JobLayout, state: Stack) -> list[str]:

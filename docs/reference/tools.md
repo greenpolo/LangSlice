@@ -480,7 +480,7 @@ micrometres (the atlas's axis order), projected onto the section's atlas
 plane now, its distance off the plane listed as `off_plane_um`. They are
 saved as the same pairs a picture gives (picture 0), with the same bounds
 and off-atlas refusals, the nearest point inside given in atlas
-micrometres. Pair ids are never reused. A change of the
+micrometres. A change of the
 section's position or cutting angles keeps the pairs and marks their atlas
 endpoints stale.
 

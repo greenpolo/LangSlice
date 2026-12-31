@@ -838,31 +838,6 @@ class Section:
 
         return pieces_deformation(self, list(moves), note=note)
 
-    def region_at(
-        self,
-        xy: Any,
-        *,
-        grid: str = "file",
-    ) -> list[dict[str, Any] | None]:
-        """The atlas region under each section point *xy* (*grid* as
-        :meth:`to_atlas_um`) through the section's current registration:
-        ``{"id", "acronym", "name"}`` per point, None outside the atlas."""
-        ids = self._atlas_points(xy, grid)[1]
-        structures = self._at.run.workspace.atlas.structures
-        out: list[dict[str, Any] | None] = []
-        for value in ids.tolist():
-            if not value:
-                out.append(None)
-                continue
-            try:
-                entry = structures[int(value)]
-                out.append(
-                    {"id": int(value), "acronym": str(entry["acronym"]), "name": str(entry["name"])}
-                )
-            except KeyError:
-                out.append({"id": int(value), "acronym": None, "name": None})
-        return out
-
     @plain_numbers
     def placed_at(self, position_mm: float, *, digest: str | None = None) -> Registration:
         """The section at *position_mm* (atlas millimetres along the slicing

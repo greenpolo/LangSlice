@@ -126,9 +126,9 @@ def test_a_field_named_only_inside_another_word_is_not_documented() -> None:
     assert undocumented_fields((Held,)) == ["Held.id", "Held.side"]
 
 
-def test_one_opening_page_is_not_a_range() -> None:
-    assert "through" not in opening_line("F38", 1)
-    assert "page=3" in opening_line("F38", 3)
+def test_the_opening_line_leaves_the_page_count_to_start_job() -> None:
+    line = opening_line("F38")
+    assert 'show_stack(brain="F38", page=1)' in line and "start_job" in line
 
 
 def test_writing_only_cutting_angles_says_so(images: Path) -> None:

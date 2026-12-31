@@ -19,8 +19,9 @@ langslice job "D:/Exp12 cFos/brains/F38" python -c "import langslice; print(lang
 
 `FOLDER` can be the image folder or its job folder; `langslice project`
 makes the job folders, and a script makes one with `langslice.create_job`.
-The job folder holds the `AGENTS.md` reference card (`CLAUDE.md` imports it),
-`LIBRARY.md` and `ENGINES.md`.
+The job folder holds the `AGENTS.md` reference card (`CLAUDE.md` imports it:
+the job folder's files, its coordinates and worked examples of scripts) and
+`ENGINES.md`.
 
 | Command | What it does |
 |---|---|
@@ -43,13 +44,13 @@ envelope whose `result` is the project as it now stands, what keeps it from a
 run (`problems`), the brains no agent registers yet (`unassigned`) and each brain's
 files that give no pixel size (`pixel_size_unknown`: no setting gives one and the file's
 tags say none, as in every PNG and JPEG). `prepare` and `launch` warn about those:
-ask the user for the scans' micrometres per pixel and `set --pixel-size-um`.
+ask the user for the scans' micrometres per pixel and `set pixel_size_um=N`.
 
 ```bash
 langslice project "D:/Exp12 cFos" new
 langslice project "D:/Exp12 cFos" add D:/Imaging/slide01 D:/Imaging/slide02
 langslice project "D:/Exp12 cFos" rename F38_BDA F38
-langslice project "D:/Exp12 cFos" set --atlas whs_sd_rat_39um --thickness-um 40
+langslice project "D:/Exp12 cFos" set atlas=whs_sd_rat_39um thickness_um=40
 langslice project "D:/Exp12 cFos" assign F38 --agent agent-1
 langslice project "D:/Exp12 cFos" prepare
 ```
@@ -62,7 +63,7 @@ langslice project "D:/Exp12 cFos" prepare
 | `move IMAGE ... --to BRAIN` | Move images to a brain (made when new); a brain left empty is dropped |
 | `order BRAIN IMAGE ...` | Put a brain's images in order |
 | `rename OLD NEW` | Rename a brain |
-| `set [--brain NAME] ...` | The project's settings, or one brain's: `--atlas`, `--plane`, `--thickness-um`, `--interval-um`, `--pixel-size-um` (for a brain whose files differ, JSON `{file name: um}`, inline or a file's path); a brain's `--stain`, `--registration FILE`, `--notes`; the project's `--tasks`, `--instructions`, `--exports`, `--programs` (the programs the person runs agents in, of `claude-code`, `codex` and `antigravity`, whose models the window offers) and the fresh-eyes review: `--review MODEL` turns it on (`session`: the main session's model), `--review off` turns it off, `--review-effort` and `--review-rounds` change it |
+| `set [--brain NAME] KEY=VALUE ...` | The project's settings, or one brain's, each value JSON (a bare word is text; `null` gives a brain's setting back to the project's) and checked as the project file is: `atlas`, `plane`, `thickness_um`, `interval_um`, `pixel_size_um` (for a brain whose files differ, JSON `{file name: um}`, inline or a file's path); a brain's `stain`, `registration` (a file), `notes`, `cells` (JSON, inline or a file's path); the project's `tasks`, `instructions`, `exports`, `programs` (lists, such as `'programs=["codex"]'`: the programs the person runs agents in, of `claude-code`, `codex` and `antigravity`, whose models the window offers) and the fresh-eyes `review`: `'review={"model": "sonnet", "effort": "low", "rounds": 2}'` turns it on (model `""`: the main session's model), `review=null` turns it off |
 | `assign BRAIN --agent NAME [--model M] [--effort E]` | Give a brain to an agent (made when new) |
 | `prepare` | Make or continue each brain's job folder (`brains/<brain>/`) from the project; a job made from other settings (a pixel size set after an earlier `prepare`) is remade while it holds no registration (`remade`), and refused once it does |
 
@@ -91,10 +92,9 @@ It is one line naming the job folder and `start_job`, then the job statement
 worded for MCP, with a paragraph on scripts after the opening's: the interpreter of
 the job's own Python environment (`launch` makes `env/` when it is missing),
 the command that installs a package into it, how a script opens the job
-(`langslice.open_job`: every tool as a method), that the job folder's
-`LIBRARY.md` documents every class and function a script uses (the engines,
-searches, masks and pieces are named there, not in the prompt), that its
-`ENGINES.md` says what each engine is for and what its paper and LangSlice's tests
+(`langslice.open_job`: every tool as a method), that `help(langslice)` says
+where to find every class and function a script uses and that the job folder's
+`AGENTS.md` ends with worked examples, that its `ENGINES.md` says what each engine is for and what its paper and LangSlice's tests
 found, the
 registrations `job.section(name)` makes and `job.write` writes, that the tools and
 the scripts see each other's writes, that pictures are files, that a long

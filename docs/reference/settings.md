@@ -36,9 +36,8 @@ the job over and discards its work.
 | [`plane`](#plane) | `coronal` | Cutting plane |
 | [`tasks`](#tasks) | all three, minus what `inputs` settles | What the agent does |
 | [`inputs`](#inputs) | none | What is already known per section |
-| [`position.*`](#position-settings) | | Section thickness, interval and start, guidance, notes |
-| [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, notes |
-| [`nonlinear.*`](#nonlinear-settings) | | Notes |
+| [`position.*`](#position-settings) | | Section thickness, interval and start |
+| [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles |
 | [`facts`](#facts) | none | Free-text facts for the agent |
 | [`image_resolution`, `force_view`](#pictures) | `auto`, off | The pictures the agent is shown |
 | [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
@@ -199,8 +198,6 @@ given: we checked it on the slides.").
 | `position.thickness_um` | not supplied | Section thickness, a whole number of µm. |
 | `position.interval_um` | not supplied | Distance between consecutive sections in the stack, a whole number of µm; also the spacing of the sections' initial positions. |
 | `position.start_mm` | centred | The first section's initial position along the cutting axis, in atlas mm from the volume's origin edge. |
-| `position.playbook` | off | Adds positioning guidance to the job statement: compare candidate planes and regions, write supported placements, revisit uncertainty, review the stack. |
-| `position.notes` | empty | Your notes for this task, shown to the agent with it. |
 
 Every section starts at an initial position, as ABBA places a new stack: the
 first at `start_mm`, each next one (in the stack's order) `interval_um`
@@ -219,19 +216,9 @@ its notes.
 |---|---|---|
 | `transform.hemisphere_cue` | empty | What marks a hemisphere in these sections (a notch, an injection), shown where the agent may mirror sections. |
 | `transform.angles` | off | Lets the agent set the stack's cutting angles when Positioning is off (`job.write([], angles=...)` only). |
-| `transform.notes` | empty | Your notes for this task. |
 
 Give a hemisphere cue whenever the sections carry one: without a visible
 mark, a mirrored section can be told only from an oblique cutting angle.
-
-### `nonlinear` settings
-
-| Key | Default | What it does |
-|---|---|---|
-| `nonlinear.notes` | empty | Your notes for this task. |
-
-The agent gives a section a deformation where it improves on the linear
-placement.
 
 ## Pictures
 
@@ -256,7 +243,7 @@ names another section image, is the file as read, in gray.
 ## Notes
 
 `notes` in `job.json` sits beside the spec rather than in it: your notes for
-the job (a project brain's `--notes`), given to the registration agent by
+the job (a project brain's `notes`), given to the registration agent by
 every door.
 
 ## The machine

@@ -30,8 +30,8 @@ Rules for a main session that sets up a registration (the connectors'
 - Never register sections yourself. Read or build the project, launch one
   registration agent per agent of the project, check the result.
 - Put what the user says about one brain in its notes (`set --brain NAME
-  --notes`) and what holds for every brain in the instructions (`set
-  --instructions`). Pass each agent's prompt (`langslice project FOLDER
+  notes=TEXT`) and what holds for every brain in the instructions (`set
+  instructions=TEXT`). Pass each agent's prompt (`langslice project FOLDER
   launch`, `result.agents`) to its registration agent unchanged.
 - Run `launch` again for every launch; it reflects the brains as they stand.
 - Check the result by looking at the saved pictures, not only the agent's

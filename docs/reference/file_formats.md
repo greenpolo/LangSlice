@@ -283,7 +283,7 @@ version and runtime under `meta` and as the step's `settings`, and the method's 
 numbers. A transform a script wrote has the `kind` `script`
 (and its `note`; from `section.registration_from`, under `fit` in `state.json`,
 the method's name, version, runtime and plain parameters (numbers, words and flat
-lists; not Elastix's parameter maps) and the call's settings).
+lists; not Elastix's parameter maps)).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 

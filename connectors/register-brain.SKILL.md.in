@@ -50,7 +50,7 @@ window to look.
   and no project: find the images (look in the folders they name or
   describe; ask where they are only when you cannot find them), make the
   project in the experiment's own folder unless they name another (`new`),
-  `set --programs {program}` (the window then offers this program's models
+  `set 'programs=["{program}"]'` (the window then offers this program's models
   for each agent), `add` the images or folders (without `--brain` they
   are grouped into proposed brains by the name before the section number,
   else by folder). Slide files that hold several sections (`.czi`, `.nd2`,
@@ -70,29 +70,29 @@ messages, the files' tags and sizes, files beside the images (a metadata
 sheet, a microscope's export, a dataset's description) and, for public data,
 its source's records. Ask, in one message, only what that does not answer:
 
-1. **Section thickness**, in um (`set --thickness-um`).
+1. **Section thickness**, in um (`set thickness_um=N`).
 2. **Section interval**: the distance from one section to the next, in um, or
    which sections of the series were imaged, such as every sixth
-   (`set --interval-um`).
-3. **The experiment**: species and strain (the atlas: `set --atlas`), the stain
-   or label (`set --brain NAME --stain`), the regions the study cares about,
+   (`set interval_um=N`).
+3. **The experiment**: species and strain (the atlas: `set atlas=NAME`), the stain
+   or label (`set --brain NAME stain=TEXT`), the regions the study cares about,
    whether the sections carry a hemisphere marking, and anything wrong with a
    brain (a tear, lost tissue, sections out of order: `set --brain NAME
-   --notes`), and its cell maps if a segmentation found its cells
-   (`set --brain NAME --cells JSON`, a list of channels like the job's
-   `--cells`; the window adds a cell map as its file alone, so what the
+   notes=TEXT`), and its cell maps if a segmentation found its cells
+   (`set --brain NAME cells=JSON`, a list of channels like the job's
+   `inputs.cells`; the window adds a cell map as its file alone, so what the
    brain's notes say about it, such as what it marks or its units, goes into
    its channel). What applies to the whole experiment goes into
-   `set --instructions`, the user's text to the agents.
+   `set instructions=TEXT`, the user's text to the agents.
 4. **Full or partial registration**: all three steps (the default), or only
-   some (`set --tasks`), or an existing registration kept for a brain
-   (`set --brain NAME --registration FILE`: QuickNII or VisuAlign JSON/XML,
-   DeepSlice CSV/JSON/XML, or a LangSlice `registration.json`).
+   some (`set 'tasks=["position", "transform"]'`), or an existing registration kept for a brain
+   (`set --brain NAME registration=FILE`: the QuickNII, VisuAlign or
+   DeepSlice JSON).
 
 5. **Pixel size**, the micrometres per pixel of the scans, for every file in
-   `pixel_size_unknown` (`set --pixel-size-um`; per file with `--brain` when
-   a brain's files differ). Files whose tags give it are not listed; PNG and
-   JPEG files never give it. An image saved smaller than the scan has the
+   `pixel_size_unknown` (`set pixel_size_um=N`; per file with `--brain`, JSON
+   `{{file name: um}}`, when a brain's files differ). Files whose tags give it
+   are not listed; PNG and JPEG files never give it. An image saved smaller than the scan has the
    scan's size times the shrink: say the number you will set and how you got
    it. Launch nothing while a file is listed.
 
@@ -206,10 +206,10 @@ which sections kept it and which went back.
 ## 4. Import and export with other software
 
 Starting a brain from another program's registration is `set --brain NAME
---registration FILE` (step 1).
+registration=FILE` (step 1).
 
 When the project's `exports` (`quint`, `dmc-brainmap`, `abba`, `qupath`, `fiji`, `napari`, set with
-`set --exports`) or the user's message name software
+`set 'exports=[...]'`) or the user's message name software
 they will use the results in, prepare the results for it once a brain is
 submitted and you have checked it (step 3), without asking again, then tell
 the user which files to open and where they are. An
@@ -258,13 +258,14 @@ export writes the brain as it stands: after a correction, export again.
   and run it with `langslice job BRAIN_FOLDER python scripts/export_abba.py
   BRAIN_FOLDER`. It writes `exports/<brain>.abba`, which ABBA opens with
   **File ‣ Load State** on the Allen Brain Adult Mouse Brain CCF 2017 atlas,
-  coronal; `exports/abba_export.json` names any section left out and why.
+  coronal; the printed result names any section left out and why
+  (`skipped`).
   The user can also choose **Export ‣ ABBA project (.abba)** in the
   LangSlice window. Never import `quicknii.json` into ABBA: ABBA misreads
   its image sizes and cutting angles, and the sections land millimetres off
   and out of order. To start a brain from an ABBA registration, export it from
   ABBA (QuickNII dataset, or the registration file) and give it to `set
-  --brain NAME --registration FILE` (step 1).
+  --brain NAME registration=FILE` (step 1).
 
 - **QuPath.** Write each section's atlas regions into a QuPath project as
   ABBA does, for QuPath's ABBA extension.
