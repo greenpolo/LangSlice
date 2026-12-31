@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from roifile import ROI_OPTIONS, ROI_TYPE, ImagejRoi
 
+from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.job.exports.outlines import (
     Polygon,
     RegionOutline,
@@ -94,7 +95,7 @@ def region_roi(region: RegionOutline) -> ImagejRoi:
             ("parent_id", region.parent_id),
             ("acronym", region.acronym),
             ("name", region.name),
-            ("hemisphere", region.side),
+            ("hemisphere", region.side and SIDE_NAMES[region.side]),
         )
     )
     return roi

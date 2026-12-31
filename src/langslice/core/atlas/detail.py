@@ -5,21 +5,21 @@ A detail level draws every region as its ancestor at one ontology depth, so the 
 show the brain's divisions and the finest every region. The run viewer and the window's Review
 tab store a ring as its first point and then each point's step from the one before, in whole
 units of :data:`RING_UNIT_PX` display pixels (a ring of small integers deflates to about a
-quarter of its decimal coordinates).
+quarter of its decimal coordinates). An export names a hemisphere as QuPath and ABBA do,
+``Left`` or ``Right`` (:data:`SIDE_NAMES`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Literal
 
 import numpy as np
 
 from langslice.core.atlas.ontology import Ontology
+from langslice.core.atlas.regions import Hemisphere
 
-Side = Literal["Left", "Right"]
-SIDES: tuple[Side, Side] = ("Left", "Right")
+SIDE_NAMES: dict[Hemisphere, str] = {"left": "Left", "right": "Right"}
 RING_UNIT_PX = 0.25
 
 

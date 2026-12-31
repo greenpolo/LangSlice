@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.maps.section_maps import section_frame
 from langslice.job.converting import converted_from
@@ -125,7 +126,7 @@ def region_rois(outlines: SectionOutlines) -> list[ImagejRoi]:
         for region in outlines.walk()
     ]
     rois += [
-        outline_roi(polygons, side, HEMISPHERE_COLOUR)
+        outline_roi(polygons, SIDE_NAMES[side], HEMISPHERE_COLOUR)
         for side, polygons in outlines.hemispheres.items()
         if polygons
     ]

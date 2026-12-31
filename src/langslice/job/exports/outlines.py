@@ -33,9 +33,10 @@ import cv2
 import numpy as np
 from scipy import ndimage
 
-from langslice.core.atlas.detail import RING_UNIT_PX, SIDES, DetailLevel, Side, at_depth
+from langslice.core.atlas.detail import RING_UNIT_PX, SIDE_NAMES, DetailLevel, at_depth
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.atlas.planes import left_of_voxels
+from langslice.core.atlas.regions import HEMISPHERES, LEFT, Hemisphere
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import GridSampler, section_frame, section_labels
 from langslice.core.sections.reading import working_size
@@ -129,7 +130,7 @@ class RegionOutline:
     parent_id: int
     acronym: str
     name: str
-    side: Side | None
+    side: Hemisphere | None
     colour: tuple[int, int, int]
     polygons: list[Polygon]
     children: list[RegionOutline] = field(default_factory=list)
@@ -137,7 +138,7 @@ class RegionOutline:
     @property
     def label(self) -> str:
         """``<side>: <acronym>``, as QuPath shows the region's class."""
-        return f"{self.side or ''}: {self.acronym}"
+        return f"{SIDE_NAMES[self.side] if self.side else ''}: {self.acronym}"
 
     def walk(self) -> list[RegionOutline]:
         """This region, then each subregion's walk, in order."""
@@ -157,7 +158,7 @@ class SectionOutlines:
     section_id: str
     file_size: tuple[int, int]
     regions: list[RegionOutline]
-    hemispheres: dict[Side, list[Polygon]] = field(default_factory=dict)
+    hemispheres: dict[Hemisphere, list[Polygon]] = field(default_factory=dict)
 
     def walk(self) -> list[RegionOutline]:
         """Every region, each before its subregions."""
@@ -204,7 +205,7 @@ def rings(
 
 def _hemispheres(
     labels: np.ndarray, left: np.ndarray, scale: tuple[float, float]
-) -> dict[Side, list[Polygon]]:
+) -> dict[Hemisphere, list[Polygon]]:
     """Each hemisphere's outline over the whole grid: a pixel inside the atlas on its own side,
     every other pixel on the side of the nearest pixel inside."""
     inside = labels > 0
@@ -213,11 +214,11 @@ def _hemispheres(
     nearest = ndimage.distance_transform_edt(~inside, return_distances=False, return_indices=True)
     rows, cols = np.asarray(nearest)
     on_left = left[rows, cols]
-    return {"Left": rings(on_left, scale), "Right": rings(~on_left, scale)}
+    return {"left": rings(on_left, scale), "right": rings(~on_left, scale)}
 
 
 def _region_outlines(
-    ontology: Ontology, labels: np.ndarray, side: Side | None, scale: tuple[float, float]
+    ontology: Ontology, labels: np.ndarray, side: Hemisphere | None, scale: tuple[float, float]
 ) -> list[RegionOutline]:
     """The regions of *labels* (0 where the side's pixels are not) with every region above
     them, each traced over its own pixels and its subregions', the top regions first."""
@@ -272,8 +273,8 @@ def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> S
             hemispheres=_hemispheres(labels, left, scale),
         )
     regions: list[RegionOutline] = []
-    for side in SIDES:
-        on_side = left if side == "Left" else ~left
+    for side in HEMISPHERES:
+        on_side = left if side == LEFT else ~left
         regions += _region_outlines(ontology, np.where(on_side, labels, 0), side, scale)
     return SectionOutlines(section_id=record.id, file_size=frame.file_size, regions=regions)
 

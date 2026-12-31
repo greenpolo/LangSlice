@@ -39,7 +39,7 @@ import cv2
 import numpy as np
 
 import langslice
-from langslice.core.atlas.detail import SIDES
+from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import section_frame, section_labels
@@ -339,7 +339,7 @@ def _image_label(placed: Placed, numbered: RegionValues) -> dict[str, Any]:
                 "id": int(region),
                 "acronym": ontology.acronym.get(int(region), str(region)),
                 "name": ontology.name.get(int(region), ""),
-                "hemisphere": SIDES[0] if on_left else SIDES[1],
+                "hemisphere": SIDE_NAMES["left" if on_left else "right"],
             }
         )
     return {
