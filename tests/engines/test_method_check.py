@@ -3,6 +3,7 @@ method is, instead of failing every candidate with an ``AttributeError``."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -28,6 +29,5 @@ def test_a_method_without_register_is_refused_before_any_fit(method: Any, words:
     with slab_job() as job:
         section = job.section(FIRST)
         for call in (engines.register, engines.estimate):
-            with pytest.raises(RefusedError) as refused:
+            with pytest.raises(RefusedError, match=re.escape(words)):
                 call(section, method)
-            assert words in str(refused.value)

@@ -48,11 +48,8 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         vs, vl = atlas.regions("VS").entries[0].root, atlas.regions("VL").entries[0].root
         assert vs in atlas.tree.children(root.entries[0].root)
         assert atlas.tree.ancestors(vl) == (vs, root.entries[0].root)
-        labels = np.array([[0, int(vl)]])
-        assert atlas.regions(["VS", "VL"]).member_of(labels).tolist() == [[0, 2]]
-        with pytest.raises(RefusedError) as bad_structure:
+        with pytest.raises(RefusedError, match="CTX"):
             atlas.regions("ctz")
-        assert "CTX" in str(bad_structure.value)
         assert found.names == ("CTX", "CTXpl", "CTXsp")
         assert section.image_names and section.raster().array.ndim == 3
         assert np.array_equal(

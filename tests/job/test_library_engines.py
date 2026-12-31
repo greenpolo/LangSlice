@@ -125,9 +125,8 @@ def test_spomialign_gives_transforms_without_writing() -> None:
         for registration in made:
             assert mean_error_px(registration.map, truth, inside[registration.id]) < 1.5
         assert all(miss.refusal.message for miss in made.failed)
-        with pytest.raises(RefusedError) as both:
+        with pytest.raises(RefusedError, match="both"):
             engines.spomialign(job.section(SECTION), fit="both")
-        assert "both" in str(both.value)
 
 
 @pytest.mark.slow

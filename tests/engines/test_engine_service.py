@@ -83,9 +83,8 @@ def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
     there = executor.run(os.getpid)
     assert there != os.getpid()
     assert executor.run(os.getpid) == there
-    with pytest.raises(RefusedError) as raised:
+    with pytest.raises(RefusedError, match="initial_transform"):
         executor.run(check_matching, "none", None, 1)
-    assert "initial_transform" in raised.value.message
     assert (running_service / f"address-{build()}.json").exists()
     with slots.turn("cpu", 1):
         assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == {"cpu"}

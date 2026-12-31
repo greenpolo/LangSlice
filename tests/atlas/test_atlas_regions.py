@@ -24,7 +24,6 @@ from langslice.core.atlas.regions import (
     sides_for,
     split_side,
     structure_acronyms,
-    ventricle_ids,
 )
 from langslice.core.refusal import RefusedError
 from tests.allen_slab import CTX, STR, VL, VS, AllenSlab, ids_of
@@ -42,7 +41,6 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     assert regions.sides == (None, "right", None)
     assert isinstance(regions.entries[0].ids, np.ndarray)
     assert regions.entries[0].ids.dtype == np.int64 and regions.entries[0].ids.ndim == 1
-    assert regions.entries[0].ids.tolist() == sorted(ventricle_ids(ATLAS))
     cortex, striatum, ventricles = (set(ids_of(name).tolist()) for name in ("CTX", "STR", "VS"))
     assert regions.entries[1].ids.tolist() == sorted(cortex) and regions.entries[1].root == CTX
     assert isinstance(regions.ids, np.ndarray) and regions.ids.dtype == np.int64
@@ -57,8 +55,7 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     assert len(empty) == 0 and empty.ids.size == 0 and empty.ids.dtype == np.int64
     assert empty.masks(np.array([0, CTX])).shape == (0, 2)
     assert structure_acronyms(ATLAS, [VL, 999]) == {VL: "VL", 999: "999"}
-    assert regions.member_of(np.array([0, CTX, STR, VL])).tolist() == [0, 2, 3, 1]
-    with pytest.raises(RefusedError) as missing:
+    with pytest.raises(RefusedError, match="Unknown atlas structures") as missing:
         RegionSet.of(ATLAS, ["CTX", "CTZ", "12345:left"])
     assert "Unknown atlas structures: CTZ, 12345" in str(missing.value)
     assert "Closest structures:" in str(missing.value) and "CTX" in str(missing.value)
@@ -108,9 +105,8 @@ def test_a_pictures_halves_follow_the_placement() -> None:
     across = np.nonzero(shown_left.any(axis=0))[0], np.nonzero(shown_right.any(axis=0))[0]
     assert across[0].mean() < across[1].mean() and not (shown_left & shown_right).any()
     assert np.array_equal(restrict(brain, None, None), brain)
-    with pytest.raises(RefusedError) as unturned:
+    with pytest.raises(RefusedError, match="shown_top"):
         restrict(brain, "shown_left", turned)
-    assert "shown_top" in str(unturned.value)
     with pytest.raises(ValueError, match="placement"):
         restrict(brain, "shown_left", plane_sides(TILTED))
     with pytest.raises(ValueError, match="picture"):

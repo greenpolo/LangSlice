@@ -25,7 +25,6 @@ SIDES: tuple[Side, ...] = (*HEMISPHERES, *SHOWN_LEFT_RIGHT, *SHOWN_TOP_BOTTOM)
 UNSIDED_PLANE = "sagittal"
 DIAGONAL_TOLERANCE = 1e-6
 SEPARATOR = ":"
-VENTRICLE_ACRONYMS = ("VS",)
 
 
 def split_side(entry: str | int) -> tuple[str, Side | None]:
@@ -298,29 +297,6 @@ class RegionSet:
     ) -> PlaneSides | None:
         """The sides of one plane these entries need (:func:`sides_for`)."""
         return sides_for(self.names, planes, native_to_display)
-
-    def member_of(self, labels: np.ndarray) -> np.ndarray:
-        """*labels* (label ids, any shape) as the number of the member that holds
-        each (1 for the first entry, 0 where none does), the most specific one
-        (fewest ids) when several do. Sides are not applied: mask a side
-        afterwards.
-        """
-        held = np.asarray(labels)
-        found, back = np.unique(held, return_inverse=True)
-        out = np.zeros(found.shape, dtype=np.int64)
-        taken = np.zeros(found.shape, dtype=bool)
-        for k in sorted(range(len(self.entries)), key=lambda k: len(self.entries[k].ids)):
-            inside = np.isin(found, self.entries[k].ids) & ~taken
-            out[inside] = k + 1
-            taken |= inside
-        return out[back].reshape(held.shape)
-
-
-def ventricle_ids(atlas: Any) -> frozenset[int]:
-    """The ventricular system (``VS`` and descendants); empty when the atlas has no ``VS``."""
-    tree = ontology_of(atlas)
-    roots = [sid for sid, acronym in tree.acronym.items() if acronym in VENTRICLE_ACRONYMS]
-    return frozenset(int(sid) for sid in tree.with_descendants(roots))
 
 
 def structure_acronyms(atlas: Any, ids: Iterable[int]) -> dict[int, str]:

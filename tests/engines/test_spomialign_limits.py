@@ -111,8 +111,7 @@ def test_a_warp_from_the_linear_placement_replaces_the_one_held(
 
 def test_spomialign_refuses_an_unknown_start_or_limit() -> None:
     with slab_job(positions=POSITIONS) as job:
-        with pytest.raises(RefusedError) as start:
+        with pytest.raises(RefusedError, match="identity"):
             engines.spomialign(job.section(FIRST), fit="warp", initial_transform="identity")
-        assert "identity" in str(start.value)
         with pytest.raises(RefusedError, match="max_match_shift_um is above 0"):
             engines.spomialign(job.section(FIRST), fit="warp", max_match_shift_um=0)

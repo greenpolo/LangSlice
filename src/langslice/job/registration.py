@@ -19,7 +19,7 @@ import numpy as np
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.jsonable import to_jsonable
-from langslice.core.refusal import RefusedError
+from langslice.core.refusal import RefusedError, refusal_from
 from langslice.core.stack.affine import (
     Calibration,
     PhysicalAffine,
@@ -734,7 +734,7 @@ def _failure_kept(failure: Failed) -> dict[str, Any]:
 
 def _failure_read(item: dict[str, Any]) -> Failed:
     angles = item["angles"]
-    refusal = RefusedError(status=item["status"], **dict(item["facts"]))
+    refusal = refusal_from(item["status"], dict(item["facts"]))
     return Failed(
         str(item["section"]),
         item["position_mm"],
