@@ -4,8 +4,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from langslice.core.refusal import RefusedError
 from langslice.job.changing.positions import order_by_position
@@ -18,12 +19,30 @@ if TYPE_CHECKING:
     from langslice.job.job import Job
 
 
-def put_back(job: Job, snapshot_path: str | Path, sections: Sequence[str]) -> list[dict[str, Any]]:
+@dataclass(frozen=True)
+class PutBack:
+    """A section put back as the snapshot held it; *unchanged* when it already was."""
+
+    id: str
+    unchanged: bool = False
+
+
+@dataclass(frozen=True)
+class NotPutBack:
+    """A section left as it stands, and why."""
+
+    id: str
+    refusal: RefusedError
+
+
+def put_back(
+    job: Job, snapshot_path: str | Path, sections: Sequence[str]
+) -> list[PutBack | NotPutBack]:
     """Put each of *sections* back as the snapshot at *snapshot_path* held it (position, cutting
     angles, orientation, transform and deformation) as ONE write; the stack then runs in the
-    order of the positions. One reply row per section; a section the snapshot does not hold,
-    or whose deformation is no longer in the job folder, is its own row and the others are
-    written. Refused, nothing written: no section, one named twice, or no such section.
+    order of the positions. One row per section; a section the snapshot does not hold, or
+    whose deformation is no longer in the job folder, is a :class:`NotPutBack` and the others
+    are written. Refused, nothing written: no section, one named twice, or no such section.
     """
     if not sections:
         raise RefusedError("Name the sections to put back.")
@@ -35,14 +54,14 @@ def put_back(job: Job, snapshot_path: str | Path, sections: Sequence[str]) -> li
         if doubled:
             raise RefusedError(duplicate_ids=doubled, message="Name each section once.")
         before = job.snapshot()
-        rows: list[dict[str, Any]] = []
+        rows: list[PutBack | NotPutBack] = []
         written = False
         try:
             for record in named:
                 try:
                     held = _held(job, record.id, snapshot.by_id(record.id))
                 except RefusedError as refusal:
-                    rows.append(refusal.payload(section_id=record.id))
+                    rows.append(NotPutBack(record.id, refusal))
                     continue
                 fields = placement(held)
                 changed = placement(record) != fields
@@ -51,9 +70,7 @@ def put_back(job: Job, snapshot_path: str | Path, sections: Sequence[str]) -> li
                     for name in type(record).model_fields:
                         setattr(record, name, getattr(restored, name))
                 written = written or changed
-                rows.append(
-                    {"id": record.id, "status": "ok"} | ({} if changed else {"unchanged": True})
-                )
+                rows.append(PutBack(record.id, unchanged=not changed))
             if written:
                 order_by_position(job)
         except BaseException:

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.cli.job.envelope import Artifact, Envelope, JobParser, Ok, failure
 from langslice.core.refusal import RefusedError
+from langslice.job.changing.put_back import NotPutBack, PutBack
 from langslice.job.changing.put_back import put_back as put_sections_back
 from langslice.job.looking.compare import blind_pairs, save_snapshot
 from langslice.verbs.descriptions.review import judge_prompt
@@ -58,9 +59,17 @@ def put_back(opened: Opened, rest: list[str]) -> Envelope:
     parser.add_argument("snapshot")
     parser.add_argument("sections", nargs="+")
     args = parser.parse_args(rest)
-    rows = put_sections_back(opened.job, args.snapshot, args.sections)
-    failed = [row for row in rows if row.get("status") != "ok"]
-    warnings = [f"{row['id']}: {row.get('message') or row.get('error')}" for row in failed]
+    rows: list[dict[str, object]] = []
+    warnings: list[str] = []
+    for row in put_sections_back(opened.job, args.snapshot, args.sections):
+        match row:
+            case PutBack(id=section, unchanged=False):
+                rows.append({"id": section, "status": "ok"})
+            case PutBack(id=section):
+                rows.append({"id": section, "status": "ok", "unchanged": True})
+            case NotPutBack(id=section, refusal=refusal):
+                rows.append(refusal.payload(section_id=section))
+                warnings.append(f"{section}: {refusal.message}")
     return Ok(result={"results": rows}, warnings=tuple(warnings))
 
 

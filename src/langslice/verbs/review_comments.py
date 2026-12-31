@@ -8,7 +8,7 @@ from typing import cast
 from PIL import Image
 
 from langslice.core.jsonable import Json, JsonObject
-from langslice.job.looking.review import OPEN, ReviewRow, review_pictures
+from langslice.job.looking.review import ReviewRow, review_pictures
 from langslice.job.run import Run, pictured
 
 
@@ -22,7 +22,7 @@ def review_comments(run: Run) -> dict[str, Json | list[Image.Image]]:
       fields) and the pictures.
     """
     reviewed = review_pictures(run.job, run.workspace)
-    count = sum(1 for row in reviewed.rows if row.state == OPEN)
+    count = sum(1 for row in reviewed.rows if row.state == "open")
     reply: dict[str, Json | list[Image.Image]] = {
         "status": "ok",
         "open": count,

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import langslice
-from langslice.job.changing.put_back import put_back
+from langslice.job.changing.put_back import PutBack, put_back
 from langslice.job.looking.compare import save_snapshot
 from langslice.verbs.handle import opened_behind
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, place_affine, slab_job
@@ -43,7 +43,7 @@ def test_a_replaced_deformation_is_deleted_unless_a_review_snapshot_names_it() -
         third = bend(job, 1.5)
         assert first.is_dir() and not second.exists() and third.is_dir()
         rows = put_back(opened_behind(job).job, snapshot, [SECTION])
-        assert rows == [{"id": SECTION, "status": "ok"}]
+        assert rows == [PutBack(SECTION)]
         held = job.section(SECTION).deformation
         assert held is not None and Path(job.folder, held.record) == first
         assert not third.exists()
