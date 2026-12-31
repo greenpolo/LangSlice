@@ -7,12 +7,11 @@ import logging
 import re
 import sys
 import threading
-import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal
 
 import numpy as np
 
@@ -35,15 +34,11 @@ from langslice.runtime.slots import turn
 
 logger = logging.getLogger(__name__)
 
-_R = TypeVar("_R")
-
 ParameterValue = str | int | float | bool | Sequence[str | int | float | bool]
-"""One entry of Elastix's parameter map as a caller gives it: a value, or one per resolution
-or metric."""
+"""One entry of Elastix's parameter map: a value, or one per resolution or metric."""
 
 ParameterMap = dict[str, tuple[str, ...]]
-"""Elastix's parameter map entries, as its ``ParameterObject`` holds them."""
-
+Kind = Literal["affine", "bspline"]
 ElastixTransform = Literal["affine", "similarity", "rigid"]
 
 METRIC_NAMES: dict[Metric, str] = {
@@ -51,69 +46,32 @@ METRIC_NAMES: dict[Metric, str] = {
     "local_correlation": "AdvancedNormalizedCorrelation",
     "mean_squares": "AdvancedMeanSquares",
 }
-"""LangSlice's metric names as Elastix's; another of Elastix's goes in ``parameters``."""
-
 TRANSFORM_NAMES: dict[ElastixTransform, str] = {
     "affine": "AffineTransform",
     "similarity": "SimilarityTransform",
     "rigid": "EulerTransform",
 }
-
-BENDING_ENERGY = "TransformBendingEnergyPenalty"
 PER_IMAGE_PAIR = ("FixedImagePyramid", "MovingImagePyramid", "Interpolator")
 """The entries Elastix's default map holds once and a fit of several image pairs repeats."""
 
 ELASTIX_WORKERS = "elastix"
+WORKER_GIB = 0.3
+"""What a worker holds with ITK loaded: a call fits in as many as the free memory holds."""
 
+ITK_MODULES = (
+    ("itk.elxParameterObjectPython", "elastixParameterObject"),
+    ("itk.itkElastixRegistrationMethodPython", "itkElastixRegistrationMethodIF2IF2"),
+    ("itk.itkTransformixFilterPython", "itkTransformixFilterIF2"),
+)
+"""Elastix's 2-D float32 classes in submodules that load 3 ITK modules, not ``itk``'s thirty."""
 
-@dataclass(frozen=True)
-class _Workers:
-    """Elastix's worker processes: one for each ``FIT.threads`` of the machine's cores, kept by
-    the calling process. A worker holds about *gib* GiB once it has loaded ITK, so a call fits
-    its sections in the first and in as many more as have that much memory free when it
-    starts."""
-
-    gib: float = 0.3
-
-
-WORKERS = _Workers()
-
-
-@dataclass(frozen=True)
-class _Wrapping:
-    """Where itk-elastix holds what this engine uses, each a submodule of ``itk`` and its class
-    for 2-D ``float32`` images, and the attributes of ``itk`` it uses beside them.
-    ``itk.ElastixRegistrationMethod`` is the same registration class, but reaching it through
-    ``itk`` first loads the thirty ITK modules that Elastix's wrapping names, most of which no
-    fit uses; the submodules load ITK's common, mesh and transform modules alone.
-
-    *conversions* are the flags of ``itk.support.helpers`` that say PyTorch and xarray are
-    installed, each with its package. While one is set, every ITK module imports that package
-    as it loads, so that ITK's functions can take its arrays; :func:`load_itk` clears the flag
-    of a package the process has not imported, and ITK's functions then read such an array as
-    a plain array for the rest of the process."""
-
-    parameter_object: tuple[str, str] = ("itk.elxParameterObjectPython", "elastixParameterObject")
-    registration: tuple[str, str] = (
-        "itk.itkElastixRegistrationMethodPython",
-        "itkElastixRegistrationMethodIF2IF2",
-    )
-    transformix: tuple[str, str] = ("itk.itkTransformixFilterPython", "itkTransformixFilterIF2")
-    attributes: tuple[str, ...] = ("MultiThreaderBase", "PyBuffer", "image_from_array")
-    conversions: tuple[tuple[str, str], ...] = (
-        ("_HAVE_TORCH", "torch"),
-        ("_HAVE_XARRAY", "xarray"),
-    )
-
-
-WRAPPING = _Wrapping()
+ITK_CONVERSIONS = (("_HAVE_TORCH", "torch"), ("_HAVE_XARRAY", "xarray"))
+"""``itk.support.helpers`` flags that make ITK import a package; cleared if it is not loaded."""
 
 
 @dataclass(frozen=True)
 class Itk:
-    """What this engine uses of ITK (:func:`load_itk`): its *version*, ``image_from_array``,
-    and Elastix's parameter object, registration method and transformix filter classes for
-    2-D ``float32`` images."""
+    """What this engine uses of ITK (:func:`load_itk`)."""
 
     version: str
     image_from_array: Callable[..., Any]
@@ -122,141 +80,68 @@ class Itk:
     transformix: Any
 
 
-_itk_lock = threading.Lock()
+_ITK_LOCK = threading.Lock()
 
 
 def load_itk() -> Itk:
-    """Everything this engine uses of ITK, loaded (:class:`_Wrapping`), without PyTorch or
-    xarray where the process has not imported them, with ITK's global thread count at
-    ``FIT.threads``. ``itk`` loads its modules lazily, so two
-    threads touching an attribute of it first can see a half-initialised module; the load runs
-    under a lock.
-    """
-    with _itk_lock:
+    """ITK's Elastix classes, loaded under a lock (ITK's lazy modules are not thread safe),
+    without PyTorch or xarray where the process has not imported them, at ``FIT.threads``."""
+    with _ITK_LOCK:
         import itk
         from itk.support import helpers
 
-        for flag, package in WRAPPING.conversions:
+        for flag, package in ITK_CONVERSIONS:
             if package not in sys.modules and getattr(helpers, flag, False):
                 setattr(helpers, flag, False)
-        parameter_object, registration, transformix = (
-            getattr(importlib.import_module(module), name)
-            for module, name in (
-                WRAPPING.parameter_object,
-                WRAPPING.registration,
-                WRAPPING.transformix,
-            )
-        )
-        for name in WRAPPING.attributes:
-            getattr(itk, name)
-        itk.MultiThreaderBase.SetGlobalDefaultNumberOfThreads(FIT.threads)
-        return Itk(
-            version=str(itk.__version__),
-            image_from_array=itk.image_from_array,
-            parameter_object=parameter_object,
-            registration=registration,
-            transformix=transformix,
-        )
+        classes = [getattr(importlib.import_module(m), name) for m, name in ITK_MODULES]
+        held: dict[str, Any] = {
+            name: getattr(itk, name)
+            for name in ("MultiThreaderBase", "PyBuffer", "image_from_array")
+        }
+        held["MultiThreaderBase"].SetGlobalDefaultNumberOfThreads(FIT.threads)
+        version: object = getattr(itk, "__version__", "")
+        return Itk(str(version), held["image_from_array"], *classes)
 
 
-@dataclass(frozen=True)
-class _Stopped:
-    """How a failed Elastix run is told."""
-
-    log_name: str = "elastix.log"
-    description: str = r"^\s*Description:\s*(?:ITK ERROR:\s*)?(?:\w+\([0-9A-Fa-fx]+\):\s*)?(.+)$"
-    outside: str = r"Too many samples map outside moving image buffer:\s*(\d+)\s*/\s*(\d+)"
-    required: float = 0.25
-    way_out: str = (
-        "Elastix stopped: {found} of {wanted} points sampled in the section mask lay inside "
-        "the atlas mask, under RequiredRatioOfValidSamples ({required:g}). Grow the atlas "
-        "mask, start nearer (initial_transform=), or lower it in parameters="
-    )
-
-
-STOPPED = _Stopped()
+LOG_NAME = "elastix.log"
+DESCRIPTION = r"^\s*Description:\s*(?:ITK ERROR:\s*)?(?:\w+\([0-9A-Fa-fx]+\):\s*)?(.+)$"
+OUTSIDE = r"Too many samples map outside moving image buffer:\s*(\d+)\s*/\s*(\d+)"
+REQUIRED_RATIO = 0.25
 
 
 def stopped_message(log: str, raised: str) -> str:
-    """A failed Elastix run's last log error description, or ITK's own text *raised*."""
-    found = re.findall(STOPPED.description, log, flags=re.MULTILINE)
+    """Why a failed Elastix run stopped: its log's last error description, or ITK's *raised*."""
+    found = re.findall(DESCRIPTION, log, flags=re.MULTILINE)
     if not found:
         return raised
     said = str(found[-1]).strip()
-    outside = re.search(STOPPED.outside, said)
+    outside = re.search(OUTSIDE, said)
     if outside is None:
         return f"Elastix stopped: {said}"
-    required = STOPPED.required
     asked = re.findall(r"\(RequiredRatioOfValidSamples\s+([0-9.eE+-]+)\)", log)
-    if asked:
-        required = float(asked[-1])
-    return STOPPED.way_out.format(
-        found=outside.group(1), wanted=outside.group(2), required=required
+    required = float(asked[-1]) if asked else REQUIRED_RATIO
+    return (
+        f"Elastix stopped: {outside.group(1)} of {outside.group(2)} points sampled in the "
+        f"section mask lay inside the atlas mask, under RequiredRatioOfValidSamples "
+        f"({required:g}). Grow the atlas mask, start nearer (initial_transform=), or lower it "
+        "in parameters="
     )
 
 
 def _values(value: ParameterValue) -> tuple[str, ...]:
-    """One parameter's value as Elastix's map holds it (strings, ``true``/``false``)."""
-    entries = [value] if isinstance(value, (str, int, float, bool)) else list(value)
-    return tuple(
-        ("true" if entry else "false") if isinstance(entry, bool) else str(entry)
-        for entry in entries
-    )
-
-
-def _metric_names(metric: Metric | Sequence[Metric] | None, channels: int) -> tuple[str, ...]:
-    """One Elastix metric name per channel (mutual information by default)."""
-    return tuple(METRIC_NAMES[one] for one in per_channel(metric, channels))
+    """One parameter as Elastix's map holds it (strings, ``true``/``false``)."""
+    entries = [value] if isinstance(value, str | int | float | bool) else list(value)
+    return tuple(str(v).lower() if isinstance(v, bool) else str(v) for v in entries)
 
 
 @dataclass(frozen=True)
 class _Job:
-    """One Elastix run as a worker process takes it: Elastix's default map of *kind*, each of
-    its :data:`PER_IMAGE_PAIR` entries repeated *pairs* times, *parameters* set over it, on
-    *pairs* image pairs of *grid* (a single-channel grid has one pair)."""
+    """One Elastix run for a worker: the default map of *kind*, *parameters* over it."""
 
-    kind: Literal["affine", "bspline"]
+    kind: Kind
     parameters: ParameterMap
     pairs: int
     grid: FixedGrid
-
-
-def _job(
-    method: ElastixAffineRegistration | ElastixBSplineRegistration,
-    kind: Literal["affine", "bspline"],
-    grid: FixedGrid,
-    metrics: tuple[str, ...],
-    weights: tuple[float, ...],
-    own: ParameterMap,
-) -> _Job:
-    """The run of *method*: *metrics* with their *weights* (an image metric per channel, then
-    any penalty), the method's resolutions, iterations, sampling and seed, *own* (the kind's
-    entries), and the caller's ``parameters`` over them all."""
-    count = len(metrics)
-    held: ParameterMap = {
-        "Metric": metrics,
-        "NumberOfResolutions": (str(method.resolutions),),
-        "MaximumNumberOfIterations": (str(method.iterations),),
-        "NumberOfHistogramBins": (str(method.histogram_bins),),
-        "NumberOfSpatialSamples": (str(method.spatial_samples),),
-        "NewSamplesEveryIteration": ("true",),
-        "RandomSeed": (str(method.random_seed),),
-        "ErodeMask": ("false",),
-        "WriteResultImage": ("false",),
-        "ImageSampler": ("RandomCoordinate",) * (1 if grid.channels == 1 else count),
-        **own,
-    }
-    if count > 1:
-        held["Registration"] = ("MultiMetricMultiResolutionRegistration",)
-        held.update({f"Metric{k}Weight": (repr(float(w)),) for k, w in enumerate(weights)})
-    given = method.parameters or {}
-    held.update({str(key): _values(value) for key, value in given.items()})
-    if kind == "bspline" and "GridSpacingSchedule" not in given:
-        levels = int(held["NumberOfResolutions"][0])
-        held["GridSpacingSchedule"] = tuple(
-            repr(float(2 ** (levels - 1 - level))) for level in range(levels)
-        )
-    return _Job(kind, held, 1 if grid.channels == 1 else len(held["Metric"]), grid)
 
 
 def _image(itk: Itk, array: np.ndarray, grid: FixedGrid, pixel: type[np.generic]) -> Any:
@@ -300,120 +185,21 @@ def _elastix(itk: Itk, job: _Job) -> tuple[Any, Any]:
 
 
 def registered(method: Any) -> Any:
-    """Run Elastix's *method* and return its transform parameter object; a failed run raises
-    ``RuntimeError`` with what Elastix's log says stopped it."""
+    """Run *method*: its transform; ``RuntimeError`` saying what stopped a failed run."""
     with scratch_folder("langslice-elastix-") as scratch:
         method.SetLogToConsole(False)
         method.SetLogToFile(True)
         method.SetOutputDirectory(str(scratch))
-        method.SetLogFileName(STOPPED.log_name)
+        method.SetLogFileName(LOG_NAME)
         try:
             method.UpdateLargestPossibleRegion()
         except RuntimeError as exc:
             try:
-                log = (Path(scratch) / STOPPED.log_name).read_text(
-                    encoding="utf-8", errors="replace"
-                )
+                log = (Path(scratch) / LOG_NAME).read_text(encoding="utf-8", errors="replace")
             except OSError:
                 log = ""
             raise RuntimeError(stopped_message(log, str(exc))) from exc
         return method.GetTransformParameterObject()
-
-
-def run_affine(job: _Job) -> tuple[np.ndarray, str]:
-    """Elastix's affine run *job* on its grid from the identity: the 3x3 matrix taking a fixed
-    point to the moving image's point, and Elastix's version; raises on a failed, non-finite or
-    singular run."""
-    itk = load_itk()
-    method, _moving = _elastix(itk, job)
-    transform = registered(method)
-    final = transform.GetParameterMap(transform.GetNumberOfParameterMaps() - 1)
-    try:
-        values = [float(v) for v in final["TransformParameters"]]
-        centre = np.array([float(v) for v in final["CenterOfRotationPoint"]], dtype=np.float64)
-    except (KeyError, ValueError) as exc:
-        raise RuntimeError("Elastix returned no affine parameters") from exc
-    linear, translation = _linear_part(str(final["Transform"][0]), values)
-    if centre.shape != (2,):
-        raise RuntimeError(f"Unexpected Elastix centre of rotation: {centre}")
-    shift = centre + translation - linear @ centre
-    matrix = np.array([[*linear[0], shift[0]], [*linear[1], shift[1]], [0.0, 0.0, 1.0]])
-    if not np.isfinite(matrix).all() or abs(np.linalg.det(linear)) < 1e-6:
-        raise RuntimeError("Elastix returned a non-finite or singular affine")
-    return matrix, f"itk-elastix (itk {itk.version})"
-
-
-def run_bspline(job: _Job) -> tuple[np.ndarray, str]:
-    """Elastix's B-spline run *job* on its grid from the identity: the displacement ``(H, W, 2)``
-    in the grid's physical units at every fixed pixel, and Elastix's version."""
-    itk = load_itk()
-    method, moving = _elastix(itk, job)
-    transform = registered(method)
-    with scratch_folder("langslice-transformix-") as scratch:
-        transformix = itk.transformix.New(moving, transform, output_directory=str(scratch))
-        transformix.SetComputeDeformationField(True)
-        transformix.UpdateLargestPossibleRegion()
-        displacement = np.asarray(transformix.GetOutputDeformationField(), dtype=np.float32)
-    return np.ascontiguousarray(displacement), f"itk-elastix (itk {itk.version})"
-
-
-def elastix_in_workers() -> bool:
-    """Whether Elastix runs in worker processes (the cores hold more than one worker)."""
-    return cpu_cores() // FIT.threads > 1
-
-
-def _parallel_fits() -> int:
-    """Sections fitted together, each in a worker process (:class:`_Workers`); one where the
-    fit runs in the calling process."""
-    workers = max(1, cpu_cores() // FIT.threads)
-    free_gib = free_memory_gib()
-    more = 0 if free_gib is None else int(free_gib // WORKERS.gib)
-    return min(workers, 1 + more)
-
-
-def _in_workers(run: Callable[[_Job], _R], job: _Job) -> _R:
-    """``run(job)`` in a kept worker process holding ``FIT.threads`` CPU slots, or here."""
-    if elastix_in_workers():
-        try:
-            return executor.run(run, job, cost=executor.Cost(cpu=FIT.threads), keep=ELASTIX_WORKERS)
-        except BrokenProcessPool as exc:
-            logger.warning("an Elastix worker failed (%s): fitting here", exc)
-    with turn("cpu", FIT.threads):
-        return run(job)
-
-
-@dataclass(frozen=True)
-class _FarMove:
-    """How far an affine fit may turn (degrees) and scale from its start before
-    :func:`moved_warning` warns."""
-
-    max_rotation_deg: float = 30.0
-    min_scale: float = 0.67
-    max_scale: float = 1.5
-
-
-FAR_MOVE = _FarMove()
-
-
-def moved_warning(linear: np.ndarray) -> str:
-    """A warning when the fitted 2x2 *linear* part, relative to the start the fit began from,
-    turned or scaled past :data:`FAR_MOVE`; empty otherwise. The fit is never changed.
-    """
-    rotation = float(
-        np.degrees(np.arctan2(linear[1, 0] - linear[0, 1], linear[0, 0] + linear[1, 1]))
-    )
-    scale = float(np.sqrt(abs(np.linalg.det(linear))))
-    moved = []
-    if abs(rotation) > FAR_MOVE.max_rotation_deg:
-        moved.append(f"rotated {rotation:.0f} degrees")
-    if not FAR_MOVE.min_scale <= scale <= FAR_MOVE.max_scale:
-        moved.append(f"scaled {scale:.2f}x")
-    if not moved:
-        return ""
-    return (
-        f"the affine fit moved far from its start: {' and '.join(moved)} relative to it. "
-        "Look at the overlay before writing it."
-    )
 
 
 def _linear_part(kind: str, values: list[float]) -> tuple[np.ndarray, np.ndarray]:
@@ -430,15 +216,126 @@ def _linear_part(kind: str, values: list[float]) -> tuple[np.ndarray, np.ndarray
     return scale * np.array([[cos, -sin], [sin, cos]]), np.array(values[-2:], dtype=np.float64)
 
 
+def run_elastix(job: _Job) -> tuple[np.ndarray, str]:
+    """The run from the identity, and Elastix's version: an affine's 3x3 matrix (fixed point to
+    moving), or a B-spline's displacement ``(H, W, 2)`` per fixed pixel in the grid's units."""
+    itk = load_itk()
+    method, moving = _elastix(itk, job)
+    transform = registered(method)
+    version = f"itk-elastix (itk {itk.version})"
+    if job.kind == "bspline":
+        with scratch_folder("langslice-transformix-") as scratch:
+            transformix = itk.transformix.New(moving, transform, output_directory=str(scratch))
+            transformix.SetComputeDeformationField(True)
+            transformix.UpdateLargestPossibleRegion()
+            field = np.asarray(transformix.GetOutputDeformationField(), dtype=np.float32)
+        return np.ascontiguousarray(field), version
+    final = transform.GetParameterMap(transform.GetNumberOfParameterMaps() - 1)
+    try:
+        values = [float(v) for v in final["TransformParameters"]]
+        centre = np.array([float(v) for v in final["CenterOfRotationPoint"]], dtype=np.float64)
+    except (KeyError, ValueError) as exc:
+        raise RuntimeError("Elastix returned no affine parameters") from exc
+    linear, translation = _linear_part(str(final["Transform"][0]), values)
+    shift = centre + translation - linear @ centre
+    matrix = np.array([[*linear[0], shift[0]], [*linear[1], shift[1]], [0.0, 0.0, 1.0]])
+    if not np.isfinite(matrix).all() or abs(np.linalg.det(linear)) < 1e-6:
+        raise RuntimeError("Elastix returned a non-finite or singular affine")
+    return matrix, version
+
+
+def elastix_in_workers() -> bool:
+    """Whether Elastix runs in worker processes (the cores hold more than one)."""
+    return cpu_cores() // FIT.threads > 1
+
+
+def _parallel_fits() -> int:
+    free_gib = free_memory_gib()
+    more = 0 if free_gib is None else int(free_gib // WORKER_GIB)
+    return min(max(1, cpu_cores() // FIT.threads), 1 + more)
+
+
+def _in_workers(job: _Job) -> tuple[np.ndarray, str]:
+    """:func:`run_elastix` in a kept worker process holding ``FIT.threads`` CPU slots, or here."""
+    if elastix_in_workers():
+        try:
+            cost = executor.Cost(cpu=FIT.threads)
+            return executor.run(run_elastix, job, cost=cost, keep=ELASTIX_WORKERS)
+        except BrokenProcessPool as exc:
+            logger.warning("an Elastix worker failed (%s): fitting here", exc)
+    with turn("cpu", FIT.threads):
+        return run_elastix(job)
+
+
+MAX_ROTATION_DEG = 30.0
+SCALES = (0.67, 1.5)
+"""How far an affine fit may turn and scale from its start before :func:`moved_warning` warns."""
+
+
+def moved_warning(linear: np.ndarray) -> str:
+    """A warning when the fitted 2x2 *linear* step turned or scaled far; empty otherwise."""
+    rotation = float(
+        np.degrees(np.arctan2(linear[1, 0] - linear[0, 1], linear[0, 0] + linear[1, 1]))
+    )
+    scale = float(np.sqrt(abs(np.linalg.det(linear))))
+    moved = [f"rotated {rotation:.0f} degrees"] if abs(rotation) > MAX_ROTATION_DEG else []
+    if not SCALES[0] <= scale <= SCALES[1]:
+        moved.append(f"scaled {scale:.2f}x")
+    if not moved:
+        return ""
+    return (
+        f"the affine fit moved far from its start: {' and '.join(moved)} relative to it. "
+        "Look at the overlay before writing it."
+    )
+
+
+def _job(
+    method: ElastixAffineRegistration | ElastixBSplineRegistration,
+    kind: Kind,
+    grid: FixedGrid,
+    metric: Metric | Sequence[Metric] | None,
+    own: Mapping[str, ParameterValue],
+    penalty: tuple[str, float] | None = None,
+) -> _Job:
+    """The run of *method*: a metric per channel (and *penalty*), *own* and ``parameters`` over."""
+    metrics = [METRIC_NAMES[one] for one in per_channel(metric, grid.channels)]
+    weights = list(grid.weights)
+    if penalty is not None:
+        metrics.append(penalty[0])
+        weights.append(penalty[1])
+    held: ParameterMap = {
+        "Metric": tuple(metrics),
+        "NumberOfResolutions": (str(method.resolutions),),
+        "MaximumNumberOfIterations": (str(method.iterations),),
+        "NumberOfHistogramBins": (str(method.histogram_bins),),
+        "NumberOfSpatialSamples": (str(method.spatial_samples),),
+        "NewSamplesEveryIteration": ("true",),
+        "RandomSeed": (str(method.random_seed),),
+        "ErodeMask": ("false",),
+        "WriteResultImage": ("false",),
+        "ImageSampler": ("RandomCoordinate",) * (1 if grid.channels == 1 else len(metrics)),
+        **{key: _values(value) for key, value in own.items()},
+    }
+    if len(metrics) > 1:
+        held["Registration"] = ("MultiMetricMultiResolutionRegistration",)
+        held.update({f"Metric{k}Weight": (repr(float(w)),) for k, w in enumerate(weights)})
+    given = method.parameters or {}
+    held.update({str(key): _values(value) for key, value in given.items()})
+    if kind == "bspline" and "GridSpacingSchedule" not in given:
+        levels = int(held["NumberOfResolutions"][0])
+        held["GridSpacingSchedule"] = tuple(
+            repr(float(2 ** (levels - 1 - level))) for level in range(levels)
+        )
+    return _Job(kind, held, 1 if grid.channels == 1 else len(held["Metric"]), grid)
+
+
 @dataclass(frozen=True)
 class ElastixAffineRegistration:
     """Elastix's affine (``transform`` ``affine``; ``similarity`` or ``rigid``), a local
-    refinement from the initial transform, never a search from scratch
-    (``AutomaticTransformInitialization`` off): *resolutions* levels of *iterations* steps,
-    *spatial_samples* random points a step, *histogram_bins* for mutual information.
+    refinement from the initial transform, never a search: *resolutions* levels of *iterations*
+    steps, *spatial_samples* random points a step, *histogram_bins* for mutual information.
     *parameters* sets any key of Elastix's parameter map over these
-    (``{"MaximumNumberOfIterations": 2000, "NumberOfResolutions": 5}``; a list gives one value
-    per resolution or metric)."""
+    (``{"MaximumNumberOfIterations": 2000}``; a list gives one value per resolution or metric)."""
 
     transform: ElastixTransform = "affine"
     resolutions: int = 3
@@ -464,13 +361,11 @@ class ElastixAffineRegistration:
         metric: Metric | Sequence[Metric] | None = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
-        """Register *moving* to *fixed*
-        (:class:`~langslice.core.geometry.registration.RegistrationMethod`)."""
+        """Register *moving* to *fixed* (``RegistrationMethod``)."""
         if self.transform not in TRANSFORM_NAMES:
             raise ValueError(
                 f"transform is one of {', '.join(TRANSFORM_NAMES)}; got {self.transform!r}"
             )
-        began = time.perf_counter()
         grid = on_fixed_grid(
             fixed,
             moving,
@@ -479,38 +374,31 @@ class ElastixAffineRegistration:
             moving_mask=moving_mask,
             weights=weights,
         )
-        own: ParameterMap = {
-            "Transform": (TRANSFORM_NAMES[self.transform],),
-            "AutomaticTransformInitialization": ("false",),
-            "AutomaticScalesEstimation": ("true",),
-            "ErodeFixedMask": ("false",),
-            "ErodeMovingMask": ("false",),
+        own: dict[str, ParameterValue] = {
+            "Transform": TRANSFORM_NAMES[self.transform],
+            "AutomaticTransformInitialization": False,
+            "AutomaticScalesEstimation": True,
+            "ErodeFixedMask": False,
+            "ErodeMovingMask": False,
         }
-        names = _metric_names(metric, grid.channels)
-        job = _job(self, "affine", grid, names, grid.weights, own)
-        matrix, version = _in_workers(run_affine, job)
+        matrix, version = _in_workers(_job(self, "affine", grid, metric, own))
         return RegistrationResult(
             transform=after_initial(initial_transform, AffineTransform(matrix)),
             method=type(self).__name__,
             version=version,
-            runtime_s=time.perf_counter() - began,
             warning=moved_warning(matrix[:2, :2]),
         )
 
 
 @dataclass(frozen=True)
 class ElastixBSplineRegistration:
-    """Elastix's B-spline deformation: control points every *grid_spacing_um* micrometres (the
-    images are in millimetres), each channel's metric plus *bending_weight* times *penalty*
-    (Elastix's bending energy penalty, or another of its penalties by name, such as
-    ``TransformRigidityPenalty``), *resolutions* levels of *iterations* steps. *parameters* sets
-    any key of Elastix's parameter map over these (``{"Metric0Weight": 1,
-    "MaximumNumberOfIterations": [800, 400, 200]}``). On the CPU, in worker processes as the
-    affine."""
+    """Elastix's B-spline deformation: control points every *grid_spacing_um* micrometres, each
+    channel's metric plus *bending_weight* times *penalty* (another Elastix penalty by name,
+    such as ``TransformRigidityPenalty``); the other settings and the workers as the affine's."""
 
     grid_spacing_um: float = 400.0
     bending_weight: float = 1.0
-    penalty: str = BENDING_ENERGY
+    penalty: str = "TransformBendingEnergyPenalty"
     resolutions: int = 3
     iterations: int = 500
     spatial_samples: int = 4096
@@ -534,9 +422,7 @@ class ElastixBSplineRegistration:
         metric: Metric | Sequence[Metric] | None = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
-        """Register *moving* to *fixed*
-        (:class:`~langslice.core.geometry.registration.RegistrationMethod`)."""
-        began = time.perf_counter()
+        """Register *moving* to *fixed* (``RegistrationMethod``)."""
         grid = on_fixed_grid(
             fixed,
             moving,
@@ -545,11 +431,10 @@ class ElastixBSplineRegistration:
             moving_mask=moving_mask,
             weights=weights,
         )
-        names = (*_metric_names(metric, grid.channels), self.penalty)
-        spacing_mm = float(self.grid_spacing_um) / 1000.0
-        own: ParameterMap = {"FinalGridSpacingInPhysicalUnits": (repr(spacing_mm),)}
-        job = _job(self, "bspline", grid, names, (*grid.weights, self.bending_weight), own)
-        displacement, version = _in_workers(run_bspline, job)
+        own = {"FinalGridSpacingInPhysicalUnits": repr(float(self.grid_spacing_um) / 1000.0)}
+        penalty = (self.penalty, self.bending_weight)
+        job = _job(self, "bspline", grid, metric, own, penalty)
+        displacement, version = _in_workers(job)
         spacing = np.asarray(grid.spacing, dtype=np.float32)
         inverse = invert_px(displacement / spacing, -displacement / spacing) * spacing
         step = DisplacementField(
@@ -560,5 +445,4 @@ class ElastixBSplineRegistration:
             transform=after_initial(initial_transform, step),
             method=type(self).__name__,
             version=version,
-            runtime_s=time.perf_counter() - began,
         )

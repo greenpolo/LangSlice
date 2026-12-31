@@ -1,6 +1,5 @@
-"""FireANTs' losses: one of FireANTs' own still leaves out what the masks
-exclude, and LangSlice's mutual information sees alignment whatever the
-images' ranges."""
+"""FireANTs' losses: one of FireANTs' own still leaves out what the masks exclude, and
+LangSlice's mutual information sees alignment whatever the images' ranges."""
 
 from __future__ import annotations
 
@@ -24,8 +23,7 @@ from tests.allen_slab import (
 
 
 def _information_loss(moving: np.ndarray, fixed: np.ndarray) -> float:
-    """LangSlice's mutual information term of *moving* against *fixed*, every
-    pixel compared."""
+    """LangSlice's mutual information term of *moving* against *fixed*, every pixel compared."""
     torch = import_fireants()
     loss = _channel_loss(torch, [("mutual_information", 1.0)], 5)
     mask = torch.ones((1, 1, *fixed.shape))
@@ -35,16 +33,14 @@ def _information_loss(moving: np.ndarray, fixed: np.ndarray) -> float:
 
 
 def test_mutual_information_sees_alignment_when_the_images_have_different_ranges() -> None:
-    """A section of 0..255 beside an atlas image of 0..25666: FireANTs' own
-    loss divided both by 25666 and measured -0.0005 aligned, -0.00005 shifted."""
+    """A section of 0..255 beside an atlas image of 0..25666: FireANTs' own loss divided both by
+    25666 and measured -0.0005 aligned, -0.00005 shifted."""
     noise = np.random.default_rng(0).uniform(0.0, 1.0, (64, 64)).astype(np.float32)
     smooth = cv2.GaussianBlur(noise, (0, 0), 3.0)
     fixed = (smooth - smooth.min()) / (smooth.max() - smooth.min()) * 255.0
     moving = 25666.0 * (1.0 - fixed / 255.0) ** 2
     aligned = _information_loss(moving, fixed)
-    shifted = _information_loss(np.roll(moving, 9, axis=1), fixed)
-    assert aligned < -1.0
-    assert shifted - aligned > 1.0
+    assert aligned < -1.0 and _information_loss(np.roll(moving, 9, axis=1), fixed) - aligned > 1.0
     assert _information_loss(moving / 25666.0, fixed / 255.0) == pytest.approx(aligned, abs=1e-4)
 
 
@@ -57,15 +53,11 @@ def _prepared() -> tuple[Image, Image]:
     on_um = homogeneous(to_um[:, :2], to_um[:, 2])
     gray = np.asarray(drawn.convert("L"), dtype=np.float32) / 255.0
     step = SECTION_MM_PER_PX
-    initial = (
-        AffineTransform(on_um)
-        @ AffineTransform(PIXELS_TO_PLANE)
-        @ AffineTransform(np.diag([1.0 / step, 1.0 / step, 1.0]))
-    )
+    to_pixels = AffineTransform(np.diag([1.0 / step, 1.0 / step, 1.0]))
+    initial = AffineTransform(on_um) @ AffineTransform(PIXELS_TO_PLANE) @ to_pixels
     factor = max(1, round(0.04 / step))
-    small = cv2.resize(
-        gray, (gray.shape[1] // factor, gray.shape[0] // factor), interpolation=cv2.INTER_AREA
-    )
+    shape = (gray.shape[1] // factor, gray.shape[0] // factor)
+    small = cv2.resize(gray, shape, interpolation=cv2.INTER_AREA)
     fixed = Image.from_spacing(small, (step * factor, step * factor))
     template = Image(np.asarray(planes.sample("template"), np.float32), on_um)
     moving = resampled(template, initial, fixed)
@@ -75,26 +67,24 @@ def _prepared() -> tuple[Image, Image]:
 def _fit_with_noise_outside_the_masks(seed: int) -> np.ndarray:
     fixed_image, moving_image = _prepared()
     rows, cols = fixed_image.shape[:2]
-    left_out = np.zeros((rows, cols), dtype=bool)
-    left_out[:, : cols // 4] = True
-    fixed_mask = ~left_out
-    moving_mask = ~left_out
+    kept = np.ones((rows, cols), dtype=bool)
+    kept[:, : cols // 4] = False
     fixed, moving = np.asarray(fixed_image.array), np.asarray(moving_image.array)
     noise = np.random.default_rng(seed).uniform(0.0, 1.0, (2, *fixed.shape)).astype(np.float32)
     method = FireantsSyNRegistration(iterations=(80, 50, 25), options={"loss_type": "mse"})
     result = method.register(
-        fixed_image.with_array(np.where(fixed_mask, fixed, noise[0])),
-        moving_image.with_array(np.where(moving_mask, moving, noise[1])),
-        fixed_mask=fixed_mask,
-        moving_mask=moving_mask,
+        fixed_image.with_array(np.where(kept, fixed, noise[0])),
+        moving_image.with_array(np.where(kept, moving, noise[1])),
+        fixed_mask=kept,
+        moving_mask=kept,
     )
-    step = result.transform
-    points = fixed_image.index_to_physical(fixed_image.index_grid())
-    return np.asarray(step.transform_points(points))
+    return np.asarray(
+        result.transform.transform_points(fixed_image.index_to_physical(fixed_image.index_grid()))
+    )
 
 
 @pytest.mark.slow
 def test_pixels_outside_the_masks_cannot_change_a_fit_with_a_loss_of_fireants_own() -> None:
-    first = _fit_with_noise_outside_the_masks(1)
-    second = _fit_with_noise_outside_the_masks(2)
-    assert np.allclose(first, second, atol=1e-6)
+    assert np.allclose(
+        _fit_with_noise_outside_the_masks(1), _fit_with_noise_outside_the_masks(2), atol=1e-6
+    )

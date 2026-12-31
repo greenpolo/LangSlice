@@ -26,7 +26,7 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusedError
-from langslice.engines.devices import parallel_fits
+from langslice.engines.registration import parallel_fits
 from langslice.engines.spomialign_fit.api import _check_matching as check_matching
 from langslice.runtime import executor, machine, slots
 from langslice.runtime.processes import build, child_environment, start_detached
@@ -34,36 +34,24 @@ from tests.registration_calls import fireants
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 
-def test_the_queue_takes_each_callers_line_in_turn() -> None:
+def test_the_queue_is_fair_a_kept_model_loads_once_and_a_refusal_crosses_whole() -> None:
     queue = executor.FairQueue()
-    for task in ("a1", "a2", "a3"):
-        queue.put(1, task)
-    queue.put(2, "b1")
-    queue.put(3, "c1")
-    taken = [queue.take(timeout=0) for _ in range(5)]
-    assert taken == ["a1", "b1", "c1", "a2", "a3"]
-    assert queue.take(timeout=0) is None
-
-
-def test_a_kept_model_loads_once_and_goes_when_idle() -> None:
-    loads: list[int] = []
+    for caller, task in ((1, "a1"), (1, "a2"), (1, "a3"), (2, "b1"), (3, "c1")):
+        queue.put(caller, task)
+    assert [queue.take(timeout=0) for _ in range(6)] == ["a1", "b1", "c1", "a2", "a3", None]
+    loads: list[object] = []
 
     def load() -> object:
-        loads.append(1)
-        return object()
+        loads.append(object())
+        return loads[-1]
 
-    first = executor.kept(("test", 1), load)
-    assert executor.kept(("test", 1), load) is first and len(loads) == 1
+    assert executor.kept(("test", 1), load) is executor.kept(("test", 1), load) is loads[0]
     assert executor.let_go_idle(now=1e12) >= 1
     executor.kept(("test", 1), load)
     assert len(loads) == 2
-
-
-def test_a_refusal_crosses_processes_whole() -> None:
     refusal = RefusedError("failed here", ids=["s0.png"], status="refused")
     back = pickle.loads(pickle.dumps(refusal))
     assert (back.message, back.status, back.facts) == ("failed here", "refused", refusal.facts)
-    assert back.facts == refusal.facts
 
 
 @pytest.fixture
@@ -73,91 +61,75 @@ def running_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
     monkeypatch.setenv(executor.FOLDER_VARIABLE, str(tmp_path / "service"))
     yield tmp_path / "service"
     for address in (tmp_path / "service").glob("address-*.json"):
-        pid = int(json.loads(address.read_text(encoding="utf-8"))["pid"])
-        os.kill(pid, signal.SIGTERM)
+        os.kill(int(json.loads(address.read_text(encoding="utf-8"))["pid"]), signal.SIGTERM)
 
 
-def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
-    running_service: Path,
+COUNTING = """
+import pathlib, sys
+import langslice
+from langslice.engines.registration import parallel_fits
+
+print(parallel_fits(), "torch" in sys.modules, pathlib.Path(langslice.__file__).resolve())
+"""
+
+
+def test_a_task_runs_in_the_service_which_says_what_it_fits_on_without_torch_here(
+    running_service: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     there = executor.run(os.getpid)
-    assert there != os.getpid()
-    assert executor.run(os.getpid) == there
+    assert there != os.getpid() and executor.run(os.getpid) == there
     with pytest.raises(RefusedError, match="initial_transform"):
         executor.run(check_matching, "none", None, 1)
     assert (running_service / f"address-{build()}.json").exists()
     with slots.turn("cpu", 1):
         assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == {"cpu"}
-
-
-def test_the_service_says_what_it_fits_on(running_service: Path) -> None:
-    there = executor.service_gpu()
-    assert there is not None
-    assert there.slots == executor.run(slots.gpu_slots)
-    assert there.seen == (executor.run(machine.first_gpu)[0] is not None)
-    assert parallel_fits() == (there.slots if there.seen else 1)
-    assert parallel_fits("cuda:0") == there.slots
-    assert parallel_fits("cpu") == 1
-
-
-def test_a_process_that_fits_here_asks_no_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    gpu = executor.service_gpu()
+    assert gpu is not None and gpu.slots == executor.run(slots.gpu_slots)
+    assert gpu.seen == (executor.run(machine.first_gpu)[0] is not None)
+    assert parallel_fits() == (gpu.slots if gpu.seen else 1)
+    assert parallel_fits("cuda:0") == gpu.slots and parallel_fits("cpu") == 1
+    root = Path(executor.__file__).resolve().parents[2]
+    first = "elsewhere" if root.name == "site-packages" else str(root)
+    assert (
+        child_environment({"PYTHONPATH": "elsewhere"})["PYTHONPATH"].split(os.pathsep)[0] == first
+    )
+    counted = subprocess.run(
+        [sys.executable, "-c", COUNTING], capture_output=True, text=True, env=child_environment()
+    )
+    assert counted.returncode == 0, counted.stdout + counted.stderr
+    ours = str(Path(langslice.__file__).resolve())
+    assert counted.stdout.split() == [str(parallel_fits()), "False", ours]
     monkeypatch.setenv(executor.SWITCH_VARIABLE, "off")
     assert executor.service_gpu() is None
 
 
-COUNTING = """
-import sys
-from langslice.engines.devices import parallel_fits
-
-print(parallel_fits(), "torch" in sys.modules)
-"""
-
-
-def test_counting_the_fits_loads_no_torch_where_the_service_fits(running_service: Path) -> None:
-    counted = subprocess.run(
-        [sys.executable, "-c", COUNTING], capture_output=True, text=True, timeout=300
-    )
-    assert counted.returncode == 0, counted.stdout + counted.stderr
-    count, loaded = counted.stdout.split()
-    assert loaded == "False"
-    assert int(count) == parallel_fits()
-
-
 @dataclass(frozen=True)
 class Served:
-    """A method that runs its step through the engine service, holding a callable of the
-    caller's."""
+    """A method that runs its step through the engine service, holding a caller's callable."""
 
     loss: Callable[[], None]
     parallel_fits: int = 1
 
     def register(self, fixed: Image, moving: Image, **slots: Any) -> RegistrationResult:
-        step = executor.run(_step, self, cost=executor.Cost(cpu=0))
+        step = executor.run(Served.step, self, cost=executor.Cost(cpu=0))
         return RegistrationResult(after_initial(slots["initial_transform"], step), "Served")
 
-
-def _step(method: Served) -> AffineTransform:
-    method.loss()
-    return AffineTransform.identity(2)
-
-
-def _script_module(monkeypatch: pytest.MonkeyPatch, called: list[int]) -> Callable[[], None]:
-    """A function of a module only this process has, as a script's ``__main__`` is."""
-    module = types.ModuleType("only_in_this_process")
-    exec("def loss():\n    called.append(1)\n", module.__dict__)
-    module.__dict__["called"] = called
-    monkeypatch.setitem(sys.modules, module.__name__, module)
-    return module.__dict__["loss"]
+    def step(self) -> AffineTransform:
+        self.loss()
+        return AffineTransform.identity(2)
 
 
 def test_a_task_the_service_cannot_take_runs_here(
     running_service: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     called: list[int] = []
+    script = types.ModuleType("only_in_this_process")
+    vars(script)["called"] = called
+    exec("def loss():\n    called.append(1)\n", vars(script))
+    monkeypatch.setitem(sys.modules, script.__name__, script)
     with slab_job(positions=POSITIONS) as job:
-        sections = [job.section(name) for name in POSITIONS]
-        for loss in (lambda: called.append(1), _script_module(monkeypatch, called)):
-            made = engines.register(sections, Served(loss))
+        for loss in (lambda: called.append(1), vars(script)["loss"]):
+            made = engines.register([job.section(name) for name in POSITIONS], Served(loss))
             assert len(made) == len(POSITIONS) and not made.failed, made.failed
     assert len(called) == 2 * len(POSITIONS)
     assert (running_service / f"address-{build()}.json").exists()
@@ -169,13 +141,12 @@ def test_the_engines_answer_the_same_through_the_service(
 ) -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
-        held = [job.section(name) for name in POSITIONS]
-        bent = fireants(held[0])
+        section = job.section(next(iter(POSITIONS)))
+        bent = fireants(section)
         assert (running_service / f"address-{build()}.json").exists()
-        assert np.abs(bent[0].map - held[0].native_xy()).max() > 0.5
+        assert np.abs(bent[0].map - section.native_xy()).max() > 0.5
         monkeypatch.setenv(executor.SWITCH_VARIABLE, "off")
-        bent_here = fireants(held[0])
-    assert np.allclose(bent[0].map, bent_here[0].map, atol=1e-3)
+        assert np.allclose(bent[0].map, fireants(section)[0].map, atol=1e-3)
 
 
 def test_a_second_open_reads_the_brain_scale_from_the_disk_cache(
@@ -185,25 +156,20 @@ def test_a_second_open_reads_the_brain_scale_from_the_disk_cache(
     from langslice.core.atlas.disk_cache import ENV
 
     monkeypatch.setenv(ENV, str(tmp_path / "cache"))
+    atlas = types.SimpleNamespace(
+        atlas_name="fake_atlas", metadata={"version": "1.0"}, resolution=(100.0,) * 3
+    )
+    atlas.shape, atlas.annotation = (4, 4, 4), None
+    measured: list[object] = []
 
-    class Atlas:
-        atlas_name = "fake_atlas"
-        metadata = {"version": "1.0"}
-        resolution = (100.0, 100.0, 100.0)
-        shape = (4, 4, 4)
-        annotation = None
-
-    measured: list[int] = []
-
-    def volume(_annotation: object, _resolution: object) -> float:
-        measured.append(1)
+    def volume(*given: object) -> float:
+        measured.append(given)
         return brain_size.REFERENCE_VOLUME_MM3
 
     monkeypatch.setattr(brain_size, "annotated_volume_mm3", volume)
-    first = brain_size.brain_scale(Atlas())
+    first = brain_size.brain_scale(atlas)
     monkeypatch.setattr(brain_size, "_scales", {})
-    assert brain_size.brain_scale(Atlas()) == first == 1.0
-    assert measured == [1]
+    assert brain_size.brain_scale(atlas) == first == 1.0 and len(measured) == 1
 
 
 def test_a_service_that_ends_at_start_is_reported_with_its_log_and_not_retried(
@@ -221,27 +187,6 @@ def test_a_service_that_ends_at_start_is_reported_with_its_log_and_not_retried(
 
     monkeypatch.setattr(executor, "_start", failing_start)
     with caplog.at_level(logging.WARNING, logger=executor.__name__):
-        assert executor.run(os.getpid) == os.getpid()
-        assert executor.run(os.getpid) == os.getpid()
+        assert executor.run(os.getpid) == executor.run(os.getpid) == os.getpid()
     assert len(starts) == 1
-    assert "exit code 3" in caplog.text
-    assert "No module named langslice.gone" in caplog.text
-
-
-def test_a_started_process_imports_the_callers_langslice() -> None:
-    root = str(Path(executor.__file__).resolve().parents[2])
-    environment = child_environment({"PYTHONPATH": "elsewhere"})
-    first = "elsewhere" if Path(root).name == "site-packages" else root
-    assert environment["PYTHONPATH"].split(os.pathsep)[0] == first
-    found = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import langslice, pathlib; print(pathlib.Path(langslice.__file__).resolve())",
-        ],
-        capture_output=True,
-        text=True,
-        env=child_environment(),
-        check=True,
-    )
-    assert Path(found.stdout.strip()) == Path(langslice.__file__).resolve()
+    assert "exit code 3" in caplog.text and "No module named langslice.gone" in caplog.text

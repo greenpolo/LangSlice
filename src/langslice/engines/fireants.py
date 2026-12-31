@@ -10,10 +10,9 @@ import logging
 import os
 import sys
 import threading
-import time
 import types
 import warnings
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,29 +30,28 @@ from langslice.core.geometry.registration import (
     per_channel,
 )
 from langslice.core.geometry.transforms import DisplacementField, Transform
-from langslice.engines.devices import AUTO, parallel_fits, resolve_device
+from langslice.engines.registration import AUTO, parallel_fits, resolve_device
 from langslice.runtime import executor
 from langslice.runtime.slots import gpu_turn, on_gpu, release_cached_gpu_memory, retried_on_oom
 
-logger = logging.getLogger(__name__)
-
 MASKED_LOSS = "masked_custom"
 TOTAL_SIGMA_FRACTION = 0.25
-"""The total field's smoothing as a share of the update's (``smoothness_um``)."""
+"""The whole warp's smoothing as a share of the update's (``smoothness_um``)."""
 FIREANTS_VERSION = importlib.metadata.version("fireants")
-_CUBLAS_ENV = ("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+QUIET = ("registration.optimizers.adam", "interpolator", "registration.abstract", "io.image")
+"""FireANTs' modules (after ``fireants`` itself) whose loggers are held at errors."""
 
-
+_IMPORTING = threading.Lock()
 _TORCH_LOCK = threading.Lock()
 
 
 def _no_lock(*_args: object) -> None:
-    """Take no lock: what the stand-in ``fcntl`` gives for ``flock``."""
+    """Take no lock: the stand-in ``fcntl``'s ``flock``."""
 
 
 @contextlib.contextmanager
-def _windows_fcntl() -> Iterator[None]:
-    """On Windows, a stand-in ``fcntl`` for the length of FireANTs' import of the Unix module."""
+def _windows_fcntl() -> Generator[None, None, None]:
+    """On Windows, a stand-in ``fcntl`` (no locks) while FireANTs imports the Unix module."""
     if sys.platform != "win32" or "fcntl" in sys.modules:
         yield
         return
@@ -66,58 +64,39 @@ def _windows_fcntl() -> Iterator[None]:
         del sys.modules["fcntl"]
 
 
-_IMPORTING = threading.Lock()
-
-
 def import_fireants() -> Any:
-    """Import torch and FireANTs' registrations (``RuntimeError`` with the install hint)."""
-    os.environ.setdefault(*_CUBLAS_ENV)
+    """Import torch and FireANTs' SyN quietly; ``RuntimeError`` with the install hint."""
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     with _IMPORTING:
         try:
             import torch
 
-            for name in (
-                "fireants",
-                "fireants.registration.optimizers.adam",
-                "fireants.interpolator",
-                "fireants.registration.abstract",
-                "fireants.io.image",
-            ):
+            for name in ("fireants", *(f"fireants.{one}" for one in QUIET)):
                 logging.getLogger(name).setLevel(logging.ERROR)
             with contextlib.redirect_stdout(io.StringIO()), _windows_fcntl():
                 importlib.import_module("fireants.registration.syn")
         except ImportError as exc:
-            raise RuntimeError(
-                "The deformable engine needs FireANTs and torch, LangSlice dependencies "
-                "(reinstall LangSlice)"
-            ) from exc
+            hint = "The deformable engine needs FireANTs and torch (reinstall LangSlice)"
+            raise RuntimeError(hint) from exc
     return torch
 
 
-@dataclass
-class _TorchSettings:
-    """Count this process's running fits; keep torch's settings from before."""
-
-    running: int = 0
-    saved: tuple[bool, bool, bool, int] = (False, True, False, 1)
-
-
-_TORCH_SETTINGS = _TorchSettings()
+_RUNNING: list[tuple[bool, bool, bool, int]] = []
+"""One entry a running fit of this process: torch's settings from before the first."""
 
 
 @contextlib.contextmanager
-def _deterministic(device: str) -> Generator[None, None, None]:
-    """Hold torch's deterministic settings while any fit of this process runs."""
-    import torch
-
-    settings = _TORCH_SETTINGS
+def _deterministic(torch: Any, device: str) -> Generator[None, None, None]:
+    """Hold torch's deterministic settings, seeded, while any fit of this process runs."""
     with _TORCH_LOCK:
-        if settings.running == 0:
-            settings.saved = (
-                torch.are_deterministic_algorithms_enabled(),
-                torch.backends.cudnn.enabled,
-                torch.backends.cudnn.benchmark,
-                torch.get_num_threads(),
+        if not _RUNNING:
+            _RUNNING.append(
+                (
+                    torch.are_deterministic_algorithms_enabled(),
+                    torch.backends.cudnn.enabled,
+                    torch.backends.cudnn.benchmark,
+                    torch.get_num_threads(),
+                )
             )
             torch.use_deterministic_algorithms(True, warn_only=True)
             torch.backends.cudnn.enabled = False
@@ -125,16 +104,16 @@ def _deterministic(device: str) -> Generator[None, None, None]:
             if device == "cpu":
                 torch.set_num_threads(FIT.threads)
             torch.manual_seed(FIT.random_seed)
-        settings.running += 1
+        else:
+            _RUNNING.append(_RUNNING[0])
     try:
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*does not have a deterministic")
             yield
     finally:
         with _TORCH_LOCK:
-            settings.running -= 1
-            if settings.running == 0:
-                enabled, cudnn, benchmark, threads = settings.saved
+            enabled, cudnn, benchmark, threads = _RUNNING.pop()
+            if not _RUNNING:
                 torch.use_deterministic_algorithms(enabled)
                 torch.backends.cudnn.enabled = cudnn
                 torch.backends.cudnn.benchmark = benchmark
@@ -142,13 +121,11 @@ def _deterministic(device: str) -> Generator[None, None, None]:
 
 
 @contextlib.contextmanager
-def _own_stream(device: str) -> Generator[None, None, None]:
+def _own_stream(torch: Any, device: str) -> Generator[None, None, None]:
     """Run a GPU fit on a CUDA stream of its own."""
     if not on_gpu(device):
         yield
         return
-    import torch
-
     stream = torch.cuda.Stream()
     with torch.cuda.stream(stream):
         yield
@@ -161,8 +138,10 @@ def _global_step_sgd() -> type:
     class GlobalStepSGD(WarpSGD):
         """ANTs' gradient step: the gradient scaled so its largest vector is one."""
 
+        warp: Any
+
         def step(self, loss: Any = None) -> None:
-            grad = self.warp.grad
+            grad: Any = self.warp.grad
             grad.data.div_(grad.data.norm(p=2, dim=-1).max() + 1e-12)
             super().step(loss)
 
@@ -176,11 +155,9 @@ def _invert(displacement: Any) -> Any:
 
 
 def _channel_loss(torch: Any, terms: Sequence[tuple[Metric, float]], kernel_px: int) -> Any:
-    """ANTs' multivariate metric on FireANTs' images: one metric and weight per channel in
-    ``terms``, every term under one mask (the last channel); a local-correlation window counts only
-    mask pixels, and mutual information scales each image to 0..1 by its own range over the compared
-    pixels.
-    """
+    """ANTs' multivariate metric: one metric and weight per channel, every term under one mask
+    (the last channel); a local-correlation window counts only mask pixels, and mutual
+    information scales each image to 0..1 by its own range over the compared pixels."""
     from fireants.losses.cc import separable_filtering
     from fireants.losses.mi import GlobalMutualInformationLoss
 
@@ -192,7 +169,6 @@ def _channel_loss(torch: Any, terms: Sequence[tuple[Metric, float]], kernel_px: 
         return separable_filtering(x, [ones, ones])
 
     def own_range(x: Any, mask: Any) -> Any:
-        """*x* scaled so its compared pixels span 0..1 (range held fixed, no gradient)."""
         inside = x.detach()[mask >= 0.5]
         if inside.numel() == 0:
             return x
@@ -238,43 +214,30 @@ def _channel_loss(torch: Any, terms: Sequence[tuple[Metric, float]], kernel_px: 
 
 
 def _batched(
-    torch: Any,
-    grid: FixedGrid,
-    images: np.ndarray,
-    mask: np.ndarray | None,
-    device: str,
-    *,
-    mask_channel: bool = True,
+    torch: Any, grid: FixedGrid, images: np.ndarray, mask: np.ndarray | None, device: str, own: bool
 ) -> Any:
-    """The channels and the mask as FireANTs' images on the grid (excluded pixels zeroed)."""
+    """The channels on FireANTs' grid: the mask a last channel for the own loss, else applied."""
     import SimpleITK as sitk
     from fireants.io.image import BatchedImages
     from fireants.io.image import Image as FireantsImage
 
     kept = np.ones(images.shape[:2], np.float32) if mask is None else mask.astype(np.float32)
     layers = [images[..., k] for k in range(images.shape[-1])]
-    stack = np.stack([*layers, kept] if mask_channel else [layer * kept for layer in layers], -1)
+    stack = np.stack([*layers, kept] if own else [layer * kept for layer in layers], -1)
     itk = sitk.GetImageFromArray(stack.astype(np.float64), isVector=True)
     itk.SetSpacing([float(v) for v in grid.spacing])
     itk.SetOrigin([float(v) for v in grid.origin])
     return BatchedImages([FireantsImage(itk, device=device, dtype=torch.float32)])
 
 
-def _kernel_px(radius_um: float, grid: FixedGrid) -> int:
-    """The local correlation's window: twice the radius in grid pixels, plus one."""
-    radius = max(1, round(radius_um / 1000.0 / float(np.mean(grid.spacing))))
-    return 2 * radius + 1
-
-
 @dataclass(frozen=True)
 class FireantsSyNRegistration:
-    """FireANTs' ``SyNRegistration``, a symmetric diffeomorphic deformation, as LangSlice runs
-    it: SGD with ANTs' step rule at *learning_rate*, *iterations* steps at each level of
-    *scales* (downsampling, coarse to fine; halving per level by default), each update smoothed
-    by *smoothness_um* and the whole warp by a quarter of it, *correlation_radius_um* a local
-    correlation's window radius. *options* sets any argument of FireANTs' registration over these
-    (``{"iterations": [400, 200, 100], "scales": [4, 2, 1], "smooth_grad_sigma": 1.0}``; sigmas
-    in grid pixels)."""
+    """FireANTs' ``SyNRegistration``, a symmetric diffeomorphic deformation: SGD with ANTs' step
+    rule at *learning_rate*, *iterations* steps at each level of *scales* (coarse to fine;
+    halving per level by default), each update smoothed by *smoothness_um* and the whole warp by
+    a quarter of it, *correlation_radius_um* a local correlation's window radius. *options* sets
+    any argument of FireANTs' registration over these (``{"smooth_grad_sigma": 1.0}``; sigmas in
+    grid pixels)."""
 
     smoothness_um: float = 80.0
     iterations: tuple[int, ...] = (100, 70, 50, 25)
@@ -299,9 +262,7 @@ class FireantsSyNRegistration:
         metric: Metric | Sequence[Metric] | None = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
-        """Register *moving* to *fixed*
-        (:class:`~langslice.core.geometry.registration.RegistrationMethod`)."""
-        began = time.perf_counter()
+        """Register *moving* to *fixed* (``RegistrationMethod``)."""
         grid = on_fixed_grid(
             fixed,
             moving,
@@ -316,81 +277,68 @@ class FireantsSyNRegistration:
         )
         step = DisplacementField(grid.field_image(forward), grid.field_image(inverse))
         return RegistrationResult(
-            transform=after_initial(initial_transform, step),
-            method=type(self).__name__,
-            version=version,
-            runtime_s=time.perf_counter() - began,
+            after_initial(initial_transform, step), type(self).__name__, version
         )
 
 
 def _run_warp(
     method: FireantsSyNRegistration, grid: FixedGrid, metrics: tuple[Metric, ...]
 ) -> tuple[np.ndarray, np.ndarray, str]:
-    """The SyN fit on *grid*: its forward and inverse displacements ``(H, W, 2)`` in the grid's
-    millimetres, and FireANTs' version with torch's and the device."""
+    """The SyN fit on *grid*: forward and inverse displacements in mm, and the version."""
     torch = import_fireants()
     from fireants.registration.syn import SyNRegistration
     from fireants.utils.util import compose_warp
 
     device = resolve_device(AUTO)
     voxel_mm = float(np.mean(grid.spacing))
-    update_sigma_mm = method.smoothness_um / 1000.0
-    grad_sigma = update_sigma_mm / voxel_mm
-    warp_sigma = update_sigma_mm * TOTAL_SIGMA_FRACTION / voxel_mm
-    kernel = _kernel_px(method.correlation_radius_um, grid)
-    terms = list(zip(metrics, grid.weights, strict=True))
+    sigma_px = method.smoothness_um / 1000.0 / voxel_mm
+    radius_px = max(1, round(method.correlation_radius_um / 1000.0 / voxel_mm))
     overrides = dict(method.options or {})
-    own_loss = overrides.get("loss_type", MASKED_LOSS) == MASKED_LOSS
+    own = overrides.get("loss_type", MASKED_LOSS) == MASKED_LOSS
     levels = len(method.iterations)
-    scales = (
-        [2**k for k in range(levels - 1, -1, -1)] if method.scales is None else list(method.scales)
-    )
+    scales = method.scales or tuple(2**k for k in range(levels - 1, -1, -1))
     height, width = grid.fixed.shape[:2]
+    to_mm = np.array([(width - 1) / 2.0 * grid.spacing[0], (height - 1) / 2.0 * grid.spacing[1]])
 
     def fit_once() -> tuple[np.ndarray, np.ndarray]:
-        with gpu_turn(device), _deterministic(device), _own_stream(device):
-            fixed = _batched(
-                torch, grid, grid.fixed, grid.fixed_mask, device, mask_channel=own_loss
-            )
-            moving = _batched(
-                torch, grid, grid.moving, grid.moving_mask, device, mask_channel=own_loss
-            )
+        with gpu_turn(device), _deterministic(torch, device), _own_stream(torch, device):
             arguments: dict[str, Any] = {
-                "scales": scales,
+                "scales": list(scales),
                 "iterations": list(method.iterations),
                 "loss_type": MASKED_LOSS,
-                "custom_loss": _channel_loss(torch, terms, kernel),
+                "custom_loss": _channel_loss(
+                    torch, list(zip(metrics, grid.weights, strict=True)), 2 * radius_px + 1
+                ),
                 "optimizer": "SGD",
                 "optimizer_lr": method.learning_rate,
                 "optimizer_params": {},
-                "smooth_grad_sigma": grad_sigma,
-                "smooth_warp_sigma": warp_sigma,
+                "smooth_grad_sigma": sigma_px,
+                "smooth_warp_sigma": sigma_px * TOTAL_SIGMA_FRACTION,
                 "progress_bar": False,
                 "dtype": torch.float32,
                 **overrides,
             }
             registration: Any = SyNRegistration(
-                fixed_images=fixed, moving_images=moving, **arguments
+                fixed_images=_batched(torch, grid, grid.fixed, grid.fixed_mask, device, own),
+                moving_images=_batched(torch, grid, grid.moving, grid.moving_mask, device, own),
+                **arguments,
             )
             if arguments["optimizer"] == "SGD":
                 for half in (registration.fwd_warp, registration.rev_warp):
                     half.optimizer.__class__ = _global_step_sgd()
             registration.optimize()
             with torch.no_grad():
-                forward_warp = registration.fwd_warp.get_warp().detach()
-                reverse_warp = registration.rev_warp.get_warp().detach()
-                forward = compose_warp(forward_warp, _invert(reverse_warp))
-                inverse = compose_warp(reverse_warp, _invert(forward_warp))
-            to_mm = np.array(
-                [(width - 1) / 2.0 * grid.spacing[0], (height - 1) / 2.0 * grid.spacing[1]],
-                dtype=np.float64,
-            )
-            forward_mm = forward[0].detach().cpu().double().numpy() * to_mm
-            inverse_mm = inverse[0].detach().cpu().double().numpy() * to_mm
-            del registration, fixed, moving
+                ahead = registration.fwd_warp.get_warp().detach()
+                back = registration.rev_warp.get_warp().detach()
+                found = [
+                    compose_warp(one, _invert(other))[0]
+                    for one, other in ((ahead, back), (back, ahead))
+                ]
+            answer = [one.detach().cpu().double().numpy() * to_mm for one in found]
+            del registration
             if on_gpu(device):
                 release_cached_gpu_memory()
-            return forward_mm, inverse_mm
+            return answer[0], answer[1]
 
     (forward_mm, inverse_mm), _retries = retried_on_oom(fit_once, gpu=on_gpu(device))
     return (

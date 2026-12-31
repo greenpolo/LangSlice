@@ -25,7 +25,7 @@ names).
 |---|---|
 | `core/` | the science and the stack's shapes: `stack/` (the stack, its sections and the stored deformation records), `geometry/` (images, transforms, fields, the arithmetic of fits), `atlas/`, section files and renders, pictures, maps; `refusal.py` |
 | `job/` | the `Job` and its folder: state, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
-| `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`), a folder where it is big (`deepslice_fit/`, `spomialign_fit/`, each named apart from its call); what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
+| `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `deepslice_fit.py`), a folder where it is big (`spomialign_fit/`), each named apart from its call; what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
 | `verbs/` | the script door (`handle.py`: `open_job`, `create_job` and `JobHandle`, whose methods are the tools, each answering a typed reply), the tool names, the ones MCP serves and the one context manager every call goes through (`events.py`), the launch prompt and job statement (`prompt.py`) and the job folder's reference card |
 | `mcp/`, `gui/` | the ways in: the MCP server and the LangSlice window |
 | `cli/` | the `langslice` command: `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
