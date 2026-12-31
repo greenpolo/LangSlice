@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, cast
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.options import Look
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.folder.records import SNAPSHOT, review_dir
 from langslice.job.stack_files import stack_from_json, stack_to_json
 from langslice.runtime.files import write_json_atomic
@@ -81,17 +81,15 @@ def save_snapshot(job: Job) -> Path:
 
 
 def read_snapshot(path: str | Path) -> Stack:
-    """The stack a snapshot file holds; ``NOT_FOUND`` or ``BAD_ARGUMENT`` when it holds none."""
+    """The stack a snapshot file holds; refused when there is no such file or it holds none."""
     where = Path(path)
     try:
         data = json.loads(where.read_text(encoding="utf-8"))
         return stack_from_json(cast("JsonObject", data))
     except FileNotFoundError:
-        raise RefusedError(RefusalCode.NOT_FOUND, f"No snapshot file {where}.") from None
+        raise RefusedError(f"No snapshot file {where}.") from None
     except (OSError, ValueError, TypeError) as exc:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, f"{where} is not a snapshot of this job: {exc}"
-        ) from None
+        raise RefusedError(f"{where} is not a snapshot of this job: {exc}") from None
 
 
 def placement(record: SectionRecord) -> JsonObject:

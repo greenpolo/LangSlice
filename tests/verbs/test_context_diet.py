@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from langslice.core.refusal import RefusalCode
 from langslice.job.looking.machine import compact_process
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -50,7 +49,7 @@ def test_set_landmarks_replaces_the_whole_list_and_answers_with_it_not_the_table
             {"pairs": [{"id": "L1", **pair(*ENDS[0])}]},
             {"delete": ["L1"]},
         ):
-            with refused(RefusalCode.BAD_ARGUMENT, "whole list"):
+            with refused("whole list"):
                 job.set_landmarks(section=SECTION, view=False, **refused_call)
         cleared = job.set_landmarks(section=SECTION, delete=["all"], view=False)
         assert cleared["written"] and cleared["landmarks"] == []

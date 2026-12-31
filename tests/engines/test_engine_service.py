@@ -25,7 +25,7 @@ from langslice import engines
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines.devices import parallel_fits
 from langslice.engines.spomialign_fit.api import _check_matching as check_matching
 from langslice.runtime import executor, machine, slots
@@ -60,9 +60,9 @@ def test_a_kept_model_loads_once_and_goes_when_idle() -> None:
 
 
 def test_a_refusal_crosses_processes_whole() -> None:
-    refusal = RefusedError(RefusalCode.FIT_FAILED, "failed here", ids=["s0.png"], status="refused")
+    refusal = RefusedError("failed here", ids=["s0.png"], status="refused")
     back = pickle.loads(pickle.dumps(refusal))
-    assert (back.code, back.message, back.status) == (refusal.code, "failed here", "refused")
+    assert (back.message, back.status, back.facts) == ("failed here", "refused", refusal.facts)
     assert back.facts == refusal.facts
 
 
@@ -85,7 +85,6 @@ def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
     assert executor.run(os.getpid) == there
     with pytest.raises(RefusedError) as raised:
         executor.run(check_matching, "none", None, 1)
-    assert raised.value.code == RefusalCode.BAD_ARGUMENT
     assert "initial_transform" in raised.value.message
     assert (running_service / f"address-{build()}.json").exists()
     with slots.turn("cpu", 1):

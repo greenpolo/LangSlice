@@ -9,7 +9,6 @@ from pathlib import Path
 import numpy as np
 
 import langslice
-from langslice.core.refusal import RefusalCode
 from langslice.core.sections import images
 from langslice.core.sections.renders import drawn_look, render_slice
 from langslice.verbs.handle import opened_behind
@@ -53,7 +52,7 @@ def test_a_folder_holding_made_images_opens_and_reads_them_only_as_files() -> No
             assert (Path(folder) / entry.file).is_file()
             section = again.section(FIRST)
             assert "density" not in section.image_names
-            with refused(RefusalCode.NOT_FOUND, "density"):
+            with refused("density"):
                 section.image("density")
             assert list(again.status()["section_images"]) == [images.PREPROCESSED]
             look = drawn_look(kept, {"image": "density"})

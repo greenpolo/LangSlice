@@ -7,7 +7,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -74,15 +74,15 @@ def checked_request(
     positions: Sequence[tuple[str, float]],
     angles: tuple[float, float] | None = None,
 ) -> None:
-    """Refuse (``BAD_ARGUMENT``, nothing written) what :func:`position_sections` would refuse:
+    """Refuse (nothing written) what :func:`position_sections` would refuse:
     a position or angle that is not finite, or nothing asked.
     A caller that writes something else in the same step checks here first."""
     if not all(math.isfinite(value) for _, value in positions):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="position_mm must be finite")
+        raise RefusedError(message="position_mm must be finite")
     if angles is not None and not all(math.isfinite(value) for value in angles):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="cutting angles must be finite")
+        raise RefusedError(message="cutting angles must be finite")
     if not positions and angles is None:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="give sections or cutting_angles")
+        raise RefusedError(message="give sections or cutting_angles")
 
 
 def position_sections(

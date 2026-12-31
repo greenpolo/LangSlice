@@ -15,7 +15,7 @@ from langslice import engines
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.landmarks import section_pairs, transform
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.registration import Registration, Registrations
 from tests.allen_slab import plane_of
 from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
@@ -72,7 +72,6 @@ def test_a_failed_section_keeps_the_rest_and_says_why() -> None:
         made = elastix(held, at={SECTION: SlicePlane(1e6, 0.0, 0.0)})
         assert len(made) == 1 and made[0].id == "s1.png"
         assert len(made.failed) == 1 and made.failed[0].section == SECTION
-        assert made.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
 
 
 @pytest.mark.slow
@@ -107,7 +106,7 @@ def test_an_unknown_fireants_metric_fails() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         refused = fireants(job.section(SECTION), metric="lddmm")
-        assert not refused and refused.failed[0].refusal.code == RefusalCode.FIT_FAILED
+        assert not refused and refused.failed
 
 
 @pytest.mark.slow
@@ -126,11 +125,10 @@ def test_spomialign_gives_transforms_without_writing() -> None:
         assert all(registration.transform is not None for registration in made)
         for registration in made:
             assert mean_error_px(registration.map, truth, inside[registration.id]) < 1.5
-        for miss in made.failed:
-            assert miss.refusal.code == RefusalCode.FIT_FAILED
+        assert all(miss.refusal.message for miss in made.failed)
         with pytest.raises(RefusedError) as both:
             engines.spomialign(job.section(SECTION), fit="both")
-        assert both.value.code == RefusalCode.BAD_ARGUMENT and "both" in str(both.value)
+        assert "both" in str(both.value)
 
 
 @pytest.mark.slow
@@ -217,9 +215,8 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
         saved = made.save(tmp_path / "batch.pkl")
         other = tmp_path / "other.pkl"
         other.write_bytes(b"not a batch")
-        with pytest.raises(RefusedError) as unread:
+        with pytest.raises(RefusedError, match="is not saved registrations"):
             Registrations.load(other, job)
-        assert unread.value.code == RefusalCode.BAD_ARGUMENT
         back = Registrations.load(saved, job)
         assert [p.id for p in back] == [p.id for p in made]
         assert back[0].transform == made[0].transform
@@ -227,7 +224,7 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
         assert job.write([adjusted(job.section("s1.png"), shift_mm=(0.1, 0.0))]).ok
         result = job.write(list(back))
         assert result.rows[0]["status"] == "ok"
-        assert result.rows[1]["error"] == "STALE_INPUT"
+        assert "changed while the fit ran" in str(result.rows[1]["message"])
 
 
 def test_elastix_follows_a_sections_own_corresponding_points() -> None:

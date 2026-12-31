@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.exports.export import export_stack, write_format
 from langslice.job.run import Run, as_list
 
@@ -36,7 +36,6 @@ def export_maps(
     )
     if not (maps.sections or not maps.skipped):
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             "Nothing was exported: each skipped section's reason is under skipped; place the "
             "section first.",
             skipped=maps.skipped,

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ConfigDict, with_config
 from typing_extensions import TypedDict, is_typeddict
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.stack.stack import Stack
@@ -118,7 +118,7 @@ def normalize_arguments(func: Callable[..., Any], args: Mapping[str, Any]) -> di
     """*args* as the native tools read them, in a shape *func*'s schema accepts.
 
     A whole number in a text argument (``id``, ``section``) or a list of text (``slices``)
-    becomes its text, so the tool's own ``NOT_FOUND`` says that sections are named by filename.
+    becomes its text, so the tool's own refusal says that sections are named by filename.
     A null inside a typed-dict argument (``cutting_angles``, each ``sections`` dict) means "not
     given" and is dropped; a null object argument is its default. Nothing else changes: unknown
     keys are :func:`argument_refusal`'s.
@@ -146,7 +146,7 @@ def normalize_arguments(func: Callable[..., Any], args: Mapping[str, Any]) -> di
 
 
 def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> RefusedError | None:
-    """The ``BAD_ARGUMENT`` refusal (``tool``, ``problems``, ``message``) for unknown or misplaced
+    """The refusal (``tool``, ``problems``, ``message``) for unknown or misplaced
     arguments, or None when all are known.
 
     Checks the top-level names against *func*'s signature, and every key of a typed-dict
@@ -215,7 +215,6 @@ def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> Refus
         for problem in problems
     )
     return RefusedError(
-        RefusalCode.BAD_ARGUMENT,
         tool=name,
         problems=problems,
         message=f"{name}: {message} Nothing was done.",
@@ -232,6 +231,4 @@ def asked_angles(state: Stack, given: Mapping[str, Any] | None) -> tuple[float, 
     try:
         return float(given.get("pitch_deg", pitch)), float(given.get("yaw_deg", yaw))
     except (TypeError, ValueError):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, "cutting_angles takes numbers pitch_deg and yaw_deg."
-        ) from None
+        raise RefusedError("cutting_angles takes numbers pitch_deg and yaw_deg.") from None

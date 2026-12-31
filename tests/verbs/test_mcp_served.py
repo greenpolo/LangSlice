@@ -90,14 +90,13 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
         with pytest.raises(ToolFailed, match="Error executing tool look: 1 validation error"):
             anyio.run(build.call_tool, "look", {})
         stray = json.loads(_text(anyio.run(build.call_tool, "status", {"bogus": 1})))
-        assert (stray["error"], stray["problems"][0]["unknown"]) == ("BAD_ARGUMENT", ["bogus"])
+        assert (stray["status"], stray["problems"][0]["unknown"]) == ("error", ["bogus"])
         nested = {"mode": "atlas", "positions_mm": [0.1], "cutting_angles": {"bogus": 1}}
         refused = json.loads(_text(anyio.run(build.call_tool, "look", nested)))
         assert refused["problems"][0]["argument"] == "cutting_angles"
         numbered = {"mode": "section", "sections": [0]}
-        assert json.loads(_text(anyio.run(build.call_tool, "look", numbered)))["error"] == (
-            "NOT_FOUND"
-        )
+        unnamed = json.loads(_text(anyio.run(build.call_tool, "look", numbered)))
+        assert unnamed["status"] == "error" and "filename" in unnamed["message"]
         with pytest.raises(ToolFailed, match="Unknown tool: mark_damage"):
             anyio.run(build.call_tool, "mark_damage", {})
     finally:

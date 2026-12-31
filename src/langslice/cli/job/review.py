@@ -83,4 +83,4 @@ def run(opened: Opened, name: str, rest: list[str]) -> Envelope:
         return COMMANDS[name](opened, rest)
     except RefusedError as refusal:
         facts = {k: v for k, v in refusal.facts.items() if k != "message"}
-        return Envelope.failure(refusal.code, refusal.message, result=facts or None)
+        return Envelope.failure(refusal.message, result=facts or None)

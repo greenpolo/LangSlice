@@ -24,7 +24,7 @@ from langslice.core.geometry.registration import (
 )
 from langslice.core.geometry.transforms import AffineTransform, CompositeTransform, Transform
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines import estimates
 from langslice.engines.blocks import atlas_of
 from langslice.engines.candidates import fit_each, sections_of, tell
@@ -119,12 +119,10 @@ def _fixed_mask(value: Any, section: Section) -> Any:
 
 
 def _moving_mask(value: Any) -> Any:
-    """A native-plane array, an ``Image`` or None as it is; ``BAD_ARGUMENT`` for anything else."""
+    """A native-plane array, an ``Image`` or None as it is; refused for anything else."""
     if value is None or isinstance(value, (Image, np.ndarray)):
         return value
-    raise RefusedError(
-        RefusalCode.BAD_ARGUMENT, "moving_mask is a bool array on the native plane or an Image"
-    )
+    raise RefusedError("moving_mask is a bool array on the native plane or an Image")
 
 
 def _damage_left_out(given: Any, section: Section, plane: SlicePlane, moving: Image) -> Any:
@@ -261,8 +259,8 @@ def register(
       planes is a loop of calls.
     - *at_once*: fits run together on threads (the method's ``parallel_fits``, else one).
 
-    A failed section is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its inputs
-    cannot be made, ``FIT_FAILED`` when a step or the method fails, or its result cannot be stored.
+    A failed section is in ``.failed`` with its refusal, which says why: its inputs
+    cannot be made, a step or the method fails, or its result cannot be stored.
     An exception a step or the method raises that is not a fit's failure (a bug in a method of
     your own) is raised as it is.
     """
@@ -352,18 +350,16 @@ def estimate(
 
 
 def _check_method(method: Any) -> None:
-    """Refuse a *method* no fit could run, before any fit does (``BAD_ARGUMENT``): one with no
+    """Refuse a *method* no fit could run, before any fit does: one with no
     ``register``, or a method's class handed over in place of an instance of it."""
     if isinstance(method, type):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"method is an instance such as {method.__name__}(); {method.__name__} is the class",
         )
     if callable(getattr(method, "register", None)):
         return
     shown = repr(method) if isinstance(method, (str, int, float)) else type(method).__name__
     raise RefusedError(
-        RefusalCode.BAD_ARGUMENT,
         "method is an object with register(fixed, moving, ...), such as "
         "langslice.ElastixAffineRegistration() or langslice.FireantsSyNRegistration(); "
         f"got {shown}",
@@ -429,7 +425,6 @@ class _Call:
             return section.slice_plane, None
         if not isinstance(given, SlicePlane):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "at is a SlicePlane, or a dict of them by section id "
                 f"(langslice.SlicePlane(position_mm, pitch_deg, yaw_deg)); got {given!r}",
             )
@@ -462,7 +457,6 @@ class _Call:
             )
         except INPUT_FAILURES as exc:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"{section.id}: the registration's inputs could not be made "
                 f"({type(exc).__name__}: {exc}); check that fixed, moving and the masks are "
                 "images this section and the atlas have, one size per side",
@@ -481,13 +475,10 @@ class _Call:
                 weights=inputs.weights,
             )
         except FIT_FAILURES as exc:
-            raise RefusedError(
-                RefusalCode.FIT_FAILED, message=f"{section.id}: the {label} failed: {_failure(exc)}"
-            ) from exc
+            raise RefusedError(f"{section.id}: the {label} failed: {_failure(exc)}") from exc
         transform = result.transform if isinstance(result, RegistrationResult) else result
         if not isinstance(transform, Transform):
             raise RefusedError(
-                RefusalCode.FIT_FAILED,
                 f"{section.id}: the {label}'s result did not become a registration (its transform "
                 f"is a {type(transform).__name__}); a method returns a RegistrationResult whose "
                 "transform maps the section's millimetres to the atlas's micrometres",
@@ -503,7 +494,6 @@ class _Call:
             return section.registration_from(result, explicit, digest=digest, taper=self.taper)
         except ValueError as exc:
             raise RefusedError(
-                RefusalCode.FIT_FAILED,
                 f"{section.id}: the {label}'s result did not become a registration "
                 f"({type(exc).__name__}: {exc}); a method returns a RegistrationResult whose "
                 "transform maps the section's millimetres to the atlas's micrometres",

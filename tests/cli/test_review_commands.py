@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image
 
 from langslice.cli.job.calls import execute
-from langslice.core.refusal import RefusalCode
+from langslice.cli.job.envelope import EXIT_REFUSED
 from tests.placing import adjusted
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -60,4 +60,4 @@ def test_put_back_refuses_a_snapshot_that_is_not_there() -> None:
     with slab_job(positions=POSITIONS) as job:
         missing = str(Path(job.folder) / "scratch" / "review" / "none.json")
         refused = execute(str(job.folder), "put-back", [missing, SECTION])
-        assert refused.error is not None and refused.error["code"] == RefusalCode.NOT_FOUND
+        assert refused.error is not None and refused.exit == EXIT_REFUSED

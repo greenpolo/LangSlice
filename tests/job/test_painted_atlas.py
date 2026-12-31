@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.slab_job import POSITIONS, slab_job
 
 SECTION = "s1.png"
@@ -58,6 +58,5 @@ def test_region_means_count_only_the_tissue_given() -> None:
         _means, some = job.atlas.region_means([section], tissue=[top])
         _means, every = job.atlas.region_means([section])
         assert 0 < sum(some.values()) < sum(every.values())
-        with pytest.raises(RefusedError) as refused:
+        with pytest.raises(RefusedError, match="one tissue mask per section"):
             job.atlas.region_means([section], tissue=[])
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT

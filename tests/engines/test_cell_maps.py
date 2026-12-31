@@ -13,7 +13,6 @@ from PIL import Image
 
 import langslice
 from langslice.core.geometry.image import Image as GridImage
-from langslice.core.refusal import RefusalCode
 from langslice.core.sections.cells import (
     cell_channels,
     cell_density,
@@ -203,9 +202,9 @@ def test_a_sections_cell_density_is_a_fixed_image_brightest_where_its_cells_are(
         section = job.section("s0.png")
         density = section.cell_density("nuclei", kernel_um=30.0)
         stain = section.image()
-        with refused(RefusalCode.NOT_FOUND, "no cell channel 'TH'"):
+        with refused("no cell channel 'TH'"):
             section.cell_density("TH")
-        with refused(RefusalCode.BAD_ARGUMENT, "kernel_um"):
+        with refused("kernel_um"):
             section.cell_density("nuclei", kernel_um=0.0)
     assert density.shape == stain.shape
     np.testing.assert_allclose(density.affine, stain.affine)

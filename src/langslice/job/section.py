@@ -22,7 +22,7 @@ from langslice.core.geometry.transforms import (
 )
 from langslice.core.maps.section_maps import section_grid
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections.cells import DENSITY
 from langslice.core.stack.section import SectionRecord
 from langslice.job.caller import Call
@@ -87,7 +87,7 @@ def linear_frame(
 ) -> SectionFrame:
     """*record*'s linear frame (:class:`~langslice.core.maps.section_maps.SectionFrame`): at its
     written transform (the identity before it has one), or with the six numbers *params* in its
-    place, at its own plane or the candidate *position_mm* and *angles*. ``PRECONDITION`` when it
+    place, at its own plane or the candidate *position_mm* and *angles*. Refused when it
     cannot be placed there.
     """
     from langslice.core.maps.section_maps import section_frame
@@ -101,7 +101,6 @@ def linear_frame(
         expected = {"flip": record.flip, "rotation_deg": record.rotation_deg}
         if any(held.orientation.get(key, value) != value for key, value in expected.items()):
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 f"{record.id}: the written affine has a different section orientation; "
                 "write the section's transform again",
             )
@@ -112,7 +111,7 @@ def linear_frame(
     try:
         return section_frame(reach.run.state, reach.run.workspace, record.model_copy(update=update))
     except ValueError as exc:
-        raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+        raise RefusedError(f"{record.id}: {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -124,7 +123,7 @@ class Reach:
     call: Call
 
     def section(self, name: object) -> Section:
-        """The section named *name* as it stands now (``NOT_FOUND`` for a name the job does not
+        """The section named *name* as it stands now (refused for a name the job does not
         hold)."""
         return section_of(self, self.records.get(name))
 
@@ -335,9 +334,9 @@ class Section:
         record = self._record()
         workspace = self._at.run.workspace
         if image is not None and images is not None:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "give image or images, not both")
+            raise RefusedError("give image or images, not both")
         if long_edge is not None and um_per_px is not None:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "give long_edge or um_per_px, not both")
+            raise RefusedError("give long_edge or um_per_px, not both")
         file_size = render_sizes(workspace, record.id).file_size
         pixel_size, _source = workspace.calibration(record.id)
         if um_per_px is not None:
@@ -348,7 +347,6 @@ class Section:
                 or float(um_per_px) <= 0
             ):
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     f"um_per_px must be a positive finite number; got {um_per_px!r}",
                 )
             if pixel_size is None:
@@ -358,7 +356,6 @@ class Section:
         elif long_edge is not None:
             if isinstance(long_edge, bool) or not isinstance(long_edge, int) or long_edge < 1:
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     f"long_edge must be a positive integer; got {long_edge!r}",
                 )
             edge = int(long_edge)
@@ -372,7 +369,6 @@ class Section:
         unknown = [name for name in names if name not in known]
         if unknown:
             raise RefusedError(
-                RefusalCode.NOT_FOUND,
                 f"{record.id} has no section image "
                 f"{', '.join(map(repr, unknown))}; its images: {', '.join(known)}",
             )
@@ -380,7 +376,6 @@ class Section:
         if raw:
             if len(names) > 1 or (names and kind_of(workspace, record, names[0]) != "raw"):
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     "raw takes no image (the file as it is) or one raw channel name",
                 )
             look = {"image": names[0]} if names else {"file": True}
@@ -389,14 +384,13 @@ class Section:
         elif names:
             if any(kind_of(workspace, record, name) != "raw" for name in names):
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     "several images are drawn together only when all are raw channels",
                 )
             look = {"overlay": names}
         try:
             rendered = render_slice(workspace, record, long_edge=edge, look=look)
         except ValueError as exc:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(str(exc)) from exc
         if not oriented:
             rendered = unorient(rendered, int(record.rotation_deg), bool(record.flip))
         array = np.asarray(rendered.convert("RGB")).copy()
@@ -427,7 +421,7 @@ class Section:
         Between a section space and the atlas the points go through the section's current
         registration, its deformation included, or through *registration* when given (at its
         candidate plane, if it has one). From the atlas back to the section a registration
-        that holds a deformation is refused (``PRECONDITION``): its inverse is not worked
+        that holds a deformation is refused: its inverse is not worked
         out; the section's own registration is inverted, deformation and all. Points off
         the atlas volume come back NaN in ``atlas_um``; atlas points are projected onto
         the plane.
@@ -437,7 +431,6 @@ class Section:
         width = 3 if source == CoordinateSpace.ATLAS_UM else 2
         if points.shape[-1:] != (width,):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"xy in {_frame_name(source)} is (..., {width}); got shape {points.shape}",
             )
         if source == target and not isinstance(source, Image):
@@ -494,7 +487,7 @@ class Section:
         )
 
     def _frame(self) -> SectionFrame:
-        """The section's linear frame; ``PRECONDITION`` while it has none."""
+        """The section's linear frame; refused while it has none."""
         from langslice.core.maps.section_maps import placement_problem, section_frame
 
         self._at.records.fresh()
@@ -502,7 +495,7 @@ class Section:
         state = self._at.run.state
         problem = placement_problem(state, record)
         if problem is not None:
-            raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {problem}")
+            raise RefusedError(f"{record.id}: {problem}")
         return section_frame(state, self._at.run.workspace, record)
 
     def _placed(self) -> tuple[SectionFrame, Transform]:
@@ -515,9 +508,7 @@ class Section:
         try:
             warp = run.job.deformations.applied_record(run.state, self._record())
         except RefusedError as exc:
-            raise RefusedError(
-                RefusalCode.IO_ERROR, f"{self.id}: {exc.message or exc} {PUT_BACK}"
-            ) from exc
+            raise RefusedError(f"{self.id}: {exc.message or exc} {PUT_BACK}") from exc
         return frame, frame.to_native(warp)
 
     def _to_atlas(self, registration: Registration | None) -> tuple[Transform, Image, Image]:
@@ -546,7 +537,7 @@ class Section:
         return to_native, plane, volume_grid(context.shape, context.resolution_um)
 
     def _inverse(self, to_native: Transform, registration: Registration | None) -> Transform:
-        """*to_native*'s inverse: ``PRECONDITION`` for a registration's deformation."""
+        """*to_native*'s inverse: Refused for a registration's deformation."""
         from langslice.job.refusal import PUT_BACK
 
         try:
@@ -554,11 +545,10 @@ class Section:
         except ValueError as exc:
             if registration is not None:
                 raise RefusedError(
-                    RefusalCode.PRECONDITION,
                     "a registration's displacement field is not inverted: carry the points from "
                     "the section to the atlas, or write it and map with the section's own",
                 ) from exc
-            raise RefusedError(RefusalCode.IO_ERROR, f"{self.id}: {exc} {PUT_BACK}") from exc
+            raise RefusedError(f"{self.id}: {exc} {PUT_BACK}") from exc
 
     @property
     def reach(self) -> Reach:
@@ -625,13 +615,9 @@ class Section:
         column (``>= 1``).
         """
         if warp not in ("applied", "linear"):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"warp is 'applied' or 'linear'; got {warp!r}"
-            )
+            raise RefusedError(f"warp is 'applied' or 'linear'; got {warp!r}")
         if isinstance(stride, bool) or not isinstance(stride, int) or stride < 1:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"stride must be a positive integer; got {stride!r}"
-            )
+            raise RefusedError(f"stride must be a positive integer; got {stride!r}")
         width, height = self.fixed_size
         if matrix is None and warp == "applied" and self.deformation:
             step = self.spacing_mm
@@ -649,7 +635,6 @@ class Section:
             to_native = np.asarray(matrix, dtype=np.float64)
             if to_native.shape not in ((2, 3), (3, 3)) or not np.isfinite(to_native).all():
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     "matrix is the 2x3 map from fixed image grid pixels to native atlas pixels",
                 )
         y, x = np.mgrid[0:height:stride, 0:width:stride].astype(np.float64)
@@ -704,7 +689,7 @@ class Section:
         """The section image *name* (:attr:`image_names`) on its fixed image grid, grey levels
         0..255 as float32, as an :class:`~langslice.core.geometry.image.Image` in the
         section's millimetres (pixel ``(0, 0)``'s centre at the origin, :attr:`spacing_mm`
-        apart): the fixed image of a registration. ``NOT_FOUND`` for a name the section
+        apart): the fixed image of a registration. Refused for a name the section
         lacks.
         """
         from langslice.core.stack import record_store
@@ -715,7 +700,7 @@ class Section:
                 self._at.run.workspace, record, str(name), self.fixed_size
             )
         except ValueError as exc:
-            raise RefusedError(RefusalCode.NOT_FOUND, str(exc)) from exc
+            raise RefusedError(str(exc)) from exc
         gray = np.asarray(picture.convert("L"), dtype=np.float32)
         step = self.spacing_mm
         return Image.from_spacing(gray, (step, step))
@@ -725,16 +710,14 @@ class Section:
         fixed image grid, placed as :meth:`image` is: each cell a Gaussian of standard deviation
         *kernel_um* micrometres (two working-copy pixels on a section with no pixel size), the
         sum scaled to 0..255 at its top percentile, float32. A fit takes it as its fixed image
-        (``register(..., fixed=density)``), alone or stacked beside a stain. ``NOT_FOUND`` for a
-        channel the job lacks or with no file for the section, ``IO_ERROR`` for a file that
-        cannot be read.
+        (``register(..., fixed=density)``), alone or stacked beside a stain. Refused for a channel
+        the job lacks, one with no file for the section, or a file that cannot be read.
         """
         from langslice.core.sections.cells import cell_plane
         from langslice.job.given_images import fixed_on_grid
 
         if isinstance(kernel_um, bool) or not np.isfinite(kernel_um) or kernel_um <= 0:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"kernel_um is a positive number of micrometres; got {kernel_um!r}",
             )
         record = self._record()
@@ -743,9 +726,9 @@ class Section:
         try:
             plane = cell_plane(run.workspace, str(channel), record.id, ids, float(kernel_um))
         except ValueError as exc:
-            raise RefusedError(RefusalCode.NOT_FOUND, str(exc)) from exc
+            raise RefusedError(str(exc)) from exc
         except (OSError, KeyError) as exc:
-            raise RefusedError(RefusalCode.IO_ERROR, f"{record.id}: {exc}") from exc
+            raise RefusedError(f"{record.id}: {exc}") from exc
         working = self._grid(CoordinateSpace.WORKING).with_array(plane.astype(np.float32))
         fixed = fixed_on_grid(working, self)
         return fixed.with_array(np.asarray(fixed.array, dtype=np.float32))
@@ -763,7 +746,7 @@ class Section:
         with its written in-plane transform (the identity before it has one), or
         *initial_transform*: a registration of the section holding a transform, or a 2x3 / 3x3
         map from fixed image grid pixels to native atlas pixels. *deformation* adds the
-        deformation the section holds (its own plane only). ``PRECONDITION`` when the section
+        deformation the section holds (its own plane only). Refused when the section
         cannot be placed there.
         """
         from langslice.job.registration import Registration, placement_matrix
@@ -776,7 +759,6 @@ class Section:
         if deformation:
             if not own or initial_transform is not None:
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     "a deformation holds at the section's own plane and placement",
                 )
             _frame, to_native = self._placed()
@@ -792,7 +774,6 @@ class Section:
             )
             if registration.id != self.id or registration.transform is None:
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     f"initial_transform is a registration of {self.id} holding a transform",
                 )
             params = [float(v) for v in registration.transform.params]
@@ -828,7 +809,7 @@ class Section:
         how it ran). *digest* is the section's as the registration read it (now by default).
         *taper* (fixed image grid weights in 0..1, :func:`langslice.job.masks.taper`) weighs the
         deformation the method added over its initial transform: 1 keeps it, 0 keeps the
-        transform before it (``BAD_ARGUMENT`` for an affine result).
+        transform before it (refused for an affine result).
         """
         from langslice.core.geometry.registration import RegistrationResult, collapsed
         from langslice.core.stack.affine import plain_parameters
@@ -838,7 +819,6 @@ class Section:
             result = RegistrationResult(result, method=SCRIPT_METHOD)
         elif not isinstance(result, RegistrationResult):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "result is a RegistrationResult (method.register's) or a Transform from the "
                 f"section's millimetres to atlas micrometres; got {type(result).__name__}",
             )
@@ -857,7 +837,7 @@ class Section:
         step = self.spacing_mm
         affine = collapsed(result.transform)
         if affine is not None and taper is not None:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "a taper weighs a deformation")
+            raise RefusedError("a taper weighs a deformation")
         if affine is not None:
             to_index = AffineTransform(native.affine).inverse().matrix
             fit_matrix = to_index @ affine.matrix @ np.diag([step, step, 1.0])
@@ -909,7 +889,7 @@ class Section:
         an Elastix fit is. *images* names the section images the method read, recorded with the
         transform so a later step can tell what the placement was fitted on. *digest* is the
         section's :attr:`digest` read before the answer was computed; without it the
-        registration takes the section as it stands now. ``BAD_ARGUMENT`` for a degenerate map.
+        registration takes the section as it stands now. Refused for a degenerate map.
         """
         from langslice.job.registration import matrix_registration
 
@@ -948,7 +928,7 @@ class Section:
         ``current`` (made on top of the deformation the section holds, as read through
         :meth:`native_xy`) makes that deformation its record's parent, keeps its steps
         before this one as a native fit chains, and is written only while the section still
-        holds it (``STALE_INPUT``); ``BAD_ARGUMENT`` when it holds none. *note* is kept with
+        holds it; refused when it holds none. *note* is kept with
         it. *digest* is the section's :attr:`digest` as the map's computation read it; without
         it the registration takes the section as it stands now.
 
@@ -957,8 +937,8 @@ class Section:
         transform kept, *initial_transform* ``linear``): the registration holds there and moves the
         section to *position_mm* when written; the stack's angles are written with
         ``job.write(..., angles=)``, and the deformation is written only if the section
-        then sits at that plane (``STALE_INPUT`` otherwise). ``BAD_ARGUMENT`` for an array
-        of another shape, not float or not finite; ``PRECONDITION`` for a section without a
+        then sits at that plane (refused otherwise). Refused for an array
+        of another shape, not float or not finite; refused for a section without a
         position or a transform.
         *unfold* smooths a folding map (a Jacobian determinant of 0 or less) around its folds
         only, its residual over the section's linear placement blended toward its smoothed self
@@ -1028,7 +1008,6 @@ class Section:
             unknown = sorted(set(look) - known)
             if unknown:
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     f"a section-space overlay takes image, images and depth; not "
                     f"{', '.join(unknown)}",
                 )
@@ -1043,9 +1022,7 @@ class Section:
                 acronyms=acronyms,
             )
         if space != "atlas":
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"space is atlas or section; got {space!r}"
-            )
+            raise RefusedError(f"space is atlas or section; got {space!r}")
         picture = overlay_picture(self._at, self.id, registration, resolution, look)
         if not acronyms and regions is None:
             return picture
@@ -1098,7 +1075,6 @@ def _tapered(transform: Transform, fit: Image, weights: np.ndarray | None) -> np
         return transform.transform_points(points)
     if not isinstance(transform, CompositeTransform) or len(transform.transforms) < 2:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "a taper weighs a method's own deformation over its initial transform",
         )
     first, rest = transform.transforms[0], CompositeTransform(transform.transforms[1:])
@@ -1119,7 +1095,6 @@ def _frame_ref(value: object) -> CoordinateSpace | Image:
     except ValueError:
         names = ", ".join(frame.value for frame in CoordinateSpace)
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"a coordinate space is one of {names} or an image of the section's; got {value!r}",
         ) from None
 

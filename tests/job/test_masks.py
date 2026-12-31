@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.masks import (
     damage_margin_um,
     damage_mask,
@@ -42,20 +42,17 @@ def test_section_masks_are_checked_widened_softened_and_carried_to_other_grids()
         soft = taper(disk, 5 * um, um_per_px=um)
         assert soft.dtype == np.float32 and np.all(soft[disk] == 1.0)
         assert 0.0 < soft[~disk].max() < 1.0 and soft[0, 0] == 0.0
-        with pytest.raises(RefusedError) as no_width:
+        with pytest.raises(RefusedError, match="width above 0"):
             taper(disk, 0.0, um_per_px=um)
-        assert no_width.value.code == RefusalCode.BAD_ARGUMENT
         raster = section.raster(long_edge=64, oriented=False)
         there = mask_on(disk, section, raster)
         assert there.shape == raster.array.shape[:2] and 0.0 < there.mean() < 0.5
         found = pieces(section, disk.tolist(), min_area_mm2=0.0)
         assert len(found) == 1 and np.array_equal(found[0], disk)
-        with pytest.raises(RefusedError) as wrong:
+        with pytest.raises(RefusedError, match="a fixed image grid mask is"):
             mask_weights(np.zeros((3, 3)), section)
-        assert wrong.value.code == RefusalCode.BAD_ARGUMENT
-        with pytest.raises(RefusedError) as not_an_array:
+        with pytest.raises(RefusedError, match="a section mask is a"):
             mask_weights(object(), section)
-        assert not_an_array.value.code == RefusalCode.BAD_ARGUMENT
 
 
 @pytest.mark.slow
@@ -75,9 +72,8 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         picture = job.pictures.masks(section, on_section, wide)
         assert picture.number is None and SECTION in picture.caption
         assert job.pictures.show(picture)[0].number is not None
-        with pytest.raises(RefusedError) as off_plane:
+        with pytest.raises(RefusedError, match="an atlas mask is"):
             job.pictures.masks(section, on_section, np.zeros((3, 3), bool))
-        assert off_plane.value.code == RefusalCode.BAD_ARGUMENT
         columns = tight.shape[1]
         left_on_plane = plane.mask(job.atlas.regions("CTX:left")).reshape(tight.shape)
         right_on_plane = plane.mask(job.atlas.regions("CTX:right")).reshape(tight.shape)
@@ -113,11 +109,11 @@ def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
         assert not np.allclose(plain.matrix, atlas_masked.matrix)
         other = job.section("s1.png")
         foreign = elastix(other, fixed_mask=np.zeros((3, 3)))
-        assert not foreign and foreign.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        assert not foreign and "a fixed image grid mask is" in foreign.failed[0].refusal.message
         named = elastix(section, fixed_mask="none")
-        assert not named and named.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        assert not named and "a section mask is a" in named.failed[0].refusal.message
         regions = elastix(section, moving_mask=job.atlas.regions("CTX"))
-        assert not regions and regions.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        assert not regions and "moving_mask is a bool array" in regions.failed[0].refusal.message
 
 
 def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
@@ -137,9 +133,8 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
         middle = np.zeros((rows, cols), bool)
         middle[rows // 2, cols // 2] = True
         assert _moving_mask(middle) is middle and _moving_mask(None) is None
-        with pytest.raises(RefusedError) as wrong:
+        with pytest.raises(RefusedError, match="moving_mask is a bool array"):
             _moving_mask([[True]])
-        assert wrong.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissue_pixel() -> None:

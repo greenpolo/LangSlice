@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines.spomialign_fit import api, engine
 from langslice.engines.spomialign_fit.matching import H, W
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -83,10 +83,7 @@ def test_a_section_that_cannot_start_or_fails_leaves_the_others(matching: _Match
             device="cpu",
         )
         assert [registration.id for registration in made] == [FIRST]
-        assert {miss.section: miss.refusal.code for miss in made.failed} == {
-            THIRD: RefusalCode.PRECONDITION,
-            SECOND: RefusalCode.FIT_FAILED,
-        }
+        assert {miss.section for miss in made.failed} == {THIRD, SECOND}
 
 
 def test_a_matcher_that_cannot_load_is_refused_once_for_the_call(
@@ -104,7 +101,6 @@ def test_a_matcher_that_cannot_load_is_refused_once_for_the_call(
     monkeypatch.setattr(api.matching, "weights_missing", lambda: ["roma_outdoor.pth"])
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST, SECOND])
-        with pytest.raises(RefusedError) as refused:
+        with pytest.raises(RefusedError, match="could not be downloaded"):
             engines.spomialign([job.section(FIRST), job.section(SECOND)], device="cpu")
-        assert refused.value.code == RefusalCode.ENGINE_UNAVAILABLE
         assert len(loads) == 1

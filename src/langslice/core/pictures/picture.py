@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image, ImageDraw
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.pictures.frame import Frame
@@ -74,20 +74,19 @@ class Picture:
     def atlas_um(self) -> np.ndarray:
         """Every pixel of the saved picture in atlas micrometres, ``(rows, cols, 3)`` float32: the
         atlas axes in the atlas's own order, voxel ``i``'s centre at ``i * resolution``; NaN where
-        the picture shows no atlas plane. ``RefusedError`` ``PRECONDITION`` for a picture that is
+        the picture shows no atlas plane. ``RefusedError`` for a picture that is
         not saved or shows no placement.
         """
         from langslice.core.pictures.layers import coordinate_map
 
         if self.path is None:
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 "the picture is not saved yet: save it with job.pictures.show first",
             )
         try:
             return coordinate_map(self.path.parent / VIEW_FILE)
         except (ValueError, OSError) as exc:
-            raise RefusedError(RefusalCode.PRECONDITION, str(exc)) from exc
+            raise RefusedError(str(exc)) from exc
 
     def gridded(self, step: int = 100) -> Picture:
         """The picture with a light grid every *step* of its pixels, each line labelled with its

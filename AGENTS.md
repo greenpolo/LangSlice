@@ -75,9 +75,9 @@ connector skills' generator.
   maps are derived from it and never read back. A write that replaces a
   section's deformation deletes the replaced record unless a review snapshot
   names it; opening a job folder deletes nothing.
-- A refusal is `RefusedError(code, message, **facts)` with one of the eight
-  `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
-  says what to do next.
+- A refusal is `RefusedError(message, **facts)` (`core/refusal.py`), one error
+  type with no codes; each door converts it once. The message says what was
+  wrong and what to do next.
 - Positions are atlas millimetres from the anterior edge of the volume; axis
   conventions are in `core/space.py`; coordinate contracts are in
   `docs/reference/file_formats.md`.

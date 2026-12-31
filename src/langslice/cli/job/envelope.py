@@ -1,10 +1,10 @@
 """The agent CLI's answer: one JSON envelope on stdout, an exit code.
 
 Every ``langslice job FOLDER COMMAND`` prints exactly one JSON object on stdout and nothing else;
-progress and logs go to stderr. Exit codes: 0 ok, 2 bad arguments (``BAD_ARGUMENT``, ``NOT_FOUND``),
-3 refused by the job, 4 internal error. Pictures are saved in the job folder and listed under
-``artifacts``; ``picture_files`` repeats the JPEGs' paths, second in the envelope, where an agent
-reading the reply sees them first."""
+progress and logs go to stderr. Exit codes: 0 ok, 2 an invalid command, argument, section or
+path (:meth:`Envelope.invalid`), 3 refused by the job, 4 internal error. Pictures are saved in
+the job folder and listed under ``artifacts``; ``picture_files`` repeats the JPEGs' paths,
+second in the envelope, where an agent reading the reply sees them first."""
 
 from __future__ import annotations
 
@@ -19,21 +19,12 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from langslice.core.refusal import RefusalCode
-
 PICTURE_KINDS = ("view", "opening")
 
 EXIT_OK = 0
 EXIT_ARGUMENTS = 2
 EXIT_REFUSED = 3
 EXIT_INTERNAL = 4
-
-ARGUMENT_CODES = frozenset({RefusalCode.BAD_ARGUMENT, RefusalCode.NOT_FOUND})
-
-
-def exit_code(code: str) -> int:
-    """The exit code of a refusal *code*."""
-    return EXIT_ARGUMENTS if code in ARGUMENT_CODES else EXIT_REFUSED
 
 
 @dataclass
@@ -68,23 +59,14 @@ class Envelope:
         return out
 
     @classmethod
-    def failure(
-        cls,
-        code: str,
-        message: str = "",
-        *,
-        exit: int | None = None,
-        result: Any = None,
-    ) -> Envelope:
+    def failure(cls, message: str, *, exit: int = EXIT_REFUSED, result: Any = None) -> Envelope:
         """A refused or failed call."""
-        error: dict[str, Any] = {"code": code, "message": message}
-        return cls(
-            ok=False,
-            result=result,
-            exit=exit if exit is not None else exit_code(code),
-            error=error,
-            next=[],
-        )
+        return cls(ok=False, result=result, exit=exit, error={"message": message}, next=[])
+
+    @classmethod
+    def invalid(cls, message: str, *, result: Any = None) -> Envelope:
+        """A call with an invalid command, argument, section or path."""
+        return cls.failure(message, exit=EXIT_ARGUMENTS, result=result)
 
 
 def dumps(envelope: Envelope) -> str:
@@ -134,4 +116,4 @@ class JobParser(argparse.ArgumentParser):
 
     def error(self, message: str) -> typing.NoReturn:
         usage = " ".join(self.format_usage().removeprefix("usage:").split())
-        raise Refusal(Envelope.failure(RefusalCode.BAD_ARGUMENT, f"{message}. Usage: {usage}"))
+        raise Refusal(Envelope.invalid(f"{message}. Usage: {usage}"))

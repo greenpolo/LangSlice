@@ -14,7 +14,6 @@ from langslice import engines
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.core.refusal import RefusalCode
 from langslice.engines.stain import EdgeChannel
 from tests.registration_calls import stain
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -72,12 +71,11 @@ def test_a_section_whose_fit_fails_fails_alone_and_a_methods_bug_is_raised() -> 
         assert len(made) == len(SECTIONS) - 1
         assert [failed.section for failed in made.failed] == [SECTIONS[0]]
         refusal = made.failed[0].refusal
-        assert refusal.code == RefusalCode.FIT_FAILED
         assert "RuntimeError: the engine stopped" in refusal.message
         with pytest.raises(AttributeError):
             engines.register(sections[0], FailsFirst(failure=AttributeError("a typo")))
         wrong = engines.register(sections[0], Still(), moving=np.zeros((5, 7)))
-        assert wrong.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        assert "a moving array is a volume" in wrong.failed[0].refusal.message
 
 
 def test_a_result_that_cannot_become_a_registration_fails_alone() -> None:
@@ -85,7 +83,6 @@ def test_a_result_that_cannot_become_a_registration_fails_alone() -> None:
         sections = [job.section(name) for name in SECTIONS[:2]]
         made = engines.register(sections, Still(answer=object()))
         assert not made and len(made.failed) == 2
-        assert {failed.refusal.code for failed in made.failed} == {RefusalCode.FIT_FAILED}
         assert "did not become a registration" in made.failed[0].refusal.message
 
 

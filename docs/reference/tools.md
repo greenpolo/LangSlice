@@ -48,7 +48,7 @@ exists only in the library, never for a model on MCP.
 | MCP | `look` shows at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. |
 | The library | No picture limit. |
 
-A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
+A call over a limit is refused and nothing is done.
 
 ## Conventions every tool uses
 
@@ -70,9 +70,8 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   `"<acronym>:shown_bottom"`. Those halves come from the atlas midline carried
   through the section's placement, never from the tissue, so a mirrored
   placement swaps them. A
-  sagittal plane lies in one hemisphere and has no sides (`PRECONDITION`).
-  Naming the pair of halves a picture does not have is refused
-  (`PRECONDITION`), the message naming the pair to use; a half on a midline
+  sagittal plane lies in one hemisphere and has no sides.
+  Naming the pair of halves a picture does not have is refused, the message naming the pair to use; a half on a midline
   at 45 degrees is refused the same way.
 - **Pictures** are numbered, captioned and saved in the job folder. A
   later tool names a picture by its number, and points on it by `x`, `y`
@@ -128,7 +127,7 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
 - **Conflicts.** The long tools (`export_maps`, and the engines'
   fits a script writes) compute outside the job's write
   block and check their inputs again before they apply: a section whose
-  inputs changed meanwhile is `STALE_INPUT`, and the other sections'
+  inputs changed meanwhile is refused, and the other sections'
   results still apply.
 
 ## Common tools
@@ -170,7 +169,7 @@ its initial position is `position_source: "initial"` in `status`;
 `look(mode="atlas", sections=[...])` draws one atlas picture per section, at
 that section's own position and cutting angles (captioned `atlas at 5.00 mm
 ... (s0.png's cutting angles)`); `positions_mm` given with `sections` is
-refused `BAD_ARGUMENT` unless it is the sections' own positions.
+refused unless it is the sections' own positions.
 
 
 `images` with several raw channels draws each in its own colour with automatic
@@ -235,7 +234,7 @@ optionally with a side, and uses the saved picture's placement, deformation
 and display settings; the region must occur in that plane. `zoom` on a sheet
 takes the box on the tile holding most of it and zooms that tile's own
 picture (the reply's `sheet` and `box`, the box in that picture's pixels);
-`region` is refused on a sheet, and a box over no tile is `BAD_ARGUMENT`.
+`region` is refused on a sheet, and a box over no tile is refused.
 
 ### Section images
 
@@ -256,7 +255,7 @@ section with no pixel size), the sum scaled to 0..255 at its 99.9th
 percentile. 60 um is STalign's own kernel (its `rasterize` at its defaults:
 2 x `blur` 1 x `dx` 30 um). It is how a section with a cell table and no
 useful stain is fitted, or a marker used as an anatomical landmark. A channel
-the job lacks, or one with no file for the section, is `NOT_FOUND`.
+the job lacks, or one with no file for the section, is refused.
 
 Every fit reply's `inputs.section_image` is `{name, kind, file, digest}` (for
 a raw channel, the section's image file and no digest); a fit's
@@ -396,7 +395,7 @@ section's `cells_ccf.csv`; the reply's
 `cells_skipped` lists each section and channel whose cell file could not be read,
 or whose `cells_ccf.csv` could not be written, with the reason. The reply
 also gives `written`, `skipped` (each with its reason), `files` and
-`seconds`; with every section named skipped it is refused `PRECONDITION`.
+`seconds`; with every section named skipped it is refused.
 The layers scripts left are copied to `exports/layers/`. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
@@ -437,7 +436,7 @@ of the whole image, panel offsets included. On a zoom, x,y are the numbers its
 grid prints, so a number read off any grid works whether the call names the
 zoom or the whole picture; a point the zoom does not show is refused with the
 range it covers. An atlas endpoint outside the atlas is refused before
-anything is written (`BAD_ARGUMENT`), naming the pair and giving
+anything is written, naming the pair and giving
 the nearest point 1.5 atlas pixels inside the outline. A generic atlas
 picture drawn by `positions_mm` has no section and cannot supply endpoints.
 When MCP shrinks pictures to fit its reply budget, the delivered sizes get new
@@ -454,7 +453,7 @@ endpoint it placed (`atlas_endpoint_regions`). A refused endpoint names the
 pair (its index in `pairs`), the endpoint, the picture and the x,y, and says what to do: a point outside the image content gives the
 picture's content box, a picture without geometry for the section or drawn at
 an earlier atlas plane says which picture to draw again, and
-`BAD_ARGUMENT` says to resend with `view=false` or in calls of
+the refusal says to resend with `view=false` or in calls of
 four.
 
 The `view` crop carries the atlas region borders as `look` draws them. A zoom

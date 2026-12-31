@@ -61,18 +61,16 @@ def test_f0031_landmarks_compose_onto_a_script_written_bspline() -> None:
 def test_a_section_write_refuses_a_non_finite_number_and_writes_nothing() -> None:
     import math
 
-    from langslice.core.refusal import RefusalCode, RefusedError
+    from langslice.core.refusal import RefusedError
 
     with slab_job(positions=POSITIONS) as job:
         held = job.section("s0.png").position_mm
         store = job.section("s0.png").reach.run.job
-        with pytest.raises(RefusedError) as refused:
+        with pytest.raises(RefusedError, match="non-finite"):
             store.set_section("s0.png", position_mm=math.nan)
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
         for numpy_nan in (np.float32(math.nan), np.array([math.nan])):
-            with pytest.raises(RefusedError) as numpy_refused:
+            with pytest.raises(RefusedError, match="non-finite"):
                 store.set_section("s0.png", position_mm=numpy_nan)
-            assert numpy_refused.value.code == RefusalCode.BAD_ARGUMENT
         assert job.section("s0.png").position_mm == held
         assert store.set_section("s0.png", position_mm=held + 0.1)
         assert job.section("s0.png").position_mm == pytest.approx(held + 0.1)

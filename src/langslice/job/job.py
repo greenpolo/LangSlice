@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
@@ -260,14 +260,14 @@ class Job:
     def writing(self) -> Iterator[None]:
         """Be this process's one writer of the state, brought up to date first.
 
-        The outermost block rereads what other processes saved since (:meth:`sync`), and as
-        it ends saves the files of what the writes inside changed (also when it raises after
-        a commit): reentrant in this thread. A long operation computes outside it, from the
-        state it read, and enters it only to apply: after the sync it checks that each
-        section's inputs are unchanged and refuses a section whose inputs moved
-        (``STALE_INPUT``). A section reread is a new record object: resolve records by id
-        inside the block. Processes take no lock: of two that save the same section, the
-        later save stands.
+         The outermost block rereads what other processes saved since (:meth:`sync`), and as
+         it ends saves the files of what the writes inside changed (also when it raises after
+         a commit): reentrant in this thread. A long operation computes outside it, from the
+         state it read, and enters it only to apply: after the sync it checks that each
+         section's inputs are unchanged and refuses a section whose inputs moved
+        . A section reread is a new record object: resolve records by id
+         inside the block. Processes take no lock: of two that save the same section, the
+         later save stands.
         """
         with self.gate.held():
             self.sync()
@@ -310,17 +310,15 @@ class Job:
     def set_section(self, section_id: str, **fields: Any) -> bool:
         """The one door library code writes a section through: under :meth:`writing`, set
         *fields* on the section *section_id* as the state now stands, then :meth:`commit`.
-        Checks only that the numbers written are finite (``BAD_ARGUMENT``, nothing written);
+        Checks only that the numbers written are finite (nothing written);
         False when nothing changed."""
         bad = [name for name, value in fields.items() if not _finite(value)]
         if bad:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"{section_id}: {', '.join(bad)} hold a non-finite number"
-            )
+            raise RefusedError(f"{section_id}: {', '.join(bad)} hold a non-finite number")
         with self.writing():
             record = self.state.by_id(section_id)
             if record is None:
-                raise RefusedError(RefusalCode.NOT_FOUND, f"No section {section_id}")
+                raise RefusedError(f"No section {section_id}")
             changed = False
             for name, value in fields.items():
                 if getattr(record, name) != value:

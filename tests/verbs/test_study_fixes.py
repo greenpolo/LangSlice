@@ -7,7 +7,7 @@ import pytest
 import torch
 from PIL import Image
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.deformable_record import map_folds
 from langslice.runtime.slots import gpu_turn, on_gpu
 from tests.allen_slab import STR
@@ -30,7 +30,7 @@ def test_numpy_numbers_and_torch_devices_are_taken() -> None:
 def test_a_unique_start_of_a_filename_names_its_section() -> None:
     with slab_job(positions=POSITIONS) as job:
         assert job.section("s1").id == "s1.png"
-        with refused(RefusalCode.NOT_FOUND):
+        with refused():
             job.section("s")
 
 
@@ -40,9 +40,8 @@ def test_a_region_is_found_by_its_full_name_in_any_case() -> None:
         assert by_acronym.roots == frozenset({STR})
         for spelled in ("Striatum", "striatum", "STRIATUM", "sTrIaTuM"):
             assert job.atlas.regions(spelled).roots == frozenset({STR}), spelled
-        with pytest.raises(RefusedError) as raised:
+        with pytest.raises(RefusedError, match="Unknown atlas structures: Striatumm"):
             job.atlas.regions("Striatumm")
-        assert raised.value.code == RefusalCode.NOT_FOUND
 
 
 def test_sheets_page_any_number_of_pictures() -> None:

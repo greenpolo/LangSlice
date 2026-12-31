@@ -19,7 +19,6 @@ from langslice.cli.job.envelope import (
     emit,
     stdout_to_stderr,
 )
-from langslice.core.refusal import RefusalCode
 from langslice.job import library_copy
 from langslice.verbs.jobs import Opened
 
@@ -109,9 +108,7 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
         envelope = refusal.envelope
     except Exception as exc:
         logger.exception("langslice job %s %s failed", folder, verb)
-        envelope = Envelope.failure(
-            RefusalCode.INTERNAL, f"{type(exc).__name__}: {exc}", exit=EXIT_INTERNAL
-        )
+        envelope = Envelope.failure(f"{type(exc).__name__}: {exc}", exit=EXIT_INTERNAL)
     record(folder, name, rest, envelope, seconds=time.perf_counter() - started)
     return envelope
 
@@ -119,8 +116,7 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
 def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
     if name not in command_names():
         commands = ", ".join(command_names()).replace("_", "-")
-        return Envelope.failure(
-            RefusalCode.BAD_ARGUMENT,
+        return Envelope.invalid(
             f"No command {name.replace('_', '-')!r}. The commands: {commands} "
             "(`langslice job --help`). A script reads and changes the job through "
             "`langslice.open_job(FOLDER)`.",
@@ -141,7 +137,7 @@ def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> E
         try:
             layout = JobLayout(find(folder))
         except NoJob as exc:
-            return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
+            return Envelope.invalid(str(exc))
         return jobenv.command(layout, list(rest))
     return _review(folder, name, rest, atlas_loader=atlas_loader)
 
@@ -182,11 +178,7 @@ def record(
         outcome: dict[str, Any] = {
             "ok": envelope.ok,
             "exit": envelope.exit,
-            **(
-                {"error": envelope.error.get("code"), "message": envelope.error.get("message")}
-                if envelope.error
-                else {}
-            ),
+            **({"message": envelope.error.get("message")} if envelope.error else {}),
             "warnings": len(envelope.warnings),
             "artifacts": [str(item.get("path")) for item in envelope.artifacts],
             "seconds": round(seconds, 3),
@@ -209,9 +201,9 @@ def _open(folder: str, *, atlas_loader: Any) -> Opened:
     try:
         return open_folder(folder, atlas_loader=atlas_loader, emit=progress, door="cli")
     except NoJob as exc:
-        raise Refusal(Envelope.failure(RefusalCode.NOT_FOUND, str(exc))) from exc
+        raise Refusal(Envelope.invalid(str(exc))) from exc
     except (FileNotFoundError, ValueError) as exc:
-        raise Refusal(Envelope.failure(RefusalCode.IO_ERROR, str(exc))) from exc
+        raise Refusal(Envelope.failure(str(exc))) from exc
 
 
 def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
@@ -224,7 +216,7 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
     try:
         layout = JobLayout(find(folder))
     except NoJob as exc:
-        return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
+        return Envelope.invalid(str(exc))
     role = launches.ROLE
     try:
         library = library_copy.make_copy(layout.folder)
@@ -233,12 +225,11 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
         )
     except ImportError as exc:
         return Envelope.failure(
-            RefusalCode.ENGINE_UNAVAILABLE,
             f"The {role} prompt needs the `mcp` package ({exc}); install it in LangSlice's "
             "environment (pip install mcp).",
         )
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        return Envelope.failure(RefusalCode.IO_ERROR, str(exc))
+        return Envelope.failure(str(exc))
     saved = launches.save(layout, role, prompt)
     return Envelope(
         result={

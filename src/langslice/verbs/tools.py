@@ -28,7 +28,7 @@ from langslice.core.pictures.sizes import (
     clamp_resolution,
     resolution_level,
 )
-from langslice.core.refusal import FAILED_STATUSES, RefusalCode, RefusedError
+from langslice.core.refusal import FAILED_STATUSES, RefusedError
 from langslice.job.job import Job
 from langslice.job.run import Run
 from langslice.job.views import PICTURE_FILE, captured
@@ -229,7 +229,7 @@ class Tools:
             try:
                 bound = tool.signature.bind(**given)
             except TypeError as wrong:
-                raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{tool.name}: {wrong}") from None
+                raise RefusedError(f"{tool.name}: {wrong}") from None
             bound.apply_defaults()
             with self._sized(given.get(PICTURE_SIZE)) as note:
                 reply = tool.body(self.run, **bound.arguments)
@@ -254,9 +254,7 @@ class Tools:
         try:
             edge, note = clamp_resolution(cast("float | str", asked), self.run.max_view_edge)
         except (TypeError, ValueError):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, "resolution is a whole number of pixels."
-            ) from None
+            raise RefusedError("resolution is a whole number of pixels.") from None
         with asked_edge(edge):
             yield note
 

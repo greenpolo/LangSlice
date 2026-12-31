@@ -631,7 +631,7 @@ about, a warp whose spline folds everywhere); its `facts` hold `warped`,
 from the deformation over the atlas overlap: `median`, `p99`, `max`). A
 stack whose sections' cutting angles differ, an atlas
 other than the Allen mouse CCFv3 (10, 25, 50 or 100 um) or a plane other
-than coronal is refused (`BAD_ARGUMENT`).
+than coronal is refused.
 
 ### `dmc_brainmap/<animal>/`
 

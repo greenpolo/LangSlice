@@ -18,7 +18,7 @@ from PIL import Image
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.sheet import MAX_TILES
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.picture import Picture, array_tile
 from langslice.job.pictures import NOT_WRITTEN
 from tests.allen_slab import in_region, plane_labels
@@ -52,7 +52,6 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert atlas.regions(["VS", "VL"]).member_of(labels).tolist() == [[0, 2]]
         with pytest.raises(RefusedError) as bad_structure:
             atlas.regions("ctz")
-        assert bad_structure.value.code == RefusalCode.NOT_FOUND
         assert "CTX" in str(bad_structure.value)
         in_sec = atlas.find("ctx", section=SECTION)
         assert in_sec.names == ("CTX", "CTXpl", "CTXsp")
@@ -67,9 +66,8 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert points.shape == (1, 3)
         assert points[0, 0] == pytest.approx(POSITIONS[SECTION] * 1000.0)
         assert (points[0, 1:] > 0.0).all() and (points[0, 1:] < 6000.0).all()
-        with pytest.raises(RefusedError, match="a coordinate space is one of") as bad_grid:
+        with pytest.raises(RefusedError, match="a coordinate space is one of"):
             section.transform_points([[10.0, 10.0]], src="canvas", dst="atlas_um")
-        assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
         assert isinstance(section.plane, AtlasPlanes) and section.plane.batch_shape == ()
         assert float(section.plane.position_mm) == section.position_mm
         assert np.array_equal(
@@ -92,16 +90,17 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         for depth_mm in (0.5, 1.5):
             striatum = atlas.planes(depth_mm).mask(atlas.regions("STR"))
             assert np.array_equal(striatum, in_region(plane_labels(round(depth_mm / 0.05)), "STR"))
-        with pytest.raises(RefusedError) as unknown:
+        with pytest.raises(RefusedError, match="Unknown atlas structures: Nope"):
             atlas.regions(["Nope"])
-        assert unknown.value.code == RefusalCode.NOT_FOUND
-        with pytest.raises(RefusedError) as sided:
+        with pytest.raises(RefusedError, match="Unknown side 'port'"):
             atlas.regions(["CTX:port"])
-        assert sided.value.code == RefusalCode.BAD_ARGUMENT
-        for wrong in ({}, {"position_mm": 0.1, "sections": [SECTION]}, {"position_mm": np.nan}):
-            with pytest.raises(RefusedError) as unknown:
+        for wrong, words in (
+            ({}, "give position_mm"),
+            ({"position_mm": 0.1, "sections": [SECTION]}, "give position_mm"),
+            ({"position_mm": np.nan}, "are finite numbers"),
+        ):
+            with pytest.raises(RefusedError, match=words):
                 atlas.planes(**wrong)
-            assert unknown.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -> None:
@@ -133,7 +132,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -
             )
             < 0.05 * (on_section > 0).sum()
         )
-        with refused(RefusalCode.BAD_ARGUMENT, match="2x3"):
+        with refused(match="2x3"):
             section.native_xy(np.eye(2))
 
 
@@ -173,7 +172,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert np.allclose(where, looked.pictures[0].atlas_um(), equal_nan=True)
         again = pictures.saved(standing.number)
         assert again.path == standing.path and again.image.size == standing.image.size
-        with refused(RefusalCode.PRECONDITION, match="not saved"):
+        with refused(match="not saved"):
             section.overlay().atlas_um()
 
         both = pictures.show([alone.image, standing.image])
@@ -208,9 +207,9 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
             f"{MAX_TILES + 1} pictures, page 1 of 2",
             f"{MAX_TILES + 1} pictures, page 2 of 2",
         ]
-        with refused(RefusalCode.BAD_ARGUMENT, match="at least one"):
+        with refused(match="at least one"):
             pictures.sheet([])
-        with refused(RefusalCode.BAD_ARGUMENT, match="uint8"):
+        with refused(match="uint8"):
             pictures.sheet([np.zeros((2, 2, 2))])
         assert job.status()["rows"] == before
 
@@ -229,9 +228,9 @@ def test_raster_frames_and_fit_frame_maps() -> None:
 
         strided = frame.native_xy(stride=2)
         assert np.allclose(strided, frame.native_xy()[::2, ::2])
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             frame.native_xy(warp="bogus")
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             frame.native_xy(stride=0)
 
         r_small = section.raster(long_edge=40)
@@ -255,9 +254,9 @@ def test_raster_frames_and_fit_frame_maps() -> None:
             ),
             atol=1e-9,
         )
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             section.raster(long_edge=40, um_per_px=20.0)
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             section.raster(section.channels[0], images=[section.channels[0]])
 
         moved = section.fixed_to_moving.copy()
@@ -281,5 +280,5 @@ def test_raster_frames_and_fit_frame_maps() -> None:
             frame_warped.native_xy(warp="applied", stride=2),
             frame_warped.native_xy(warp="applied")[::2, ::2],
         )
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             section.deformation_from(np.zeros((3, 3, 2)))

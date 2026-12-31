@@ -15,7 +15,7 @@ from langslice.core.pictures.options import Look, available_atlas_channels
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.section_layers import known_names
 from langslice.core.pictures.sizes import AUTO_RESOLUTION, MIN_RESOLUTION, clamp_resolution
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.refusal import named_sections
 from langslice.job.views import view_number
 
@@ -104,15 +104,13 @@ def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list
 
 def requested_edge(run: Run, resolution: float | None) -> tuple[int | None, str]:
     """``(edge, note)``: the long edge a tool's ``resolution`` asks for, clamped to what the model
-    takes (None: the run's default), and the note when clamped; ``BAD_ARGUMENT`` if not a number."""
+    takes (None: the run's default), and the note when clamped; refused if not a number."""
     if not resolution or run.level != AUTO_RESOLUTION:
         return None, ""
     try:
         return clamp_resolution(resolution, run.max_view_edge)
     except (TypeError, ValueError):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, "resolution is a whole number of pixels."
-        ) from None
+        raise RefusedError("resolution is a whole number of pixels.") from None
 
 
 def look_pictures(
@@ -126,8 +124,8 @@ def look_pictures(
 
     ``layers`` (``"all"``: every one) draws the layers scripts left on the sections, in mode
     ``section`` or ``overlay``. *sheet_edge* shows the pictures tiled into sheets of at most
-    that long edge, every picture saved and numbered as usual. Refused: ``BAD_ARGUMENT``,
-    ``NOT_FOUND``, ``STALE_INPUT``, ``IO_ERROR``.
+    that long edge, every picture saved and numbered as usual. Refused: a bad argument, no such
+    section, picture or layer, a stale picture, a section that cannot be drawn.
     """
     state = job.state
     refs = _strings(request.sections, "sections")
@@ -135,21 +133,19 @@ def look_pictures(
     try:
         positions = tuple(float(v) for v in _strings(request.positions_mm, "positions_mm"))
     except (TypeError, ValueError):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, message="positions_mm must be numbers."
-        ) from None
+        raise RefusedError(message="positions_mm must be numbers.") from None
     atlas_layers = request.atlas_layers
     if atlas_layers is not None:
         atlas_layers = tuple(str(v) for v in _strings(atlas_layers, "atlas_layers"))
     opacity = request.atlas_opacity
     if opacity is not None and not 0.0 <= float(opacity) <= 1.0:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="atlas_opacity is between 0 and 1.")
+        raise RefusedError(message="atlas_opacity is between 0 and 1.")
     named = tuple(str(v) for v in _strings(request.layers, "layers"))
     if named:
         _check_layers(job, workspace, request.mode, ids, named)
     depth = request.depth
     if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="depth is a whole number, 0 or more.")
+        raise RefusedError(message="depth is a whole number, 0 or more.")
     request = replace(
         request,
         mode=str(request.mode),
@@ -180,7 +176,7 @@ def _strings(value: Any, name: str) -> list[Any]:
     if value is None:
         return []
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=f"{name} must be a list.")
+        raise RefusedError(message=f"{name} must be a list.")
     return list(value)
 
 
@@ -189,7 +185,6 @@ def _check_layers(
 ) -> None:
     if mode not in UNDER_MODES:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message="layers are drawn on pictures of mode section or overlay.",
         )
     held = known_names(job.state, ids)
@@ -204,7 +199,6 @@ def _check_layers(
             else ""
         )
         raise RefusedError(
-            RefusalCode.NOT_FOUND,
             unknown=unknown,
             layers=held,
             message=f"No drawn section has a layer named {', '.join(unknown)}; "
@@ -341,10 +335,10 @@ def show_result(
         try:
             drawn += looks.look(workspace, job.state, request, store=job.deformations)
         except RefusedError as refusal:
-            failed.append({**named, "error": refusal.code, "message": str(refusal)})
+            failed.append({**named, "message": str(refusal)})
         except IMAGE_FAILURES as exc:
             message = f"{exc}; check the section file opens, then try again."
-            failed.append({**named, "error": RefusalCode.IO_ERROR, "message": message})
+            failed.append({**named, "message": message})
     shown, rest = split_shown(job, drawn)
     arguments = {
         "mode": mode,

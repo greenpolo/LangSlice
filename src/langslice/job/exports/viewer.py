@@ -37,7 +37,7 @@ from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import SectionFrame, placement_problem, section_frame
 from langslice.core.pictures.layers import atlas_facts
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections.channels import auto_limits, channel_colors
 from langslice.core.sections.reading import RGB_CHANNEL_NAMES
 from langslice.core.stack.deformable_record import DeformableRecord
@@ -117,7 +117,7 @@ def _shared_atlas(placed: Placed) -> Callable[[str], Any]:
 
 
 def compared(placed: Placed, folder: str, number: int) -> Layer:
-    """The job in *folder* as layer ``j<number>`` (``BAD_ARGUMENT`` for a folder that holds no
+    """The job in *folder* as layer ``j<number>`` (refused for a folder that holds no
     job, or a job on another atlas or plane)."""
     from langslice.job.job import Job
 
@@ -125,14 +125,13 @@ def compared(placed: Placed, folder: str, number: int) -> Layer:
         found = find(folder)
         spec = read_spec(found)
     except NoJob as exc:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"compare: {exc}") from exc
+        raise RefusedError(f"compare: {exc}") from exc
     workspace = context(spec, found, atlas_loader=_shared_atlas(placed))
     job = Job.load(spec, workspace, folder=found, persist=False)
     with job.reading():
         state = copy.deepcopy(job.state)
     if state.atlas != placed.state.atlas or state.plane != placed.state.plane:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"compare: the job in {found} is on {state.atlas} {state.plane}, this one on "
             f"{placed.state.atlas} {placed.state.plane}; compare jobs on the same atlas",
         )
@@ -340,11 +339,11 @@ class Viewer:
 
     def _checked(self) -> list[str]:
         if not 1 <= int(self.quality) <= 100:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "quality is 1 to 100")
+            raise RefusedError("quality is 1 to 100")
         if self.finest_um is not None and not (
             math.isfinite(float(self.finest_um)) and float(self.finest_um) > 0
         ):
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "finest_um is a positive number")
+            raise RefusedError("finest_um is a positive number")
         return [self.compare] if isinstance(self.compare, str) else [str(f) for f in self.compare]
 
     def _skip(self, um_per_px: float | None) -> int:
@@ -354,7 +353,7 @@ class Viewer:
         return int(min(TILING.max_skip, max(0, halvings)))
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write the zip and the page beside it (``PRECONDITION`` when no section's image can
+        """Write the zip and the page beside it (refused when no section's image can
         be read)."""
         started = time.perf_counter()
         folders = self._checked()
@@ -377,7 +376,6 @@ class Viewer:
                 sources.append((record, result))
         if not sources:
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 "no section's image could be read; each skipped section's reason is under skipped",
                 skipped=skipped,
             )

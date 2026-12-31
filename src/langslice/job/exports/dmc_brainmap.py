@@ -17,7 +17,7 @@ import tifffile
 from PIL import Image
 
 from langslice.core.maps.section_maps import placement_problem, section_frame
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections.images import image_plane
 from langslice.core.space import atlas_space_context
 from langslice.core.stack.record_store import applied
@@ -380,7 +380,7 @@ def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
             state.plane,
         )
     except ValueError as error:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(error)) from error
+        raise RefusedError(str(error)) from error
 
 
 def _row(
@@ -491,12 +491,11 @@ class DmcBrainmap:
     def write(self, placed: Placed, out: Path) -> Written:
         """Write the animal folder under *out*.
 
-        ``BAD_ARGUMENT`` for a channel DMC-BrainMap does not offer, or an atlas whose axes it
+        Refused for a channel DMC-BrainMap does not offer, or an atlas whose axes it
         cannot read.
         """
         if self.channel not in DMC_CHANNELS:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"channel {self.channel!r} is not a DMC-BrainMap channel; "
                 f"use one of {', '.join(DMC_CHANNELS)}",
             )

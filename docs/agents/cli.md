@@ -70,8 +70,8 @@ langslice project "D:/Exp12 cFos" prepare
 Images the user added in the window but put in no brain are the project's
 `unsorted`: no agent registers them until `move` puts them in a brain.
 
-A write made after someone else changed the file is refused with
-`STALE_INPUT`: run the command again on the project as it now stands.
+A write made after someone else changed the file is refused: run the
+command again on the project as it now stands.
 
 `langslice window` prints what the user is looking at in the LangSlice window
 (its page and step, the project, the brain and section open, the sections on
@@ -147,7 +147,7 @@ Stdout contains one JSON envelope; diagnostics go to stderr:
 ```
 
 `result` contains the reply. `artifacts` lists absolute file paths and kinds.
-A failed call has an `error` with a `code` and a `message` that says what to do
+A failed call has an `error` with a `message` that says what to do
 next (an unknown argument's message ends with the command's usage).
 
 | Exit code | Meaning |

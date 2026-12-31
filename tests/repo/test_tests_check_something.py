@@ -115,23 +115,22 @@ def only_presence(check: ast.Assert) -> bool:
     )
 
 
-def reads_code(function: ast.FunctionDef, held: str) -> bool:
-    """Whether *function* reads ``<held>.value.code``."""
+def reads_value(function: ast.FunctionDef, held: str) -> bool:
+    """Whether *function* reads ``<held>.value``: the refusal's words or facts."""
     for node in ast.walk(function):
         if (
             isinstance(node, ast.Attribute)
-            and node.attr == "code"
-            and isinstance(node.value, ast.Attribute)
-            and node.value.attr == "value"
-            and isinstance(node.value.value, ast.Name)
-            and node.value.value.id == held
+            and node.attr == "value"
+            and isinstance(node.value, ast.Name)
+            and node.value.id == held
         ):
             return True
     return False
 
 
 def refusals_unread(function: ast.FunctionDef) -> list[int]:
-    """The lines where *function* expects a refusal and never reads its code."""
+    """The lines where *function* expects a refusal and never reads its words: no ``match``
+    and no read of the refusal it caught."""
     held_by_call: dict[int, str] = {}
     for node in ast.walk(function):
         if isinstance(node, ast.With):
@@ -141,10 +140,13 @@ def refusals_unread(function: ast.FunctionDef) -> list[int]:
     lines = []
     for call in raises_calls(function):
         expected = call.args[0] if call.args else None
-        if isinstance(expected, ast.Name) and expected.id == REFUSAL:
-            held = held_by_call.get(id(call))
-            if held is None or not reads_code(function, held):
-                lines.append(call.lineno)
+        if not isinstance(expected, ast.Name) or expected.id != REFUSAL:
+            continue
+        if any(word.arg == "match" for word in call.keywords):
+            continue
+        held = held_by_call.get(id(call))
+        if held is None or not reads_value(function, held):
+            lines.append(call.lineno)
     return lines
 
 
@@ -168,7 +170,7 @@ def findings(trees: dict[Path, ast.Module]) -> list[str]:
                 if isinstance(expected, ast.Name) and expected.id in ANY_EXCEPTION:
                     found.append(f"{name}:{call.lineno} accepts any exception")
             found.extend(
-                f"{name}:{line} expects a refusal and never reads its code"
+                f"{name}:{line} expects a refusal and never reads its words"
                 for line in refusals_unread(function)
             )
     return found
@@ -194,7 +196,7 @@ def test_the_check_finds_each_kind_of_empty_test() -> None:
     anything = parsed("def test_it():\n    with pytest.raises(Exception):\n        run()\n")
     assert findings(anything) == ["sample.py::test_it:2 accepts any exception"]
     unread = parsed("def test_it():\n    with pytest.raises(RefusedError):\n        run()\n")
-    assert findings(unread) == ["sample.py::test_it:2 expects a refusal and never reads its code"]
+    assert findings(unread) == ["sample.py::test_it:2 expects a refusal and never reads its words"]
 
 
 def test_the_check_passes_a_test_that_checks() -> None:
@@ -221,6 +223,10 @@ def test_the_check_passes_a_test_that_checks() -> None:
     read = parsed(
         "def test_it():\n"
         "    with pytest.raises(RefusedError) as refused:\n        run()\n"
-        "    assert refused.value.code == 1\n"
+        "    assert 'why' in str(refused.value)\n"
     )
     assert findings(read) == []
+    matched = parsed(
+        "def test_it():\n    with pytest.raises(RefusedError, match='why'):\n        run()\n"
+    )
+    assert findings(matched) == []

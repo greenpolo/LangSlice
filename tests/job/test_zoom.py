@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.slab_job import POSITIONS, slab_job
 
 SECTION = "s0.png"
@@ -37,9 +37,8 @@ def test_a_zoom_draws_the_box_again_and_is_saved_and_numbered() -> None:
         assert elsewhere.number is not None and elsewhere.number > zoomed.number
         by_number = job.pictures.zoom(zoomed.number, box=[0, 0, 60, 60])
         assert by_number.number is not None and by_number.number > elsewhere.number
-        with pytest.raises(RefusedError) as refused:
+        with pytest.raises(RefusedError, match="give a box or a region"):
             job.pictures.zoom(picture)
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_a_zoom_on_a_region_and_with_a_long_edge_is_drawn_to_size() -> None:

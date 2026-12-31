@@ -1,8 +1,8 @@
 """Invariants of the tool table, proved by going through every case.
 
-The table, the tasks and the refusal codes are
-finite, so each invariant below is checked on every combination there is
-(or, for the code scan, on every call in the package). Proof level:
+The table and the tasks are finite, so each invariant below is checked on
+every combination there is (or, for the refusal scan, on every call in the
+package). Proof level:
 exhaustive over the stated domain.
 """
 
@@ -13,19 +13,11 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from langslice.core.refusal import RefusalCode
 from langslice.gui import labels
 from langslice.verbs.tools import SERVED, TOOLS
 
 REPO = Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "src" / "langslice"
-FORWARDED_CODES = {
-    "code",
-    "str(code)",
-    "refusal.code",
-    "str(self.error)",
-    "str(payload.get('error'))",
-}
 RAISERS = {"RefusedError"}
 
 
@@ -52,31 +44,24 @@ def test_every_tool_is_declared_everywhere_once() -> None:
         assert tool.doc.strip() and tool.summary, name
 
 
-def refusals_raised() -> Iterator[tuple[str, int, str]]:
+def refusals_made() -> Iterator[tuple[str, int, ast.Call]]:
     for path in PACKAGE.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.Call) or not node.args:
+            if not isinstance(node, ast.Call):
                 continue
             called = node.func
             name = called.id if isinstance(called, ast.Name) else getattr(called, "attr", "")
             if name in RAISERS:
-                where = path.relative_to(REPO).as_posix()
-                yield where, node.lineno, ast.unparse(node.args[0])
+                yield path.relative_to(REPO).as_posix(), node.lineno, node
 
 
-def test_every_refusal_of_the_package_carries_one_of_the_eight_codes() -> None:
-    """Invariant: every refusal LangSlice itself makes names a member of
-    ``RefusalCode`` or passes on the code of a refusal it was handed; none
-    is made from a text of its own."""
-    assert len(RefusalCode) == 8
-    members = {f"RefusalCode.{code.name}" for code in RefusalCode}
-    strangers = [
-        f"{where}:{line} {code}"
-        for where, line, code in refusals_raised()
-        if code not in members and code not in FORWARDED_CODES
+def test_every_refusal_of_the_package_says_why_in_words() -> None:
+    """Invariant: every refusal LangSlice itself makes carries a message (its first argument,
+    ``message=`` or the facts of one it was handed): a refusal has no code, so its words are
+    all a caller reads."""
+    wordless = [
+        f"{where}:{line}"
+        for where, line, call in refusals_made()
+        if not call.args and not any(word.arg in ("message", None) for word in call.keywords)
     ]
-    assert not strangers, "\n".join(strangers)
-    used = {code for _, _, code in refusals_raised()} & members
-    text = "\n".join(path.read_text(encoding="utf-8") for path in PACKAGE.rglob("*.py"))
-    unused = [member for member in members - used if text.count(member) == 0]
-    assert not unused, unused
+    assert not wordless, "\n".join(wordless)

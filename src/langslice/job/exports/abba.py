@@ -39,7 +39,7 @@ from langslice.core.maps.tps_landmarks import (
     refine,
 )
 from langslice.core.maps.tps_landmarks import Placed as PlacedPairs
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file
@@ -948,10 +948,9 @@ def _check_stack(workspace: Workspace, state: Stack) -> None:
     try:
         check_atlas(workspace.settings.atlas, "asr", state.plane)
     except ValueError as exc:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+        raise RefusedError(str(exc)) from exc
     if state.mixed_angles:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "ABBA slices a stack at one pair of cutting angles; set every "
             "section to the same angles first",
         )
@@ -1075,13 +1074,13 @@ class Abba:
 
     def write(self, placed: Placed, out: Path) -> Written:
         """Write the project file in *out* and its record beside it.
-        ``BAD_ARGUMENT`` when the sections' cutting angles differ, for an atlas
+        Refused when the sections' cutting angles differ, for an atlas
         or plane ABBA cannot open, or a landmark count out of range;
-        ``PRECONDITION`` when no section could be written."""
+        refused when no section could be written."""
         try:
             budget(max_points=self.landmarks)
         except ValueError as exc:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(str(exc)) from exc
         started = time.perf_counter()
         state = placed.state
         _check_stack(placed.workspace, state)
@@ -1102,7 +1101,6 @@ class Abba:
         errors, slices = warped.errors, warped.slices
         if not slices:
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 "no section could be written for ABBA; each skipped section's reason is under "
                 "skipped: place the section first",
                 skipped=skipped,

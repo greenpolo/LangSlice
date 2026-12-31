@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines.spomialign_fit import api, engine
 from langslice.engines.spomialign_fit.matching import H, W
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -113,8 +113,6 @@ def test_spomialign_refuses_an_unknown_start_or_limit() -> None:
     with slab_job(positions=POSITIONS) as job:
         with pytest.raises(RefusedError) as start:
             engines.spomialign(job.section(FIRST), fit="warp", initial_transform="identity")
-        assert start.value.code == RefusalCode.BAD_ARGUMENT
         assert "identity" in str(start.value)
-        with pytest.raises(RefusedError) as limit:
+        with pytest.raises(RefusedError, match="max_match_shift_um is above 0"):
             engines.spomialign(job.section(FIRST), fit="warp", max_match_shift_um=0)
-        assert limit.value.code == RefusalCode.BAD_ARGUMENT

@@ -18,7 +18,7 @@ from langslice.core.pictures.frame import frames_of
 from langslice.core.pictures.grid import source_frame
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.sizes import picture_edge
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
@@ -29,16 +29,18 @@ CROP_RENDERER = "crop"
 MAX_CROP_ENLARGE = 4.0
 
 
+class BadBox(RefusedError):
+    """A zoom's box that is not four numbers or holds no area of the picture."""
+
+
 def box_fractions(box: Sequence[float], shown: Sequence[float]) -> tuple[float, ...]:
     """*box* (pixels) as ordered, clamped fractions of the *shown* content; refuses a bad box."""
     try:
         values = [float(v) for v in box]
     except (TypeError, ValueError):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, "box must be four numbers [x0, y0, x1, y1]"
-        ) from None
+        raise BadBox("box must be four numbers [x0, y0, x1, y1]") from None
     if len(values) != 4:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "box must be four numbers [x0, y0, x1, y1]")
+        raise BadBox("box must be four numbers [x0, y0, x1, y1]")
     width, height = max(float(shown[0]), 1.0), max(float(shown[1]), 1.0)
     x0, x1 = sorted((values[0], values[2]))
     y0, y1 = sorted((values[1], values[3]))
@@ -49,8 +51,7 @@ def box_fractions(box: Sequence[float], shown: Sequence[float]) -> tuple[float, 
         min(max(y1 / height, 0.0), 1.0),
     )
     if (out[2] - out[0]) * width < 2 or (out[3] - out[1]) * height < 2:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
+        raise BadBox(
             f"box {values} has no area inside the picture "
             f"({int(width)} x {int(height)} px above its caption): give a box with area "
             "inside the picture, [x0, y0, x1, y1] in its pixels",
@@ -75,7 +76,7 @@ def _shown(recipe: dict[str, Any] | None, picture: Image.Image | None) -> tuple[
     if held:
         return float(held[0]), float(held[1])
     if picture is None:
-        raise RefusedError(RefusalCode.NOT_FOUND, "no picture to read the box on")
+        raise RefusedError("no picture to read the box on")
     return float(picture.width), float(picture.height)
 
 
@@ -125,12 +126,10 @@ def redraw(
     """
     renderer = (recipe or {}).get("renderer")
     if not isinstance(region, str):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, "region must be one atlas acronym or numeric id."
-        )
+        raise RefusedError("region must be one atlas acronym or numeric id.")
     region = region.strip()
     if region and box:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "Give either box or region, not both.")
+        raise RefusedError("Give either box or region, not both.")
     window = None
     if region:
         if (
@@ -140,7 +139,6 @@ def redraw(
             or (recipe.get("args") or {}).get("mode") != "overlay"
         ):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "region needs an overlay picture; give an overlay's picture number.",
             )
         recipe, window = looks.overlay_region_window(workspace, state, recipe, region, store=store)
@@ -191,7 +189,6 @@ def redraw(
         )
     if source is None:
         raise RefusedError(
-            RefusalCode.NOT_FOUND,
             "this picture cannot be redrawn and no saved copy was given to crop",
         )
     return _crop(

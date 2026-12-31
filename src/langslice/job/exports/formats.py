@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.exports.abba import Abba
 from langslice.job.exports.dmc_brainmap import DmcBrainmap
 from langslice.job.exports.exporter import Exporter, ExportGroup
@@ -65,14 +65,12 @@ LISTED_IN_REGISTRATION = frozenset({"quicknii", "visualign", "pynutil", "maps"})
 def exporter(name: str, **options: Any) -> Exporter:
     """The exporter *name* with *options* (its own fields) set.
 
-    ``BAD_ARGUMENT`` for a name that is no format, or an option the format does not take.
+    Refused for a name that is no format, or an option the format does not take.
     """
     found = next((item for item in EXPORTERS if item.name == name), None)
     if found is None:
         names = ", ".join(item.name for item in EXPORTERS)
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, f"LangSlice cannot export {name!r}; the formats: {names}"
-        )
+        raise RefusedError(f"LangSlice cannot export {name!r}; the formats: {names}")
     if not options:
         return found
     assert dataclasses.is_dataclass(found) and not isinstance(found, type)
@@ -81,7 +79,6 @@ def exporter(name: str, **options: Any) -> Exporter:
     unknown = sorted(set(options) - known)
     if unknown:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"{name} takes {', '.join(sorted(known)) or 'no options'}, not {', '.join(unknown)}",
         )
     return dataclasses.replace(found, **options)

@@ -25,7 +25,7 @@ also picks the default tasks and reads the supplied inputs (a transform as six
 numbers or a dictionary, the cutting angles in either form).
 
 A job already in the folder is continued with its saved settings; other
-supplied `inputs` are refused with `STALE_INPUT`, and `resume=False` starts
+supplied `inputs` are refused, and `resume=False` starts
 the job over and discards its work.
 
 ## Summary
