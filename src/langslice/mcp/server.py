@@ -445,7 +445,7 @@ class Door:
 
         def invoke() -> object:
             if halve:
-                with asked_edge(picture_edge(session.ctx) // 2):
+                with asked_edge(picture_edge() // 2):
                     return session.tools.call(name, **sent)
             return session.tools.call(name, **sent)
 

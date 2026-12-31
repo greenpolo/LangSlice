@@ -213,7 +213,7 @@ def damage_picture(
     )
     from langslice.core.pictures.captions import caption
     from langslice.core.pictures.options import DEFAULT_BORDER_THICKNESS, Look
-    from langslice.core.pictures.sizes import PICTURE_EDGES
+    from langslice.core.pictures.sizes import DEFAULT_EDGE_PX
     from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 
     entries = list(record.damaged_regions)
@@ -224,7 +224,7 @@ def damage_picture(
         sections=(record.id,),
         atlas_layers=("borders",),
         atlas_opacity=0.0,
-        long_edge=PICTURE_EDGES["low"][1] if long_edge is None else int(long_edge),
+        long_edge=DEFAULT_EDGE_PX if long_edge is None else int(long_edge),
         highlight=tuple(entries),
         border_color=border_color,
         border_thickness=float(border_thickness or DEFAULT_BORDER_THICKNESS),

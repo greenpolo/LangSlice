@@ -39,7 +39,7 @@ the job over and discards its work.
 | [`position.*`](#position-settings) | | Section thickness, interval and start |
 | [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles |
 | [`facts`](#facts) | none | Free-text facts for the agent |
-| [`image_resolution`, `force_view`](#pictures) | `auto`, off | The pictures the agent is shown |
+| [`force_view`](#pictures) | off | The pictures the agent is shown |
 | [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
 | [`notes`](#notes) | none | Saved in `job.json` beside the spec |
 
@@ -217,8 +217,11 @@ mark, a mirrored section can be told only from an oblique cutting angle.
 
 | Key | Default | What it does |
 |---|---|---|
-| `image_resolution` | `auto` | Long edge of the pictures the agent is shown: `low` 256 px opening tiles and 512 px later pictures; `medium` 384 and 768; `high` 512 and 1024; `auto` opens at 512 and draws later pictures at 1024 unless the agent chooses each picture's size (`resolution`), from 128 px up to its model's largest image. |
 | `force_view` | off | The tools that change the registration always return their picture: their `view` argument is not offered. |
+
+The opening tiles are 512 px and later pictures 1024 px on their long edge, unless the
+agent chooses a picture's size (`resolution`), from 128 px up to its model's largest image.
+An older `job.json` may hold `image_resolution`; it is read past.
 
 None of these changes your image files or what the fits read. `preprocessed`,
 the image the agent sees first and the one every fit reads unless the agent

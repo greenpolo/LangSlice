@@ -31,7 +31,6 @@ from typing import cast
 from langslice.core.atlas.images import default_image
 from langslice.core.pictures.opening import DEFAULT_IMAGE_LIMIT
 from langslice.core.pictures.options import available_atlas_channels
-from langslice.core.pictures.sizes import AUTO_RESOLUTION
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.settings.spec import JobSpec
@@ -193,7 +192,6 @@ class StatementFacts:
         workspace: Workspace,
         *,
         max_resolution: int | None = None,
-        auto: bool | None = None,
     ) -> StatementFacts:
         """Return the facts of a run of ``spec`` on ``state``.
 
@@ -208,20 +206,13 @@ class StatementFacts:
         max_resolution
             The largest picture the driver model takes; None: the OpenAI
             lanes' (``core.pictures.opening.DEFAULT_IMAGE_LIMIT``).
-        auto
-            Whether the caller sizes each picture; None: the spec's image
-            resolution is ``"auto"``.
 
         Returns
         -------
         StatementFacts
             What the statement reports.
         """
-        if auto is None:
-            auto = spec.image_resolution == AUTO_RESOLUTION
-        if not auto:
-            max_resolution = None
-        elif max_resolution is None:
+        if max_resolution is None:
             max_resolution = DEFAULT_IMAGE_LIMIT[0]
         atlas = cast("object", workspace.atlas)
         return cls(

@@ -21,13 +21,7 @@ from typing import Any, cast
 
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.picture import Picture, picture_of
-from langslice.core.pictures.sizes import (
-    AUTO_RESOLUTION,
-    MAX_IMAGES_PER_CALL,
-    asked_edge,
-    clamp_resolution,
-    resolution_level,
-)
+from langslice.core.pictures.sizes import MAX_IMAGES_PER_CALL, asked_edge, clamp_resolution
 from langslice.core.refusal import FAILED_STATUSES, RefusedError
 from langslice.job.job import Job
 from langslice.job.run import Run
@@ -48,8 +42,6 @@ from langslice.verbs.zoom import zoom
 logger = logging.getLogger(__name__)
 
 PICTURE_SIZE = "resolution"
-
-FIXED_SIZE = "resolution was not used: this job's pictures are one size (image_resolution {level})."
 
 
 @dataclass(frozen=True)
@@ -246,9 +238,6 @@ class Tools:
         if not asked:
             yield ""
             return
-        if self.run.level != AUTO_RESOLUTION:
-            yield FIXED_SIZE.format(level=self.run.level)
-            return
         try:
             edge, note = clamp_resolution(cast("float | str", asked), self.run.max_view_edge)
         except (TypeError, ValueError):
@@ -314,6 +303,5 @@ def tools_for(job: Job, *, max_view_edge: int, door: str, capped: bool) -> Tools
         spec=job.spec,
         max_view_edge=max_view_edge,
         submission={},
-        level=resolution_level(workspace) if capped else AUTO_RESOLUTION,
     )
     return Tools(run, door, answers=capped)
