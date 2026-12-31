@@ -501,7 +501,7 @@ def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str])
     rgb = all(
         source.names == RGB_CHANNEL_NAMES
         and source.pages == 1
-        and all(held.dtype == "uint8" for held in source.ranges.values())
+        and all(held == IntensityRange(0.0, 255.0) for held in source.ranges.values())
         for _record, source in sources
     )
     mode: ImageMode = "rgb" if rgb else "channels"
