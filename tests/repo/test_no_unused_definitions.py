@@ -1,7 +1,8 @@
 """No function, class or constant of LangSlice is defined and never named again.
 
-A name that appears once in the package, the docs, the tests and the
-connectors is its own definition and nothing else: dead code. The check reads
+A name that appears once in the package, the docs, the connectors and the packaging is its own
+definition and nothing else: dead code. A use in the tests does not count, so nothing in the
+package lives only for its tests. The check reads
 names as words, so a use in a docstring or a page counts; it leaves out what a
 framework calls by name: decorated definitions, dunder methods and the methods
 of a class that extends another.
@@ -16,7 +17,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "src" / "langslice"
-READ_BESIDE = ("docs", "tests", "connectors", "packaging")
+READ_BESIDE = ("docs", "connectors", "packaging")
 READ_KINDS = {".py", ".md", ".toml"}
 OWN_BASES = {"Protocol", "Exception"}
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")

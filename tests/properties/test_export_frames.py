@@ -37,8 +37,7 @@ from langslice.job.exports.quint import (
 )
 from langslice.job.imports.placements import import_placements
 from langslice.job.registration import Registration, params_registration
-from langslice.verbs.handle import opened_behind
-from tests.slab_job import POSITIONS, moved_placement, slab_job
+from tests.slab_job import POSITIONS, moved_placement, opened_again, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -176,7 +175,7 @@ def registration(job: Any) -> dict[str, Any]:
 
 def affine_params(job: Any, name: str) -> list[float]:
     """The six numbers of a section's in-plane affine, as the job holds them."""
-    transform = opened_behind(job).job.state.by_id(name).transform
+    transform = opened_again(job).job.state.by_id(name).transform
     assert transform is not None
     return list(transform.params)
 
@@ -502,7 +501,7 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
         written = registration(job)
         file = Path(job.folder, "exports", "quicknii.json")
         with placed_job(tasks=["position", "transform"], pixel_size_um=None) as again:
-            read = import_placements(file, opened_behind(again).ctx, width_mapped=True)
+            read = import_placements(file, opened_again(again).ctx, width_mapped=True)
             rows = {row.section_id: row for row in read.placements}
             assert {row.pixel_size_source for row in rows.values()} == {"uncalibrated"}
             planes = {name: rows[name].placement.plane for name in SECTIONS}
@@ -696,11 +695,8 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             apart_in_atlas = np.linalg.norm(atlas_um[:, None] - atlas_um[None], axis=-1) / 1000.0
             apart_in_abba = np.linalg.norm(world[:, None, :2] - world[None, :, :2], axis=-1)
             assert np.allclose(apart_in_abba, apart_in_atlas, atol=1e-6)
-            frame = section_frame(
-                opened_behind(job).job.state,
-                opened_behind(job).ctx,
-                opened_behind(job).job.state.by_id(name),
-            )
+            again = opened_again(job)
+            frame = section_frame(again.job.state, again.ctx, again.job.state.by_id(name))
             held = abba_placement(frame, *rotations(*cut))
             assert np.allclose(held.native_to_world @ frame.file_to_native(), held.file_to_world)
             assert np.allclose(held.affine_mm[:2, :2], affine[:2, :2])
@@ -784,9 +780,10 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
             [job.section(section).deformation_from(native.astype(np.float32), note="bump")]
         )
         assert section in stored.written, stored
-        record = opened_behind(job).job.state.by_id(section)
-        frame = section_frame(opened_behind(job).job.state, opened_behind(job).ctx, record)
-        behind = opened_behind(job).job
+        again = opened_again(job)
+        behind = again.job
+        record = behind.state.by_id(section)
+        frame = section_frame(behind.state, again.ctx, record)
         warp = behind.deformations.applied_record(behind.state, record)
         placed = abba_placement(frame, *rotations(*cut))
         marks = world_landmarks(frame, warp, placed.file_to_world, placed.native_to_world)

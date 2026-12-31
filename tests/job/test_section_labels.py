@@ -17,9 +17,8 @@ from langslice.core.maps.section_maps import (
     tile_boxes,
 )
 from langslice.job.exports.placed import placed
-from langslice.verbs.handle import opened_behind
 from tests.allen_slab import AllenSlab
-from tests.slab_job import POSITIONS, place_affine, slab_job
+from tests.slab_job import POSITIONS, opened_again, place_affine, slab_job
 
 ORIENTATION = {
     "s0.png": {"flip": True, "rotation_deg": 0},
@@ -54,7 +53,7 @@ def test_labels_are_the_maps_labels_and_hemispheres(stand_in: type[AllenSlab]) -
     with slab_job(atlas, positions=POSITIONS, orientation=ORIENTATION) as job:
         place_affine(job, list(POSITIONS))
         _bend(job, "s1.png")
-        opened = opened_behind(job)
+        opened = opened_again(job)
         export = placed(opened.job, opened.ctx)
         for name in POSITIONS:
             record = export.state.by_id(name)

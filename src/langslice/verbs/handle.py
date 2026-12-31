@@ -9,7 +9,6 @@ import functools
 import inspect
 import logging
 import os
-import weakref
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
@@ -31,14 +30,6 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
-
-
-_BEHIND: weakref.WeakKeyDictionary[JobHandle, Opened] = weakref.WeakKeyDictionary()
-
-
-def opened_behind(handle: JobHandle) -> Opened:
-    """The open job behind *handle*, for tests."""
-    return _BEHIND[handle]
 
 
 @functools.cache
@@ -86,7 +77,6 @@ class JobHandle:
         self._opened = opened
         self._imported = imported
         self._parts: tuple[Reach, Atlas, Writes, Pictures] | None = None
-        _BEHIND[self] = opened
         tell_crashes()
 
     @property

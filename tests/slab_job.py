@@ -73,6 +73,14 @@ def write_sections(folder: Path) -> None:
         Image.fromarray(np.stack([small] * 3, axis=-1)).save(folder / name)
 
 
+def opened_again(job: Any) -> Any:
+    """*job*'s folder opened again read-only, as it stands on disk: the job and its context, for
+    a test of what the job holds inside."""
+    from langslice.verbs.jobs import open_folder
+
+    return open_folder(job.folder, persist=False)
+
+
 @contextmanager
 def jobs_on(atlas: Any, home: Path | str) -> Iterator[None]:
     """Every job opened inside opens *atlas* for its atlas name, with *home* as the
