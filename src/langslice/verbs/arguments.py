@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections.abc
 import inspect
 import types
 import typing
@@ -15,6 +16,9 @@ from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.stack.stack import Stack
+
+LISTS = (list, tuple, collections.abc.Sequence)
+"""The origins of a list argument's annotation."""
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -51,7 +55,7 @@ def _typed_dict(annotation: Any) -> tuple[Any, bool] | None:
     if is_typeddict(annotation):
         return annotation, False
     origin = typing.get_origin(annotation)
-    if origin in (list, tuple):
+    if origin in LISTS:
         args = typing.get_args(annotation)
         if args and is_typeddict(args[0]):
             return args[0], True
@@ -101,9 +105,7 @@ def _text_typed(annotation: Any) -> bool:
 
 
 def _text_list_typed(annotation: Any) -> bool:
-    return typing.get_origin(annotation) in (list, tuple) and typing.get_args(annotation)[:1] == (
-        str,
-    )
+    return typing.get_origin(annotation) in LISTS and typing.get_args(annotation)[:1] == (str,)
 
 
 def _without_nulls(value: Any) -> Any:

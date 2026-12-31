@@ -1,8 +1,8 @@
 """Every library name the model-facing text names is a name the library has.
 
 An agent that reads a name the library no longer has writes its own code
-instead. This reads the text a model is given (the launch prompt and tool
-declarations of ``verbs/descriptions``, the reference card, the job folder's
+instead. This reads the text a model is given (the launch prompt of
+``verbs/descriptions``, each tool's docstring, the reference card, the job folder's
 ``LIBRARY.md``, the connectors' skills and agents and the agent and reference
 docs) and resolves against the live package and classes each
 ``langslice.<dotted.name>``, each ``from langslice... import ...``, each
@@ -12,7 +12,7 @@ attribute of a variable the text uses for a library object (:data:`ROOTS`:
 ``langslice.engines`` or ``langslice.engines.stackfit`` exports
 (``SectionMask.pieces``), and the keywords of each such call written with
 its parentheses (``register(fixed_mask=...)``). ``job.<tool>`` resolves
-against the tool table.
+against the tools.
 
 Words that are not the library's API are not checked: a part in capitals is
 a placeholder (``job.TOOL``), a last part in :data:`FILE_SUFFIXES` is a file
@@ -43,13 +43,14 @@ from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.registration import Registration, Registrations
 from langslice.job.section import Section
-from langslice.job.settings.tool_table import TOOLS
 from langslice.verbs.handle import JobHandle
+from langslice.verbs.tools import TOOLS
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "langslice"
 PYTHON_TEXT = (
     *sorted((SOURCE / "verbs" / "descriptions").glob("*.py")),
+    *(SOURCE / "verbs" / f"{name}.py" for name in TOOLS),
     SOURCE / "verbs" / "reference_card.py",
     SOURCE / "verbs" / "library_reference.py",
 )

@@ -7,9 +7,8 @@ from pathlib import Path
 
 import langslice
 from langslice.job.folder.layout import JobLayout
-from langslice.verbs.descriptions.render import summary
 from langslice.verbs.library_reference import VERBS, one_line
-from langslice.verbs.served import SERVED
+from langslice.verbs.tools import SERVED, TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +19,7 @@ CLAUDE_IMPORT = "@AGENTS.md\n"
 def card_text(layout: JobLayout) -> str:
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
     served = ", ".join(f"`{name}`" for name in ("start_job", "show_stack", *SERVED))
-    verbs = "\n".join(f"- `{name}`: {one_line(summary(name), 110)}" for name in VERBS)
+    verbs = "\n".join(f"- `{name}`: {one_line(TOOLS[name].summary, 110)}" for name in VERBS)
     script_only = [f"`{name}`" for name in VERBS if name not in SERVED]
     in_scripts = f"{', '.join(script_only[:-1])} and {script_only[-1]}"
     return f"""# LangSlice job folder

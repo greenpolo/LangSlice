@@ -5,15 +5,27 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.exports.export import CIRCULAR_NOTE, export_stack, write_format
 from langslice.job.run import Run, as_list
 
 
-def export_maps_tool(run: Run, sections: Sequence[str], full_resolution: bool) -> dict[str, Any]:
-    """Write the maps and the stack's files and answer: ``status`` (``error``, ``PRECONDITION``,
-    when every section named was skipped), the sections written and skipped, the files written
-    and the time it took.
+def export_maps(
+    run: Run, sections: Sequence[str] = (), full_resolution: bool = False
+) -> dict[str, Any]:
+    """Write per-section atlas maps and stack exports from current state. Changes no
+    registration.
+
+    Writes sections/<name>/{coords.tif, labels.tif, labels_fiji.tif, labels.csv, residual.tif,
+    maps.json, cells_ccf.csv} plus exports/{quicknii.json, visualign.json, layers/} and
+    registration.json. Submit writes stack exports only; this writes per-section maps. Refused
+    if all named sections are skipped.
+
+    Args:
+      sections: Filenames (empty=all).
+      full_resolution: Write maps on original image pixels instead of working copy.
+
+    Returns: The sections written and skipped, the files written and the time it took.
     """
     maps = write_format(
         "maps",
@@ -22,15 +34,15 @@ def export_maps_tool(run: Run, sections: Sequence[str], full_resolution: bool) -
         sections=as_list(sections),
         full_resolution=bool(full_resolution),
     )
-    stack = export_stack(run.job, run.workspace)
-    exported = bool(maps.sections or not maps.skipped)
-    result: dict[str, Any] = {"status": "ok" if exported else "error"}
-    if not exported:
-        result["error"] = RefusalCode.PRECONDITION
-        result["message"] = (
+    if not (maps.sections or not maps.skipped):
+        raise RefusedError(
+            RefusalCode.PRECONDITION,
             "Nothing was exported: each skipped section's reason is under skipped; place the "
-            "section first."
+            "section first.",
+            skipped=maps.skipped,
         )
+    stack = export_stack(run.job, run.workspace)
+    result: dict[str, Any] = {"status": "ok"}
     files = [*maps.files, *(file for written in stack for file in written.files)]
     result.update(
         written=maps.sections,

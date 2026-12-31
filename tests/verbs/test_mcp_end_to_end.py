@@ -1,5 +1,5 @@
-"""One registration through the MCP door: ``start_job``, ``look``, a write made by a script on
-the library, and ``submit``, each called by name as a host calls it."""
+"""One registration through the MCP door: ``start_job``, ``look`` and ``status`` called by name as
+a host calls them, and the writes and ``submit`` made by a script on the library."""
 
 from __future__ import annotations
 
@@ -31,6 +31,14 @@ with langslice.open_job({folder!r}, atlas_loader=allen_slab) as job:
     assert turned.ok, turned
 """
 
+SUBMITS = """
+import langslice
+from tests.allen_slab import allen_slab
+
+with langslice.open_job({folder!r}, atlas_loader=allen_slab) as job:
+    print(job.submit(summary="Registered.", notes=[], interval_breaks=[])["status"])
+"""
+
 
 def no_new_job(folder: str) -> JobSpec:
     raise AssertionError(f"a job was asked for {folder}")
@@ -44,6 +52,22 @@ def called(server: Any, name: str, arguments: dict[str, Any]) -> list[Any]:
 def reply_of(blocks: list[Any]) -> dict[str, Any]:
     texts = [block.text for block in blocks if isinstance(block, TextContent)]
     return json.loads(texts[0])
+
+
+def script(text: str, folder: str) -> str:
+    """Run *text* for the job in *folder* as an agent's script; what it printed."""
+    repo = str(Path(__file__).resolve().parents[2])
+    done = subprocess.run(
+        [sys.executable, "-c", text.format(folder=folder)],
+        capture_output=True,
+        text=True,
+        cwd=repo,
+        check=False,
+        timeout=300,
+        env={**os.environ, "PYTHONPATH": repo},
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    return done.stdout.strip()
 
 
 def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -> None:
@@ -65,25 +89,14 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
         looked = called(server, "look", {"mode": "section", "sections": list(POSITIONS)})
         assert any(isinstance(block, ImageContent) for block in looked)
         assert reply_of(looked)["status"] == "ok"
-        repo = str(Path(__file__).resolve().parents[2])
-        done = subprocess.run(
-            [sys.executable, "-c", WRITES_THE_REGISTRATION.format(folder=folder)],
-            capture_output=True,
-            text=True,
-            cwd=repo,
-            check=False,
-            timeout=300,
-            env={**os.environ, "PYTHONPATH": repo},
-        )
-        assert done.returncode == 0, done.stderr[-2000:]
+        assert script(WRITES_THE_REGISTRATION, folder) == ""
         rows = reply_of(called(server, "status", {}))["rows"]
         assert {row["id"]: row["position_mm"] for row in rows} == {
             name.removesuffix(".png"): mm for name, mm in POSITIONS.items()
         }
-        submitted = reply_of(
-            called(server, "submit", {"summary": "Registered.", "notes": [], "interval_breaks": []})
-        )
-        assert submitted["status"] == "ok", submitted
-        assert next(iter(sessions.values())).state.submitted
+        assert script(SUBMITS, folder) == "ok"
+        with langslice.open_job(folder, atlas_loader=lambda _name: AllenSlab()) as again:
+            assert again.status()["status"] == "ok"
+        assert '"submitted": true' in (Path(folder) / "state.json").read_text(encoding="utf-8")
     finally:
         next(iter(sessions.values())).close()

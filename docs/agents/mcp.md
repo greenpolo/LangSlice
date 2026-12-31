@@ -1,18 +1,20 @@
 # The MCP server
 
-`langslice mcp` serves a registration agent the tools it looks with over MCP
-(stdio): `start_job`, `show_stack`, and of the job's tools `look`, `zoom`,
-`set_landmarks`, `status`, `machine` and `submit` (`langslice.verbs.served`). The
-agent does the rest of the work in Python scripts on the library (`langslice.open_job(FOLDER)`, `job.section(name).placed_at(...)`,
-`langslice.register(...)`, `job.write(...)`), so a host needs a shell as well as MCP: Claude Code, Antigravity and Codex.
+`langslice mcp` serves a registration agent the tools it reads with over MCP
+(stdio): `start_job`, `show_stack`, `look`, `zoom` and `status`
+(`langslice.verbs.tools.SERVED`). None of them writes. The agent does every write
+in Python scripts on the library (`langslice.open_job(FOLDER)`,
+`job.section(name).placed_at(...)`, `langslice.register(...)`, `job.write(...)`,
+`job.mark_damage(...)`, `job.set_landmarks(...)`, `job.submit(...)`), so a host needs
+a shell as well as MCP: Claude Code, Antigravity and Codex.
 
 ## Configure a host
 
 Configure an MCP host to launch the `langslice` executable from its installed
 environment, with `mcp` as its argument. The coding-agent connectors' `register`
-agent works through this server ([ready-made setups](cli.md#ready-made-setups)). The server
-advertises that its tool list changes, so a host takes the job's tools once
-`start_job` has opened it. Use the environment's `Scripts/langslice.exe` on
+agent works through this server ([ready-made setups](cli.md#ready-made-setups)). Every
+tool is listed from the start and the list never changes; a tool called before
+`start_job` is refused naming it. Use the environment's `Scripts/langslice.exe` on
 Windows.
 
 ## Start a job
@@ -37,9 +39,8 @@ values and repeated settings, keeps three decimals, and names sections by
 their short names (`s28` for `hbp-00173_262_902_1322__s28.png`), which every
 tool accepts. The full answer is saved in the job folder's `logs/replies/`.
 
-Calls the host makes together run together: reads side by side, each write
-alone, a long fit computing beside the other calls and saving under the job's
-lock.
+Calls the host makes together run together, side by side with each other and
+beside a script's writes, which take the job's lock.
 
 Opening an existing job keeps its saved settings and checkpoint. For a
 folder without a job, a new one takes the default settings. The MCP host controls the conversation, model budget

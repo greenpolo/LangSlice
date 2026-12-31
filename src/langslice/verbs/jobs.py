@@ -20,7 +20,7 @@ from langslice.job.settings.spec import JobSpec
 from langslice.verbs.reference_card import write_card
 
 if TYPE_CHECKING:
-    from langslice.verbs.pipeline import ToolBox
+    from langslice.verbs.tools import Tools
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ class Opened:
 
     job: Job
     door: str = "library"
-    _box: ToolBox | None = field(default=None, repr=False)
+    _tools: Tools | None = field(default=None, repr=False)
 
     @property
     def spec(self) -> JobSpec:
@@ -45,36 +45,16 @@ class Opened:
         assert workspace is not None
         return workspace
 
-    @property
-    def max_view_edge(self) -> int:
-        """Largest picture a call may ask for: Claude's on the agent CLI, else
-        :data:`OPEN_MAX_VIEW_EDGE`."""
-        if self.door == "cli":
-            from langslice.core.pictures.opening import CLAUDE_MAX_VIEW_EDGE
+    def tools(self) -> Tools:
+        """The tools over this job as a script calls them: every picture drawn, each sized as
+        the call asks, every call logged in ``logs/events.jsonl`` under the job's door."""
+        if self._tools is None:
+            from langslice.verbs.tools import tools_for
 
-            return CLAUDE_MAX_VIEW_EDGE
-        return OPEN_MAX_VIEW_EDGE
-
-    def tools(self) -> ToolBox:
-        """The verbs this job's spec has, as the tool door builds them, the
-        pictures sized by the caller and the scripting verbs added. Calls are logged in
-        ``logs/events.jsonl`` under the job's door (``cli``, ``mcp`` or ``library``).
-        """
-        if self._box is None:
-            from langslice.core.pictures.sizes import AUTO_RESOLUTION
-            from langslice.verbs.build import build_tools
-
-            self._box = build_tools(
-                self.job,
-                max_view_edge=self.max_view_edge,
-                level=AUTO_RESOLUTION,
-                scripting=True,
-                door=self.door,
+            self._tools = tools_for(
+                self.job, max_view_edge=OPEN_MAX_VIEW_EDGE, door=self.door, capped=False
             )
-        return self._box
-
-    def listed_verbs(self) -> list[str]:
-        return list(self.tools().names)
+        return self._tools
 
     def close(self) -> None:
         self.job.close()
@@ -91,7 +71,7 @@ def open_folder(
     """Open the job *path* names (:func:`find`) as it stands on disk.
 
     *persist* False opens it read-only: nothing is written, the reference card included. *door*
-    ``cli`` words the declarations for the CLI and caps its pictures at Claude's size.
+    is what ``logs/events.jsonl`` names for its calls.
     """
     folder = find(path)
     spec = read_spec(folder)

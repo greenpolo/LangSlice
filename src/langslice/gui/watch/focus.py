@@ -7,10 +7,9 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from langslice.core.jsonable import JsonObject
-from langslice.job.settings.tool_table import TOOLS
+from langslice.verbs.tools import TOOLS
 
 FOLLOWED_READS = frozenset({"look", "zoom"})
-_KIND_MOVES = {"read": False, "write": True}
 
 
 @dataclass(frozen=True)
@@ -61,7 +60,7 @@ def is_followed(name: str) -> bool:
     tool = TOOLS.get(name)
     if tool is None:
         return True
-    return name in FOLLOWED_READS or _KIND_MOVES[tool.kind]
+    return name in FOLLOWED_READS or tool.writes
 
 
 def started_focus(record: JsonObject) -> Focus | None:

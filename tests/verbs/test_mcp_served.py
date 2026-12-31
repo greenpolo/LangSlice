@@ -11,7 +11,7 @@ import anyio
 
 from langslice.job.settings.spec import JobSpec
 from langslice.mcp.server import Session, build_server
-from langslice.verbs.served import SERVED
+from langslice.verbs.tools import SERVED
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM
 
@@ -34,7 +34,7 @@ def test_mcp_lists_only_the_looking_tools(images: Path) -> None:
         listed = {tool.name for tool in anyio.run(build.list_tools)}
         assert listed == {"start_job", "show_stack", *SERVED}
         session = next(iter(sessions.values()))
-        assert set(session.box.names) == set(SERVED)
+        assert session.tools.door == "mcp"
     finally:
         for held in sessions.values():
             held.close()
@@ -94,8 +94,10 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
         nested = {"mode": "atlas", "positions_mm": [0.1], "cutting_angles": {"bogus": 1}}
         refused = json.loads(_text(anyio.run(build.call_tool, "look", nested)))
         assert refused["problems"][0]["argument"] == "cutting_angles"
-        numbered = json.loads(_text(anyio.run(build.call_tool, "set_landmarks", {"section": 0})))
-        assert numbered["error"] == "NOT_FOUND"
+        numbered = {"mode": "section", "sections": [0]}
+        assert json.loads(_text(anyio.run(build.call_tool, "look", numbered)))["error"] == (
+            "NOT_FOUND"
+        )
         with pytest.raises(ToolFailed, match="Unknown tool: mark_damage"):
             anyio.run(build.call_tool, "mark_damage", {})
     finally:
@@ -103,7 +105,7 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
             held.close()
 
 
-def test_brains_with_other_picture_sizes_share_one_tool_list_and_the_door_logs_its_calls(
+def test_brains_of_other_picture_sizes_share_one_tool_list_and_the_door_logs_its_calls(
     images: Path,
 ) -> None:
     import langslice
@@ -116,15 +118,17 @@ def test_brains_with_other_picture_sizes_share_one_tool_list_and_the_door_logs_i
     sessions: dict[str, Session] = {}
     build = build_server(no_new_job, atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
-        anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
         before = {tool.name: tool for tool in anyio.run(build.list_tools)}
-        assert "resolution" not in before["look"].inputSchema["properties"]
+        anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
         anyio.run(build.call_tool, "start_job", {"image_folder": str(second)})
         after = {tool.name: tool for tool in anyio.run(build.list_tools)}
+        assert before == after
         assert "resolution" in after["look"].inputSchema["properties"]
+        assert "sheet" not in after["look"].inputSchema["properties"]
+        assert "sheet:" not in str(after["look"].description)
         sized = {"brain": images.name, "mode": "atlas", "positions_mm": [0.1], "resolution": 512}
-        refused = json.loads(_text(anyio.run(build.call_tool, "look", sized)))
-        assert refused["problems"][0]["unknown"] == ["resolution"]
+        unused = json.loads(_text(anyio.run(build.call_tool, "look", sized)))
+        assert "was not used" in unused["resolution_note"]
         anyio.run(build.call_tool, "show_stack", {"page": 1, "brain": images.name})
         events = (sessions[images.name].job.folder / "logs" / "events.jsonl").read_text(
             encoding="utf-8"
@@ -146,34 +150,7 @@ def test_f0049_every_tool_is_listed_before_start_job_and_refused_naming_it() -> 
     for name, arguments in (
         ("show_stack", {"page": 1}),
         ("status", {}),
-        ("submit", {"summary": "x", "notes": [], "interval_breaks": []}),
+        ("look", {"mode": "atlas"}),
     ):
         refused = json.loads(_text(anyio.run(build.call_tool, name, arguments)))
         assert "start_job" in refused["message"]
-
-
-def test_f0054_a_brain_already_written_to_asks_for_no_opening_page_again(images: Path) -> None:
-    import langslice
-    from tests.allen_slab import allen_slab
-    from tests.slab_job import POSITIONS
-
-    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, tasks=["position"]):
-        pass
-    with langslice.open_job(str(images), atlas_loader=allen_slab) as job:
-        placed = job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()])
-        assert placed.ok, placed
-    sessions: dict[str, Session] = {}
-    build = build_server(
-        no_new_job, str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions
-    )
-    try:
-        anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
-        reply = _text(
-            anyio.run(
-                build.call_tool, "submit", {"summary": "x", "notes": [], "interval_breaks": []}
-            )
-        )
-        assert "Read every opening page" not in reply
-    finally:
-        for held in sessions.values():
-            held.close()

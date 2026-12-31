@@ -2,36 +2,63 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import Literal
 
 from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.pictures.options import Look
 from langslice.job.looking.look import look_pictures, requested_edge
-from langslice.job.run import as_list, pictured
-from langslice.verbs.arguments import asked_angles
+from langslice.job.run import Run, as_list, pictured
+from langslice.verbs.arguments import CuttingAngles, asked_angles
 
-if TYPE_CHECKING:
-    from langslice.job.run import Run
+LookMode = Literal["section", "atlas", "overlay", "positioning", "planes"]
+Warp = Literal["applied", "none"]
 
 
-def look_tool(
+def look(
     run: Run,
-    mode: str,
-    sections: list[str],
-    images: list[str],
-    *,
-    positions_mm: list[float] | None = None,
-    atlas_layers: list[str] | None = None,
+    mode: LookMode,
+    sections: Sequence[str] = (),
+    positions_mm: Sequence[float] = (),
+    images: Sequence[str] = (),
+    atlas_layers: Sequence[str] = (),
     atlas_opacity: float = 0.5,
-    warp: str = "applied",
+    warp: Warp = "applied",
     resolution: int = 0,
-    layers: list[str] | None = None,
+    layers: Sequence[str] = (),
     depth: int = OVERLAY_DEPTH,
     sheet: bool = False,
-    cutting_angles: Mapping[str, Any] | None = None,
+    cutting_angles: CuttingAngles | None = None,
 ) -> dict[str, object]:
-    """Draw and save the pictures of one ``look`` call; return its reply."""
+    """Draw pictures of sections and/or the atlas. Writes nothing.
+
+    Captions state positions, angles, scale, and section image; pictures are numbered for zoom
+    and job.set_landmarks.
+
+    Args:
+      mode: "section" (oriented whole image), "atlas" (at positions_mm, or named sections'
+        planes), "overlay" (registered section + atlas_layers), "positioning" (atlas above mm
+        ruler, sections below), "planes" (one section beside the atlas at each of positions_mm,
+        all at one scale, to choose its depth and angles).
+      sections: Filenames (extension optional; empty=all).
+      positions_mm: Atlas mm along slicing axis ("atlas"/"positioning"/"planes", <=15 for
+        planes).
+      images: Image name (gray), or <=6 raw channels (colour); empty="preprocessed".
+      atlas_layers: Atlas images and/or "borders"; empty="borders" (overlay) or "template"
+        (atlas/positioning).
+      atlas_opacity: 0-1 atlas opacity in "overlay".
+      warp: "applied" (with deformation) or "none" (linear only).
+      resolution: Long edge px (0=default).
+      layers: Layer names (see status) or ["all"], on section/overlay.
+      depth: Atlas ontology depth for "borders" (0=root; larger=finer).
+      sheet: Tile pictures into sheets of up to 16 (each still saved and numbered; zoom on a
+        sheet zooms that tile's picture).
+      cutting_angles: Preview tilt for "atlas" with positions_mm, or "planes" (omitted key keeps
+        stack's or the section's).
+
+    Returns: The pictures drawn: in a script all of them (with sheet, the sheets plus the tiled
+      list); over MCP up to 4, the rest in not_shown.
+    """
     edge, note = requested_edge(run, resolution)
     request = Look(
         mode=str(mode or "").strip().lower(),

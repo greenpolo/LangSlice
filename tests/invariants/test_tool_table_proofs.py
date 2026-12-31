@@ -9,22 +9,16 @@ exhaustive over the stated domain.
 from __future__ import annotations
 
 import ast
-import itertools
 import re
 from collections.abc import Iterator
 from pathlib import Path
 
 from langslice.core.refusal import RefusalCode
 from langslice.gui import labels
-from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import TOOLS, enabled
-from langslice.verbs.build import TOOL_BODIES
-from langslice.verbs.descriptions.description import DescriptionFacts
-from langslice.verbs.descriptions.render import declaration
+from langslice.verbs.tools import SERVED, TOOLS
 
 REPO = Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "src" / "langslice"
-TASKS = ("position", "transform", "nonlinear")
 FORWARDED_CODES = {
     "code",
     "str(code)",
@@ -35,48 +29,27 @@ FORWARDED_CODES = {
 RAISERS = {"RefusedError"}
 
 
-def subsets(names: tuple[str, ...], least: int = 0) -> Iterator[list[str]]:
-    for size in range(least, len(names) + 1):
-        for chosen in itertools.combinations(names, size):
-            yield list(chosen)
+def test_the_mcp_door_serves_only_tools_that_write_nothing() -> None:
+    """Invariant: MCP is the reading door; every write is a script's."""
+    assert all(not TOOLS[name].writes for name in SERVED)
 
 
-def every_job() -> Iterator[JobSpec]:
-    """Every choice of tasks."""
-    for tasks in subsets(TASKS, least=1):
-        yield JobSpec(image_folder=".", atlas="allen_mouse_25um", tasks=tasks)
-
-
-def test_every_run_has_every_tool() -> None:
-    """Invariant: restrictions are instructions, so every run builds every
-    tool; the scripting ones are the only ones a model door leaves out."""
-    built = set(enabled(scripting=True))
-    assert built == set(TOOLS)
-    for name in set(enabled()) ^ built:
-        assert TOOLS[name].scripting
-
-
-def test_no_tool_text_names_a_tool_its_door_lacks() -> None:
-    """Invariant: no declaration a model door serves names a tool only
-    scripts have."""
-    built = enabled()
-    lacking = [name for name in TOOLS if name not in built]
-    assert lacking
-    for spec in every_job():
-        facts = DescriptionFacts.from_spec(spec, auto=True)
-        for name in built:
-            text = declaration(name, facts).doc
-            named = [other for other in lacking if re.search(rf"\b{other}\b", text)]
-            assert not named, (spec.tasks, name, named)
+def test_no_served_description_names_a_tool_the_door_lacks() -> None:
+    """Invariant: no description MCP sends names a writing tool as if MCP served it, except as
+    a method of ``job``."""
+    lacking = [name for name in TOOLS if name not in SERVED]
+    for name in SERVED:
+        text = TOOLS[name].doc
+        named = [other for other in lacking if re.search(rf"(?<!job\.)\b{other}\b", text)]
+        assert not named, (name, named)
 
 
 def test_every_tool_is_declared_everywhere_once() -> None:
-    """Invariant: the table is the one list of tools: each has its label,
-    its declaration and its operation, and nothing else has one."""
+    """Invariant: the table is the one list of tools: each has its label and its description,
+    and nothing else has one."""
     assert set(labels.TOOL_LABELS) == set(TOOLS)
-    for name in TOOLS:
-        assert declaration(name).doc.strip(), name
-    assert set(TOOL_BODIES) == set(TOOLS)
+    for name, tool in TOOLS.items():
+        assert tool.doc.strip() and tool.summary, name
 
 
 def refusals_raised() -> Iterator[tuple[str, int, str]]:

@@ -5,10 +5,12 @@ them, not you. Every run has every tool: what the person wants left alone
 reaches the agent as an instruction ([`facts`](settings.md#facts)), never as a
 tool taken away.
 
-The Python library (`job.TOOL(...)`) has every tool. The MCP server serves `look`,
-`zoom`, `status`, `machine`, `set_landmarks` and `submit`, beside
-`start_job` and `show_stack`. The agent CLI (`langslice job`) runs no tool:
-the session that set a job up reads it with the library.
+The Python library (`job.TOOL(...)`) has every tool. The MCP server serves the
+three that read, `look`, `zoom` and `status`, beside `start_job` and
+`show_stack`; every write is made in a script. A refused call raises
+`RefusedError` in a script and answers with the refusal over MCP. The agent CLI
+(`langslice job`) runs no tool: the session that set a job up reads it with the
+library.
 
 ## Summary
 
@@ -22,13 +24,13 @@ marking, the landmark pair and submitting.
 | [`look`](#look) | no | MCP, library |
 | [`zoom`](#zoom) | no | MCP, library |
 | [`make_image`](#make_image) | yes | library |
-| [`status`](#status) | no | MCP, library, agent CLI |
-| [`machine`](#machine) | no | MCP, library, agent CLI |
-| [`review_comments`](#review_comments) | no | library, agent CLI |
+| [`status`](#status) | no | MCP, library |
+| [`machine`](#machine) | no | library |
+| [`review_comments`](#review_comments) | no | library |
 | [`mark_damage`](#mark_damage) | yes | library |
-| [`submit`](#submit) | yes | MCP, library |
-| [`export_maps`](#export_maps) | files only | library, agent CLI |
-| [`set_landmarks`](#set_landmarks) | yes | MCP, library |
+| [`submit`](#submit) | yes | library |
+| [`export_maps`](#export_maps) | files only | library |
+| [`set_landmarks`](#set_landmarks) | yes | library |
 | [`landmark_triangulation`](#landmark_triangulation) | yes | library |
 
 The Positioning task is `position` in the settings, Linear is `transform` and
@@ -37,15 +39,15 @@ Nonlinear is `nonlinear` ([tasks](settings.md#tasks)).
 ## Which tools a run has
 
 Every run has every tool above, whatever its tasks. The door decides the
-rest: `export_maps` exists only on the agent CLI and in the library, and
-`look`'s `sheet` argument only in the library, never for a model on MCP.
+rest: MCP serves only the tools that read, and `look`'s `sheet` argument
+exists only in the library, never for a model on MCP.
 
 ## Limits per call
 
 | Where | Limit |
 |---|---|
-| MCP | `look` and `make_image` show at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. |
-| The library and the agent CLI | No picture limit. |
+| MCP | `look` shows at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. |
+| The library | No picture limit. |
 
 A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
 
@@ -76,14 +78,14 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
 - **Pictures** are numbered, captioned and saved in the job folder. A
   later tool names a picture by its number, and points on it by `x`, `y`
   pixels from its top-left corner. Picture size changes what is shown, never
-  a fit or a stored transform. Image files are never modified. Where the
-  agent chooses the picture size (the job's
-  [`image_resolution`](settings.md#pictures) is `auto`), every tool that can
-  answer with a picture takes the same optional `resolution`, the long edge
-  in pixels (0, the default, is the job's size): `look`, `zoom`,
-  `mark_damage`, `landmark_triangulation`, every tool
-  with a `view` argument. It
-  is held for the call, so every picture the call draws takes it; a size
+  a fit or a stored transform. Image files are never modified. Every tool
+  that can answer with a picture takes the same optional `resolution`, the
+  long edge in pixels (0, the default, is the job's size): `look`, `zoom`,
+  `mark_damage`, `landmark_triangulation`, every tool with a `view`
+  argument. It counts where the agent chooses the picture size (the job's
+  [`image_resolution`](settings.md#pictures) is `auto`); in a job of one
+  picture size the reply says under `resolution_note` that it was not used.
+  It is held for the call, so every picture the call draws takes it; a size
   outside 128 px to the model's largest image is clamped and the reply says
   so under `resolution_note`. A picture made of two panels (`mark_damage`,
   `set_landmarks`) draws each panel at that size. `resolution` applies to
@@ -386,8 +388,7 @@ it, every box outlined in yellow and labelled `#<id>`. The reply lists every
 comment: `id`, `section`, `comment` (the words), `box` (`[x0, y0, x1, y1]`
 fractions of the picture), `state`, and for an open one `picture` (its
 number, which `zoom` takes) and `box_px` (the box in that picture's pixels).
-At most four pictures at the agent tools and MCP; the rest under
-`not_shown`. The session that set the job up reads them the same way
+The session that set the job up reads them the same way
 (`langslice.open_job(FOLDER).review_comments()`, each picture's `path` in
 `pictures`), looks at the pictures and briefs a registration agent in its own
 words.
