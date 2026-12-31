@@ -1,4 +1,4 @@
-"""What every export shares: the stack it reads, what it wrote, and the section pass."""
+"""What every export shares: the stack it reads, what it wrote and the section pass."""
 
 from __future__ import annotations
 
@@ -8,11 +8,10 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Literal, TypeVar
 
 from langslice.core.maps.section_maps import placement_problem
 from langslice.core.refusal import RefusedError
-from langslice.core.space import SpacedAtlas, atlas_facts
 from langslice.core.stack.record_store import applied
 from langslice.runtime import executor
 from langslice.runtime.machine import GIB, cpu_cores, free_memory_gib
@@ -72,8 +71,8 @@ class AbbaFacts:
 
 @dataclass(frozen=True)
 class QuPathFacts:
-    """The QuPath projects written to, the atlas as ABBA names it, the sections whose warp
-    left out their transform file, and each warp's error."""
+    """The projects written to, the atlas as ABBA names it, the sections left without a
+    transform file, and each warp's error."""
 
     projects: list[Path]
     atlas: str
@@ -130,9 +129,8 @@ Facts = AbbaFacts | QuPathFacts | FijiFacts | NapariFacts | DmcFacts | MapsFacts
 
 @dataclass(frozen=True)
 class Written:
-    """What one export wrote: ``path`` the file or folder its program opens, ``message`` what
-    it holds for people, every file, the sections written and skipped, the seconds it took and
-    the format's own facts."""
+    """What one export wrote: ``path`` the file or folder its program opens, a ``message`` for
+    people, every file, the sections written and skipped, the seconds and the format's facts."""
 
     path: Path
     message: str = ""
@@ -144,35 +142,8 @@ class Written:
 
 
 @dataclass(frozen=True)
-class AtlasFacts:
-    """The atlas as an export names it."""
-
-    name: str
-    version: str | None
-    orientation: str
-    shape: tuple[int, int, int]
-    resolution_um: tuple[float, float, float]
-
-    @classmethod
-    def of(cls, atlas: SpacedAtlas) -> AtlasFacts:
-        """The facts of a loaded atlas."""
-        held: dict[str, Any] = atlas_facts(atlas)
-        shape = [int(value) for value in held["shape"]]
-        resolution = [float(value) for value in held["resolution_um"]]
-        return cls(
-            name=str(held["name"]),
-            version=held["version"],
-            orientation=str(held["orientation"]),
-            shape=(shape[0], shape[1], shape[2]),
-            resolution_um=(resolution[0], resolution[1], resolution[2]),
-        )
-
-
-@dataclass(frozen=True)
 class Placed:
-    """The stack one export reads: *state* a copy taken under the job lock; a format that
-    writes its sections one by one calls ``progress(done, total)`` before the first and after
-    each."""
+    """The stack one export reads (*state* a copy) and who hears ``progress(done, total)``."""
 
     job: Job
     workspace: Workspace
@@ -185,8 +156,7 @@ class Placed:
         return self.job.layout.exports_dir
 
     def warp(self, section: SectionRecord) -> DeformableRecord | None:
-        """The section's applied deformation; ``ValueError`` when the record it names cannot be
-        read."""
+        """The section's applied deformation; ``ValueError`` when it cannot be read."""
         try:
             return self.job.deformations.applied_record(self.state, section)
         except RefusedError as exc:
@@ -201,14 +171,14 @@ class Placed:
 
 
 def placed(job: Job, workspace: Workspace, progress: Progress = quiet) -> Placed:
-    """The job's stack as it stands, copied in a write block (after a sync)."""
+    """The job's stack as it stands, copied in a write block."""
     with job.writing():
         state = copy.deepcopy(job.state)
     return Placed(job, workspace, state, progress)
 
 
 def nothing_placed(skipped: Sequence[Skipped] = ()) -> RefusedError:
-    """The refusal of a format with no section placed to write; *skipped* says why each was not."""
+    """The refusal of a format with no placed section; *skipped* says why each is not."""
     return RefusedError(
         "no section has a placement to write; each skipped section's reason is under "
         "skipped: place the section first",
@@ -217,10 +187,10 @@ def nothing_placed(skipped: Sequence[Skipped] = ()) -> RefusedError:
 
 
 def placed_records(
-    stack: Placed, sections: Sequence[str] = ()
+    stack: Placed, sections: Sequence[str] = (), *, refuse: bool = True
 ) -> tuple[list[SectionRecord], list[Skipped]]:
     """The placed sections among *sections* (every one when empty), in stack order, and the
-    rest with why; refused when none is placed."""
+    rest with why; with *refuse*, refused when none is placed."""
     chosen = set(sections)
     records: list[SectionRecord] = []
     skipped: list[Skipped] = []
@@ -232,15 +202,14 @@ def placed_records(
             records.append(record)
         else:
             skipped.append(Skipped(record.id, problem))
-    if not records:
+    if refuse and not records:
         raise nothing_placed(skipped)
     return records, skipped
 
 
 def sections_cost(section_bytes: int) -> executor.Cost:
-    """The cores each section of an export holds while it runs on threads, when the largest
-    section holds *section_bytes* of memory: all the cores, shared by as many sections as fit in
-    :data:`SECTIONS_MEMORY_FRACTION` of the memory free now."""
+    """The cores each section holds when the largest holds *section_bytes*: all the cores,
+    shared by as many sections as fit in :data:`SECTIONS_MEMORY_FRACTION` of the free memory."""
     free_gib = free_memory_gib()
     if section_bytes <= 0 or free_gib is None:
         return executor.ONE_CORE
@@ -255,9 +224,9 @@ def each_section(
     work: Callable[[SectionRecord], _T],
     cost: executor.Cost = executor.ONE_CORE,
 ) -> list[_T | Skipped]:
-    """*work* on each of *records* side by side on the machine's cores, in their order: what it
-    made, or the section skipped with the ``OSError`` or ``ValueError`` it raised.
-    ``stack.progress`` hears ``(0, total)`` first and ``(done, total)`` as each one ends."""
+    """*work* on each of *records* on the machine's cores, in order: what it made, or the
+    section skipped with the ``OSError`` or ``ValueError`` it raised; ``stack.progress`` hears
+    each end."""
     total = len(records)
     lock = threading.Lock()
     finished = [0]
@@ -279,8 +248,7 @@ def each_section(
 def split(
     records: Sequence[SectionRecord], outcomes: Sequence[_T | Skipped]
 ) -> tuple[list[tuple[SectionRecord, _T]], list[Skipped]]:
-    """:func:`each_section`'s outcomes as the sections done with what each made, and the
-    sections skipped."""
+    """*outcomes* as the sections done with what each made, and the sections skipped."""
     done: list[tuple[SectionRecord, _T]] = []
     skipped: list[Skipped] = []
     for record, outcome in zip(records, outcomes, strict=True):

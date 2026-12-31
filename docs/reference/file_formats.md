@@ -240,7 +240,6 @@ row 0 at the top.
 |---|---|
 | `format_version` | 2 |
 | `written_by` | the LangSlice version |
-| `source` | the code that wrote it: `version`, `commit` (the git commit of the LangSlice checkout, null for an installed package) and `uncommitted_changes` (whether that checkout had uncommitted edits to tracked files), read once per process |
 | `atlas` | `name`, `version`, `orientation`, `shape` (voxels per axis), `resolution_um` (per axis); null when the atlas cannot be read |
 | `plane` | `coronal`, `sagittal` or `horizontal` |
 | `image_folder` | the images' folder: `".."` (the job folder's parent) for the default job folder beside the images, so the file stays right when the folder moves with them; the absolute path for an explicit job folder |
@@ -572,7 +571,7 @@ file pixel `(x, y)` is first ABBA's centred source point `((x - (W - 1)/2)
 v, (y - (H - 1)/2) v)`, then the affine registration takes it to world `x,
 y`, exactly LangSlice's linear map. The warp registration is a thin-plate
 spline through at most 1089 pairs, grown where it errs most until it is 5 µm from the
-deformation (an even grid when every start folds; `job/exports/abba.py`), stored as ABBA
+deformation (an even grid when every start folds; `job/exports/tps_landmarks.py`), stored as ABBA
 stores BigWarp's: `srcPts` the atlas side (where the deformation takes each
 point), `tgtPts` the section side (the point as the affine step placed it).
 

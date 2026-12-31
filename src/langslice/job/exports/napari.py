@@ -1,30 +1,8 @@
-"""A job's sections with their atlas label images, as OME-Zarr that napari opens.
-
-``exports/napari/<name>.ome.zarr`` (``<name>`` as for ``sections/<name>/``) is one OME-Zarr
-0.4 image (Zarr v2, Blosc-compressed, ``/`` chunk keys): the section's image file as stored
-(its channels, the file's own sample type), with one label image, ``labels/regions``: each
-atlas region on each hemisphere (the animal's) is one value, 1 up in the order of the atlas
-ids, left before right (uint16, uint32 past 65,535 values; 0 outside the atlas). Its
-``image-label`` metadata gives each value the region's atlas colour and the properties ``id``
-(the atlas id), ``acronym``, ``name`` and ``hemisphere``, which napari shows for the pixel
-under the pointer, and ``index`` (the value again: napari matches a label to its row of
-properties by that column). The values are small on purpose: napari colours a label image
-whose values reach the Allen atlas's ids (up to 614,454,277) only with numba installed. The
-atlas id of every pixel is the ``id`` of its value; the region maps (``labels.tif``) hold the
-ids themselves.
-
-The image and its label image share one grid: the file's own pixels while its long edge is
-at most :attr:`NapariGrid.max_long_edge_px`, else the file halved until it is (a large slide
-at a lower pyramid level; ``facts.downsample`` names each). Below it, levels each half the
-size of the one above, image levels by 2x2 means and label levels by taking every second pixel,
-with ``scale`` in micrometres and the ``translation`` that places each level's pixel centres.
-
-Sections are written several at a time, as many as fit :class:`NapariWork`'s share of the
-machine's memory, each store chunk by chunk (see :func:`_write_levels`).
-
-napari opens it with the napari-ome-zarr plugin: drag the ``.ome.zarr`` folder onto the
-window. The label layer opens hidden; show it in the layer list.
-"""
+"""A job's sections with their atlas label images as OME-Zarr 0.4 stores napari opens,
+``exports/napari/<name>.ome.zarr`` (``docs/reference/file_formats.md``): the image file as
+stored, at most :attr:`NapariGrid.max_long_edge_px` long, and ``labels/regions`` numbering
+each region of each hemisphere from 1 (napari colours the Allen atlas's large ids only with
+numba)."""
 
 from __future__ import annotations
 
@@ -42,9 +20,10 @@ import langslice
 from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.maps.section_maps import section_frame, section_labels
+from langslice.core.maps.section_maps import section_frame
 from langslice.core.sections.native import read_region
 from langslice.core.sections.reading import file_size as header_size
+from langslice.job.exports.maps import section_labels
 from langslice.job.exports.placed import (
     NapariFacts,
     Placed,
@@ -69,10 +48,9 @@ OTHER_COLOURS = ("00FFFF", "FF00FF", "FFFF00", "FFFFFF", "FF0000", "00FF00", "00
 
 @dataclass(frozen=True)
 class NapariGrid:
-    """The grid a section is written on (see the module text): at most ``max_long_edge_px``
-    pixels on its long edge, levels down to ``min_level_edge_px``, stored in chunks of
-    ``chunk_px`` pixels a side, and the image's display range between the
-    ``window_percentiles`` of its samples (for samples wider than 8 bits)."""
+    """A section's grid: at most ``max_long_edge_px`` long (the file halved until it is),
+    levels down to ``min_level_edge_px``, chunks of ``chunk_px``, and the display range of
+    samples wider than 8 bits between their ``window_percentiles``."""
 
     max_long_edge_px: int = 8192
     min_level_edge_px: int = 512
@@ -85,11 +63,8 @@ GRID = NapariGrid()
 
 @dataclass(frozen=True)
 class NapariWork:
-    """How many sections are written at once: a section holds about ``bytes_per_grid_px`` bytes
-    for each pixel of its grid (the maps, the numbering, the image and its levels) or
-    ``bytes_per_file_px`` for each pixel of its file (decoded whole), whichever is more, and the
-    sections written at once fit in memory
-    (:func:`~langslice.job.exports.placed.sections_cost`)."""
+    """A section's memory while it is written: ``bytes_per_grid_px`` a grid pixel or
+    ``bytes_per_file_px`` a file pixel (decoded whole), whichever is more."""
 
     bytes_per_grid_px: int = 100
     bytes_per_file_px: int = 8
@@ -100,8 +75,8 @@ WORK = NapariWork()
 
 @dataclass(frozen=True)
 class SectionImage:
-    """A section's image file on its export grid: ``channels`` ``(c, rows, cols)`` in the
-    file's sample type, their ``names``, and ``downsample`` file pixels per grid pixel."""
+    """A section's image on its grid: ``channels`` ``(c, rows, cols)`` in the file's sample
+    type, their ``names`` and ``downsample`` file pixels per grid pixel."""
 
     channels: np.ndarray
     names: tuple[str, ...]
@@ -118,8 +93,8 @@ def grid_size(file_size: tuple[int, int]) -> tuple[tuple[int, int], int]:
 
 
 def _planes(pages: list[np.ndarray], names: tuple[str, ...]) -> list[np.ndarray]:
-    """The file's channels as 2-D planes: a colour page's red, green and blue (one plane when
-    LangSlice reads it as ``gray``), each page of a multi-page file."""
+    """The file's channels as planes: a colour page's red, green and blue (one for ``gray``),
+    or each page."""
     if len(pages) == 1 and pages[0].ndim == 3:
         page = pages[0]
         count = 1 if names == ("gray",) else min(3, page.shape[-1])
@@ -152,8 +127,8 @@ def section_image(
 
 
 def _halved_image(channels: np.ndarray) -> np.ndarray:
-    """Each channel's 2x2 means (an odd last row or column left out), in its sample type, whole
-    numbers rounded half to even."""
+    """Each channel's 2x2 means (an odd last row or column left out) in its sample type,
+    integers rounded half to even."""
     rows, cols = channels.shape[1] // 2, channels.shape[2] // 2
     cut = channels[:, : 2 * rows, : 2 * cols]
     means = cut.reshape(len(channels), rows, 2, cols, 2).mean(axis=(2, 4), dtype=np.float64)
@@ -163,8 +138,7 @@ def _halved_image(channels: np.ndarray) -> np.ndarray:
 
 
 def _levels(base: np.ndarray, halve: Callable[[np.ndarray], np.ndarray]) -> list[np.ndarray]:
-    """*base* ``(c, rows, cols)`` and each level half the one above, down to
-    :attr:`NapariGrid.min_level_edge_px`."""
+    """*base* and each level half the one above, down to ``min_level_edge_px``."""
     levels = [base]
     while max(levels[-1].shape[1:]) > GRID.min_level_edge_px and min(levels[-1].shape[1:]) > 1:
         levels.append(halve(levels[-1]))
@@ -174,8 +148,8 @@ def _levels(base: np.ndarray, halve: Callable[[np.ndarray], np.ndarray]) -> list
 def _multiscales(
     name: str, count: int, um_per_px: float, *, centred_levels: bool
 ) -> list[dict[str, Any]]:
-    """The ``multiscales`` of *count* levels on axes ``(c, y, x)``; *centred_levels*: a level's
-    pixel is the mean of the pixels under it (else the top left one's sample)."""
+    """The ``multiscales`` of *count* levels on ``(c, y, x)``; *centred_levels* for levels of
+    means (else of every second pixel)."""
     datasets: list[dict[str, Any]] = []
     for level in range(count):
         spacing = um_per_px * 2**level
@@ -206,8 +180,8 @@ def _multiscales(
 
 
 def _window(channel: np.ndarray) -> dict[str, float]:
-    """The display range of one channel: its sample type's whole range for 8-bit samples,
-    else between :attr:`NapariGrid.window_percentiles` of its samples."""
+    """One channel's display range: 0 to 255 for 8-bit samples, else between the
+    ``window_percentiles``."""
     if channel.dtype == np.uint8:
         return {"min": 0.0, "max": 255.0, "start": 0.0, "end": 255.0}
     low, high = np.percentile(channel, GRID.window_percentiles)
@@ -234,7 +208,7 @@ def _omero(image: SectionImage) -> dict[str, Any]:
 
 
 def _write_json(path: Path, value: Any) -> None:
-    """*value* as the JSON file *path*, its folders made, the way a Zarr store spells it."""
+    """*value* as the JSON file *path*, its folders made."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(json.dumps(value, indent=2).encode("utf-8"))
 
@@ -246,13 +220,9 @@ def _write_group(folder: Path, attributes: dict[str, Any]) -> None:
 
 
 def _write_levels(group: Path, levels: list[np.ndarray]) -> None:
-    """Each of *levels* ``(c, rows, cols)`` as the Zarr v2 array ``group/<index>``: chunks of one
-    channel and at most :attr:`NapariGrid.chunk_px` pixels a side, edge chunks padded with zeros,
-    Blosc-compressed, a chunk of zeros left out (it reads as the fill value).
-
-    The store is written chunk by chunk here, not through the ``zarr`` package, whose calls take
-    turns on one event loop and so run the sections written at once one at a time.
-    """
+    """Each of *levels* as the Zarr v2 array ``group/<index>``, Blosc chunks of one channel, a
+    chunk of zeros left out; written here, as ``zarr``'s one event loop would run the sections
+    written at once one at a time."""
     from numcodecs import Blosc
 
     for index, level in enumerate(levels):
@@ -290,8 +260,8 @@ def _write_levels(group: Path, levels: list[np.ndarray]) -> None:
 
 @dataclass(frozen=True)
 class RegionValues:
-    """A section's label image (``values``) and what each value is: ``ids`` the atlas id and
-    ``left`` whether it is the region on the animal's left, value ``i`` at index ``i - 1``."""
+    """A section's label image and each value's atlas id and hemisphere (value ``i`` at
+    ``i - 1``)."""
 
     values: np.ndarray
     ids: np.ndarray
@@ -299,12 +269,8 @@ class RegionValues:
 
 
 def region_values(regions: np.ndarray, left: np.ndarray) -> RegionValues:
-    """Number each (atlas id, hemisphere) of *regions* from 1, in the order of the ids, left
-    before right; 0 stays 0.
-
-    Each pixel is its id's place among the ids present, twice that or one more for the right
-    hemisphere; the numbers are counted over those few places, not sorted over the pixels.
-    """
+    """Number each (atlas id, hemisphere) of *regions* from 1 in the ids' order, left before
+    right; 0 stays 0."""
     ids = np.unique(regions)
     places = np.searchsorted(ids, regions)
     places *= 2
@@ -322,8 +288,7 @@ def region_values(regions: np.ndarray, left: np.ndarray) -> RegionValues:
 
 
 def _image_label(placed: Placed, numbered: RegionValues) -> dict[str, Any]:
-    """The ``image-label`` metadata of a section's label image: each value's colour and
-    properties."""
+    """The ``image-label`` metadata: each value's colour and properties."""
     ontology = ontology_of(placed.workspace.atlas)
     colors: list[dict[str, Any]] = []
     properties: list[dict[str, Any]] = []
@@ -351,10 +316,8 @@ def _image_label(placed: Placed, numbered: RegionValues) -> dict[str, Any]:
 
 
 def write_section(placed: Placed, record: SectionRecord, path: Path) -> SectionImage:
-    """Write one section's OME-Zarr at *path* (replacing it); its image as written.
-
-    ``ValueError`` when its applied record or image file cannot be read.
-    """
+    """Write one section's store at *path*, replacing it; ``ValueError`` when it cannot be
+    read."""
     frame = section_frame(placed.state, placed.workspace, record)
     warp = placed.warp(record)
     image = section_image(placed, record, frame.file_size)
@@ -391,8 +354,7 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> SectionI
 
 
 def _section_bytes(stack: Placed, record: SectionRecord) -> int:
-    """The memory writing *record*'s section holds at most (:class:`NapariWork`); 0 when its file
-    does not say its size (writing it then fails with its own reason)."""
+    """The memory writing the section holds (:class:`NapariWork`); 0 for an unreadable file."""
     try:
         file_size = header_size(stack.workspace.image_path(record.id))
     except IMAGE_FAILURES:
@@ -405,8 +367,8 @@ def _section_bytes(stack: Placed, record: SectionRecord) -> int:
 
 
 def write_napari(stack: Placed, sections: Sequence[str]) -> Written:
-    """Write the OME-Zarr stores of the placed sections among *sections* (every one when
-    empty), as many at once as fit in memory; refused when none is placed."""
+    """Write the stores of the placed sections among *sections* (every one when empty), as
+    many at once as fit in memory; refused when none is placed."""
     records, skipped = placed_records(stack, sections)
     folder = stack.out / NAPARI_FOLDER
     layout = stack.job.layout

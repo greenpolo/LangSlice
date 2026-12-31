@@ -21,7 +21,7 @@ from PIL import Image
 from langslice.core.atlas.detail import detail_levels
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.sections.native import windowed
-from langslice.job.exports.outlines import mask_rings, ring_points
+from langslice.job.exports.outlines import mask_rings
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, jobs_on, slab_job, write_sections
 
@@ -118,6 +118,11 @@ def level_count(size: tuple[int, int]) -> int:
 def tile_extent(length: int, index: int) -> int:
     start = index * TILE - (OVERLAP if index else 0)
     return min((index + 1) * TILE + OVERLAP, length) - start
+
+
+def ring_points(ring: list[int], unit: float) -> np.ndarray:
+    """A stored ring's points in display pixels: the running sum of its steps."""
+    return np.cumsum(np.asarray(ring, dtype=np.int64).reshape(-1, 2), axis=0) * unit
 
 
 def read_zip(path: str) -> tuple[zipfile.ZipFile, dict[str, Any]]:

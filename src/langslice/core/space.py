@@ -4,7 +4,7 @@ import contextlib
 import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, cast
+from typing import Literal, Protocol, cast
 
 from brainglobe_space import AnatomicalSpace
 
@@ -90,18 +90,29 @@ def atlas_space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
     return context
 
 
-def atlas_facts(atlas: SpacedAtlas) -> dict[str, Any]:
-    """*atlas*'s name, version, orientation, shape and resolution, as plain JSON values."""
+@dataclass(frozen=True)
+class AtlasFacts:
+    """An atlas's name, version, orientation, shape and resolution, as the exports name it."""
+
+    name: str
+    version: str | None
+    orientation: str
+    shape: tuple[int, int, int]
+    resolution_um: tuple[float, float, float]
+
+
+def atlas_facts(atlas: SpacedAtlas) -> AtlasFacts:
+    """*atlas*'s :class:`AtlasFacts`."""
     context = atlas_space_context(atlas)
     metadata = getattr(atlas, "metadata", None)
     version = metadata.get("version") if isinstance(metadata, dict) else None
-    return {
-        "name": context.atlas_name,
-        "version": None if version is None else str(version),
-        "orientation": context.orientation,
-        "shape": [int(v) for v in context.shape],
-        "resolution_um": [float(v) for v in context.resolution_um],
-    }
+    return AtlasFacts(
+        name=context.atlas_name,
+        version=None if version is None else str(version),
+        orientation=context.orientation,
+        shape=context.shape,
+        resolution_um=context.resolution_um,
+    )
 
 
 def _space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
