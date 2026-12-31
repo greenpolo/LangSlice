@@ -53,6 +53,11 @@ are (row, col) in arrays and in `registration.json`, centres at integers; the li
 The MCP serves {served}; every tool is also a method of `job` in a script
 (`help(job.TOOL)` for one's arguments).
 
+`langslice.examples` holds sheets past agents built for every brain (all sections in stack
+order, a section beside atlas planes at chosen depths, candidate fits side by side):
+`python -m langslice.examples.contact_sheet --help`, likewise `depth_sheet` and
+`candidate_sheet`; copy one into `scripts/` to change it.
+
 {worked_examples(str(layout.folder))}"""
 
 

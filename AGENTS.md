@@ -30,6 +30,7 @@ names).
 | `mcp/`, `gui/` | the ways in: the MCP server and the LangSlice window |
 | `cli/` | the `langslice` command: `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
 | `runtime/` | the machine's CPU and GPU slots (`slots.py`), where a task runs: the engine service, threads or worker processes (`executor.py`), machine facts, the monitor, file writes; imports nothing of LangSlice's |
+| `examples/` | scripts made from what agents rebuilt on every brain (contact, depth and candidate sheets); they use only the script API and nothing imports them |
 
 `connectors/` holds what is installed into someone else's program: the
 `claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` holds the
