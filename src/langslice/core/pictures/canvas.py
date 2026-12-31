@@ -863,15 +863,13 @@ def placement_layers(
     *,
     zoom_px: tuple[float, ...] = (),
     store: RecordStore | None = None,
-    label_note: str = "",
 ) -> tuple[PlacementLayers, dict[str, Any]]:
     """One section-position pair's layers and facts (calibration, transform drawn, deformation
     drawn).
 
     The section is drawn under its complete current registration: the stored in-plane transform
     (identity when it has none) and, at the position it was fitted at, the applied deformation from
-    *store* (unless *look*'s ``warp`` is ``none``). *label_note* follows the section's name in the
-    burned label.
+    *store* (unless *look*'s ``warp`` is ``none``).
     """
     section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, source = calibrate(state, ws, record, section)
@@ -895,7 +893,7 @@ def placement_layers(
         params,
         look,
         zoom_px=zoom_px,
-        label=f"{record.id}{orientation_words(record)}{label_note} vs atlas {position:.2f} mm",
+        label=f"{record.id}{orientation_words(record)} vs atlas {position:.2f} mm",
         matrix_label=transform_words(record, kind, warp=warp is not None),
         warp_record=warp,
     )

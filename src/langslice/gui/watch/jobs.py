@@ -37,11 +37,9 @@ from langslice.job.folder.layout import (
     STATE_FILE,
     VIEWS_DIR,
     VIEWS_INDEX,
-    JobLayout,
     held_image_folder,
 )
 from langslice.job.state_file import viewer_stack
-from langslice.job.steps.history import SectionHistories
 from langslice.runtime.processes import process_alive
 
 POLL_S = 0.25
@@ -282,7 +280,7 @@ class JobWatcher:
         self.read_ended: float | None = None
         self.wrote_at: float | None = None
         self.polled_at = 0.0
-        self._histories: SectionHistories | None = None
+        self.calls_ended = 0
 
     def poll(self, *, force: bool = False) -> None:
         """Read what changed since the last round (at most every ``POLL_S``)."""
@@ -416,6 +414,8 @@ class JobWatcher:
         if kind in ("tool_start", "tool_end", "call") and record.get("door") in HOST_DOORS:
             self.builtin_agent = False
         if kind in ("tool_start", "tool_end"):
+            if kind == "tool_end":
+                self.calls_ended += 1
             key = str(record.get("execution_id") or record.get("id") or len(self.items))
             item = {
                 "kind": "tool",
@@ -427,7 +427,7 @@ class JobWatcher:
                 "sections": [str(s) for s in record.get("target_ids") or []],
                 "failed": bool(record.get("failed")),
                 "status": record.get("status"),
-                "step": record.get("step"),
+                "step": self.calls_ended if kind == "tool_end" else None,
                 "door": record.get("door"),
                 "at": at,
                 "views": [_view_folder(str(v)) for v in record.get("views") or []],
@@ -802,21 +802,12 @@ class JobWatcher:
         try:
             fields = cast("dict[str, Any]", data)
             state = viewer_stack(fields)
-            if self._histories is None:
-                self._histories = SectionHistories(JobLayout(self.folder))
-            records = {r.id: r for r in state.slices}
+            ids = {r.id for r in state.slices}
             for order, row in enumerate(status_rows(state), 1):
-                record = records.get(row["id"])
-                number = None
-                if record is not None:
-                    try:
-                        number = self._histories.registration_number(state, record)
-                    except (OSError, ValueError):
-                        number = None
                 angles = row.get("cutting_angles_deg") or (
                     stack_angles_entry(state) if not state.mixed_angles else None
                 )
-                key = None if record is None else render_key(state, record.id)
+                key = render_key(state, row["id"]) if row["id"] in ids else None
                 self.rows.append(
                     {
                         "order": order,
@@ -829,7 +820,6 @@ class JobWatcher:
                         "transform": (row.get("transform") or {}).get("kind"),
                         "deformation": (row.get("deformation") or {}).get("method"),
                         "damaged": bool(row.get("damaged")),
-                        "registration": number,
                         "render_key": key,
                     }
                 )
@@ -861,7 +851,6 @@ class JobWatcher:
                         "transform": transform.get("kind"),
                         "deformation": method,
                         "damaged": bool(s.get("damaged_regions") or s.get("damaged")),
-                        "registration": None,
                         "render_key": None,
                     }
                 )

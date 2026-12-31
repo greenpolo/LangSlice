@@ -99,9 +99,8 @@ def mark_damage(
         after = (names, _joined_note(user, agent) if by_user else agent)
         written = after != (list(record.damaged_regions), record.damage_note)
         if written:
-            before = job.snapshot()
             record.damaged_regions, record.damage_note = list(after[0]), after[1]
-            job.commit(before)
+            job.commit()
         marked = list(record.damaged_regions)
         kept_note = record.damage_note
         damaged = record.damaged

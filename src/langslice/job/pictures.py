@@ -301,8 +301,7 @@ class Pictures:
         attachments, so what one shows is said in the picture, and in the caption its entry
         in the reply's ``pictures`` carries. The captioned picture keeps what *picture*
         shows (a ``section.overlay``'s section, frame and layers), or shows *sections*
-        (filenames) for a picture of the caller's own: its saved index line names them and
-        the registration each is drawn under, which ``section.history`` reads.
+        (filenames) for a picture of the caller's own: its saved index line names them.
         """
         return captioned(as_picture(picture), text, sections)
 

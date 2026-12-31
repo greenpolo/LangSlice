@@ -30,7 +30,6 @@ ATLAS_LAYER_DEFAULTS: dict[str, tuple[str, ...]] = {
 SPARSE_FIELDS = (
     "region_only",
     "layers",
-    "registrations",
     "cutting_angles",
     "border_color",
     "border_thickness",
@@ -87,17 +86,9 @@ class Look:
     region_only: bool = False
     layers: tuple[str, ...] = ()
     depth: int = OVERLAY_DEPTH
-    registrations: tuple[tuple[str, int, bool], ...] = ()
     cutting_angles: tuple[float, float] | None = None
     border_color: str = AUTO_BORDER_COLOR
     border_thickness: float = DEFAULT_BORDER_THICKNESS
-
-    def registration_of(self, section: str) -> tuple[int, bool] | None:
-        """``(number, held)`` of the registration *section* is drawn under, if one is named."""
-        for name, number, held in self.registrations:
-            if name == section:
-                return number, held
-        return None
 
     def args(self) -> dict[str, Any]:
         """The request as a recipe's ``args`` (JSON); :data:`SPARSE_FIELDS` only if not default."""

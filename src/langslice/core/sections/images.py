@@ -3,8 +3,8 @@
 A raw image is a plane of the image file, never edited. A made image is
 produced from the section's others by a recipe or handed in by a script, and
 saved as an unoriented 8-bit gray PNG at the working copy's size with an entry
-in ``SectionRecord.images``. Files are never deleted: undo hides the entry, and a
-name made again with other pixels gets a new file. ``preprocessed`` is written
+in ``SectionRecord.images``. Files are never deleted: a name made again with other
+pixels gets a new file. ``preprocessed`` is written
 for every section when the job opens and is the default of every picture and fit.
 """
 
@@ -673,7 +673,7 @@ def opened_together(paths: Sequence[str]) -> int:
 
 
 def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str]:
-    """Give each section of *state* lacking ``preprocessed`` its opening image, outside undo.
+    """Give each section of *state* lacking ``preprocessed`` its opening image.
 
     Returns the sections given one; an unreadable section is left without (logged).
     """

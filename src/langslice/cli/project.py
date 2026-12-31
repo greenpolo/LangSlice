@@ -240,7 +240,7 @@ def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict
             try:
                 opened = create(spec, atlas_loader=atlas_loader, door="cli")
             except InputsChanged:
-                if not projects.nothing_registered(folder, project, name):
+                if not projects.nothing_registered(folder, name):
                     raise
                 fresh = spec.with_changes(resume=False)
                 opened = create(fresh, atlas_loader=atlas_loader, door="cli")

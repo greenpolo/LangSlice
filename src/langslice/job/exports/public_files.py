@@ -905,7 +905,7 @@ class Maps:
 
 @dataclass(frozen=True)
 class Registration:
-    """``registration.json`` and the layers' copy (see the module text)."""
+    """``registration.json``, the landmark files and the layers' copy (see the module text)."""
 
     name: str = "registration"
     label: str = "registration.json"
@@ -927,6 +927,7 @@ class Registration:
             path = write_registration(layout, state, placed.workspace)
             if path is not None:
                 files.append((str(path), "registration"))
+            write_landmarks(layout, state)
             if any(record.layers for record in state.slices):
                 from langslice.job.layer_store import export_layers
 

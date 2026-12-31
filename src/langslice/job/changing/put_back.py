@@ -12,7 +12,6 @@ from langslice.job.changing.positions import order_by_position
 from langslice.job.looking.compare import placement, read_snapshot
 from langslice.job.refusal import named_sections
 from langslice.job.state_file import stack_from_json
-from langslice.job.steps.history import set_head
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -51,7 +50,9 @@ def put_back(job: Job, snapshot_path: str | Path, sections: Sequence[str]) -> li
                 fields = placement(held)
                 changed = placement(record) != fields
                 if changed:
-                    set_head(record, fields)
+                    restored = record.with_fields(fields)
+                    for name in type(record).model_fields:
+                        setattr(record, name, getattr(restored, name))
                 written = written or changed
                 rows.append(
                     {"id": record.id, "status": "ok"} | ({} if changed else {"unchanged": True})
@@ -62,7 +63,7 @@ def put_back(job: Job, snapshot_path: str | Path, sections: Sequence[str]) -> li
             job.state.replace_with(stack_from_json(before))
             raise
         if written:
-            job.commit(before)
+            job.commit()
         return rows
 
 

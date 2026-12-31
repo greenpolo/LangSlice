@@ -40,17 +40,10 @@ for batch calls, the individual section results. Pictures are saved before
 the method returns. `look(resolution=N)` is bounded by source pixels, with
 no model-viewer cap.
 
-Each write checkpoints the job.
-A section's own history is
-`job.section(name).history`: the registrations written to it, oldest first
-(`Registration`: `number`, `by`, `at`, `transform`, `deformation`, `held`,
-`not_here`, `pictures`). `job.write([entry])` puts one back (orientation,
-transform and deformation together), whatever was written since, as one write
-that touches no other section; a deformation fitted at another position
-or cutting angles is refused `STALE_INPUT`. `job.section(name).undo()`
-writes the entry before the one held, so undoing one section never reverts
-work that landed on another. `look(..., registrations={id: n})` draws an entry
-without writing it. `look(...,
+Each write saves `state.json` once; the writes inside one `with job.writing():`
+block are saved once, as the block ends. A write that replaces a section's
+deformation deletes the replaced record's folder unless a review snapshot names
+it. `look(...,
 sheet=True)` tiles the pictures into sheets
 ([looking](../reference/tools.md#look)).
 The handle reloads other processes' saved changes before each call; a read
@@ -165,8 +158,7 @@ registration made at a candidate plane gives its section those angles.
 every section's position. An engine's `Registrations` written whole adds, after
 its registrations' rows, one row for each section that has only failed candidates
 in it, with the first one's refusal, so `ok` is False when a fit failed. An
-entry that is neither a registration nor a history entry refuses the whole write
-(`BAD_ARGUMENT`).
+entry that is not a registration refuses the whole write (`BAD_ARGUMENT`).
 
 `section.overlay(registration=None, resolution=None, space="atlas",
 acronyms=False, regions=None, **look)` draws the overlay `look` draws (atlas

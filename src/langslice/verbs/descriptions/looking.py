@@ -25,13 +25,6 @@ LookMode = Literal["section", "atlas", "overlay", "positioning", "planes"]
 Warp = Literal["applied", "none"]
 
 
-LOOK_REGISTRATIONS = (
-    "{filename: num} previews earlier registrations on section/overlay without "
-    "writing (a script's job.section(name).history lists them); omit sections "
-    "to draw only these."
-)
-
-
 LOOK = ToolDescription(
     text=(
         "Draw pictures of sections and/or the atlas. Writes nothing."
@@ -89,11 +82,6 @@ LOOK = ToolDescription(
             int,
             OVERLAY_DEPTH,
             'Atlas ontology depth for "borders" (0=root; larger=finer).',
-        ),
-        "registrations": Argument(
-            dict[str, int],
-            {},
-            LOOK_REGISTRATIONS,
         ),
         "sheet": Argument(
             bool,

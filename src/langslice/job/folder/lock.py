@@ -6,7 +6,7 @@ import contextlib
 import functools
 import logging
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 from filelock import BaseFileLock, FileLock, Timeout
@@ -91,7 +91,6 @@ class FolderLock:
         self._gate = _Gate()
         self._owner: int | None = None
         self._depth = 0
-        self.before_release: list[Callable[[], None]] = []
 
     def held_here(self) -> bool:
         """Whether the calling thread holds the lock."""
@@ -105,11 +104,7 @@ class FolderLock:
         self._depth += 1
         try:
             with self._folder():
-                try:
-                    yield
-                finally:
-                    if self._depth == 1:
-                        self._released()
+                yield
         finally:
             self._depth -= 1
             if self._depth == 0:
@@ -175,13 +170,6 @@ class FolderLock:
         """Tell whether the folder refuses a new file."""
         folder = self.path.parent
         return not writable(folder, folder)
-
-    def _released(self) -> None:
-        for callback in list(self.before_release):
-            try:
-                callback()
-            except Exception:
-                logger.exception("A lock release callback of %s failed", self.path.parent)
 
     @contextlib.contextmanager
     def _folder(self) -> Iterator[None]:

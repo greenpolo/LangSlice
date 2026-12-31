@@ -18,7 +18,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import NOT_WRITTEN
 from langslice.job.registration import Failed, Registrations
 from tests.refusals import refused
-from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job, write_numbers
+from tests.slab_job import POSITIONS, counted_saves, fit_affine, place_affine, slab_job
 
 FIRST, SECOND, THIRD = POSITIONS
 TURNED = [1.0, 0.02, 0.01, -0.02, 1.0, 0.03]
@@ -50,8 +50,9 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert moved.position_mm == 0.23
         assert registered(job) == before
 
-        steps = len(write_numbers(job))
-        result = job.write([bent, turned, moved])
+        with counted_saves() as saves:
+            result = job.write([bent, turned, moved])
+        assert len(saves) == 1
         assert result.ok and [row["status"] for row in result.rows] == ["ok"] * 3
         assert [row["id"] for row in result.rows] == [FIRST, SECOND, THIRD]
         assert set(result.written) == {FIRST, SECOND, THIRD}
@@ -61,7 +62,6 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert job.section(FIRST).deformation is not None
         held = job.section(SECOND).affine
         assert held is not None and held.kind == "script" and held.params == tuple(TURNED)
-        assert len(write_numbers(job)) == steps + 1
 
 
 def test_a_registration_whose_section_changed_is_that_rows_refusal() -> None:
@@ -122,12 +122,12 @@ def test_the_stacks_angles_are_written_with_some_or_all_positions() -> None:
         tilted = job.write([], angles=(3.0, -2.0))
         assert tilted.ok and tilted.details["angles"] == [3.0, -2.0]
         assert {section.angles for section in job.sections} == {(3.0, -2.0)}
-        steps = len(write_numbers(job))
-        with job.writing():
+        with counted_saves() as saves, job.writing():
             everywhere = [job.section(name).placed_at(mm + 0.01) for name, mm in POSITIONS.items()]
             assert job.write(everywhere, angles=(0.0, 0.0)).ok
             assert job.write([job.section(FIRST).transform_from(params=TURNED)]).ok
-        assert len(write_numbers(job)) == steps + 1
+            assert saves == []
+        assert len(saves) == 1
 
 
 def test_a_batch_whose_fits_failed_writes_a_row_for_each_section_left_without_one() -> None:
@@ -154,12 +154,12 @@ def test_a_batch_whose_fits_failed_writes_a_row_for_each_section_left_without_on
 
 def test_a_write_of_something_that_is_not_a_registration_is_refused_whole() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
-        steps = len(write_numbers(job))
-        with refused(RefusalCode.BAD_ARGUMENT, match="entry 1 is a ndarray"):
-            job.write([job.section(FIRST).placed_at(0.17), np.eye(3)])
-        with refused(RefusalCode.BAD_ARGUMENT, match="entry 0 is a dict"):
-            job.write([{"id": FIRST, "position_mm": 0.17}])
-        assert len(write_numbers(job)) == steps and job.section(FIRST).position_mm != 0.17
+        with counted_saves() as saves:
+            with refused(RefusalCode.BAD_ARGUMENT, match="entry 1 is a ndarray"):
+                job.write([job.section(FIRST).placed_at(0.17), np.eye(3)])
+            with refused(RefusalCode.BAD_ARGUMENT, match="entry 0 is a dict"):
+                job.write([{"id": FIRST, "position_mm": 0.17}])
+        assert saves == [] and job.section(FIRST).position_mm != 0.17
 
 
 def test_a_registration_of_ones_own_refuses_what_it_cannot_hold() -> None:

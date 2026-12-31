@@ -38,11 +38,9 @@ if TYPE_CHECKING:
     from langslice.core.stack.images import LayerRef
     from langslice.job.context import ToolContext
     from langslice.job.fixed_space import FixedSpace
-    from langslice.job.history import Registration as HistoryEntry
     from langslice.job.picture import Picture
     from langslice.job.registration import Registration
     from langslice.job.run import Run
-    from langslice.job.writes import WriteResult
 
 
 GRIDS = ("file", "fixed")
@@ -988,33 +986,6 @@ class Section:
             except KeyError:
                 out.append({"id": int(value), "acronym": None, "name": None})
         return out
-
-    @property
-    def history(self) -> tuple[HistoryEntry, ...]:
-        """The registrations written to the section, oldest first
-        (:class:`~langslice.job.history.Registration`; ``held`` marks the
-        one it holds). ``job.write([section.history[n]])`` puts one back."""
-        from langslice.job.changing.registrations import listing
-
-        return listing(self._at.run.job, self.id)
-
-    def undo(self) -> WriteResult:
-        """Put back the registration listed before the one the section holds in its
-        :attr:`history`, as one write that touches no other section; refused ``NOT_FOUND``
-        when it holds the first. The history lists each distinct registration once, in the
-        order first written, so a section written back to an earlier registration steps
-        from that one.
-        """
-        from langslice.job.history import previous
-
-        entry = previous(self.history)
-        if entry is None:
-            raise RefusedError(
-                RefusalCode.NOT_FOUND,
-                f"{self.id} holds the first registration of its history: none is listed "
-                "before it; job.write([section.history[n]]) puts any entry back",
-            )
-        return self.context().writes.write([entry])
 
     @plain_numbers
     def placed_at(self, position_mm: float, *, digest: str | None = None) -> Registration:

@@ -282,12 +282,11 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
     ``STALE_INPUT``; otherwise the record is saved in the section's folder and the section's
     ``deformation`` names it, as an applied fit's does. A warp built on the linear placement
     replaces what the section held; one built on its deformation keeps that deformation's steps
-    before its own (``undo`` brings the earlier one back). The records are saved on threads.
+    before its own. The records are saved on threads.
     """
     rows: list[WarpApplied] = []
     written: list[str] = []
     with job.writing():
-        before = job.snapshot()
         folders = _saved_together(job, warps)
         for at, warp in enumerate(warps):
             record = job.state.by_id(warp.id)
@@ -317,5 +316,5 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
             written.append(record.id)
             rows.append(WarpApplied(record.id, numbers=warp.numbers))
         if written:
-            job.commit(before)
+            job.commit()
     return WarpsApplied(rows=rows, written=written)

@@ -699,6 +699,7 @@ def test_one_format_written_alone_refreshes_the_registration_files_exports() -> 
     with placed_job(tasks=["position", "transform"]) as job:
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
         registration = Path(job.folder) / "registration.json"
+        job.export("registration")
         assert json.loads(registration.read_text(encoding="utf-8"))["exports"] == {}
         written = run_export(Path(job.folder), "quicknii", 100, lambda _done, _total: None)
         assert str(registration) in {path for path, _kind in written.files}

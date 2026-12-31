@@ -8,10 +8,8 @@ description: Set up and run a LangSlice registration of the brains in a LangSlic
 You (the main session) read or build the user's project, launch the
 registration subagents, check what they produced, and handle import and export
 with other software. The registration itself (positions, transforms, fits)
-happens in the subagents, so each brain's work is recorded in its own folder and
-every write lands in its sections' histories, which put an earlier registration
-back; changes the user asks for go through another
-subagent run.
+happens in the subagents, so each brain's work is recorded in its own folder;
+changes the user asks for go through another subagent run.
 
 The LangSlice window (`langslice gui`) and you share one picture: the project
 file, and `~/.langslice/window.json`, where the window records what the user is
@@ -144,8 +142,8 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 
 - `langslice job BRAIN_FOLDER status`: the brain's sections, positions, transforms and
   deformations. `BRAIN_FOLDER/state.json` has `"submitted": true` once it was submitted.
-- `BRAIN_FOLDER/registration.json` (derived from `state.json`, the truth) and the
-  exports under `BRAIN_FOLDER/exports/` (`quicknii.json`, `visualign.json`) hold
+- `BRAIN_FOLDER/registration.json` (derived from `state.json`, the truth, and
+  written at submit) and the exports under `BRAIN_FOLDER/exports/` (`quicknii.json`, `visualign.json`) hold
   the numbers, for when a picture raises a question or the user wants detail.
   Submit writes no per-section maps: `langslice job BRAIN_FOLDER export_maps`
   writes them when they are wanted. `docs/reference/file_formats.md` in the
@@ -155,10 +153,11 @@ When a subagent returns, do not trust its summary alone. For each of its brains
   picture and a number disagree, say so.
 - Check that the subagent kept to what was asked. Nothing in LangSlice refuses
   a write for a step left out of `tasks` or for the user's instructions: they
-  reach the subagent as sentences, and you hold it to them. Each section's
-  `BRAIN_FOLDER/sections/<name>/history.jsonl` lists every registration it
-  held, so a kept position or transform that changed shows there. If one did,
-  tell the user and relaunch with a brief to put it back.
+  reach the subagent as sentences, and you hold it to them. A kept position or
+  transform that changed shows in `status`: compare it with what the user
+  supplied (`BRAIN_FOLDER/job.json`'s `spec.inputs`); a position a write set
+  reads `position_source: "written"`. If one changed, tell the user and
+  relaunch with a brief to put it back.
 - Changes the user asks for go through another subagent run on the brain's
   agent (step 2), with your brief of what to change after the launch prompt.
 - Comments the user left in the LangSlice window (its Review: a box drawn on

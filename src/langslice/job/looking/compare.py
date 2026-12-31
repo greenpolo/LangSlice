@@ -20,6 +20,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.options import Look
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.job.folder.records import SNAPSHOT, review_dir
 from langslice.job.state_file import stack_from_json, stack_to_json
 from langslice.runtime.files import write_json_atomic
 
@@ -32,8 +33,6 @@ if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
 
-REVIEW_DIR = "review"
-SNAPSHOT = "snapshot"
 PAIRS = "pairs"
 PLACEMENT_KEYS = (
     "position_mm",
@@ -69,7 +68,7 @@ class Compared:
 
 def save_snapshot(job: Job) -> Path:
     """Save the job's state as it stands to a new file in ``scratch/review/``; its path."""
-    folder = job.layout.scratch_dir / REVIEW_DIR
+    folder = review_dir(job.layout)
     folder.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     path = folder / f"{SNAPSHOT}-{stamp}.json"

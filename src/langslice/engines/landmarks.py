@@ -257,7 +257,8 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         if held is not None and current is None:
             raise RefusedError(
                 RefusalCode.IO_ERROR,
-                message="The current deformation cannot be read; undo it first.",
+                message="The current deformation cannot be read; write the section a new one "
+                "first.",
             )
         replacing = current is not None and current.engine.get("name") == "landmark_triangulation"
         previous = current.parent if replacing and current is not None else current

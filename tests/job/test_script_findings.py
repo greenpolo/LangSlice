@@ -1,8 +1,7 @@
 """What an agent scripting a real brain stumbled on stays fixed.
 
 Each test holds one thing a Fable agent registering a Carey brain with
-scripts on reported: a crash drawing a section under an earlier
-registration, a stored shape copied as a dataclass, objects whose fields
+scripts on reported: a stored shape copied as a dataclass, objects whose fields
 were undocumented, files it was told to keep in folders that did not exist,
 a reply that hid the cutting angles it wrote, and wording that misled it.
 """
@@ -15,13 +14,11 @@ import inspect
 import re
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 import langslice
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
-from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
 from langslice.job.registration import Registration
@@ -132,40 +129,6 @@ def test_one_opening_page_is_not_a_range() -> None:
     assert "page=3" in opening_line("F38", 3)
 
 
-def identity_map(section: Section) -> np.ndarray:
-    assert section.affine is not None
-    return section.native_xy(warp="linear").astype(np.float32)
-
-
-@pytest.mark.slow
-def test_a_script_sees_a_section_under_an_earlier_deformed_registration(images: Path) -> None:
-    with langslice.create_job(
-        images,
-        positions=POSITIONS,
-        pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
-        tasks=["transform", "nonlinear"],
-    ) as job:
-        assert Path(job.folder, "scripts").is_dir()
-        assert Path(job.folder, "scratch").is_dir()
-        section = next(iter(POSITIONS))
-        fitted = job.write(elastix([job.section(section)]))
-        assert fitted.written == [section], fitted
-        context = job.context
-        raster = context.section(section).raster()
-        assert raster.spacing[0] > 0
-        frame = context.section(section)
-        warped = job.write(
-            [job.section(section).deformation_from(identity_map(frame), note="identity")]
-        )
-        assert section in warped.written, warped
-        held = job.status()["rows"][0]["registration"]
-        undone = job.section(section).undo()
-        assert undone.written == [section], undone
-        looked = job.look(mode="overlay", sections=[section], registrations={section: held})
-    assert looked["status"] == "ok", looked
-
-
 def test_writing_only_cutting_angles_says_so(images: Path) -> None:
     with langslice.create_job(
         images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", tasks=["position"]
@@ -254,14 +217,6 @@ def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
     assert "pictures are numbered" in looked.doc
     assert "<1 brightens" in declaration("make_image").doc
     assert "take effect on the next fit" in declaration("mark_damage").doc
-
-
-def test_a_section_with_one_registration_cannot_be_undone() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        with pytest.raises(RefusedError) as refused:
-            job.section("s0.png").undo()
-    assert refused.value.code == RefusalCode.NOT_FOUND
-    assert "s0.png" in str(refused.value)
 
 
 def test_a_position_past_the_atlas_is_clamped_and_the_reply_says_from_where() -> None:

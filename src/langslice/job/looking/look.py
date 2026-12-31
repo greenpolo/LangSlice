@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
@@ -21,7 +20,6 @@ from langslice.job.refusal import named_sections
 from langslice.job.views import view_number
 
 if TYPE_CHECKING:
-    from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
     from langslice.job.run import Run
@@ -122,24 +120,18 @@ def look_pictures(
     workspace: Workspace,
     request: Look,
     *,
-    registrations: Mapping[str, int] | None = None,
     sheet_edge: int | None = None,
 ) -> Looked:
     """Check *request* (sections by any name the stack knows) and draw, save and list its pictures.
 
     ``layers`` (``"all"``: every one) draws the layers scripts left on the sections, in mode
-    ``section`` or ``overlay``. *registrations* (``{filename: number}``, those modes) draws each
-    section it names under that registration of its own, writing nothing; with no ``sections``
-    only those are drawn. *sheet_edge* shows the pictures tiled into sheets of at most that long
-    edge, every picture saved and numbered as usual. Refused: ``BAD_ARGUMENT``, ``NOT_FOUND``,
-    ``STALE_INPUT``, ``IO_ERROR``.
+    ``section`` or ``overlay``. *sheet_edge* shows the pictures tiled into sheets of at most
+    that long edge, every picture saved and numbered as usual. Refused: ``BAD_ARGUMENT``,
+    ``NOT_FOUND``, ``STALE_INPUT``, ``IO_ERROR``.
     """
     state = job.state
     refs = _strings(request.sections, "sections")
     ids = [record.id for record in named_sections(state, refs, unique=False)]
-    shown_under: tuple[tuple[str, int, bool], ...] = ()
-    if registrations:
-        state, ids, shown_under = _under_registrations(job, request.mode, ids, registrations)
     try:
         positions = tuple(float(v) for v in _strings(request.positions_mm, "positions_mm"))
     except (TypeError, ValueError):
@@ -169,14 +161,9 @@ def look_pictures(
         warp=str(request.warp or "applied"),
         long_edge=max(int(request.long_edge), MIN_RESOLUTION) if request.long_edge else None,
         layers=named,
-        registrations=shown_under,
     )
     drawn = looks.look(workspace, state, request, store=job.deformations)
     arguments = request.args()
-    if shown_under:
-        numbers = {name: number for name, number, _held in shown_under}
-        arguments["registrations"] = numbers
-        drawn = [_under_number(picture, numbers) for picture in drawn]
     if sheet_edge:
         return _sheet_reply(job, workspace, drawn, request.mode, arguments, int(sheet_edge))
     shown, rest = split_shown(job, drawn)
@@ -189,58 +176,12 @@ def look_pictures(
     )
 
 
-def _under_number(picture: Picture, numbers: Mapping[str, int]) -> Picture:
-    """*picture* noting the registration its section is drawn under."""
-    if not picture.sections or picture.sections[0] not in numbers:
-        return picture
-    name = picture.sections[0]
-    return replace(picture, noted={**picture.noted, "registrations": {name: numbers[name]}})
-
-
 def _strings(value: Any, name: str) -> list[Any]:
     if value is None:
         return []
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message=f"{name} must be a list.")
     return list(value)
-
-
-def _under_registrations(
-    job: Job,
-    mode: str,
-    ids: list[str],
-    registrations: Mapping[str, Any],
-) -> tuple[Stack, list[str], tuple[tuple[str, int, bool], ...]]:
-    """A state copy with each named section under its registration, the ids to draw, the notes."""
-    from langslice.job.changing import registrations as ops_registrations
-
-    if mode not in UNDER_MODES:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, message="registrations are drawn in mode section or overlay."
-        )
-    if not isinstance(registrations, Mapping):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="registrations is {filename: number}.")
-    trial = copy.deepcopy(job.state)
-    shown: list[tuple[str, int, bool]] = []
-    for ref, number in registrations.items():
-        record, entry, held = ops_registrations.entry_for(job, ref, cast("object", number))
-        if ids and record.id not in ids:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                message=f"registrations names {record.id}, which is not "
-                "among the sections to draw; add it to sections, or leave sections "
-                "empty.",
-            )
-        copy_ = trial.by_id(record.id)
-        assert copy_ is not None
-        copy_.flip = entry.flip
-        copy_.rotation_deg = entry.rotation_deg
-        copy_.transform = entry.transform
-        copy_.deformation = entry.deformation
-        number = cast("int", entry.registration)
-        shown.append((record.id, number, held == number))
-    drawn = ids or [name for name, _number, _held in shown]
-    return trial, drawn, tuple(shown)
 
 
 def _check_layers(

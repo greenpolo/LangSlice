@@ -57,8 +57,6 @@ SECTION = (
     "deformation_from",
     "pieces_deformation",
     "registration_from",
-    "history",
-    "undo",
 )
 ATLAS = (
     "name",

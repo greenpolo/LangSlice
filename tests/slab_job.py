@@ -25,27 +25,27 @@ under no field: the section drawn at 25 um, shrunk by 0.6 and put on the
 atlas plane at half scale three pixels across."""
 
 
-def written_lines(job: Any) -> list[tuple[str, dict[str, Any]]]:
-    """The history lines the job's writes appended, as ``(section folder,
-    line)``: the opening lines (write 0) and the ``host`` lines are left out."""
-    lines: list[tuple[str, dict[str, Any]]] = []
-    for path in sorted(Path(job.folder, "sections").glob("*/history.jsonl")):
-        for text in path.read_text(encoding="utf-8").splitlines():
-            line = json.loads(text)
-            if line["step"] > 0 and line["by"] != "host":
-                lines.append((path.parent.name, line))
-    return lines
-
-
 def registered(job: Any) -> Any:
     """What a registration is: every section's record and the cutting angles."""
     state = json.loads(Path(job.folder, "state.json").read_text(encoding="utf-8"))
     return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
 
 
-def write_numbers(job: Any) -> set[int]:
-    """The numbers of the writes that left a history line."""
-    return {line["step"] for _, line in written_lines(job)}
+@contextmanager
+def counted_saves() -> Iterator[list[str]]:
+    """Every ``state.json`` save made inside the block, by any job: one entry (the file's path)
+    per save."""
+    from langslice.job.checkpoint import Checkpoints
+
+    save = Checkpoints.write
+    saves: list[str] = []
+
+    def counted(checkpoints: Checkpoints) -> None:
+        saves.append(checkpoints.path)
+        save(checkpoints)
+
+    with mock.patch.object(Checkpoints, "write", counted):
+        yield saves
 
 
 def write_sections(folder: Path) -> None:
