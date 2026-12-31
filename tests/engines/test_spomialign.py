@@ -14,7 +14,7 @@ import pytest
 from langslice import engines
 from langslice.core.refusal import RefusedError
 from langslice.engines.spomialign_fit import api, engine
-from langslice.engines.spomialign_fit.matching import H, W
+from langslice.engines.spomialign_fit.engine import H, W
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
 FIRST, SECOND, THIRD = POSITIONS
@@ -67,7 +67,7 @@ def test_a_warp_from_the_linear_placement_replaces_the_one_held(
 
     def run(mode: str, matches: int, device: str, pair: Any) -> engine.EngineAnswer:
         seen.append(pair)
-        residual = np.zeros((*pair.target.shape[:2], 2), np.float32)
+        residual = np.zeros((*pair.pair.target.shape[:2], 2), np.float32)
         return engine.WarpFit(pairs=matches, matrix=np.eye(3)[:2], residual=residual)
 
     monkeypatch.setattr(api, "_load", lambda device: None)
@@ -82,7 +82,8 @@ def test_a_warp_from_the_linear_placement_replaces_the_one_held(
             job.section(FIRST), fit="warp", initial_transform="linear", max_match_shift_um=500.0
         )
         stacked, fresh = seen
-        assert stacked.on_grid and not fresh.on_grid and (fresh.max_shift_px or 0) > 0
+        assert stacked.applied is not None and fresh.applied is None
+        assert (fresh.pair.max_shift_px or 0) > 0
         assert np.allclose(on_top[0].map, linear + 3.0, atol=0.05)
         assert np.allclose(again[0].map, linear, atol=0.05)
         assert job.write([again[0]]).ok
@@ -130,7 +131,7 @@ def test_a_matcher_that_cannot_load_is_refused_once_for_the_call(
     monkeypatch.setenv("LANGSLICE_SERVICE", "off")
     monkeypatch.setattr(engine.executor, "kept", lambda key, load: load())
     monkeypatch.setattr(engine, "load_matcher", no_weights)
-    monkeypatch.setattr(api.matching, "weights_missing", lambda: ["roma_outdoor.pth"])
+    monkeypatch.setattr(engine, "weights_missing", lambda: ["roma_outdoor.pth"])
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST, SECOND])
         with pytest.raises(RefusedError, match="could not be downloaded"):

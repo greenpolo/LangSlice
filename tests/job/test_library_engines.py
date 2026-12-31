@@ -82,7 +82,7 @@ def test_fireants_gives_a_deformation_that_lands_nearer_the_true_placement() -> 
 
 @pytest.mark.slow
 def test_spomialign_gives_transforms_without_writing() -> None:
-    from langslice.engines.spomialign_fit.matching import weights_missing
+    from langslice.engines.spomialign_fit.engine import weights_missing
 
     if weights_missing():
         pytest.skip("SPOmiAlign's RoMa weights are not downloaded")

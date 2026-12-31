@@ -1,4 +1,4 @@
-"""``register`` and ``estimate`` refuse a method no fit could run before any fit does, with what a
+"""``register`` refuses a method no fit could run before any fit does, with what a
 method is, instead of failing every candidate with an ``AttributeError``."""
 
 from __future__ import annotations
@@ -28,6 +28,5 @@ FIRST = next(iter(POSITIONS))
 def test_a_method_without_register_is_refused_before_any_fit(method: Any, words: str) -> None:
     with slab_job() as job:
         section = job.section(FIRST)
-        for call in (engines.register, engines.estimate):
-            with pytest.raises(RefusedError, match=re.escape(words)):
-                call(section, method)
+        with pytest.raises(RefusedError, match=re.escape(words)):
+            engines.register(section, method)

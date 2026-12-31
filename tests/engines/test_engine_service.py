@@ -26,7 +26,7 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusedError
-from langslice.engines.devices import parallel_fits
+from langslice.engines.registration import parallel_fits
 from langslice.engines.spomialign_fit.api import _check_matching as check_matching
 from langslice.runtime import executor, machine, slots
 from langslice.runtime.processes import build, child_environment, start_detached
@@ -107,7 +107,7 @@ def test_a_process_that_fits_here_asks_no_service(monkeypatch: pytest.MonkeyPatc
 
 COUNTING = """
 import sys
-from langslice.engines.devices import parallel_fits
+from langslice.engines.registration import parallel_fits
 
 print(parallel_fits(), "torch" in sys.modules)
 """

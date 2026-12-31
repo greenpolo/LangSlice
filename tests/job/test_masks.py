@@ -113,11 +113,11 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
         rows, cols = section.plane.grid_shape
         middle = np.zeros((rows, cols), bool)
         middle[rows // 2, cols // 2] = True
-        moving = _moving_mask(middle, section)
+        moving = _moving_mask(middle, section, True)
         assert moving is not None and np.array_equal(np.asarray(moving.array) > 0, middle)
-        assert _moving_mask(None, section) is None
+        assert _moving_mask(None, section, True) is None
         with pytest.raises(RefusedError, match="moving_mask is a bool array"):
-            _moving_mask(np.ones((1, 1), bool), section)
+            _moving_mask(np.ones((1, 1), bool), section, True)
 
 
 def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissue_pixel() -> None:

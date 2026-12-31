@@ -1,53 +1,182 @@
-"""SPOmiAlign as a script calls it: ``langslice.engines.spomialign``."""
+"""SPOmiAlign as a script calls it: ``langslice.engines.spomialign``, and the canvas it sees."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Literal
+from dataclasses import dataclass
+from typing import Literal, get_args
 
 import cv2
 import numpy as np
 
 from langslice.core.atlas.images import resolve_image
 from langslice.core.failures import ENGINE_FAILURES
+from langslice.core.geometry.image import Image
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusedError
-from langslice.engines.devices import AUTO, fits_on_gpu
-from langslice.engines.registration import fit_each, sections_of
-from langslice.engines.spomialign_fit import engine, matching
-from langslice.engines.spomialign_fit.canvas import (
-    AtlasImage,
-    CanvasSettings,
-    Pair,
-    SectionImage,
-    atlas_plane_image,
-    pair_inputs,
-    sample_pixels,
-    section_rgb,
-)
+from langslice.engines.registration import AUTO, fit_each, fits_on_gpu, sections_of
+from langslice.engines.spomialign_fit import engine
+from langslice.engines.spomialign_fit.engine import EnginePair, Mode, WarpFit
+from langslice.job.given_images import fixed_on_grid, moving_on_plane
 from langslice.job.registration import Failed, Registration, Registrations, digest_now
 from langslice.job.section import Section
 from langslice.runtime import executor
 
 ENGINE_VERSION = "SPOmiAlign c7f8b7a"
-
-Fit = Literal["affine", "rigid", "warp"]
-Start = Literal["current", "linear"]
-FITS: tuple[Fit, ...] = ("affine", "rigid", "warp")
-STARTS: tuple[Start, ...] = ("current", "linear")
-
+CANVAS_EDGE = 1536
 SECTIONS_AT_ONCE = 4
-"""Sections of a call worked on together on a GPU: one is matched while the others' canvases,
-fills and records are made on the CPU, which takes about twice as long as the matching. Without a
-GPU the matching is nearly all of a section's time and one section is worked on at a time."""
+"""Sections a GPU call works on at once: one matched while the CPU draws others' canvases."""
+
+Start = Literal["current", "linear"]
+SectionImage = str | Image | np.ndarray
+AtlasImage = str | Image | np.ndarray
 
 
-def _run(mode: engine.Mode, matches: int, device: str, pair: Pair) -> engine.EngineAnswer:
-    """Run the engine on one section's pair in the engine service, or here without one."""
+@dataclass(frozen=True)
+class Pair:
+    """The engine's *pair*, its canvas from fixed grid px and back to native px (via *applied*)."""
+
+    pair: EnginePair
+    to_canvas: np.ndarray
+    from_canvas: np.ndarray
+    applied: np.ndarray | None
+
+
+def _read(
+    image: np.ndarray,
+    xs: np.ndarray,
+    ys: np.ndarray,
+    *,
+    fill: float | None = None,
+    nearest: bool = False,
+) -> np.ndarray:
+    """*image* read at the pixel maps *xs*, *ys*: *fill* off it, or its edge carried on."""
+    flags = cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR
+    held = np.ascontiguousarray(image)
+    if fill is None:
+        return cv2.remap(held, xs, ys, flags, borderMode=cv2.BORDER_REPLICATE)
+    return cv2.remap(held, xs, ys, flags, borderMode=cv2.BORDER_CONSTANT, borderValue=(fill,) * 4)
+
+
+def _section_rgb(section: Section, image: SectionImage) -> np.ndarray:
+    """The section image on the fixed image grid as three equal uint8 planes."""
+    if isinstance(image, str):
+        grey = np.asarray(section.image(image).array).astype(np.uint8)
+    else:
+        values = np.asarray(fixed_on_grid(image, section).array, dtype=np.float64)
+        if values.ndim != 2:
+            raise RefusedError(
+                f"{section.id}: the section image is one grey channel on the fixed image grid; "
+                f"got {values.shape}"
+            )
+        grey = np.clip(values, 0.0, 255.0).astype(np.uint8)
+    return np.repeat(grey[..., None], 3, axis=2)
+
+
+def _atlas_picture(
+    section: Section, image: AtlasImage, labels: np.ndarray, window: tuple[float, float]
+) -> np.ndarray:
+    """The atlas image as a brightfield Nissl plate, the *window* percentiles to black and white."""
+    plane = np.asarray(moving_on_plane(image, section, section.slice_plane).array, np.float32)
+    inside = labels > 0
+    lo, hi = np.percentile(plane[inside] if inside.any() else plane.ravel(), list(window))
+    scaled = np.clip((plane - lo) / max(hi - lo, 1e-6), 0.0, 1.0)
+    return np.repeat((255 * (1.0 - scaled)).astype(np.uint8)[..., None], 3, axis=2)
+
+
+def _pair(
+    section: Section,
+    stain: np.ndarray,
+    picture: np.ndarray,
+    weights: np.ndarray | None,
+    applied: np.ndarray | None,
+    smoothness_um: float,
+    max_match_shift_um: float | None,
+) -> Pair:
+    """*stain* and *picture* on the atlas plane, or the fixed grid with *applied*, damage out."""
+    from langslice.job.masks import damage_margin_um, damage_mask
+
+    zone = np.zeros(picture.shape[:2], bool)
+    if section.damaged_regions:
+        picture[damage_mask(section)] = 255
+        zone = damage_mask(section, margin_um=damage_margin_um(section))
+    placed = np.linalg.inv(np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]]))
+    plane_um = float(np.mean(section.plane.px_um))
+    inside: np.ndarray | None
+    if applied is not None:
+        gh, gw = int(applied.shape[0]), int(applied.shape[1])
+        k = max(1, round(CANVAS_EDGE / max(gh, gw)))
+        size = (gw * k, gh * k)
+        xs, ys = applied[..., 0], applied[..., 1]
+        plate = _read(picture, xs, ys, fill=255.0)
+        damage = _read(zone.astype(np.uint8), xs, ys, fill=0.0, nearest=True)
+        source = cv2.resize(stain, size, interpolation=cv2.INTER_LINEAR)
+        inside = None if weights is None else cv2.resize(weights, size) >= 0.5
+        scale = engine.resize_map((gw, gh), size)
+        to_canvas = scale
+        um_per_px = plane_um / float(np.sqrt(abs(np.linalg.det(placed[:2, :2])))) / k
+    else:
+        h, w = picture.shape[:2]
+        k = max(1, round(CANVAS_EDGE / max(h, w)))
+        size = (w * k, h * k)
+        scale = engine.resize_map((w, h), size)
+        to_grid = (placed @ np.linalg.inv(scale))[:2]
+        border = np.concatenate([stain[0], stain[-1], stain[:, 0], stain[:, -1]])
+        source = cv2.warpAffine(
+            stain,
+            to_grid,
+            size,
+            flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=tuple(float(v) for v in np.median(border, axis=0)),
+        )
+        inside = (
+            None
+            if weights is None
+            else cv2.warpAffine(
+                weights,
+                to_grid,
+                size,
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE,
+            )
+            >= 0.5
+        )
+        plate, damage = picture, zone.astype(np.uint8)
+        to_canvas = scale @ np.linalg.inv(placed)
+        um_per_px = plane_um / k
+    work_um = um_per_px * float(np.mean([size[0] / engine.W, size[1] / engine.H]))
+    keep = ~cv2.resize(damage, size, interpolation=cv2.INTER_NEAREST).astype(bool)
+    shift = None if max_match_shift_um is None else max_match_shift_um / um_per_px
+    target = np.asarray(cv2.resize(plate, size, interpolation=cv2.INTER_LINEAR), np.uint8)
+    canvas = np.asarray(source, np.uint8)
+    pair = EnginePair(target, canvas, keep, smoothness_um / work_um, inside, shift)
+    return Pair(pair, to_canvas, np.linalg.inv(scale), applied)
+
+
+def _full_map(section: Section, pair: Pair, warp: WarpFit) -> np.ndarray:
+    """Native atlas px of every fixed image grid px under SPOmiAlign's full map."""
+    gw, gh = section.fixed_size
+    ys, xs = np.mgrid[0:gh, 0:gw]
+    c = (pair.to_canvas @ np.stack([xs.ravel(), ys.ravel(), np.ones(xs.size)]))[:2]
+    linear = engine.homogeneous(warp.matrix)
+    moved = linear[:2, :2] @ c + linear[:2, 2:3]
+    cx, cy = (c[axis].reshape(gh, gw).astype(np.float32) for axis in range(2))
+    for axis in range(2):
+        moved[axis] += _read(warp.residual[..., axis], cx, cy, fill=0.0).ravel()
+    grid = (pair.from_canvas @ np.vstack([moved, np.ones(moved.shape[1])]))[:2]
+    if pair.applied is not None:
+        gx, gy = (grid[axis].reshape(gh, gw).astype(np.float32) for axis in range(2))
+        grid = np.stack([_read(pair.applied[..., k], gx, gy).ravel() for k in range(2)])
+    return grid.T.reshape(gh, gw, 2)
+
+
+def _run(mode: Mode, matches: int, device: str, pair: Pair) -> engine.EngineAnswer:
+    """The engine on one pair, in the engine service or here."""
     try:
         return executor.run(
             engine.fit_pair,
-            pair.engine_pair(),
+            pair.pair,
             mode=mode,
             top_k=matches,
             device_name=device,
@@ -57,102 +186,42 @@ def _run(mode: engine.Mode, matches: int, device: str, pair: Pair) -> engine.Eng
         raise _did_not_run(error) from error
 
 
-def _load(device: str) -> None:
-    """Load the matcher where :func:`_run` will use it; refused when its weights
-    are missing and cannot be downloaded, or for any other failure."""
-    absent = matching.weights_missing()
-    try:
-        executor.run(engine.load, device, cost=executor.Cost(cpu=0))
-    except ENGINE_FAILURES as error:
-        missing = [name for name in matching.weights_missing() if name in absent]
-        if missing:
-            raise RefusedError(
-                "SPOmiAlign's matcher weights are not in torch's "
-                "hub cache and could not be downloaded: "
-                + ", ".join(matching.WEIGHTS[name] for name in missing)
-                + ". Use another method, or ask the user to install it.",
-            ) from error
-        raise _did_not_run(error) from error
-
-
 def _did_not_run(error: BaseException) -> RefusedError:
-    """The refusal of a run that ended in *error*."""
     first = str(error).strip().splitlines()[:1] or ["no message"]
     return RefusedError(f"SPOmiAlign did not run: {type(error).__name__}: {first[0]}")
 
 
-def _to_native(pair: Pair, canvas_xy: np.ndarray) -> np.ndarray:
-    """Target-canvas points (2 x N) as native atlas px (2 x N)."""
-    grid = (pair.from_canvas @ np.vstack([canvas_xy, np.ones(canvas_xy.shape[1])]))[:2]
-    if pair.applied is None:
-        return grid
-    return sample_pixels(pair.applied, grid.T).T
-
-
-def _full_map(section: Section, pair: Pair, warp: engine.WarpFit) -> np.ndarray:
-    """Native atlas px of every fixed image grid pixel under SPOmiAlign's full map."""
-    gw, gh = section.fixed_size
-    ys, xs = np.mgrid[0:gh, 0:gw]
-    u = np.stack([xs.ravel(), ys.ravel(), np.ones(xs.size)]).astype(np.float64)
-    c = (pair.to_canvas @ u)[:2]
-    linear = engine.homogeneous(warp.matrix)
-    moved = linear[:2, :2] @ c + linear[:2, 2:3]
-    cx = c[0].reshape(gh, gw).astype(np.float32)
-    cy = c[1].reshape(gh, gw).astype(np.float32)
-    for axis in range(2):
-        moved[axis] += cv2.remap(
-            np.ascontiguousarray(warp.residual[..., axis]),
-            cx,
-            cy,
-            interpolation=cv2.INTER_LINEAR,
-            borderMode=cv2.BORDER_CONSTANT,
-            borderValue=0.0,
-        ).ravel()
-    return _to_native(pair, moved).T.reshape(gh, gw, 2)
-
-
-def _refusal(section: Section, fit: Fit) -> RefusedError | None:
-    """Why *fit* cannot start on this section, before the engine runs."""
-    if section.affine is None:
-        return RefusedError(
-            "SPOmiAlign starts from the section's placement: give it a transform first",
-        )
-    if fit != "warp" and section.reach.section(section.id).deformation:
-        return RefusedError(
-            "this fit would write a new transform, which clears the "
-            'section\'s deformation; fit "warp" to build on it',
-        )
-    return None
+def _load(device: str) -> None:
+    """Load the matcher where :func:`_run` uses it; refused when its weights cannot be had."""
+    absent = engine.weights_missing()
+    try:
+        executor.run(engine.load, device, cost=executor.Cost(cpu=0))
+    except ENGINE_FAILURES as error:
+        missing = [name for name in engine.weights_missing() if name in absent]
+        if missing:
+            raise RefusedError(
+                "SPOmiAlign's matcher weights are not in torch's hub cache and could not be "
+                f"downloaded: {', '.join(engine.WEIGHTS[name] for name in missing)}. Use "
+                "another method, or ask the user to install it."
+            ) from error
+        raise _did_not_run(error) from error
 
 
 def _check_matching(initial_transform: str, max_match_shift_um: float | None, matches: int) -> None:
     """Refuse a start, a shift limit or a count of matches the matching cannot take."""
-    if initial_transform not in STARTS:
-        raise RefusedError(
-            f"initial_transform is one of {', '.join(STARTS)}; got {initial_transform!r}",
-        )
+    if initial_transform not in ("current", "linear"):
+        raise RefusedError(f"initial_transform is current or linear; got {initial_transform!r}")
     if max_match_shift_um is not None and not float(max_match_shift_um) > 0:
         raise RefusedError("max_match_shift_um is above 0, or None")
     if int(matches) < engine.MIN_MATCHES:
         raise RefusedError(f"matches is at least {engine.MIN_MATCHES}")
 
 
-def _atlas_name(section: Section, image: AtlasImage) -> str:
-    """The atlas image *image* reads (``nissl`` resolves to the atlas's own), or the type of
-    one of your own; refused for a name the atlas lacks."""
-    if not isinstance(image, str):
-        return type(image).__name__
-    try:
-        return resolve_image(section.reach.run.workspace.atlas, image)
-    except ValueError as exc:
-        raise RefusedError(str(exc)) from exc
-
-
 @plain_numbers
 def spomialign(
     sections: Section | Sequence[Section],
     *,
-    fit: Fit = "affine",
+    fit: Mode = "affine",
     mask: np.ndarray | None = None,
     section_image: SectionImage = "preprocessed",
     atlas_image: AtlasImage = "nissl",
@@ -163,94 +232,77 @@ def spomialign(
     atlas_window: tuple[float, float] = (0.5, 99.5),
     device: str = AUTO,
 ) -> Registrations:
-    """SPOmiAlign (feature matching with RoMa) on each section at its written placement, in one
-    model load, as registrations not written. Every argument holds for every section; a setting
-    of one section's own is a call of its own.
-
-    - *fit*: ``affine`` or ``rigid`` (the section's transform) or ``warp`` (a deformation, on
-      what *initial_transform* names).
-    - *section_image*, *atlas_image*: names, or images of your own as ``register`` takes them (a
-      fixed image grid array or an ``Image`` in the section's millimetres, 0..255 as
-      ``section.image`` gives, one grey channel: a cell-density image fits as a stain does; an
-      atlas-grid volume or an ``Image`` in atlas micrometres).
-    - *mask*: a fixed image grid array (bool, or weights in 0..1); matches outside it are
-      dropped. The section's marked damage is always left out.
-    - *matches*: how many of the most confident matches are fitted.
-    - *max_match_shift_um*: matches that move tissue further than this from where the fit starts
-      are dropped (None keeps all). SPOmiAlign rejects no outliers of its own, and one confident
-      false match across the section throws the warp there by millimetres; give the largest
-      error the start can have.
-    - *initial_transform*: the warp starts on ``"current"`` (the section's registration, its
-      deformation included; the warp is added to it) or ``"linear"`` (its linear placement alone;
-      the warp replaces the deformation it holds, the way to fit a bad warp again). A transform
-      written again unchanged keeps the deformation.
-    - *smoothness_um*: the warp's Gaussian sigma.
-    - *atlas_window*: the percentiles of the atlas image inside the brain that map to black and
-      to white.
-    - *device*: ``auto`` (the first GPU torch sees, else the CPU), ``cpu``, ``cuda`` or a numbered
-      GPU.
+    """SPOmiAlign (feature matching with RoMa) on each section from its written placement, in
+    one model load, as registrations not written: a transform (``fit`` ``affine`` or ``rigid``)
+    or a warp (``warp``) on the registration (``initial_transform="current"``) or the linear
+    placement (``"linear"``). Marked damage is always left out. The arguments are in
+    ``ENGINES.md``.
     """
     held = sections_of(sections)
-    if fit not in FITS:
-        raise RefusedError(f"fit is one of {', '.join(FITS)}; got {fit!r}")
+    if fit not in get_args(Mode):
+        raise RefusedError(f"fit is one of {', '.join(get_args(Mode))}; got {fit!r}")
     _check_matching(initial_transform, max_match_shift_um, matches)
     if not float(smoothness_um) > 0:
         raise RefusedError("smoothness_um is above 0")
-    settings = CanvasSettings(
-        smoothness_um=float(smoothness_um),
-        atlas_window=(float(atlas_window[0]), float(atlas_window[1])),
-        max_match_shift_um=None if max_match_shift_um is None else float(max_match_shift_um),
-    )
+    window = (float(atlas_window[0]), float(atlas_window[1]))
+    shift_um = None if max_match_shift_um is None else float(max_match_shift_um)
     refused: list[Failed] = []
     able: list[Section] = []
     for section in held:
-        refusal = _refusal(section, fit)
-        if refusal is None:
-            able.append(section)
+        if section.affine is None:
+            why = "SPOmiAlign starts from the section's placement: give it a transform first"
+        elif fit != "warp" and section.deformation:
+            why = (
+                "this fit would write a new transform, which clears the section's deformation; "
+                'fit "warp" to build on it'
+            )
         else:
-            refused.append(Failed(section.id, None, None, refusal))
+            able.append(section)
+            continue
+        refused.append(Failed(section.id, None, None, RefusedError(why)))
     if not able:
         return Registrations((), refused)
+    name = type(atlas_image).__name__
+    if isinstance(atlas_image, str):
+        try:
+            name = resolve_image(able[0].reach.run.workspace.atlas, atlas_image)
+        except ValueError as exc:
+            raise RefusedError(str(exc)) from exc
 
     def fitted(section: Section) -> Registration:
         from langslice.job.atlas import Atlas
         from langslice.job.masks import mask_weights
+        from langslice.job.registration import FitFacts, map_registration
 
         reach = section.reach
         digest = digest_now(reach, reach.records.get(section.id))
-        name = _atlas_name(section, atlas_image)
         labels = Atlas(reach.run, reach.records).reslice(section.slice_plane, "annotation")
-        warp_on_current = fit == "warp" and initial_transform == "current"
-        applied = section.native_xy() if warp_on_current and section.deformation else None
-        pair = pair_inputs(
+        on_current = fit == "warp" and initial_transform == "current" and section.deformation
+        applied = np.asarray(section.native_xy(), np.float32) if on_current else None
+        pair = _pair(
             section,
-            section_rgb(section, section_image),
-            atlas_plane_image(section, atlas_image),
-            np.asarray(labels.array),
-            weights=None if mask is None else mask_weights(mask, section),
-            applied=None if applied is None else np.asarray(applied, np.float32),
-            settings=settings,
+            _section_rgb(section, section_image),
+            _atlas_picture(section, atlas_image, np.asarray(labels.array), window),
+            None if mask is None else mask_weights(mask, section),
+            applied,
+            float(smoothness_um),
+            shift_um,
         )
         match _run(fit, int(matches), device, pair):
             case engine.NoFit(error=error):
                 raise RefusedError(error)
             case engine.LinearFit(pairs=pairs, matrix=matrix):
-                to_native = (pair.from_canvas @ engine.homogeneous(matrix) @ pair.to_canvas)[:2]
-                return section.transform_from(
-                    to_native,
-                    note=f"SPOmiAlign {fit}, atlas {name}, {pairs} pairs",
-                    digest=digest,
-                )
+                to_native = pair.from_canvas @ engine.homogeneous(matrix) @ pair.to_canvas
+                note = f"SPOmiAlign {fit}, atlas {name}, {pairs} pairs"
+                return section.transform_from(to_native[:2], note=note, digest=digest)
             case engine.WarpFit(pairs=pairs) as warp:
-                from langslice.job.registration import FitFacts, map_registration
-
                 return map_registration(
                     reach,
                     reach.records.get(section.id),
                     _full_map(section, pair, warp),
                     digest=digest,
                     note=f"SPOmiAlign warp, atlas {name}, {pairs} pairs",
-                    start="current" if pair.on_grid else "linear",
+                    start="current" if pair.applied is not None else "linear",
                     fit=FitFacts(method="spomialign", version=ENGINE_VERSION),
                 )
 
