@@ -82,8 +82,8 @@ A call over a limit is refused and nothing is done.
   long edge in pixels (0, the default, is 1024 px): `look`,
   `mark_damage`, `landmark_triangulation`, every tool with a `view`
   argument. It is held for the call, so every picture the call draws takes it; a size
-  outside 128 px to the model's largest image is clamped and the reply says
-  so under `resolution_note`. A picture made of two panels (`mark_damage`,
+  outside 128 px to the model's largest image is clamped and `look`'s reply
+  says so under `resolution_note`. A picture made of two panels (`mark_damage`,
   `set_landmarks`) draws each panel at that size. `resolution` applies to
   every mode: a section is never drawn past its source pixels, an atlas
   plane at most four times past its voxels. The footer of a picture drawn at other than canvas
@@ -452,13 +452,12 @@ zero-area source triangles are refused.
 A triangle whose atlas points wind the other way from its section points (a
 fold) is applied and the forward map is unchanged. Where target triangles
 overlap, the inverse takes the unfolded triangles first and then the folded
-ones, each in mesh order, so the result is deterministic. The reply reports
+ones, each in mesh order, so the result is deterministic. The result reports
 `folds`: `area_fraction` (the share of the frame covered by folded
-triangles), `pairs` (the ids at their corners), the first triangles with
-their pair ids, and `triangle_count`; the result picture outlines each folded
-triangle in magenta. It lists `built_from` and, since `displacement_mm` is the
-whole deformation now applied, `step_displacement_mm`, the change this
-application made (`displacement_note` says so).
+triangles) and `triangles` (each folded triangle's pair ids); the result
+picture outlines each folded triangle in magenta. It lists `built_from` and
+its `summary`: `displacement_mm` is the whole deformation now applied,
+`step_displacement_mm` the change this application made.
 
 The first application composes the landmark warp onto the current
 deformation. Later applications replace that landmark warp on the same
