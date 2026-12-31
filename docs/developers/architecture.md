@@ -46,7 +46,7 @@ file's clashes refused) or opens saved settings, then calls operations on a
 name, type, default, checks and description. The `job.json` reader is the
 model's validation. The job hands the core only the settings it reads, as
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
-host's pixel sizes and channel names, the picture level).
+host's pixel sizes and channel names).
 
 The workspace reads a section's working copy (`Workspace.working_source`) to
 make the section's opening `preprocessed` image. Whatever else needs the
