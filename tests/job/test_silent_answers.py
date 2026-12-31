@@ -9,6 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import torch
 
 from langslice import AtlasMask
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -64,6 +65,13 @@ def test_the_callers_tissue_is_read_at_every_resolution() -> None:
             tissue=lambda section, raster: quadrant_on(section, raster).astype(np.float32),
         )
         assert max(disagreement(called, sections)) == 0.0
+        listed = stackfit.StackImages.read(
+            sections, um_per_px=50.0, tissue=[given[section.id] for section in sections]
+        )
+        assert torch.equal(listed.tissue, fine.tissue)
+        with pytest.raises(RefusedError) as one_array:
+            stackfit.StackImages.read(sections, um_per_px=50.0, tissue=quadrant(sections[0]))
+        assert one_array.value.code == RefusalCode.BAD_ARGUMENT
 
 
 @pytest.mark.slow

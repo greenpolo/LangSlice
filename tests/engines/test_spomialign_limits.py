@@ -4,8 +4,7 @@ SPOmiAlign rejects no outlier matches: one confident false match across a sectio
 there by millimetres. ``max_match_shift_um`` drops the matches that move tissue further than that
 from where the fit starts, the fill between matches stays within their values, and
 ``initial_transform="linear"`` fits a warp again from the linear placement instead of on top of
-the one the section holds. ``Proposals.where`` and ``Proposals.sections`` pick the sections to
-fit again.
+the one the section holds.
 """
 
 from __future__ import annotations
@@ -119,20 +118,3 @@ def test_spomialign_refuses_an_unknown_start_or_limit() -> None:
         with pytest.raises(RefusedError) as limit:
             engines.spomialign(job.section(FIRST), fit="warp", max_match_shift_um=0)
         assert limit.value.code == RefusalCode.BAD_ARGUMENT
-
-
-def test_where_picks_the_proposals_to_fit_again_and_sections_gives_them() -> None:
-    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
-        from langslice.job.proposals import Proposals
-
-        made = Proposals(
-            tuple(
-                job.section(name).placed_at(position)
-                for name, position in ((FIRST, 0.5), (SECOND, 1.2), (THIRD, 1.3), (SECOND, 1.25))
-            )
-        )
-        far = made.where(lambda proposal: (proposal.position_mm or 0.0) > 1.1)
-        assert [proposal.id for proposal in far] == [SECOND, THIRD, SECOND]
-        assert [section.id for section in far.sections] == [SECOND, THIRD]
-        assert [proposal.id for proposal in made.select(exclude=far)] == [FIRST]
-        assert made.where(lambda proposal: False).sections == []

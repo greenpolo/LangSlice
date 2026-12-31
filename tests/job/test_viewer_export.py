@@ -262,12 +262,12 @@ def test_a_warp_adds_the_linear_layer_and_another_job_a_layer_of_its_own() -> No
         import langslice
 
         section = "s1.png"
-        identity = job.section(section).fixed_space(size=32).proposal(affine=np.eye(3))
+        identity = job.section(section).fixed_space(size=32).registration(affine=np.eye(3))
         assert job.write([identity]).ok
         space = job.section(section).fixed_space(size=128)
         field = np.zeros((*space.shape, 2))
         field[..., 0] = 6.0
-        assert job.write([space.proposal(displacement_field=field)]).ok
+        assert job.write([space.registration(displacement_field=field)]).ok
         images = Path(job.folder).parent
         other_folder = images.parent / "other"
         moved = {name: position + 0.3 for name, position in POSITIONS.items()}

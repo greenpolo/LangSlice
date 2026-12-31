@@ -23,8 +23,6 @@ if TYPE_CHECKING:
 
     from langslice.verbs.jobs import Opened
 
-PUT_BACK = "put_back"
-
 
 def snapshot(opened: Opened, rest: list[str]) -> Envelope:
     """``snapshot``: the brain as it stands, saved to a file in ``scratch/review/``."""
@@ -67,8 +65,7 @@ def put_back(opened: Opened, rest: list[str]) -> Envelope:
     parser.add_argument("snapshot")
     parser.add_argument("sections", nargs="+")
     args = parser.parse_args(rest)
-    with opened.job.acting(PUT_BACK):
-        rows = put_sections_back(opened.job, args.snapshot, args.sections)
+    rows = put_sections_back(opened.job, args.snapshot, args.sections)
     failed = [row for row in rows if row.get("status") != "ok"]
     warnings = [f"{row['id']}: {row.get('message') or row.get('error')}" for row in failed]
     return Envelope(result={"results": rows}, warnings=warnings)

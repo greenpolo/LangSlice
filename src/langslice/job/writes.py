@@ -1,6 +1,6 @@
-"""The writes of a script's context (``ctx.writes``): proposals, the stack's cutting
+"""The writes of a script's context (``ctx.writes``): registrations, the stack's cutting
 angles, damage marks, made images and layers, through the operations the native
-tools use. A proposal whose section changed since its digest is refused
+tools use. A registration whose section changed since its digest is refused
 (``STALE_INPUT``).
 """
 
@@ -14,15 +14,14 @@ from typing import TYPE_CHECKING, Any, Self, cast
 
 import numpy as np
 
-from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.section_layers import Layer
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.stack import record_store
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.part import Written
 from langslice.job.caller import SCRIPT_CALLER
-from langslice.job.history import Registration
-from langslice.job.proposal import Proposal, is_stale
 from langslice.job.refusal import refused_row, unknown_sections
+from langslice.job.registration import Registration, Registrations, built_warps, is_stale
 from langslice.job.section import Reach, unorient_raster
 from langslice.job.stale import stale_refusal
 
@@ -30,75 +29,72 @@ LUMINANCE = np.array([0.299, 0.587, 0.114])
 """ITU-R 601-2 luma weights of R, G and B, as PIL's ``convert("L")`` reads an RGB picture: an
 RGB image handed to :meth:`Writes.add_image` becomes these grey levels."""
 
+WRITE_REPR_REFUSALS = 3
+"""How many refused rows a printed :class:`WriteResult` names; ``.reply()`` holds them all."""
+
 if TYPE_CHECKING:
     from langslice.core.geometry.image import Image
     from langslice.core.stack.section import SectionRecord
-    from langslice.job.changing.warps import MappedWarp, WarpApplied
-    from langslice.job.proposals import Failed
+    from langslice.job.changing.warps import WarpApplied
+    from langslice.job.registration import Failed
 
 
 @dataclass
 class WriteResult:
-    """What a write did.
-
-    ``accepted`` is False when the call was refused whole (``error`` is the code,
-    ``message`` the words; nothing was written); otherwise ``rows`` has one row per
-    proposal (or section) asked, in the order given, ``status`` ``ok`` or ``error``
-    with the code (``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
-    written (one write). :attr:`ok` is True only when every row was written;
-    :meth:`failed` lists the rows that were not.
+    """What a write did: ``rows`` has one row per registration (or section) asked, in the
+    order given, ``status`` ``ok`` or ``error`` with the code (``STALE_INPUT``, ``NOT_FOUND``,
+    ...), and ``written`` the ids written (one write). :attr:`ok` is True only when every row
+    was written; :meth:`failed` lists the rows that were not. A write refused whole raises
+    ``RefusedError`` and writes nothing.
     """
 
-    accepted: bool = True
-    error: str | None = None
-    message: str = ""
     written: list[str] = field(default_factory=list)
     rows: list[dict[str, Any]] = field(default_factory=list)
     details: dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
-        """Whether the call was accepted and every row written."""
-        return self.accepted and all(row.get("status") == "ok" for row in self.rows)
+        """Whether every row was written."""
+        return all(row.get("status") == "ok" for row in self.rows)
 
     def failed(self) -> list[dict[str, Any]]:
-        """The rows that were not written (all, as one row, when the call was refused whole)."""
-        if not self.accepted:
-            return [{"status": "error", "error": self.error, "message": self.message}]
+        """The rows that were not written."""
         return [row for row in self.rows if row.get("status") != "ok"]
-
-    @classmethod
-    def refused(cls, refusal: RefusedError) -> WriteResult:
-        return cls(
-            accepted=False,
-            error=refusal.code,
-            message=str(refusal),
-            details={key: value for key, value in refusal.facts.items() if key != "message"},
-        )
 
     def refusal(self, section: str) -> RefusedError:
         """Why *section* was not written, as the error to raise.
 
-        Its row's code and words, or the whole call's when it was refused whole;
-        ``PRECONDITION`` when neither names a reason.
+        Its row's code and words; ``PRECONDITION`` when its row names no reason.
         """
-        code: object = self.error or RefusalCode.PRECONDITION
-        words: object = self.message
+        code: object = RefusalCode.PRECONDITION
+        words: object = ""
         rows = cast("list[dict[str, object]]", self.rows)
         for row in rows:
             if row.get("id") == section and "error" in row:
                 code, words = row["error"], row.get("message", "")
         return RefusedError(str(code), str(words))
 
+    def __repr__(self) -> str:
+        """How many were written and not, with the first few refusals; :meth:`reply` gives
+        every row."""
+        failed = self.failed()
+        shown = [
+            f"{row.get('id')}: {row.get('error')} {row.get('message', '')}".rstrip()
+            for row in failed[:WRITE_REPR_REFUSALS]
+        ]
+        more = len(failed) - len(shown)
+        tail = "; ".join(shown) + (f"; {more} more" if more > 0 else "")
+        return f"WriteResult({len(self.written)} written, {len(failed)} not" + (
+            f": {tail})" if tail else ")"
+        )
+
     def reply(self) -> dict[str, Any]:
-        """The result as reply fields: ``written`` and ``rows``, or the refusal."""
-        if not self.accepted:
-            return RefusedError(str(self.error), message=self.message, **self.details).payload()
+        """The result as reply fields: ``written`` and ``rows``."""
         return {"written": list(self.written), "rows": [dict(row) for row in self.rows]}
 
 
 class Writes:
-    """Write proposals, damage marks, made images and layers, each one write: ``ctx.writes``."""
+    """Write registrations, damage marks, made images and layers, each one write: ``ctx.writes``."""
 
     def __init__(self, reach: Reach) -> None:
         self._reach = reach
@@ -165,9 +161,9 @@ class Writes:
 
     @contextlib.contextmanager
     def writing(self) -> Iterator[Self]:
-        """Hold the job's write lock around several writes: they share one write number. A
-        long computation runs first and applies inside: a proposal whose section changed
-        since its digest is refused.
+        """Hold the job's write lock around several writes: ``state.json`` is saved once, as the
+        block ends. A long computation runs first and applies inside: a registration whose section
+        changed since its digest is refused.
         """
         job = self._run.job
         call = self._call
@@ -199,7 +195,7 @@ class Writes:
         finally:
             if outer:
                 self._call.settle()
-        if result.accepted and result.written:
+        if result.written:
             self._script_event(
                 property=list(properties),
                 sections=list(result.written),
@@ -223,84 +219,69 @@ class Writes:
 
     def write(
         self,
-        proposals: Sequence[Proposal | Registration],
+        registrations: Sequence[Registration],
         *,
         angles: Sequence[float] | None = None,
     ) -> WriteResult:
-        """Write *proposals* as one write: ``job.write``.
+        """Write *registrations* as one write: ``job.write``.
 
-        An entry of ``section.history`` (:class:`Registration`) puts that registration
-        back: orientation, transform and deformation together.
-
-        Each proposal is one section's position, in-plane transform or deformation (a
+        Each registration is one section's position, in-plane transform or deformation (a
         section makes them: ``placed_at``, ``transform_from``, ``deformation_from``,
-        ``proposal_from``). The positions are written first (clamped into the atlas range and
+        ``registration_from``). The positions are written first (clamped into the atlas range and
         reported; the stack then runs in the order of the positions), then the transforms,
         then the deformations (each replaces the section's deformation, or, made on top of
         it with ``start="current"``, keeps its steps before its own; a later change to the
         section's placement clears it). *angles* ``(pitch_deg, yaw_deg)`` sets the stack's
         cutting angles with them, one plane for every section: alone, or with every
-        section's position. A proposal made on another job's section refuses the call whole
-        (``BAD_ARGUMENT``).
+        section's position.
 
-        A proposal made or drawn at a candidate plane (``proposal.at``, an engine's
+        A registration made or drawn at a candidate plane (``registration.at``, an engine's
         candidate) writes that plane too: its position, unless the call holds one for that
         section already, and its cutting angles for that section alone, so what is written
         is what its picture showed. Sections may hold angles of their own (a brain cut in
-        two blocks); *angles* sets one plane for every section instead, and a proposal made
+        two blocks); *angles* sets one plane for every section instead, and a registration made
         at other angles than those is refused on its row (``PRECONDITION``).
 
-        The answer has one row per proposal, in the order given: ``ok``, or why that
-        proposal was not written while the others were: ``STALE_INPUT`` (the section
-        changed since the proposal's digest), ``NOT_FOUND``, ``PRECONDITION``. A
-        deformation's row carries the numbers of ``Proposal.summary``. The call is refused
-        whole, nothing written, for angles given with the positions of only some sections.
+        The answer has one row per registration, in the order given: ``ok``, or why that
+        registration was not written while the others were: ``STALE_INPUT`` (the section
+        changed since the registration's digest), ``NOT_FOUND``, ``PRECONDITION``. A
+        deformation that raised flags says ``flagged`` on its row, its codes in one line
+        (their numbers are ``Registration.summary``'s ``flags``). A call refused whole raises
+        ``RefusedError``, nothing written: angles given with the positions of only some
+        sections, a registration of another job's section, an entry that is
+        not a registration.
 
-        A batch an engine returned (:class:`~langslice.job.proposals.Proposals`) writes its
-        proposals; each section with no proposal in it, only failed candidates, gets one row
-        after them with its first candidate's refusal, so ``ok`` is False when a fit failed. An
-        entry that is neither a proposal nor a history entry refuses the call whole
-        (``BAD_ARGUMENT``).
+        A batch an engine returned (:class:`~langslice.job.registration.Registrations`) writes its
+        registrations; each section with no registration in it, only failed candidates, gets one row
+        after them with its first candidate's refusal, so ``ok`` is False when a fit failed.
         """
-        asked = list(proposals)
+        asked = list(registrations)
         _refuse_unwritable(asked)
-        unanswered = _failed_alone(proposals, asked)
+        unanswered = _failed_alone(registrations, asked)
         result = self._write_asked(asked, angles)
-        if not unanswered or not result.accepted:
+        if not unanswered:
             return result
         rows = [failure.refusal.payload(section_id=failure.section) for failure in unanswered]
         return replace(result, rows=[*result.rows, *rows])
 
     def _write_asked(
         self,
-        asked: list[Proposal | Registration],
+        asked: list[Registration],
         angles: Sequence[float] | None,
     ) -> WriteResult:
-        """:meth:`write` of *asked*, every entry a proposal or a history entry."""
+        """:meth:`write` of *asked*, every entry a registration."""
         here = Path(self._run.job.layout.folder).resolve()
         foreign = sorted(
-            {
-                item.id
-                for item in asked
-                if isinstance(item, Proposal)
-                and Path(item.reach.run.job.layout.folder).resolve() != here
-            }
+            {item.id for item in asked if Path(item.reach.run.job.layout.folder).resolve() != here}
         )
         if foreign:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
-                f"proposals of another job's sections ({', '.join(foreign)}): "
+                f"registrations of another job's sections ({', '.join(foreign)}): "
                 "write each with its own job's write",
             )
-        asked = _with_planes(asked, _tilt(angles))
-        entries = [at for at, item in enumerate(asked) if isinstance(item, Registration)]
-        if entries:
-            return self._logged(
-                ["affine", "deformation"],
-                lambda: self._with_history(asked, entries, angles),
-            )
-        given = [item for item in asked if isinstance(item, Proposal)]
         tilt = _tilt(angles)
+        given = _with_planes(asked, tilt)
         properties = _properties(given, tilt)
         return self._logged(
             properties,
@@ -308,108 +289,54 @@ class Writes:
             lambda result: {p.id: p.note for p in given if p.note and p.id in result.written},
         )
 
-    def _with_history(
-        self,
-        asked: list[Proposal | Registration],
-        entries: list[int],
-        angles: Sequence[float] | None,
-    ) -> WriteResult:
-        from langslice.job.changing.registrations import restore
-
-        backs = [item for item in asked if isinstance(item, Registration)]
-        rest = [item for item in asked if isinstance(item, Proposal)]
-        with self.writing():
-            refusal = self._placement_refusal(
-                rest, _tilt(angles), {item.id for item in backs if not item.held}
-            )
-            if refusal is not None:
-                return WriteResult.refused(refusal)
-            back_rows = restore(self._run.job, backs)
-            result = self.write(rest, angles=angles) if rest or angles is not None else None
-        if result is not None and not result.accepted:
-            return result
-        rows: list[dict[str, Any]] = []
-        back_iter, rest_iter = iter(back_rows), iter(result.rows if result else [])
-        for at in range(len(asked)):
-            rows.append(next(back_iter) if at in entries else next(rest_iter))
-        written = [str(row["id"]) for row in back_rows if row.get("status") == "ok"]
-        for name in result.written if result else []:
-            if name not in written:
-                written.append(name)
-        return WriteResult(written=written, rows=rows, details=result.details if result else {})
-
     def _open_rows(
         self,
-        proposals: list[Proposal],
+        registrations: list[Registration],
         rows: list[dict[str, Any]],
         angles: tuple[float, float] | None = None,
     ) -> tuple[list[int], list[int]]:
-        """The proposals a write takes up, and those that place their section."""
+        """The registrations a write takes up, and those that place their section."""
         state = self._run.state
         open_rows: list[int] = []
-        for at, proposal in enumerate(proposals):
-            if state.by_id(proposal.id) is None:
-                rows[at] = unknown_sections(state, [proposal.id]).payload(section_id=proposal.id)
-            elif is_stale(self._reach, proposal):
-                rows[at] = stale_refusal().payload(section_id=proposal.id)
-            elif _angles_differ(proposal, angles):
-                rows[at] = _angles_refusal(proposal).payload(section_id=proposal.id)
+        for at, registration in enumerate(registrations):
+            if state.by_id(registration.id) is None:
+                rows[at] = unknown_sections(state, [registration.id]).payload(
+                    section_id=registration.id
+                )
+            elif is_stale(self._reach, registration):
+                rows[at] = stale_refusal().payload(section_id=registration.id)
+            elif _angles_differ(registration, angles):
+                rows[at] = _angles_refusal(registration).payload(section_id=registration.id)
             else:
                 open_rows.append(at)
-        placed = [at for at in open_rows if proposals[at].position_mm is not None]
+        placed = [at for at in open_rows if registrations[at].position_mm is not None]
         return open_rows, placed
-
-    def _placement_refusal(
-        self,
-        proposals: list[Proposal],
-        angles: tuple[float, float] | None,
-        restored: set[str],
-    ) -> RefusedError | None:
-        """The placement part's whole-call refusal once *restored* are back, or None."""
-        from langslice.job.changing import positions
-
-        _, placed = self._open_rows(proposals, [{"id": p.id} for p in proposals], angles)
-        todo = [
-            (held.id, float(held.position_mm))
-            for held in (proposals[at] for at in placed)
-            if held.id not in restored and held.position_mm is not None
-        ]
-        if not todo and angles is None:
-            return None
-        try:
-            positions.checked_request(self._run.job, todo, angles)
-        except RefusedError as refusal:
-            return refusal
-        return None
 
     def _write(
         self,
-        proposals: list[Proposal],
+        registrations: list[Registration],
         angles: tuple[float, float] | None,
         properties: Sequence[str],
     ) -> WriteResult:
         from langslice.job.changing import positions, warps
 
         job, workspace = self._run.job, self._run.workspace
-        rows: list[dict[str, Any]] = [{"id": p.id} for p in proposals]
+        rows: list[dict[str, Any]] = [{"id": p.id} for p in registrations]
         written: list[str] = []
         reply = WriteResult(written=written, rows=rows)
         with self.writing():
-            open_rows, placed = self._open_rows(proposals, rows, angles)
+            open_rows, placed = self._open_rows(registrations, rows, angles)
             if placed or angles is not None:
                 todo = [
                     (held.id, float(held.position_mm))
-                    for held in (proposals[at] for at in placed)
+                    for held in (registrations[at] for at in placed)
                     if held.position_mm is not None
                 ]
-                try:
-                    done = positions.position_sections(job, workspace, todo, angles)
-                except RefusedError as refusal:
-                    return WriteResult.refused(refusal)
+                done = positions.position_sections(job, workspace, todo, angles)
                 moved = dict(done.written)
                 clamped = {name: (asked, used) for name, asked, used in done.clamped}
                 for at in placed:
-                    name = proposals[at].id
+                    name = registrations[at].id
                     rows[at] = {
                         "id": name,
                         "status": "ok",
@@ -421,40 +348,52 @@ class Writes:
                 written += [name for name in moved if name not in written]
                 if done.cutting_angles is not None:
                     reply.details["angles"] = list(done.cutting_angles)
+            changed = False
             if angles is None:
                 for at in open_rows:
-                    turned = _new_angles(proposals[at])
+                    turned = _new_angles(registrations[at])
                     if turned is None or "error" in rows[at]:
                         continue
-                    name = proposals[at].id
+                    name = registrations[at].id
                     record = job.state.by_id(name)
                     assert record is not None
                     record.angles = turned
                     workspace.render_cache.clear()
+                    changed = True
                     written += [name] if name not in written else []
                     rows[at] = {**rows[at], "id": name, "status": "ok", "angles": list(turned)}
             for at in open_rows:
-                stored = proposals[at].stored.transform
-                if stored is None or "error" in rows[at]:
+                transform = registrations[at].transform
+                if transform is None or "error" in rows[at]:
                     continue
-                name = proposals[at].id
+                name = registrations[at].id
                 record = job.state.by_id(name)
                 if record is None:
                     rows[at] = unknown_sections(job.state, [name]).payload(section_id=name)
                     rows[at].pop("ids", None)
                     continue
-                before = job.snapshot()
-                record.transform = stored
-                job.commit(before)
+                record.transform = transform
+                changed = True
                 written += [name] if name not in written else []
                 rows[at] = {**rows[at], "id": name, "status": "ok"}
+            if changed:
+                job.commit()
             bent = [
                 at
                 for at in open_rows
-                if proposals[at].stored.warp is not None and "error" not in rows[at]
+                if registrations[at].full_map is not None and "error" not in rows[at]
             ]
-            applied = warps.apply_warps(job, [_warp_of(proposals[at]) for at in bent])
-            for at, row in zip(bent, applied.rows, strict=True):
+            built = built_warps([registrations[at] for at in bent])
+            for at, made in zip(bent, built, strict=True):
+                if isinstance(made, RefusedError):
+                    rows[at] = refused_row(registrations[at].id, made)
+            ready = [
+                (at, made)
+                for at, made in zip(bent, built, strict=True)
+                if not isinstance(made, RefusedError)
+            ]
+            applied = warps.apply_warps(job, [made for _, made in ready])
+            for (at, _), row in zip(ready, applied.rows, strict=True):
                 rows[at] = {**rows[at], **_warp_row(row)} if row.refusal is None else _warp_row(row)
             written += [name for name in applied.written if name not in written]
             cleared = self._cleared() if properties != ["deformation"] else []
@@ -546,11 +485,10 @@ class Writes:
         with self.writing():
             record = self._run.state.by_id(held.id)
             assert record is not None
-            before = job.snapshot()
             ref = register_layer(
                 job.layout, record, SCRIPT_CALLER, self._call.id, layer, persist=job.persist
             )
-            job.commit(before)
+            job.commit()
         return next(held_ref for held_ref in record.layers if held_ref.id == ref["id"])
 
 
@@ -558,37 +496,31 @@ def _warp_row(applied: WarpApplied) -> Written:
     if applied.refusal is not None:
         return refused_row(applied.id, applied.refusal)
     row: Written = {"id": applied.id, "status": "ok"}
-    row.update(to_jsonable(applied.numbers or {}))
+    flagged = record_store.flag_words(applied.numbers or {})
+    if flagged:
+        row["flagged"] = flagged
     return row
 
 
-def _warp_of(proposal: Proposal) -> MappedWarp:
-    warp = proposal.stored.warp
-    assert warp is not None
-    return warp
-
-
 def _refuse_unwritable(asked: Sequence[object]) -> None:
-    """Refuse a write (``BAD_ARGUMENT``) holding an entry that is neither a proposal nor a
-    history entry: such an entry would be written as nothing."""
+    """Refuse a write (``BAD_ARGUMENT``) holding an entry that is not a registration: such an entry
+    would be written as nothing."""
     for at, item in enumerate(asked):
-        if not isinstance(item, (Proposal, Registration)):
+        if not isinstance(item, Registration):
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"entry {at} is a {type(item).__name__}, which a write cannot hold: a write takes "
-                "proposals (section.placed_at, transform_from, deformation_from, proposal_from, "
-                "an engine's Proposals) and entries of section.history; nothing was written",
+                "registrations (section.placed_at, transform_from, deformation_from, "
+                "registration_from, an engine's Registrations); nothing was written",
             )
 
 
-def _failed_alone(given: object, asked: Sequence[Proposal | Registration]) -> list[Failed]:
+def _failed_alone(given: object, asked: Sequence[Registration]) -> list[Failed]:
     """The first failed candidate of each section of *given* (a batch an engine returned) that
-    has no proposal among *asked*."""
-    from langslice.job.proposals import Proposals
-
-    if not isinstance(given, Proposals):
+    has no registration among *asked*."""
+    if not isinstance(given, Registrations):
         return []
-    named = {item.id for item in asked if isinstance(item, Proposal)}
+    named = {item.id for item in asked}
     alone: dict[str, Failed] = {}
     for failure in given.failed:
         if failure.section not in named:
@@ -597,18 +529,15 @@ def _failed_alone(given: object, asked: Sequence[Proposal | Registration]) -> li
 
 
 def _with_planes(
-    asked: list[Proposal | Registration],
+    asked: list[Registration],
     tilt: tuple[float, float] | None,
-) -> list[Proposal | Registration]:
+) -> list[Registration]:
     """*asked* with candidate-plane positions added; conflicting angles refuse that row."""
-    placed = {
-        item.id for item in asked if isinstance(item, Proposal) and item.position_mm is not None
-    }
-    out: list[Proposal | Registration] = []
+    placed = {item.id for item in asked if item.position_mm is not None}
+    out: list[Registration] = []
     for item in asked:
         if (
-            isinstance(item, Proposal)
-            and item.at_position_mm is not None
+            item.at_position_mm is not None
             and item.position_mm is None
             and item.id not in placed
             and not _angles_differ(item, tilt)
@@ -619,28 +548,29 @@ def _with_planes(
     return out
 
 
-def _angles_differ(proposal: Proposal, tilt: tuple[float, float] | None) -> bool:
-    """Whether *proposal* was made at candidate angles other than *tilt* (never with no *tilt*)."""
-    if proposal.at_angles is None or tilt is None:
+def _angles_differ(registration: Registration, tilt: tuple[float, float] | None) -> bool:
+    """Whether *registration* was made at candidate angles other than *tilt* (never without
+    one)."""
+    if registration.at_angles is None or tilt is None:
         return False
-    return not bool(np.allclose(proposal.at_angles, tilt, atol=1e-6))
+    return not bool(np.allclose(registration.at_angles, tilt, atol=1e-6))
 
 
-def _new_angles(proposal: Proposal) -> tuple[float, float] | None:
-    """The angles *proposal* gives its section: its candidate angles if not the section's own."""
-    if proposal.at_angles is None:
+def _new_angles(registration: Registration) -> tuple[float, float] | None:
+    """The angles *registration* gives its section: its candidate angles, if not its own."""
+    if registration.at_angles is None:
         return None
-    held = proposal.section.angles
-    if np.allclose(proposal.at_angles, held, atol=1e-6):
+    held = registration.section.angles
+    if np.allclose(registration.at_angles, held, atol=1e-6):
         return None
-    return float(proposal.at_angles[0]), float(proposal.at_angles[1])
+    return float(registration.at_angles[0]), float(registration.at_angles[1])
 
 
-def _angles_refusal(proposal: Proposal) -> RefusedError:
-    pitch, yaw = proposal.at_angles or (0.0, 0.0)
+def _angles_refusal(registration: Registration) -> RefusedError:
+    pitch, yaw = registration.at_angles or (0.0, 0.0)
     return RefusedError(
         RefusalCode.PRECONDITION,
-        f"{proposal.id}'s proposal was made at pitch {pitch:g}, yaw {yaw:g}, not at the "
+        f"{registration.id}'s registration was made at pitch {pitch:g}, yaw {yaw:g}, not at the "
         "angles this write gives every section: write it in a call without angles=, "
         "where its section takes its own angles",
     )
@@ -651,14 +581,14 @@ def _tilt(angles: Sequence[float] | None) -> tuple[float, float] | None:
     return None if angles is None else (float(angles[0]), float(angles[1]))
 
 
-def _properties(given: Sequence[Proposal], tilt: tuple[float, float] | None) -> list[str]:
+def _properties(given: Sequence[Registration], tilt: tuple[float, float] | None) -> list[str]:
     return [
         name
         for name, used in (
             ("position", any(p.position_mm is not None for p in given)),
             ("angles", tilt is not None or any(_new_angles(p) is not None for p in given)),
-            ("affine", any(p.stored.transform is not None for p in given)),
-            ("deformation", any(p.stored.warp is not None for p in given)),
+            ("affine", any(p.transform is not None for p in given)),
+            ("deformation", any(p.full_map is not None for p in given)),
         )
         if used
     ]

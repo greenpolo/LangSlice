@@ -28,7 +28,6 @@ def look_tool(
     resolution: int = 0,
     layers: list[str] | None = None,
     depth: int = OVERLAY_DEPTH,
-    registrations: dict[str, int] | None = None,
     sheet: bool = False,
     cutting_angles: Mapping[str, Any] | None = None,
 ) -> dict[str, object]:
@@ -51,7 +50,6 @@ def look_tool(
         run.job,
         run.workspace,
         request,
-        registrations=dict(registrations or {}),
         sheet_edge=int(run.max_view_edge) if sheet else None,
     )
     reply: dict[str, object] = {"status": "ok"}

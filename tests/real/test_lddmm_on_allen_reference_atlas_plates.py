@@ -149,13 +149,13 @@ def test_an_lddmm_fit_lowers_the_metric_on_every_plate_without_folding(
 
 def test_the_fitted_transform_is_written_as_each_section_s_deformation(stack: Stack) -> None:
     fitted = lddmm(stack, em=False)
-    proposals = stackfit.warp_proposals(stack.sections, stack.images.rasters, fitted.native)
-    for plate, section, proposal in zip(PLATES, stack.sections, proposals, strict=True):
-        assert section.id == plate.name and proposal.deformation is not None
+    registrations = stackfit.warp_registrations(stack.sections, stack.images.rasters, fitted.native)
+    for plate, section, registration in zip(PLATES, stack.sections, registrations, strict=True):
+        assert section.id == plate.name and registration.deformation is not None
         affine = error_um(stack.job, plate)["median_um"]
-        bent = error_um(stack.job, plate, proposal)["median_um"]
+        bent = error_um(stack.job, plate, registration)["median_um"]
         assert bent < affine + FIT.drift_um, (plate.name, affine, bent)
-    written = stack.job.write(proposals)
+    written = stack.job.write(registrations)
     assert written.ok and all(row["status"] == "ok" for row in written.rows)
 
 

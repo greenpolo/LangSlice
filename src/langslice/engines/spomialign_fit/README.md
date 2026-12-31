@@ -2,12 +2,12 @@
 
 SPOmiAlign (Wang et al. 2026, Brief Bioinform) as a script calls it:
 `langslice.engines.spomialign(sections, fit, rigid, mask, section_image, atlas_image,
-smoothness_um, matches, max_match_shift_um, initial_transform, atlas_window, device)` returns transform or deformation proposals, nothing written;
+smoothness_um, matches, max_match_shift_um, initial_transform, atlas_window, device)` returns transform or deformation registrations, nothing written;
 `job.write` writes the ones the script keeps. `spomialign_matches(section, ...)` is the
 matching alone (image file pixels, atlas micrometres, certainty), and `spomialign(...,
 landmarks=)` fits matches from anywhere instead of RoMa's.
 
-- `api.py`: the call, each section's run and its proposal.
+- `api.py`: the call, each section's run and its registration.
 - `canvas.py`: a section and its atlas plane on one canvas.
 - `matching.py`: RoMa's matches as SPOmiAlign takes them (the grid, the edge weighting, the
   suppression, the ranking).
@@ -25,7 +25,7 @@ are. RoMa and torch are imported only when a call runs.
 call works on four sections at once on a GPU (`SECTIONS_AT_ONCE`; one without), one of them on the device: loading the
 matcher and matching a section hold a slot of the machine's GPU queue (`gpu_turn`,
 which FireANTs, STalign and emlddmm take too), while the other sections' canvases, fits on
-their matches and proposals are made on the CPU. The matcher stays loaded between sections and
+their matches and registrations are made on the CPU. The matcher stays loaded between sections and
 calls. RoMa's weights
 load from torch's hub cache (`TORCH_HOME`, else `~/.cache/torch`; on Windows
 `%USERPROFILE%\.cache\torch`), `hub/checkpoints`.
@@ -34,7 +34,7 @@ load from torch's hub cache (`TORCH_HOME`, else `~/.cache/torch`; on Windows
 
 `fit` (`"transform"`, `"warp"`) and `rigid` choose the engine's mode: `"transform"` is
 SPOmiAlign's `affine`, or with `rigid` its `rigid`; `"warp"` its `bspline`. `rigid` with
-`"warp"` is refused `BAD_ARGUMENT`: propose and write the transform, then propose the warp
+`"warp"` is refused `BAD_ARGUMENT`: fit and write the transform, then fit the warp
 on it.
 
 1. **Refusals first**, per section, before the engine runs:
@@ -48,7 +48,7 @@ on it.
    deformation, with `initial_transform="current"` (the default): the fixed image grid, with
    the atlas resampled onto it through that deformation (`section.native_xy()`), so the warp
    lands on top of a landmark warp, as STalign's does. With `"linear"` the warp's canvas is the
-   atlas plane, as for a section without one, and the proposal replaces the deformation.
+   atlas plane, as for a section without one, and the registration replaces the deformation.
 3. **Atlas image.** The atlas image the call names (default `nissl`: LangSlice's borrowed
    Nissl `ccfv3augmented_nissl` where the job offers it, on an Allen CCFv3 atlas, else
    `template`, which on `ccfv3augmented_mouse` is already the averaged Nissl) is rendered
@@ -78,8 +78,8 @@ on it.
 
    None rejects outlier pairs (the dropped homography mode was the only one with RANSAC);
    `max_match_shift_um` is LangSlice's limit on them.
-   The linear part is proposed through `section.transform_from`, the full map through
-   `section.deformation_from`; each proposal carries the engine's own numbers (the matcher,
+   The linear part is made through `section.transform_from`, the full map through
+   `section.deformation_from`; each registration carries the engine's own numbers (the matcher,
    the mode, the 1152 x 864 working grid and its micrometres per pixel,
    `smoothing_sigma_px`, the pairs, the canvas).
 

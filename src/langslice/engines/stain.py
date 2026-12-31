@@ -281,26 +281,18 @@ def _read_linear(
     )
 
 
-LEFT_OUT_WARNING = 0.10
-"""The share of a given fixed mask the footprint margin may leave out before a warning."""
-
-
 @dataclass(frozen=True)
 class FootprintMasks:
-    """The masks from the atlas footprint (``labels`` not 0) on the images' one pixel grid (as
-    :class:`ResampleToSpacing` leaves them): the fixed mask is the footprint widened by *margin_um*
-    (narrowed by a given fixed mask); the moving mask is that footprint less the pixels a given
-    moving mask leaves out, widened by *damage_margin_um*. ``ValueError`` when either is empty. The
-    share of a given fixed mask's tissue the margin leaves out goes in
-    ``report["fixed_mask_left_out"]`` (with the *margin_um* used), and over :data:`LEFT_OUT_WARNING`
-    a warning names the setting to widen.
+    """The atlas footprint (``labels`` not 0) widened by *margin_um*, on the images' one pixel grid
+    (as :class:`ResampleToSpacing` leaves them), as the fixed mask and as the moving mask where
+    the inputs hold none. A mask the caller gave is kept as it is. ``ValueError`` when a mask is
+    empty.
     """
 
     margin_um: float = 200.0
-    damage_margin_um: float = 100.0
 
     def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
-        """*inputs* with the footprint masks."""
+        """*inputs* with the footprint where they hold no mask."""
         fixed_values, _ = _one_grid(inputs, "FootprintMasks")
         if inputs.labels is None:
             raise ValueError("FootprintMasks needs the atlas's labels on the images' grid")
@@ -308,32 +300,14 @@ class FootprintMasks:
         labels = _on_grid(inputs.labels, shape, "labels")
         step = float(np.mean(inputs.fixed.spacing))
         footprint = grown(labels != 0, self.margin_um / 1000.0 / step) > 0
-        left_out = np.zeros(shape[:2], dtype=bool)
-        if inputs.moving_mask is not None:
-            left_out = ~_compared(inputs.moving_mask, shape, "moving_mask")
-        damage = grown(left_out, self.damage_margin_um / 1000.0 / step) > 0
-        fixed_mask, moving_mask = footprint.copy(), footprint & ~damage
-        report = dict(inputs.report)
-        if inputs.fixed_mask is not None:
-            given = _compared(inputs.fixed_mask, shape, "fixed_mask")
-            if given.any():
-                share = round(float((given & ~footprint).sum() / given.sum()), 3)
-                report["fixed_mask_left_out"] = {
-                    "fraction": share,
-                    "margin_um": round(float(self.margin_um), 1),
-                }
-                if share > LEFT_OUT_WARNING:
-                    report["warnings"] = [
-                        *report.get("warnings", []),
-                        f"{share:.0%} of the given section mask lies beyond the atlas footprint "
-                        f"widened by {self.margin_um:g} um and is left out of the fit; widen "
-                        "margin_um (StainPreprocessing(margin_um=...) or "
-                        "FootprintMasks(margin_um=...)) to include it",
-                    ]
-            fixed_mask &= given
-        if not fixed_mask.any() or not moving_mask.any():
+        fixed_mask = footprint if inputs.fixed_mask is None else inputs.fixed_mask
+        moving_mask = footprint if inputs.moving_mask is None else inputs.moving_mask
+        if (
+            not _compared(fixed_mask, shape, "fixed_mask").any()
+            or not _compared(moving_mask, shape, "moving_mask").any()
+        ):
             raise ValueError("The fit masks are empty")
-        return replace(inputs, fixed_mask=fixed_mask, moving_mask=moving_mask, report=report)
+        return replace(inputs, fixed_mask=fixed_mask, moving_mask=moving_mask)
 
 
 @dataclass(frozen=True)
@@ -420,17 +394,16 @@ class EdgeChannel:
 class StainPreprocessing:
     """LangSlice's stain-fit preparation: :attr:`steps`, run in order, the same as
     ``preprocess=StainPreprocessing().steps``: :class:`RescaleMovingIntensity`,
-    :class:`MaskMovingImage`, :class:`ResampleToSpacing` (*spacing_um*), :class:`FootprintMasks`
-    (*margin_um*, *damage_margin_um*), :class:`WindowFixedIntensity` (*percentiles*) and, with
+    :class:`MaskMovingImage`, :class:`ResampleToSpacing` (*spacing_um*),
+    :class:`WindowFixedIntensity` (*percentiles*) and, with
     *edges*, :class:`EdgeChannel` (*edge_sigma_um*, *edge_weight*). It takes a section image as the
     fixed image, the atlas plane as the moving one, the atlas's region ids there (``labels``) and
-    an affine initial transform. The distances are the adult mouse brain's; :meth:`scaled` gives
-    them for a brain of another size.
+    an affine initial transform. It adds no fit mask: a mask the caller passes is the only one
+    (:class:`FootprintMasks` is a step a caller may add). The distances are the adult mouse
+    brain's; :meth:`scaled` gives them for a brain of another size.
     """
 
     spacing_um: float = 20.0
-    margin_um: float = 200.0
-    damage_margin_um: float = 100.0
     edges: bool = True
     edge_sigma_um: float = 30.0
     edge_weight: float = 1.0
@@ -442,8 +415,6 @@ class StainPreprocessing:
         return replace(
             self,
             spacing_um=self.spacing_um * scale,
-            margin_um=self.margin_um * scale,
-            damage_margin_um=self.damage_margin_um * scale,
             edge_sigma_um=self.edge_sigma_um * scale,
         )
 
@@ -454,7 +425,6 @@ class StainPreprocessing:
             RescaleMovingIntensity(),
             MaskMovingImage(),
             ResampleToSpacing(self.spacing_um),
-            FootprintMasks(self.margin_um, self.damage_margin_um),
             WindowFixedIntensity(self.percentiles),
         )
         if self.edges:

@@ -3,7 +3,7 @@
 emlddmm's slice-matching method (Tward et al. 2025, Nat Commun 16:10398; twardlab/emlddmm @
 9c4dc80 with our fork's `out_of_plane` repair and `lock_slice_axis`), on LangSlice's own code, as a
 script calls it: `langslice.engines.emlddmm(sections, slot_um, ...)` returns one deformation
-proposal per section, and `langslice.engines.emlddmm_plane(sections, slot_um, ...)` the stack's
+registration per section, and `langslice.engines.emlddmm_plane(sections, slot_um, ...)` the stack's
 cutting angles and each section's position on them, nothing written; `job.write` writes the
 ones the script keeps.
 
@@ -12,7 +12,7 @@ ones the script keeps.
   `lock_slice_axis`, `out_of_plane` and `up_vector`, its step reduction, block contrast and
   three-class mixture, over a pyramid, on `stackfit.VelocityField` flowed on its grid) set as the
   published example (`stack_method`), runs its `register` in LangSlice's process or its engine
-  service, and reads each section's map back as a proposal. The tests hold the registration to
+  service, and reads each section's map back as a registration. The tests hold the registration to
   emlddmm's own outputs recorded in `tests/data/vendored`.
 - `settings.py` (constants, `Options`), `stack.py` (what each section contributes, read onto the
   stack's grid, and the lattice each section's map is read back on).
@@ -26,9 +26,9 @@ ones the script keeps.
 iterations=100)`: emlddmm's slice-matching fit of the stack with the plane free
 (`lock_slice_axis` off) and no warp, from the sections' written placements, at the published
 example's `a` and warp freedom. The 3-D affine it ends at is read as the stack's cutting angles
-and each section's position on them: one position proposal per section, held at that plane
-(`at_position_mm`, `at_angles`, one pair for the stack); `job.write(proposals,
-angles=proposals[0].at_angles)` keeps it. A gradient descent that ends where it began measured
+and each section's position on them: one position registration per section, held at that plane
+(`at_position_mm`, `at_angles`, one pair for the stack); `job.write(registrations,
+angles=registrations[0].at_angles)` keeps it. A gradient descent that ends where it began measured
 nothing: fits from angles either side that end together are the answer.
 
 ## The call
@@ -39,8 +39,8 @@ artifact_sd=None, background_mean=None, artifact_mean=None, fit="warp", out_of_p
 plane="held")`:
 the joint fit of the placed sections at their written transforms, on the stack's current plane
 (`lock_slice_axis`, `out_of_plane=False`, slice matching), one fit over the whole stack. With
-`fit="warp"` each section's proposal is its cut of the one 3-D warp; with `fit="transform"` the
-fit is each section's rigid motion (`A2d`) alone, proposed as its transform (folded into the
+`fit="warp"` each section's registration is its cut of the one 3-D warp; with `fit="transform"` the
+fit is each section's rigid motion (`A2d`) alone, given as its transform (folded into the
 deformation of a section that holds one); with `fit="both"` the motions and the warp are fitted
 together and the whole map is the deformation. `out_of_plane=True` sets emlddmm's
 `out_of_plane`, so the warp may move points along the slicing axis; each section keeps its
@@ -48,7 +48,7 @@ in-plane part and `meta` records the largest bend off its plane (`off_plane_um`)
 `plane="free"` (with `fit="both"`) also frees the stack's plane (`lock_slice_axis` off): the
 plane is read as in the plane fit and each section's warped points are projected onto its plane
 there, a deformation held at the plane with the section's position; write them with
-`angles=proposals[0].at_angles`. A section left out of the stack is in the answer's `.failed`. `kernel_um` is emlddmm's `a`; `iterations` are
+`angles=registrations[0].at_angles`. A section left out of the stack is in the answer's `.failed`. `kernel_um` is emlddmm's `a`; `iterations` are
 the 200 um scale's steps (the 100 and 50 um scales take half and a quarter, the published
 [100, 50, 25]); `match_sd`, `background_sd`, `artifact_sd`, `background_mean` and
 `artifact_mean` set the five classes' values (None: spreads 1, 2 and 5, the background 1 on a white slide or 0, the artifact 0 on a white slide or the stack's 99.9th percentile). It needs nothing beyond LangSlice's own

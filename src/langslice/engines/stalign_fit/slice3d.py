@@ -21,7 +21,7 @@ from langslice.engines.stain import AreaAverage, SlideTissueLevels
 from langslice.engines.stalign_fit.mixture import StalignMixture
 from langslice.job.context import ToolContext
 from langslice.job.given_images import fixed_on_grid, picked
-from langslice.job.proposal import Proposal, digest_now
+from langslice.job.registration import Registration, digest_now
 from langslice.job.section import Section
 
 
@@ -71,25 +71,37 @@ def volume_image(source: Any, image: Any) -> Image:
     return Image(stacked, affine)
 
 
-def target(section: Section, section_image: Any) -> tuple[Image, float]:
+def target(
+    section: Section, section_image: Any, *, damage: bool = True
+) -> tuple[Image, float, np.ndarray | None]:
     """The section image as STalign's 3-D fit reads it (:class:`SlideTissueLevels`, then
-    :class:`AreaAverage` to 10 um) in micrometres of the atlas at the section's placement, and the
-    micrometres of one fixed image grid pixel."""
+    :class:`AreaAverage` to 10 um) in micrometres of the atlas at the section's placement, the
+    micrometres of one fixed image grid pixel, and with *damage* the weights on that image's grid
+    that leave out the marked damage and its margin where the placement lays them (None while
+    nothing is marked)."""
+    from langslice.job.masks import SectionMask, damage_zone
 
     labels = blocks.atlas_of(section).reslice(section.slice_plane, "annotation")
+    zone = damage_zone(section) if damage else None
     inputs = RegistrationInputs(
         fixed=fixed_on_grid(picked(section_image, section, section.slice_plane), section),
         moving=labels,
         initial_transform=section.transform(),
+        fixed_mask=None
+        if zone is None
+        else (~SectionMask.from_array(section, zone, grid="native")).weights,
         labels=labels,
     )
     scale = moving_scale(inputs.initial_transform or AffineTransform.identity(2), inputs.fixed)
     for step in (SlideTissueLevels(), AreaAverage(moving_spacing_um=None)):
         inputs = step(inputs)
     fixed = inputs.fixed
-    return Image(
-        fixed.array, np.diag([scale, scale, 1.0]) @ fixed.affine
-    ), scale * section.spacing_mm
+    kept = None if inputs.fixed_mask is None else np.asarray(inputs.fixed_mask, np.float32)
+    return (
+        Image(fixed.array, np.diag([scale, scale, 1.0]) @ fixed.affine),
+        scale * section.spacing_mm,
+        kept,
+    )
 
 
 def fitted_points(
@@ -99,9 +111,11 @@ def fitted_points(
     um: float,
     start: np.ndarray,
     atlas: Image,
+    kept: np.ndarray | None = None,
 ) -> tuple[np.ndarray, dict[str, Any], str]:
     """Every fixed image grid pixel's atlas point (atlas um) under the 3-D-to-slice fit from
-    *start*, the fit's record and its device.
+    *start* (comparing the pixels *kept* weighs, every one without it), the fit's record and its
+    device.
     """
     weighting = StalignMixture(
         "classic",
@@ -122,7 +136,9 @@ def fitted_points(
         affine_step_control=True,
         device=call.device,
     )
-    result = method.register(fixed, atlas, initial_transform=AffineTransform(start[:, [2, 1, 3]]))
+    result = method.register(
+        fixed, atlas, initial_transform=AffineTransform(start[:, [2, 1, 3]]), fixed_mask=kept
+    )
     width, height = size
     rows, cols = np.indices((height, width), dtype=np.float64)
     query = np.stack([cols.ravel() * um, rows.ravel() * um], -1)
@@ -141,6 +157,7 @@ class _SliceCall:
     kernel_um: float
     displacement_um: float
     iterations: int
+    damage: bool = True
     volumes: dict[str, Image] = field(default_factory=dict[str, Image])
 
     def volume(self, resolved: str) -> Image:
@@ -162,6 +179,7 @@ class _SliceCall:
             "iterations": self.iterations,
             "fit": "3d_to_slice",
             "device": self.device,
+            "damage": self.damage,
         }
 
 
@@ -175,7 +193,7 @@ def _own_angles(ctx: ToolContext, points: np.ndarray, centre: np.ndarray) -> lis
     return [round(float(own["pitch_deg"]), 3), round(float(own["yaw_deg"]), 3)]
 
 
-def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
+def _fit(call: _SliceCall, name: str) -> Registration | RefusedError:
     """Fit one section and read its map on the plane at the stack's angles."""
     ctx = call.ctx
     try:
@@ -186,7 +204,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
         digest = digest_now(section.reach, section.reach.records.get(sid))
         resolved = blocks.atlas_name(section, call.atlas_image)
         try:
-            fixed, um = target(section, call.section_image)
+            fixed, um, kept = target(section, call.section_image, damage=call.damage)
         except ValueError as exc:
             raise RefusedError(
                 RefusalCode.FIT_FAILED,
@@ -201,6 +219,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
                 um,
                 target_to_atlas(section, um),
                 call.volume(resolved),
+                kept,
             )
         except ENGINE_FAILURES as exc:
             raise RefusedError(
@@ -259,7 +278,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
         return refusal
 
 
-def slice_proposals(
+def slice_registrations(
     ctx: ToolContext,
     device: str,
     sections: list[str],
@@ -269,13 +288,14 @@ def slice_proposals(
     kernel_um: float,
     displacement_um: float,
     iterations: int,
-) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
-    """Each section's 3-D-to-slice fit as a deformation proposal at its plane, or its refusal."""
+    damage: bool = True,
+) -> tuple[list[Registration], list[tuple[str, RefusedError]]]:
+    """Each section's 3-D-to-slice fit as a registration at its plane, or its refusal."""
     if not sections:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "name at least one section")
     if int(iterations) < 0:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"iterations is 0 or more; got {iterations}")
-    made: list[Proposal] = []
+    made: list[Registration] = []
     failed: list[tuple[str, RefusedError]] = []
     call = _SliceCall(
         ctx,
@@ -285,6 +305,7 @@ def slice_proposals(
         float(kernel_um),
         float(displacement_um),
         int(iterations),
+        bool(damage),
     )
     for name in sections:
         found = _fit(call, name)
@@ -295,4 +316,4 @@ def slice_proposals(
     return made, failed
 
 
-__all__ = ["slice_proposals"]
+__all__ = ["slice_registrations"]

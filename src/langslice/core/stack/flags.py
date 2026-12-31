@@ -1,7 +1,7 @@
 """The flags a fit carries: what about its result a reader should check.
 
-A flag is not a refusal: the fit is written, and its row lists each flag as
-``{"code": ..., ...}`` with the numbers behind it. A member's value never changes.
+A flag is not a refusal: the fit is written, its write's row says ``flagged`` with the codes
+in a line, and the record keeps the numbers behind each. A member's value never changes.
 """
 
 from __future__ import annotations
@@ -16,9 +16,3 @@ class FitFlag(TextEnum):
     FOLDS = "FOLDS"
     REGION_FOLDED = "REGION_FOLDED"
     REGION_VANISHED = "REGION_VANISHED"
-    ANISOTROPIC = "ANISOTROPIC"
-    SCALE_CHANGED = "SCALE_CHANGED"
-    SHEAR = "SHEAR"
-
-
-SECTION_FLAGS = (FitFlag.DISPLACEMENT_OUTSIZED, FitFlag.FOLDS)

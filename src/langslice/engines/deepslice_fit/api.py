@@ -18,8 +18,7 @@ from langslice.engines.deepslice_fit import engine
 from langslice.engines.deepslice_fit.engine import Anchored
 from langslice.job.context import ToolContext
 from langslice.job.imports.readers import RegistrationEntry, RegistrationFile
-from langslice.job.proposal import Proposal
-from langslice.job.proposals import Failed, Proposals
+from langslice.job.registration import Failed, Registration, Registrations
 from langslice.runtime import executor
 from langslice.runtime.files import scratch_folder
 
@@ -38,8 +37,8 @@ def deepslice(
     bad_sections: Sequence[str] | None = None,
     ensemble: bool = True,
     long_edge: int = 3072,
-) -> Proposals:
-    """DeepSlice's answer for *sections* in one run, as proposals not written. Each holds at
+) -> Registrations:
+    """DeepSlice's answer for *sections* in one run, as registrations not written. Each holds at
     DeepSlice's plane (``at_position_mm``, the stack's voted ``at_angles``) and is the section's
     in-plane transform read there; ``section.placed_at(position)`` keeps the position alone. A
     section DeepSlice placed nowhere is in ``.failed``.
@@ -82,13 +81,13 @@ def deepslice(
             ensemble=ensemble,
             cost=executor.Cost(cpu=0),
         )
-    return Proposals(*_proposals(context, answers))
+    return Registrations(*_registrations(context, answers))
 
 
-def _proposals(
+def _registrations(
     context: ToolContext, answers: list[Anchored]
-) -> tuple[tuple[Proposal, ...], tuple[Failed, ...]]:
-    """Read DeepSlice's anchorings as placements and make a proposal of each section."""
+) -> tuple[tuple[Registration, ...], tuple[Failed, ...]]:
+    """Read DeepSlice's anchorings as placements and make a registration of each section."""
     registration = RegistrationFile(
         path="deepslice",
         format="quicknii-json",
@@ -111,7 +110,7 @@ def _proposals(
     placed = {str(row["id"]): row for row in read["placements"]}
     refused = cast("dict[str, str]", read["refused"])
     rows = sorted(placed.values(), key=lambda row: (row["position_mm"], row["id"]))
-    made: list[Proposal] = []
+    made: list[Registration] = []
     if rows:
         stack = (
             statistics.median(row["pitch_deg"] for row in rows),
@@ -129,10 +128,10 @@ def _proposals(
             plane = planes[name]
             here = context.section(name)
             if params.get(name) is None:
-                proposal = here.placed_at(plane["position_mm"])
+                found = here.placed_at(plane["position_mm"])
             else:
-                proposal = here.transform_from(params=tuple(params[name]), note=TRANSFORM_NOTE)
-            made.append(proposal.at(position_mm=plane["position_mm"], angles=stack))
+                found = here.transform_from(params=tuple(params[name]), note=TRANSFORM_NOTE)
+            made.append(found.at(position_mm=plane["position_mm"], angles=stack))
     failed = [
         Failed(
             answer.id,

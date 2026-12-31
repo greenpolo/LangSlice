@@ -24,10 +24,11 @@ from hypothesis import strategies as st
 
 import langslice
 import langslice.job.job as job_module
+from langslice.core.refusal import RefusedError
 from langslice.job.folder.lock import FolderLock, JobBusy
 from langslice.runtime import slots
 from langslice.verbs.handle import opened_behind
-from tests.slab_job import POSITIONS, registered, slab_job, written_lines
+from tests.slab_job import POSITIONS, counted_saves, registered, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -254,12 +255,10 @@ def test_a_writer_that_waits_too_long_gives_up_holding_nothing(depth: int, tries
 
 
 def saved(job: Any) -> dict[str, bytes]:
-    """The job's state, histories and derived file as they are on disk."""
+    """The job's files as they are on disk: its state and every section's files."""
     folder = Path(job.folder)
-    names = ["state.json", "registration.json"]
-    names += [
-        path.relative_to(folder).as_posix() for path in folder.glob("sections/*/history.jsonl")
-    ]
+    names = ["state.json"]
+    names += [path.relative_to(folder).as_posix() for path in folder.glob("sections/**/*")]
     return {name: Path(folder, name).read_bytes() for name in names if Path(folder, name).is_file()}
 
 
@@ -279,8 +278,8 @@ def answer(write: Callable[[], Any]) -> dict[str, Any]:
         result = write()
     except JobBusy:
         return {"status": "error", "error": BUSY}
-    if not result.ok:
-        return {"status": "error", "error": str(result.error)}
+    except RefusedError as refusal:
+        return refusal.payload()
     refused = next((str(row["error"]) for row in result.rows if "error" in row), None)
     return {"status": OK} if refused is None else {"status": "error", "error": refused}
 
@@ -300,7 +299,10 @@ def write(job: Any, step: tuple[Any, ...]) -> dict[str, Any]:
         return answer(lambda: job.write([job.section(section).placed_at(value)]))
     if tool == "turn":
         return turn_to(job, section, value)
-    return job.mark_damage(section=section, regions=["root"] if value else [], note="")
+    try:
+        return job.mark_damage(section=section, regions=["root"] if value else [], note="")
+    except RefusedError as refusal:
+        return refusal.payload()
 
 
 @contextmanager
@@ -344,7 +346,8 @@ def test_a_read_answers_while_another_writer_holds_the_lock(
     moves: list[tuple[str, float]],
 ) -> None:
     """b350f13f: a read never waits for another writer of the job folder:
-    it answers at once with the job as that writer last saved it."""
+    it answers at once with the job as that writer last saved it, which is
+    before the writer's block of writes, saved once as the block ends."""
     with (
         slab_job(positions=POSITIONS, tasks=["position", "transform"]) as first,
         langslice.open_job(first.folder) as second,
@@ -352,6 +355,7 @@ def test_a_read_answers_while_another_writer_holds_the_lock(
         for section, place in moves:
             done = threading.Event()
             rows: list[dict[str, Any]] = []
+            saved_at = {row["id"]: row["position_mm"] for row in second.status()["rows"]}
 
             def read(rows: list[dict[str, Any]] = rows, done: threading.Event = done) -> None:
                 rows.extend(second.status()["rows"])
@@ -363,7 +367,9 @@ def test_a_read_answers_while_another_writer_holds_the_lock(
                 reader = threading.Thread(target=read, daemon=True)
                 reader.start()
                 assert done.wait(WAIT_S)
-            assert {row["id"]: row["position_mm"] for row in rows}[section] == place
+            assert {row["id"]: row["position_mm"] for row in rows}[section] == saved_at[section]
+            after = {row["id"]: row["position_mm"] for row in second.status()["rows"]}
+            assert after[section] == place
 
 
 scripts = st.lists(turns, min_size=1, max_size=3, unique=True)
@@ -371,20 +377,19 @@ scripts = st.lists(turns, min_size=1, max_size=3, unique=True)
 
 @FEW
 @given(st.lists(scripts, min_size=2, max_size=3), st.lists(st.booleans(), min_size=3, max_size=3))
-def test_writes_made_together_all_land_each_its_own_history_line(
+def test_writes_made_together_all_land_each_its_own_save(
     turned: list[list[float]], own_handle: list[bool]
 ) -> None:
     """da532b58 and c9e86d07: threads that write different sections at once,
     through one handle or several, each land every write: every section ends
-    as its own thread left it, and every write is its own history line
-    in its section."""
+    as its own thread left it, and every write is one save of the state."""
     with ExitStack() as opened:
         job = opened.enter_context(slab_job(positions=POSITIONS, tasks=["position", "transform"]))
-        start = {(folder, line["seq"]) for folder, line in written_lines(job)}
         handles = [
             opened.enter_context(langslice.open_job(job.folder)) if own else job
             for own in own_handle
         ]
+        saves = opened.enter_context(counted_saves())
         go = threading.Barrier(len(turned))
         replies: list[dict[str, Any]] = []
 
@@ -399,11 +404,7 @@ def test_writes_made_together_all_land_each_its_own_history_line(
         rows = {row["id"]: row for row in job.status()["rows"]}
         for which, values in enumerate(turned):
             assert rows[SECTIONS[which]]["transform"]["rotation_deg"] == values[-1]
-        made = [item for item in written_lines(job) if (item[0], item[1]["seq"]) not in start]
-        assert len(made) == sum(map(len, turned))
-        assert len({line["step"] for _, line in made}) == len(made)
-        for which, values in enumerate(turned):
-            assert sum(folder == Path(SECTIONS[which]).stem for folder, _ in made) == len(values)
+        assert len(saves) == sum(map(len, turned))
 
 
 def inputs(job: Any, section: str) -> dict[str, Any]:

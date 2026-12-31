@@ -169,7 +169,6 @@ ROW_FIELDS: tuple[str, ...] = (
     "landmarks",
     "caveats",
     "damage_by_user",
-    "registration",
 )
 ROW_DEFAULTS: dict[str, Any] = {
     "caveats": [],

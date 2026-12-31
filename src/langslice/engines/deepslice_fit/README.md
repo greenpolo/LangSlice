@@ -2,9 +2,9 @@
 
 `langslice.engines.deepslice` runs DeepSlice 1.3.1 (Carey et al. 2023, Nat Commun; the
 `deepslice` package, a dependency of LangSlice) in LangSlice's process and returns its answer as
-proposals, not written.
+registrations, not written.
 
-- `api.py`: the call, the run over a job's sections and its answer as proposals, read through
+- `api.py`: the call, the run over a job's sections and its answer as registrations, read through
   LangSlice's registration reader; the stack's angle pair.
 - `engine.py`: one run of DeepSlice's `DSModel`, from images to each section's anchoring, and
   its weights.
@@ -34,7 +34,7 @@ goes to a `.part` file renamed into place once checked, so a broken download lea
 ## The call
 
 `deepslice(sections, order=(), bad_sections=None, ensemble=True, long_edge=3072)` returns
-`Proposals`. It is refused
+`Registrations`. It is refused
 `PRECONDITION` unless the job's atlas is `allen_mouse_*um` or `ccfv3augmented_mouse_25um`
 and its plane is coronal.
 
@@ -55,7 +55,7 @@ and its plane is coronal.
   the call names its own list. DeepSlice still predicts it, leaves it out of the angle vote
   and spacing fit, gives it the stack's angles and, with `order`, places it from its
   neighbours. At least one section must be left to vote.
-- **Proposals**: each holds at DeepSlice's plane (`at_position_mm` and the stack's voted
+- **Registrations**: each holds at DeepSlice's plane (`at_position_mm` and the stack's voted
   `at_angles`) and is the section's in-plane transform read there, or its position alone
   where the section has no pixel size. A section DeepSlice placed
   nowhere is in `.failed`. Nothing is written until the script passes them to `job.write`.

@@ -29,8 +29,7 @@ from langslice.engines.pixels import sample_pixels
 from langslice.engines.spomialign_fit import engine, matching
 from langslice.engines.spomialign_fit.canvas import Pair, pair_inputs
 from langslice.job.given_images import picked
-from langslice.job.proposal import Proposal, digest_now
-from langslice.job.proposals import Failed, Proposals
+from langslice.job.registration import Failed, Registration, Registrations, digest_now
 from langslice.job.section import Section
 from langslice.runtime import executor
 
@@ -322,10 +321,10 @@ def spomialign(
     atlas_window: tuple[float, float] = (0.5, 99.5),
     landmarks: Mapping[str, Any] | None = None,
     device: str = AUTO,
-) -> Proposals:
+) -> Registrations:
     """SPOmiAlign (feature matching with RoMa) on each section at its written placement, in one
-    model load, as proposals not written. :func:`spomialign_matches` gives the matches alone, and
-    *landmarks* fits matches from anywhere instead of RoMa's.
+    model load, as registrations not written. :func:`spomialign_matches` gives the matches alone,
+    and *landmarks* fits matches from anywhere instead of RoMa's.
 
     - *fit*: ``transform`` (an affine, or rigid with *rigid*) or ``warp`` (a deformation, on what
       *initial_transform* names).
@@ -395,7 +394,7 @@ def spomialign(
         section_mask(masks[section.id], section)
         able.append(section)
     if not able:
-        return Proposals((), tuple(refused))
+        return Registrations((), tuple(refused))
     settings = {
         "fit": fit,
         "rigid": bool(rigid),
@@ -409,7 +408,7 @@ def spomialign(
         "atlas_window": list(window),
     }
 
-    def fitted(section: Section, _position_mm: float | None, _angles: Any) -> Proposal:
+    def fitted(section: Section, _position_mm: float | None, _angles: Any) -> Registration:
         plane = section.slice_plane
         ready = _ready(
             section,
@@ -436,18 +435,20 @@ def spomialign(
             raise RefusedError(RefusalCode.FIT_FAILED, got.error or "no fit")
         if mode == engine.WARP:
             matcher = MATCHER if given is None else OWN_MATCHES
-            return _warp_proposal(ready, got, note, settings, matches=int(matches), matcher=matcher)
-        return _transform_proposal(ready, got.matrix, note)
+            return _warp_registration(
+                ready, got, note, settings, matches=int(matches), matcher=matcher
+            )
+        return _transform_registration(ready, got.matrix, note)
 
     if any(section.id not in own for section in able):
         _load(device)
     at_once = SECTIONS_AT_ONCE if fits_on_gpu(device) else 1
     made = fit_each(able, candidate_planes(None), fitted, at_once=at_once, engine="spomialign")
-    return Proposals(made.items, (*refused, *made.failed))
+    return Registrations(made, [*refused, *made.failed])
 
 
-def _transform_proposal(ready: _Ready, matrix: np.ndarray, note: str) -> Proposal:
-    """The section's transform SPOmiAlign fitted, as a proposal not written."""
+def _transform_registration(ready: _Ready, matrix: np.ndarray, note: str) -> Registration:
+    """The section's transform SPOmiAlign fitted, as a registration not written."""
     pair = ready.pair
     to_native = (pair.from_canvas @ engine.homogeneous(matrix) @ pair.to_canvas)[:2]
     image = ready.inputs["section_image"]["name"]
@@ -455,7 +456,7 @@ def _transform_proposal(ready: _Ready, matrix: np.ndarray, note: str) -> Proposa
     return ready.section.transform_from(to_native, note=note, images=images, digest=ready.digest)
 
 
-def _warp_proposal(
+def _warp_registration(
     ready: _Ready,
     got: engine.EngineAnswer,
     note: str,
@@ -463,8 +464,8 @@ def _warp_proposal(
     *,
     matches: int,
     matcher: str,
-) -> Proposal:
-    """The section's deformation SPOmiAlign fitted, as a proposal not written."""
+) -> Registration:
+    """The section's deformation SPOmiAlign fitted, as a registration not written."""
     assert got.matrix is not None and got.residual is not None
     native = _full_map(ready.section, ready.pair, got.matrix, got.residual)
     return ready.section.deformation_from(

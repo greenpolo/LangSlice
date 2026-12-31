@@ -13,8 +13,7 @@ import math
 from dataclasses import dataclass
 
 from langslice.core.pictures.tiles import Pyramid, TileBox
-from langslice.core.sections.tissue import SLIDE
-from langslice.gui.pictures.drawing import Rgb
+from langslice.gui.pictures.drawing import SLIDE, Rgb
 
 TILE_PX = 512
 BASE_EDGE_PX = 1024

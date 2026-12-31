@@ -1,4 +1,4 @@
-"""A section's transform moved by affine parameters as a proposal, and a box of a
+"""A section's transform moved by affine parameters as a registration, and a box of a
 picture drawn again (``zoom``)."""
 
 from __future__ import annotations
@@ -62,10 +62,10 @@ def test_affine_parameters_from_the_identity_are_the_documented_transform_and_wh
         section = job.section(SECTION)
         size, um_per_px = section.fixed_size, section.spacing_um
         parameters = {"shift_mm": (0.3, -0.2), "rotate_deg": 4.0, "scale": (1.05, 1.0)}
-        proposed = section.adjusted(**parameters, initial_transform="identity")
-        assert proposed.transform is not None and proposed.transform.params is not None
+        found = section.adjusted(**parameters, initial_transform="identity")
+        assert found.transform is not None and found.transform.params is not None
         expected = parameters_matrix(size, um_per_px, **parameters)
-        stored = np.vstack([pixel_matrix(proposed.transform.params, size), [0.0, 0.0, 1.0]])
+        stored = np.vstack([pixel_matrix(found.transform.params, size), [0.0, 0.0, 1.0]])
         assert np.allclose(stored, expected, atol=1e-6)
         centre = np.array([size[0] / 2.0, size[1] / 2.0, 1.0])
         right_of_centre = centre + [100.0, 0.0, 0.0]
@@ -73,10 +73,10 @@ def test_affine_parameters_from_the_identity_are_the_documented_transform_and_wh
         assert turned[1] < 0 and turned[0] > 100.0
         assert (stored @ centre)[0] - centre[0] == pytest.approx(0.3 * 1000.0 / um_per_px)
         assert (stored @ centre)[1] - centre[1] == pytest.approx(-0.2 * 1000.0 / um_per_px)
-        assert job.write([proposed]).written == [SECTION]
+        assert job.write([found]).written == [SECTION]
         written = job.section(SECTION).affine
         assert written is not None and written.params is not None
-        assert np.allclose(written.params, proposed.transform.params, atol=1e-9)
+        assert np.allclose(written.params, found.transform.params, atol=1e-9)
 
 
 def test_scalar_and_pair_scales_and_a_shear_are_the_documented_transform() -> None:
@@ -96,7 +96,7 @@ def test_scalar_and_pair_scales_and_a_shear_are_the_documented_transform() -> No
         assert np.allclose(stored, expected, atol=1e-6)
 
 
-def test_adjustments_chain_after_a_turn_on_a_proposal_and_on_the_written_transform() -> None:
+def test_adjustments_chain_after_a_turn_on_a_registration_and_on_the_written_transform() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         size, um_per_px = section.fixed_size, section.spacing_um

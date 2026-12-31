@@ -1,5 +1,5 @@
 """The inputs agree on what they take: ``register``'s *moving* takes an array on the plane's
-native pixels as ``job.atlas.reslice`` gives one, and ``section.proposal_from`` takes a script's
+native pixels as ``job.atlas.reslice`` gives one, and ``section.registration_from`` takes a script's
 own ``Transform`` as it takes a method's result."""
 
 from __future__ import annotations
@@ -30,16 +30,16 @@ def test_a_moving_array_on_the_native_plane_is_read_as_the_reslice_it_came_from(
         assert "native pixels" in str(wrong.failed[0].refusal)
 
 
-def test_a_scripts_own_transform_makes_the_proposal_its_result_would() -> None:
+def test_a_scripts_own_transform_makes_the_registration_its_result_would() -> None:
     with slab_job() as job:
         place_affine(job, list(POSITIONS))
         section = job.section(FIRST)
         placement = section.transform()
-        own = section.proposal_from(placement)
-        made = section.proposal_from(RegistrationResult(placement, "script"))
+        own = section.registration_from(placement)
+        made = section.registration_from(RegistrationResult(placement, "script"))
         assert own.transform is not None and made.transform is not None
         assert np.allclose(own.transform.params, made.transform.params)
         assert own.transform.kind == "script"
         with pytest.raises(RefusedError) as refused:
-            section.proposal_from(np.eye(3))
+            section.registration_from(np.eye(3))
         assert refused.value.code == RefusalCode.BAD_ARGUMENT

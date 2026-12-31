@@ -19,7 +19,7 @@ from langslice.job.given_images import fixed_image_from, moving_image_from
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import SlicePlane
-    from langslice.job.proposal import Proposal
+    from langslice.job.registration import Registration
     from langslice.job.section import Section
 
 
@@ -43,11 +43,11 @@ class FixedSpace:
     moving image is sampled at: an affine ``A`` (2x3) for ``A @ (x, y, 1)``, a displacement
     field ``u`` (``(H, W, 2)``, ``(dx, dy)``) for ``p + u(p)``, or both for
     ``A @ (x, y, 1) + u(p)``, all in pixels of the space: torch's ``grid_sample`` convention
-    (``affine_grid`` plus a displacement field) in pixels. :meth:`proposal` turns it into a
-    proposal of the section, not written: LangSlice composes it with the initial transform,
+    (``affine_grid`` plus a displacement field) in pixels. :meth:`registration` turns it into a
+    registration of the section, not written: LangSlice composes it with the initial transform,
     computes its inverse and keeps its folding (the share of pixels with a Jacobian
-    determinant of 0 or less) in the record's ``diagnostics``. ``section.overlay(proposal)``
-    draws it and ``job.write([proposal])`` writes it.
+    determinant of 0 or less) in the record's ``diagnostics``. ``section.overlay(registration)``
+    draws it and ``job.write([registration])`` writes it.
     """
 
     section: Section
@@ -78,26 +78,23 @@ class FixedSpace:
 
     def mask(self, mask: Any) -> np.ndarray:
         """*mask* resampled into the space, bool ``(H, W)``: a ``SectionMask`` of the section
-        (its tissue, pieces, regions, a polygon) or an ``AtlasMask`` (``AtlasMask.damage(
-        section)``, ``AtlasMask.from_regions(job.atlas.regions([...]))``), the atlas one
-        through the initial transform as ``moving`` is."""
-        from langslice.job.masks import AtlasMask, SectionMask
+        (pieces, regions, a polygon, a mask of your own), a fixed image grid array, or an
+        ``AtlasMask`` (``AtlasMask.damage(section)``,
+        ``AtlasMask.from_regions(job.atlas.regions([...]))``), the atlas one through the initial
+        transform as ``moving`` is."""
+        from langslice.job.masks import AtlasMask, as_section_mask
 
-        if isinstance(mask, SectionMask):
-            return np.asarray(mask.on(self.reference)) >= 0.5
         if isinstance(mask, AtlasMask):
             native = np.asarray(mask.on(self.section), dtype=np.float32)
             plane = _resliced(self.section, self.plane, "annotation").with_array(native)
             on_space = resampled(plane, self.initial_transform, self.reference, order=0)
             return np.asarray(on_space).astype(bool)
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, "mask is a SectionMask or an AtlasMask of the section"
-        )
+        return np.asarray(as_section_mask(mask, self.section).on(self.reference)) >= 0.5
 
     def transformed_points(self, affine: Any = None, displacement_field: Any = None) -> np.ndarray:
         """Where every pixel of the space samples the moving image, ``(H, W, 2)`` pixels
         ``(x, y)``: the identity, or *affine* (2x3) and/or *displacement_field*
-        (``(H, W, 2)``) as :meth:`proposal` reads them."""
+        (``(H, W, 2)``) as :meth:`registration` reads them."""
         height, width = self.shape
         xs, ys = np.meshgrid(
             np.arange(width, dtype=np.float64), np.arange(height, dtype=np.float64)
@@ -124,7 +121,7 @@ class FixedSpace:
             points = points + field
         return points
 
-    def proposal(
+    def registration(
         self,
         *,
         affine: Any = None,
@@ -134,8 +131,8 @@ class FixedSpace:
         method: str = "own registration",
         note: str = "",
         settings: Mapping[str, Any] | None = None,
-    ) -> Proposal:
-        """Your registration as a proposal of the section, not written: *affine* (2x3) and/or
+    ) -> Registration:
+        """Your registration as a registration of the section, not written: *affine* (2x3) and/or
         *displacement_field* ``(H, W, 2)``, in pixels of the space, the moving image sampled
         at ``affine @ (x, y, 1) + displacement_field``. An affine alone is the section's
         in-plane transform; with a displacement field the whole transform is its deformation
@@ -182,7 +179,7 @@ class FixedSpace:
             },
             **({"unfolded_sigma_px": unfolded_sigma} if unfolded_sigma is not None else {}),
         }
-        return self.section.proposal_from(
+        return self.section.registration_from(
             result,
             None if self.plane == self.section.slice_plane else self.plane,
             note=note or str(method),
@@ -282,7 +279,7 @@ def make_fixed_space(
     initial_transform: str | None = None,
 ) -> FixedSpace:
     """:meth:`Section.fixed_space`'s space."""
-    from langslice.job.proposal import digest_now
+    from langslice.job.registration import digest_now
 
     if initial_transform not in (None, "linear", "current"):
         raise RefusedError(

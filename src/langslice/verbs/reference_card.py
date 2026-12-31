@@ -23,7 +23,6 @@ def card_text(layout: JobLayout) -> str:
     verbs = "\n".join(f"- `{name}`: {one_line(summary(name), 110)}" for name in VERBS)
     script_only = [f"`{name}`" for name in VERBS if name not in SERVED]
     in_scripts = f"{', '.join(script_only[:-1])} and {script_only[-1]}"
-    histories = "`sections/<name>/history.jsonl`: every registration a section held."
     return f"""# LangSlice job folder
 
 One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
@@ -33,11 +32,12 @@ Written by LangSlice {langslice.__version__} from its code; regenerated on open,
 - `state.json`: THE TRUTH. Order, positions, flips, transforms and the applied
   deformation of every section. Change it through `job.write` and the verbs below; a
   running agent picks up a script's writes.
-- `registration.json`: the same registrations in public units (read only,
-  rewritten on every change): per section its parameters and `pixel_to_atlas_um`
-  (image file pixel [row, col, 1] -> atlas um).
-- `job.json`: settings (tasks, atlas, plane); {histories}
-- `sections/<name>/`: per section `deformable/<key>/` (applied deformation records) and `views/`.
+- `registration.json`: the same registrations in public units (read only, written at
+  submit and by `export_maps`): per section its parameters and
+  `pixel_to_atlas_um` (image file pixel [row, col, 1] -> atlas um).
+- `job.json`: settings (tasks, atlas, plane).
+- `sections/<name>/`: per section `deformable/<key>/` (the applied deformation's record; a
+  replaced one is deleted) and `views/`.
 - `views/`, `views.jsonl` (pictures, their index); `logs/replies/` (each MCP tool's full answer).
 Pictures are derived, never read back: editing one changes no registration.
 
@@ -69,13 +69,14 @@ where unset); `reply.pictures` holds its pictures, each with `.path` (the file t
 A script's writes and a registration agent's tools share the folder's lock; a long fit
 re-checks each section before it applies (`STALE_INPUT`: run it again for that section).
 The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
-its volumes) and a section is `job.section("<file>")`; `help(job)` indexes both.
+its volumes) and a section is `job.section("<file>")`; `LIBRARY.md` lists both's members.
 Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scratch/`.
 Run a script with the job's own Python, `env/` here; `langslice job {layout.folder} env install
 PACKAGE` adds packages.
 Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
-warp field, a position) is a proposal the section makes (`.transform_from`, `.deformation_from`,
-`.placed_at`): `proposal.picture()` draws it, `job.write([proposal])` writes it (`help(job)`).
+displacement field, a position) is a registration the section makes (`.transform_from`,
+`.deformation_from`, `.placed_at`): `r.picture()` draws it, `job.write([r])` writes it, and a
+registration you do not write is dropped (`help(job)`).
 """
 
 

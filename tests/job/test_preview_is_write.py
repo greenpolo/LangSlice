@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from langslice import Proposals
+from langslice import Registrations
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
 from tests.registration_calls import elastix
@@ -47,8 +47,8 @@ def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:
         moved[:, 2] += [4.0, 0.0]
         assert job.write([sections[0].transform_from(moved)]).ok
         fits = stackfit.fit_at_planes(sections, images, sampler, positions_mm=[0.15])
-        written = job.write(fits.proposals())
-        assert not written.ok and written.accepted
+        written = job.write(fits.registrations())
+        assert not written.ok
         assert {row["id"] for row in written.failed()} == {sections[0].id}
 
 
@@ -57,11 +57,11 @@ def test_a_saved_batch_keeps_its_job(tmp_path: Path) -> None:
         fit_affine(first, [SECTION])
         batch = elastix(first.section(SECTION))
         path = batch.save(tmp_path / "batch.pkl")
-        loaded = Proposals.load(path, first)
+        loaded = Registrations.load(path, first)
         assert len(loaded) == 1 and np.allclose(loaded[0].matrix, batch[0].matrix)
         assert loaded[0].id == SECTION and loaded[0].transform == batch[0].transform
         assert not list(tmp_path.glob("*.part"))
         with pytest.raises(RefusedError) as elsewhere:
-            Proposals.load(path, second)
+            Registrations.load(path, second)
         assert elsewhere.value.code == RefusalCode.BAD_ARGUMENT
         assert np.isfinite(batch[0].matrix).all() and batch[0].matrix.shape == (2, 3)

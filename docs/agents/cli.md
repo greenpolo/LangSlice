@@ -103,7 +103,7 @@ the command that installs a package into it, how a script opens the job
 searches, masks and pieces are named there, not in the prompt), that its
 `ENGINES.md` says what each engine is for and what its paper and LangSlice's tests
 found, the
-proposals `job.section(name)` makes and `job.write` writes, that the tools and
+registrations `job.section(name)` makes and `job.write` writes, that the tools and
 the scripts see each other's writes, that pictures are files, that a long
 script runs in the shell's background mode, the machine (cores, memory and the
 GPU, and that GPU code of its own runs inside `langslice.gpu_turn` to share
@@ -113,7 +113,7 @@ the built-in agent's fixed text with its scripts added, the same for every job.
 
 The engines (Elastix, FireANTs, STalign, SPOmiAlign, emlddmm, DeepSlice) are
 no tools: a script calls them as `langslice.engines.*` and writes their
-proposals with `job.write`.
+registrations with `job.write`.
 
 ## The fresh-eyes review
 
@@ -187,7 +187,7 @@ flag's message ends with the command's usage).
 | 4 | Internal error |
 
 A coding agent that writes its own method (an affine, a displacement field, an
-outside engine's answer) puts its result into the job as a proposal through the library's
+outside engine's answer) puts its result into the job as a registration through the library's
 `job.write` ([your own method](../developers/library.md#your-own-method)); the job folder's
 card points to it.
 

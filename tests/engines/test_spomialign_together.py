@@ -66,10 +66,10 @@ def test_sections_are_matched_one_at_a_time_and_fitted_beside_each_other(
         sections = [job.section(name) for name in (FIRST, SECOND)]
         made = engines.spomialign(sections, fit="warp", device="cpu")
         assert not made.failed
-        assert [proposal.id for proposal in made] == [FIRST, SECOND]
+        assert [registration.id for registration in made] == [FIRST, SECOND]
         assert matching.most == 1
-        for section, proposal in zip(sections, made, strict=True):
-            assert np.allclose(proposal.map, section.native_xy(warp="linear"), atol=0.05)
+        for section, registration in zip(sections, made, strict=True):
+            assert np.allclose(registration.map, section.native_xy(warp="linear"), atol=0.05)
 
 
 def test_a_section_that_cannot_start_or_fails_leaves_the_others(matching: _Matching) -> None:
@@ -82,7 +82,7 @@ def test_a_section_that_cannot_start_or_fails_leaves_the_others(matching: _Match
             mask={SECOND: nothing},
             device="cpu",
         )
-        assert [proposal.id for proposal in made] == [FIRST]
+        assert [registration.id for registration in made] == [FIRST]
         assert {miss.section: miss.refusal.code for miss in made.failed} == {
             THIRD: RefusalCode.PRECONDITION,
             SECOND: RefusalCode.FIT_FAILED,

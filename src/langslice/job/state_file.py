@@ -18,14 +18,6 @@ ANGLES_KEY = "cutting_angles_deg"
 OPTIONAL_ROW_KEYS = ("layers", "images")
 
 
-def json_object(text: str) -> JsonObject | None:
-    """The JSON object *text* holds; None for any other JSON value; ``ValueError`` for non-JSON."""
-    data = cast("object", json.loads(text))
-    if not isinstance(data, dict):
-        return None
-    return cast("JsonObject", data)
-
-
 def stack_to_json(state: Stack) -> dict[str, JsonValue]:
     """A stack in its JSON form, the checkpoint's and the result's.
 

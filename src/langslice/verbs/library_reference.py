@@ -46,7 +46,6 @@ SECTION = (
     "region_at",
     "transform_points",
     "coverage",
-    "tissue_mask",
     "fixed_space",
     "overlay",
     "initial_transform",
@@ -56,9 +55,7 @@ SECTION = (
     "transform_from",
     "deformation_from",
     "pieces_deformation",
-    "proposal_from",
-    "history",
-    "undo",
+    "registration_from",
 )
 ATLAS = (
     "name",
@@ -89,20 +86,19 @@ PICTURES = (
     "masks",
     "planes",
 )
-PROPOSAL = ("at", "picture", "matrix", "deformation", "map", "transform", "note", "summary")
-PROPOSALS = (
-    "best_per_section",
-    "by_section",
-    "for_section",
-    "load",
+REGISTRATION = (
+    "at",
+    "picture",
+    "matrix",
+    "deformation",
+    "map",
+    "note",
+    "summary",
     "save",
-    "select",
-    "where",
-    "sections",
-    "pictures",
 )
+REGISTRATIONS = ("save", "load")
 SECTION_MASK = (
-    "tissue",
+    "from_array",
     "pieces",
     "from_regions",
     "from_polygon",
@@ -159,7 +155,7 @@ STACKFIT = (
     "AngleSearch",
     "CandidateFits",
 )
-FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "proposal")
+FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "registration")
 IMAGE = ("size", "spacing", "values_at", "with_array")
 TRANSFORMS = ("AffineTransform", "DisplacementField", "CompositeTransform", "resample")
 
@@ -211,12 +207,12 @@ spaces = [section.fixed_space(size=256, square=True) for section in job.sections
 fixed = np.stack([space.fixed["preprocessed"] for space in spaces])
 moving = np.stack([space.moving["nissl"] for space in spaces])
 A, u = my_registration(fixed, moving)
-proposals = [
-    space.proposal(affine=a, displacement_field=f, unfold=True)
+registrations = [
+    space.registration(affine=a, displacement_field=f, unfold=True)
     for space, a, f in zip(spaces, A, u)
 ]
-print(job.pictures.show(proposals[0].picture())[0].path)
-job.write(proposals)
+print(job.pictures.show(registrations[0].picture())[0].path)
+job.write(registrations)
 ```
 """
 
@@ -256,9 +252,9 @@ for step in range(200):
     loss = loss + model.drift().sum() + 10.0 * model.offset_mm.square().sum()
     loss.backward()
     optimiser.step()
-proposals = model.proposals()
-print(job.pictures.show(proposals[-1].picture())[0].path)
-job.write(proposals, angles=model.angles)
+registrations = model.registrations()
+print(job.pictures.show(registrations[-1].picture())[0].path)
+job.write(registrations, angles=model.angles)
 ```
 """
 
@@ -266,19 +262,25 @@ job.write(proposals, angles=model.angles)
 PIECE_EXAMPLE = """## Worked example: a piece of tissue fitted on its own
 
 A cerebellum cut free of the rest of a section, fitted to the atlas
-cerebellum alone and joined back to the body's warp. The section, the split
-width and the regions are this example's: `job.atlas.tree` gives this atlas's
+cerebellum alone and joined back to the body's warp. The section, the tissue
+threshold (tissue bright; `<` on a white slide), the split width and the
+regions are this example's: `job.atlas.tree` gives this atlas's
 acronyms. Look at the picture before writing it with `job.write([joined])`:
 the blended ground between pieces can fold, so compare its overlay with one
 whole-section warp's.
 
 ```python
+from scipy import ndimage
+from skimage import filters
+
 import langslice
 from langslice import AtlasMask, SectionMask
 
 job = langslice.open_job(r"{folder}")
 section = job.section("s017")
-body, loose = SectionMask.pieces(section, split_um=150)[:2]
+grey = section.image("preprocessed").array
+tissue = ndimage.binary_fill_holes(grey > filters.threshold_otsu(grey))
+body, loose = SectionMask.pieces(section, tissue, split_um=150)[:2]
 regions = job.atlas.regions(["CB"])
 start = section.initial_transform(regions, tissue=loose)
 prepared = (langslice.StainPreprocessing(),)
@@ -311,33 +313,33 @@ def library_text(folder: str) -> str:
     from langslice.job.fixed_space import FixedSpace
     from langslice.job.masks import AtlasMask, SectionMask
     from langslice.job.pictures import Pictures
-    from langslice.job.proposal import Proposal
-    from langslice.job.proposals import Proposals
+    from langslice.job.registration import Registration, Registrations
     from langslice.job.section import Section
-    from langslice.verbs.descriptions.render import summary
     from langslice.verbs.handle import JobHandle
 
-    verbs = [f"- `{name}(...)`: {one_line(summary(name))}" for name in VERBS]
     lines = [
         "# LangSlice library",
         "",
         f'`import langslice; job = langslice.open_job(r"{folder}")`. What each public name is '
-        "for, one line each; `help(name)` gives the arguments and the rest.",
-        "",
-        "## Verbs: methods of `job` (`job.look(...)`), with the tools' arguments",
-        "",
-        *verbs,
+        "for, one line each; `help(name)` gives one name's arguments and the rest. The verbs "
+        "are methods of `job`, listed in `AGENTS.md` beside this file.",
         "",
         *group("job", JobHandle, JOB),
         *group("job.section(name), job.sections", Section, SECTION),
         *group("job.atlas", Atlas, ATLAS),
         *group("job.pictures", Pictures, PICTURES),
         *group(
-            "langslice.Proposal (a section's result; job.write([proposal]) writes it)",
-            Proposal,
-            PROPOSAL,
+            "langslice.Registration (a section's result, not written: `transform`, "
+            "`position_mm`, `at_position_mm`, `at_angles`; job.write([r]) writes it)",
+            Registration,
+            REGISTRATION,
         ),
-        *group("langslice.Proposals (what the engines return)", Proposals, PROPOSALS),
+        *group(
+            "langslice.Registrations (what the engines return: a list of them, the candidates "
+            "that failed in `.failed`)",
+            Registrations,
+            REGISTRATIONS,
+        ),
         *group(
             "section.fixed_space(...): `fixed`, `moving` (dicts of arrays) and `labels`",
             FixedSpace,
@@ -345,7 +347,9 @@ def library_text(folder: str) -> str:
         ),
         *group(
             "langslice.SectionMask (on the fixed image grid; reads as a bool array, "
-            "and a bool array does wherever a mask does)",
+            "and a bool or 0..1 array does wherever a mask does; LangSlice makes no "
+            "tissue mask: make one from `section.image(name).array` with numpy, scipy "
+            "or scikit-image)",
             SectionMask,
             SECTION_MASK,
         ),
@@ -358,8 +362,8 @@ def library_text(folder: str) -> str:
             IMAGE,
         ),
         *group("Transforms (RegistrationResult.transform)", transforms, TRANSFORMS),
-        "Other names (loss terms, preparation steps, settings): `help(langslice.engines)`, "
-        "`help(langslice.engines.stackfit)`.",
+        "The loss terms are in `langslice.engines.stackfit.losses`, the single preparation "
+        "steps in `langslice.engines.stain`.",
         "",
     ]
     lines.append(OWN_FIT_EXAMPLE.replace("{folder}", folder))

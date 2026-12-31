@@ -17,8 +17,8 @@ Where everything is:
   your own: ``job.atlas`` (planes through the atlas at any depths and angles,
   regions by name, its volumes), ``job.sections`` and ``job.section(name)``
   (a section's facts, images, fixed image grid, atlas plane and points, and the
-  proposals it makes: a transform, a deformation or a position of your own,
-  not written), ``job.write`` (proposals written as one write) and
+  registrations it makes: a transform, a deformation or a position of your own,
+  not written), ``job.write`` (registrations written as one write) and
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
   tools, grouped, each a method with the agent tool's
   name and arguments (``help(job.look)``). The handle's own methods:
@@ -30,7 +30,7 @@ Where everything is:
   your own).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
   open a job, or make one from a folder of sections.
-- the types these give back (``langslice.Section``, ``langslice.Proposal``,
+- the types these give back (``langslice.Section``, ``langslice.Registration``,
   ``langslice.Layer``, ``langslice.SectionMask`` ...), the helpers a script
   takes from the library (``langslice.gpu_turn``, ``langslice.map_folds``,
   ``langslice.retried_on_oom`` ...) and the refusal a call raises
@@ -40,7 +40,7 @@ Where everything is:
 
 Each name is loaded on first use, so ``import langslice`` stays light:
 ``langslice.engines`` is there without an import of its own, and
-``langslice.Proposals`` reads a saved batch. The names in :data:`LIBRARY` are
+``langslice.Registrations.load`` reads saved registrations back. The names in :data:`LIBRARY` are
 there too.
 ``LIBRARY.md`` in the job folder lists the names a script uses.
 """
@@ -75,21 +75,21 @@ _openblas_on_one_thread()
 
 __version__ = "0.3.0"
 __all__ = [
-    "Proposals",
+    "Registrations",
     "__version__",
     "create_job",
     "open_job",
 ]
 
 if TYPE_CHECKING:
-    from langslice.job.proposals import Proposals as Proposals
+    from langslice.job.registration import Registrations as Registrations
     from langslice.verbs.handle import create_job as create_job
     from langslice.verbs.handle import open_job as open_job
 
 _PUBLIC = {
     "open_job": ("langslice.verbs.handle", "open_job"),
     "create_job": ("langslice.verbs.handle", "create_job"),
-    "Proposals": ("langslice.job.proposals", "Proposals"),
+    "Registrations": ("langslice.job.registration", "Registrations"),
 }
 LIBRARY: dict[str, str] = {
     "AffineTransform": "langslice.core.geometry.transforms",
@@ -99,39 +99,39 @@ LIBRARY: dict[str, str] = {
     "CompositeTransform": "langslice.core.geometry.transforms",
     "DisplacementField": "langslice.core.geometry.transforms",
     "ENGINE_FAILURES": "langslice.core.failures",
-    "EdgeChannel": "langslice.engines",
+    "EdgeChannel": "langslice.engines.stain",
     "ElastixAffineRegistration": "langslice.engines",
     "ElastixBSplineRegistration": "langslice.engines",
     "FireantsAffineRegistration": "langslice.engines",
     "FireantsGreedyRegistration": "langslice.engines",
     "FireantsSyNRegistration": "langslice.engines",
-    "FootprintMasks": "langslice.engines",
+    "FootprintMasks": "langslice.engines.stain",
     "LDDMMRegistration": "langslice.engines",
     "Image": "langslice.core.geometry.image",
     "Layer": "langslice.core.pictures.section_layers",
-    "MaskMovingImage": "langslice.engines",
+    "MaskMovingImage": "langslice.engines.stain",
     "Picture": "langslice.job.picture",
-    "Proposal": "langslice.job.proposal",
+    "Registration": "langslice.job.registration",
     "RefusalCode": "langslice.core.refusal",
     "RefusedError": "langslice.core.refusal",
     "RegionCoverage": "langslice.job.masks",
     "RegionSet": "langslice.core.atlas.regions",
     "RegistrationInputs": "langslice.core.geometry.registration",
     "RegistrationResult": "langslice.core.geometry.registration",
-    "ResampleToSpacing": "langslice.engines",
-    "RescaleMovingIntensity": "langslice.engines",
+    "ResampleToSpacing": "langslice.engines.stain",
+    "RescaleMovingIntensity": "langslice.engines.stain",
     "Section": "langslice.job.section",
     "SectionMask": "langslice.job.masks",
     "SlicePlane": "langslice.core.atlas.planes",
     "StackLDDMMRegistration": "langslice.engines",
     "StainPreprocessing": "langslice.engines",
-    "StalignMixture": "langslice.engines",
+    "StalignMixture": "langslice.engines.stalign_fit.mixture",
     "StalignPreprocessing": "langslice.engines",
-    "SlideTissueLevels": "langslice.engines",
-    "AreaAverage": "langslice.engines",
-    "SquaredDeviationChannel": "langslice.engines",
+    "SlideTissueLevels": "langslice.engines.stain",
+    "AreaAverage": "langslice.engines.stain",
+    "SquaredDeviationChannel": "langslice.engines.stain",
     "ToolContext": "langslice.job.context",
-    "WindowFixedIntensity": "langslice.engines",
+    "WindowFixedIntensity": "langslice.engines.stain",
     "WriteResult": "langslice.job.writes",
     "flag_words": "langslice.core.stack.record_store",
     "gpu_turn": "langslice.runtime.slots",

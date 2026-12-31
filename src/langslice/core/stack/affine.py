@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from langslice.core.stack.part import Flag, Number, Object, Part, Point, omitted
@@ -82,7 +82,8 @@ class StoredAffine(Part):
         match the section's (``flip``, ``rotation_deg``).
     fit
         The settings a script's native fit ran at (its engine, version,
-        runtime and parameters); None for any other transform.
+        runtime, the call's settings and the method's plain parameters,
+        :func:`plain_parameters`); None for any other transform.
     stale
         A host's mark that the affine no longer holds.
     """
@@ -108,6 +109,23 @@ class StoredAffine(Part):
         first = ("kind", "params", "physical", "in_plane", "mirrored", "calibration")
         placed = {key: data[key] for key in first if key in data}
         return {**placed, **{key: value for key, value in data.items() if key not in placed}}
+
+
+def plain_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
+    """The entries of a method's *parameters* a person reads: numbers, words and flat lists of
+    them (Elastix's metrics, the weights, the seed). A parameter map or a nested record (each
+    several kilobytes) is left out: nothing reads it back, and it would fill every print of the
+    affine."""
+    return {
+        key: value
+        for key, value in parameters.items()
+        if _plain(value)
+        or (isinstance(value, list | tuple) and all(_plain(item) for item in value))
+    }
+
+
+def _plain(value: object) -> bool:
+    return value is None or isinstance(value, str | int | float | bool)
 
 
 def fit_images_read(images: Sequence[str]) -> tuple[str, ...] | None:

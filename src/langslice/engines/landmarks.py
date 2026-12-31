@@ -29,6 +29,7 @@ from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
 from langslice.core.stack.landmarks import Pair
 from langslice.core.stack.record_build import Fields, deformation_record
 from langslice.core.stack.record_fields import MeshStep, mesh_fields, sample_field
+from langslice.job.changing.warps import damage_on_plane
 from langslice.job.landmarks import landmark_section
 
 if TYPE_CHECKING:
@@ -257,7 +258,8 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         if held is not None and current is None:
             raise RefusedError(
                 RefusalCode.IO_ERROR,
-                message="The current deformation cannot be read; undo it first.",
+                message="The current deformation cannot be read; write the section a new one "
+                "first.",
             )
         replacing = current is not None and current.engine.get("name") == "landmark_triangulation"
         previous = current.parent if replacing and current is not None else current
@@ -314,6 +316,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             ),
             previous=previous,
             landmark_warp=True,
+            damage=damage_on_plane(job.state, workspace, record, frame),
         )
         result.stored_step = step
     except (ValueError, OSError) as exc:

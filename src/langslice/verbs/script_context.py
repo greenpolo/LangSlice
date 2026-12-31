@@ -21,7 +21,7 @@ class ScriptContext(ToolContext):
     holds the lock (``with job.writing():`` holds it across several);
     each read picks up what another writer saved first. A script may write
     every property of a section.
-    ``pictures.show`` saves a picture of the script's (a proposal's overlay,
+    ``pictures.show`` saves a picture of the script's (a registration's overlay,
     a sheet of candidates) as a numbered picture of the job, tool ``script``;
     nothing of the registration is written by it. Every picture is a
     :class:`~langslice.job.picture.Picture`.
@@ -39,7 +39,7 @@ class ScriptContext(ToolContext):
       ``"annotation"`` the atlas plane on its native grid, ``s.fixed_to_moving`` 2x3
       fixed image grid px -> native atlas px (the current placement), ``s.native_xy()`` the
       whole map, ``s.digest`` the section as read.
-    - A result is a proposal the section makes, not written:
+    - A result is a registration the section makes, not written:
       ``s = job.section("<file>")``; an affine ``p = s.transform_from(M,
       note="...", digest=d)``, M the 2x3 map fixed image grid px -> native px; a
       deformation ``p = s.deformation_from(xy, note="...", digest=d)``,
@@ -47,8 +47,8 @@ class ScriptContext(ToolContext):
       (x, y) under the whole map; a position ``p = s.placed_at(mm)``.
       ``digest=d`` (``d = s.digest`` taken before computing) says which read of the
       section it was computed from.
-    - ``job.write([p, ...])`` writes proposals as one write and answers one
-      row each: a section changed since its proposal's digest is that row's
+    - ``job.write([p, ...])`` writes registrations as one write and answers one
+      row each: a section changed since its registration's digest is that row's
       ``STALE_INPUT``, nothing written for it. ``job.write([...],
       angles=(pitch_deg, yaw_deg))`` sets the stack's cutting angles.
     - Look before writing: ``job.pictures.show(p.picture())[0].path``; at a
@@ -64,10 +64,10 @@ class ScriptContext(ToolContext):
       atlas planes anywhere, one or many at once (sample ids, images or regions on
       them, on the CPU or a GPU; areas per plane): ``job.atlas.planes``; regions by
       name: ``job.atlas.regions``; the whole volume: ``job.atlas.volume``.
-    - A registration with settings of your own, as proposals:
+    - A registration with settings of your own:
       ``langslice.register(s, langslice.ElastixAffineRegistration(...), ...)``, each
       stage also a call of its own (``s.image``, ``job.atlas.reslice``,
-      ``method.register``, ``s.proposal_from``).
+      ``method.register``, ``s.registration_from``).
     - An image of your own for the fits and pictures: ``c.writes.add_image("<file>",
       "<name>", image, note="...")``, *image* an ``Image`` of the section's
       (``s.image()`` or ``s.raster(...)`` with its array changed, grey levels 0..255),

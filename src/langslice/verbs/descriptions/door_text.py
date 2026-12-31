@@ -42,8 +42,8 @@ SCRIPT_OWN_LIBRARY = (
     "results are saved are not part of it."
 )
 SCRIPT_WRITES = (
-    "- `job.section(name)` makes your result for a section as a proposal (`placed_at`, "
-    "`transform_from`, `deformation_from`) and `job.write([proposal, ...])` writes it: only "
+    "- `job.section(name)` makes your result for a section as a registration (`placed_at`, "
+    "`transform_from`, `deformation_from`) and `job.write([registration, ...])` writes it: only "
     "what is written counts, and the tools and your scripts see each other's writes."
 )
 SCRIPT_PICTURES = (
@@ -69,7 +69,7 @@ SCRIPT_SEARCHES = (
 )
 SCRIPT_WAIT = (
     "- Run a long script in your shell's background mode and keep reading sections; an engine "
-    "call keeps the sections done in a folder it names first (`Proposals.load(path, job)`)."
+    "call over several sections prints a line as each one ends."
 )
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service the machine's "

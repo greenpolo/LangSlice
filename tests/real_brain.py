@@ -172,8 +172,8 @@ def real_job(**kwargs: Any) -> Iterator[Any]:
             yield job
 
 
-def error_um(job: Any, cut: Cut, proposal: Any = None, step_px: int = 8) -> dict[str, float]:
-    """How far *cut*'s section, as the job holds it (or as *proposal* would
+def error_um(job: Any, cut: Cut, registration: Any = None, step_px: int = 8) -> dict[str, float]:
+    """How far *cut*'s section, as the job holds it (or as *registration* would
     leave it), lies from where it was cut: over the tissue, the median and
     95th-centile distance in the plane, and the distance along the slicing
     axis, micrometres."""
@@ -194,9 +194,9 @@ def error_um(job: Any, cut: Cut, proposal: Any = None, step_px: int = 8) -> dict
     points = pixels[inside]
     found = (
         section.to_atlas_um(points, grid="file")
-        if proposal is None
-        else proposal.section.transform_points(
-            points, src="file", dst="atlas_um", proposal=proposal
+        if registration is None
+        else registration.section.transform_points(
+            points, src="file", dst="atlas_um", registration=registration
         )
     )
     found = np.asarray(found, dtype=np.float64)

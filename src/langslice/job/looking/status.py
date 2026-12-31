@@ -33,17 +33,12 @@ class StackStatus:
 
 def stack_status(job: Job) -> StackStatus:
     """The status table. A section the user gave a damage note (``inputs.damaged``: a note, not
-    damage) carries ``damage_by_user: true``; one holding a listed registration carries its
-    number, ``registration``."""
+    damage) carries ``damage_by_user: true``."""
     state = job.state
     rows = status_rows(state)
     for row in rows:
         if row["id"] in job.host_damaged:
             row["damage_by_user"] = True
-        record = state.by_id(row["id"])
-        number = job.histories.registration_number(state, record) if record is not None else None
-        if number is not None:
-            row["registration"] = number
     return StackStatus(
         rows=rows, cutting_angles_deg=stack_angles_entry(state), interval_breaks=break_ids(state)
     )

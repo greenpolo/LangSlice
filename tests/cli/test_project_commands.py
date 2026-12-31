@@ -8,11 +8,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+import langslice
 from langslice.cli.job.envelope import Envelope
 from langslice.cli.project import call
-from langslice.job.project import read_project
+from langslice.job.project import nothing_registered, read_project
 from tests.allen_slab import AllenSlab
-from tests.slab_job import write_sections
+from tests.slab_job import POSITIONS, TRUE_PLACEMENT, write_sections
 
 
 def _result(envelope: Envelope) -> dict[str, Any]:
@@ -56,10 +57,12 @@ def test_a_brain_prepared_before_its_pixel_size_is_remade_until_it_holds_work(
     _result(call(folder, "set", ["--pixel-size-um", "5.6"]))
     again = _result(call(folder, "prepare", [], **atlas))
     assert again["brains"]["F1"]["remade"] is True and again["failed"] == {}
-    history = next((Path(folder) / "brains" / "F1" / "sections").glob("*/history.jsonl"))
-    written = json.loads(history.read_text(encoding="utf-8").splitlines()[-1]) | {"step": 1}
-    with history.open("a", encoding="utf-8") as lines:
-        lines.write(json.dumps(written) + "\n")
+    brain = Path(folder) / "brains" / "F1"
+    assert nothing_registered(folder, "F1")
+    with langslice.open_job(brain, atlas_loader=lambda _name: AllenSlab()) as job:
+        placed = job.write([job.section(name).transform_from(TRUE_PLACEMENT) for name in POSITIONS])
+        assert placed.ok, placed
+    assert not nothing_registered(folder, "F1")
     _result(call(folder, "set", ["--pixel-size-um", "2.8"]))
     kept = _result(call(folder, "prepare", [], **atlas))
     assert "pixel_size_um differ" in kept["failed"]["F1"]

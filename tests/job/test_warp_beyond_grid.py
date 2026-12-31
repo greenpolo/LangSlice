@@ -22,7 +22,9 @@ PULL_PX = 40.0
 
 def test_a_piece_pushed_past_the_grid_edge_is_drawn_where_the_warp_puts_it() -> None:
     with slab_job(positions=POSITIONS) as job:
-        assert job.write([job.section(SECTION).fixed_space(size=32).proposal(affine=np.eye(3))]).ok
+        assert job.write(
+            [job.section(SECTION).fixed_space(size=32).registration(affine=np.eye(3))]
+        ).ok
         section = job.section(SECTION)
         width, height = section.fixed_size
         xs, ys = np.meshgrid(np.arange(width, dtype=np.float64), np.arange(height))
@@ -31,7 +33,7 @@ def test_a_piece_pushed_past_the_grid_edge_is_drawn_where_the_warp_puts_it() -> 
         native = grid @ to_native.T
         piece = (slice(height // 3, 2 * height // 3), slice(width - PIECE_COLUMNS, width))
         native[piece] += to_native[:, 0] * PUSH_PX
-        record = section.deformation_from(native).stored.warp.record
+        record = section.deformation_from(native).warp.record
         size = (int(record.section_size[0]), int(record.section_size[1]))
 
         left, top, right, bottom = warp_padding(record, size)

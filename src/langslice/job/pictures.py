@@ -1,5 +1,5 @@
 """The pictures of a script's context (``ctx.pictures``, ``job.pictures``): what ``look``
-draws with a proposal applied, several pictures on one sheet, and pictures saved.
+draws with a registration applied, several pictures on one sheet, and pictures saved.
 """
 
 from __future__ import annotations
@@ -17,14 +17,14 @@ from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.caller import SCRIPT_CALLER
 from langslice.job.picture import as_picture, reply_pictures, saved, saved_picture
-from langslice.job.proposal import drawn_reference
+from langslice.job.registration import drawn_reference
 
 if TYPE_CHECKING:
     from langslice.job.changing.warps import MappedWarp
-    from langslice.job.proposal import Proposal
+    from langslice.job.registration import Registration
     from langslice.job.section import Reach
 
-PROPOSAL_CAPTION = "proposal: {what} drawn as proposed, NOT written"
+UNWRITTEN_CAPTION = "registration: {what} drawn as it would be written, NOT written"
 NOT_WRITTEN = "NOT written"
 SNAPSHOT_RENDERER = "transport_snapshot"
 
@@ -32,17 +32,17 @@ SNAPSHOT_RENDERER = "transport_snapshot"
 def pictures_of(
     draw: Callable[[], list[Picture]],
     *,
-    proposal: str = "",
+    unwritten: str = "",
     framed: bool = True,
 ) -> list[Picture]:
     """The pictures *draw* makes, as a tool's door and :meth:`Pictures.show` save them."""
     made: list[Picture] = []
     for shown in draw():
-        if proposal:
+        if unwritten:
             shown = replace(
                 shown,
                 noted={**shown.noted, "registrations": {}},
-                recipe={"renderer": SNAPSHOT_RENDERER, "args": {}, "proposal": proposal},
+                recipe={"renderer": SNAPSHOT_RENDERER, "args": {}, "unwritten": unwritten},
             )
         if not framed:
             shown = replace(shown, frame=None, parts={})
@@ -80,30 +80,30 @@ LOOK_OPTIONS = (
 def overlay_picture(
     reach: Reach,
     section: str,
-    proposal: Proposal | None,
+    registration: Registration | None,
     resolution: int | None,
     look: dict[str, Any] | None = None,
 ) -> Picture:
-    """The overlay ``look`` draws of *section*, as it stands or with *proposal* applied."""
+    """The overlay ``look`` draws of *section*, as it stands or with *registration* applied."""
     unknown = sorted(set(look or {}) - set(LOOK_OPTIONS))
     if unknown:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"overlay takes {', '.join(LOOK_OPTIONS)}; not {', '.join(unknown)}",
         )
-    warped = proposal is not None and proposal.stored.warp is not None
+    warped = registration is not None and registration.full_map is not None
     what = ""
-    if proposal is not None:
+    if registration is not None:
         parts = {
-            "transform": proposal.transform,
-            "position_mm": proposal.plane_mm,
-            "angles": proposal.at_angles,
+            "transform": registration.transform,
+            "position_mm": registration.plane_mm,
+            "angles": registration.at_angles,
         }
         named = [name for name, value in parts.items() if value is not None]
         what = "deformation" if warped else ", ".join(named) or "nothing"
     return pictures_of(
-        lambda: [_overlay(reach, section, proposal, resolution, dict(look or {}))],
-        proposal=what,
+        lambda: [_overlay(reach, section, registration, resolution, dict(look or {}))],
+        unwritten=what,
         framed=not warped,
     )[0]
 
@@ -111,7 +111,7 @@ def overlay_picture(
 def _overlay(
     reach: Reach,
     section: str,
-    proposal: Proposal | None,
+    registration: Registration | None,
     resolution: int | None,
     look: dict[str, Any],
 ) -> Picture:
@@ -120,25 +120,26 @@ def _overlay(
     record = reach.records.get(section)
     state = reach.run.state
     store = reach.run.job.deformations
-    if proposal is not None:
-        if proposal.id != record.id:
+    if registration is not None:
+        if registration.id != record.id:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"the proposal is {proposal.id}'s, not {record.id}'s"
+                RefusalCode.BAD_ARGUMENT,
+                f"the registration is {registration.id}'s, not {record.id}'s",
             )
         state = copy.deepcopy(state)
         held = state.by_id(record.id)
         assert held is not None
-        warp, transform = proposal.stored.warp, proposal.stored.transform
+        warp, transform = registration.warp, registration.transform
         if warp is not None:
-            store = _proposal_store(reach, warp)
+            store = _drawn_store(reach, warp)
             held.deformation = drawn_reference(warp)
         else:
             if transform is not None:
                 held.transform = transform
-            if proposal.plane_mm is not None:
-                held.position_mm = float(proposal.plane_mm)
-            if proposal.at_angles is not None:
-                held.angles = proposal.at_angles
+            if registration.plane_mm is not None:
+                held.position_mm = float(registration.plane_mm)
+            if registration.at_angles is not None:
+                held.angles = registration.at_angles
             held.deformation = None
         record = held
     edge = int(resolution) if resolution else None
@@ -152,7 +153,7 @@ def _overlay(
     return looked[0]
 
 
-def _proposal_store(reach: Reach, warp: MappedWarp) -> Any:
+def _drawn_store(reach: Reach, warp: MappedWarp) -> Any:
     from langslice.core.stack.record_store import RecordStore
 
     held = reach.run.job.deformations
@@ -181,37 +182,38 @@ class Pictures:
         self,
         ids: Sequence[object],
         *,
-        proposals: Sequence[Proposal] = (),
+        registrations: Sequence[Registration] = (),
         angles: Sequence[float] | None = None,
         resolution: int | None = None,
         part: int | None = None,
     ) -> list[Picture]:
         """The positioning picture (``look`` mode ``positioning``: the sections in order
-        beside the atlas planes at their positions, captioned), as it stands, or as
-        proposed and not written: with *proposals* each section at the position its
-        proposal gives (its candidate plane's, ``Proposal.at``, else the one it proposes),
+        beside the atlas planes at their positions, captioned), as it stands, or with
+        registrations drawn, not written: with *registrations* each section at the position its
+        registration gives (its candidate plane's, ``Registration.at``, else the one it moves the
+        section to),
         and with *angles* ``(pitch_deg, yaw_deg)`` the whole stack at those cutting angles.
-        A proposed picture has a last caption band saying it is not written. A long stack
+        An unwritten picture has a last caption band saying it is not written. A long stack
         is several pictures (parts of the stack): all are returned, in order, or with
         *part* (0-based) only that one. Sections without a position are left out of the
         atlas column as in ``look``. *resolution* is the long edge of each section's tile
         (None: the job's level). Nothing is saved or written here: a tool returns the
         pictures, :meth:`show` saves them at once.
         """
-        proposed = bool(proposals) or angles is not None
+        unwritten = bool(registrations) or angles is not None
         made = pictures_of(
-            lambda: self._positioning(ids, proposals, angles, resolution, part),
-            proposal="positions and angles" if proposed else "",
+            lambda: self._positioning(ids, registrations, angles, resolution, part),
+            unwritten="positions and angles" if unwritten else "",
         )
-        if not proposed:
+        if not unwritten:
             return made
-        said = PROPOSAL_CAPTION.format(what="positions and angles")
+        said = UNWRITTEN_CAPTION.format(what="positions and angles")
         return [captioned(picture, said) for picture in made]
 
     def _positioning(
         self,
         ids: Sequence[object],
-        proposals: Sequence[Proposal],
+        registrations: Sequence[Registration],
         angles: Sequence[float] | None,
         resolution: int | None,
         part: int | None,
@@ -221,20 +223,20 @@ class Pictures:
 
         names = [self._records.get(ref).id for ref in ids]
         state = self._run.state
-        proposed = bool(proposals) or angles is not None
-        if proposed:
+        unwritten = bool(registrations) or angles is not None
+        if unwritten:
             state = copy.deepcopy(state)
             if angles is not None:
                 for held in state.slices:
                     held.angles = (float(angles[0]), float(angles[1]))
                     held.deformation = None
-            for proposal in proposals:
-                held = state.by_id(self._records.get(proposal.id).id)
+            for registration in registrations:
+                held = state.by_id(self._records.get(registration.id).id)
                 assert held is not None
-                if proposal.plane_mm is not None:
-                    held.position_mm = float(proposal.plane_mm)
-                if proposal.at_angles is not None:
-                    held.angles = proposal.at_angles
+                if registration.plane_mm is not None:
+                    held.position_mm = float(registration.plane_mm)
+                if registration.at_angles is not None:
+                    held.angles = registration.at_angles
                 held.deformation = None
         records = [state.by_id(name) for name in names]
         positions = distinct_positions([r.position_mm for r in records if r is not None])
@@ -299,8 +301,7 @@ class Pictures:
         attachments, so what one shows is said in the picture, and in the caption its entry
         in the reply's ``pictures`` carries. The captioned picture keeps what *picture*
         shows (a ``section.overlay``'s section, frame and layers), or shows *sections*
-        (filenames) for a picture of the caller's own: its saved index line names them and
-        the registration each is drawn under, which ``section.history`` reads.
+        (filenames) for a picture of the caller's own: its saved index line names them.
         """
         return captioned(as_picture(picture), text, sections)
 
@@ -360,8 +361,8 @@ class Pictures:
         largest picture this job shows); *columns* sets the columns (None: the sheet
         closest to square). A sheet whose tiles are all saved pictures keeps their numbers,
         so a ``zoom`` box on it is a zoom on the picture under the box at its full detail;
-        any other sheet is zoomed as the pixels it has. A sheet that holds a proposal's
-        picture says in its caption that proposals are not written. Nothing is saved here:
+        any other sheet is zoomed as the pixels it has. A sheet that holds a registration's
+        picture says in its caption that registrations are not written. Nothing is saved here:
         a tool returns the sheet, :meth:`show` saves it at once. ``RefusedError``
         ``BAD_ARGUMENT`` for no tiles.
         """
@@ -372,18 +373,18 @@ class Pictures:
         names = [str(label) for label in labels]
         made: list[sheets.Tile] = []
         sections: dict[str, None] = {}
-        proposed = False
+        unwritten = False
         for place, tile in enumerate(tiles):
             label = names[place] if place < len(names) else ""
             picture = as_picture(tile)
             if picture.number is None:
                 sections.update(dict.fromkeys(picture.sections))
-                proposed = proposed or picture.noted.get("registrations") == {}
+                unwritten = unwritten or picture.noted.get("registrations") == {}
             made.append(sheets.Tile(picture.image, picture.number, label))
         edge = int(long_edge) if long_edge else int(self._run.max_view_edge)
         heading = title or f"sheet of {len(made)} pictures"
-        if proposed:
-            heading += f"; proposals drawn as proposed, {NOT_WRITTEN}"
+        if unwritten:
+            heading += f"; registrations drawn as they would be written, {NOT_WRITTEN}"
         tiled = sheets.tile(made, edge, title=heading, columns=columns)
         said = f"{heading}: each picture scaled to {tiled.scale:.2f} of its size"
         if any(names):
@@ -394,7 +395,7 @@ class Pictures:
             mode=sheets.RENDERER,
             recipe=sheets.recipe(tiled) if all(t.number is not None for t in made) else None,
             caption=said,
-            noted={"registrations": {}} if proposed else {},
+            noted={"registrations": {}} if unwritten else {},
         )
 
     def labelled(
@@ -506,7 +507,7 @@ class Pictures:
 
         A picture drawn by the job (``section.overlay``, :meth:`positioning_picture`,
         :meth:`sheet`, :meth:`caption`) is saved with what it shows, as ``look`` saves its
-        own: its sections, its layers and frame for a placement picture, and for a proposal
+        own: its sections, its layers and frame for a placement picture, and for a registration
         no registration and a caption band saying it is NOT written. *caption* adds a
         caption band to each first; *sections* (filenames) says which sections a picture of
         your own shows. A picture that is saved already comes back as it is.
@@ -526,23 +527,23 @@ class Pictures:
             elif sections:
                 named = tuple(str(name) for name in sections)
                 picture = replace(picture, sections=named, mode=picture.mode or "script")
-            proposed = None if picture.recipe is None else picture.recipe.get("proposal")
-            if proposed and NOT_WRITTEN not in picture.caption:
-                picture = captioned(picture, PROPOSAL_CAPTION.format(what=proposed))
+            unwritten = None if picture.recipe is None else picture.recipe.get("unwritten")
+            if unwritten and NOT_WRITTEN not in picture.caption:
+                picture = captioned(picture, UNWRITTEN_CAPTION.format(what=unwritten))
             ready.append(picture)
         fresh = [picture for picture in ready if picture.number is None]
         if not fresh:
             return ready
-        proposals = [
-            held.recipe["proposal"]
+        registrations = [
+            held.recipe["unwritten"]
             for held in fresh
-            if held.recipe is not None and held.recipe.get("proposal")
+            if held.recipe is not None and held.recipe.get("unwritten")
         ]
         arguments: dict[str, Any] = {
             "sections": list(dict.fromkeys(name for held in fresh for name in held.sections))
         }
-        if proposals:
-            arguments["proposal"] = proposals[0]
+        if registrations:
+            arguments["unwritten"] = registrations[0]
         job, workspace = self._run.job, self._run.workspace
         with captured() as queued:
             with job.views.shown(SCRIPT_CALLER, atlas_of=lambda: workspace.atlas) as shown:
@@ -661,7 +662,7 @@ def _acronyms(atlas: Any, grouped: Any) -> dict[int, str]:
 
 def section_overlay(
     section: Any,
-    proposal: Proposal | None,
+    registration: Registration | None,
     resolution: int | None,
     *,
     image: str | None = None,
@@ -671,7 +672,7 @@ def section_overlay(
     acronyms: bool = True,
 ) -> Picture:
     """*section*'s own pixels, unwarped, with the atlas borders its registration (or
-    *proposal*) puts on them (``Section.overlay(space="section")``): the borders where
+    *registration*) puts on them (``Section.overlay(space="section")``): the borders where
     :func:`region_labels` groups meet and, with *acronyms*, each group's name.
     """
     import numpy as np
@@ -687,9 +688,9 @@ def section_overlay(
     height, width = raster.array.shape[:2]
     rows, cols = np.mgrid[0:height, 0:width].astype(np.float64)
     native = section.transform_points(
-        np.stack([cols, rows], axis=-1), src=raster, dst="native", proposal=proposal
+        np.stack([cols, rows], axis=-1), src=raster, dst="native", registration=registration
     )
-    plane = section.plane_of(proposal)
+    plane = section.plane_of(registration)
     labels = np.asarray(plane.sample(ANNOTATION, xy=native, order=0)).reshape(height, width)
     atlas = section.reach.run.workspace.atlas
 
@@ -712,12 +713,15 @@ def section_overlay(
         drawn_image, Frame(drawn_image.size)
     )
     said = f"{section.id}: the section as imaged, atlas borders through its registration"
-    if proposal is not None:
-        said = f"{section.id}: the section as imaged, atlas borders through a proposal, NOT written"
+    if registration is not None:
+        said = (
+            f"{section.id}: the section as imaged, atlas borders through a registration, "
+            f"{NOT_WRITTEN}"
+        )
     return Picture(
         caption(drawn_image, said),
         caption=said,
         sections=(section.id,),
         mode="section_space",
-        noted={"registrations": {}} if proposal is not None else {},
+        noted={"registrations": {}} if registration is not None else {},
     )

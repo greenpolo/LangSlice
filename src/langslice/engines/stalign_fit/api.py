@@ -14,8 +14,7 @@ from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.blocks import atlas_of, extra_tuple, point_pairs_refusal
 from langslice.engines.candidates import sections_of
-from langslice.job.masks import damage_zone
-from langslice.job.proposals import Failed, Proposals
+from langslice.job.registration import Failed, Registrations
 from langslice.job.section import Section
 
 FITS = ("warp", "both")
@@ -42,15 +41,15 @@ def stalign(
     fit: str = "warp",
     landmarks: Any = False,
     landmark_sd_um: float = 20.0,
-) -> Proposals:
-    """STalign's LDDMM on each section at its written placement, as deformation proposals not
+    damage: bool = True,
+) -> Registrations:
+    """STalign's LDDMM on each section at its written placement, as deformation registrations not
     written.
 
-    It is ``register(sections, method, fixed=section_image, moving=atlas_image, moving_mask=<the
-    section's damage left out>, initial_transform=<"current" on a bent section>,
-    preprocess=StalignPreprocessing().steps)`` with a ``LDDMMRegistration`` per section; call that
-    to change a stage (your own fixed image, ``StalignPreprocessing(slide=, tissue=)`` levels or
-    steps).
+    It is ``register(sections, method, fixed=section_image, moving=atlas_image,
+    initial_transform=<"current" on a bent section>, preprocess=StalignPreprocessing().steps)``
+    with a ``LDDMMRegistration`` per section; call that to change a stage (your own fixed image,
+    ``StalignPreprocessing(slide=, tissue=)`` levels or steps).
 
     - *section_image*, *atlas_image*: names, or images of your own as ``register`` takes them.
     - *extra_images*: further section images stacked on the fixed image as channels.
@@ -72,6 +71,7 @@ def stalign(
       the section's plane), or
       ``(section_xy, atlas_um, sd_um)`` with each pair's own ``sigmaP`` (``(n,)``), so a pair you
       are surer of pulls harder. A section the dict leaves out fits without landmarks.
+    - *damage*: as ``register``'s (the marked damage left out; False compares it).
 
     As many sections at once as the GPU has slots, one at a time without a GPU. A section that
     cannot be fitted is in ``.failed``.
@@ -141,15 +141,15 @@ def stalign(
             stalign_lddmm,
             fixed=[section_image, *extra] if extra else section_image,
             moving=atlas_image,
-            moving_mask=_undamaged,
             initial_transform=lambda section, _plane: "current" if section.deformation else None,
             preprocess=StalignPreprocessing().steps,
             at_once=parallel_fits(AUTO),
+            damage=damage,
         )
         if ready
-        else Proposals((), ())
+        else Registrations((), ())
     )
-    return Proposals(made.items, (*refused, *made.failed))
+    return Registrations(made, [*refused, *made.failed])
 
 
 def _refusal(section: Section, fit: str, landmarks: Any) -> RefusedError | None:
@@ -172,12 +172,6 @@ def _refusal(section: Section, fit: str, landmarks: Any) -> RefusedError | None:
             "or fit without landmarks",
         )
     return None
-
-
-def _undamaged(section: Section, _plane: SlicePlane) -> np.ndarray | None:
-    """The native plane's pixels outside the section's marked damage and its margin."""
-    zone = damage_zone(section)
-    return None if zone is None else ~zone
 
 
 def _own_pairs_refusal(section: Section, given: Any) -> RefusedError | None:
@@ -241,24 +235,27 @@ def stalign_plane(
     *,
     section_image: Any = "preprocessed",
     atlas_image: Any = "nissl",
-) -> Proposals:
-    """STalign's plane search for each section, as proposals not written.
+    damage: bool = True,
+) -> Registrations:
+    """STalign's plane search for each section, as registrations not written.
 
     Each section is registered in plane (Elastix's affine from its written placement) at STalign's
     27 candidate planes about its own (pitch and yaw -6, 0, 6 degrees; shifts -300, 0, 300 um;
     ``planes_near``), scored by ``matched_fraction``, and the best searched again on grids three
-    and nine times finer. Each proposal holds at its plane (``at_position_mm``, ``at_angles``):
+    and nine times finer. Each registration holds at its plane (``at_position_mm``, ``at_angles``):
     writing it moves the section there with its in-plane transform
-    (``section.placed_at(proposal.at_position_mm)`` writes the position alone). A plane at the
+    (``section.placed_at(registration.at_position_mm)`` writes the position alone). A plane at the
     grid's edge may lie beyond it: search again from there. Another method or score is
-    ``register(sections, method, at=planes_near).best_per_section(score)``. *section_image* and
+    ``register(sections, method, at=planes_near)`` with the best of each section's candidates by
+    ``score``. *section_image* and
     *atlas_image* are names or images of your own as ``register`` takes them (an atlas image of
     your own is a volume on the atlas grid or a callable ``f(section, plane)``, since each
-    candidate plane reads it again). A failed section is in ``.failed``.
+    candidate plane reads it again). *damage* is ``register``'s, for the fits and the score. A
+    failed section is in ``.failed``.
     """
-    from langslice.engines.stalign_fit.plane import plane_proposals
+    from langslice.engines.stalign_fit.plane import plane_registrations
 
-    return plane_proposals(sections_of(sections), section_image, atlas_image)
+    return plane_registrations(sections_of(sections), section_image, atlas_image, damage=damage)
 
 
 @plain_numbers
@@ -270,24 +267,27 @@ def stalign_3d(
     kernel_um: float = 500.0,
     displacement_um: float = 94.0,
     iterations: int = 2000,
-) -> Proposals:
+    damage: bool = True,
+) -> Registrations:
     """STalign's ``LDDMM_3D_to_slice`` on each section alone, from its written placement: the 3-D
     affine and 3-D warp of the atlas fitted together. Run :func:`stalign_plane` and write its
     plane first where the plane is unknown.
 
-    Each proposal is the fitted map read on the plane at the stack's angles through the tissue's
+    Each registration is the fitted map read on the plane at the stack's angles through the tissue's
     fitted centre, a deformation held there (``at_position_mm``, ``at_angles``) that moves the
     section to that position when written. ``meta["off_plane_um"]`` says how far the tissue lies
     off that plane (``median``, ``max``) and ``meta["own_angles"]`` the angles of the plane that
     fits it best. *section_image* is a name or an image of your own as ``register`` takes it,
     *atlas_image* a name or a volume of your own on the atlas grid. One section after another, on
-    the GPU when there is one; a section that cannot be fitted is in ``.failed``.
+    the GPU when there is one; a section that cannot be fitted is in ``.failed``. *damage* leaves
+    the section's marked damage and its margin, where its placement lays them, out of the fit;
+    False compares them too.
     """
     from langslice.engines.devices import AUTO
-    from langslice.engines.stalign_fit.slice3d import slice_proposals
+    from langslice.engines.stalign_fit.slice3d import slice_registrations
 
     held = sections_of(sections)
-    made, failed = slice_proposals(
+    made, failed = slice_registrations(
         held[0].context(),
         AUTO,
         [section.id for section in held],
@@ -296,8 +296,9 @@ def stalign_3d(
         kernel_um=kernel_um,
         displacement_um=displacement_um,
         iterations=iterations,
+        damage=damage,
     )
-    return Proposals(
+    return Registrations(
         tuple(made),
         tuple(Failed(name, None, None, refusal) for name, refusal in failed),
     )

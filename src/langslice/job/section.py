@@ -38,16 +38,14 @@ if TYPE_CHECKING:
     from langslice.core.stack.images import LayerRef
     from langslice.job.context import ToolContext
     from langslice.job.fixed_space import FixedSpace
-    from langslice.job.history import Registration
     from langslice.job.picture import Picture
-    from langslice.job.proposal import Proposal
+    from langslice.job.registration import Registration
     from langslice.job.run import Run
-    from langslice.job.writes import WriteResult
 
 
 GRIDS = ("file", "fixed")
 SCRIPT_METHOD = "script"
-"""The method a proposal records when :meth:`Section.proposal_from` is handed a script's own
+"""The method a registration records when :meth:`Section.registration_from` is handed a script's own
 ``Transform`` rather than a method's ``RegistrationResult``."""
 
 
@@ -225,10 +223,10 @@ class Section:
         and kind).
 
     The methods read the section as it stands when they are called. A result for the
-    section is a :class:`~langslice.job.proposal.Proposal`, which
-    ``job.write([proposal])`` writes (:meth:`placed_at`, :meth:`transform_from`,
+    section is a :class:`~langslice.job.registration.Registration`, which
+    ``job.write([registration])`` writes (:meth:`placed_at`, :meth:`transform_from`,
     :meth:`deformation_from`, :meth:`fit`); :meth:`overlay` draws the section as it
-    stands or with a proposal.
+    stands or with a registration.
     """
 
     id: str
@@ -340,8 +338,9 @@ class Section:
         whole section, or *box* ``(x0, y0, x1, y1)`` in fixed image pixels: at the fixed image
         grid's spacing, or *size* pixels on the long edge (on both with *square*, the short
         side padded, so the spaces of several sections stack into one batch).
-        ``space.mask(m)`` resamples a mask into it and ``space.proposal(affine=,
-        displacement_field=)`` turns your registration into a proposal of the section."""
+        ``space.mask(m)`` resamples a mask into it and ``space.registration(affine=,
+        displacement_field=)`` turns your affine and displacement field into a registration of
+        the section."""
         from langslice.job.fixed_space import make_fixed_space
 
         return make_fixed_space(
@@ -353,112 +352,6 @@ class Section:
             moving=moving,
             initial_transform=initial_transform,
         )
-
-    def tissue_mask(
-        self,
-        *,
-        image: str = "preprocessed",
-        images: Sequence[str] | None = None,
-        signal: Any = None,
-        grid: str | Image = "fixed",
-        soft: bool = False,
-        threshold: float = 0.5,
-        **settings: Any,
-    ) -> np.ndarray:
-        """Cut the section's tissue out of one of its images with LangSlice's tissue cut
-        (:func:`langslice.core.sections.tissue.tissue_alpha`), any of its settings changed.
-
-        *image* names the section image to cut (default ``"preprocessed"``, or any name
-        in :attr:`image_names`), or *images* several raw channels drawn together;
-        *signal* is a signal of your own instead, ``(H, W)`` on *grid*, 0 to 255, tissue
-        high (cell density, local contrast, a channel sum: anything that stands above its
-        ground), every pixel of it read as scanned: the floor is read over all of it and
-        every large piece above the floor is tissue, as on a brightfield slide. *grid*
-        picks the output grid: ``"fixed"`` (the oriented fixed image grid, default), ``"working"``
-        (the unoriented working grid), or an image of this section's (:meth:`raster`).
-        Returns a boolean mask thresholded at *threshold*, or ``float32`` weights in
-        ``[0, 1]`` when *soft* is True.
-
-        *settings* change the cut's settings by name
-        (:class:`~langslice.core.sections.tissue.TissueRules`: ``brightfield=False``,
-        ``floor_factor=1.2``, ``grain_fraction=0``, ``fill_holes=False``,
-        ``debris=False``, ``piece_fraction=0.001`` ...); ``RULES.settings()`` there lists
-        every one with its default. No setting fits every stain: when the cut misses
-        tissue, change one, or cut a *signal* of your own, or make the mask yourself
-        (scikit-image, scipy) and hand it on as ``SectionMask.from_array``.
-        """
-        from langslice.core.sections.images import image_plane
-        from langslice.core.sections.native import unorient
-        from langslice.core.sections.renders import render_slice
-        from langslice.core.sections.tissue import RULES, tissue_alpha, tissue_mask
-        from langslice.core.stack.record_store import FIT_LONG_EDGE
-
-        record = self._record()
-        workspace = self._at.run.workspace
-        known = self.image_names
-        names = [str(name) for name in images] if images is not None else [str(image)]
-        unknown = [name for name in names if name not in known]
-        if unknown:
-            raise RefusedError(
-                RefusalCode.NOT_FOUND,
-                f"{record.id} has no section image {', '.join(map(repr, unknown))}; "
-                f"its images: {', '.join(known)}",
-            )
-        if (
-            isinstance(threshold, bool)
-            or not isinstance(threshold, (int, float))
-            or not np.isfinite(threshold)
-        ):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                f"threshold must be a finite number; got {threshold!r}",
-            )
-        try:
-            rules = RULES.with_settings(**settings)
-        except (TypeError, ValueError) as exc:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
-        look: Any = {"image": names[0]} if images is None else {"overlay": names}
-        if grid == "fixed":
-            size = self.fixed_size
-        elif grid == "working":
-            plane = image_plane(workspace, record, names[0])
-            size = (int(plane.shape[1]), int(plane.shape[0]))
-        elif isinstance(grid, Image):
-            size = (int(grid.shape[1]), int(grid.shape[0]))
-        else:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                f"grid is 'fixed', 'working' or an image of the section's; got {grid!r}",
-            )
-        if signal is not None:
-            values = np.asarray(signal, dtype=np.float32)
-            if values.shape != (size[1], size[0]):
-                raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
-                    f"signal is {values.shape} on a grid of {(size[1], size[0])} (rows, cols)",
-                )
-            alpha = tissue_mask(
-                np.clip(np.nan_to_num(values), 0.0, 255.0),
-                rules.segmentation,
-                scanned=np.ones(values.shape, dtype=bool),
-                rules=rules,
-            )
-        else:
-            if grid == "fixed":
-                pil_image = render_slice(workspace, record, long_edge=FIT_LONG_EDGE, look=look)
-            elif grid == "working" and images is None:
-                pil_image = PIL.Image.fromarray(image_plane(workspace, record, names[0]))
-            else:
-                oriented = isinstance(grid, Image) and self._is_oriented(grid)
-                pil_image = render_slice(workspace, record, long_edge=max(size), look=look)
-                if not oriented:
-                    pil_image = unorient(pil_image, int(record.rotation_deg), bool(record.flip))
-            if pil_image.size != size:
-                pil_image = pil_image.resize(size, PIL.Image.Resampling.BILINEAR)
-            alpha = tissue_alpha(pil_image, rules)
-        if soft:
-            return np.asarray(alpha, dtype=np.float32)
-        return np.asarray(alpha >= float(threshold), dtype=bool)
 
     @plain_numbers
     def raster(
@@ -602,21 +495,6 @@ class Section:
         )
         return placed.with_array(array)
 
-    def _is_oriented(self, grid: Image) -> bool:
-        """Whether *grid*, an image of the section's, holds its pixels turned and flipped as
-        the section's orientation sets them."""
-        record = self._record()
-        width, height = int(grid.shape[1]), int(grid.shape[0])
-        placed = section_grid(
-            (width, height),
-            self.fixed_size,
-            int(record.rotation_deg),
-            bool(record.flip),
-            oriented=True,
-            spacing_mm=self.spacing_mm,
-        )
-        return bool(np.allclose(placed.affine, grid.affine))
-
     def _to_fit(self, grid: Image) -> np.ndarray:
         """3x3: pixel centres ``[x, y, 1]`` of *grid* (an image of the section's) to fixed image
         grid pixel centres."""
@@ -633,7 +511,7 @@ class Section:
         *,
         src: CoordinateSpace | str | Image,
         dst: CoordinateSpace | str | Image,
-        proposal: Proposal | None = None,
+        registration: Registration | None = None,
     ) -> np.ndarray:
         """Points *xy* (``(..., 2)`` ``[x, y]`` pixels, or ``(..., 3)`` atlas micrometres
         for ``atlas_um``) transformed from coordinate space *src* to *dst*: the one route
@@ -642,8 +520,8 @@ class Section:
         any image of the section's (:meth:`raster`).
 
         Between a section space and the atlas the points go through the section's current
-        registration, its deformation included, or through *proposal* when given (at its
-        candidate plane, if it has one). From the atlas back to the section a proposal
+        registration, its deformation included, or through *registration* when given (at its
+        candidate plane, if it has one). From the atlas back to the section a registration
         that holds a deformation is refused (``PRECONDITION``): its inverse is not worked
         out; the section's own registration is inverted, deformation and all. Points off
         the atlas volume come back NaN in ``atlas_um``; atlas points are projected onto
@@ -664,7 +542,7 @@ class Section:
                 self._grid(source).affine
             )
             return route.transform_points(points)
-        to_native, plane, volume = self._to_atlas(proposal)
+        to_native, plane, volume = self._to_atlas(registration)
         if _is_atlas(source):
             native = points if source == CoordinateSpace.NATIVE else plane.physical_to_index(points)
         else:
@@ -677,7 +555,7 @@ class Section:
             um = plane.index_to_physical(native)
             um[~volume.contains(um)] = np.nan
             return um
-        back = self._inverse(to_native, proposal)
+        back = self._inverse(to_native, registration)
         return (AffineTransform(self._grid(target).affine).inverse() @ back).transform_points(
             native
         )
@@ -737,47 +615,49 @@ class Section:
             ) from exc
         return frame, frame.to_native(warp)
 
-    def _to_atlas(self, proposal: Proposal | None) -> tuple[Transform, Image, Image]:
+    def _to_atlas(self, registration: Registration | None) -> tuple[Transform, Image, Image]:
         """The transform from section millimetres to the native plane, the plane in um, the grid."""
         from langslice.core.maps.section_maps import volume_grid
         from langslice.core.space import atlas_space_context
 
-        if proposal is None:
+        if registration is None:
             frame, to_native = self._placed()
             return to_native, frame.plane, frame.volume
         to_px = 1.0 / self.spacing_mm
         to_fit = AffineTransform(np.diag([to_px, to_px, 1.0]))
-        if proposal.stored.warp is None:
-            to_native: Transform = AffineTransform(np.vstack([proposal.matrix, [0.0, 0.0, 1.0]]))
+        if registration.full_map is None:
+            to_native: Transform = AffineTransform(
+                np.vstack([registration.matrix, [0.0, 0.0, 1.0]])
+            )
         else:
-            native = np.asarray(proposal.map, dtype=np.float64)
+            native = np.asarray(registration.map, dtype=np.float64)
             grid = Image.grid(native.shape[:2], np.eye(3))
             to_native = DisplacementField(grid.with_array(native - grid.index_grid()))
         to_native = to_native @ to_fit
-        planes = self.plane_of(proposal)
+        planes = self.plane_of(registration)
         to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
         plane = Image.grid(planes.grid_shape, homogeneous(to_um[:, :2], to_um[:, 2]))
         context = atlas_space_context(self._at.run.workspace.atlas)
         return to_native, plane, volume_grid(context.shape, context.resolution_um)
 
-    def _inverse(self, to_native: Transform, proposal: Proposal | None) -> Transform:
-        """*to_native*'s inverse: ``PRECONDITION`` for a proposal's deformation."""
+    def _inverse(self, to_native: Transform, registration: Registration | None) -> Transform:
+        """*to_native*'s inverse: ``PRECONDITION`` for a registration's deformation."""
         from langslice.job.refusal import PUT_BACK
 
         try:
             return to_native.inverse()
         except ValueError as exc:
-            if proposal is not None:
+            if registration is not None:
                 raise RefusedError(
                     RefusalCode.PRECONDITION,
-                    "a proposal's deformation is not inverted: carry the points from the "
-                    "section to the atlas, or write the proposal and map with the section's own",
+                    "a registration's displacement field is not inverted: carry the points from "
+                    "the section to the atlas, or write it and map with the section's own",
                 ) from exc
             raise RefusedError(RefusalCode.IO_ERROR, f"{self.id}: {exc} {PUT_BACK}") from exc
 
     @property
     def reach(self) -> Reach:
-        """What the section's proposals read the job through."""
+        """What the section's registrations read the job through."""
         return self._at
 
     def context(self) -> ToolContext:
@@ -786,15 +666,19 @@ class Section:
 
         return ToolContext(self._at.run, self._at.call.id)
 
-    def plane_of(self, proposal: Proposal | None = None) -> AtlasPlanes:
-        """The atlas plane the section lies on: its own, or *proposal*'s
-        candidate plane (or proposed position) when it has one."""
-        if proposal is None or (proposal.plane_mm is None and proposal.at_angles is None):
+    def plane_of(self, registration: Registration | None = None) -> AtlasPlanes:
+        """The atlas plane the section lies on: its own, or *registration*'s
+        candidate plane (or the position it gives) when it has one."""
+        if registration is None or (
+            registration.plane_mm is None and registration.at_angles is None
+        ):
             return self.plane
         record = self._record()
-        position = record.position_mm if proposal.plane_mm is None else proposal.plane_mm
+        position = record.position_mm if registration.plane_mm is None else registration.plane_mm
         pitch, yaw = (
-            (record.pitch_deg, record.yaw_deg) if proposal.at_angles is None else proposal.at_angles
+            (record.pitch_deg, record.yaw_deg)
+            if registration.at_angles is None
+            else registration.at_angles
         )
         return AtlasPlanes.at(
             self._at.run.workspace.atlas, self._at.run.state.plane, position, pitch, yaw
@@ -812,7 +696,7 @@ class Section:
     @property
     def digest(self) -> str:
         """The digest of the section as it stands now (placement, images, damage marks,
-        deformation): a proposal made from what was read now (``transform_from(...,
+        deformation): a registration made from what was read now (``transform_from(...,
         digest=)``, ``deformation_from(..., digest=)``) is refused by a write once the section
         has changed since."""
         from langslice.job.stale import section_inputs
@@ -834,8 +718,9 @@ class Section:
 
         *matrix* is a candidate placement: the 2x3 (or 3x3) map from fixed image grid pixels to
         native
-        pixels, the form ``transform_from`` takes and :attr:`Proposal.matrix
-        <langslice.job.proposal.Proposal.matrix>` gives. Without it, *warp* ``"applied"`` (the
+        pixels, the form ``transform_from`` takes and :attr:`Registration.matrix
+        <langslice.job.registration.Registration.matrix>` gives. Without it, *warp* ``"applied"``
+        (the
         default) is the section's registration, its deformation included; ``"linear"`` its
         linear placement alone (:attr:`fixed_to_moving`). *stride* takes every *stride*-th row and
         column (``>= 1``).
@@ -926,35 +811,34 @@ class Section:
         regions: RegionSet,
         *,
         tissue: Any,
-        proposal: Proposal | None = None,
+        registration: Registration | None = None,
     ) -> list[Any]:
         """How much of each region's footprint on this section lies on its
         tissue (:func:`langslice.job.masks.region_coverage`: area mm2 and
         covered share per entry of *regions*, through the registration or
-        *proposal*; *tissue* the caller's tissue, a ``SectionMask`` or a
+        *registration*; *tissue* the caller's tissue, a ``SectionMask`` or a
         fixed image grid array). A region with little tissue under it is either lost tissue
         (``mark_damage``) or a region the plane or fit placed wrong: look at the picture
         first."""
         from langslice.job.masks import region_coverage
 
-        return list(region_coverage(self, regions, tissue=tissue, proposal=proposal))
+        return list(region_coverage(self, regions, tissue=tissue, registration=registration))
 
     def pieces_deformation(
         self,
         moves: Sequence[tuple[Any, Any]],
         *,
-        power: float = 2.0,
-        soften_px: float = 1.0,
         note: str = "",
-    ) -> Proposal:
+    ) -> Registration:
         """A deformation carrying each tissue piece by its own map, the ground
-        between blended (:func:`langslice.job.masks.pieces_deformation`):
-        *moves* pairs each piece (``SectionMask.pieces(section)`` or a
+        between carried by a flow that never folds
+        (:func:`langslice.job.masks.pieces_deformation`):
+        *moves* pairs each piece (``SectionMask.pieces(section, tissue)`` or a
         fixed image grid array) with its fixed image grid to native map (a 2x3 matrix or an
-        ``(H, W, 2)`` map). A proposal, not written."""
+        ``(H, W, 2)`` map). A registration, not written."""
         from langslice.job.masks import pieces_deformation
 
-        return pieces_deformation(self, list(moves), power=power, soften_px=soften_px, note=note)
+        return pieces_deformation(self, list(moves), note=note)
 
     def region_at(
         self,
@@ -981,43 +865,16 @@ class Section:
                 out.append({"id": int(value), "acronym": None, "name": None})
         return out
 
-    @property
-    def history(self) -> tuple[Registration, ...]:
-        """The registrations written to the section, oldest first
-        (:class:`~langslice.job.history.Registration`; ``held`` marks the
-        one it holds). ``job.write([section.history[n]])`` puts one back."""
-        from langslice.job.changing.registrations import listing
-
-        return listing(self._at.run.job, self.id)
-
-    def undo(self) -> WriteResult:
-        """Put back the registration listed before the one the section holds in its
-        :attr:`history`, as one write that touches no other section; refused ``NOT_FOUND``
-        when it holds the first. The history lists each distinct registration once, in the
-        order first written, so a section written back to an earlier registration steps
-        from that one.
-        """
-        from langslice.job.history import previous
-
-        entry = previous(self.history)
-        if entry is None:
-            raise RefusedError(
-                RefusalCode.NOT_FOUND,
-                f"{self.id} holds the first registration of its history: none is listed "
-                "before it; job.write([section.history[n]]) puts any entry back",
-            )
-        return self.context().writes.write([entry])
-
     @plain_numbers
-    def placed_at(self, position_mm: float, *, digest: str | None = None) -> Proposal:
+    def placed_at(self, position_mm: float, *, digest: str | None = None) -> Registration:
         """The section at *position_mm* (atlas millimetres along the slicing
-        axis), as a proposal: ``job.write`` moves it there (clamped into the
+        axis), as a registration: ``job.write`` moves it there (clamped into the
         atlas range and reported) and puts the stack in the order of the
         positions. *digest* is the section as an answer computed earlier read
         it (default: as it stands now)."""
-        from langslice.job.proposal import position_proposal
+        from langslice.job.registration import position_registration
 
-        made = position_proposal(self._at, self._record(), position_mm)
+        made = position_registration(self._at, self._record(), position_mm)
         return made if digest is None else replace(made, digest=str(digest))
 
     def _fit_grid_image(self) -> np.ndarray:
@@ -1045,8 +902,8 @@ class Section:
         position_mm: float | None = None,
         angles: tuple[float, float] | None = None,
         note: str = "",
-    ) -> Proposal:
-        """A first in-plane transform from the section's shape, as a proposal not written:
+    ) -> Registration:
+        """A first in-plane transform from the section's shape, as a registration not written:
         the section's centre on the centre of *regions* on the section's atlas plane (a
         ``RegionSet``, region names, or None for the whole brain), its size matched to
         theirs by spread, or held at *size* times its physical size when given
@@ -1058,7 +915,7 @@ class Section:
         ``SectionMask`` or a fixed image grid array); without it no tissue is cut and the shape is
         the preprocessed image's own, its brightness over its ground (inverted on a white
         slide). *position_mm* and *angles* match it to the atlas at that candidate plane
-        instead of the section's own: the proposal holds there (``proposal.at``).
+        instead of the section's own: the registration holds there (``registration.at``).
         """
         from langslice.job.masks import as_section_mask
 
@@ -1123,11 +980,11 @@ class Section:
         rotate_deg: float = 0.0,
         scale: float | Sequence[float] = 1.0,
         shear: float = 0.0,
-        initial_transform: str | Proposal = "current",
+        initial_transform: str | Registration = "current",
         note: str = "",
-    ) -> Proposal:
-        """The section's in-plane transform moved by affine parameters in plain units, as a proposal
-        not written.
+    ) -> Registration:
+        """The section's in-plane transform moved by affine parameters in plain units, as a
+        registration not written.
 
         *shift_mm* ``(x, y)`` moves the section right and down in millimetres of tissue,
         *rotate_deg* turns it counter-clockwise on screen, *scale* is one factor or
@@ -1135,24 +992,24 @@ class Section:
         shifts each row by a tenth of its distance below the centre); rotation, scale and
         shear are about the section's centre. *initial_transform* is what they move: ``"current"``
         (the written transform, the identity when there is none), ``"identity"`` (the
-        parameters are the whole transform) or an unwritten transform proposal, so adjustments
-        chain without writing. ``BAD_ARGUMENT`` for an initial transform that holds no transform, or
-        a deformation.
+        parameters are the whole transform) or an unwritten registration holding a transform, so
+        adjustments chain without writing. ``BAD_ARGUMENT`` for an initial transform that holds no
+        transform, or a deformation.
         """
         from langslice.core.geometry.affine import (
             denormalized_affine,
             normalized_affine,
             physical_affine_matrix,
         )
-        from langslice.job.proposal import Proposal as Made
+        from langslice.job.registration import Registration as Made
 
         record = self._record()
         if isinstance(initial_transform, Made):
             held = initial_transform.transform
-            if initial_transform.stored.warp is not None or held is None or held.params is None:
+            if initial_transform.full_map is not None or held is None or held.params is None:
                 raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
-                    "initial_transform is a transform proposal; this one holds no transform",
+                    "initial_transform is a registration holding a transform; this one holds none",
                 )
             base = [float(v) for v in held.params]
         elif initial_transform == "identity" or (
@@ -1164,7 +1021,7 @@ class Section:
         else:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
-                "initial_transform is 'current', 'identity' or a transform proposal; "
+                "initial_transform is 'current', 'identity' or a registration holding a transform; "
                 f"got {initial_transform!r}",
             )
         scales = (float(scale), float(scale)) if isinstance(scale, (int, float)) else tuple(scale)
@@ -1229,11 +1086,12 @@ class Section:
         points) to atlas micrometres: the initial transform of a registration. At *plane*
         (a :class:`~langslice.core.atlas.planes.SlicePlane`; the section's own by default)
         with its written in-plane transform (the identity before it has one), or
-        *initial_transform*: a transform proposal of the section or a 2x3 / 3x3 map from fixed image
-        grid pixels to native atlas pixels. *deformation* adds the deformation the section holds
-        (its own plane only). ``PRECONDITION`` when the section cannot be placed there.
+        *initial_transform*: a registration of the section holding a transform, or a 2x3 / 3x3
+        map from fixed image grid pixels to native atlas pixels. *deformation* adds the
+        deformation the section holds (its own plane only). ``PRECONDITION`` when the section
+        cannot be placed there.
         """
-        from langslice.job.proposal import Proposal, placement_matrix
+        from langslice.job.registration import Registration, placement_matrix
 
         record = self._record()
         here = self.slice_plane if plane is None else plane
@@ -1252,17 +1110,17 @@ class Section:
             held = record.transform
             params = list(IDENTITY_PARAMS) if held is None else [float(v) for v in held.params]
         else:
-            proposal = (
+            registration = (
                 initial_transform
-                if isinstance(initial_transform, Proposal)
+                if isinstance(initial_transform, Registration)
                 else self.transform_from(initial_transform)
             )
-            if proposal.id != self.id or proposal.stored.transform is None:
+            if registration.id != self.id or registration.transform is None:
                 raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
-                    f"initial_transform is a transform proposal of {self.id}",
+                    f"initial_transform is a registration of {self.id} holding a transform",
                 )
-            params = [float(v) for v in proposal.stored.transform.params]
+            params = [float(v) for v in registration.transform.params]
         matrix = placement_matrix(
             self._at,
             record,
@@ -1275,7 +1133,7 @@ class Section:
     def _planes(self, plane: SlicePlane) -> AtlasPlanes:
         return plane.on(self._at.run.workspace.atlas, self._at.run.state.plane)
 
-    def proposal_from(
+    def registration_from(
         self,
         result: RegistrationResult | Transform,
         plane: SlicePlane | None = None,
@@ -1284,22 +1142,24 @@ class Section:
         record: Mapping[str, Any] | None = None,
         digest: str | None = None,
         taper: Any = None,
-    ) -> Proposal:
+    ) -> Registration:
         """A registration's *result* (its transform from the section's millimetres to
         atlas micrometres at *plane*, the section's own by default), or such a ``Transform``
-        of your own (recorded as method ``script``), as a proposal for the
+        of your own (recorded as method ``script``), as a registration for the
         section, not written: an affine as the in-plane transform, anything else as the
         deformation over the section's fixed image grid, held at *plane* when one is given
-        (:meth:`Proposal.at`). Its record keeps the method, its version, runtime and
-        parameters, and *record* (what the caller wants kept of how it ran). *digest* is
-        the section's as the registration read it (now by default). *taper* (a
+        (:meth:`Registration.at`). Its record keeps the method, its version, runtime and
+        parameters (an affine's plain ones alone), and *record* (what the caller wants kept of
+        how it ran). *digest* is the section's as the registration read it (now by default).
+        *taper* (a
         ``SectionMask`` of the section or fixed image grid weights, ``SectionMask.taper``) weighs
         the deformation the method added over its initial transform: 1 keeps it, 0 keeps
         the transform before it (an affine ``LDDMMRegistration(refit_affine=True)`` refitted
         stays; ``BAD_ARGUMENT`` for an affine result).
         """
         from langslice.core.geometry.registration import RegistrationResult, collapsed
-        from langslice.job.proposal import map_proposal, matrix_proposal
+        from langslice.core.stack.affine import plain_parameters
+        from langslice.job.registration import map_registration, matrix_registration
 
         if isinstance(result, Transform):
             result = RegistrationResult(result, method=SCRIPT_METHOD)
@@ -1328,7 +1188,7 @@ class Section:
         if affine is not None:
             to_index = AffineTransform(native.affine).inverse().matrix
             fit_matrix = to_index @ affine.matrix @ np.diag([step, step, 1.0])
-            return matrix_proposal(
+            return matrix_registration(
                 self._at,
                 held,
                 fit_matrix,
@@ -1336,12 +1196,12 @@ class Section:
                 digest=digest,
                 position_mm=None if own else here.position_mm,
                 angles=None if own else here.angles,
-                fit={**kept, "parameters": dict(result.parameters)},
+                fit={**kept, "parameters": plain_parameters(result.parameters)},
             )
         width, height = self.fixed_size
         fit = Image.grid((height, width), np.diag([step, step, 1.0]))
         points = _tapered(result.transform, fit, _taper_weights(taper, self))
-        return map_proposal(
+        return map_registration(
             self._at,
             held,
             native.physical_to_index(points),
@@ -1366,10 +1226,10 @@ class Section:
         digest: str | None = None,
         position_mm: float | None = None,
         angles: Sequence[float] | None = None,
-    ) -> Proposal:
-        """A method's linear result as a proposal for the section's in-plane transform, not
+    ) -> Registration:
+        """A method's linear result as a registration for the section's in-plane transform, not
         written. With *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the *matrix*
-        holds at that candidate plane (the proposal is held there; write the plane with
+        holds at that candidate plane (the registration is held there; write the plane with
         ``placed_at`` and ``job.write(..., angles=)``).
 
         *matrix* is the 2x3 (or 3x3) map from section pixels to native atlas pixels
@@ -1381,11 +1241,11 @@ class Section:
         its orientation sets it (what ``read_registration`` gives). *images* names the
         section images the method read, recorded with the transform so a later step can tell
         what the placement was fitted on. *digest* is the section's :attr:`digest` read before
-        the answer was computed; without it the proposal takes the section as it stands
+        the answer was computed; without it the registration takes the section as it stands
         now. ``BAD_ARGUMENT`` for a degenerate map, an invalid *from_grid*, or both or
         neither of *matrix* and *params*.
         """
-        from langslice.job.proposal import matrix_proposal, params_proposal
+        from langslice.job.registration import matrix_registration, params_registration
 
         if (matrix is None) == (params is None):
             raise RefusedError(
@@ -1399,7 +1259,7 @@ class Section:
                     RefusalCode.BAD_ARGUMENT,
                     "from_grid applies to matrix, not params",
                 )
-            return params_proposal(
+            return params_registration(
                 self._at, record, params, note=note, images=images, digest=digest
             )
         fit_matrix = matrix
@@ -1426,7 +1286,7 @@ class Section:
                     RefusalCode.BAD_ARGUMENT,
                     f"from_grid is 'fixed' or an image of the section's; got {from_grid!r}",
                 )
-        return matrix_proposal(
+        return matrix_registration(
             self._at,
             record,
             fit_matrix,
@@ -1454,8 +1314,8 @@ class Section:
         position_mm: float | None = None,
         angles: Sequence[float] | None = None,
         unfold: bool = False,
-    ) -> Proposal:
-        """A method's deformable result as a proposal for the section's deformation, not
+    ) -> Registration:
+        """A method's deformable result as a registration for the section's deformation, not
         written.
 
         *native_xy* is a float ``(H, W, 2)`` array giving, for each pixel centre ``(x, y)``
@@ -1479,12 +1339,12 @@ class Section:
         ``(H, W)`` array in [0, 1] (resampled to the fixed image grid when it matches *native_xy*'s
         shape); None when it estimated none. *provenance*: JSON values added to the record's
         provenance (the ``inputs`` and ``estimated`` blocks of a fit). *digest* is the
-        section's :attr:`digest` as the map's computation read it; without it the proposal
+        section's :attr:`digest` as the map's computation read it; without it the registration
         takes the section as it stands now.
 
         With *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the map is on that
         candidate plane (its native atlas pixels are that plane's, the section's in-plane
-        transform kept, *initial_transform* ``linear``): the proposal holds there and moves the
+        transform kept, *initial_transform* ``linear``): the registration holds there and moves the
         section to *position_mm* when written; the stack's angles are written with
         ``job.write(..., angles=)``, and the deformation is written only if the section
         then sits at that plane (``STALE_INPUT`` otherwise). ``BAD_ARGUMENT`` for an array
@@ -1496,7 +1356,7 @@ class Section:
         median (:func:`~langslice.core.geometry.unfolding.unfold`); without it a folding map is
         kept as it is, its folds in the record's diagnostics.
         """
-        from langslice.job.proposal import map_proposal
+        from langslice.job.registration import map_registration
 
         record = self._record()
         mapped_xy = native_xy
@@ -1512,7 +1372,7 @@ class Section:
                 xs, ys = np.meshgrid(np.arange(width, dtype=np.float64), np.arange(height))
                 grid = np.stack([xs, ys, np.ones_like(xs)], axis=-1)
                 mapped_xy, _sigma = unfold_points(held, grid @ np.asarray(self.fixed_to_moving).T)
-        return map_proposal(
+        return map_registration(
             self._at,
             record,
             mapped_xy,
@@ -1592,7 +1452,7 @@ class Section:
 
     def overlay(
         self,
-        proposal: Proposal | None = None,
+        registration: Registration | None = None,
         *,
         resolution: int | None = None,
         space: str = "atlas",
@@ -1600,7 +1460,7 @@ class Section:
         regions: Any = None,
         **look: Any,
     ) -> Picture:
-        """The section with the atlas borders on it, as it stands, or with *proposal*
+        """The section with the atlas borders on it, as it stands, or with *registration*
         applied and not written: its position or candidate plane, its transform, or its
         deformation on the section's current placement. *resolution* is the picture's long
         edge (None: the job's level).
@@ -1614,7 +1474,7 @@ class Section:
         how fine the regions are). *acronyms* writes each region's name in it; *regions*
         (a ``RegionSet`` or names) names and borders those regions only. Nothing is saved
         or written here: a tool returns the picture, ``job.pictures.show`` saves it at
-        once (saying in a caption band that a proposal is not written), and
+        once (saying in a caption band that a registration is not written), and
         ``job.pictures.sheet`` tiles several candidates into one first.
         """
         from langslice.job.pictures import (
@@ -1634,7 +1494,7 @@ class Section:
                 )
             return section_overlay(
                 self,
-                proposal,
+                registration,
                 resolution,
                 image=look.get("image"),
                 images=look.get("images"),
@@ -1646,7 +1506,7 @@ class Section:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, f"space is atlas or section; got {space!r}"
             )
-        picture = overlay_picture(self._at, self.id, proposal, resolution, look)
+        picture = overlay_picture(self._at, self.id, registration, resolution, look)
         if not acronyms and regions is None:
             return picture
         return Pictures(self._at).labelled(

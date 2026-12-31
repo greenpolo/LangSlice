@@ -1,5 +1,5 @@
 """Library code (``engines``, ``core``) saves a section only through ``Job.set_section``: it never
-calls the store's ``commit`` or ``amend`` itself, so every save it makes goes under the folder's
+calls the store's ``commit`` itself, so every save it makes goes under the folder's
 lock, after a sync, with its numbers checked finite."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "langslice"
 LIBRARY = ("engines", "core")
-STORE_CALLS = {"commit", "amend"}
+STORE_CALLS = {"commit"}
 
 
 def store_calls(path: Path) -> list[str]:

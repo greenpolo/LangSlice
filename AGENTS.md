@@ -24,7 +24,7 @@ names).
 | Package | Role |
 |---|---|
 | `core/` | the science and the stack's shapes: `stack/` (the stack, its sections and the stored deformation records), `geometry/` (images, transforms, fields, the arithmetic of fits), `atlas/`, section files and renders, pictures, maps; `refusal.py` |
-| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `exchange`, `ToolContext` |
+| `job/` | the `Job` and its folder: state, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration`, writes, `exchange`, `ToolContext` |
 | `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`lddmm/`, `stackfit/`, `deepslice_fit/`, `spomialign_fit/`, `stalign_fit/`, `emlddmm_fit/`, each named apart from its call); what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
 | `verbs/` | every agent tool, one module each (`<tool>_tool` over a `Run`); the run's tools built over its job (`build.py`, `jobs.py`), the call pipeline (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `open_job`, `create_job`) |
 | `mcp/`, `agent/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent and the LangSlice window |
@@ -61,12 +61,15 @@ installation.
 - A tool is one row of `job/settings/tool_table.py`; every run has every tool.
   There is no text macro language and no `tool:option` switch.
 - A script (`job.context`) reads the job through `ctx.atlas`, `ctx.sections` and
-  `ctx.section(name)`, makes changes as `Proposal`s (from a section, or
+  `ctx.section(name)`, makes changes as `Registration`s (from a section, or
   `ctx.exchange` for files made elsewhere) and writes job state only through
   `ctx.writes`.
-- Every write appends a line to the history of each section it changed
-  and checkpoints `state.json`. `registration.json`,
-  pictures and maps are derived from it and never read back.
+- A write sets the state's fields and saves `state.json` once, as the
+  outermost `Job.writing` block ends; there is no history or undo.
+  `registration.json` (written at submit and by `export_maps`), pictures and
+  maps are derived from it and never read back. A write that replaces a
+  section's deformation deletes the replaced record unless a review snapshot
+  names it; opening a job folder deletes nothing.
 - A refusal is `RefusedError(code, message, **facts)` with one of the ten
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
   says what to do next.
@@ -80,8 +83,12 @@ installation.
   when it is added (`job/converting.py`), and everything after reads that file.
 - Pictures are drawn from layers (`core/pictures/canvas.py` `PlacementLayers`,
   `placement_layers`) and every picture's pixels are placed through one
-  `Frame` (`core/pictures/frame.py`); `core/sections/tissue.py` is the one tissue
-  mask. The core returns a picture, never encodes one; the doors package it.
+  `Frame` (`core/pictures/frame.py`). The core returns a picture, never encodes
+  one; the doors package it.
+- LangSlice makes no tissue mask: a fit, search or start compares a mask only
+  where the caller passes one (`SectionMask`, or any bool or 0..1 array on the
+  section's fixed image grid), and only a method that needs one itself (the
+  EM weights of LDDMM) builds its own.
 - Judge image output by looking at it: open the raw output, describe what is
   anatomically right and wrong, and report a disagreement between the picture
   and a metric as a finding. Metrics are secondary diagnostics.
@@ -92,7 +99,7 @@ installation.
   image space, transform, affine, displacement field, initial transform,
   resample, warp, metric, label image, Jacobian determinant, folding. A name
   is never coined where the field has one; a LangSlice-only idea (a section's
-  placement, a proposal) gets a plain name that says what it is.
+  placement) gets a plain name that says what it is.
 - New code follows `STYLE.md`. ruff (100 columns), basedpyright (standard mode)
   and import-linter run with no baseline: a finding is fixed in the code, never
   waived and never answered with a new lint rule where the design is what is

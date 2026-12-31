@@ -68,8 +68,9 @@ def test_tissue_seen_background_and_unobserved_split_the_section() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         edge = SectionMask.unobserved(section, edge_um=100.0)
-        seen = SectionMask.seen_background(section, edge_um=100.0)
-        tissue = SectionMask.tissue(section)
+        grey = section.image("preprocessed").array
+        tissue = SectionMask.from_array(section, grey < 200.0)
+        seen = SectionMask.seen_background(section, tissue, edge_um=100.0)
         assert edge.inside[0].all() and not edge.inside[edge.shape[0] // 2].all()
         assert tissue.inside.any() and seen.inside.any()
         assert not (seen.inside & edge.inside).any()
@@ -83,7 +84,6 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         linear = job.section(SECTION).affine
-        steps = len(job.section(SECTION).history)
         assert job.write(list(engines.stalign(job.section(SECTION), iterations=10))).ok
         warp = job.section(SECTION).deformation
         assert warp is not None
@@ -92,10 +92,9 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
         assert settings["engine"] == "LDDMMRegistration" and "STalign" in settings["version"]
         assert "SlideTissueLevels" in settings["preprocess"]
         assert job.section(SECTION).affine == linear
-        assert len(job.section(SECTION).history) == steps + 1
         made = elastix(job.section(SECTION))
         assert len(made) == 1 and not made.failed
-        assert len(job.section(SECTION).history) == steps + 1
+        assert job.section(SECTION).deformation == warp
         assert job.section(SECTION).affine == linear
 
 

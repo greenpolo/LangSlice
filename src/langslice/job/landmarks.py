@@ -622,11 +622,10 @@ def set_landmarks(
         list(zip(labels, placed, strict=True)),
     )
     current = Landmarks(next_id=next_id, pairs=tuple(by_id.values()))
-    before = job.snapshot()
     written = bool(pairs or delete) and record.landmarks != current
     if written:
         record.landmarks = current
-        job.commit(before)
+        job.commit()
     return LandmarksEdited(
         section=record.id,
         written=written,

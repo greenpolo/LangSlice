@@ -1,6 +1,6 @@
 """Files exchanged with engines and programs outside LangSlice (``ctx.exchange``): what an
 engine outside LangSlice registers, its answer read back (a transform file, a
-displacement field) as a map or a proposal, and a registration file made elsewhere
+displacement field) as a map or a registration, and a registration file made elsewhere
 (QuickNII, VisuAlign, DeepSlice, a LangSlice ``registration.json``). Nothing here
 writes the job.
 """
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.proposal import Proposal, is_invertible, matrix_proposal
+from langslice.job.registration import Registration, is_invertible, matrix_registration
 from langslice.job.section import Reach, Section, linear_frame
 
 if TYPE_CHECKING:
@@ -189,10 +189,10 @@ class Exchange:
         atlas: str = "placed",
         spacing: float = 1.0,
         note: str = "",
-    ) -> Proposal:
+    ) -> Registration:
         """An outside engine's affine (a transform file such as ANTs'
         ``0GenericAffine.mat``, or a ``SimpleITK`` transform; *fixed*, *atlas* and
-        *spacing* as :meth:`map_from_itk`, either way round) as a proposal, like
+        *spacing* as :meth:`map_from_itk`, either way round) as a registration, like
         ``section.transform_from``. ``BAD_ARGUMENT`` for a transform that is not affine.
         """
         from langslice.core.maps.itk import linear_matrix
@@ -211,7 +211,7 @@ class Exchange:
         if atlas == "placed":
             placed = linear_frame(self._reach, record)
             matrix = placed.placement.pixels_to_plane(placed.spacing_mm) @ matrix
-        return matrix_proposal(self._reach, record, matrix[:2], note=note)
+        return matrix_registration(self._reach, record, matrix[:2], note=note)
 
     def read_registration(
         self,
@@ -231,7 +231,7 @@ class Exchange:
 
         Each section is read in its CURRENT orientation, so ``rotation_deg`` and ``flip``
         are the section's own and ``params`` (six normalized numbers ``[a, b, tx, c, d,
-        ty]``) are for the oriented render: make a proposal of them with
+        ty]``) are for the oriented render: make a registration of them with
         ``section.transform_from(params=...)`` once the section holds the placement they
         were read at. ``in_plane`` reads them as rotation, scales and shear on that render
         (:func:`~langslice.core.geometry.affine.decompose_affine`). *at* ``{section:

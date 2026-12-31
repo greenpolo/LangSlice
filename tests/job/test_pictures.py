@@ -11,6 +11,8 @@ from unittest import mock
 
 import pytest
 
+from langslice.core.refusal import RefusalCode
+from tests.refusals import refused
 from tests.slab_job import POSITIONS, slab_job
 
 FIRST, SECOND, THIRD = POSITIONS
@@ -60,10 +62,8 @@ def test_raster_without_pixel_size_uses_the_fit_scale() -> None:
 
 def test_look_names_atlas_layers_when_borders_is_asked_as_a_layer() -> None:
     """Pairs round 2: asking ``layers=["borders"]`` is refused, naming ``atlas_layers``."""
-    with slab_job(positions=POSITIONS) as job:
-        looked = job.look(mode="section", sections=[FIRST], layers=["borders"])
-    assert looked["status"] != "ok"
-    assert "atlas_layers" in str(looked), looked
+    with slab_job(positions=POSITIONS) as job, refused(RefusalCode.NOT_FOUND, "atlas_layers"):
+        job.look(mode="section", sections=[FIRST], layers=["borders"])
 
 
 def drawn(looked: Any) -> list[tuple[str, tuple[int, int], bytes]]:
@@ -114,7 +114,7 @@ def test_the_first_section_that_fails_is_the_one_a_look_reports() -> None:
     """Sections drawn at once fail in any order (here the last before the second); the look's
     refusal is the first one's in the order asked, as when they are drawn in turn."""
     from langslice.core.pictures import look as looks
-    from langslice.core.refusal import RefusalCode, RefusedError
+    from langslice.core.refusal import RefusedError
 
     layers = looks.placement_layers
     names = list(POSITIONS)
@@ -134,13 +134,16 @@ def test_the_first_section_that_fails_is_the_one_a_look_reports() -> None:
         mock.patch.object(looks, "placement_layers", failing),
     ):
         last_has_failed.set()
-        with mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "1"}):
-            in_turn = job.look(mode="overlay", sections=names)
+        with (
+            mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "1"}),
+            refused(RefusalCode.IO_ERROR, f"{names[1]} could not be drawn") as in_turn,
+        ):
+            job.look(mode="overlay", sections=names)
         last_has_failed.clear()
         with (
             mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "8"}),
             mock.patch.object(looks, "free_memory_gib", return_value=64.0),
+            refused(RefusalCode.IO_ERROR) as at_once,
         ):
-            at_once = job.look(mode="overlay", sections=names)
-    assert in_turn["status"] != "ok" and f"{names[1]} could not be drawn" in str(in_turn)
-    assert dict(at_once) == dict(in_turn)
+            job.look(mode="overlay", sections=names)
+    assert at_once.value.facts == in_turn.value.facts

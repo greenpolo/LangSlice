@@ -1,17 +1,15 @@
 """What every engine call of :mod:`langslice.engines` shares: the sections and candidate planes
-it is given, the masks it takes, and the batch of proposals and failed candidates it returns.
+it is given, the masks it takes, and the registrations and failed candidates it returns.
 """
 
 from __future__ import annotations
 
 import contextvars
-import shutil
 import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,10 +18,9 @@ import numpy as np
 from langslice.core.plain import plain
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.activity import Work
-from langslice.job.proposals import Failed, Proposals
+from langslice.job.registration import Failed, Registration, Registrations
 
 if TYPE_CHECKING:
-    from langslice.job.proposal import Proposal
     from langslice.job.section import Section
 
 
@@ -124,33 +121,39 @@ def fit_each(
     at_once: int = 1,
     engine: str | None = None,
     facts: Mapping[str, Any] | None = None,
-) -> Proposals:
+) -> Registrations:
     """``fit(section, position_mm, angles)`` for every section at every plane (*planes*, or a
-    callable giving each section its own): the proposals made, and each failed candidate with its
-    refusal, in the order of the sections and planes.
+    callable giving each section its own): the registrations made, and each failed candidate with
+    its refusal, in the order of the sections and planes.
 
     *at_once* candidates run together on threads (so the engine service's GPU slots fit a stack's
-    sections side by side). A call of more than one candidate tells how far it is
-    (:class:`Progress`) and keeps each proposal in a folder, which ``Proposals.load(path, job)``
-    reads while the rest still run. *engine* names the work in those lines (default: *fit*'s name);
+    sections side by side). A call of more than one candidate tells how far it is, a line per
+    candidate on standard error. *engine* names the work in those lines (default: *fit*'s name);
     *facts* go on the call's ``work_start`` event (the estimate's numbers).
     """
     held = sections_of(sections)
     work = candidates_of(held, planes)
-    progress = Progress.start(held, len(work), fit, engine)
-    told = Work.start(progress.engine, "fit", held, len(work), **(facts or {}))
+    name = engine or str(getattr(fit, "__qualname__", "engine")).split(".")[0]
+    told = Work.start(name, "fit", held, len(work), **(facts or {}))
+    lock = threading.Lock()
+    ended = [0]
 
-    def one(index: int) -> tuple[Proposal | None, Failed | None]:
+    def one(index: int) -> tuple[Registration | None, Failed | None]:
         section, position, angles = work[index]
         begun = time.monotonic()
         try:
-            made: Proposal | None = fit(section, position, angles)
+            made: Registration | None = fit(section, position, angles)
             failed = None
             outcome = "done"
         except RefusedError as refusal:
             made, failed = None, Failed(section.id, position, angles, refusal)
             outcome = f"failed ({refusal.code})"
-        done = progress.step(index, section.id, outcome, time.monotonic() - begun, made, failed)
+        with lock:
+            ended[0] += 1
+            done = ended[0]
+        if len(work) > 1:
+            seconds = time.monotonic() - begun
+            tell(f"[{name}] {done}/{len(work)} {section.id} {outcome} in {seconds:.1f} s")
         told.step(section, outcome, done)
         return made, failed
 
@@ -163,101 +166,9 @@ def fit_each(
                 for index in range(len(work))
             ]
         results = [future.result() for future in futures]
-    refused = tuple(failed for _, failed in results if failed is not None)
+    refused = [failed for _, failed in results if failed is not None]
     told.end(failed=len(refused))
-    return Proposals(tuple(made for made, _ in results if made is not None), refused)
-
-
-@dataclass(frozen=True)
-class _Kept:
-    """How much of ``logs/partial`` a call over several candidates leaves when it starts.
-
-    Earlier calls' folders are kept newest first while they hold at most *most_bytes* in all;
-    an older one goes, unless a file in it is younger than *in_use_s*, since a call still running
-    may be writing it. A deformation proposal is about 53 MB, so a call over a 26-section stack
-    keeps about 1.4 GB, and without a bound the folder grows by that with every call.
-    """
-
-    most_bytes: int = 4 << 30
-    in_use_s: float = 6 * 3600.0
-
-
-KEPT = _Kept()
-
-
-@dataclass
-class Progress:
-    """How far an engine call over several candidates is: a line per candidate on standard error
-    (flushed), and each proposal kept once in ``logs/partial/<engine>-<time>/`` of the job folder,
-    whose older folders are let go past :data:`KEPT`; submit removes them all.
-    """
-
-    engine: str
-    total: int
-    path: Path | None
-    done: int = 0
-    lock: threading.Lock = field(default_factory=threading.Lock)
-
-    @classmethod
-    def start(
-        cls, sections: list[Section], total: int, fit: Any, name: str | None = None
-    ) -> Progress:
-        """The progress of a call of *fit* over *total* candidates (none kept for one)."""
-        engine = name or str(getattr(fit, "__qualname__", "engine")).split(".")[0]
-        if total <= 1:
-            return cls(engine, total, None)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        folder = sections[0].reach.run.job.layout.partial_dir
-        _let_go(folder)
-        path = folder / f"{engine}-{stamp}"
-        tell(
-            f"[{engine}] {total} candidates; the ones done so far are kept in {path}"
-            " (Proposals.load(path, job) reads them while the rest run)"
-        )
-        return cls(engine, total, path)
-
-    def step(
-        self,
-        index: int,
-        section: str,
-        outcome: str,
-        seconds: float,
-        made: Proposal | None,
-        failed: Failed | None,
-    ) -> int:
-        """Tell that candidate *index* ended and keep what it made; how many have ended."""
-        if self.path is not None:
-            Proposals(() if made is None else (made,), () if failed is None else (failed,)).save(
-                self.path / f"{index:05d}.pkl"
-            )
-        with self.lock:
-            self.done += 1
-            done = self.done
-        if self.path is not None:
-            tell(f"[{self.engine}] {done}/{self.total} {section} {outcome} in {seconds:.1f} s")
-        return done
-
-
-def _let_go(folder: Path) -> None:
-    """Remove the folders of earlier calls in *folder* that :data:`KEPT` does not keep."""
-    now = time.time()
-    held: list[tuple[float, int, Path]] = []
-    try:
-        calls = [path for path in folder.iterdir() if path.is_dir()]
-    except OSError:
-        return
-    for path in calls:
-        try:
-            files = [entry.stat() for entry in path.iterdir() if entry.is_file()]
-            newest = max((one.st_mtime for one in files), default=path.stat().st_mtime)
-        except OSError:
-            continue
-        held.append((newest, sum(one.st_size for one in files), path))
-    total = 0
-    for newest, size, path in sorted(held, key=lambda one: one[0], reverse=True):
-        total += size
-        if total > KEPT.most_bytes and now - newest > KEPT.in_use_s:
-            shutil.rmtree(path, ignore_errors=True)
+    return Registrations([made for made, _ in results if made is not None], refused)
 
 
 def tell(line: str) -> None:

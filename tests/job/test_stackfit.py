@@ -11,7 +11,9 @@ import pytest
 import torch
 
 from langslice.core.atlas import sampler as sampler_module
+from langslice.core.atlas.sampler import AtlasSampler
 from langslice.engines import stackfit
+from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 
@@ -21,8 +23,8 @@ from tests.slab_job import POSITIONS, fit_affine, slab_job
 def test_the_torch_plane_is_the_jobs_plane(position: float, pitch: float, yaw: float) -> None:
     with slab_job(positions=POSITIONS) as job:
         planes = job.atlas.planes(position, pitch_deg=pitch, yaw_deg=yaw)
-        frame = stackfit.PlaneFrame.of(planes.atlas, planes.plane)
-        made = stackfit.plane_to_um(
+        frame = PlaneFrame.of(planes.atlas, planes.plane)
+        made = plane_to_um(
             frame,
             torch.tensor(position, dtype=torch.float64),
             torch.tensor(pitch, dtype=torch.float64),
@@ -85,7 +87,7 @@ def test_a_sampler_built_in_thin_slabs_holds_what_one_built_whole_holds(
         xy = np.stack([x, y], axis=-1).astype(np.float64)
         points = torch.as_tensor(plane.points_um(xy), dtype=torch.float32)
 
-        def build(slab_voxels: int) -> stackfit.AtlasSampler:
+        def build(slab_voxels: int) -> AtlasSampler:
             sampling = replace(sampler_module.SAMPLING, slab_voxels=slab_voxels)
             monkeypatch.setattr(sampler_module, "SAMPLING", sampling)
             return job.atlas.sampler(
@@ -117,7 +119,7 @@ def test_a_written_fit_puts_the_sections_where_the_model_has_them() -> None:
         with torch.no_grad():
             model.offset_mm += torch.tensor([0.01, -0.02, 0.0])
             model.shift += torch.tensor([3.0, -2.0])
-        result = job.write(model.proposals(), angles=model.angles)
+        result = job.write(model.registrations(), angles=model.angles)
         assert result.ok and sorted(result.written) == sorted(POSITIONS)
         for section, position, linear in zip(
             job.sections,
@@ -176,7 +178,7 @@ def test_folds_cost_nothing_for_a_smooth_map_and_most_where_it_folds() -> None:
 
 
 @pytest.mark.slow
-def test_a_warp_field_starts_flat_and_its_proposal_is_the_map_it_bends() -> None:
+def test_a_warp_field_starts_flat_and_its_registration_is_the_map_it_bends() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
@@ -196,8 +198,8 @@ def test_a_warp_field_starts_flat_and_its_proposal_is_the_map_it_bends() -> None
             warp.grid[1, 1, 1, 1] += 2.0
         smooth = warp.smoothness().detach()
         assert float(smooth[1]) > 0.5 and float(smooth[2]) == 0.0
-        flat = stackfit.warp_proposals(sections, images.rasters, linear.detach())
-        made = stackfit.warp_proposals(sections, images.rasters, warp.native(linear).detach())
+        flat = stackfit.warp_registrations(sections, images.rasters, linear.detach())
+        made = stackfit.warp_registrations(sections, images.rasters, warp.native(linear).detach())
         assert len(made) == len(sections)
         shifts = [
             np.asarray(after.map) - np.asarray(before.map)

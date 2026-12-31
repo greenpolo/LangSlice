@@ -1,5 +1,5 @@
 """What a fit leaves out, as values a script builds: section masks and atlas
-masks from regions, the tissue mask, polygons, brushes and arrays, their
+masks from regions, polygons, brushes and arrays of your own, their
 algebra, and the picture that shows both."""
 
 from __future__ import annotations
@@ -47,22 +47,12 @@ def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
         back = carried.on(raster)
         assert back.shape == drawn_there.shape
         assert np.mean((back >= 0.5) == drawn_there) > 0.95
-        tissue = SectionMask.tissue(section)
-        assert tissue.shape == (height, width) and 0 < tissue.fraction < 1
         rows, cols = np.mgrid[0:height, 0:width]
-        radius_sq = (rows - height / 2) ** 2 + (cols - width / 2) ** 2
-        disk = radius_sq < (min(height, width) / 4) ** 2
-        hole = radius_sq < (min(height, width) / 8) ** 2
-        ring = np.where(disk & ~hole, 200.0, 0.0)
-        filled = SectionMask.tissue(section, signal=ring)
-        holed = SectionMask.tissue(section, signal=ring, fill_holes=False)
-        assert filled.inside[height // 2, width // 2] and not holed.inside[height // 2, width // 2]
-        assert 0.5 * hole.mean() < filled.fraction - holed.fraction < 1.2 * hole.mean()
-        own = SectionMask.tissue(section, signal=np.where(disk, 200.0, 0.0))
-        assert abs(own.fraction - disk.mean()) < 0.05
-        with pytest.raises(RefusedError) as unknown:
-            SectionMask.tissue(section, no_such_setting=1)
-        assert unknown.value.code == RefusalCode.BAD_ARGUMENT
+        disk = (rows - height / 2) ** 2 + (cols - width / 2) ** 2 < (min(height, width) / 4) ** 2
+        pieces = SectionMask.pieces(section, disk.tolist(), min_area_mm2=0.0)
+        assert len(pieces) == 1 and np.array_equal(pieces[0].inside, disk)
+        seen = SectionMask.seen_background(section, disk.astype(np.float32))
+        assert not (seen.inside & disk).any() and seen.fraction > 0
         with pytest.raises(RefusedError) as wrong:
             SectionMask.from_array(section, np.zeros((3, 3)))
         assert wrong.value.code == RefusalCode.BAD_ARGUMENT

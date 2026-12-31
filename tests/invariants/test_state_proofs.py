@@ -1,10 +1,10 @@
 """Invariants of a job's state, checked against a model on drawn call orders.
 
-Writes, undos, damage marks and a refused write are called on three sections
-in drawn orders, with few distinct values so that states come back and writes
+Writes, damage marks and a refused write are called on three sections in
+drawn orders, with few distinct values so that states come back and writes
 to one section interleave with writes to the others. A model that is a plain
-dictionary of what each section holds, and what its registrations were, says
-what ``state.json`` must hold after every call. Proof level: model checking
+dictionary of what each section holds says what ``state.json`` must hold
+after every call. Proof level: model checking
 on drawn orders; the orders that matter are fixed as examples.
 """
 
@@ -18,8 +18,9 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import langslice
-from langslice.core.refusal import RefusalCode, RefusedError
-from tests.slab_job import POSITIONS, slab_job, written_lines
+from langslice.core.refusal import RefusalCode
+from tests.refusals import refused
+from tests.slab_job import POSITIONS, counted_saves, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -31,15 +32,13 @@ calls = st.one_of(
     st.tuples(st.just("place"), sections, st.integers(0, 1)),
     st.tuples(st.just("turn"), sections, st.integers(0, len(TURNS) - 1)),
     st.tuples(st.just("damage"), sections, st.integers(0, 1)),
-    st.tuples(st.just("undo"), sections, st.just(0)),
     st.tuples(st.just("refused"), sections, st.just(0)),
 )
 EXAMPLE_CALLS = [
     ("turn", "s0.png", 1),
     ("place", "s1.png", 1),
     ("turn", "s0.png", 2),
-    ("undo", "s0.png", 0),
-    ("undo", "s0.png", 0),
+    ("turn", "s0.png", 1),
     ("damage", "s2.png", 1),
     ("refused", "s1.png", 0),
     ("turn", "s0.png", 1),
@@ -47,34 +46,16 @@ EXAMPLE_CALLS = [
     ("damage", "s2.png", 0),
     ("turn", "s0.png", 2),
     ("turn", "s1.png", 0),
-    ("undo", "s2.png", 0),
 ]
 
 
 class Model:
-    """What each section holds, and the registrations it has held in the
-    order they were first written, with the one it holds now."""
+    """What each section holds."""
 
     def __init__(self) -> None:
         self.position = dict(POSITIONS)
         self.rotation: dict[str, float | None] = dict.fromkeys(SECTIONS)
         self.damaged = dict.fromkeys(SECTIONS, False)
-        self.registrations: dict[str, list[float]] = {name: [] for name in SECTIONS}
-        self.now: dict[str, int] = dict.fromkeys(SECTIONS, -1)
-
-    def turn(self, name: str, degrees: float) -> None:
-        held = self.registrations[name]
-        if degrees not in held:
-            held.append(degrees)
-        self.now[name] = held.index(degrees)
-        self.rotation[name] = degrees
-
-    def can_undo(self, name: str) -> bool:
-        return self.now[name] > 0
-
-    def undo(self, name: str) -> None:
-        self.now[name] -= 1
-        self.rotation[name] = self.registrations[name][self.now[name]]
 
     def held(self) -> dict[str, tuple[float, float | None, bool]]:
         return {
@@ -110,6 +91,7 @@ def without_dates(value: Any) -> Any:
 
 
 def derived(job: Any) -> str:
+    job.export("registration")
     return json.dumps(without_dates(read(job, "registration.json")["sections"]), sort_keys=True)
 
 
@@ -127,58 +109,45 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
     walk: list[tuple[str, str, int]],
 ) -> None:
     """Invariants: after every call ``state.json`` holds what the model says
-    (each section's position, in-plane turn and damage, and an undo going to
-    the registration written before the current one); a write that changes a
-    section appends one history line to it and a refused one, or an undo with nothing before it,
-    changes nothing and is told its code (so does a damage mark that changes
-    nothing); and ``registration.json`` is a function of the state: the same
-    state always has the same derived file, which states that come back
-    check."""
+    (each section's position, in-plane turn and damage); a write that changes a
+    section saves the state once, and a refused one changes nothing, saves
+    nothing and is told its code (so does a damage mark that changes nothing);
+    and ``registration.json`` is a function of the state: the same state always
+    exports the same file, which states that come back check."""
     model = Model()
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         derived_of = {all_states(job): derived(job)}
         assert held_on_disk(job) == model.held()
         for kind, name, which in walk:
-            lines, before = len(written_lines(job)), all_states(job)
+            before = all_states(job)
             accepted = True
-            if kind == "place":
-                model.position[name] = PLACES[name][which]
-                assert job.write([job.section(name).placed_at(PLACES[name][which])]).ok
-            elif kind == "turn":
-                model.turn(name, TURNS[which])
-                moved = job.section(name).adjusted(
-                    rotate_deg=TURNS[which], initial_transform="identity"
-                )
-                assert job.write([moved]).ok
-            elif kind == "damage":
-                accepted = bool(which) != model.damaged[name]
-                model.damaged[name] = bool(which)
-                marked = job.mark_damage(section=name, regions=["root"] if which else [], note="")
-                assert marked["status"] == OK, marked
-            elif kind == "undo":
-                if model.can_undo(name):
-                    model.undo(name)
-                    assert job.section(name).undo().written == [name]
+            with counted_saves() as saves:
+                if kind == "place":
+                    model.position[name] = PLACES[name][which]
+                    assert job.write([job.section(name).placed_at(PLACES[name][which])]).ok
+                elif kind == "turn":
+                    model.rotation[name] = TURNS[which]
+                    moved = job.section(name).adjusted(
+                        rotate_deg=TURNS[which], initial_transform="identity"
+                    )
+                    assert job.write([moved]).ok
+                elif kind == "damage":
+                    accepted = bool(which) != model.damaged[name]
+                    model.damaged[name] = bool(which)
+                    marked = job.mark_damage(
+                        section=name, regions=["root"] if which else [], note=""
+                    )
+                    assert marked["status"] == OK, marked
                 else:
                     accepted = False
-                    try:
-                        job.section(name).undo()
-                    except RefusedError as raised:
-                        assert raised.code == RefusalCode.NOT_FOUND
-                    else:
-                        raise AssertionError("an undo with nothing before it was written")
-            else:
-                accepted = False
-                refused = job.write(
-                    [job.section(name).placed_at(PLACES[name][0])],
-                    angles=(float("nan"), 0.0),
-                )
-                assert not refused.ok and refused.error == RefusalCode.BAD_ARGUMENT
-                assert refused.written == []
+                    with refused(RefusalCode.BAD_ARGUMENT):
+                        job.write(
+                            [job.section(name).placed_at(PLACES[name][0])],
+                            angles=(float("nan"), 0.0),
+                        )
             assert held_on_disk(job) == model.held(), (kind, name, which)
             now = all_states(job)
-            appended = len(written_lines(job)) - lines
-            assert appended == (accepted and now != before), (kind, name, which)
+            assert len(saves) == (1 if accepted else 0), (kind, name, which, saves)
             if not accepted:
                 assert now == before
             assert derived_of.setdefault(now, derived(job)) == derived(job), (kind, name, which)

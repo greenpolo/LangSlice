@@ -96,14 +96,13 @@ def position_sections(
     the stack runs in the order of the positions. Refused as :func:`checked_request` refuses.
     """
     checked_request(job, positions, angles)
-    before = job.snapshot()
     written, clamped = _write_positions(job, workspace, positions)
     if angles is not None:
         _write_angles(job, workspace, *angles)
     if written:
         order_by_position(job)
     if written or angles is not None:
-        job.commit(before)
+        job.commit()
     return SectionsPositioned(
         written=written,
         clamped=clamped,

@@ -19,16 +19,15 @@ The files most readers use are the exports (`exports/quicknii.json`,
   job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
-  registration.json     its public rendering
+  registration.json     its public rendering, written at submit and by export_maps
   sections/<name>/      per section (<name>: the filename's stem): its maps
                         (written by export_maps), landmarks.json (readable
-                        corresponding pairs), deformation records (deformable/),
-                        every write that changed it, with the registrations it
-                        held (history.jsonl),
+                        corresponding pairs, written with registration.json),
+                        deformation records (deformable/),
                         its made section images (images/<name>.png), its pictures
                         (views/)
   views/                pictures of several sections
-  views.jsonl           the picture index: number, tool, history step, sections, caption
+  views.jsonl           the picture index: number, tool, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
   exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
@@ -45,8 +44,6 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         library, the one LANGSLICE_LIBRARY or library_copy.json names: the unified
                         diff of its core, job, engines and verbs against the release),
                         library_copy.json (the copy of the agent last launched on the brain),
-                        partial/<engine>-<time>/ (each finished candidate of an engine call over
-                        several, readable while the call runs; removed at submit);
                         env.lock, held while env/ is made
   cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
   trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
@@ -217,8 +214,8 @@ slide is converted again.
 
 ## `registration.json` (job folder root)
 
-Rewritten atomically on every write to the state (with every checkpoint).
-Format 1.
+Written atomically from the state at submit and by `export_maps` (the
+`registration` export), with each section's `landmarks.json`. Format 1.
 
 | Field | Meaning |
 |---|---|
@@ -283,12 +280,13 @@ script gave them (`engine.native_parameters`, `engine.version`), the
 `inverse_source` `fixed-point inversion of the supplied map`, and in its
 `provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
 `argv0`: the path of the running script); a deformation from
-`section.proposal_from` (`langslice.register`) gives the method's name,
+`section.registration_from` (`langslice.register`) gives the method's name,
 version and runtime with the call's settings under `meta` and the step's
 `settings` (`fixed`, `moving`, `channels`, `preprocess`, `metric`, `weights`,
 `masks`, `position_mm`, `angles`), and the method's own numbers. A transform a script wrote has the `kind` `script`
-(and its `note`; from `section.proposal_from`, under `fit` in `state.json`,
-the method's name, version, runtime and parameters and the call's settings).
+(and its `note`; from `section.registration_from`, under `fit` in `state.json`,
+the method's name, version, runtime and plain parameters (numbers, words and flat
+lists; not Elastix's parameter maps) and the call's settings).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 
@@ -322,12 +320,14 @@ tens of MB; at full resolution of a whole-slide scan, hundreds.
 
 ## Deformation records (`sections/<name>/deformable/<key>/`)
 
-Every deformation a section held (each fit, landmark application and
-script's warp; `<key>` the first 24 hex digits of the record's input digest)
-is a folder that stays as long as a line of the section's history names it
-(or names a record whose `parent` chain leads to it), so undo and
-a written history entry can return to it. A folder no line names, a fit saved
-and never applied, is deleted after the section's next write. It holds:
+The deformation a section holds (a fit, a landmark application or a script's
+warp; `<key>` the first 24 hex digits of the record's input digest) is a
+folder, saved when the write applies it. A write that replaces the section's
+deformation (with another, or with none: a placement write clears it) deletes
+the replaced folder and the parents it named, except those the section's
+deformation now names, directly or through its `parent` chain, and those a
+review snapshot in `scratch/review/` names for that section, which `put-back`
+reads. Opening a job deletes nothing. It holds:
 
 - `record.json`, written last (a folder without it is incomplete):
   `version` 3, `step` (0 for a deformation on the linear placement),
@@ -357,7 +357,7 @@ and never applied, is deleted after the section's next write. It holds:
 | `coordinateTransformations/inverse_field/s0` | `fields` `section_grid` only. The same for the inverse, on the placed-atlas grid: placed point `q` corresponds to section point `q + inverse_field(q)`; absent when the record has none. Past the grid's edge, where it does not reach, pictures find a placed point's section point by inverting the forward field, so tissue the warp moves beyond the linear placement is drawn |
 | `coordinateTransformations/step_field/s0`, `.../step_inverse_field/s0` | `fields` `engine_grid` only. float32 `(2, rows, cols)`: the engine's own forward and inverse fields of this step, `(dy, dx)` in mm on its working grid (`engine.working_grid`), as it produced them |
 | `warped_labels/s0` | uint32 `(rows, cols)`: the leaf atlas ids under the composed warp |
-| `footprint/s0` | bool `(rows, cols)`: the placed atlas footprint |
+| `footprint/s0` | bool `(rows, cols)`: the section pixels the composed warp carries into the annotated atlas, less those it carries into the section's marked damage; the record's displacement and fold numbers and its flags are measured over it |
 | `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own mixture weights left out; absent otherwise |
 | `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own mixture weights (P(match)) on the fixed image grid; absent when the engine estimated none |
 
@@ -393,46 +393,13 @@ into the 3-D volume (`native_to_volume_index`) and a `scale` by the
 resolution; and an `identity` from each image group's `section` system to
 the scene's. The metadata is written from `record.json` and never read back.
 
-## Section history (`sections/<name>/history.jsonl`)
-
-Every write that changed the section, one JSON line each, appended under the
-job folder's lock and never rewritten. A line is the section's row of
-`state.json` (with its own `cutting_angles_deg`) beside:
-
-| Field | Meaning |
-|---|---|
-| `seq` | the line's number in the file, from 1 |
-| `step` | the job's write that appended it (0: the job's opening) |
-| `by` | the tool whose write it was; `script` for a script's own write or an edit of `state.json` from outside; `host` for a state LangSlice found rather than made (each section's opening line, and the state before a write when no line held it yet) |
-| `at` | local time, `YYYY-MM-DD HH:MM:SS` |
-| `registration` | the number of the registration the line holds, or null |
-| `digest` | that registration's identity: a digest of the orientation, the transform and the deformation's record key (null while the section holds none) |
-| `format_version` | the `state.json` format of the row |
-
-A section's registration is its orientation (`flip`, `rotation_deg`), its
-`transform` and its `deformation` while that still sits on the same linear
-placement. Each distinct one is numbered per section, from 1, when a write
-changes the section's registration to it (the one it replaced is numbered
-first when it never was), or when `section.history` lists the one the
-section holds; a later line holding the same one repeats its number. A
-status row's `registration` is the number of the one the section holds.
-`section.history` lists the first line of each number: `by` and `at`
-are that line's (for a `host` line, `by` is what the content says made it:
-the deformation's last method, else the transform's tool, else `supplied`,
-and `at` is left out), and the pictures its write saved: the `views.jsonl`
-pictures drawn by the tool named in `by` whose `registrations` give the
-section that number. A line cut short is skipped.
-
 ## Pictures
 
 Each picture a door showed is saved as a folder `<number>_<tool>[_<mode>]/`
 under `views/` (several sections) or `sections/<name>/views/` (one;
 `job/views.py`), holding `view.jpg` (the bytes the model got) and `view.json`
-(tool, arguments, caption, history step, the recipe `zoom` redraws it from,
-and `registrations`: the number of the registration each of its sections was
-drawn under, `{filename: number}`, for the sections that held a listed one or
-a `look` drew under one), and listed in `views.jsonl` (with the same
-`registrations`). A `look` sheet is a picture of mode `sheet` whose recipe
+(tool, arguments, caption and the recipe `zoom` redraws it from), and listed in
+`views.jsonl`. A `look` sheet is a picture of mode `sheet` whose recipe
 (`renderer` `sheet`) lists each tile's `picture`, its `box` on the sheet and
 the picture's `size`. A
 placement picture carries
@@ -447,10 +414,10 @@ A picture an earlier LangSlice saved with a `residual.tif` beside it
 (float32, `(2, rows, cols)`, `(d_row, d_col)` in picture pixels), which its
 frame's `residual` names, is read from that file. A picture a script saves (`pictures.show`) is tool
 `script` (`<number>_script_overlay`, `<number>_script_positioning`,
-`<number>_script_sheet`); one of a proposal not written has its caption
+`<number>_script_sheet`); one of a registration not written has its caption
 saying `NOT written`, its recipe a `transport_snapshot` (a zoom crops the
-saved picture); a linear proposal's overlay keeps its layers and frame, a
-deformation proposal's has none.
+saved picture); the overlay of a registration without a displacement field keeps its
+layers and frame, one with a displacement field has none.
 
 ## Events (`logs/events.jsonl`)
 
@@ -465,7 +432,7 @@ follow the job through it.
 | `script_start` | a script file opened the job through `langslice.open_job` or `create_job` (once per process and job folder) | `script` (its absolute path), `pid`, `source` (the file's text, its first 32,000 characters), `cut` (whether it was longer) |
 | `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
-| `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
+| `tool_end` | that call ends | the same, plus `views`, `failed`, `status` |
 | `call` | an agent CLI command, a script run with `langslice job FOLDER python`, or a script the built-in agent runs, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
 | `session` | the built-in agent's session starts | `door`, `agent`, `model` |
 | `model` | one of its model turns | `door`, `turn`, `text`, `thought`, `function_calls`, `usage` |
@@ -500,8 +467,7 @@ search's own fits) writes none of its own. Writing one never fails the work.
 
 The comments a person left in the LangSlice window's Review, in the job
 folder; the window is the only writer, the `review_comments` tool reads it.
-Not part of the state: no undo takes a comment back and no tool writes
-one.
+Not part of the state: no tool writes one.
 
 ```json
 {"last_id": 1,
@@ -996,8 +962,7 @@ earlier version may also carry automatic holds (`landmark_holds`,
 and ignored. `landmark_baseline_key` and `landmark_baseline_steps` in the
 section's deformation reference identify the registration before the current
 landmark method; its record's `parent` holds that baseline. Consecutive landmark
-applications replace the landmark method on that baseline. The section's
-history separately preserves the previously applied landmark result. Maps and exports
+applications replace the landmark method on that baseline. Maps and exports
 consume the composed residual field through
 the same path as other applied deformations.
 
@@ -1031,8 +996,7 @@ nothing else of the job is written by it.
 (`script/<number>`), `section`, `name`, `kind`, `frame`, `file` (relative to the
 job folder), `tool`, `call` (the call that made it) and `created`. The layers a
 section shows now are its `layers` in `state.json` (the same fields, without
-`section`; the key is absent while a section has none), and putting an earlier
-registration back does not change them.
+`section`; the key is absent while a section has none).
 
 The files are `layers/<stem>_<NNNN>_<name>.<ext>` (NNNN the layer number, four digits):
 
@@ -1057,8 +1021,8 @@ copies the layers the sections show to `exports/layers/` with a
 One 8-bit gray PNG per made section image a section holds (`make_image`, a
 script's `add_image`, and the opening `preprocessed`; see [`make_image`](tools.md#make_image)):
 the working copy's size, in the image file's orientation (the quarter turn and
-flip are applied where it is drawn). Files are never deleted: undo only hides
-the state reference, and a name made again with other pixels gets a new file
+flip are applied where it is drawn). Files are never deleted: a name made again
+with other pixels gets a new file
 (`<name>.2.png`, ...). `state.json` holds the entry under the section's
 `images`, absent while empty: `source` (`{"recipe": {...}}` with the recipe's
 `weights` (`"auto"` or `{image name: weight}`), `clahe_clip`, `clahe_tiles`,

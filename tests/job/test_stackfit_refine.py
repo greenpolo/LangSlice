@@ -9,8 +9,11 @@ import numpy as np
 import pytest
 import torch
 
+from langslice.core.atlas.sampler import AtlasSample
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
+from langslice.engines.stackfit.refine import HOLDABLE
+from langslice.engines.stackfit.search import PairImages
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 pytestmark = pytest.mark.slow
@@ -43,7 +46,7 @@ def test_a_refinement_brings_shifted_sections_back_and_writes() -> None:
         assert found.positions_mm.shape == (1, 3) and found.affine.shape == (1, 3, 2, 3)
         assert np.abs(found.positions_mm[0] - truth).max() < DEPTH_TOLERANCE_MM
         assert found.totals[0] <= found.start_totals[0]
-        written = job.write(found.proposals(), angles=found.angles)
+        written = job.write(found.registrations(), angles=found.angles)
         assert written.ok
         placed = sorted(job.sections, key=lambda s: s.position_mm)
         assert np.allclose([s.position_mm for s in placed], found.positions_mm[0], atol=1e-3)
@@ -62,7 +65,7 @@ def test_seeds_run_side_by_side_and_the_least_total_is_kept() -> None:
         assert np.all(found.totals <= found.start_totals + 1e-6)
         assert np.abs(found.angles_deg).max() < 1.0
         assert np.abs(found.seeds_deg - np.array(seeds)).max() == 0.0
-        assert len(found.proposals(seed=2)) == 2 * len(sections)
+        assert len(found.registrations(seed=2)) == 2 * len(sections)
         assert found.angle_rise.shape == (2, 2) and np.isfinite(found.angle_rise).all()
 
 
@@ -90,7 +93,7 @@ def test_what_is_held_does_not_move() -> None:
             sections,
             images,
             sampler,
-            hold=stackfit.HOLDABLE,
+            hold=HOLDABLE,
             refine=QUICK,
         )
         assert np.allclose(
@@ -128,7 +131,7 @@ def test_a_refinement_starts_from_a_depth_search() -> None:
 
 
 def test_bad_inputs_are_refused() -> None:
-    def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
+    def broadcast(sample: AtlasSample, images: PairImages) -> torch.Tensor:
         return stackfit.losses.outline(sample.inside, images.tissue, images.background)
 
     with slab_job(positions=POSITIONS) as job:
@@ -175,7 +178,7 @@ def test_the_cutting_order_holds_and_spacing_alone_can_move() -> None:
             images,
             sampler,
             positions_mm=[0.1, 0.13, 0.16],
-            hold=stackfit.HOLDABLE - {"spacing"},
+            hold=HOLDABLE - {"spacing"},
             refine=QUICK,
         )
         assert np.allclose(spaced.positions_mm[0], [0.1, 0.13, 0.16])

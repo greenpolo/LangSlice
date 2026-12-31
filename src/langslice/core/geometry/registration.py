@@ -40,6 +40,14 @@ class RegistrationResult:
     runtime_s: float = 0.0
     parameters: Mapping[str, Any] = field(default_factory=dict)
 
+    def __repr__(self) -> str:
+        """The method, the transform's type and the runtime; ``parameters`` holds the rest
+        (an Elastix parameter map runs to kilobytes)."""
+        return (
+            f"RegistrationResult({self.method}, {type(self.transform).__name__}, "
+            f"{self.runtime_s:.1f} s)"
+        )
+
 
 @dataclass(frozen=True)
 class RegistrationInputs:

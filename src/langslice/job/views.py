@@ -93,14 +93,11 @@ class PictureRecord:
     mode: str | None = None
     layers: bool = False
     caption: str | None = None
-    step: int | None = None
     recipe: dict[str, Any] | None = None
-    registrations: dict[str, int] = field(default_factory=dict)
     picture: Picture | None = field(default=None, compare=False, repr=False)
 
     @classmethod
     def from_entry(cls, entry: dict[str, Any]) -> PictureRecord:
-        step = entry.get("step")
         return cls(
             seq=int(entry["seq"]),
             name=str(entry.get("name", "")),
@@ -111,9 +108,7 @@ class PictureRecord:
             mode=entry.get("mode"),
             layers=bool(entry.get("layers")),
             caption=entry.get("caption"),
-            step=int(step) if step is not None else None,
             recipe=entry.get("recipe"),
-            registrations={str(k): int(v) for k, v in (entry.get("registrations") or {}).items()},
         )
 
 
@@ -299,9 +294,9 @@ at_exit(flush_all)
 atexit.register(flush_all)
 
 
-def _items(seq: int, tool: str, pictures: Sequence[Picture], step: int | None) -> list[_Queued]:
+def _items(seq: int, tool: str, pictures: Sequence[Picture]) -> list[_Queued]:
     return [
-        _Queued(seq + index, view_name(seq + index, tool, picture.mode), index, picture, step)
+        _Queued(seq + index, view_name(seq + index, tool, picture.mode), index, picture)
         for index, picture in enumerate(pictures)
     ]
 
@@ -325,8 +320,6 @@ class _Queued:
     name: str
     index: int
     picture: Picture
-    step: int | None = None
-    registrations: dict[str, int] | None = None
 
 
 @dataclass
@@ -369,8 +362,6 @@ class ViewStore:
         self._running = False
         self._seq: int | None = None
         self._call = 0
-        self.step_source: Callable[[], int] | None = None
-        self.registration_source: Callable[[Sequence[str]], dict[str, int]] | None = None
         self._index_read = 0
         self._index = _Index(layout.views_index)
 
@@ -431,23 +422,19 @@ class ViewStore:
         arguments: Any = None,
         call_id: str | None = None,
         atlas: Any = None,
-        step: int | None = None,
         tiles: bool = False,
     ) -> list[str]:
         """Queue one call's pictures (in the order the model received them), each encoded as
         the doors encode it unless it holds the bytes a door sent. Returns the pictures'
         names at once; the files follow in the background. *atlas* draws placement pictures'
-        layers; *step* is the history depth (default: ``step_source()``); *tiles*: the
-        pictures are a sheet's tiles (their JPEGs are artifacts of kind ``tile``).
+        layers; *tiles*: the pictures are a sheet's tiles (their JPEGs are artifacts of kind
+        ``tile``).
         """
         if not pictures:
             return []
-        step = self._step(step)
         with self._lock, self._numbering() as (seq, call):
             call += 1
-            items = _items(seq, tool, pictures, step)
-            for item in items:
-                item.registrations = self._registrations(item.picture)
+            items = _items(seq, tool, pictures)
             seq += len(items)
             for capture in _CAPTURES.get():
                 capture.extend(
@@ -486,28 +473,6 @@ class ViewStore:
             self.save(tool=tool, pictures=fresh, arguments=arguments, call_id=call_id, atlas=atlas)
         )
         return [picture.saved_as or next(made) for picture in pictures]
-
-    def _registrations(self, picture: Picture) -> dict[str, int] | None:
-        """The registration each section of a picture is drawn under."""
-        if not picture.sections:
-            return None
-        named = picture.noted.get("registrations")
-        if isinstance(named, dict):
-            return {str(key): int(value) for key, value in named.items()} or None
-        if self.registration_source is None:
-            return None
-        try:
-            found = self.registration_source(picture.sections)
-        except Exception:
-            logger.warning("Could not number the registrations of a picture", exc_info=True)
-            return None
-        return dict(found) or None
-
-    def _step(self, step: int | None) -> int | None:
-        if step is None and self.step_source is not None:
-            with contextlib.suppress(Exception):
-                return int(self.step_source())
-        return step
 
     def records(self) -> list[PictureRecord]:
         """Every indexed picture, in order (queued pictures are written first)."""
@@ -638,9 +603,7 @@ class ViewStore:
             "of": len(call.pictures),
             "arguments": call.arguments,
             "caption": picture.caption or None,
-            "step": item.step,
             "recipe": picture.recipe,
-            "registrations": item.registrations,
             "sections": list(picture.sections),
             "mode": picture.mode,
             "picture": {"file": PICTURE_FILE, "size": list(picture.image.size), "bytes": len(data)},
@@ -669,13 +632,7 @@ class ViewStore:
             "mode": record["mode"],
             "layers": bool(record["layers"]),
         }
-        entry.update(
-            {
-                key: record[key]
-                for key in ("caption", "step", "recipe", "registrations")
-                if record[key] is not None
-            }
-        )
+        entry.update({key: record[key] for key in ("caption", "recipe") if record[key] is not None})
         return json.dumps(entry) + "\n"
 
 
@@ -701,18 +658,16 @@ class DiscardedViews(ViewStore):
         arguments: Any = None,
         call_id: str | None = None,
         atlas: Any = None,
-        step: int | None = None,
         tiles: bool = False,
     ) -> list[str]:
         del tiles
         if not pictures:
             return []
-        step = self._step(step)
         with self._lock:
             held = self._held() + self._memory
             call = max((r.call for r in held), default=0) + 1
             first = max((r.seq for r in held), default=0) + 1
-            items = _items(first, tool, pictures, step)
+            items = _items(first, tool, pictures)
             for item in items:
                 shown = item.picture
                 self._memory.append(
@@ -725,7 +680,6 @@ class DiscardedViews(ViewStore):
                         sections=shown.sections,
                         mode=shown.mode,
                         caption=shown.caption or None,
-                        step=item.step,
                         recipe=shown.recipe,
                         picture=shown,
                     )

@@ -11,7 +11,7 @@ import pytest
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.registration import RegistrationInputs, channels
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField
-from langslice.engines import (
+from langslice.engines.stain import (
     EdgeChannel,
     FootprintMasks,
     MaskMovingImage,
@@ -78,7 +78,6 @@ def test_stain_preparation_is_its_steps_in_order(moving_mask: bool) -> None:
         "RescaleMovingIntensity",
         "MaskMovingImage",
         "ResampleToSpacing",
-        "FootprintMasks",
         "WindowFixedIntensity",
         "EdgeChannel",
     ]
@@ -117,23 +116,15 @@ def test_a_step_that_reads_one_grid_says_to_regrid_first() -> None:
             step(_raw())
 
 
-def test_footprint_margin_reports_tissue_it_leaves_out() -> None:
+def test_footprint_masks_keep_a_mask_the_caller_gave() -> None:
     placed = ResampleToSpacing(40.0)(_raw())
     labels = np.asarray(placed.labels.array)
-    tissue = np.zeros(labels.shape[:2], dtype=bool)
-    tissue[:, :] = True
-    placed = replace(placed, fixed_mask=tissue)
-    tight = FootprintMasks(margin_um=0.0)(placed)
-    left_out = tight.report["fixed_mask_left_out"]
-    outside = float((labels == 0).mean())
-    assert outside > 0.1
-    assert left_out["fraction"] == pytest.approx(outside, abs=0.01)
-    assert left_out["margin_um"] == 0.0
-    warning = " ".join(tight.report["warnings"])
-    assert "margin_um" in warning and "0 um" in warning
-    wide = FootprintMasks(margin_um=3000.0)(placed)
-    assert wide.report["fixed_mask_left_out"]["fraction"] == 0.0
-    assert "warnings" not in wide.report
+    tissue = np.ones(labels.shape[:2], dtype=bool)
+    assert float((labels == 0).mean()) > 0.1
+    kept = FootprintMasks(margin_um=0.0)(replace(placed, fixed_mask=tissue))
+    assert np.array_equal(np.asarray(kept.fixed_mask), tissue)
+    footprint = np.asarray(kept.moving_mask, dtype=bool)
+    assert np.array_equal(footprint, labels != 0)
 
 
 def test_resampling_reads_a_warped_start_as_the_affine_it_equals() -> None:

@@ -1,6 +1,6 @@
 """What four agents registering the Kondo rat brains stumbled on stays fixed.
 
-``from langslice.engines import Proposals`` failed in every run, under a
+``from langslice.engines import Registrations`` failed in every run, under a
 ``LIBRARY.md`` heading that called the class what the engines return; a
 tool's method refused the ``Section`` the engines had just been given; a
 stack search on the processor ended with exit 139 (an access violation) and
@@ -27,11 +27,10 @@ from tests.slab_job import POSITIONS, slab_job
 
 
 def test_what_the_engines_return_is_imported_from_the_engines() -> None:
-    from langslice.engines import Proposal, Proposals
+    from langslice.engines import Registration, Registrations
 
-    assert Proposals is langslice.Proposals
-    assert Proposal is langslice.Proposal
-    assert {"Proposal", "Proposals"} <= set(langslice.engines.__all__)
+    assert Registrations is langslice.Registrations
+    assert Registration is langslice.Registration
 
 
 def test_every_import_path_library_md_gives_a_class_heading_imports(tmp_path: Path) -> None:
@@ -43,7 +42,7 @@ def test_every_import_path_library_md_gives_a_class_heading_imports(tmp_path: Pa
         for path in re.findall(r"langslice(?:\.\w+)+", heading)
         if path.rsplit(".", 1)[-1][0].isupper()
     ]
-    assert "langslice.Proposals" in paths and "langslice.Proposal" in paths
+    assert "langslice.Registrations" in paths and "langslice.Registration" in paths
     for path in paths:
         module, name = path.rsplit(".", 1)
         assert hasattr(importlib.import_module(module), name), path

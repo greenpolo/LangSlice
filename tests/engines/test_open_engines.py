@@ -73,7 +73,7 @@ def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
         shifting = Shift(0.1, field=True)
         made = engines.register(section, shifting)
         assert len(made) == 1 and not made.failed and shifting.seen
-        assert made[0].stored.warp is not None
+        assert made[0].warp is not None
         native = section.native_xy()
         scale = section.fixed_to_moving[0, 0]
         expected_px = 0.1 / section.spacing_mm * scale
@@ -81,7 +81,7 @@ def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
         assert moved[0] == pytest.approx(expected_px, abs=0.05)
         assert abs(moved[1]) < 0.1 * expected_px
         translated = engines.register(section, Shift(0.2, field=False))
-        assert len(translated) == 1 and translated[0].stored.transform is not None
+        assert len(translated) == 1 and translated[0].transform is not None
         step = translated[0].matrix - section.fixed_to_moving
         assert np.allclose(step[:, :2], 0.0, atol=1e-6)
         assert step[0, 2] == pytest.approx(0.2 / section.spacing_mm * scale, abs=0.05)
@@ -95,14 +95,14 @@ def test_nothing_is_masked_unless_the_caller_gives_a_mask() -> None:
         bare = Shift(0.0, field=True)
         engines.register(section, bare)
         assert bare.seen[0].fixed_mask is None and bare.seen[0].moving_mask is None
+        whole = Shift(0.0, field=True)
+        engines.register(section, whole, preprocess=(stain(section),))
+        assert whole.seen[0].fixed_mask is None and whole.seen[0].moving_mask is None
         without = Shift(0.0, field=True)
         striatum = AtlasMask.from_regions(job.atlas.regions(["STR"]))
         engines.register(section, without, moving_mask=~striatum, preprocess=(stain(section),))
-        whole = Shift(0.0, field=True)
-        engines.register(section, whole, preprocess=(stain(section),))
-        held, kept = without.seen[0], whole.seen[0]
-        assert held.moving_mask.sum() < kept.moving_mask.sum()
-        assert held.moving_mask.sum() > kept.moving_mask.sum() / 2
+        held = np.asarray(without.seen[0].moving_mask)
+        assert held.sum() < held.size and held.sum() > held.size / 2
         labels = job.atlas.reslice(section.slice_plane, "annotation")
         assert (np.asarray(labels.array) == STR).any()
 

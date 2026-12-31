@@ -10,13 +10,15 @@ from typing import Any
 import numpy as np
 import pytest
 import torch
+from scipy import ndimage
 
 from langslice.core.atlas.extent import EXTENT_SHARE
+from langslice.core.atlas.sampler import AtlasSample
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
-from langslice.engines.stackfit.search import SEARCH
+from langslice.engines.stackfit.search import SEARCH, PairImages
 from tests.allen_slab import PLANES, VOXEL_MM, in_region, plane_labels, plane_of
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job
 
 TRUTH_MM = list(POSITIONS.values())
 MIDLINE_COLUMN = 114
@@ -79,11 +81,11 @@ def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> Non
         rivals = np.where(np.eye(3, dtype=bool), np.inf, fits.loss).min(axis=1)
         assert (fits.loss.min(axis=1) < 0.4 * rivals).all()
         assert float(np.abs(fits.affine[0, 0, :, 2] - truth[0, :, 2]).max()) < 2.0
-        backwards = fits.proposals([2, 1, 0])
-        assert [proposal.position_mm for proposal in backwards[::2]] == pytest.approx(
+        backwards = fits.registrations([2, 1, 0])
+        assert [registration.position_mm for registration in backwards[::2]] == pytest.approx(
             TRUTH_MM[::-1]
         )
-        written = job.write(fits.proposals(), angles=(0.0, 0.0))
+        written = job.write(fits.registrations(), angles=(0.0, 0.0))
         assert written.ok
         assert [section.position_mm for section in job.sections] == pytest.approx(TRUTH_MM)
 
@@ -154,8 +156,9 @@ def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
         fit_affine(job, list(POSITIONS))
         section = job.section("s1.png")
         width, height = section.fixed_size
-        pieces = SectionMask.pieces(section, min_area_mm2=0.05)
-        whole = SectionMask.tissue(section)
+        grey = section.image("preprocessed").array
+        whole = SectionMask.from_array(section, grey < 200.0)
+        pieces = SectionMask.pieces(section, whole, min_area_mm2=0.05)
         assert len(pieces) == 1 and pieces[0].section_id == section.id
         assert np.array_equal(pieces[0].weights > 0.5, whole.weights > 0.5)
         regions = job.atlas.regions(["CTX", "STR"])
@@ -193,19 +196,19 @@ def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended(
         left[:, : width // 4] = 1.0
         right = np.zeros((height, width), np.float32)
         right[:, 3 * width // 4 :] = 1.0
-        proposal = section.pieces_deformation([(left, shifted), (right, held)])
-        assert proposal.deformation is not None
+        registration = section.pieces_deformation([(left, shifted), (right, held)])
+        assert registration.deformation is not None
         y, x = np.mgrid[0:height, 0:width].astype(np.float64)
         ones = np.ones_like(x)
         carried = np.stack([x, y, ones], axis=-1) @ shifted.T
         stayed = np.stack([x, y, ones], axis=-1) @ held.T
-        made = np.asarray(proposal.map)
+        made = np.asarray(registration.map)
         assert np.allclose(made[:, : width // 4], carried[:, : width // 4], atol=1e-3)
         assert np.allclose(made[:, 3 * width // 4 :], stayed[:, 3 * width // 4 :], atol=1e-3)
         middle = made[:, width // 2]
         assert (middle[:, 0] > stayed[:, width // 2, 0]).all()
         assert (middle[:, 0] < carried[:, width // 2, 0]).all()
-        assert job.write([proposal]).ok
+        assert job.write([registration]).ok
         for moves, why in (
             ([], "at least one"),
             ([(left, np.eye(2))], "2x3"),
@@ -236,9 +239,11 @@ def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
         assert len(found.scales) == len(found.totals) == len(found.fits)
         assert found.totals[found.scales.index(found.scale)] == min(found.totals)
         assert np.allclose(found.positions_mm, TRUTH_MM, atol=1e-4)
-        proposals = found.proposals()
-        assert len(proposals) == 2 * len(sections)
-        assert [proposal.position_mm for proposal in proposals[::2]] == pytest.approx(TRUTH_MM)
+        registrations = found.registrations()
+        assert len(registrations) == 2 * len(sections)
+        assert [registration.position_mm for registration in registrations[::2]] == pytest.approx(
+            TRUTH_MM
+        )
 
 
 def test_a_step_size_for_each_gap_picks_the_candidates_one_gap_apart() -> None:
@@ -278,9 +283,9 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         section = job.sections[0]
         whole = section.initial_transform()
         sized = section.initial_transform(size=1.1, turn=False)
-        for proposal in (whole, sized):
-            assert proposal.matrix is not None
-            assert np.all(np.isfinite(proposal.matrix))
+        for registration in (whole, sized):
+            assert registration.matrix is not None
+            assert np.all(np.isfinite(registration.matrix))
         physical = section.spacing_um / float(np.sqrt(np.prod(section.plane.px_um)))
         assert np.isclose(np.sqrt(abs(np.linalg.det(sized.matrix[:2, :2]))), 1.1 * physical)
         assert job.write([whole]).ok
@@ -292,8 +297,8 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         on_cortex = section.initial_transform(["CTX"], tissue=flat)
         turned = section.initial_transform(["CTX"], tissue=upright)
         held = section.initial_transform(["CTX"], tissue=upright, turn=False)
-        for proposal in (on_cortex, turned, held):
-            landed = proposal.matrix @ np.array([100.0, 90.0, 1.0])
+        for registration in (on_cortex, turned, held):
+            landed = registration.matrix @ np.array([100.0, 90.0, 1.0])
             assert np.allclose(landed[:2], centroid(cortex), atol=1.0)
         assert abs(turn_deg(on_cortex.matrix)) < 5.0
         assert abs(abs(turn_deg(turned.matrix)) - 90.0) < 10.0
@@ -301,8 +306,8 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
 
         later = section.initial_transform(["HY"], tissue=flat, position_mm=1.4)
         earlier = section.initial_transform(["HY"], tissue=flat)
-        for proposal, plane in ((later, plane_of(1.4)), (earlier, first_plane)):
-            landed = proposal.matrix @ np.array([100.0, 90.0, 1.0])
+        for registration, plane in ((later, plane_of(1.4)), (earlier, first_plane)):
+            landed = registration.matrix @ np.array([100.0, 90.0, 1.0])
             assert np.allclose(landed[:2], centroid(in_region(plane_labels(plane), "HY")), atol=0.6)
         assert later.at_position_mm == 1.4
         with pytest.raises(RefusedError) as empty:
@@ -346,7 +351,7 @@ def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
 
     from langslice.core.refusal import RefusalCode, RefusedError
 
-    def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
+    def broadcast(sample: AtlasSample, images: PairImages) -> torch.Tensor:
         return stackfit.losses.outline(sample.inside, images.tissue, images.background)
 
     with slab_job(positions=POSITIONS) as job:
@@ -485,7 +490,7 @@ def test_ordered_slack_is_zero_on_the_best_path_and_the_extra_cost_elsewhere() -
     generator = np.random.default_rng(4)
     cost = generator.random((5, 6))
     positions = np.arange(6.0)
-    options = {"spacing_mm": 1.0, "spacing_weight": 0.5}
+    options: dict[str, Any] = {"spacing_mm": 1.0, "spacing_weight": 0.5}
     chosen = stackfit.ordered_choice(cost, positions, **options)
     slack = stackfit.ordered_slack(cost, positions, **options)
     assert np.allclose(slack[np.arange(5), chosen], 0.0)
@@ -544,7 +549,7 @@ def test_two_pass_search_refits_near_the_coarse_path_and_extends_the_sizes() -> 
 def test_the_ordered_cost_counts_the_spacing_the_choice_makes() -> None:
     cost = np.array([[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]])
     positions = np.array([0.0, 1.0, 3.0])
-    options = {"spacing_mm": 1.0, "spacing_weight": 2.0}
+    options: dict[str, Any] = {"spacing_mm": 1.0, "spacing_weight": 2.0}
     choice = stackfit.ordered_choice(cost, positions, **options)
     found = stackfit.ordered_cost(cost, positions, choice, **options)
     steps = np.diff(positions[choice])
@@ -694,7 +699,7 @@ def test_the_pooled_paths_weigh_a_broad_valley_over_a_sharp_minimum() -> None:
     for i in range(3):
         sharp[i, 2 * i + 1] = 0.0
         broad[i, 2 * i : 2 * i + 3] = 0.03
-    options = {"spacing_mm": 1.0, "spacing_weight": 0.0}
+    options: dict[str, Any] = {"spacing_mm": 1.0, "spacing_weight": 0.0}
     hard = [stackfit.ordered_pool(cost, positions, tau=0.0, **options) for cost in (sharp, broad)]
     soft = [stackfit.ordered_pool(cost, positions, tau=0.2, **options) for cost in (sharp, broad)]
     assert hard[0].free_energy < hard[1].free_energy
@@ -766,3 +771,42 @@ def test_a_held_start_keeps_where_the_section_lies_and_a_brain_start_recentres()
             found[start] = matrix[:, :2] @ centre + matrix[:, 2]
         assert np.abs(found["held"] - lies).max() < 0.5
         assert np.abs(found["brain"] - lies).max() > 5.0
+
+
+def test_the_default_metric_leaves_a_sections_marked_damage_out() -> None:
+    """Where a section's marked damage lies, read with ``damage`` (the default), the atlas may
+    read anything: the default metric does not change; read with ``damage=False`` it does. The
+    change lies further inside the damage than the metric's blurs reach."""
+    from langslice.core.atlas.sampler import AtlasSample
+    from langslice.engines.stackfit.search import PairImages, default_metric
+
+    name = next(iter(POSITIONS))
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [name])
+        job.mark_damage(job.section(name), ["CTX:left"])
+        section = job.section(name)
+
+        def loss(images: Any, template: torch.Tensor) -> float:
+            pairs = PairImages(
+                stain=images.stain,
+                tissue=images.tissue,
+                background=images.background,
+                valid=images.valid,
+                masked=images.masked,
+            )
+            return float(
+                default_metric(
+                    AtlasSample({"template": template}, torch.ones_like(template)), pairs
+                )[0]
+            )
+
+        kept = stackfit.StackImages.read([section], um_per_px=50.0)
+        plain = stackfit.StackImages.read([section], um_per_px=50.0, damage=False)
+        left_out = (kept.tissue[0, 0] < 0.5) & (plain.tissue[0, 0] >= 0.5)
+        deep = torch.as_tensor(ndimage.binary_erosion(left_out.numpy(), iterations=12))
+        assert deep.any()
+        template = torch.rand((1, *deep.shape), generator=torch.Generator().manual_seed(0))
+        changed = template.clone()
+        changed[0][deep] = 5.0
+        assert loss(kept, template) == pytest.approx(loss(kept, changed), abs=1e-6)
+        assert abs(loss(plain, template) - loss(plain, changed)) > 0.01

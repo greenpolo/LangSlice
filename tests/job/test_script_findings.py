@@ -1,8 +1,7 @@
 """What an agent scripting a real brain stumbled on stays fixed.
 
 Each test holds one thing a Fable agent registering a Carey brain with
-scripts on reported: a crash drawing a section under an earlier
-registration, a stored shape copied as a dataclass, objects whose fields
+scripts on reported: a stored shape copied as a dataclass, objects whose fields
 were undocumented, files it was told to keep in folders that did not exist,
 a reply that hid the cutting angles it wrote, and wording that misled it.
 """
@@ -15,18 +14,18 @@ import inspect
 import re
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 import langslice
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusalCode
 from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
-from langslice.job.proposal import Proposal
+from langslice.job.registration import Registration
 from langslice.job.section import Section
 from langslice.verbs.descriptions.door_text import opening_line
+from tests.refusals import refused
 from tests.registration_calls import elastix
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job
 
@@ -110,7 +109,7 @@ def undocumented_fields(classes: tuple[type, ...]) -> list[str]:
 
 def test_every_object_a_script_gets_back_documents_its_fields() -> None:
     missing = undocumented_fields(
-        (*RETURNED_TO_SCRIPTS, AtlasPlanes, RegionSet, Region, PlaneSides, Picture, Proposal)
+        (*RETURNED_TO_SCRIPTS, AtlasPlanes, RegionSet, Region, PlaneSides, Picture, Registration)
     )
     assert not missing, "Say what each field holds in its class docstring:\n" + "\n".join(missing)
 
@@ -132,40 +131,6 @@ def test_one_opening_page_is_not_a_range() -> None:
     assert "page=3" in opening_line("F38", 3)
 
 
-def identity_map(section: Section) -> np.ndarray:
-    assert section.affine is not None
-    return section.native_xy(warp="linear").astype(np.float32)
-
-
-@pytest.mark.slow
-def test_a_script_sees_a_section_under_an_earlier_deformed_registration(images: Path) -> None:
-    with langslice.create_job(
-        images,
-        positions=POSITIONS,
-        pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
-        tasks=["transform", "nonlinear"],
-    ) as job:
-        assert Path(job.folder, "scripts").is_dir()
-        assert Path(job.folder, "scratch").is_dir()
-        section = next(iter(POSITIONS))
-        fitted = job.write(elastix([job.section(section)]))
-        assert fitted.written == [section], fitted
-        context = job.context
-        raster = context.section(section).raster()
-        assert raster.spacing[0] > 0
-        frame = context.section(section)
-        warped = job.write(
-            [job.section(section).deformation_from(identity_map(frame), note="identity")]
-        )
-        assert section in warped.written, warped
-        held = job.status()["rows"][0]["registration"]
-        undone = job.section(section).undo()
-        assert undone.written == [section], undone
-        looked = job.look(mode="overlay", sections=[section], registrations={section: held})
-    assert looked["status"] == "ok", looked
-
-
 def test_writing_only_cutting_angles_says_so(images: Path) -> None:
     with langslice.create_job(
         images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", tasks=["position"]
@@ -184,11 +149,11 @@ def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None
         before = job.status()["cutting_angles_deg"]
         tilted = {"pitch_deg": 4.0, "yaw_deg": -3.0}
         looked = job.look(mode="atlas", positions_mm=[0.15], cutting_angles=tilted)
-        refused = job.look(mode="overlay", cutting_angles=tilted)
+        with refused(RefusalCode.BAD_ARGUMENT):
+            job.look(mode="overlay", cutting_angles=tilted)
         after = job.status()["cutting_angles_deg"]
     assert looked["status"] == "ok", looked
     assert "yaw -3" in looked["pictures"][0]["caption"], looked["pictures"][0]["caption"]
-    assert refused["status"] == "error", refused
     assert before == after
 
 
@@ -201,12 +166,12 @@ def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path
         looked = job.look(
             mode="planes", sections=[name], positions_mm=[0.05, 0.15], cutting_angles=tilted
         )
-        two = job.look(mode="planes", sections=[], positions_mm=[0.05])
+        with refused(RefusalCode.BAD_ARGUMENT):
+            job.look(mode="planes", sections=[], positions_mm=[0.05])
         drawn = job.pictures.planes(name, positions_mm=[0.05, 0.1], angles=[(0, 0), (3, 0)])
     assert looked["status"] == "ok", looked
     caption = looked["pictures"][0]["caption"]
     assert "one scale" in caption and "0.15 mm" in caption, caption
-    assert two["status"] == "error", two
     assert len(drawn) == 2
 
 
@@ -237,12 +202,12 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         section = next(iter(POSITIONS))
         before = job.status()["rows"]
         candidate = POSITIONS[section] + 0.05
-        proposal = elastix(job.section(section), at=candidate)[0]
-        picture = proposal.picture()
+        registration = elastix(job.section(section), at=candidate)[0]
+        picture = registration.picture()
         after = job.status()["rows"]
-    assert proposal.transform is not None and proposal.at_position_mm == candidate
-    assert proposal.transform.fit is not None
-    assert proposal.transform.fit["position_mm"] == candidate
+    assert registration.transform is not None and registration.at_position_mm == candidate
+    assert registration.transform.fit is not None
+    assert registration.transform.fit["position_mm"] == candidate
     assert picture.image.width > 0
     assert before == after
 
@@ -254,14 +219,6 @@ def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
     assert "pictures are numbered" in looked.doc
     assert "<1 brightens" in declaration("make_image").doc
     assert "take effect on the next fit" in declaration("mark_damage").doc
-
-
-def test_a_section_with_one_registration_cannot_be_undone() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        with pytest.raises(RefusedError) as refused:
-            job.section("s0.png").undo()
-    assert refused.value.code == RefusalCode.NOT_FOUND
-    assert "s0.png" in str(refused.value)
 
 
 def test_a_position_past_the_atlas_is_clamped_and_the_reply_says_from_where() -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextvars
 import copy
 import logging
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
@@ -118,25 +118,14 @@ def differs_since(state: Stack, held: dict[str, Any]) -> bool:
     return snapshot(state, ids, view_angles="view_angles" in held) != to_jsonable(held)
 
 
-REGISTRATION_FIELDS: tuple[str, ...] = ("flip", "rotation_deg", "transform", "deformation")
-
-
-def changed_since(state: Stack, held: dict[str, Any], *, besides: Collection[str] = ()) -> bool:
+def changed_since(state: Stack, held: dict[str, Any]) -> bool:
     """Whether *state* differs from *held* in anything a picture depends on.
 
-    Landmark markers and damage marks are not part of it (:data:`ANNOTATION_FIELDS`). The sections
-    of *besides* were drawn under a registration they did not hold: their
-    :data:`REGISTRATION_FIELDS` are not compared.
+    Landmark markers and damage marks are not part of it (:data:`ANNOTATION_FIELDS`).
     """
     ids = list((held.get("sections") or {}).keys())
     now = _without_annotations(snapshot(state, ids, view_angles="view_angles" in held))
     then = _without_annotations(to_jsonable(held))
-    for section_id in besides:
-        for data in (now, then):
-            fields = (data.get("sections") or {}).get(section_id)
-            if isinstance(fields, dict):
-                for name in REGISTRATION_FIELDS:
-                    fields.pop(name, None)
     return now != then
 
 
@@ -200,15 +189,6 @@ def _orientation(record: SectionRecord) -> str:
     if record.flip:
         turns.append("flipped")
     return f" ({', '.join(turns)})" if turns else ""
-
-
-def _registration_words(request: Look, record: SectionRecord) -> str:
-    """``, registration 3 (not held)``: the registration a picture draws, empty if none is named."""
-    named = request.registration_of(record.id)
-    if named is None:
-        return ""
-    number, held = named
-    return f", registration {number} ({'held' if held else 'not held'})"
 
 
 def _where(record: SectionRecord) -> str:
@@ -324,13 +304,12 @@ def _section_picture(
         else 1.0
     )
     short, full = image_words(ws, record, names, image)
-    registration = _registration_words(request, record)
     label = (
         f"{_zoom_tag(request.zoom, base, picture.size)}{record.id}"
-        f"{_orientation(record)}{registration}  [{short}]{enlarged}"
+        f"{_orientation(record)}  [{short}]{enlarged}"
     )
     text = (
-        f"{record.id} section{_orientation(record)}{registration}, "
+        f"{record.id} section{_orientation(record)}, "
         f"{_where(record)}; {um:.1f} um/px{UNCALIBRATED if source == 'uncalibrated' else ''}; "
         f"{full}" + (f";{FROM_FILE}" if enlarged.startswith(FROM_FILE) else "")
     )
@@ -375,7 +354,6 @@ def overlay_layers(
         record.position_mm,
         request,
         store=store,
-        label_note=_registration_words(request, record),
     )
     return layers
 
@@ -411,7 +389,6 @@ def _overlay_picture(
         request,
         zoom_px=_zoom_pixels(request.zoom, base) if request.zoom and base is not None else (),
         store=store,
-        label_note=_registration_words(request, record),
     )
     placed = compose_canvas(canvas, "overlay", **row)
     image = placed.image
@@ -442,7 +419,7 @@ def _overlay_picture(
     calibration = placed.facts.get("calibration") or {}
     uncalibrated = UNCALIBRATED if calibration.get("source") == "uncalibrated" else ""
     text = (
-        f"{record.id} overlay{_orientation(record)}{_registration_words(request, record)}, "
+        f"{record.id} overlay{_orientation(record)}, "
         f"{_where(record)}; "
         f"{placed.facts.get('transform_words') or 'identity transform'}, "
         f"{warp_words}; {um:.1f} um/px{uncalibrated}; {full}; atlas {atlas_words}"
@@ -872,7 +849,7 @@ def _planes_picture(ws: Workspace, state: Stack, request: Look, long_edge: int) 
     shown = _section_picture(
         ws, state, record, replace(request, mode="section", cutting_angles=None), long_edge, None
     )
-    atlas_request = replace(request, mode="atlas", sections=(), registrations=())
+    atlas_request = replace(request, mode="atlas", sections=())
     planes = [
         _atlas_picture(ws, state, float(mm), atlas_request, long_edge, None, None, angles)
         for mm in request.positions_mm
@@ -922,8 +899,7 @@ def redraw(
     """
     request = replace(Look.from_args(recipe["args"]), zoom=tuple(float(v) for v in window))
     held = recipe.get("state") or {}
-    named = {name for name, _number, was_held in request.registrations if not was_held}
-    stale = bool(held) and changed_since(state, held, besides=named)
+    stale = bool(held) and changed_since(state, held)
     drawn = restored(state, held) if bool(held) and differs_since(state, held) else state
     for section_id in request.sections:
         if drawn.by_id(section_id) is None:

@@ -123,7 +123,7 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   the result unless called with `view` false. A job with
   [`force_view`](settings.md#pictures) does not offer `view`, so the
   pictures always come.
-- **Saving.** Every write is one step of the job's history and is saved at once.
+- **Saving.** Every write saves `state.json` once, as the call ends.
 - **Calls side by side.** Calls the agent makes together run side by
   side: reads run together, and a write runs alone under the job folder's
   lock.
@@ -150,7 +150,6 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `warp` | `applied` | `applied` draws each section with its deformation, `none` with its linear placement only. |
 | `depth` | 6 | Atlas ontology depth whose region boundaries `borders` draws (0 is the root, as in BrainGlobe). |
 | `layers` | none | Layers left by scripts, or `["all"]`. |
-| `registrations` | none | `{filename: number}`: draw a section under an earlier registration of its own (`job.section(name).history`), writing nothing. |
 | `resolution` | 0 (job's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
 | `sheet` | false | Tile the pictures into sheets of up to 16. Library only. |
 | `cutting_angles` | the stack's | `{"pitch_deg": number, "yaw_deg": number}`: draw `atlas` mode at `positions_mm`, or `planes` mode, at these angles instead of the stack's (the section's own in `planes`), writing nothing; either left out keeps the stack's. Refused for `atlas` with sections, and in the other modes. |
@@ -175,14 +174,6 @@ that section's own position and cutting angles (captioned `atlas at 5.00 mm
 ... (s0.png's cutting angles)`); `positions_mm` given with `sections` is
 refused `BAD_ARGUMENT` unless it is the sections' own positions.
 
-`registrations={filename: number}` (with `overlay` or `section`) draws each
-named section under that earlier registration and writes nothing. The caption
-says `registration 3 (not held)` (or `(held)`), the picture index records the
-registration drawn, and a zoom of the picture draws it again without calling
-it stale. With `sections` empty only the named sections are drawn; a named
-section missing from `sections`, or another mode, is `BAD_ARGUMENT`, and the
-registration's own refusals apply (`NOT_FOUND`,
-`STALE_INPUT`, `IO_ERROR`).
 
 `images` with several raw channels draws each in its own colour with automatic
 contrast per section: black at the background and full colour at the tissue's
@@ -262,8 +253,8 @@ here, by a script, or when the job opens, and saved as
 processor's cores allow (`LANGSLICE_CPU_CORES` sets the core count), each
 section taking eight cores of the machine's CPU queue, which every LangSlice
 process on the machine shares. The
-images are made beside the agent's other calls and saved together, one undo
-step; a section whose source images (the made images `weights` names) were
+images are made beside the agent's other calls and saved together, one
+write; a section whose source images (the made images `weights` names) were
 remade meanwhile is left out and listed under `stale`, and the call is
 refused with `STALE_INPUT` when no section is left.
 
@@ -297,7 +288,7 @@ image made from cells is how a section with a cell table and no useful stain
 is fitted, or a marker used as an anatomical landmark; a fit on a channel's
 cells makes counting that channel's cells by region circular
 (`export_maps` marks it). Files are never deleted: a name made again with other
-pixels gets a new file (`<name>.2.png`), so undo finds the old one.
+pixels gets a new file (`<name>.2.png`).
 
 
 **Details.** For a job whose host sends preprocessing settings,
@@ -416,9 +407,10 @@ comments on ...`), so an agent launched on the job starts with them.
 
 Records the atlas regions a section has lost: regions whose tissue is missing
 from the section, or lies folded over other anatomy, including one
-hemisphere. `stalign`, `emlddmm`, `emlddmm_plane` and `spomialign` leave those
-regions out, so intact tissue inside a mark goes unfitted; `stalign_plane` and
-`stalign_3d` fit them; `register` leaves them out only when given a mask. Small tears, bubbles, stains,
+hemisphere. Every fit made after marking leaves those regions out, so intact
+tissue inside a mark goes unfitted (`deepslice` leaves the section out of its
+vote); `register`, the `stalign` fits and `stackfit.StackImages.read` take
+`damage=False` to compare them. Small tears, bubbles, stains,
 low contrast and folds within an intact outline are not marked. A section is
 damaged exactly when it has marked regions. A note supplied in the job's
 [`inputs.damaged`](settings.md#inputs) is information for the agent; only
@@ -601,5 +593,4 @@ earlier baseline, so editing or deleting a pair removes its influence. A
 FireANTs fit in between becomes the baseline for the next
 application. A missing baseline inverse or an unreadable deformation is
 refused. Reapplying an unchanged set writes nothing. Editing or deleting
-pairs leaves the current registration in force until the next application;
-undo restores the registration before an application.
+pairs leaves the current registration in force until the next application.

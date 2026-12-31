@@ -124,17 +124,16 @@ def _answer_busy(call: ToolCall) -> Generator[None]:
 def _hold_job(call: ToolCall) -> Generator[None]:
     """Hold the job as the tool needs it, beside the other calls."""
     job = call.box.job
-    with job.acting(call.name):
-        if call.verb.long:
-            with job.reading():
-                pass
+    if call.verb.long:
+        with job.reading():
+            pass
+        yield
+    elif call.verb.kind == "read":
+        with job.reading():
             yield
-        elif call.verb.kind == "read":
-            with job.reading():
-                yield
-        else:
-            with job.writing():
-                yield
+    else:
+        with job.writing():
+            yield
 
 
 @contextlib.contextmanager
@@ -199,14 +198,6 @@ def _save_pictures(call: ToolCall) -> Generator[None]:
             listed.append({"id": number, **caption})
         fields = cast("dict[str, object]", reply)
         fields["pictures"] = listed
-
-
-@contextlib.contextmanager
-def _name_registrations(call: ToolCall) -> Generator[None]:
-    """Name the registration each section the write changed now holds."""
-    mark = len(call.box.job.journal.registered)
-    yield
-    call.reply = registrations_named(call.box.job, call.reply, mark)
 
 
 @contextlib.contextmanager
@@ -282,7 +273,6 @@ TOOL_STEPS: tuple[Step, ...] = (
     Step(_hold_job),
     Step(_log_events),
     Step(_save_pictures),
-    Step(_name_registrations, writes_only=True),
     Step(_clear_stale_deformations, writes_only=True),
     Step(_answer_refusals),
     Step(_strict_arguments),
@@ -322,26 +312,3 @@ def _new_pictures(reply: object) -> list[Picture]:
         return []
     items = cast("list[object]", media)
     return [held for held in map(picture_of, items) if held is not None]
-
-
-def registrations_named(job: Job, reply: object, mark: int) -> object:
-    """The reply with ``registration`` ``{section: number}`` for the registrations this thread's
-    writes left since *mark* (``len(job.journal.registered)``) that its status rows do not show.
-    """
-    left = job.journal.registered_since(mark)
-    if not left or not isinstance(reply, dict):
-        return reply
-    fields = cast("dict[str, object]", reply)
-    if "registration" in fields:
-        return fields
-    in_rows: dict[object, object] = {}
-    for key in ("changed", "rows"):
-        rows = cast("list[object]", fields.get(key) or [])
-        for row in rows:
-            if isinstance(row, dict):
-                columns = cast("dict[str, object]", row)
-                in_rows[columns.get("id")] = columns.get("registration")
-    named = {section: number for section, number in left.items() if in_rows.get(section) != number}
-    if named:
-        fields["registration"] = named
-    return fields

@@ -9,7 +9,7 @@ from typing import Any
 from langslice.core.atlas.planes import SlicePlane
 from langslice.engines.elastix import ElastixAffineRegistration
 from langslice.engines.registration import matched_fraction, plane_of, planes_near, register
-from langslice.job.proposals import Failed, Proposals
+from langslice.job.registration import Failed, Registration, Registrations
 from langslice.job.section import Section
 
 
@@ -30,17 +30,19 @@ class SearchFit:
 SEARCH_FIT = SearchFit()
 
 
-def plane_proposals(sections: list[Section], section_image: Any, atlas_image: Any) -> Proposals:
-    """Each section's searched plane as a proposal not written, and each section the search failed
-    on (its first refused candidate).
+def plane_registrations(
+    sections: list[Section], section_image: Any, atlas_image: Any, *, damage: bool = True
+) -> Registrations:
+    """Each section's searched plane as a registration not written, and each section the search
+    failed on (its first refused candidate).
     """
     method = ElastixAffineRegistration(
         resolutions=SEARCH_FIT.resolutions, iterations=SEARCH_FIT.iterations
     )
-    score = matched_fraction(fixed=section_image, moving=atlas_image)
+    score = matched_fraction(fixed=section_image, moving=atlas_image, damage=damage)
     found = {section.id: section.slice_plane for section in sections}
     failed: dict[str, Failed] = {}
-    best = Proposals(())
+    best: list[Registration] = []
     for shift_mm, tilt_deg in SEARCH_FIT.rounds:
         held = [section for section in sections if section.id in found]
         if not held:
@@ -51,13 +53,17 @@ def plane_proposals(sections: list[Section], section_image: Any, atlas_image: An
             fixed=section_image,
             moving=atlas_image,
             at=_around(found, shift_mm, tilt_deg),
+            damage=damage,
         )
-        best = tried.best_per_section(score)
-        found = {proposal.id: plane_of(proposal) for proposal in best}
+        by_section: dict[str, list[Registration]] = {}
+        for candidate in tried:
+            by_section.setdefault(candidate.id, []).append(candidate)
+        best = [max(held, key=score) for held in by_section.values()]
+        found = {registration.id: plane_of(registration) for registration in best}
         for miss in tried.failed:
             if miss.section not in found:
                 failed.setdefault(miss.section, miss)
-    return Proposals(tuple(best), tuple(failed.values()))
+    return Registrations(best, failed.values())
 
 
 def _around(
@@ -75,4 +81,4 @@ def _around(
     return planes
 
 
-__all__ = ["plane_proposals"]
+__all__ = ["plane_registrations"]

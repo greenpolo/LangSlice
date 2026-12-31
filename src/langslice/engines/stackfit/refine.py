@@ -30,7 +30,7 @@ from langslice.engines.stackfit.search import (
     placed_linear,
 )
 from langslice.job.activity import reported
-from langslice.job.proposal import Proposal
+from langslice.job.registration import Registration
 from langslice.job.section import Section
 from langslice.runtime.slots import GIB_PER_GPU_FIT, gpu_turn
 
@@ -131,7 +131,7 @@ class StackRefinement:
         an angle held or not probed. Near 0 the loss barely tells that angle
         apart; below 0 the probe found a lower total there.
     digests
-        Each section as its images were read; the proposals carry them.
+        Each section as its images were read; the registrations carry them.
     """
 
     sections: list[Section]
@@ -154,16 +154,16 @@ class StackRefinement:
         pitch, yaw = (float(v) for v in self.angles_deg[self.best])
         return pitch, yaw
 
-    def proposals(self, seed: int | None = None, *, note: str = "") -> list[Proposal]:
-        """Two proposals per section, its position then its in-plane
+    def registrations(self, seed: int | None = None, *, note: str = "") -> list[Registration]:
+        """Two registrations per section, its position then its in-plane
         transform held at its plane, from *seed* (default :attr:`best`):
-        ``job.write(found.proposals(), angles=found.angles)``, with the
+        ``job.write(found.registrations(), angles=found.angles)``, with the
         angles of the same seed.
         """
         k = self.best if seed is None else int(seed)
         angles = (float(self.angles_deg[k, 0]), float(self.angles_deg[k, 1]))
         label = note or "stack refinement"
-        made: list[Proposal] = []
+        made: list[Registration] = []
         for i, section in enumerate(self.sections):
             position = float(self.positions_mm[k, i])
             digest = self.digests.get(section.id)

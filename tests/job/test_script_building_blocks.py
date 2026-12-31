@@ -1,7 +1,7 @@
 """The building blocks a script composes its own method from.
 
 A script reaches the atlas (``job.atlas``) and a section (``job.section``),
-puts the atlas on a section's grid at any candidate plane, reads a proposal
+puts the atlas on a section's grid at any candidate plane, reads a registration
 as a pixel map, and looks at candidates on one sheet. These tests hold that
 the pieces agree with each other and with the job's own tools, and that a
 script's pictures are saved as ``look`` saves its own.
@@ -120,7 +120,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
             assert unknown.value.code == RefusalCode.BAD_ARGUMENT
 
 
-def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> None:
+def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION])
         section = job.section(SECTION)
@@ -132,14 +132,14 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
         assert np.allclose(here[-1, -1], corner[:2])
         moved = stored[:2].copy()
         moved[0, 2] += 3.0
-        proposal = section.transform_from(moved, note="shifted", digest=section.digest)
-        assert np.allclose(proposal.matrix, moved, atol=1e-6)
-        assert np.allclose(section.native_xy(proposal.matrix), here + [3.0, 0.0], atol=1e-6)
-        assert np.allclose(proposal.map, here + [3.0, 0.0], atol=1e-6)
-        turned = proposal.transform
+        registration = section.transform_from(moved, note="shifted", digest=section.digest)
+        assert np.allclose(registration.matrix, moved, atol=1e-6)
+        assert np.allclose(section.native_xy(registration.matrix), here + [3.0, 0.0], atol=1e-6)
+        assert np.allclose(registration.map, here + [3.0, 0.0], atol=1e-6)
+        turned = registration.transform
         assert turned is not None and turned.params is not None and turned.note == "shifted"
         again = section.transform_from(params=turned.params, note="shifted")
-        assert np.allclose(again.matrix, proposal.matrix) and again.transform == turned
+        assert np.allclose(again.matrix, registration.matrix) and again.transform == turned
         on_section = section.plane.sample("annotation", xy=here)
         assert on_section.shape == (height, width)
         inside = section.plane.sample("annotation") > 0
@@ -194,7 +194,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
 
         both = pictures.show([alone.image, standing.image])
         assert len(both) == 2 and both[1].number == both[0].number + 1
-        of_saved = pictures.sheet([alone, standing], labels=["proposed", "as it stands"])
+        of_saved = pictures.sheet([alone, standing], labels=["found", "as it stands"])
         tiled = pictures.show(of_saved)[0]
         recipe = json.loads((tiled.path.parent / "view.json").read_text(encoding="utf-8"))["recipe"]
         assert [tile["picture"] for tile in recipe["tiles"]] == [alone.number, standing.number]
@@ -215,7 +215,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         ] == [SECTION]
         moved = pictures.show(
             pictures.positioning_picture(
-                list(POSITIONS), proposals=[job.section("s1").placed_at(0.17)]
+                list(POSITIONS), registrations=[job.section("s1").placed_at(0.17)]
             )
         )
         assert moved and all(NOT_WRITTEN in item.caption for item in moved)
@@ -231,7 +231,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert job.status()["rows"] == before
 
 
-def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
+def test_raster_frames_fit_frame_maps_and_from_grid() -> None:
     with slab_job(
         positions=POSITIONS, orientation={SECTION: {"rotation_deg": 90, "flip": True}}
     ) as job:
@@ -239,7 +239,6 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         assert job.write([turned]).ok
         section = job.section(SECTION)
         frame = section
-        fit_w, fit_h = section.fixed_size
         assert section.spacing_um == pytest.approx(section.spacing_mm * 1000.0)
         assert section.spacing_um > 0.0
         assert section.affine is not None
@@ -276,28 +275,6 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             section.raster(long_edge=40, um_per_px=20.0)
         with refused(RefusalCode.BAD_ARGUMENT):
             section.raster(section.channels[0], images=[section.channels[0]])
-
-        tm_fit = section.tissue_mask()
-        tm_work = section.tissue_mask(grid="working")
-        tm_raster = section.tissue_mask(grid=r_small)
-        tm_soft = section.tissue_mask(soft=True)
-        assert tm_fit.dtype == np.bool_ and tm_fit.shape == (fit_h, fit_w)
-        assert tm_work.dtype == np.bool_ and tm_work.shape == r_raw.array.shape[:2]
-        assert tm_raster.dtype == np.bool_ and tm_raster.shape == r_small.array.shape[:2]
-        assert tm_soft.dtype == np.float32 and tm_soft.shape == (fit_h, fit_w)
-        assert np.array_equal(tm_fit, tm_soft >= 0.5)
-        centre_row, centre_col = fit_h // 2, fit_w // 2
-        assert tm_fit[centre_row, centre_col] and not tm_fit[0, 0] and not tm_fit[-1, -1]
-        assert 0.3 < tm_fit.mean() < 0.9
-        raster_rows, raster_cols = tm_raster.shape
-        assert tm_raster[raster_rows // 2, raster_cols // 2] and not tm_raster[0, 0]
-        assert 0.3 < tm_raster.mean() < 0.9
-        with pytest.raises(RefusedError) as bad_img:
-            section.tissue_mask(image="no_such_image")
-        assert bad_img.value.code == RefusalCode.NOT_FOUND
-        with pytest.raises(RefusedError) as bad_grid:
-            section.tissue_mask(grid="invalid")
-        assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
 
         moved = section.fixed_to_moving.copy()
         moved[0, 2] += 2.5

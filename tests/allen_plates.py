@@ -116,8 +116,8 @@ def allen_job(**kwargs: Any) -> Iterator[Any]:
             yield job
 
 
-def error_um(job: Any, plate: Plate, proposal: Any = None) -> dict[str, float]:
-    """How far the plate's tissue, as the job holds it (or as *proposal*
+def error_um(job: Any, plate: Plate, registration: Any = None) -> dict[str, float]:
+    """How far the plate's tissue, as the job holds it (or as *registration*
     would leave it), lies from Allen's alignment: the median and
     95th-centile distance within the plane and the mean distance along the
     slicing axis, micrometres."""
@@ -126,8 +126,10 @@ def error_um(job: Any, plate: Plate, proposal: Any = None) -> dict[str, float]:
     section = job.section(plate.name)
     found = np.asarray(
         section.to_atlas_um(pixels, grid="file")
-        if proposal is None
-        else section.transform_points(pixels, src="file", dst="atlas_um", proposal=proposal),
+        if registration is None
+        else section.transform_points(
+            pixels, src="file", dst="atlas_um", registration=registration
+        ),
         dtype=np.float64,
     )
     in_plane = np.linalg.norm(found[:, 1:] - truth[:, 1:], axis=-1)
