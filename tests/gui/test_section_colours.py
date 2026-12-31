@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import cast
 
-from langslice.core.sections.channels import colour_page
+from langslice.core.sections.images import colour_page
 from langslice.core.workspace import Workspace
 
 RGB = ("red", "green", "blue")

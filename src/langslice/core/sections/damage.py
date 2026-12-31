@@ -163,7 +163,7 @@ def damage_picture(
     )
     from langslice.core.pictures.captions import caption
     from langslice.core.pictures.requests import OverlayRequest
-    from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
+    from langslice.core.sections.images import PREVIEW_LONG_EDGE, render_slice
 
     entries = list(record.damaged_regions)
     if not entries:

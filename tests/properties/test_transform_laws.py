@@ -125,7 +125,7 @@ def test_the_one_orientation_moves_pixels_where_the_renders_turn_them(
         pixel_fraction_map,
         turned,
     )
-    from langslice.core.sections.renders import _ROTATE_OPS as ROTATE_OPS
+    from langslice.core.sections.images import _ROTATE_OPS as ROTATE_OPS
 
     width, height = size
     ids = np.arange(width * height, dtype=np.int32).reshape(height, width)

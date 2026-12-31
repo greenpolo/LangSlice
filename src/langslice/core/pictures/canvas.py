@@ -61,10 +61,10 @@ from langslice.core.pictures.requests import (
 )
 from langslice.core.refusal import RefusedError
 from langslice.core.sections import native
-from langslice.core.sections.channels import colour_words
-from langslice.core.sections.images import SectionLook
-from langslice.core.sections.renders import (
+from langslice.core.sections.images import (
     PREVIEW_LONG_EDGE,
+    SectionLook,
+    colour_words,
     render_slice,
     rescale_section_matrix,
     shown_section,

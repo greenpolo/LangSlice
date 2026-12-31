@@ -78,7 +78,7 @@ def section_image(
 ) -> Image.Image:
     """Section image *name* on the fixed image grid of *size*; ``ValueError`` for one the
     section lacks."""
-    from langslice.core.sections.renders import render_slice
+    from langslice.core.sections.images import render_slice
 
     if images.kind_of(ctx, record, name) is None:
         raise ValueError(

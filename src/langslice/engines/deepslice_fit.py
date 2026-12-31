@@ -191,8 +191,7 @@ def deepslice(
     DeepSlice's plane (its position, the stack's voted angles) with the in-plane transform read
     there; a section placed nowhere is in ``.failed``. The arguments are in ``ENGINES.md``.
     """
-    from langslice.core.sections.images import FileColours
-    from langslice.core.sections.renders import render_slice
+    from langslice.core.sections.images import FileColours, render_slice
 
     held = sections_of(sections)
     reach = held[0].reach

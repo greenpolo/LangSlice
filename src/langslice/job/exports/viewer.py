@@ -28,7 +28,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import turned
 from langslice.core.maps.section_maps import placement_problem, section_frame, section_grid
 from langslice.core.refusal import RefusedError
-from langslice.core.sections.channels import auto_limits, channel_colors
+from langslice.core.sections.images import auto_limits, channel_colors
 from langslice.core.sections.native import MAX_READ_PIXELS, section_region, window_planes, windowed
 from langslice.core.sections.reading import (
     RGB_CHANNEL_NAMES,

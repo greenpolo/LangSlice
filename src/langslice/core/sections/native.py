@@ -21,9 +21,11 @@ from langslice.core.sections.images import (
     FileColours,
     OneImage,
     SectionLook,
+    auto_limits,
+    channel_colors,
     colour_file,
-    entry_of,
     raw_plane,
+    render_slice,
 )
 from langslice.core.sections.reading import IntensityRange, TiffSeries, read_pages, section_file
 from langslice.core.sections.slides import OriginalScene, as_stored, held_slide
@@ -224,8 +226,6 @@ class ChannelLook:
 def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> ChannelLook | None:
     """*look* as a :class:`ChannelLook`; None for an older folder's made image, which exists at
     the working copy's size only."""
-    from langslice.core.sections.channels import auto_limits, channel_colors
-
     names = list(ws.channel_names(record.id))
     low = np.zeros(len(names), dtype=np.float32)
     high = np.full(len(names), 255.0, dtype=np.float32)
@@ -242,7 +242,7 @@ def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> Cha
                 colour[index] += np.asarray(rgb, dtype=np.float32)
         case OneImage(name=name) if name in names:
             colour[names.index(name)] = 255.0
-        case OneImage(name=name) if name != PREPROCESSED or entry_of(record, name) is not None:
+        case OneImage(name=name) if name != PREPROCESSED or record.images.get(name) is not None:
             return None
         case FileColours() if coloured:
             colour[...] = np.eye(3) * 255.0
@@ -255,8 +255,6 @@ def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> Cha
 
 def working_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> np.ndarray:
     """The section in *look* on its unturned working copy: ``(rows, cols, 3)``, 0..1."""
-    from langslice.core.sections.renders import render_slice
-
     size, _factor = ws.working_size(record.id)
     flat = render_slice(ws, record, long_edge=max(size), look=look)
     if record.flip:

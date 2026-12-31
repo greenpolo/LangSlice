@@ -33,7 +33,7 @@ from langslice.core.pictures.requests import (
     atlas_name,
     zoom_fractions,
 )
-from langslice.core.sections.channels import channel_colors
+from langslice.core.sections.images import channel_colors
 from langslice.core.sections.reading import mask_box
 from langslice.core.stack.section import Angles
 from langslice.core.stack.stack import Stack, plane_angles

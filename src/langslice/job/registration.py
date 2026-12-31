@@ -285,7 +285,7 @@ def matrix_registration(
     from langslice.core.geometry.calibration import calibrate, physical_params
     from langslice.core.geometry.linear_placement import anchoring_of
     from langslice.core.pictures.canvas import canvas_geometry
-    from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
+    from langslice.core.sections.images import PREVIEW_LONG_EDGE, render_slice
     from langslice.job.section import linear_frame
 
     to_plane = checked_matrix(matrix)

@@ -241,7 +241,7 @@ class Section:
     @property
     def fixed_size(self) -> tuple[int, int]:
         """``(width, height)`` of the fixed image grid (:meth:`image`)."""
-        from langslice.core.sections.renders import render_slice
+        from langslice.core.sections.images import render_slice
         from langslice.core.stack.record_store import FIT_LONG_EDGE
 
         workspace = self._at.run.workspace
@@ -316,8 +316,13 @@ class Section:
         is: one section image *image*, raw channels *images* in their colours, or
         ``preprocessed``; at *um_per_px* or *long_edge* (default ``DEFAULT_EDGE_PX``)."""
         from langslice.core.pictures.requests import DEFAULT_EDGE_PX
-        from langslice.core.sections.images import Channels, OneImage, SectionLook, kind_of
-        from langslice.core.sections.renders import render_slice
+        from langslice.core.sections.images import (
+            Channels,
+            OneImage,
+            SectionLook,
+            kind_of,
+            render_slice,
+        )
 
         record = self._record()
         workspace = self._at.run.workspace
