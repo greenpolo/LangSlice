@@ -37,23 +37,22 @@ def export_maps(
         full_resolution=bool(full_resolution),
     )
     skipped = [asdict(item) for item in maps.skipped]
-    if maps.skipped and not maps.sections:
+    if not maps.sections and maps.skipped:
         raise RefusedError(
             "Nothing was exported: each skipped section's reason is under skipped; place the "
             "section first.",
             skipped=skipped,
         )
     stack = write_stack(run.job, run.workspace)
-    facts = maps.facts
-    assert isinstance(facts, MapsFacts)
+    files = [*maps.files, *(path for written in stack for path in written.files)]
     result: dict[str, Any] = {
         "status": "ok",
         "written": maps.sections,
         "skipped": skipped,
-        "full_resolution": facts.full_resolution,
-        "files": [str(path) for path in [*maps.files, *(f for w in stack for f in w.files)]],
+        "full_resolution": bool(full_resolution),
+        "files": [str(path) for path in files],
         "seconds": round(maps.seconds + sum(written.seconds for written in stack), 2),
     }
-    if facts.cells_skipped:
-        result["cells_skipped"] = [asdict(item) for item in facts.cells_skipped]
+    if isinstance(maps.facts, MapsFacts) and maps.facts.cells_skipped:
+        result["cells_skipped"] = [asdict(item) for item in maps.facts.cells_skipped]
     return result
