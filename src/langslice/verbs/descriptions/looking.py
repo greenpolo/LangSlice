@@ -249,12 +249,12 @@ STATUS = ToolDescription(
 
 MACHINE = ToolDescription(
     text=(
-        "Return what the computer is doing now and over the last 15 minutes. Writes nothing."
+        "Return what the computer is doing now, from one sample taken when called (about 1 s). "
+        "Writes nothing."
         "\n\n"
-        "Per minute: each GPU's use, memory and power, the processors, memory and page file, "
-        "each drive's free space, and the processes using the most of them, each with the "
-        "LangSlice job it works in (this_job: this job's). A monitor samples every 5 s in the "
-        "background, so one call answers without a poll of your own."
+        "Each GPU's use and memory, the processors, memory and page file, each drive's free "
+        "space, and the processes using the most of them, each with the LangSlice job it works "
+        "in (this_job: this job's)."
     ),
 )
 

@@ -354,23 +354,20 @@ the landmark tools. Replies give a transform's values under
 
 ### `machine`
 
-What the computer is doing, for an agent that shares it with others: the
-newest sample of a monitor that runs in the background
-(`python -m langslice.runtime.monitor`, one per user, started by the first
-call, ending after 30 minutes without one; `~/.cache/langslice/monitor`, or
-`LANGSLICE_MONITOR_FOLDER`) and the minute-by-minute means of the last 15
-minutes. Writes nothing. No arguments.
+What the computer is doing now, for an agent that shares it with others: one
+sample taken in the caller, its processor shares measured over one second.
+Nothing runs in the background and nothing is kept between calls. Writes
+nothing. No arguments.
 
-Every 5 s the monitor samples each GPU's use, memory and power (`nvidia-smi`),
-the processors' use, the memory and page file used, each fixed drive's free
-space, and the processes using the most memory or processor and every one
-holding a GPU: `pid`, `name`, `memory_gb`, `cpu_pct` (percent of one core), `on_gpu`, `gpu_gb` (None
-where the driver does not say, as Windows' does not), `job` (the job folder its
-working folder is in) and `command`. The reply has `now` (that sample),
-`per_minute` (`gpu_use_pct`, `gpu_memory_used_gb`, `cpu_pct`,
-`memory_used_gb`), `this_job` (the pids working in this job), `sampled_every_s`
-and `monitor` (`started now`, `running`). `LANGSLICE_MONITOR=off` starts no
-monitor and answers one sample taken in the caller.
+The sample holds each GPU's use, memory and power (`nvidia-smi`), the
+processors' use, the memory and page file used, each fixed drive's free
+space, and the eight processes using the most memory, the eight using the
+most processor and up to eight holding a GPU, each as `pid`, `job` (the name of
+the job folder its working folder is in) or else a short `command`, `gpu_gb`
+(left out where the driver does not say, as Windows' does not), `cpu_pct`
+(percent of one core) and `memory_gb`. The reply has `now` (that sample),
+`this_job` (the pids working in this job) and `gpu_held_idle` (the processes
+holding 1 GB or more of GPU memory while using under 5% of a core).
 
 
 ### `review_comments`

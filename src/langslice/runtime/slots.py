@@ -17,7 +17,6 @@ from typing import Literal, TypeVar
 from filelock import FileLock, Timeout
 
 from langslice.runtime.machine import GIB, cpu_cores, gpu_memory_gib
-from langslice.runtime.monitor import busy_note
 
 Resource = Literal["cpu", "gpu"]
 
@@ -126,7 +125,7 @@ def turn(resource: Resource, n: int = 1) -> Generator[Turn, None, None]:
     than the resource has takes every slot. A GPU turn then waits, still holding the line, until
     the card has a slot's memory free for each slot taken, unless no other process holds a GPU
     turn (:class:`GpuMemory`). A turn taken inside another of the same resource is the turn it is
-    in. A GPU turn taken while the GPU is busy warns (:func:`~langslice.runtime.monitor.busy_note`).
+    in.
     """
     taken_turn = Turn()
     if resource in _HELD.get() or n <= 0:
@@ -153,10 +152,6 @@ def turn(resource: Resource, n: int = 1) -> Generator[Turn, None, None]:
             _wait_for_memory(total, taken, wanted)
     taken_turn.slots = wanted
     taken_turn.waited_s = time.perf_counter() - started
-    if resource == "gpu":
-        note = busy_note()
-        if note:
-            logger.warning(note)
     token = _HELD.set(_HELD.get() | frozenset((resource,)))
     try:
         yield taken_turn
