@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import numpy.typing as npt
 from PIL import Image as PILImage
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -14,13 +15,16 @@ from langslice.core.geometry.affine import orientation_fractions, pixel_center_m
 from langslice.core.geometry.image import Image
 from langslice.core.space import Plane
 
+if TYPE_CHECKING:
+    from langslice.core.stack.deformable_record import DeformableRecord
 
-def _grid(size: tuple[int, int], to_space: Any) -> Image:
+
+def _grid(size: tuple[int, int], to_space: npt.ArrayLike) -> Image:
     """The ``(width, height)`` content grid whose affine is *to_space* (3x3)."""
     return Image.grid((int(size[1]), int(size[0])), np.asarray(to_space, dtype=np.float64))
 
 
-def _apply(matrix: np.ndarray, points: Any) -> np.ndarray:
+def _apply(matrix: np.ndarray, points: npt.ArrayLike) -> np.ndarray:
     held = np.asarray(points, dtype=np.float64)
     return (
         np.concatenate([held, np.ones((*held.shape[:-1], 1))], axis=-1)
@@ -65,7 +69,7 @@ def section_view(
     rotation_deg: int,
     flip: bool,
     size: tuple[int, int],
-    to_render: Any,
+    to_render: npt.ArrayLike,
     render_size: tuple[int, int],
     warp_key: str | None = None,
 ) -> SectionView:
@@ -94,12 +98,13 @@ class Frame:
         x0, y0 = self.origin
         return (x0, y0, x0 + self.size[0], y0 + self.size[1])
 
-    def contains(self, xy: Any) -> bool:
+    def contains(self, xy: npt.ArrayLike) -> bool:
         """Whether picture pixel *xy* lies on the content."""
+        x, y = np.asarray(xy, dtype=np.float64).reshape(2)
         x0, y0, x1, y1 = self.bounds
-        return bool(x0 <= float(xy[0]) < x1 and y0 <= float(xy[1]) < y1)
+        return bool(x0 <= x < x1 and y0 <= y < y1)
 
-    def _local(self, xy: Any) -> np.ndarray:
+    def _local(self, xy: npt.ArrayLike) -> np.ndarray:
         return np.asarray(xy, dtype=np.float64) - np.asarray(self.origin, dtype=np.float64)
 
     def _atlas(self) -> AtlasView:
@@ -112,16 +117,16 @@ class Frame:
             raise ValueError("this picture shows no section")
         return self.section
 
-    def to_native(self, xy: Any) -> np.ndarray:
+    def to_native(self, xy: npt.ArrayLike) -> np.ndarray:
         """Picture pixels ``(..., 2)`` as native atlas plane pixels."""
         return _apply(self._atlas().grid.affine, self._local(xy))
 
-    def from_native(self, xy: Any) -> np.ndarray:
+    def from_native(self, xy: npt.ArrayLike) -> np.ndarray:
         """Native atlas plane pixels ``(..., 2)`` as picture pixels."""
         local = _apply(np.linalg.inv(self._atlas().grid.affine), xy)
         return local + np.asarray(self.origin, dtype=np.float64)
 
-    def to_render(self, xy: Any, warp: Any = None) -> np.ndarray:
+    def to_render(self, xy: npt.ArrayLike, warp: DeformableRecord | None = None) -> np.ndarray:
         """Picture pixels ``(N, 2)`` as pixels of the section's oriented render, through *warp*."""
         view = self._section()
         point = _apply(view.grid.affine, self._local(xy)).reshape(-1, 2)
@@ -140,14 +145,16 @@ class Frame:
         )
         return np.stack([x.ravel()[:count], y.ravel()[:count]], axis=1)
 
-    def to_section(self, xy: Any, warp: Any = None) -> np.ndarray:
+    def to_section(self, xy: npt.ArrayLike, warp: DeformableRecord | None = None) -> np.ndarray:
         """Picture pixels ``(N, 2)`` as fractions of the section's image file, through *warp*."""
         view = self._section()
         point = self.to_render(xy, warp)
         size = np.asarray(view.render_size, dtype=np.float64)
         return _apply(view.orientation, (point + 0.5) / size)
 
-    def from_section(self, fractions: Any, warp: Any = None) -> np.ndarray:
+    def from_section(
+        self, fractions: npt.ArrayLike, warp: DeformableRecord | None = None
+    ) -> np.ndarray:
         """Fractions of the section's image file ``(N, 2)`` as picture pixels, through *warp*."""
         view = self._section()
         held = np.asarray(fractions, dtype=np.float64).reshape(-1, 2)
@@ -186,7 +193,7 @@ class Frame:
         return replace(self, origin=(self.origin[0] + int(dx), self.origin[1] + int(dy)))
 
     def resampled(
-        self, to_old: Any, size: tuple[int, int], origin: tuple[int, int] = (0, 0)
+        self, to_old: npt.ArrayLike, size: tuple[int, int], origin: tuple[int, int] = (0, 0)
     ) -> Frame:
         """The frame of a new content grid of *size* at *origin* (pixel ``p`` is ``to_old @ p``)."""
         held = np.asarray(to_old, dtype=np.float64)
@@ -325,10 +332,6 @@ class Recipe(BaseModel):
     registration_context: dict[str, Any] = Field(default_factory=dict[str, Any])
     unwritten: str = ""
 
-    def frames_drawn(self) -> list[Frame]:
-        """The frames of the picture's panels."""
-        return [held.frame() for held in self.frames]
-
     def to_json(self) -> dict[str, JsonValue]:
         """The recipe as a saved picture's files hold it."""
         return self.model_dump(mode="json", exclude_unset=True)
@@ -348,7 +351,7 @@ def section_frame(section_id: str, rotation_deg: int, flip: bool, size: tuple[in
 
 def frames_of(recipe: Recipe | None) -> list[Frame]:
     """The frames a picture's recipe holds (none for one without)."""
-    return [] if recipe is None else recipe.frames_drawn()
+    return [] if recipe is None else [held.frame() for held in recipe.frames]
 
 
 @dataclass(frozen=True)
@@ -383,7 +386,7 @@ def resized_recipe(
     to_source = pixel_center_map(target, source)
     sx, sy = source[0] / target[0], source[1] / target[1]
     frames: list[FrameModel] = []
-    for frame in recipe.frames_drawn():
+    for frame in frames_of(recipe):
         x0, y0, x1, y1 = frame.bounds
         low = (round(x0 / sx), round(y0 / sy))
         size = (max(1, round(x1 / sx) - low[0]), max(1, round(y1 / sy) - low[1]))
@@ -396,18 +399,3 @@ def resized_recipe(
     if recipe.renderer != "look":
         update |= {"renderer": "transport_snapshot", "args": {}}
     return recipe.model_copy(update=update)
-
-
-__all__ = [
-    "AtlasView",
-    "Frame",
-    "FrameModel",
-    "Recipe",
-    "Rendered",
-    "SectionView",
-    "atlas_frame",
-    "frames_of",
-    "resized_recipe",
-    "section_frame",
-    "section_view",
-]
