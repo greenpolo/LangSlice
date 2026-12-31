@@ -9,8 +9,8 @@ from pydantic import Field, JsonValue
 from langslice.core.stack.part import Part
 
 FitStart = Literal["linear", "current"]
-"""What a deformation step is built on: the linear placement, or the section's deformation."""
-FIT_STARTS: tuple[FitStart, ...] = ("linear", "current")
+"""What a step is built on: the linear placement, or the section's deformation."""
+SHOWN_REGIONS = 3
 
 
 def _empty(value: object) -> bool:
@@ -18,8 +18,8 @@ def _empty(value: object) -> bool:
 
 
 class Step(Part):
-    """One step of a deformation: the *method* that made it, its *start*, its *settings* by the
-    tools' names and the maker's *note*."""
+    """One step of a deformation: its *method*, *start*, *settings* (by the tools' names) and
+    the maker's *note*."""
 
     method: str
     start: FitStart = "linear"
@@ -59,12 +59,12 @@ class RegionFlag(Part):
 
 
 FitFlag = Annotated[FoldsFlag | OutsizedFlag | RegionFlag, Field(discriminator="code")]
-"""One flag a fit raised: not a refusal, the fit is written and its row says ``flagged``."""
+"""A flag a fit raised: not a refusal; the fit is written and its row says ``flagged``."""
 
 
 class FitSummary(Part):
-    """A deformation's numbers: its displacement over the tissue it places (and, with
-    ``step_displacement_mm``, what its last step changed), its fold fraction and its flags."""
+    """A deformation's displacement over its tissue (and ``step_displacement_mm``, its last
+    step's change), its fold fraction and its flags."""
 
     displacement_mm: Spread
     step_displacement_mm: Spread | None = Field(default=None, exclude_if=_empty)
@@ -72,12 +72,8 @@ class FitSummary(Part):
     flags: tuple[FitFlag, ...] = Field(default=(), exclude_if=_empty)
 
 
-SHOWN_REGIONS = 3
-"""Regions :func:`flag_words` names per flag; the rest are counted."""
-
-
 def flag_words(summary: FitSummary) -> str:
-    """A deformation's flags in one short line, empty when it raised none:
+    """The flags in one line, empty for none:
     ``FOLDS 0.4%; DISPLACEMENT_OUTSIZED max 1.20 mm; REGION_VANISHED CA1, DG``."""
     words: list[str] = []
     for flag in summary.flags:
@@ -87,38 +83,31 @@ def flag_words(summary: FitSummary) -> str:
             case OutsizedFlag():
                 words.append(f"{flag.code} max {flag.max_mm:.2f} mm")
             case RegionFlag():
-                shown = ", ".join(flag.regions[:SHOWN_REGIONS])
                 more = len(flag.regions) - SHOWN_REGIONS
                 tail = f" and {more} more" if more > 0 else ""
+                shown = ", ".join(flag.regions[:SHOWN_REGIONS])
                 words.append(f"{flag.code} {shown}{tail}" if shown else flag.code)
     return "; ".join(words)
 
 
 class Folds(Part):
-    """A landmark warp's folded triangles: the share of the section grid they cover and each
-    one's pair ids."""
+    """A landmark warp's folded triangles: their share of the grid and each one's pair ids."""
 
     area_fraction: float
     triangles: tuple[tuple[str, ...], ...]
 
 
 class LandmarkWarp(Part):
-    """What a landmark warp was built from: its pairs' *revision*, and its *folds* (None when
-    it has none). The deformation it was composed on is the reference's second record."""
+    """What a landmark warp was built from: its pairs' *revision* and its *folds*."""
 
     revision: str
     folds: Folds | None = Field(default=None, exclude_if=_empty)
 
 
 class DeformationRef(Part):
-    """A section's reference to the deformation it holds.
-
-    *key* is the saved record's key (its folder is ``deformable/<key[:24]>``) and *linear_key*
-    that of the linear placement it was fitted on. *records* are the record folders it is made
-    of, its own first, then the records it was composed on. *steps* made it, first first.
-    *summary* holds its numbers; *landmark* what a landmark warp was built from (None for every
-    other fit).
-    """
+    """A section's reference to its deformation: the record's *key*, the *linear_key* of the
+    placement it was fitted on, the record folders it is made of (*records*, its own first),
+    the *steps* that made it, its *summary*, and *landmark* for a landmark warp."""
 
     key: str
     linear_key: str

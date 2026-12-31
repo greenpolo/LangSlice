@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING
 
-from pydantic import AfterValidator, Discriminator, Tag
+from pydantic import ConfigDict
 
 from langslice.core.space import Plane
 from langslice.core.stack.part import Number, Part, Point, Whole, omitted
@@ -17,53 +15,36 @@ if TYPE_CHECKING:
     from langslice.core.stack.status import LandmarkCounts
 
 
-def _finite(value: float) -> float:
-    if not math.isfinite(value):
-        raise ValueError("a coordinate is a finite number")
-    return value
+class _Point(Part):
+    """An endpoint; its coordinates are finite numbers."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
 
 
-Finite = Annotated[Number, AfterValidator(_finite)]
-
-
-class PicturePoint(Part):
+class PicturePoint(_Point):
     """Pixel *x*, *y* of saved picture *picture*, from its whole image's top-left."""
 
     picture: Whole
-    x: Finite
-    y: Finite
+    x: Number
+    y: Number
 
 
-class FilePoint(Part):
+class FilePoint(_Point):
     """A section endpoint in the pixels of the section's image file."""
 
-    file_px: tuple[Finite, Finite]
+    file_px: tuple[Number, Number]
 
 
-class AtlasPoint(Part):
-    """An atlas endpoint in atlas micrometres (the atlas's axis order); *off_plane_um* is how
-    far it lay off the section's plane when it was written."""
+class AtlasPoint(_Point):
+    """An atlas endpoint in atlas micrometres; *off_plane_um* how far off the section's plane
+    it lay when written."""
 
-    atlas_um: tuple[Finite, Finite, Finite]
+    atlas_um: tuple[Number, Number, Number]
     off_plane_um: Number | None = omitted()
 
 
-def _kind(value: object) -> str | None:
-    """The key that names an endpoint's kind: ``picture``, ``file_px`` or ``atlas_um``."""
-    keys = type(value).model_fields if isinstance(value, Part) else value
-    if not isinstance(keys, Mapping):
-        return None
-    return next((key for key in ("picture", "file_px", "atlas_um") if key in keys), None)
-
-
-AtlasEnd = Annotated[
-    Annotated[PicturePoint, Tag("picture")] | Annotated[AtlasPoint, Tag("atlas_um")],
-    Discriminator(_kind),
-]
-SectionEnd = Annotated[
-    Annotated[PicturePoint, Tag("picture")] | Annotated[FilePoint, Tag("file_px")],
-    Discriminator(_kind),
-]
+AtlasEnd = PicturePoint | AtlasPoint
+SectionEnd = PicturePoint | FilePoint
 
 
 class PairPlane(Part):
@@ -86,9 +67,8 @@ class PairPlane(Part):
 
 
 class Pair(Part):
-    """One landmark pair: its endpoints as given, where they land (*atlas_native_xy* in the
-    plane's native pixels, *section_fraction_xy* in fractions of the unrotated image file)
-    and the *plane* it was placed against."""
+    """One landmark pair: its endpoints as given, where they land (*atlas_native_xy* in native
+    plane pixels, *section_fraction_xy* in fractions of the unrotated file) and its *plane*."""
 
     id: str
     atlas: AtlasEnd

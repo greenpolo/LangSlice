@@ -84,8 +84,8 @@ on them (`engines/elastix.py`, `engines/fireants.py`); the
 other engines are one package of `engines/` each, the engine call and the
 call a script makes (`langslice.engines.spomialign`,
 `deepslice`). A deformation as LangSlice stores it is `core/stack/`
-(`deformable_record.py`, `record_store.py`), how a field or a map
-becomes one `record_build.py`, the arithmetic of stored fields
+(`deformable_record.py`, which also builds one from a field or a map, and
+`record_store.py`), the arithmetic of stored fields
 `core/geometry/warp_fields.py`, and what older versions saved is read once by
 `core/stack/legacy.py`. The landmark pairs (`job/landmarks.py`, stored in
 `core/stack/landmarks.py`, drawn by `core/pictures/landmarks.py`) are the one
@@ -99,7 +99,7 @@ ids) and one `sections/<name>/section.json` per section (`job/stack_files.py`), 
 once as the outermost write block (`Job.writing`) ends, each file only when its content
 changed; the derived `registration.json` is written at submit and
 by `export_maps`. A write that replaces a section's deformation deletes the
-replaced record unless a review snapshot names it (`job/folder/records.py`).
+replaced record unless a review snapshot names it (`job/stack_files.py`).
 Source images remain immutable. Processes
 share no lock: each file is replaced whole, a write block first rereads the files
 another process saved since, and of two processes that save the same section the
@@ -109,7 +109,7 @@ new files beside it, and it is never deleted. Each agent CLI call is a process o
 own. Within one process the calls an agent makes together run together: the job's
 state is never changed in place, so reads run side by side on the state last
 published, and each write holds the job's one lock, works on its own copy and
-publishes it when its block ends (`job/job.py`); long operations (the engines' fits,
+publishes it when its block ends with a commit made in it (`job/job.py`); long operations (the engines' fits,
 `export_maps`) compute outside the write block beside the other calls,
 then validate their inputs before applying; conflicting section results are refused as
 stale.

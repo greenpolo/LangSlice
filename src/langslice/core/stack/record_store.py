@@ -1,9 +1,5 @@
-"""A section's deformation as the job keeps it: saved records and their summary.
-
-What every deformable fit and the job share, whichever engine made the field: the image a fit
-reads on the fixed image grid, a store of records cached in memory and saved under the
-section's folder, and the linear key that drops a deformation when its placement changes.
-"""
+"""A section's deformation as the job keeps it: saved records, their summary, and the linear key
+that drops a deformation when its placement changes."""
 
 from __future__ import annotations
 
@@ -44,7 +40,6 @@ PUT_BACK = (
     "Write the section a new deformation built on its linear placement (start='linear'), "
     "or write it a new placement, which clears the deformation."
 )
-"""How to leave a deformation that cannot be read: write another one, or a new placement."""
 
 
 def linear_key(state: Stack, section: SectionRecord) -> str:
@@ -62,12 +57,17 @@ def linear_key(state: Stack, section: SectionRecord) -> str:
     )
 
 
+def applied(state: Stack, section: SectionRecord) -> DeformationRef | None:
+    """The section's deformation while it still sits on the placement it was fitted on."""
+    held = section.deformation
+    return held if held is not None and held.linear_key == linear_key(state, section) else None
+
+
 def clear_stale(state: Stack) -> list[str]:
-    """Drop every deformation whose linear placement changed; return those ids."""
+    """Drop every deformation whose linear placement changed; those sections' ids."""
     cleared: list[str] = []
     for section in state.in_order():
-        held = section.deformation
-        if held and held.linear_key != linear_key(state, section):
+        if section.deformation is not None and applied(state, section) is None:
             section.deformation = None
             cleared.append(section.id)
     return cleared
@@ -76,7 +76,7 @@ def clear_stale(state: Stack) -> list[str]:
 def section_image(
     ctx: Workspace, record: SectionRecord, name: str, size: tuple[int, int]
 ) -> Image.Image:
-    """Section image *name* on the fixed image grid of *size*; ``ValueError`` for a name the
+    """Section image *name* on the fixed image grid of *size*; ``ValueError`` for one the
     section lacks."""
     from langslice.core.sections.renders import render_slice
 
@@ -87,9 +87,7 @@ def section_image(
         )
     image = render_slice(ctx, record, long_edge=FIT_LONG_EDGE, look=images.OneImage(name))
     wanted = (int(size[0]), int(size[1]))
-    if image.size != wanted:
-        image = image.resize(wanted, Image.Resampling.BILINEAR)
-    return image
+    return image if image.size == wanted else image.resize(wanted, Image.Resampling.BILINEAR)
 
 
 def folder_name(key: str) -> str:
@@ -99,8 +97,7 @@ def folder_name(key: str) -> str:
 
 def read_record(folder: Path) -> DeformableRecord:
     """The record saved in *folder*, of this format or 0.3's; ``ValueError`` when unreadable."""
-    meta = read_record_json(folder)
-    version = meta.get("version")
+    version = read_record_json(folder).get("version")
     if version == RECORD_VERSION:
         return DeformableRecord.load(folder)
     if version == legacy.OLD_RECORD_VERSION:
@@ -113,8 +110,7 @@ def read_record(folder: Path) -> DeformableRecord:
 
 class RecordStore:
     """Fitted records by key: the most recent in memory, all of them on disk in
-    ``<folder_of(section)>/<key[:24]>``. The store removes no saved record (the job deletes
-    one a write replaced)."""
+    ``<folder_of(section)>/<key[:24]>``. It deletes no saved record."""
 
     def __init__(self, folder_of: Callable[[str], Path]) -> None:
         self.folder_of = folder_of
@@ -126,11 +122,8 @@ class RecordStore:
         return Path(self.folder_of(section_id)) / folder_name(key)
 
     def get(self, section_id: str, key: str) -> DeformableRecord | None:
-        """Return the record saved under *key* for *section_id*, None when none is saved.
-
-        Refused when one is saved that cannot be read (a format this version does not read,
-        its files gone).
-        """
+        """The record saved under *key*, None when none is; refused for one that cannot be
+        read."""
         with self._lock:
             record = self.cache.get(key)
         if record is None:
@@ -158,35 +151,26 @@ class RecordStore:
                 self.cache.popitem(last=False)
 
     def save(self, section_id: str, key: str, record: DeformableRecord) -> Path:
-        """Save *record* under *key*, once; the folder it is in."""
+        """Save *record* under *key*, once; its folder."""
         folder = self.directory(section_id, key)
         if not (folder / RECORD_FILE).exists():
             record.save(folder)
         return folder
 
     def current(self, state: Stack, section: SectionRecord) -> DeformableRecord | None:
-        """The section's applied record, when it still sits on its placement (:func:`applied`)
-        and is saved; refused for one saved that cannot be read."""
+        """The section's applied record (:func:`applied`), when saved; refused when unreadable."""
         held = applied(state, section)
         return None if held is None else self.get(section.id, held.key)
 
     def applied_record(self, state: Stack, section: SectionRecord) -> DeformableRecord | None:
-        """:meth:`current`, but refused when the section names a record that is not saved
-        either: what an export or a point carried through the registration must not skip."""
+        """:meth:`current`, refused too when the applied record is not saved (what an export
+        must not skip)."""
         record = self.current(state, section)
         if record is None and applied(state, section) is not None:
             raise RefusedError(
                 f"{section.id}: its applied deformation record cannot be read", id=section.id
             )
         return record
-
-
-def applied(state: Stack, section: SectionRecord) -> DeformationRef | None:
-    """The section's deformation while it still sits on the placement it was fitted on."""
-    held = section.deformation
-    if held is None or held.linear_key != linear_key(state, section):
-        return None
-    return held
 
 
 def _spread(field_mm: np.ndarray, footprint: np.ndarray) -> Spread:
@@ -199,8 +183,7 @@ def _spread(field_mm: np.ndarray, footprint: np.ndarray) -> Spread:
 
 
 def summary(record: DeformableRecord, previous: DeformableRecord | None) -> FitSummary:
-    """A deformation's numbers: its displacement over its footprint (and, with *previous*, the
-    change from it), its fold fraction and its flags."""
+    """A deformation's numbers (with *previous*, the change from it too)."""
     step = None
     if previous is not None and previous.field_mm.shape == record.field_mm.shape:
         step = _spread(record.field_mm - previous.field_mm, record.footprint)
@@ -220,15 +203,14 @@ def reference(
     numbers: FitSummary,
     previous: DeformationRef | None = None,
 ) -> DeformationRef:
-    """What ``SectionRecord.deformation`` holds for an applied record. A *step* that builds on
-    *previous* (its ``start`` is ``current``) keeps that one's steps and records before its
-    own."""
-    built_on = previous if previous is not None and step.start == "current" else None
+    """What ``SectionRecord.deformation`` holds for an applied record; a *step* that starts on
+    the ``current`` deformation (*previous*) keeps its steps and records before its own."""
+    below = previous if previous is not None and step.start == "current" else None
     return DeformationRef(
         key=key,
         linear_key=linear,
-        steps=(step,) if built_on is None else (*built_on.steps, step),
-        records=(folder_name(key),) if built_on is None else (folder_name(key), *built_on.records),
+        steps=(step,) if below is None else (*below.steps, step),
+        records=(folder_name(key),) if below is None else (folder_name(key), *below.records),
         summary=numbers,
         inverse_source=record.inverse_source,
     )

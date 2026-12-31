@@ -17,8 +17,8 @@ from langslice.core.geometry.linear_placement import digest
 from langslice.core.jsonable import to_jsonable
 from langslice.core.maps.section_maps import SectionFrame, section_frame
 from langslice.core.refusal import RefusedError
-from langslice.core.stack import record_build, record_store
-from langslice.core.stack.deformable_record import DeformableRecord
+from langslice.core.stack import record_store
+from langslice.core.stack.deformable_record import DeformableRecord, record_from_map, residual_mm
 from langslice.core.stack.deformation import FitSummary, Step
 from langslice.core.stack.record_store import PUT_BACK
 from langslice.job.registration import SCRIPT_KIND, FieldFit, is_current, stale_refusal
@@ -89,7 +89,7 @@ def field_record(fit: FieldFit) -> MappedWarp:
     linear = record_store.linear_key(state, record)
     native = np.ascontiguousarray(fit.native_xy, dtype=np.float64)
     if fit.initial_xy is not None:
-        base_field_mm = record_build.residual_mm(frame, fit.initial_xy)
+        base_field_mm = residual_mm(frame, fit.initial_xy)
     elif previous is not None and previous.field_mm.shape == native.shape:
         base_field_mm = np.asarray(previous.field_mm, dtype=np.float32)
     else:
@@ -114,7 +114,7 @@ def field_record(fit: FieldFit) -> MappedWarp:
         }
     )
     try:
-        built = record_build.record_from_map(
+        built = record_from_map(
             workspace.atlas,
             frame,
             native,

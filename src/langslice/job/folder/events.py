@@ -1,9 +1,5 @@
-"""The lines of ``logs/events.jsonl``: one model per ``kind``, written by every door and engine
-call and read by the window's Run tab (``gui/watch/jobs.py``).
-
-Every field has a default, so a line an older version wrote reads the same way; a line of a
-kind not listed here fails :data:`EVENT` and is skipped by a reader.
-"""
+"""The lines of ``logs/events.jsonl``, one model per ``kind``, read by the window's Run tab;
+every field has a default, and a reader skips a line of an unknown kind."""
 
 from __future__ import annotations
 
