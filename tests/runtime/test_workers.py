@@ -16,10 +16,11 @@ from langslice.runtime.processes import process_alive
 
 UNGUARDED = """
 print("script ran")
+from functools import partial
 from langslice.runtime import executor
 with executor.WorkerPool(6) as pool:
     print([pool.call(abs, number) for number in (-1, -2, -3, -4, -5, -6)])
-print([executor.run(abs, number, keep="test") for number in (-7, -8)])
+print([executor.run(partial(abs, number), keep="test") for number in (-7, -8)])
 """
 
 

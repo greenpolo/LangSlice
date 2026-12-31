@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import functools
 import logging
 import os
 import pickle
@@ -20,11 +21,11 @@ from collections.abc import Callable, Generator, Hashable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
-from multiprocessing.connection import Client, Listener
+from multiprocessing.connection import Client, Connection, Listener
 from multiprocessing.reduction import ForkingPickler
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Generic, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, ParamSpec, Self, TypeAlias, TypeVar
 
 import psutil
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,6 +42,9 @@ from langslice.runtime.processes import (
     module_command,
     start_detached,
 )
+
+if TYPE_CHECKING:
+    from multiprocessing.connection import PipeConnection
 
 logger = logging.getLogger(__name__)
 
@@ -60,16 +64,8 @@ UNREADABLE = (pickle.UnpicklingError, AttributeError, ImportError, TypeError, Va
 
 _T = TypeVar("_T")
 _R = TypeVar("_R")
-
-
-class Wire(Protocol):
-    """One end of a ``multiprocessing.connection`` between LangSlice processes."""
-
-    def send(self, obj: Any, /) -> None: ...
-    def recv(self) -> Any: ...
-    def send_bytes(self, buf: bytes | memoryview, /) -> None: ...
-    def recv_bytes(self) -> bytes: ...
-    def close(self) -> None: ...
+_P = ParamSpec("_P")
+Wire: TypeAlias = "Connection | PipeConnection"
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,8 +81,8 @@ ONE_CORE = Cost()
 
 
 @dataclass(frozen=True)
-class Done:
-    value: Any
+class Done(Generic[_R]):
+    value: _R
 
 
 @dataclass(frozen=True)
@@ -94,7 +90,7 @@ class Raised:
     error: BaseException
 
 
-Outcome = Done | Raised
+Outcome = Done[_R] | Raised
 
 
 @dataclass(frozen=True)
@@ -167,12 +163,10 @@ def sampled() -> Generator[Sampled, None, None]:
         found.peak = Peak(max(0, highest - start_ram), max(0, gpu))
 
 
-def measured_call(
-    function: Callable[..., Any], /, *args: Any, **kwargs: Any
-) -> tuple[Any, Peak, int]:
-    """``function(*args, **kwargs)``, the :class:`Peak` it added and the process it ran in."""
+def measured_call(function: Callable[[], _R]) -> tuple[_R, Peak, int]:
+    """``function()``, the :class:`Peak` it added and the process it ran in."""
     with sampled() as found:
-        value = function(*args, **kwargs)
+        value = function()
     return value, found.peak, os.getpid()
 
 
@@ -215,17 +209,15 @@ def gpu_context_lost(error: BaseException) -> bool:
     return failed and "out of memory" not in text
 
 
-def _outcome(
-    function: Callable[..., Any], args: Iterable[Any], kwargs: Mapping[str, Any]
-) -> Outcome:
+def _outcome(function: Callable[[], _R]) -> Outcome[_R]:
     try:
-        return Done(function(*args, **kwargs))
+        return Done(function())
     except Exception as error:
         logger.exception("a task failed in LangSlice process %s", os.getpid())
         return Raised(error)
 
 
-def _send_outcome(connection: Wire, result: Outcome) -> None:
+def _send_outcome(connection: Wire, result: Outcome[object]) -> None:
     try:
         connection.send(result)
     except UNSENDABLE as unsent:
@@ -237,7 +229,7 @@ def _send_outcome(connection: Wire, result: Outcome) -> None:
         connection.send(Raised(RuntimeError(text)))
 
 
-def _returned(result: Outcome) -> Any:
+def _returned(result: Outcome[_R]) -> _R:
     match result:
         case Done(value):
             return value
@@ -251,7 +243,7 @@ def _spawn(
     """Start *count* worker processes with *extra* in their environment, each connected back."""
     key = secrets.token_bytes(32)
     listener = Listener(authkey=key)
-    command = module_command("langslice.runtime.executor", "worker", str(listener.address))
+    command = module_command("langslice.runtime", "worker", str(listener.address))
     environment = child_environment({KEY_VARIABLE: key.hex(), **extra})
     processes = [
         subprocess.Popen(
@@ -299,20 +291,21 @@ class WorkerPool:
         for connection in connections:
             self._idle.put(connection)
 
-    def call(self, function: Callable[..., _R], /, *args: Any, **kwargs: Any) -> _R:
+    def call(self, function: Callable[_P, _R], /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
         """``function(*args, **kwargs)`` in a free worker, in the pool's turns."""
         try:
-            payload = ForkingPickler.dumps((function, args, kwargs))
+            payload = ForkingPickler.dumps(functools.partial(function, *args, **kwargs))
         except UNSENDABLE as error:
             raise TypeError(f"the task could not be sent to a worker process: {error}") from error
         connection = self._idle.get()
+        if connection is None:
+            self._idle.put(None)
+            raise BrokenProcessPool("a LangSlice worker process died")
         try:
-            if connection is None:
-                raise BrokenProcessPool("a LangSlice worker process died")
             with turns(self._cost):
                 connection.send(Turns(self._cost, slots.held()))
                 connection.send_bytes(payload)
-                reply: Outcome = connection.recv()
+                reply: Outcome[_R] = connection.recv()
         except (OSError, EOFError) as error:
             connection = None
             self.close()
@@ -326,7 +319,7 @@ class WorkerPool:
         self._idle.put(None)
         _kill(self._processes)
 
-    def __enter__(self) -> WorkerPool:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -339,17 +332,15 @@ def _serve_worker(address: str) -> None:
     while True:
         try:
             held: Turns = connection.recv()
-            payload = connection.recv_bytes()
+            function: Callable[[], object] = connection.recv()
         except (EOFError, OSError):
             return
-        try:
-            function, args, kwargs = pickle.loads(payload)
         except Exception as error:
             logger.exception("a task could not be loaded in LangSlice process %s", os.getpid())
-            reply: Outcome = Raised(error)
+            reply: Outcome[object] = Raised(error)
         else:
             with slots.inside(held.held), turns(held.cost):
-                reply = _outcome(function, args, kwargs)
+                reply = _outcome(function)
         if isinstance(reply, Raised) and gpu_context_lost(reply.error):
             _send_outcome(connection, reply)
             logger.error("worker %s lost its GPU context; it ends", os.getpid())
@@ -363,7 +354,7 @@ _KEPT_POOLS_LOCK = threading.Lock()
 _ALONE: dict[str, threading.Lock] = {}
 
 
-def _in_kept(name: str, cost: Cost, function: Callable[..., _R], *args: Any, **kwargs: Any) -> _R:
+def _in_kept(name: str, cost: Cost, function: Callable[[], _R]) -> _R:
     """Run a task in this process's kept pool *name*, or here, one at a time, when the cores hold
     one worker or none starts; a pool whose worker died is dropped."""
     with _KEPT_POOLS_LOCK:
@@ -378,9 +369,9 @@ def _in_kept(name: str, cost: Cost, function: Callable[..., _R], *args: Any, **k
         pool = _KEPT_POOLS[name]
     if pool is None:
         with alone, turns(cost):
-            return function(*args, **kwargs)
+            return function()
     try:
-        return pool.call(function, *args, **kwargs)
+        return pool.call(function)
     except BrokenProcessPool:
         with _KEPT_POOLS_LOCK:
             if _KEPT_POOLS.get(name) is pool:
@@ -388,15 +379,8 @@ def _in_kept(name: str, cost: Cost, function: Callable[..., _R], *args: Any, **k
         raise
 
 
-def run(
-    function: Callable[..., _R],
-    /,
-    *args: Any,
-    cost: Cost = ONE_CORE,
-    keep: str | None = None,
-    **kwargs: Any,
-) -> _R:
-    """Run ``function(*args, **kwargs)`` in *cost*'s turns.
+def run(function: Callable[[], _R], /, *, cost: Cost = ONE_CORE, keep: str | None = None) -> _R:
+    """Run ``function()`` in *cost*'s turns (a ``functools.partial`` carries its arguments).
 
     Without *keep*, in the machine's engine service; here where it is switched off, cannot start
     or dies, cannot read the task (a lambda, a script's own class), or this process's library
@@ -408,27 +392,26 @@ def run(
     if peaks is not None:
         token = _MEASURING.set(None)
         try:
-            value, peak, where = run(measured_call, function, *args, cost=cost, keep=keep, **kwargs)
+            measuring = functools.partial(measured_call, function)
+            value, peak, where = run(measuring, cost=cost, keep=keep)
         finally:
             _MEASURING.reset(token)
         if where != os.getpid():
             peaks.append(peak)
         return value
     if keep is not None:
-        return _in_kept(keep, cost, function, *args, **kwargs)
-    reply = None if _runs_here() else _ask_service(function, args, kwargs, cost)
+        return _in_kept(keep, cost, function)
+    reply = None if _runs_here() else _ask_service(function, cost)
     if reply is None:
         with turns(cost):
-            return function(*args, **kwargs)
+            return function()
     return _returned(reply)
 
 
-def _ask_service(
-    function: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any], cost: Cost
-) -> Outcome | None:
+def _ask_service(function: Callable[[], _R], cost: Cost) -> Outcome[_R] | None:
     """The service's outcome of a task; None when the task is to run here."""
     try:
-        payload = ForkingPickler.dumps((function, args, kwargs))
+        payload = ForkingPickler.dumps(function)
     except UNSENDABLE as error:
         logger.info("the task cannot be sent to the engine service (%s); running here", error)
         return None
@@ -448,7 +431,7 @@ def _ask_service(
         with contextlib.closing(connection):
             connection.send(TaskHeader(os.getpid(), Turns(cost, slots.held())))
             connection.send_bytes(payload)
-            reply: Outcome = connection.recv()
+            reply: Outcome[_R] = connection.recv()
     except (OSError, EOFError) as error:
         logger.warning("the engine service stopped during a task (%s); running here", error)
         return None
@@ -458,7 +441,9 @@ def _ask_service(
     return reply
 
 
-def map(function: Callable[[_T], _R], items: Iterable[_T], *, cost: Cost = ONE_CORE) -> list[_R]:
+def parallel_map(
+    function: Callable[[_T], _R], items: Iterable[_T], *, cost: Cost = ONE_CORE
+) -> list[_R]:
     """*function* of each item on threads, each in a copy of the caller's context, as many at once
     as the cores hold for *cost*; results in order, the first error raised once all finished."""
     held = list(items)
@@ -625,7 +610,7 @@ def _connected() -> Wire:
 def _start() -> subprocess.Popen[bytes]:
     """Start the service as a process of its own that outlives this one."""
     return start_detached(
-        module_command("langslice.runtime.executor", "service"),
+        module_command("langslice.runtime", "service"),
         folder() / "service.log",
         without=(LIBRARY_VARIABLE,),
     )
@@ -644,9 +629,7 @@ class ServiceTask:
     """A caller's task, read, for the service to run."""
 
     connection: Wire
-    function: Callable[..., Any]
-    args: tuple[Any, ...]
-    kwargs: dict[str, Any]
+    function: Callable[[], object]
     turns: Turns
 
 
@@ -729,7 +712,7 @@ def _work(tasks: FairQueue[ServiceTask]) -> None:
             continue
         try:
             with slots.inside(task.turns.held), turns(task.turns.cost):
-                result = _outcome(task.function, task.args, task.kwargs)
+                result = _outcome(task.function)
             if isinstance(result, Raised) and gpu_context_lost(result.error):
                 _GPU_LOST.set()
             _send_outcome(task.connection, result)
@@ -744,15 +727,14 @@ def _receive(connection: Wire, tasks: FairQueue[ServiceTask]) -> None:
     """Read one caller's task and put it in its line."""
     try:
         header: TaskHeader = connection.recv()
-        function, args, kwargs = pickle.loads(connection.recv_bytes())
+        function: Callable[[], object] = connection.recv()
     except (*UNREADABLE, EOFError, OSError) as error:
         logger.warning("an engine-service task could not be read: %s", error)
         with contextlib.suppress(OSError):
             connection.send(Raised(UnreadableTaskError(f"the task could not be read: {error}")))
         connection.close()
         return
-    task = ServiceTask(connection, function, tuple(args), dict(kwargs), header.turns)
-    tasks.put(header.caller, task)
+    tasks.put(header.caller, ServiceTask(connection, function, header.turns))
 
 
 def serve() -> None:
@@ -811,10 +793,4 @@ def main(arguments: list[str]) -> None:
         case ["worker", address]:
             _serve_worker(address)
         case _:
-            raise SystemExit("usage: python -m langslice.runtime.executor service | worker ADDRESS")
-
-
-if __name__ == "__main__":
-    from langslice.runtime import executor
-
-    executor.main(sys.argv[1:])
+            raise SystemExit("usage: python -m langslice.runtime service | worker ADDRESS")

@@ -486,7 +486,7 @@ def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str])
     path = folder / f"{safe_name(title)}.zip"
     layers = [Layer("final", title if compare else "Registration", stack)]
     layers += [compared(stack, item, number) for number, item in enumerate(compare, 1)]
-    opened = executor.map(
+    opened = executor.parallel_map(
         lambda record: _open_source(stack, record), records, cost=executor.Cost(cpu=0)
     )
     skipped = [item for item in opened if isinstance(item, Skipped)]
@@ -505,7 +505,7 @@ def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str])
         for _record, source in sources
     )
     mode: ImageMode = "rgb" if rgb else "channels"
-    plans = executor.map(
+    plans = executor.parallel_map(
         lambda item: _plan(stack, item[1][0], item[1][1], f"{item[0]:03d}", mode),
         list(enumerate(sources)),
         cost=executor.Cost(cpu=0),
@@ -513,7 +513,7 @@ def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str])
     cost = sections_cost(max(_section_bytes(source) for _record, source in sources))
     ontology = ontology_of(stack.workspace.atlas)
     levels = detail_levels(ontology)
-    borders = executor.map(lambda plan: _borders(plan, layers, ontology, levels), plans, cost=cost)
+    borders = executor.parallel_map(lambda plan: _borders(plan, layers, ontology, levels), plans, cost=cost)
     channels = _channels(plans, mode)
     entries: list[dict[str, Any]] = []
     drawn: set[int] = set()
@@ -612,7 +612,7 @@ def _tiles(
     blocks = pyramid.blocks()
     batch = min(VIEWER_ZIP.max_workers, executor.workers_for(len(blocks), cost))
     for start in range(0, len(blocks), batch):
-        made = executor.map(
+        made = executor.parallel_map(
             lambda at: block(plan.source, pyramid, at, keep, encode),
             blocks[start : start + batch],
             cost=cost,

@@ -4,6 +4,7 @@ with the answers they give in the caller's own process."""
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -79,7 +80,7 @@ def test_a_task_runs_in_the_service_which_says_what_it_fits_on_without_torch_her
     there = executor.run(os.getpid)
     assert there != os.getpid() and executor.run(os.getpid) == there
     with pytest.raises(RefusedError, match="initial_transform"):
-        executor.run(check_matching, "none", None, 1)
+        executor.run(functools.partial(check_matching, "none", None, 1))
     assert (running_service / f"address-{build()}.json").exists()
     with slots.turn("cpu", 1):
         assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == {"cpu"}
@@ -111,7 +112,7 @@ class Served:
     parallel_fits: int = 1
 
     def register(self, fixed: Image, moving: Image, **slots: Any) -> RegistrationResult:
-        step = executor.run(Served.step, self, cost=executor.Cost(cpu=0))
+        step = executor.run(self.step, cost=executor.Cost(cpu=0))
         return RegistrationResult(after_initial(slots["initial_transform"], step), "Served")
 
     def step(self) -> AffineTransform:

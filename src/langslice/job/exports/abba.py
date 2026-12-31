@@ -464,7 +464,7 @@ def write_abba(stack: Placed) -> Written:
         )
     records, skipped = placed_records(stack)
     angles = rotations(*state.stack_angles)
-    outcomes = executor.map(
+    outcomes = executor.parallel_map(
         lambda record: abba_slice(stack, angles, record), records, cost=executor.ONE_CORE
     )
     done, failed = split(records, outcomes)

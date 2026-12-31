@@ -294,7 +294,7 @@ def write_quint(stack: Placed, opens: Literal["quicknii", "visualign"]) -> Writt
     except (OSError, ValueError, KeyError, TypeError):
         previous = []
     stack.out.mkdir(parents=True, exist_ok=True)
-    outcomes = executor.map(
+    outcomes = executor.parallel_map(
         lambda record: _row(stack, number_of[record.id], record), records, cost=executor.Cost(cpu=0)
     )
     done, skipped = split(records, outcomes)

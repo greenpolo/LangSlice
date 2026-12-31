@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import functools
 import hashlib
 import io
 import os
@@ -232,15 +233,15 @@ def deepslice(
             record, look = reach.records.get(section), FileColours()
             render_slice(reach.run.workspace, record, long_edge=long_edge, look=look).save(path)
             images.append((section, path))
-        answers: list[Anchored] = executor.run(
+        task = functools.partial(
             run_deepslice,
             images,
             numbered=bool(ordered),
             bad_sections=tuple(bad),
             interval_um=-float(interval) if ordered and interval else None,
             ensemble=ensemble,
-            cost=executor.Cost(cpu=0),
         )
+        answers = executor.run(task, cost=executor.Cost(cpu=0))
     read = RegistrationFile(
         path="deepslice",
         format="quicknii-json",

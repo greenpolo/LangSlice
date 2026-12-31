@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import importlib
 import logging
 import re
@@ -260,7 +261,8 @@ def _in_workers(job: _Job) -> tuple[np.ndarray, str]:
     if elastix_in_workers():
         try:
             cost = executor.Cost(cpu=FIT.threads)
-            return executor.run(run_elastix, job, cost=cost, keep=ELASTIX_WORKERS)
+            task = functools.partial(run_elastix, job)
+            return executor.run(task, cost=cost, keep=ELASTIX_WORKERS)
         except BrokenProcessPool as exc:
             logger.warning("an Elastix worker failed (%s): fitting here", exc)
     with turn("cpu", FIT.threads):

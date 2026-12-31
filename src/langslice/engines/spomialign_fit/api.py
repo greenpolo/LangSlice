@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args
@@ -174,14 +175,10 @@ def _full_map(section: Section, pair: Pair, warp: WarpFit) -> np.ndarray:
 def _run(mode: Mode, matches: int, device: str, pair: Pair) -> engine.EngineAnswer:
     """The engine on one pair, in the engine service or here."""
     try:
-        return executor.run(
-            engine.fit_pair,
-            pair.pair,
-            mode=mode,
-            top_k=matches,
-            device_name=device,
-            cost=executor.Cost(cpu=0),
+        task = functools.partial(
+            engine.fit_pair, pair.pair, mode=mode, top_k=matches, device_name=device
         )
+        return executor.run(task, cost=executor.Cost(cpu=0))
     except ENGINE_FAILURES as error:
         raise _did_not_run(error) from error
 
@@ -195,7 +192,7 @@ def _load(device: str) -> None:
     """Load the matcher where :func:`_run` uses it; refused when its weights cannot be had."""
     absent = engine.weights_missing()
     try:
-        executor.run(engine.load, device, cost=executor.Cost(cpu=0))
+        executor.run(functools.partial(engine.load, device), cost=executor.Cost(cpu=0))
     except ENGINE_FAILURES as error:
         missing = [name for name in engine.weights_missing() if name in absent]
         if missing:

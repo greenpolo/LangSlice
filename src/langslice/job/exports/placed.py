@@ -234,7 +234,7 @@ def each_section(
                 finished[0] += 1
                 stack.progress(finished[0], len(records))
 
-    return split(records, executor.map(one, records, cost=cost))
+    return split(records, executor.parallel_map(one, records, cost=cost))
 
 
 def split(
