@@ -31,7 +31,7 @@ SEARCH_FIT = SearchFit()
 
 
 def plane_registrations(
-    sections: list[Section], section_image: Any, atlas_image: Any
+    sections: list[Section], section_image: Any, atlas_image: Any, *, damage: bool = True
 ) -> Registrations:
     """Each section's searched plane as a registration not written, and each section the search
     failed on (its first refused candidate).
@@ -39,7 +39,7 @@ def plane_registrations(
     method = ElastixAffineRegistration(
         resolutions=SEARCH_FIT.resolutions, iterations=SEARCH_FIT.iterations
     )
-    score = matched_fraction(fixed=section_image, moving=atlas_image)
+    score = matched_fraction(fixed=section_image, moving=atlas_image, damage=damage)
     found = {section.id: section.slice_plane for section in sections}
     failed: dict[str, Failed] = {}
     best: list[Registration] = []
@@ -53,6 +53,7 @@ def plane_registrations(
             fixed=section_image,
             moving=atlas_image,
             at=_around(found, shift_mm, tilt_deg),
+            damage=damage,
         )
         by_section: dict[str, list[Registration]] = {}
         for candidate in tried:

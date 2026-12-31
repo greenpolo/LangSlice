@@ -512,7 +512,7 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
   out for the section a fit asks it for: `AtlasMask.full()`, `empty()`,
   `from_regions(regions)` (the regions on every plane, sides applied),
   `damage(section)` (what `mark_damage` marked on it, on every plane: the same
-  pixels LangSlice's damage-aware fits leave out, before their margin
+  pixels LangSlice's fits leave out, before their margin
   `damage_margin_um(section)`),
   `from_array(section, array)`, `from_brush(section, strokes, radius_um=,
   grid="native")`, `from_polygon(...)`, with `|`, `&`, `-`, `~`, `dilate(um)`,
@@ -628,8 +628,7 @@ once as the GPU has slots (one at a time without a GPU; `mixture`, STalign's EM
 mixture weighting: `classic`, `em` or `none`; the spreads and brightnesses of its classes, None for
 STalign's own). It only orders public stages:
 `register(sections, method, fixed=section_image, moving=atlas_image,
-moving_mask=<the section's damage left out>, initial_transform=<"current" on a
-bent section>, preprocess=StalignPreprocessing().steps,
+initial_transform=<"current" on a bent section>, preprocess=StalignPreprocessing().steps,
 at_once=parallel_fits())`, the method a
 `LDDMMRegistration` per section with a `StalignMixture(mixture, spreads=...)`
 as its `mixture`. `StalignPreprocessing(slide=None, tissue=None,
@@ -655,7 +654,8 @@ the registration stages: the section registered in plane (Elastix's affine)
 at STalign's 27 candidate planes about its written placement
 (`langslice.engines.planes_near`: tilts of -6, 0 and 6 degrees, shifts of
 -300, 0 and 300 um), each scored by `langslice.engines.matched_fraction` (the
-share of the section image's variance the atlas image explains under it), the
+share of the section image's variance the atlas image explains under it, the
+marked damage left out), the
 best searched again on finer grids; it gives the in-plane transform held
 at the plane found (`at_position_mm`, `at_angles`). Any method and score make
 the same search: `register(sections, method,
@@ -664,7 +664,8 @@ section).
 `langslice.engines.stalign_3d(sections, kernel_um=500, displacement_um=94,
 iterations=2000, ...)` runs STalign's `LDDMM_3D_to_slice` (the 3-D affine
 and warp, on `LDDMMRegistration` with the atlas volume as its moving image)
-from each section's written placement; search the plane first with
+from each section's written placement, its marked damage left out of the
+section's pixels where the placement lays it; search the plane first with
 `stalign_plane`.
 The fit carries the section to a curved surface in the atlas; the registration
 keeps the plane through it at the stack's cutting angles (its position, held
@@ -751,10 +752,12 @@ job.write(model.registrations(), angles=model.angles)
   now: each region's mean of the section image and its pixel count, by
   region id.
 - `StackImages.read(sections, um_per_px=, image=, edge_px=, device=,
-  tissue=None)` gives the sections on one padded grid: `stain` (tissue bright;
+  tissue=None, damage=True)` gives the sections on one padded grid: `stain` (tissue bright;
   a white slide's image is inverted), `tissue` (yours: a dict of masks or
   fixed image grid arrays by section id, or a function `(section, raster) -> weights`;
-  with none, every observed pixel, and no tissue is cut), `masked` (whether
+  with none, every observed pixel, and no tissue is cut; with `damage`, 0 on a
+  section's marked damage and its margin where its placement lays them, and so in
+  `background` too), `masked` (whether
   you gave one), `background` (background your tissue leaves in view, zero
   without one: the `edge_px` band along the image border is unobserved,
   neither tissue nor background), `valid`, `fit_xy` (each pixel's fixed image grid
@@ -1168,7 +1171,7 @@ micrometres, at its own plane or another, its written transform or `initial_tran
 `langslice.register(sections, method, fixed="preprocessed", moving="nissl",
 preprocess=(), initial_transform=None, fixed_mask=None, moving_mask=None,
 metric=None, regularizer=None, weights=None, channels=(), at=None,
-at_once=None)` orders the stages over sections and candidate planes and
+at_once=None, damage=True)` orders the stages over sections and candidate planes and
 returns `Registrations`. `method` is an object with `register(fixed, moving,
 ...)`, a dict of them by section id, or a callable `f(section, plane)`
 returning one; anything else (a name, the class in place of an instance) is
@@ -1198,6 +1201,9 @@ neighbourhood only is `fixed_mask=SectionMask.from_regions(section,
 regions).dilate(300)`, `moving_mask=AtlasMask.from_regions(regions).dilate(300)`
 and `taper=SectionMask.from_regions(section, regions).dilate(300).taper(300)`
 (`mask.taper(um)`: 1 in the mask, a raised cosine to 0 across `um` beyond).
+With `damage` the section's marked damage, widened by `damage_margin_um(section)`
+and worked out at each candidate plane, is 0 in the moving mask the method gets
+(your `moving_mask` times it); the registration's record keeps `damage_left_out`.
 With `preprocess=(StainPreprocessing(),)` a
 call fits on the inputs LangSlice's fits read before they were opened.
 `weights=` (and a `metric=` sequence) hold one entry for the first pair and

@@ -121,3 +121,36 @@ def test_a_held_warp_is_refined_through_the_stain_preparation() -> None:
         assert len(made) == 1 and not made.failed, made.failed
         assert isinstance(still.seen[0]["initial_transform"], AffineTransform)
         assert np.allclose(made[0].map, held, atol=0.05)
+
+
+def test_marked_damage_is_left_out_of_every_fit_unless_asked_in() -> None:
+    """A section's marked damage, widened by its margin, is 0 in the moving mask the method gets,
+    multiplied with a moving mask the caller gives; ``damage=False`` compares it."""
+    from langslice.job.masks import AtlasMask, damage_zone
+
+    with slab_job(positions=POSITIONS) as job:
+        name = SECTIONS[0]
+        place_affine(job, [name])
+        still = Still()
+        engines.register(job.section(name), still)
+        assert still.seen[0]["moving_mask"] is None
+        job.mark_damage(job.section(name), ["CTX:left"])
+        section = job.section(name)
+        zone = damage_zone(section)
+        assert zone is not None and zone.any()
+        still = Still()
+        made = engines.register(section, still)
+        assert len(made) == 1 and not made.failed, made.failed
+        given = np.asarray(still.seen[0]["moving_mask"])
+        assert np.array_equal(given < 0.5, zone)
+        still = Still()
+        engines.register(section, still, damage=False)
+        assert still.seen[0]["moving_mask"] is None
+        rows, cols = section.plane.grid_shape
+        painted = AtlasMask.from_brush(section, [[cols / 4, rows / 2]], radius_um=400.0)
+        own = (~painted).on(section)
+        assert (~own & ~zone).any() and (own & zone).any()
+        still = Still()
+        engines.register(section, still, moving_mask=~painted)
+        both = np.asarray(still.seen[0]["moving_mask"])
+        assert np.array_equal(both >= 0.5, own & ~zone)
