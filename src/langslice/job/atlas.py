@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from langslice.core.atlas.images import atlas_images, atlas_volume, resolve_image
-from langslice.core.atlas.ontology import Ontology, ontology_of
+from langslice.core.atlas.atlas import BrainAtlas, atlas_images, atlas_volume, resolve_image
+from langslice.core.atlas.ontology import Ontology
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.geometry.image import Image, homogeneous
@@ -32,8 +32,12 @@ class Atlas:
         self._run = run
         self._records = records
 
+    @property
+    def _atlas(self) -> BrainAtlas:
+        return self._run.workspace.atlas
+
     def __repr__(self) -> str:
-        resolution = " x ".join(f"{float(v):g}" for v in self._run.workspace.atlas.resolution)
+        resolution = " x ".join(f"{v:g}" for v in self._atlas.resolution)
         return (
             f"Atlas({self.name}: {self.orientation}, shape {self.shape}, {resolution} um, "
             f"cut {self.slicing}; images {', '.join(self.images)})"
@@ -46,27 +50,24 @@ class Atlas:
 
     @property
     def orientation(self) -> str:
-        """BrainGlobe's three-letter axis order (``asr``: anterior to
-        posterior, superior to inferior, right to left)."""
-        return str(getattr(self._run.workspace.atlas, "orientation", ""))
+        """BrainGlobe's axis order (``asr``: anterior, superior, right at index 0)."""
+        return self._atlas.orientation
 
     @property
     def slicing(self) -> Plane:
-        """The plane the job's sections are cut along: ``coronal``,
-        ``sagittal`` or ``horizontal``."""
+        """The plane the sections are cut along: ``coronal``, ``sagittal`` or ``horizontal``."""
         return self._run.state.plane
 
     @property
-    def shape(self) -> tuple[int, ...]:
+    def shape(self) -> tuple[int, int, int]:
         """The volume's shape in voxels, in the atlas's axis order."""
-        return tuple(int(v) for v in np.shape(self._run.workspace.atlas.annotation))
+        return self._atlas.shape
 
     @property
     def images(self) -> tuple[str, ...]:
-        """The names of the atlas's images (``template``, any additional
-        reference, and ``nissl`` for its Nissl image where it has one, else
-        its template): what :meth:`volume` and a plane's ``sample`` take."""
-        return atlas_images(self._run.workspace.atlas)
+        """The atlas's images (``template``, its references, ``nissl``: its Nissl image, else its
+        template), as :meth:`volume` and a plane's ``sample`` take them."""
+        return atlas_images(self._atlas)
 
     def planes(
         self,
@@ -76,32 +77,13 @@ class Atlas:
         yaw_deg: Values = 0.0,
         sections: Sequence[object] | None = None,
     ) -> AtlasPlanes:
-        """Planes through the atlas, cut as the job's sections are
-        (:class:`~langslice.core.atlas.planes.AtlasPlanes`): at *position_mm* (atlas
-        millimetres along the slicing axis, the stack's convention) and cutting angles
-        *pitch_deg* / *yaw_deg*, each a number for one plane or arrays (broadcast against
-        each other) for many; or the planes *sections* (filenames) are placed on now.
-        Nothing is written.
-
-        What planes give (``help(planes)``): ``planes.sample(what, xy=None, order=1)``
-        reads ``"annotation"`` (ids), an atlas image (``"template"``, ``"nissl"``) or a
-        volume of your own, on every pixel of the native grid or at native pixels ``xy``;
-        ``planes.mask(regions)`` a boolean mask of :meth:`regions` with hemisphere sides
-        applied; ``planes.slice_planes()`` each plane's position and angles;
-        ``planes.pixel_to_um()`` the native pixels in atlas micrometres;
-        ``planes.points_um(xy)`` native pixels as atlas micrometres (what :meth:`sampler`
-        reads on the GPU, differentiably); ``planes.left_hemisphere()`` the animal's left.
-
-        For example::
-
-            section = job.section("s14.png")
-            here = job.atlas.planes(8.2, pitch_deg=-11)
-            labels = here.sample("annotation", xy=section.native_xy(M))   # the atlas on the section
-
-        ``RefusedError`` for values that are not finite, or for both or
-        neither of *position_mm* and *sections*.
-        """
-        atlas, plane = self._run.workspace.atlas, self._run.state.plane
+        """Planes cut as the sections are (:class:`~langslice.core.atlas.planes.AtlasPlanes`,
+        see ``help``): at *position_mm* along the slicing axis and the cutting angles, numbers
+        for one plane or arrays for many; or the planes *sections* are placed on now. E.g.
+        ``job.atlas.planes(8.2, pitch_deg=-11).sample("annotation", xy=section.native_xy(M))``.
+        ``RefusedError`` for values that are not finite, or both or neither of *position_mm* and
+        *sections*."""
+        atlas, plane = self._atlas, self._run.state.plane
         if (position_mm is None) == (sections is None):
             raise RefusedError("give position_mm (with the angles) or sections")
         try:
@@ -120,49 +102,34 @@ class Atlas:
             raise RefusedError(str(exc)) from exc
 
     def regions(self, entries: str | int | Iterable[str | int]) -> RegionSet:
-        """Atlas regions by name (:class:`~langslice.core.atlas.regions.RegionSet`): each of
-        *entries* an acronym or id, descendants included, optionally one hemisphere of the
-        animal (``"<acronym>:left"``, ``"<acronym>:right"``). ``regions.ids`` is the
-        sorted 1-D ``int64`` union of all entries' ids and ``regions.entries`` holds each
-        entry's ``ids``; ``regions.mask(labels)`` and ``regions.masks(labels)`` the pixels
-        of a label map they cover (pass ``regions.sides_on(planes)`` for one-sided
-        entries); ``planes.mask(regions)`` reads them on atlas planes; :attr:`tree` walks
-        the hierarchy. ``RefusedError`` for an unknown side, and for a name the atlas does
-        not have (listing the closest structures; :meth:`find` searches its names).
-        """
-        return RegionSet.of(self._run.workspace.atlas, entries)
+        """Regions by acronym or id, descendants included, each optionally one hemisphere
+        (``"CTX:left"``), as a :class:`~langslice.core.atlas.regions.RegionSet`: ``.ids``, each
+        entry's ``.ids``, ``.mask(labels)`` / ``.masks(labels)`` (pass ``.sides_on(planes)`` for
+        a side); ``planes.mask(regions)`` reads them on planes. ``RefusedError`` for an unknown
+        side or name (listing the closest; :meth:`find` searches names)."""
+        return RegionSet.of(self._atlas, entries)
 
     def find(self, text: str, *, limit: int = 40) -> RegionSet:
-        """The regions whose id, acronym or name matches *text*, best match
-        first (an id, an exact acronym, part of an acronym, the start of a
-        name, then any part of a name), at most *limit*, as a
-        :class:`~langslice.core.atlas.regions.RegionSet`."""
-        atlas = self._run.workspace.atlas
-        return RegionSet.of_ids(atlas, ontology_of(atlas).find(str(text), int(limit)))
+        """The regions whose id, acronym or name matches *text*, at most *limit*, best first (an
+        id, an exact acronym, part of one, a name's start, part of a name), as a ``RegionSet``."""
+        return RegionSet.of_ids(self._atlas, self._atlas.ontology.find(str(text), int(limit)))
 
     def volume(self, kind: str = "template") -> np.ndarray:
-        """The atlas's whole volume *kind* (``annotation`` or one of :attr:`images`) on its
-        own grid, the atlas's axis order (read only: copy it before changing it)."""
-        atlas = self._run.workspace.atlas
+        """The whole volume *kind* (``annotation`` or one of :attr:`images`) on the atlas grid,
+        read only (copy it before changing it)."""
         if kind == ANNOTATION:
-            return np.asarray(atlas.annotation)
+            return self._atlas.annotation
         try:
-            return atlas_volume(atlas, kind)
+            return atlas_volume(self._atlas, kind)
         except ValueError as exc:
             raise RefusedError(str(exc)) from exc
 
     def reslice(self, plane: SlicePlane, image: str | np.ndarray = "nissl") -> Image:
-        """The atlas cut at *plane* (a :class:`~langslice.core.atlas.planes.SlicePlane`,
-        or a ``Section``'s own, ``section.slice_plane``), as an
-        :class:`~langslice.core.geometry.image.Image` on the plane's native
-        pixels placed in atlas micrometres: the moving image of a
-        registration. *image* is one of :attr:`images` (``nissl`` resolves to
-        the template where the atlas has none), ``annotation`` (region ids, gathered exactly),
-        or a volume of your own on the atlas grid (:meth:`volume`'s shape), read
-        bilinearly, or by nearest voxel when it holds integers."""
-        atlas = self._run.workspace.atlas
-        if not isinstance(plane, SlicePlane):
-            raise RefusedError("plane is a SlicePlane")
+        """The atlas cut at *plane* (a ``SlicePlane``, such as ``section.slice_plane``) as an
+        ``Image`` on the plane's native pixels placed in atlas micrometres, the moving image of a
+        registration. *image* is one of :attr:`images`, ``annotation`` (exact ids) or a volume on
+        the atlas grid (read bilinearly; integers by nearest voxel)."""
+        atlas = self._atlas
         try:
             planes = plane.on(atlas, self._run.state.plane)
             if isinstance(image, str):
@@ -181,15 +148,13 @@ class Atlas:
 
     @property
     def tree(self) -> Ontology:
-        """The atlas's region hierarchy
-        (:class:`~langslice.core.atlas.ontology.Ontology`): ``parent``,
-        ``depth``, ``acronym``, ``name`` and ``colour`` by region id, and
-        ``children(id)``, ``descendants(id)``, ``ancestors(id)``."""
-        return ontology_of(self._run.workspace.atlas)
+        """The region hierarchy (:class:`~langslice.core.atlas.ontology.Ontology`): ``parent``,
+        ``depth``, ``acronym``, ``name``, ``colour`` by id; ``children``, ``descendants``,
+        ``ancestors``."""
+        return self._atlas.ontology
 
     def acronyms(self, ids: int | np.ndarray) -> np.ndarray:
-        """Each region id of *ids* (any shape, a label image too) as its
-        acronym, an array of the same shape (``""`` for 0 and unknown ids)."""
+        """Each region id of *ids* (any shape) as its acronym (``""`` for 0 and unknown ids)."""
         held = np.asarray(ids)
         found, back = np.unique(held, return_inverse=True)
         named = self.tree.acronym
@@ -199,10 +164,9 @@ class Atlas:
     def sampler(
         self, *, images: Sequence[str] = ("template",), device: str | torch.device | None = None
     ) -> AtlasSampler:
-        """The atlas as a differentiable function of 3-D points
-        (:class:`langslice.core.atlas.sampler.AtlasSampler`): *images* read in
-        ``[0, 1]``-ish and ``inside`` the brain, at any torch tensor of atlas
-        micrometres, on *device* (the GPU when torch sees one)."""
+        """The atlas as a differentiable function of points in atlas micrometres
+        (:class:`~langslice.core.atlas.sampler.AtlasSampler`): *images* scaled to about
+        ``[0, 1]`` and ``inside`` the brain, on *device* (the GPU when torch sees one)."""
         import torch
 
         from langslice.core.atlas.sampler import AtlasSampler
@@ -211,4 +175,4 @@ class Atlas:
             if name not in self.images:
                 raise RefusedError(f"images are among {', '.join(self.images)}; got {name!r}")
         chosen = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        return AtlasSampler(self._run.workspace.atlas, images, torch.device(chosen))
+        return AtlasSampler(self._atlas, images, torch.device(chosen))

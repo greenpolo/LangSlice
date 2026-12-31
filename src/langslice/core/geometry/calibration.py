@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.geometry.affine import decompose_affine
+from langslice.core.pictures.borders import atlas_um_per_px
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, canvas_um_per_px
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack

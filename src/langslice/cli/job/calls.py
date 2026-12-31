@@ -13,7 +13,7 @@ import textwrap
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
 
@@ -35,6 +35,9 @@ from langslice.job.folder.events import CliCall
 from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.opening import NoJob, find
 from langslice.verbs.handle import JobHandle
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 logger = logging.getLogger(__name__)
 HELP_FLAGS = frozenset({"--help", "-h"})
@@ -117,7 +120,13 @@ def run(args: argparse.Namespace) -> int:
     return emit(envelope)
 
 
-def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
+def execute(
+    folder: str,
+    verb: str,
+    rest: list[str],
+    *,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
+) -> Envelope:
     """One command; never raises. Each call is a ``call`` line of the job's event log."""
     started = time.perf_counter()
     name = verb.strip().replace("-", "_")
@@ -154,7 +163,9 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
     return envelope
 
 
-def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
+def _execute(
+    folder: str, name: str, rest: list[str], *, atlas_loader: Callable[[str], BrainAtlas] | None
+) -> Envelope:
     command = COMMANDS.get(name)
     if command is None:
         commands = ", ".join(COMMANDS).replace("_", "-")
@@ -194,7 +205,9 @@ def _layout(folder: str) -> JobLayout:
         raise Refusal(invalid(str(exc))) from exc
 
 
-def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
+def launch(
+    folder: str, rest: list[str], *, atlas_loader: Callable[[str], BrainAtlas] | None = None
+) -> Envelope:
     """``launch``: the prompt that launches the registering agent, saved in ``logs/launches/``."""
     from langslice.cli.job.launch import ROLE, launch_prompt, save
 

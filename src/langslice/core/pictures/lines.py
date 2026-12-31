@@ -9,8 +9,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from langslice.core.atlas.borders import region_contours
 from langslice.core.atlas.regions import PlaneSides, RegionSet
+from langslice.core.pictures.borders import region_contours
 
 CORE_RGB = {"black": (0, 0, 0), "white": (255, 255, 255)}
 CASING_PX = 1.0

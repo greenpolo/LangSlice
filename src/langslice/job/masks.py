@@ -98,7 +98,7 @@ def damage_mask(
 
 def damage_margin_um(section: Section) -> float:
     """The margin LangSlice's fits leave around marked damage, um at the atlas's brain size."""
-    from langslice.core.atlas.brain_size import brain_scale
+    from langslice.core.atlas.atlas import brain_scale
 
     return round(
         float(DAMAGE_MARGIN_MM * brain_scale(section.reach.run.workspace.atlas)) * 1000.0, 1

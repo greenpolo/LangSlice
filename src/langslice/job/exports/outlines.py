@@ -24,6 +24,7 @@ from langslice.job.exports.placed import sections_cost
 from langslice.runtime import executor
 
 if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import SectionRecord
@@ -287,7 +288,7 @@ def _smooth_points(annotation: np.ndarray, uniform: np.ndarray, points: np.ndarr
     return out
 
 
-def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None) -> LabelGrid:
+def label_grid(atlas: BrainAtlas, frame: SectionFrame, warp: DeformableRecord | None) -> LabelGrid:
     """The section's labels and left hemisphere on its :func:`grid_size` grid, through *warp*
     when given."""
     width, height = grid_size(frame)

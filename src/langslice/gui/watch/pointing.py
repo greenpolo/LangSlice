@@ -7,9 +7,12 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING
 
 from langslice.core.atlas.ontology import structure_table
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 COMMON_WORDS: dict[str, tuple[str, ...]] = {
     "hippocampus": ("HIP",),
@@ -118,7 +121,7 @@ def first_paragraph(text: str) -> str:
     return next((block for block in PARAGRAPHS.split(text) if block.strip()), "")
 
 
-def pointed(text: str, section_ids: Sequence[str], atlas: Any) -> Pointed:
+def pointed(text: str, section_ids: Sequence[str], atlas: BrainAtlas | None) -> Pointed:
     """Read what *text* points at among a job's sections and its atlas (None reads no regions)."""
     sections = _sections(text, tuple(section_ids))
     named = _regions(text, _lexicon(id(atlas), atlas)) if atlas is not None else {}
@@ -193,7 +196,7 @@ def _section_keys(ids: tuple[str, ...]) -> dict[str, str]:
 
 
 @lru_cache(maxsize=4)
-def _lexicon(_key: int, atlas: Any) -> tuple[tuple[str, str, bool], ...]:
+def _lexicon(_key: int, atlas: BrainAtlas) -> tuple[tuple[str, str, bool], ...]:
     """``(phrase, acronym, by acronym)`` for every name the atlas's regions go by, longest first."""
     table = structure_table(atlas)
     acronyms = {str(record["acronym"]) for record in table.values()}
@@ -213,7 +216,7 @@ def _lexicon(_key: int, atlas: Any) -> tuple[tuple[str, str, bool], ...]:
 
 
 @lru_cache(maxsize=4)
-def _names(_key: int, atlas: Any) -> dict[str, str]:
+def _names(_key: int, atlas: BrainAtlas) -> dict[str, str]:
     """Every region's name in the atlas, by its acronym."""
     return {str(r["acronym"]): str(r["name"]) for r in structure_table(atlas).values()}
 

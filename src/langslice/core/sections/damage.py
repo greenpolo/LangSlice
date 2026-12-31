@@ -25,6 +25,7 @@ from langslice.core.sections.mask_shapes import Hatch, hatched
 from langslice.core.space import Plane
 
 if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.pictures.frame import Frame
     from langslice.core.stack.record_store import RecordStore
     from langslice.core.stack.section import SectionRecord
@@ -59,7 +60,7 @@ def marked_entries(record: SectionRecord) -> tuple[str, ...]:
     return tuple(_distinct(record.damaged_regions, canonical=False))
 
 
-def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -> list[str]:
+def checked_entries(atlas: BrainAtlas, regions: Sequence[str | int], plane: Plane) -> list[str]:
     """Check a section's damage marks against the atlas and return them normalized.
 
     *regions* are acronyms or ids, each optionally with a side

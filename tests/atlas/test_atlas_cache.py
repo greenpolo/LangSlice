@@ -1,47 +1,41 @@
-"""The atlas cache gives the atlas BrainGlobe gave: its facts and volumes read back the same,
-planes sampled through it equal planes sampled without it, kept facts are dropped once what
-they were read from changes, and nothing is kept with the cache off.
-
-The BrainGlobe object is a stand-in with BrainGlobe's attributes; the files its facts were
-"read from" are the test's own."""
+"""A second load reads the atlas back without BrainGlobe (here a stand-in) and samples as it did;
+kept facts are dropped once the files they were read from change; the cache off keeps nothing."""
 
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import numpy as np
 import pytest
 
-from langslice.core.atlas.disk_cache import ENV, built_volume, cache_root
-from langslice.core.atlas.load import HeldAtlas, Source, facts_of, remember, remembered
+from langslice.core.atlas.atlas import CACHE_ENV, BrainAtlas, brain_scale, load_atlas
 from langslice.core.atlas.planes import AtlasPlanes
 
 NAME = "toy_mouse_100um"
 SHAPE = (9, 5, 4)
-STRUCTURES = {
-    997: {"id": 997, "acronym": "root", "name": "root", "structure_id_path": [997]},
-    8: {"id": 8, "acronym": "grey", "name": "Grey", "structure_id_path": [997, 8]},
-}
+ATLAS = "langslice.core.atlas.atlas"
 
 
-class Made:
-    """Makes the stand-in BrainGlobe object, counting how often it is asked to."""
+class BrainGlobe:
+    """Makes the stand-in BrainGlobe object, counting the times."""
 
     def __init__(self) -> None:
         self.times = 0
         template = (np.arange(np.prod(SHAPE), dtype=np.uint16) * 37 % 1000).reshape(SHAPE)
-        self.atlas = SimpleNamespace(
+        records = ((997, "root", [997]), (8, "grey", [997, 8]))
+        self.made = SimpleNamespace(
             atlas_name=NAME,
             orientation="asr",
             resolution=(100.0, 100.0, 100.0),
             shape=SHAPE,
-            metadata={"version": "1.0"},
+            metadata={"version": "1.0", "species": "Mus musculus"},
             structures={
-                key: {**value, "rgb_triplet": [1, 2, 3]} for key, value in STRUCTURES.items()
+                key: {"id": key, "acronym": acronym, "name": acronym, "rgb_triplet": [1, 2, 3]}
+                | {"structure_id_path": path, "mesh": "never read"}
+                for key, acronym, path in records
             },
             additional_references={"nissl": np.full(SHAPE, 7, np.uint16)},
             template=template,
@@ -49,84 +43,81 @@ class Made:
             hemispheres=np.ones(SHAPE, np.uint8),
         )
 
-    def __call__(self) -> Any:
+    def __call__(self, _name: str) -> SimpleNamespace:
         self.times += 1
-        return self.atlas
+        return self.made
 
 
 @pytest.fixture
-def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Source:
-    """The cache on in a folder of the test, and the files the stand-in's facts were read from."""
-    monkeypatch.setenv(ENV, str(tmp_path / "atlas-cache"))
+def made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[BrainGlobe]:
+    monkeypatch.setenv(CACHE_ENV, str(tmp_path / "atlas-cache"))
     monkeypatch.delenv("BRAINGLOBE_CONFIG_DIR", raising=False)
     versions = tmp_path / "atlases" / NAME
     (versions / "1_0").mkdir(parents=True)
     files = [tmp_path / "bg_config.conf", versions / "1_0" / "manifest.json", tmp_path / "terms"]
     for file in files:
         file.write_text("as BrainGlobe wrote it", encoding="utf-8")
-    held = Source.now([str(file) for file in files], str(versions))
-    assert held is not None
-    return held
+    sources = (*(str(file) for file in files), str(versions))
+    stand_in = BrainGlobe()
+    monkeypatch.setattr(f"{ATLAS}.brainglobe_atlas", stand_in)
+    monkeypatch.setattr(f"{ATLAS}.brainglobe_sources", lambda _made: sources)
+    load_atlas.cache_clear()
+    yield stand_in
+    load_atlas.cache_clear()
+
+
+def again() -> BrainAtlas:
+    load_atlas.cache_clear()
+    return load_atlas(NAME)
 
 
 def test_an_atlas_read_through_the_cache_is_the_atlas_brainglobe_gave(
-    source: Source, monkeypatch: pytest.MonkeyPatch
+    made: BrainGlobe, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    made = Made()
-    remember(facts_of(made.atlas), source)
-    facts = remembered(NAME)
-    assert facts == facts_of(made.atlas)
-    first, later = HeldAtlas(facts, made), Made()
-    second = HeldAtlas(facts, later)
-    assert (second.atlas_name, second.shape, second.resolution) == (NAME, SHAPE, (100.0,) * 3)
-    assert second.structures[8]["acronym"] == "grey"
+    first = load_atlas(NAME)
     for name in ("template", "annotation", "hemispheres"):
-        assert np.array_equal(getattr(first, name), getattr(made.atlas, name))
+        assert np.array_equal(getattr(first, name), getattr(made.made, name))
+    cached = AtlasPlanes.at(first, "coronal", 0.3, 4.0).sample("template", order=3)
+    scale, nissl, times = brain_scale(first), first.volume("nissl"), made.times
+    second = again()
+    assert second.facts == first.facts
+    assert (second.atlas_name, second.shape, second.resolution) == (NAME, SHAPE, (100.0,) * 3)
+    assert second.structures[8]["acronym"] == "grey" and "mesh" not in second.structures[8]
+    for name in ("template", "annotation", "hemispheres"):
         assert isinstance(getattr(second, name), np.memmap)
-        assert np.array_equal(getattr(second, name), getattr(made.atlas, name))
-    assert later.times == 0
-    assert np.array_equal(
-        second.additional_references["nissl"], made.atlas.additional_references["nissl"]
-    )
-    cached = AtlasPlanes.at(second, "coronal", 0.3, 4.0).sample("template", order=3)
-    monkeypatch.setenv(ENV, "off")
-    fresh = AtlasPlanes.at(Made().atlas, "coronal", 0.3, 4.0).sample("template", order=3)
-    assert np.array_equal(cached, fresh)
+        assert np.array_equal(getattr(second, name), getattr(made.made, name))
+    assert np.array_equal(second.volume("nissl"), nissl) and isinstance(nissl, np.memmap)
+    assert np.array_equal(AtlasPlanes.at(second, "coronal", 0.3, 4.0).sample(order=3), cached)
+    assert brain_scale(second) == scale and made.times == times
+    monkeypatch.setenv(CACHE_ENV, "off")
+    assert np.array_equal(AtlasPlanes.at(again(), "coronal", 0.3, 4.0).sample(order=3), cached)
 
 
-def edited(source: Source, _: pytest.MonkeyPatch) -> None:
-    Path(source.files[1][0]).write_text("a manifest edited since, longer", encoding="utf-8")
+CHANGES: dict[str, Callable[[tuple[str, ...], pytest.MonkeyPatch], object]] = {
+    "edited": lambda held, _: Path(held[1]).write_text("edited since, longer", encoding="utf-8"),
+    "touched": lambda held, _: os.utime(held[2], ns=(0, os.stat(held[2]).st_mtime_ns + 2 * 10**9)),
+    "versioned": lambda held, _: (Path(held[3]) / "1_1").mkdir(),
+    "moved": lambda _, patch: patch.setenv("BRAINGLOBE_CONFIG_DIR", "somewhere/else"),
+}
 
 
-def touched(source: Source, _: pytest.MonkeyPatch) -> None:
-    held = os.stat(source.files[2][0])
-    os.utime(source.files[2][0], ns=(held.st_atime_ns, held.st_mtime_ns + 2_000_000_000))
-
-
-def versioned(source: Source, _: pytest.MonkeyPatch) -> None:
-    (Path(source.folder) / "1_1").mkdir()
-
-
-def moved(_: Source, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("BRAINGLOBE_CONFIG_DIR", "somewhere/else")
-
-
-@pytest.mark.parametrize("change", [edited, touched, versioned, moved])
+@pytest.mark.parametrize("change", CHANGES)
 def test_kept_facts_are_dropped_once_what_they_were_read_from_changes(
-    source: Source, monkeypatch: pytest.MonkeyPatch, change: Callable[..., None]
+    made: BrainGlobe, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    remember(facts_of(Made().atlas), source)
-    assert remembered(NAME) is not None
-    change(source, monkeypatch)
-    assert remembered(NAME) is None
+    sources = load_atlas(NAME).facts.sources
+    again()
+    assert made.times == 1
+    CHANGES[change](sources, monkeypatch)
+    again()
+    assert made.times == 2
 
 
 def test_nothing_is_kept_with_the_cache_off(
-    source: Source, monkeypatch: pytest.MonkeyPatch
+    made: BrainGlobe, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(ENV, "off")
-    assert cache_root() is None
-    remember(facts_of(Made().atlas), source)
-    assert remembered(NAME) is None
-    volume = built_volume(Made().atlas, "ramp", lambda allocate: allocate(SHAPE, np.float32))
-    assert not isinstance(volume, np.memmap) and volume.shape == SHAPE
+    monkeypatch.setenv(CACHE_ENV, "off")
+    atlas = load_atlas(NAME)
+    assert atlas.cache is None and not isinstance(atlas.template, np.memmap)
+    again()
+    assert made.times == 2 and not (tmp_path / "atlas-cache").exists()

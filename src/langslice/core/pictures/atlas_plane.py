@@ -10,11 +10,11 @@ from dataclasses import replace
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.borders import atlas_um_per_px, region_outlines
-from langslice.core.atlas.images import TEMPLATE, image_peak
+from langslice.core.atlas.atlas import TEMPLATE, image_peak
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import resize_long_edge
+from langslice.core.pictures.borders import atlas_um_per_px, region_outlines
 from langslice.core.pictures.captions import view_angles_label
 from langslice.core.pictures.frame import Rendered, atlas_frame
 from langslice.core.pictures.lines import (

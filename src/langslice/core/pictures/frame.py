@@ -16,6 +16,7 @@ from langslice.core.geometry.image import Image
 from langslice.core.space import Plane
 
 if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.stack.deformable_record import DeformableRecord
 
 Matrix = tuple[tuple[float, float, float], ...]
@@ -44,7 +45,7 @@ class AtlasView:
     native_size: tuple[int, int]
     section: str | None = None
 
-    def on(self, atlas: Any) -> AtlasPlanes:
+    def on(self, atlas: BrainAtlas) -> AtlasPlanes:
         """The plane of *atlas* the view shows."""
         return self.plane.on(atlas, self.slicing_plane)
 

@@ -14,7 +14,7 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 import numpy as np
 from PIL import Image
@@ -49,6 +49,9 @@ from langslice.gui.pictures.tiles import (
 from langslice.job.folder.layout import JOB_FILE
 from langslice.job.folder.opening import NoJob
 from langslice.verbs.handle import open_folder
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +158,7 @@ class JobRenderer:
         stack: Callable[[], Stack | None],
         executor: Executor,
         *,
-        atlas_loader: Callable[[str], object] | None = None,
+        atlas_loader: Callable[[str], BrainAtlas] | None = None,
     ) -> None:
         self.folder = folder
         self._stack = stack
@@ -174,7 +177,7 @@ class JobRenderer:
         self._tiling = threading.Lock()
         self._outlines: OrderedDict[tuple[str, str], dict[str, object]] = OrderedDict()
 
-    def opened_atlas(self) -> object | None:
+    def opened_atlas(self) -> BrainAtlas | None:
         """The job's atlas when the job has been read for drawing already; None before."""
         opened = self._opened
         return None if opened is None else opened.workspace.atlas
@@ -421,7 +424,7 @@ class RenderPool:
     def __init__(
         self,
         *,
-        atlas_loader: Callable[[str], object] | None = None,
+        atlas_loader: Callable[[str], BrainAtlas] | None = None,
         workers: int = WORKERS,
     ) -> None:
         self._executor = ThreadPoolExecutor(
@@ -457,7 +460,7 @@ class RenderPool:
 def _open_job(
     folder: Path,
     stamp: tuple[int, int] | None,
-    atlas_loader: Callable[[str], object] | None,
+    atlas_loader: Callable[[str], BrainAtlas] | None,
 ) -> _Opened:
     """Read *folder*'s job for drawing, opened read-only, with its atlas loaded and its slicing
     axis read, so an atlas that cannot be used is refused here; :class:`RenderError` when

@@ -1,12 +1,14 @@
 """A BrainGlobe atlas's axes and the cutting planes LangSlice slices it along."""
 
-import contextlib
-import weakref
-from collections.abc import Sequence
+from __future__ import annotations
+
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal
 
 from brainglobe_space import AnatomicalSpace
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 Plane = Literal["coronal", "sagittal", "horizontal"]
 
@@ -42,42 +44,9 @@ class AtlasSpaceContext:
     ml_axis_index: int
 
 
-class Volume(Protocol):
-    """An atlas volume, as far as its shape."""
-
-    @property
-    def shape(self) -> tuple[int, ...]: ...
-
-
-class SpacedAtlas(Protocol):
-    """What :func:`atlas_space_context` reads of an atlas (a ``BrainGlobeAtlas``)."""
-
-    @property
-    def atlas_name(self) -> str: ...
-    @property
-    def orientation(self) -> str: ...
-    @property
-    def template(self) -> Volume: ...
-    @property
-    def resolution(self) -> Sequence[float]: ...
-
-
-_context_cache: weakref.WeakKeyDictionary[SpacedAtlas, AtlasSpaceContext] = (
-    weakref.WeakKeyDictionary()
-)
-
-
-def atlas_space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
-    """The axes, shape and resolution of *atlas*, kept while the atlas object lives (its template
-    is a file read at each access). ``ValueError`` for an atlas that is not 3-D or whose
-    anterior-posterior axis does not run anterior to posterior."""
-    try:
-        return _context_cache[atlas]
-    except (KeyError, TypeError):
-        context = _space_context(atlas)
-    with contextlib.suppress(TypeError):
-        _context_cache[atlas] = context
-    return context
+def atlas_space_context(atlas: BrainAtlas) -> AtlasSpaceContext:
+    """The axes, shape and resolution of *atlas*, worked out once for it."""
+    return atlas.space
 
 
 @dataclass(frozen=True)
@@ -91,27 +60,27 @@ class AtlasFacts:
     resolution_um: tuple[float, float, float]
 
 
-def atlas_facts(atlas: SpacedAtlas) -> AtlasFacts:
+def atlas_facts(atlas: BrainAtlas) -> AtlasFacts:
     """*atlas*'s :class:`AtlasFacts`."""
-    context = atlas_space_context(atlas)
-    version = getattr(atlas, "metadata", {}).get("version")
+    context = atlas.space
     return AtlasFacts(
         name=context.atlas_name,
-        version=None if version is None else str(version),
+        version=atlas.facts.version,
         orientation=context.orientation,
         shape=context.shape,
         resolution_um=context.resolution_um,
     )
 
 
-def _space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
-    atlas_name = str(atlas.atlas_name)
-    shape, resolution = tuple(atlas.template.shape), tuple(atlas.resolution)
-    if len(shape) != 3 or len(resolution) != 3:
-        raise ValueError(f"Expected a 3D atlas, got shape={shape}, resolution={resolution}")
-    shape = (int(shape[0]), int(shape[1]), int(shape[2]))
-    resolution_um = (float(resolution[0]), float(resolution[1]), float(resolution[2]))
-    space = AnatomicalSpace(origin=str(atlas.orientation), shape=shape, resolution=resolution_um)
+def space_context(
+    atlas_name: str,
+    orientation: str,
+    shape: tuple[int, int, int],
+    resolution_um: tuple[float, float, float],
+) -> AtlasSpaceContext:
+    """The axes of an atlas of *orientation*, *shape* and *resolution_um*. ``ValueError`` when
+    its anterior-posterior axis does not run anterior to posterior."""
+    space = AnatomicalSpace(origin=orientation, shape=shape, resolution=resolution_um)
     ap_axis_index = space.get_axis_idx("sagittal")
     dv_axis_index = space.get_axis_idx("vertical")
     ml_axis_index = space.get_axis_idx("frontal")

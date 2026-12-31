@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image
 from pydantic import TypeAdapter
 
-from langslice.core.atlas.load import get_position_range_mm, load_atlas
+from langslice.core.atlas.atlas import BrainAtlas, get_position_range_mm, load_atlas
 from langslice.core.pictures.frame import Rendered
 from langslice.core.sections.reading import (
     IntensityRange,
@@ -83,7 +83,7 @@ class Workspace:
     images: dict[str, str] = field(default_factory=dict)
     originals: dict[str, OriginalScene] = field(default_factory=dict)
     emit: Callable[[str], None] | None = None
-    atlas_loader: Callable[[str], Any] = load_atlas
+    atlas_loader: Callable[[str], BrainAtlas] = load_atlas
     render_cache: dict[tuple[str, bool, int, int, str], Image.Image] = field(
         default_factory=dict, repr=False
     )
@@ -98,7 +98,7 @@ class Workspace:
     )
     cell_cache: dict[tuple[str, int, int], Any] = field(default_factory=dict, repr=False)
     job_folder: str | None = None
-    _atlas: Any = field(default=None, repr=False)
+    _atlas: BrainAtlas | None = field(default=None, repr=False)
     _range: tuple[float, float] | None = field(default=None, repr=False)
     _pixel_sizes: dict[str, float | None] = field(default_factory=dict, repr=False)
     _kept_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -203,7 +203,7 @@ class Workspace:
         return held
 
     @property
-    def atlas(self) -> Any:
+    def atlas(self) -> BrainAtlas:
         if self._atlas is None:
             self._atlas = self.atlas_loader(self.settings.atlas)
         return self._atlas
@@ -211,7 +211,7 @@ class Workspace:
     @property
     def brain_scale(self) -> float:
         """The atlas brain's size next to the adult mouse's, which distances are multiplied by."""
-        from langslice.core.atlas.brain_size import brain_scale
+        from langslice.core.atlas.atlas import brain_scale
 
         return brain_scale(self.atlas)
 
@@ -244,8 +244,7 @@ class Workspace:
 
     @property
     def species(self) -> str:
-        metadata: dict[str, object] = getattr(self.atlas, "metadata", None) or {}
-        return str(metadata.get("species", "mouse"))
+        return self.atlas.facts.species
 
 
 def _planes_bytes(held: WorkingCopy) -> int:

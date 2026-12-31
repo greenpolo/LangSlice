@@ -8,7 +8,7 @@ import logging
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langslice.cli.job.envelope import Envelope, Failed, Ok, emit, invalid, stdout_to_stderr
 from langslice.job import project as projects
@@ -17,6 +17,9 @@ from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.window import current_view
 from langslice.job.library_copy import make_copy, package_folder
 from langslice.job.project import Project
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 COMMANDS = {
     "new": "make the project in FOLDER (made when missing): new [--name NAME]",
@@ -161,7 +164,9 @@ def edit_request(command: str, args: argparse.Namespace) -> dict[str, object]:
             return {"op": "settings", "settings": settings}
 
 
-def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict[str, Any]:
+def prepare(
+    folder: Path, project: Project, *, atlas_loader: Callable[[str], BrainAtlas] | None = None
+) -> dict[str, Any]:
     """Make or continue each brain's job folder; each brain made and the failures.
 
     A brain whose job was made from other settings is remade when its job holds no
@@ -198,7 +203,13 @@ def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict
     return {"brains": made, "failed": failed}
 
 
-def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = None) -> Envelope:
+def launch(
+    folder: Path,
+    project: Project,
+    agent: str,
+    *,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
+) -> Envelope:
     """``launch``: the agents' brains prepared, each agent's prompt saved in its ``launches/``.
 
     A brain no agent has is left out: the person gives each agent its brains."""
@@ -271,7 +282,13 @@ def review_launch(folder: Path, project: Project) -> dict[str, Any]:
     }
 
 
-def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
+def call(
+    folder: str,
+    command: str,
+    rest: list[str],
+    *,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
+) -> Envelope:
     """Run one command on the project in *folder*; its envelope."""
     where = Path(folder).expanduser().resolve()
     parser = argparse.ArgumentParser(

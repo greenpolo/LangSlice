@@ -19,24 +19,18 @@ pytestmark = pytest.mark.slow
 
 SCRIPT = """
 import hashlib, json, sys
-from langslice.core.atlas.load import load_atlas
-from langslice.core.atlas.ontology import ontology_of
+from langslice.core.atlas.atlas import load_atlas
 
 atlas = load_atlas(sys.argv[1])
-tree = ontology_of(atlas)
 print(json.dumps({
     "brainglobe": "brainglobe_atlasapi" in sys.modules,
-    "name": atlas.atlas_name,
-    "orientation": atlas.orientation,
-    "resolution": list(atlas.resolution),
-    "shape": list(atlas.shape),
-    "metadata": hashlib.sha256(json.dumps(atlas.metadata, sort_keys=True).encode()).hexdigest(),
-    "regions": hashlib.sha256(
-        json.dumps([sorted(record.items()) for record in atlas.structures.values()]).encode()
-    ).hexdigest(),
+    "facts": hashlib.sha256(atlas.facts.model_dump_json().encode()).hexdigest(),
     "count": len(atlas.structures),
-    "parents": hashlib.sha256(json.dumps(sorted(tree.parent.items())).encode()).hexdigest(),
-    "references": list(atlas.additional_references),
+    "shape": list(atlas.shape),
+    "resolution": list(atlas.resolution),
+    "parents": hashlib.sha256(json.dumps(sorted(atlas.ontology.parent.items())).encode())
+    .hexdigest(),
+    "template": hashlib.sha256(atlas.template[100].tobytes()).hexdigest(),
 }))
 """
 

@@ -149,29 +149,6 @@ def test_the_engines_answer_the_same_through_the_service(
         assert np.allclose(bent[0].map, fireants(section)[0].map, atol=1e-3)
 
 
-def test_a_second_open_reads_the_brain_scale_from_the_disk_cache(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from langslice.core.atlas import brain_size
-    from langslice.core.atlas.disk_cache import ENV
-
-    monkeypatch.setenv(ENV, str(tmp_path / "cache"))
-    atlas = types.SimpleNamespace(
-        atlas_name="fake_atlas", metadata={"version": "1.0"}, resolution=(100.0,) * 3
-    )
-    atlas.shape, atlas.annotation = (4, 4, 4), None
-    measured: list[object] = []
-
-    def volume(*given: object) -> float:
-        measured.append(given)
-        return brain_size.REFERENCE_VOLUME_MM3
-
-    monkeypatch.setattr(brain_size, "annotated_volume_mm3", volume)
-    first = brain_size.brain_scale(atlas)
-    monkeypatch.setattr(brain_size, "_scales", {})
-    assert brain_size.brain_scale(atlas) == first == 1.0 and len(measured) == 1
-
-
 def test_a_service_that_ends_at_start_is_reported_with_its_log_and_not_retried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

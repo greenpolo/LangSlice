@@ -1,4 +1,4 @@
-"""Atlas annotation contours and the native pixel scale."""
+"""Atlas region outlines on a plane (cv2 contours) and an atlas picture's pixel scale."""
 
 from __future__ import annotations
 
@@ -7,21 +7,14 @@ from typing import Any
 import cv2
 import numpy as np
 
-from langslice.core.atlas.ontology import ontology_of
+from langslice.core.atlas.atlas import BrainAtlas
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
 from langslice.core.space import Plane
-
-__all__ = [
-    "atlas_um_per_px",
-    "is_dark_background",
-    "region_contours",
-    "region_outlines",
-]
 
 HIGHLIGHT_WIDTH = 2.0
 
 
-def atlas_um_per_px(atlas: Any) -> float:
+def atlas_um_per_px(atlas: BrainAtlas) -> float:
     """Micrometres per pixel of an atlas render at native resolution."""
     return float(max(atlas.resolution))
 
@@ -110,7 +103,7 @@ def region_contours(
 
 
 def region_outlines(
-    atlas: Any,
+    atlas: BrainAtlas,
     position_mm: float,
     *,
     depth: int,
@@ -123,7 +116,7 @@ def region_outlines(
     """Polylines of every region at ontology *depth*, in atlas-native pixels."""
     labels = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
     contours = region_contours(
-        ontology_of(atlas).at_depth(labels, depth),
+        atlas.ontology.at_depth(labels, depth),
         smooth_window=smooth_window,
         min_area_px=min_area_px,
     )

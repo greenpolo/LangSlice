@@ -136,7 +136,7 @@ def test_a_tilted_coronal_plane_lies_where_the_turn_puts_its_pixels(
     """8578a3e2: a coronal plane at an atlas position and cutting angles has
     at row r and column c the point of the plane's centre plus the turn of
     the pixel's offset from the centre, whatever the angles."""
-    from langslice.core.atlas.load import get_position_range_mm
+    from langslice.core.atlas.atlas import get_position_range_mm
 
     low, high = get_position_range_mm(ATLAS, plane="coronal")
     position = low + along * (high - low)
@@ -165,7 +165,7 @@ def test_the_plane_matrix_names_the_voxels_the_plane_grid_samples(
 ) -> None:
     """8578a3e2 and fec77a33: the short form of a plane (a matrix) and the
     long form (every pixel's voxel) are one plane."""
-    from langslice.core.atlas.load import get_position_range_mm
+    from langslice.core.atlas.atlas import get_position_range_mm
     from langslice.core.space import as_plane
 
     cut = as_plane(plane)

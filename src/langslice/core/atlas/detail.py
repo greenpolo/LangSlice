@@ -1,13 +1,6 @@
-"""How an atlas's regions are drawn on a section: by hemisphere, at a detail level, as rings of
-whole steps.
-
-A detail level draws every region as its ancestor at one ontology depth, so the coarse levels
-show the brain's divisions and the finest every region. The run viewer and the window's Review
-tab store a ring as its first point and then each point's step from the one before, in whole
-units of :data:`RING_UNIT_PX` display pixels (a ring of small integers deflates to about a
-quarter of its decimal coordinates). An export names a hemisphere as QuPath and ABBA do,
-``Left`` or ``Right`` (:data:`SIDE_NAMES`).
-"""
+"""How an atlas's regions are drawn: at a detail level (every region as its ancestor at one
+depth), by hemisphere (``Left``/``Right``, as QuPath and ABBA name them), and as rings of whole
+steps of :data:`RING_UNIT_PX` display pixels (the run viewer and the Review tab)."""
 
 from __future__ import annotations
 

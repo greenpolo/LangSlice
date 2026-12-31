@@ -9,7 +9,7 @@ from typing import Literal, get_args
 import cv2
 import numpy as np
 
-from langslice.core.atlas.images import resolve_image
+from langslice.core.atlas.atlas import resolve_image
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.geometry.image import Image
 from langslice.core.plain import plain_numbers

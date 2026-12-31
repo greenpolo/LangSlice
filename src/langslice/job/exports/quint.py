@@ -19,7 +19,7 @@ from brainglobe_space import AnatomicalSpace
 from PIL import Image
 
 from langslice import __version__
-from langslice.core.atlas.images import AUGMENTED_AP_OFFSET_MM, AUGMENTED_ATLAS
+from langslice.core.atlas.atlas import AUGMENTED_AP_OFFSET_MM, AUGMENTED_ATLAS
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.sections.images import PREPROCESSED, image_plane

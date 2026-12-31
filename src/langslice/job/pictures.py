@@ -26,6 +26,7 @@ from langslice.core.stack.record_store import RecordStore
 from langslice.job.registration import AffineFit, FieldFit, Move
 
 if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.job.registration import Registration
     from langslice.job.section import Reach, Section
 
@@ -258,7 +259,7 @@ class Pictures:
         return [picture if picture.number is not None else next(landed) for picture in ready]
 
 
-def _at_depth(atlas: Any, labels: np.ndarray, depth: int | None) -> np.ndarray:
+def _at_depth(atlas: BrainAtlas, labels: np.ndarray, depth: int | None) -> np.ndarray:
     """*labels* (atlas ids) each as its ancestor at *depth* (None: the overlay's), or itself
     where it is that coarse already."""
     tree = ontology_of(atlas)
