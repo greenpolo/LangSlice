@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 import tifffile
@@ -155,10 +155,10 @@ def dmc_placement(
     voxels = _voxel_map(pixel_to_atlas_um, frame)
 
     in_plane = voxels[:2, :2]
-    if abs(cast("float", np.linalg.det(in_plane))) < 1e-9:
+    if abs(float(np.linalg.det(in_plane))) < 1e-9:
         raise ValueError("the section's plane contains the atlas plane's normal")
-    slopes = cast("np.ndarray", voxels[2, :2] @ np.linalg.inv(in_plane))
-    slope_x, slope_y = cast("list[float]", slopes.tolist())
+    slopes = voxels[2, :2] @ np.linalg.inv(in_plane)
+    slope_x, slope_y = float(slopes[0]), float(slopes[1])
     x_shift = int(round(slope_x * (size_x / 2 - 1)))
     y_shift = int(round(slope_y * size_y / 2))
     x_angle = _shift_angle(x_shift, size_x)
@@ -186,18 +186,15 @@ def dmc_placement(
 def _voxel_map(pixel_to_atlas_um: np.ndarray, frame: DmcFrame) -> np.ndarray:
     """Map file pixels ``[col, row, 1]`` to DMC's voxels (3x3)."""
     matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
-    atlas_rows = cast("list[list[float]]", matrix.tolist())
-    rows: list[list[float]] = []
-    for axis in (frame.x, frame.y, frame.z):
-        per_um = [value / axis.resolution_um for value in atlas_rows[axis.index]]
-        rows.append([per_um[1], per_um[0], per_um[2]])
-    return np.asarray(rows, dtype=np.float64)
+    return np.stack(
+        [matrix[axis.index, [1, 0, 2]] / axis.resolution_um for axis in (frame.x, frame.y, frame.z)]
+    )
 
 
 def _project(voxels: np.ndarray, cols: np.ndarray, rows: np.ndarray) -> list[np.ndarray]:
     """Map file pixels to DMC's continuous voxel x, y and depth."""
     points = np.stack([cols, rows, np.ones(cols.size)])
-    return cast("list[np.ndarray]", list(voxels @ points))
+    return list(voxels @ points)
 
 
 def _shift_angle(shift: int, size: int) -> float:
@@ -312,7 +309,7 @@ def _pairs(
 def _spread(cols: np.ndarray, rows: np.ndarray) -> bool:
     """Check that points span an area (not all on one line)."""
     points = np.stack([cols, rows, np.ones(cols.size)], axis=1)
-    return cast("int", np.linalg.matrix_rank(points)) == 3
+    return int(np.linalg.matrix_rank(points)) == 3
 
 
 def _z_mm(z_voxel: int, frame: DmcFrame) -> float:
