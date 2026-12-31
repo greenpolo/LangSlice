@@ -43,7 +43,7 @@ import numpy as np
 from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.maps.section_maps import section_frame
-from langslice.job.converting import converted_from
+from langslice.job.converting import converted_from, full_copy
 from langslice.job.exports.abba import world_landmarks
 from langslice.job.exports.fiji import outline_roi, write_roi_set
 from langslice.job.exports.outlines import SectionOutlines, outline_cost, section_outlines
@@ -331,7 +331,7 @@ def _targets(stack: Placed, records: list[SectionRecord]) -> list[QuPathTarget]:
         if held is not None and held.qupath_project and held.qupath_entry is not None:
             targets.append(QuPathTarget(record, Path(held.qupath_project), held.qupath_entry))
         else:
-            mine.append((record, image))
+            mine.append((record, full_copy(image)))
     if mine:
         ids = _new_entries(own, [image for _record, image in mine])
         targets += [QuPathTarget(record, own, ids[str(image.resolve())]) for record, image in mine]

@@ -19,12 +19,17 @@ from PIL import Image
 from langslice.core.atlas.load import get_position_range_mm, load_atlas
 from langslice.core.pictures.frame import Rendered
 from langslice.core.sections.reading import (
+    TiffSeries,
     channel_planes,
+    file_size,
     read_pixel_size_um,
     read_working_image,
     read_working_pages,
+    section_file,
+    within_edge,
     working_size,
 )
+from langslice.core.sections.slides import OriginalScene
 from langslice.core.space import Plane, atlas_space_context, slice_axis_ends
 from langslice.runtime.files import atomic_file
 from langslice.runtime.machine import memory_share_bytes
@@ -85,11 +90,16 @@ def channel_planes_bytes(held: tuple[tuple[str, ...], list[Any]]) -> int:
 
 @dataclass
 class Workspace:
-    """One job's sections and atlas: what a core operation needs that is not stack state."""
+    """One job's sections and atlas: what a core operation needs that is not stack state.
+
+    *originals* names the slide scene of each section whose file is a working copy; its file
+    pixels are the scene's, read from the slide.
+    """
 
     settings: ImageSettings
     image_folder: str
     images: dict[str, str] = field(default_factory=dict)
+    originals: dict[str, OriginalScene] = field(default_factory=dict)
     emit: Callable[[str], None] | None = None
     atlas_loader: Callable[[str], Any] = load_atlas
     render_cache: dict[tuple[str, bool, int, int, str], Image.Image] = field(
@@ -124,11 +134,16 @@ class Workspace:
         """The file of a section image: the job's listed one, else its name in the image folder."""
         return self.images.get(slice_id) or os.path.join(self.image_folder, slice_id)
 
+    def file_size(self, slice_id: str) -> tuple[int, int]:
+        """The section's full-resolution ``(width, height)``: its slide scene's, else its file's."""
+        original = self.originals.get(slice_id)
+        return original.size if original is not None else file_size(self.image_path(slice_id))
+
     def working_size(self, slice_id: str) -> tuple[tuple[int, int], float]:
         """``((width, height), file pixels per working pixel)`` of one section's working copy.
 
         Read from the file's header, which decodes nothing; a file whose header does not say
-        is read whole once for it.
+        is read whole once for it. A working copy's is its slide scene's, as a full copy's.
         """
         held = self._working_sizes.get(slice_id)
         if held is None:
@@ -136,6 +151,12 @@ class Workspace:
             if held is None:
                 image, factor = read_working_image(self.image_path(slice_id))
                 held = (image.size, factor)
+            original = self.originals.get(slice_id)
+            if original is not None:
+                found = section_file(self.image_path(slice_id))
+                plain = isinstance(found, TiffSeries) and found.plain
+                size = held[0] if plain else within_edge(original.size)
+                held = (size, original.size[0] / float(size[0]))
             self._working_sizes[slice_id] = held
         return held
 
@@ -243,7 +264,12 @@ class Workspace:
         if host is not None:
             return host, "host"
         if slice_id not in self._pixel_sizes:
-            self._pixel_sizes[slice_id] = read_pixel_size_um(self.image_path(slice_id))
+            original = self.originals.get(slice_id)
+            self._pixel_sizes[slice_id] = (
+                read_pixel_size_um(self.image_path(slice_id))
+                if original is None
+                else original.pixel_size_um
+            )
         from_file = self._pixel_sizes[slice_id]
         return (from_file, "file") if from_file else (None, "")
 

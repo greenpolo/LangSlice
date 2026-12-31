@@ -278,10 +278,16 @@ def working_size(
                 size = (int(handle.size[0]), int(handle.size[1]))
     except IMAGE_FAILURES:
         return None
-    if max(size) > max_edge:
-        scale = max_edge / float(max(size))
-        size = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
+    size = within_edge(size, max_edge)
     return size, found.size[0] / float(size[0])
+
+
+def within_edge(size: tuple[int, int], max_edge: int = WORKING_MAX_EDGE) -> tuple[int, int]:
+    """*size* scaled down, aspect kept, to at most *max_edge* on its long side."""
+    if max(size) <= max_edge:
+        return size
+    scale = max_edge / float(max(size))
+    return (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
 
 
 def _working_rgb(image: Image.Image, max_edge: int) -> Image.Image:

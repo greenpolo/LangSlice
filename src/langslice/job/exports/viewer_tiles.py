@@ -6,7 +6,8 @@ times by area averaging. The file is read a block at a time: a block of ``2 ** b
 level-0 tiles a side (with a margin, so the tiles' overlaps come out of the same block) gives
 the tiles of levels 0 to ``block_levels`` at once, and the coarser levels come from the whole
 image at ``block_levels``, held in memory. A windowable TIFF is read window by window
-(:func:`langslice.core.sections.native.read_region`); any other file is decoded once. The
+(:func:`langslice.core.sections.native.read_region`, a working copy's from its slide);
+any other file is decoded once. The
 file's samples become tile values as they become the working planes
 (:func:`langslice.core.sections.native.window_planes`), 0 to 255.
 """
@@ -27,12 +28,13 @@ from langslice.core.maps.section_maps import section_grid
 from langslice.core.sections.channels import intensity_ranges
 from langslice.core.sections.native import (
     MAX_READ_PIXELS,
+    read_original,
     read_region,
     window_planes,
     windowed,
 )
 from langslice.core.sections.reading import IntensityRange, page_count, read_pages
-from langslice.core.sections.reading import file_size as header_size
+from langslice.core.sections.slides import OriginalScene
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -127,18 +129,18 @@ class Source:
     file_size: tuple[int, int]
     decoded: list[np.ndarray] | None = field(default=None, repr=False)
     is_windowed: bool = False
+    original: OriginalScene | None = None
 
     @classmethod
     def open(cls, workspace: Workspace, section_id: str) -> Source:
         """The file of *section_id*, with its channels as the workspace reads them."""
         path = workspace.image_path(section_id)
-        names = workspace.channel_names(section_id)
+        names = tuple(workspace.channel_names(section_id))
         ranges = intensity_ranges(workspace, section_id)
-        if windowed(path):
-            size = read_region(path, (0, 0, 1, 1)).file_size
-            return cls(path, tuple(names), ranges, page_count(path), size, is_windowed=True)
-        size = header_size(path)
-        return cls(path, tuple(names), ranges, page_count(path), size, is_windowed=False)
+        original = workspace.originals.get(section_id)
+        size = workspace.file_size(section_id)
+        is_windowed = original is not None or windowed(path)
+        return cls(path, names, ranges, page_count(path), size, None, is_windowed, original)
 
     @contextlib.contextmanager
     def loaded(self) -> Iterator[Source]:
@@ -156,7 +158,11 @@ class Source:
         """The file pixels in *box* ``(x0, y0, x1, y1)``, ``(channels, rows, cols)``."""
         x0, y0, x1, y1 = box
         if self.is_windowed:
-            region = read_region(self.path, box, 1)
+            region = (
+                read_region(self.path, box, 1)
+                if self.original is None
+                else read_original(self.original, box, 1)
+            )
             if region.stride != 1 or region.downsample != 1.0:
                 raise ValueError(f"{self.path}: a window of {box} was not read at full resolution")
             pages = region.pages

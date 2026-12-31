@@ -256,7 +256,7 @@ def each_section(
     cost: executor.Cost = executor.ONE_CORE,
 ) -> list[_T | Skipped]:
     """*work* on each of *records* side by side on the machine's cores, in their order: what it
-    made, or the section skipped with the ``OSError`` or ``ValueError`` it raised.
+    made, or the section skipped with the ``OSError``, ``ValueError`` or refusal it raised.
     ``stack.progress`` hears ``(0, total)`` first and ``(done, total)`` as each one ends."""
     total = len(records)
     lock = threading.Lock()
@@ -266,7 +266,7 @@ def each_section(
     def one(record: SectionRecord) -> _T | Skipped:
         try:
             return work(record)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, RefusedError) as exc:
             return Skipped(record.id, str(exc))
         finally:
             with lock:

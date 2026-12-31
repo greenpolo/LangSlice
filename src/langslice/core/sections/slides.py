@@ -2,9 +2,10 @@
 
 A slide holds several sections (scenes, or series) in one file of a format LangSlice does not
 read directly. :func:`slide_scenes` lists a slide's sections and :func:`write_scene` writes one
-as a pyramidal OME-TIFF: the scene's full resolution, its pixel size and channel names, and
-levels halved down to :attr:`Pyramid.smallest_edge_px`. Everything after reads that file as
-any other TIFF section.
+as a pyramidal OME-TIFF with its pixel size and channel names, levels halved down to
+:attr:`Pyramid.smallest_edge_px`: from full resolution, or from the working level only (a
+working copy, for a format whose reader reads windows fast: :attr:`SlideFormat.windows`). A
+working copy's full-resolution pixels are read from the slide (:func:`held_slide`).
 
 The readers: bioio's plugins for CZI (``bioio-czi``), ND2 (``bioio-nd2``), LIF
 (``bioio-lif``), OME-TIFF (``bioio-ome-tiff``) and OME-Zarr (``bioio-ome-zarr``);
@@ -19,9 +20,13 @@ removed before Java starts, under a file lock, so the download runs again whole.
 
 from __future__ import annotations
 
+import contextlib
 import math
+import os
 import re
 import shutil
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +35,8 @@ from typing import Any, Literal, Protocol
 import cv2
 import numpy as np
 
+from langslice.core.refusal import RefusedError
+from langslice.core.sections.reading import WORKING_MIN_EDGE
 from langslice.runtime.files import scratch_folder
 
 Reader = Literal[
@@ -48,22 +55,25 @@ BioioReader = Literal[
 
 @dataclass(frozen=True)
 class SlideFormat:
-    """One slide format: the file name endings that mark it and the reader that opens it."""
+    """One slide format: the file name endings that mark it, the reader that opens it, and
+    whether that reader reads a full-resolution window about as fast as a converted OME-TIFF
+    (*windows*: a working copy is kept, else a full copy)."""
 
     name: str
     suffixes: tuple[str, ...]
     reader: Reader
+    windows: bool
 
 
 SLIDE_FORMATS: tuple[SlideFormat, ...] = (
-    SlideFormat("Zeiss CZI", (".czi",), "bioio-czi"),
-    SlideFormat("Nikon ND2", (".nd2",), "bioio-nd2"),
-    SlideFormat("Leica LIF", (".lif",), "bioio-lif"),
-    SlideFormat("OME-TIFF", (".ome.tif", ".ome.tiff", ".ome.btf"), "bioio-ome-tiff"),
-    SlideFormat("OME-Zarr", (".ome.zarr", ".zarr"), "bioio-ome-zarr"),
-    SlideFormat("Aperio SVS", (".svs",), "tiffslide"),
-    SlideFormat("Hamamatsu NDPI", (".ndpi",), "tiffslide"),
-    SlideFormat("Olympus VSI", (".vsi",), "bioio-bioformats"),
+    SlideFormat("Zeiss CZI", (".czi",), "bioio-czi", True),
+    SlideFormat("Nikon ND2", (".nd2",), "bioio-nd2", False),
+    SlideFormat("Leica LIF", (".lif",), "bioio-lif", True),
+    SlideFormat("OME-TIFF", (".ome.tif", ".ome.tiff", ".ome.btf"), "bioio-ome-tiff", False),
+    SlideFormat("OME-Zarr", (".ome.zarr", ".zarr"), "bioio-ome-zarr", True),
+    SlideFormat("Aperio SVS", (".svs",), "tiffslide", True),
+    SlideFormat("Hamamatsu NDPI", (".ndpi",), "tiffslide", True),
+    SlideFormat("Olympus VSI", (".vsi",), "bioio-bioformats", False),
 )
 SLIDE_SUFFIXES: tuple[str, ...] = tuple(s for f in SLIDE_FORMATS for s in f.suffixes)
 CONVERTED_SUFFIX = ".ome.tif"
@@ -163,8 +173,11 @@ class Scene:
         return self.channels == RGB_SCENE
 
 
+Box = tuple[int, int, int, int]
+
+
 class SlideReader(Protocol):
-    """An open slide: its scenes and their full-resolution rows."""
+    """An open slide: its scenes and their full-resolution windows."""
 
     scenes: list[Scene]
 
@@ -172,9 +185,9 @@ class SlideReader(Protocol):
         """The height of the blocks the file stores the scene in (rows read together)."""
         ...
 
-    def rows(self, scene: Scene, plane: int, top: int, bottom: int) -> np.ndarray:
-        """Rows ``top:bottom`` of plane *plane* (``(rows, width)``), or of the RGB scene
-        (``(rows, width, 3)``)."""
+    def window(self, scene: Scene, plane: int, box: Box) -> np.ndarray:
+        """The pixels ``(x0, y0, x1, y1)`` of plane *plane* (``(rows, cols)``), or of the RGB
+        scene (``(rows, cols, 3)``)."""
         ...
 
     def close(self) -> None: ...
@@ -295,9 +308,9 @@ class BioioSlide:
         chunks = self._data(scene, 0).chunks
         return int(max(chunks[0])) if chunks and chunks[0] else PYRAMID.tile_px
 
-    def rows(self, scene: Scene, plane: int, top: int, bottom: int) -> np.ndarray:
-        block = self._data(scene, plane)[top:bottom]
-        array = np.asarray(block.compute())
+    def window(self, scene: Scene, plane: int, box: Box) -> np.ndarray:
+        x0, y0, x1, y1 = box
+        array = np.asarray(self._data(scene, plane)[y0:y1, x0:x1].compute())
         if not scene.rgb:
             return array
         return array[..., 2::-1] if self.bgr else array[..., :3]
@@ -329,9 +342,9 @@ class TiffSlide:
     def block_rows(self, scene: Scene) -> int:
         return PYRAMID.tile_px
 
-    def rows(self, scene: Scene, plane: int, top: int, bottom: int) -> np.ndarray:
-        width = scene.size[0]
-        region = self.slide.read_region((0, top), 0, (width, bottom - top), as_array=True)
+    def window(self, scene: Scene, plane: int, box: Box) -> np.ndarray:
+        x0, y0, x1, y1 = box
+        region = self.slide.read_region((x0, y0), 0, (x1 - x0, y1 - y0), as_array=True)
         return np.asarray(region)[..., :3]
 
     def close(self) -> None:
@@ -339,37 +352,44 @@ class TiffSlide:
 
 
 class PlainImage:
-    """A PNG, JPEG or TIFF section image as one scene (a QuPath project's plain images)."""
+    """A PNG, JPEG or TIFF section image as one scene (a QuPath project's plain images), read a
+    window at a time where the file allows it."""
 
     def __init__(self, path: str | Path) -> None:
-        from langslice.core.sections.reading import read_pages, read_pixel_size_um
+        from langslice.core.sections.reading import file_size, read_pixel_size_um
 
-        self.pages = read_pages(path)
-        first = np.asarray(self.pages[0])
-        rgb = len(self.pages) == 1 and first.ndim == 3
-        names = RGB_SCENE if rgb else tuple(f"ch{index + 1}" for index in range(len(self.pages)))
+        self.path = Path(path)
+        width, height = file_size(path)
+        pages = self._pages((0, 0, 1, 1))
+        rgb = len(pages) == 1 and pages[0].ndim == 3
+        names = RGB_SCENE if rgb else tuple(f"ch{index + 1}" for index in range(len(pages)))
         self.scenes = [
             Scene(
                 index=0,
-                name=Path(path).stem,
-                size=(int(first.shape[1]), int(first.shape[0])),
+                name=self.path.stem,
+                size=(width, height),
                 channels=names,
-                dtype=str(first.dtype),
+                dtype=str(pages[0].dtype),
                 pixel_size_um=read_pixel_size_um(path),
             )
         ]
 
+    def _pages(self, box: Box) -> list[np.ndarray]:
+        from langslice.core.sections.native import read_region
+
+        return read_region(self.path, box).pages
+
     def block_rows(self, scene: Scene) -> int:
         return scene.size[1]
 
-    def rows(self, scene: Scene, plane: int, top: int, bottom: int) -> np.ndarray:
-        page = np.asarray(self.pages[0 if scene.rgb else plane])[top:bottom]
+    def window(self, scene: Scene, plane: int, box: Box) -> np.ndarray:
+        page = np.asarray(self._pages(box)[0 if scene.rgb else plane])
         if scene.rgb:
             return page[..., :3] if page.shape[-1] >= 3 else np.repeat(page[..., :1], 3, -1)
         return page if page.ndim == 2 else page[..., 0]
 
     def close(self) -> None:
-        """Nothing to close: the pages were read whole."""
+        """Nothing to close: each window opens the file."""
 
 
 def open_slide(path: str | Path) -> SlideReader:
@@ -403,7 +423,7 @@ def slide_scenes(path: str | Path) -> list[Scene]:
         reader.close()
 
 
-def _as_stored(rows: np.ndarray) -> np.ndarray:
+def as_stored(rows: np.ndarray) -> np.ndarray:
     """Rows as 8 or 16 bits in the machine's byte order: other integer and float samples
     clipped into 16 bits."""
     if not rows.dtype.isnative:
@@ -461,19 +481,28 @@ def _tiff_options(
     return metadata, {"tile": tile, "photometric": "rgb" if scene.rgb else "minisblack", **codec}
 
 
+def working_level(sizes: list[tuple[int, int]], min_edge: int = WORKING_MIN_EDGE) -> int:
+    """The smallest level of *sizes* (:func:`level_sizes`) at least *min_edge* long, the level a
+    section's working copy is read at (0 when none is)."""
+    return max((index for index, size in enumerate(sizes) if max(size) >= min_edge), default=0)
+
+
 def write_scene(
     reader: SlideReader,
     scene: Scene,
     out: str | Path,
     *,
+    first_level: int = 0,
     pixel_size_um: float | None = None,
     progress: Callable[[float], None] | None = None,
     pyramid: Pyramid = PYRAMID,
 ) -> None:
     """Write *scene* as the pyramidal OME-TIFF *out*, one strip of rows in memory at a time.
 
-    *pixel_size_um* replaces the size the file records (a QuPath project's own calibration);
-    *progress* hears the fraction done. The file appears whole or not at all.
+    The file holds the levels from *first_level* down (0: full resolution; a working copy
+    starts at :func:`working_level`), each pixel as in the full pyramid. *pixel_size_um*
+    replaces the size the file records (a QuPath project's own calibration); *progress* hears
+    the fraction done. The file appears whole or not at all.
     """
     import tifffile
 
@@ -482,7 +511,7 @@ def write_scene(
     sizes = level_sizes(scene.size, pyramid)
     planes = 1 if scene.rgb else max(1, len(scene.channels))
     sample = 3 if scene.rgb else 1
-    first = _as_stored(reader.rows(scene, 0, 0, min(height, 1)))
+    first = as_stored(reader.window(scene, 0, (0, 0, width, min(height, 1))))
     dtype = first.dtype
     block = max(pyramid.tile_px, reader.block_rows(scene))
     rows_per_strip = max(block, pyramid.strip_rows)
@@ -490,6 +519,8 @@ def write_scene(
     rows_per_strip = max(pyramid.tile_px, min(rows_per_strip, pyramid.max_strip_bytes // row_bytes))
     rows_per_strip -= rows_per_strip % pyramid.tile_px
     size_um = pixel_size_um if pixel_size_um is not None else scene.pixel_size_um
+    if size_um:
+        size_um *= width / float(sizes[first_level][0])
     metadata, options = _tiff_options(scene, planes, dtype, size_um, pyramid)
     out.parent.mkdir(parents=True, exist_ok=True)
     target = out.with_name(f".{out.name}.part")
@@ -508,29 +539,38 @@ def write_scene(
                 for plane in range(planes):
                     for top in range(0, height, rows_per_strip):
                         bottom = min(height, top + rows_per_strip)
-                        strip = _as_stored(reader.rows(scene, plane, top, bottom))
+                        strip = as_stored(reader.window(scene, plane, (0, top, width, bottom)))
                         if half is not None:
                             halved = _halved(strip)
                             half[plane, top // 2 : top // 2 + halved.shape[0]] = halved
-                        yield from _tiles(strip, pyramid.tile_px)
+                        yield strip
                         if progress is not None:
                             done = plane * strips + top // rows_per_strip + 1
                             progress(0.95 * done / (planes * strips))
 
             with tifffile.TiffWriter(target, bigtiff=True, ome=True) as tif:
                 full = (height, width, 3) if scene.rgb else (planes, height, width)
-                tif.write(
-                    level_zero(),
-                    shape=full,
-                    dtype=dtype,
-                    subifds=len(sizes) - 1,
-                    metadata=metadata,
-                    **options,
-                )
+                if first_level == 0:
+                    tif.write(
+                        (tile for strip in level_zero() for tile in _tiles(strip, pyramid.tile_px)),
+                        shape=full,
+                        dtype=dtype,
+                        subifds=len(sizes) - 1,
+                        metadata=metadata,
+                        **options,
+                    )
+                else:
+                    for _strip in level_zero():
+                        pass
                 if half is not None:
                     level = np.asarray(half)
                     for index in range(1, len(sizes)):
-                        tif.write(level[0] if scene.rgb else level, subfiletype=1, **options)
+                        written = level[0] if scene.rgb else level
+                        if index == first_level:
+                            subifds = len(sizes) - 1 - index
+                            tif.write(written, subifds=subifds, metadata=metadata, **options)
+                        elif index > first_level:
+                            tif.write(written, subfiletype=1, **options)
                         if index + 1 < len(sizes):
                             level = np.stack([_halved(np.asarray(plane)) for plane in level])
             half = level = None
@@ -539,3 +579,66 @@ def write_scene(
         target.unlink(missing_ok=True)
     if progress is not None:
         progress(1.0)
+
+
+@dataclass(frozen=True)
+class OriginalScene:
+    """Where a working copy's full-resolution pixels are: scene *scene* of the slide *source*,
+    ``(width, height)`` *size*, *pixel_size_um* per pixel (None when nothing says)."""
+
+    source: str
+    scene: int
+    size: tuple[int, int]
+    pixel_size_um: float | None
+
+
+@dataclass(frozen=True)
+class HeldSlides:
+    """How many slides a process keeps open for reading windows (opening one takes up to a
+    second or two), the ones read last."""
+
+    open_slides: int = 8
+
+
+HELD_SLIDES = HeldSlides()
+_held: OrderedDict[tuple[int, str, int, int], tuple[SlideReader, threading.Lock]] = OrderedDict()
+_held_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def held_slide(original: OriginalScene) -> Iterator[tuple[SlideReader, Scene]]:
+    """The open slide of *original* and its scene, read by one thread at a time; a slide
+    missing or changed is refused, naming its path."""
+    try:
+        info = os.stat(original.source)
+    except OSError as exc:
+        raise RefusedError(
+            f"The slide {original.source} that this section was added from is not there any "
+            "more; its full-resolution pixels are read from it. Put it back where it was, or "
+            "add the slide again from where it is now.",
+            path=original.source,
+        ) from exc
+    key = (os.getpid(), original.source, info.st_size, info.st_mtime_ns)
+    with _held_lock:
+        held = _held.get(key)
+        if held is not None:
+            _held.move_to_end(key)
+    if held is None:
+        held = (open_slide(original.source), threading.Lock())
+        with _held_lock:
+            _held[key] = held
+            while len(_held) > HELD_SLIDES.open_slides:
+                closed, closing = _held.popitem(last=False)[1]
+                with closing:
+                    closed.close()
+    reader, lock = held
+    found = [scene for scene in reader.scenes if scene.index == original.scene]
+    if not found or found[0].size != original.size:
+        raise RefusedError(
+            f"The slide {original.source} changed since this section was added: its scene "
+            f"{original.scene} is not {original.size[0]} x {original.size[1]} px any more. "
+            "Add the slide again.",
+            path=original.source,
+        )
+    with lock:
+        yield reader, found[0]

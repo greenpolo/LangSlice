@@ -1,5 +1,6 @@
 """Each slide reader on a real file of its format: the scenes, their sizes, channels and pixel
-sizes as the scanner wrote them, and a converted section equal to what the reader reads.
+sizes as the scanner wrote them, and a section's pixels (read from the slide, or converted)
+equal to what the reader reads.
 
 The files are public test images (OpenSlide's test data, the Bio-Formats sample images, the
 ABBA demo slide on Zenodo, IDR's OME-Zarr) kept outside the repository: the folder named by
@@ -17,9 +18,10 @@ import numpy as np
 import pytest
 import tifffile
 
+from langslice.core.sections.native import read_original
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.core.sections.slides import open_slide, section_scenes, slide_scenes
-from langslice.job.converting import section_images
+from langslice.job.converting import full_copy, original_scene, section_images
 
 pytestmark = pytest.mark.slow
 
@@ -88,13 +90,17 @@ def test_a_real_slide_s_smallest_section_converts_to_what_its_reader_reads(
             pytest.skip(f"{slide.file}: its smallest section is too big to convert here")
         planes = 1 if scene.rgb else len(scene.channels)
         expected = np.stack(
-            [reader.rows(scene, plane, 0, scene.size[1]) for plane in range(planes)]
+            [reader.window(scene, plane, (0, 0, *scene.size)) for plane in range(planes)]
         )
     finally:
         reader.close()
     converted = section_images([str(path)], tmp_path).images
     index = [item.index for item in scenes].index(scene.index)
-    with tifffile.TiffFile(converted[index]) as tif:
+    original = original_scene(converted[index])
+    if original is not None:
+        read = read_original(original, (0, 0, *scene.size)).pages
+        assert all(np.array_equal(a, b) for a, b in zip(read, expected, strict=True))
+    with tifffile.TiffFile(full_copy(converted[index])) as tif:
         written = tif.series[0].levels[0].asarray()
     expected = expected[0] if scene.rgb or planes == 1 else expected
     assert written.shape == expected.shape
@@ -102,7 +108,8 @@ def test_a_real_slide_s_smallest_section_converts_to_what_its_reader_reads(
         assert np.abs(written.astype(int) - expected.astype(int)).mean() < 3.0
     else:
         assert np.array_equal(written, expected.astype(written.dtype))
-    assert read_pixel_size_um(converted[index]) == pytest.approx(slide.pixel_size_um, rel=5e-3)
+    written_um = read_pixel_size_um(full_copy(converted[index]))
+    assert written_um == pytest.approx(slide.pixel_size_um, rel=5e-3)
 
 
 def test_a_czi_s_colours_are_red_green_blue() -> None:
@@ -115,7 +122,7 @@ def test_a_czi_s_colours_are_red_green_blue() -> None:
     reader = open_slide(path)
     try:
         scene = reader.scenes[1]
-        ours = reader.rows(scene, 0, 1000, 1200)
+        ours = reader.window(scene, 0, (0, 1000, scene.size[0], 1200))
     finally:
         reader.close()
     formats = Reader(path)

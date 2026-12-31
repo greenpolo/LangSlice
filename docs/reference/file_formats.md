@@ -170,7 +170,8 @@ from an image folder (`langslice.job.converting`):
 
 ```text
 converted/<folder>-<hash>/          one per folder of slides, or per QuPath project
-  <slide>_sNN.ome.tif               one section: NN the scene's number in the slide, from 1
+  working/<slide>_sNN.ome.tif       one section's working copy: NN the scene's number in the slide, from 1
+  <slide>_sNN.ome.tif               one section at full resolution (a full copy)
   langslice-converted.json          what each file was converted from
   .lock                             held while the folder is written
 ```
@@ -181,24 +182,40 @@ the slide's name without its format's suffix. The scenes a scanner adds for
 its label, macro image, overview, thumbnail or preview are left out unless
 the slide holds nothing else.
 
-Each file is a pyramidal OME-TIFF (BigTIFF): the scene at full resolution,
-then levels each half the one above (rounded up, pixels averaged) until the
-longer side is at most 1024 pixels, as SubIFDs, in 512-pixel tiles. RGB
-scenes are 8-bit YXS, JPEG at quality 90; other scenes are CYX at 8 or 16 bits
-(another type is clipped into 16 bits), zlib with a predictor. The OME
-metadata names the scene (`Image/@Name`) and its channels, and gives the pixel
-size in micrometres (`PhysicalSizeX`, `PhysicalSizeY`): the size set in
-QuPath for a QuPath image, else the slide's. Of a time series or a Z stack
-the first time point and the middle plane are written.
+Each file is a pyramidal OME-TIFF (BigTIFF): the scene's levels, each half
+the one above (rounded up, pixels averaged) until the longer side is at most
+1024 pixels, as SubIFDs, in 512-pixel tiles. RGB scenes are 8-bit YXS, JPEG at
+quality 90; other scenes are CYX at 8 or 16 bits (another type is clipped
+into 16 bits), zlib with a predictor. The OME metadata names the scene
+(`Image/@Name`) and its channels, and gives the size of the file's pixels in
+micrometres (`PhysicalSizeX`, `PhysicalSizeY`): from the size set in QuPath for
+a QuPath image, else the slide's. Of a time series or a Z stack the first
+time point and the middle plane are written.
 
-`langslice-converted.json`: `format` (1); `files`, file name to `source` (the
+A section of a CZI, LIF, SVS, NDPI or OME-Zarr slide, or of a QuPath image in
+one of those or a PNG, JPEG or TIFF, keeps a working copy: the levels from the
+smallest one at least 1536 pixels long, the pixels its working image is read
+from. Its full-resolution pixels (a zoom, the napari and run viewer exports,
+`Section.read_region`) are read from the slide, a window at a time; a slide
+missing or changed is refused, naming its path, and work on the working copy
+goes on. ABBA, Fiji and QuPath open a file, so their exports name the
+section's full copy, written from the slide the first time one is needed. A
+section of an ND2, VSI or multi-image OME-TIFF slide, or one whose scene's
+long side is under 3072 pixels, is written as a full copy when it is added: their
+readers read a window several times slower than a TIFF. A record of format 1
+lists full copies only, read as they are.
+
+`langslice-converted.json`: `format` (2); `files`, file name to `source` (the
 slide), `scene` (its index in the slide, from 0), `scene_name`, `source_size`
 and `source_mtime_ns` (the slide as it was converted), `pixel_size_um` (the
 size it was given, null for the slide's own), `qupath_project` (the
-`project.qpproj` it was listed in, empty otherwise) and `qupath_entry` (its
-image's entry id); `sources`, each slide converted whole to its
-`source_size`, `source_mtime_ns` and `files`. A slide added again whose size
-and modification time are unchanged gives the files already there; a changed
+`project.qpproj` it was listed in, empty otherwise), `qupath_entry` (its
+image's entry id), `resolution` (`working` or `full`; `full` when absent),
+`size_px` (the scene's full-resolution `[width, height]`) and
+`scene_pixel_size_um` (micrometres per full-resolution pixel, null when
+nothing says); `sources`, each slide converted whole to its `source_size`,
+`source_mtime_ns` and `files`. A slide added again whose size and
+modification time are unchanged gives the files already there; a changed
 slide is converted again.
 
 ## Conventions

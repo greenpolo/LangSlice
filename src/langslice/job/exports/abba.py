@@ -39,6 +39,7 @@ from langslice.core.maps.tps_landmarks import (
 )
 from langslice.core.maps.tps_landmarks import Placed as PlacedPairs
 from langslice.core.refusal import RefusedError
+from langslice.job.converting import full_copy
 from langslice.job.exports.placed import (
     AbbaFacts,
     ErrorUm,
@@ -876,7 +877,7 @@ def abba_slice(stack: Placed, angles: tuple[float, float], section: SectionRecor
     ``OSError`` or ``ValueError`` when it cannot be written."""
     frame = section_frame(stack.state, stack.workspace, section)
     placement = abba_placement(frame, *angles)
-    path = Path(stack.workspace.image_path(section.id))
+    path = full_copy(stack.workspace.image_path(section.id))
     channels, rgb = image_channels(path)
     item = AbbaSlice(
         path=path.resolve(),
@@ -947,6 +948,6 @@ def _abba_or_skipped(
     """:func:`abba_slice`, or the section skipped with why."""
     try:
         return abba_slice(stack, angles, section)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RefusedError) as exc:
         logger.warning("Not exported to ABBA: %s", section.id, exc_info=True)
         return Skipped(section.id, str(exc))

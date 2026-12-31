@@ -24,6 +24,7 @@ import numpy as np
 from roifile import ROI_OPTIONS, ROI_TYPE, ImagejRoi
 
 from langslice.core.atlas.detail import SIDE_NAMES
+from langslice.job.converting import full_copy
 from langslice.job.exports.outlines import (
     Polygon,
     RegionOutline,
@@ -122,17 +123,19 @@ def write_fiji(stack: Placed, sections: Sequence[str]) -> Written:
     folder = stack.out / FIJI_FOLDER
     layout = stack.job.layout
 
-    def write_set(record: SectionRecord) -> tuple[Path, int]:
+    def write_set(record: SectionRecord) -> tuple[Path, int, Path]:
+        image = full_copy(stack.workspace.image_path(record.id))
         outlines = section_outlines(stack, record, split=True)
         path = folder / f"{layout.section_name(record.id)}.zip"
-        return path, write_roi_set(path, [region_roi(region) for region in outlines.walk()])
+        rois = [region_roi(region) for region in outlines.walk()]
+        return path, write_roi_set(path, rois), image
 
     done, failed = split(
         records, each_section(stack, records, write_set, outline_cost(stack, records))
     )
-    paths = [path for _record, (path, _count) in done]
-    images = {path: Path(stack.workspace.image_path(record.id)) for record, (path, _count) in done}
-    regions = sum(count for _record, (_path, count) in done)
+    paths = [path for _record, (path, _count, _image) in done]
+    images = {path: image for _record, (path, _count, image) in done}
+    regions = sum(count for _record, (_path, count, _image) in done)
     return Written(
         path=folder,
         message=f"{len(done)} sections, {regions} regions",

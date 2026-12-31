@@ -28,7 +28,6 @@ from langslice.core.sections.native import (
     section_pixels,
     working_look,
 )
-from langslice.core.sections.reading import file_size
 
 if TYPE_CHECKING:
     from langslice.core.pictures.canvas import PlacementLayers
@@ -114,7 +113,7 @@ class SectionTiles:
         self.reach = reach
         self.pyramid = _pyramid(ws, record, layers)
         work_w = ws.working_size(record.id)[0][0]
-        file_w = file_size(ws.image_path(record.id))[0]
+        file_w = ws.file_size(record.id)[0]
         self._working_per_content = self.pyramid.file_px * work_w / file_w
         self._overlay = np.asarray(layers.section.convert("RGB"), dtype=np.uint8)
         self._working: np.ndarray | None = None
@@ -222,7 +221,7 @@ def _pyramid(ws: Workspace, record: SectionRecord, layers: PlacementLayers) -> P
     corners = layers.frame.to_section(
         np.concatenate([centre, centre + [[1.0, 0.0]], centre + [[0.0, 1.0]]])
     )
-    file_w, file_h = file_size(ws.image_path(record.id))
+    file_w, file_h = ws.file_size(record.id)
     steps = (corners[1:] - corners[0]) * np.array([file_w, file_h], dtype=np.float64)
     file_px = float(np.max(np.hypot(steps[:, 0], steps[:, 1])))
     below = max(0, math.ceil(math.log2(max(file_px, 1.0)) - 1e-6))

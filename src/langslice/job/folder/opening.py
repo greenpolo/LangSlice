@@ -9,6 +9,7 @@ from typing import Any
 
 from langslice.core.atlas.load import load_atlas
 from langslice.core.workspace import Workspace
+from langslice.job.converting import original_scene
 from langslice.job.folder.layout import (
     JOB_FILE,
     JobLayout,
@@ -34,10 +35,12 @@ def context(
     emit: Callable[[str], None] | None = None,
 ) -> Workspace:
     """The workspace of *spec*'s images with its job folder *job_folder*."""
+    originals = {name: original_scene(path) for name, path in spec.images.items()}
     return Workspace(
         settings=spec.image_settings(),
         image_folder=os.path.abspath(spec.image_folder),
         images=dict(spec.images),
+        originals={name: scene for name, scene in originals.items() if scene is not None},
         job_folder=str(Path(job_folder)),
         emit=emit,
         atlas_loader=atlas_loader or load_atlas,

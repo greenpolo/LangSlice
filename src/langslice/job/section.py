@@ -30,6 +30,7 @@ from langslice.job.caller import Call
 if TYPE_CHECKING:
     from langslice.core.geometry.registration import RegistrationResult
     from langslice.core.maps.section_maps import SectionFrame
+    from langslice.core.sections.native import Region
     from langslice.core.stack.affine import StoredAffine
     from langslice.core.stack.deformation import DeformationRef
     from langslice.job.picture import Picture
@@ -117,7 +118,8 @@ class Section:
     index
         Its place in the stack's order, from 0.
     file_size
-        The image file's ``(width, height)`` in pixels.
+        The image file's full-resolution ``(width, height)`` in pixels (a slide section's
+        scene's, read with :meth:`read_region`).
     pixel_size_um
         Micrometres per file pixel; None when the job knows none.
     pixel_size_source
@@ -648,6 +650,29 @@ class Section:
         gray = np.asarray(picture.convert("L"), dtype=np.float32)
         step = self.spacing_mm
         return Image.from_spacing(gray, (step, step))
+
+    def read_region(self, box: Sequence[int], *, step: int = 1) -> Region:
+        """The image file's own pixels in *box* ``(x0, y0, x1, y1)``, full-resolution file
+        pixels (:attr:`file_size`), in the file's sample type: ``pages`` holds a colour file's
+        ``(rows, cols, 3)`` or one ``(rows, cols)`` per channel, one pixel per about *step* file
+        pixels (``origin``, ``stride``, ``downsample`` say where they sit). A section added from
+        a slide is read from the slide; refused when the slide is gone.
+        """
+        from langslice.core.sections.native import section_region
+
+        corners = [int(value) for value in box if isinstance(value, (int, np.integer))]
+        if len(corners) != 4 or len(list(box)) != 4:
+            raise RefusedError(f"box is four whole numbers (x0, y0, x1, y1); got {box!r}")
+        width, height = self.file_size
+        x0, y0, x1, y1 = corners
+        if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+            raise RefusedError(
+                f"box {tuple(corners)} is not inside the {width} x {height} px file "
+                "with x0 < x1 and y0 < y1"
+            )
+        if isinstance(step, bool) or not isinstance(step, int) or step < 1:
+            raise RefusedError(f"step must be a positive integer; got {step!r}")
+        return section_region(self._at.run.workspace, self.id, (x0, y0, x1, y1), step)
 
     def cell_density(self, channel: str, *, kernel_um: float = DENSITY.blur_um) -> Image:
         """The density of the job's cell channel *channel* (``inputs.cells``) on the section's

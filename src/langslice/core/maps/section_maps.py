@@ -342,11 +342,7 @@ def render_sizes(workspace: Workspace, section_id: str) -> RenderSizes:
     """The section file's sizes (see :class:`RenderSizes`), from the file header
     when it can, else from its working copy.
     """
-    from PIL import Image
-
-    path = workspace.image_path(section_id)
-    with Image.open(path) as handle:
-        file_size = (int(handle.size[0]), int(handle.size[1]))
+    file_size = workspace.file_size(section_id)
     working, factor = workspace.working_size(section_id)
     unturned_render = prepared_size(working, max_long_edge=PREVIEW_LONG_EDGE)
     return RenderSizes(

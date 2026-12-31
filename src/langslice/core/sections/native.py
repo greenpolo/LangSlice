@@ -29,10 +29,10 @@ from langslice.core.sections.images import (
 from langslice.core.sections.reading import (
     IntensityRange,
     TiffSeries,
-    file_size,
     read_pages,
     section_file,
 )
+from langslice.core.sections.slides import OriginalScene, as_stored, held_slide
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
 
@@ -120,6 +120,49 @@ def _stride(pixels: int, step: int) -> int:
     while pixels / float(stride * stride) > MAX_READ_PIXELS:
         stride += 1
     return stride
+
+
+def read_original(original: OriginalScene, box: tuple[int, int, int, int], step: int = 1) -> Region:
+    """:func:`read_region` of a working copy's slide: the full-resolution pixels in *box*, area
+    averaged by the largest power of two at most *step* (as a pyramid level would be), one
+    strip of rows at a time."""
+    step = max(1, int(step))
+    down = 1 << (step.bit_length() - 1)
+    x0, y0, x1, y1 = _clamped(box, original.size)
+    x0, y0 = x0 // down * down, y0 // down * down
+    cols, rows = math.ceil((x1 - x0) / down), math.ceil((y1 - y0) / down)
+    with held_slide(original) as (reader, scene):
+        planes = 1 if scene.rgb else max(1, len(scene.channels))
+        stride = _stride(cols * rows * planes, max(1, step // down))
+        strip = max(down, MAX_READ_PIXELS // max(1, x1 - x0) // down * down)
+        pages = []
+        for plane in range(planes):
+            parts = []
+            for top in range(y0, y1, strip):
+                bottom = min(y1, top + strip)
+                part = as_stored(reader.window(scene, plane, (x0, top, x1, bottom)))
+                if down > 1:
+                    size = (math.ceil((x1 - x0) / down), math.ceil((bottom - top) / down))
+                    part = np.asarray(cv2.resize(part, size, interpolation=cv2.INTER_AREA))
+                parts.append(part)
+            pages.append(np.concatenate(parts)[::stride, ::stride])
+    return Region(
+        pages=pages,
+        file_size=original.size,
+        origin=(x0 // down, y0 // down),
+        stride=stride,
+        downsample=float(down),
+    )
+
+
+def section_region(
+    ws: Workspace, slice_id: str, box: tuple[int, int, int, int], step: int = 1
+) -> Region:
+    """:func:`read_region` of a section: from its slide when its file is a working copy."""
+    original = ws.originals.get(slice_id)
+    if original is not None:
+        return read_original(original, box, step)
+    return read_region(ws.image_path(slice_id), box, step)
 
 
 def windowed(path: str | Path) -> bool:
@@ -306,8 +349,7 @@ def section_pixels(
     inside = (x >= -0.5) & (x <= width - 0.5) & (y >= -0.5) & (y <= height - 0.5)
     if not inside.any():
         return NativePixels(np.zeros((*x.shape, 3), dtype=np.uint8), inside, 1.0)
-    path = ws.image_path(record.id)
-    file_w, file_h = file_size(path)
+    file_w, file_h = ws.file_size(record.id)
     fx, fy = file_w / float(width), file_h / float(height)
     px, py = (x + 0.5) * fx - 0.5, (y + 0.5) * fy - 0.5
     spacing = _spacing(px, py, inside)
@@ -336,7 +378,7 @@ def section_pixels(
         int(math.ceil(bx1 * fx)) + 2,
         int(math.ceil(by1 * fy)) + 2,
     )
-    region = read_region(path, box, max(1, int(math.floor(spacing))))
+    region = section_region(ws, record.id, box, max(1, int(math.floor(spacing))))
     names = tuple(ws.channel_names(record.id))
     raw = window_planes(region.pages, names, intensity_ranges(ws, record.id))
     rx, ry = region.to_read(px, py)
@@ -383,7 +425,7 @@ def framed_window(
     )
     corners = to_file.transform_points([[x0, y0], [x1, y1]])
     corners_x, corners_y = corners[:, 0], corners[:, 1]
-    file_w, file_h = file_size(ws.image_path(record.id))
+    file_w, file_h = ws.file_size(record.id)
     native_w = abs(corners_x[1] - corners_x[0]) * file_w
     native_h = abs(corners_y[1] - corners_y[0]) * file_h
     if int(record.rotation_deg) % 180:
@@ -431,8 +473,10 @@ __all__ = [
     "Region",
     "channel_look",
     "framed_window",
+    "read_original",
     "read_region",
     "section_pixels",
+    "section_region",
     "unorient",
     "window_planes",
     "windowed",

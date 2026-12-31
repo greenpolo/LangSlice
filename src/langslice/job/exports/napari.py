@@ -43,8 +43,7 @@ from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import section_frame, section_labels
-from langslice.core.sections.native import read_region
-from langslice.core.sections.reading import file_size as header_size
+from langslice.core.sections.native import section_region
 from langslice.job.exports.placed import (
     NapariFacts,
     Placed,
@@ -143,8 +142,7 @@ def section_image(
 ) -> SectionImage:
     """The section's image file on its export grid (:func:`grid_size`)."""
     size, factor = grid_size(file_size)
-    path = placed.workspace.image_path(record.id)
-    region = read_region(path, (0, 0, file_size[0], file_size[1]), factor)
+    region = section_region(placed.workspace, record.id, (0, 0, *file_size), factor)
     known = tuple(placed.workspace.channel_names(record.id))
     planes = [_resized(plane, size) for plane in _planes(region.pages, known)]
     names = known if len(known) == len(planes) else tuple(f"ch{i + 1}" for i in range(len(planes)))
@@ -394,7 +392,7 @@ def _section_bytes(stack: Placed, record: SectionRecord) -> int:
     """The memory writing *record*'s section holds at most (:class:`NapariWork`); 0 when its file
     does not say its size (writing it then fails with its own reason)."""
     try:
-        file_size = header_size(stack.workspace.image_path(record.id))
+        file_size = stack.workspace.file_size(record.id)
     except IMAGE_FAILURES:
         return 0
     (width, height), _factor = grid_size(file_size)
