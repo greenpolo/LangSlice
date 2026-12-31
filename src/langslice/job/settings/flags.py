@@ -184,7 +184,7 @@ def values_from_args(args: argparse.Namespace) -> dict[str, Any]:
     that cannot be combined.
     """
     values: dict[str, Any] = {}
-    for group in ("job", "session", "resume"):
+    for group in ("job", "resume"):
         for flag in all_flags(group):
             if flag.path is None or not hasattr(args, flag.dest):
                 continue

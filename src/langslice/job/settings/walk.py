@@ -10,7 +10,7 @@ from typing import Any, Literal, Union, cast, get_args, get_origin
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-FlagGroup = Literal["job", "session", "resume", "init", "launch"]
+FlagGroup = Literal["job", "resume", "init", "launch"]
 
 Kind = Literal["value", "csv", "repeat", "repeat_csv", "json"]
 
@@ -22,7 +22,7 @@ class Cli:
     """How the commands take one field; a field without one has no flag.
 
     ``group`` says which commands add the flag: ``job`` every command that opens a stack,
-    ``session`` ``linear run`` alone, ``resume`` the commands that continue a folder's job,
+    ``resume`` the commands that continue a folder's job,
     ``init`` and ``launch`` those ``langslice job`` commands. ``flag`` is the flag when it is
     not the one the path gives; ``metavar`` the value's name in ``--help``. ``kind`` is how the
     value is read: ``value`` (the field's own type), ``csv`` (one comma-separated text),

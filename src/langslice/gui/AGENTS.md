@@ -50,7 +50,7 @@ Node. The user's page is `docs/developers/gui.md`.
 
 ## Rules
 
-- The window is a separate process from every run (the built-in agent, an MCP
+- The window is a separate process from every run (an MCP
   server, the agent CLI's calls, a benchmark subprocess). It learns everything
   by watching project files and job folders' files: no socket, no relay, no
   import of a run. It

@@ -108,8 +108,7 @@ the scripts see each other's writes, that pictures are files, that a long
 script runs in the shell's background mode, the machine (cores, memory and the
 GPU, and that GPU code of its own runs inside `langslice.gpu_turn` to share
 the GPU queue) and where its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
-reflects the job as it stands. The `register` subagent's system prompt is
-the built-in agent's fixed text with its scripts added, the same for every job.
+reflects the job as it stands.
 
 The engines (Elastix, FireANTs, STalign, SPOmiAlign, emlddmm, DeepSlice) are
 no tools: a script calls them as `langslice.engines.*` and writes their

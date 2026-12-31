@@ -375,12 +375,12 @@ def shape(verb: str, reply: Any, *, verbose: bool) -> Any:
 
 
 def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
-    """Create (or continue) the job for the image folder *folder*, from the ``linear run`` flags.
+    """Create (or continue) the job for the image folder *folder*, from the job flags.
 
     With ``--registration FILE`` its linear registration is the job's supplied placement: the
     result's ``registration`` says what was placed, and ``BAD_ARGUMENT`` when it cannot be read,
     matched one to one, or places no section."""
-    from langslice.cli.linear import spec_from_args
+    from langslice.cli.job_spec import spec_from_args
     from langslice.core.sections.discovery import discover_slices
     from langslice.job.converting import has_slides
     from langslice.job.folder.opening import NoJob, find, read_spec

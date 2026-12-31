@@ -5,8 +5,7 @@ them, not you. Every run has every tool: what the person wants left alone
 reaches the agent as an instruction ([`facts`](settings.md#facts)), never as a
 tool taken away.
 
-The Python library (`job.TOOL(...)`) has every tool, and the built-in agent
-(`langslice linear run`) every one but `export_maps`. The MCP server serves `look`,
+The Python library (`job.TOOL(...)`) has every tool. The MCP server serves `look`,
 `zoom`, `status`, `machine`, `set_landmarks` and `submit`, beside
 `start_job` and `show_stack`. The agent CLI (`langslice job`) sets a job up
 and checks it: of the tools it runs `status`, `machine`, `export_maps` and
@@ -41,14 +40,13 @@ Nonlinear is `nonlinear` ([tasks](settings.md#tasks)).
 
 Every run has every tool above, whatever its tasks. The door decides the
 rest: `export_maps` exists only on the agent CLI and in the library, and
-`look`'s `sheet` argument only in the library, never for a model on MCP or
-the built-in agent.
+`look`'s `sheet` argument only in the library, never for a model on MCP.
 
 ## Limits per call
 
 | Where | Limit |
 |---|---|
-| The built-in agent and MCP | `look` and `make_image` show at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. |
+| MCP | `look` and `make_image` show at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. |
 | The library and the agent CLI | No picture limit. |
 
 A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.

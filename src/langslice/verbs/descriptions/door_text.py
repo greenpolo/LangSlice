@@ -4,9 +4,7 @@ The launch prompt of an agent given one brain or several is one text: the role l
 statement (:mod:`~langslice.verbs.descriptions.statement`), then for each brain its opening
 pictures (:func:`opening_line`), its notes, its open review comments and, once it has been
 worked on, its status table with the recent run notes (:func:`status_and_notes`); then the MCP
-tools, the paragraph on scripts (:func:`scripting`) and the person's instructions. The ADK
-agent's first message has the statement and the user's notes, then the opening pictures, then
-the status table, as parts of their own.
+tools, the paragraph on scripts (:func:`scripting`) and the person's instructions.
 """
 
 from __future__ import annotations
@@ -115,26 +113,6 @@ SCRIPT_AGENT_FILES = (
     "shared by all your brains; each brain's folder holds its job files (its AGENTS.md "
     "describes them)."
 )
-AGENT_SCRIPT_PYTHON = (
-    "- Your `python` tool runs a script of yours against this job, and you are not limited to "
-    "LangSlice's tools: use whatever you judge best, from your own code to any published "
-    "method LangSlice's packages give you, beside the tools or in place of one. The reply has "
-    "the script's exit code, the end of what it printed and every picture it saved with "
-    "`job.pictures.show`."
-)
-AGENT_SCRIPTING = "\n".join(
-    (
-        SCRIPTS,
-        AGENT_SCRIPT_PYTHON,
-        SCRIPT_LIBRARY,
-        SCRIPT_WRITES,
-        SCRIPT_OPEN,
-        SCRIPT_SEARCHES,
-        SCRIPT_MACHINE,
-        SCRIPT_FILES,
-    )
-)
-USER_NOTES = "User notes:"
 REVIEW_OPEN = (
     "A person reviewed the registration of {name} in the LangSlice window and left "
     "{comments} on {sections}. `job.review_comments()` in a script shows each with the box it "
@@ -213,29 +191,10 @@ def status_and_notes(state: Stack) -> str:
     Returns
     -------
     str
-        What the ADK agent's first message ends with, and every other
-        door's statement.
+        What every door's statement ends with.
     """
     recent = [f"- {note}" for note in state.notes[-RECENT_NOTES:]]
     return STATUS_TABLE.format(table=status_text(state), notes="\n".join(recent) or NO_RUN_NOTES)
-
-
-def user_notes_lines(notes: str) -> list[str]:
-    """Return the user's notes as statement lines.
-
-    Parameters
-    ----------
-    notes
-        The user's notes for the job.
-
-    Returns
-    -------
-    list of str
-        A blank line, the heading and the notes; none when they are empty.
-    """
-    if not notes.strip():
-        return []
-    return ["", USER_NOTES, notes]
 
 
 def read_notes(layout: JobLayout) -> str:

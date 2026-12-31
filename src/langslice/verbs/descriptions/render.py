@@ -14,12 +14,11 @@ agent tools, MCP    ``doc`` and ``signature``, through :func:`declare`
 reference card      ``summary``
 ==================  =================================================
 
-ADK and MCP send a tool's description as it is, so ``doc`` is laid out
+MCP sends a tool's description as it is, so ``doc`` is laid out
 flush left without docstring padding: the description's text, ``Args:`` with
 entries indented two spaces, and ``Returns:``. A run's declaration words each
 :class:`~langslice.verbs.descriptions.description.PerCap` passage for its door
-and leaves out the arguments the run does not offer. Door-only parameters
-(ADK's ``tool_context``) are the tool body's, never declared.
+and leaves out the arguments the run does not offer.
 """
 
 from __future__ import annotations
@@ -209,50 +208,18 @@ def summary(name: str, facts: DescriptionFacts = FULL) -> str:
     return declaration(name, facts).summary
 
 
-def context_parameter(
-    signature: inspect.Signature,
-    *,
-    annotation: object = inspect.Parameter.empty,
-) -> inspect.Parameter:
-    """Make ADK's ``tool_context`` parameter to end a declared signature.
-
-    It is keyword-only after a keyword-only argument, and
-    positional-or-keyword otherwise.
-
-    Parameters
-    ----------
-    signature
-        The declared signature it is appended to.
-    annotation
-        The parameter's annotation; none by default.
-
-    Returns
-    -------
-    inspect.Parameter
-        ``tool_context``, defaulting to None.
-    """
-    kinds = [parameter.kind for parameter in signature.parameters.values()]
-    kind = inspect.Parameter.POSITIONAL_OR_KEYWORD
-    if inspect.Parameter.KEYWORD_ONLY in kinds:
-        kind = inspect.Parameter.KEYWORD_ONLY
-    return inspect.Parameter("tool_context", kind, default=None, annotation=annotation)
-
-
 def declare(
     name: str, body: Callable[..., Any], facts: DescriptionFacts = FULL
 ) -> Callable[..., Any]:
     """Return a tool body as the tool is declared in a run.
 
     The returned function carries the declaration's name, description and
-    signature (what ADK reads); a call binds its arguments to that
+    signature (what MCP reads); a call binds its arguments to that
     signature, fills the declared defaults and hands every argument to
     ``body`` by name. The picture size (``resolution``) is the pipeline's:
     a body that does not take it is not handed it, and the pictures it draws
     take the size all the same (``_size_pictures``). A parameter of ``body``
-    that is not declared (a
-    door-only one, or one the run does not offer) keeps ``body``'s default,
-    except ADK's ``tool_context``, which is added to the signature so ADK
-    passes it.
+    that is not declared (one the run does not offer) keeps ``body``'s default.
 
     Parameters
     ----------
@@ -281,18 +248,6 @@ def declare(
         raise TypeError(f"{name}: the tool body takes no {', '.join(missing)}")
     signature = declared.signature
     annotations = dict(declared.annotations)
-    if "tool_context" in taken:
-        signature = signature.replace(
-            parameters=[
-                *signature.parameters.values(),
-                context_parameter(signature, annotation=Any),
-            ]
-        )
-        annotations = {
-            **{k: v for k, v in annotations.items() if k != "return"},
-            "tool_context": Any,
-            "return": annotations.get("return"),
-        }
 
     def tool(*args: Any, **kwargs: Any) -> Any:
         bound = signature.bind(*args, **kwargs)

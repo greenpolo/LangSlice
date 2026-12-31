@@ -8,8 +8,7 @@ the project file, and a file that records what you are looking at
 ([below](#what-your-agent-sees)).
 
 The viewer reads each brain's job folder and shows current placements,
-agent activity and progress. It also works for jobs run by scripts or
-LangSlice's built-in agent. Closing the window leaves the run alone.
+agent activity and progress. It also works for jobs run by scripts. Closing the window leaves the run alone.
 
 ## Opening it
 
@@ -18,7 +17,6 @@ langslice gui                          # the Projects page
 langslice gui ~/data/exp12             # a project folder (it holds langslice-project.json), on its Setup page
 langslice gui ~/data/brain1            # an image folder (its langslice/ job folder) ...
 langslice gui ~/data/brain1/langslice  # ... or the job folder itself, in the viewer
-langslice linear run ~/data/brain1 --gui   # start a run and open the window on it
 langslice gui ~/data/exp12 --tab review    # open on another tab: projects, start, viewer or review
 ```
 

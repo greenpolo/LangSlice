@@ -37,12 +37,6 @@ def plain(value: object) -> object:
     return "<non-text content>"
 
 
-def call_id(context: object) -> str | None:
-    """The framework's ``function_call_id`` from ADK's *context*, None at a door without one."""
-    identifier: object = getattr(context, "function_call_id", None)
-    return identifier if isinstance(identifier, str) else None
-
-
 def reply_status(reply: object) -> object:
     if not isinstance(reply, dict):
         return None

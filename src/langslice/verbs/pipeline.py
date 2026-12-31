@@ -31,7 +31,6 @@ from langslice.verbs.descriptions.description import PICTURE_SIZE_NAME, Descript
 from langslice.verbs.descriptions.render import declare
 from langslice.verbs.events import (
     EventLog,
-    call_id,
     plain,
     reply_status,
     target_ids,
@@ -146,15 +145,13 @@ def _log_events(call: ToolCall) -> Generator[None]:
     }
     try:
         arguments: dict[str, object] = dict(call.bound().arguments)
-        context = arguments.pop("tool_context", None)
         fields.update(
-            id=call_id(context),
             args=plain(arguments),
             target_ids=target_ids(box.job.state, call.name, arguments),
         )
     except Exception:
         logger.warning("Tool execution metadata unavailable", exc_info=True)
-        fields.update(id=None, args={}, target_ids=[])
+        fields.update(args={}, target_ids=[])
     box.notify({"kind": "tool_start", **fields})
     try:
         with captured() as saved:
@@ -187,8 +184,7 @@ def _save_pictures(call: ToolCall) -> Generator[None]:
                 arguments: dict[str, object] = dict(call.bound().arguments)
             except TypeError:
                 arguments = dict(call.kwargs)
-            context = arguments.pop("tool_context", None)
-            shown.show(pictures, arguments=plain(arguments), call_id=call_id(context))
+            shown.show(pictures, arguments=plain(arguments))
     reply = call.reply
     if shown.numbers and isinstance(reply, dict):
         captions = shown.captions or [None] * len(shown.numbers)

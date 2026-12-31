@@ -17,13 +17,11 @@ plane.
 :data:`STATEMENT` is the whole statement with its slots, its run facts from
 :mod:`~langslice.verbs.descriptions.run_facts`. Every door says the same
 statement and adds only what it must say differently
-(:mod:`~langslice.verbs.descriptions.door_text`): the ADK agent the user's
-notes, with the opening pictures and the status table as parts of their own;
-the launch prompt (``langslice job FOLDER launch``, ``langslice project
-FOLDER launch``) each brain's ``show_stack`` pages, notes and status.
+(:mod:`~langslice.verbs.descriptions.door_text`): the launch prompt
+(``langslice job FOLDER launch``, ``langslice project FOLDER launch``) each brain's
+``show_stack`` pages, notes and status.
 
-The ADK agent's system prompt is :data:`SYSTEM_PROMPT`, the same for every
-job. The user's own words are never changed.
+The user's own words are never changed.
 """
 
 from __future__ import annotations
@@ -45,14 +43,6 @@ from langslice.verbs.descriptions.run_facts import (
     channel_facts,
     run_facts,
     section_channels,
-)
-
-SYSTEM_PROMPT = (
-    "You are an expert neuroanatomist registering one brain with LangSlice: "
-    "a stack of histology sections from one brain, placed in a BrainGlobe "
-    "atlas. The first message gives the job: what to do, the tools, and the "
-    "facts about this stack and atlas. Work the job with the tools and "
-    "finish with `submit`."
 )
 
 STATEMENT = """\

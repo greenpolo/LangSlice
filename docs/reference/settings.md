@@ -13,13 +13,12 @@ can be given spells it from that name:
 
 - **`job.json`**: the name, under `spec` (`position.thickness_um` is
   `spec.position.thickness_um`).
-- **Flag**: the option of `langslice job FOLDER init` and of
-  `langslice linear run` (`langslice job FOLDER schema init` lists init's with
-  their help). `linear run` also takes
-  `--model`, `--reasoning` and `--no-debrief`, which `init` does not. It is the name with `.` and `_` written `-`
+- **Flag**: the option of `langslice job FOLDER init`
+  (`langslice job FOLDER schema init` lists them with
+  their help). It is the name with `.` and `_` written `-`
   (`--position-thickness-um`); a key of `inputs` drops the `inputs.`
   (`--positions`); a setting that is on unless turned off takes `--no-` and
-  its name (`--no-debrief`). The cutting angles are the one exception:
+  its name. The cutting angles are the one exception:
   `--pitch` and `--yaw`, or `--section-angles`.
 - **Library**: the keyword of `langslice.create_job`: the name, with a task
   section's keys given in that section's mapping
@@ -53,7 +52,6 @@ and discards its work.
 | [`nonlinear.*`](#nonlinear-settings) | | Notes |
 | [`facts`](#facts) | none | Free-text facts for the agent |
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
-| [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
 | [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
 | [`notes`](#notes) | none | Saved in `job.json` beside the spec |
 
@@ -265,17 +263,6 @@ agent sees. `preprocessed` is the image the agent sees first
 and the one every fit reads unless the agent names
 another section image, so `preprocess` changes what the
 fits read too.
-
-## Built-in agent
-
-These apply to `langslice linear run` only. With a coding-agent app, the app
-chooses the model.
-
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `model` | `gpt-6.1-sol`, or the model saved in `~/.langslice/settings.json` | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
-| `reasoning` | the provider's, or the effort saved with that model | `--reasoning low|medium|high|xhigh|max` | Reasoning effort, for models that expose one. |
-| `debrief` | on | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
 
 ## Folders
 

@@ -27,7 +27,8 @@ from langslice.job.settings.walk import Cli, Holds
 Task = Literal["position", "transform", "nonlinear"]
 Preprocess = Literal["auto", "none"]
 ImageResolution = Literal["low", "medium", "high", "auto"]
-Reasoning = Literal["low", "medium", "high", "xhigh", "max"]
+RETIRED_SETTINGS = frozenset({"model", "reasoning", "debrief"})
+"""Settings of the removed built-in agent that an older ``job.json`` may hold."""
 
 ALL_TASKS: tuple[Task, ...] = get_args(Task)
 
@@ -418,23 +419,6 @@ class JobSpec(Strict):
     position: PositionSpec = Field(default_factory=PositionSpec)
     transform: TransformSpec = Field(default_factory=TransformSpec)
     nonlinear: NonlinearSpec = Field(default_factory=NonlinearSpec)
-    model: Annotated[
-        str | None,
-        Field(description="Model name for the agent session"),
-        Cli(group="session"),
-    ] = None
-    reasoning: Annotated[
-        Reasoning | None,
-        Field(
-            description="Reasoning effort for models that expose one. Default: the provider's own"
-        ),
-        Cli(group="session"),
-    ] = None
-    debrief: Annotated[
-        bool,
-        Field(description="Skip the post-submit debrief question (what tools the agent missed)"),
-        Cli(group="session"),
-    ] = True
     force_view: Annotated[
         bool,
         Field(
@@ -540,9 +524,13 @@ class JobSpec(Strict):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> JobSpec:
-        """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence."""
+        """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence.
+
+        The settings of LangSlice's own agent loop (:data:`RETIRED_SETTINGS`), which job folders
+        made before it was removed still hold, are read past."""
+        kept = {key: value for key, value in data.items() if key not in RETIRED_SETTINGS}
         try:
-            return cls.model_validate(data)
+            return cls.model_validate(kept)
         except ValidationError as exc:
             problems = exc.errors()
             unknown = sorted(

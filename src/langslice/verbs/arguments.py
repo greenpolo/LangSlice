@@ -68,15 +68,12 @@ def _keys(typed: Any) -> list[str]:
 
 
 def parameters(func: Callable[..., Any]) -> dict[str, Any]:
-    """The tool's arguments as the model sees them, ``{name: annotation}``, without ADK's
-    ``tool_context``.
-    """
+    """The tool's arguments as the model sees them, ``{name: annotation}``."""
     signature = inspect.signature(func, eval_str=True)
     return {
         name: parameter.annotation
         for name, parameter in signature.parameters.items()
-        if name != "tool_context"
-        and parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
+        if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
     }
 
 
@@ -156,7 +153,7 @@ def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> Refus
     """
     params = parameters(func)
     problems: list[dict[str, Any]] = []
-    stray = [key for key in args if key not in params and key != "tool_context"]
+    stray = [key for key in args if key not in params]
     if stray:
         notes = [text for key in stray if (text := _note(key, None, params, top_level=True))]
         problems.append(

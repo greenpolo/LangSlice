@@ -11,10 +11,10 @@ package note is an `AGENTS.md`; the `CLAUDE.md` beside it holds only
 
 ## Layers
 
-`cli > mcp | agent | gui > verbs > engines > job > core > runtime`: a layer
-imports only the layers below it, and the three ways in of the second level
+`cli > mcp | gui > verbs > engines > job > core > runtime`: a layer
+imports only the layers below it, and the two ways in of the second level
 never import each other. Domain code (`runtime`, `core`, `job`, `engines`)
-never imports `providers`, `google.*`, `litellm`, `openai` or the `mcp` SDK.
+never imports the `mcp` SDK.
 import-linter enforces this
 (`[tool.importlinter]` in `pyproject.toml`, run by `tests/repo/test_import_layers.py`
 and CI) with no exceptions: a violation is fixed by moving code. The script
@@ -27,10 +27,9 @@ names).
 | `job/` | the `Job` and its folder: state, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration`, writes, `exchange`, `ToolContext` |
 | `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`lddmm/`, `stackfit/`, `deepslice_fit/`, `spomialign_fit/`, `stalign_fit/`, `emlddmm_fit/`, each named apart from its call); what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
 | `verbs/` | every agent tool, one module each (`<tool>_tool` over a `Run`); the run's tools built over its job (`build.py`, `jobs.py`), the call pipeline (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `open_job`, `create_job`) |
-| `mcp/`, `agent/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent and the LangSlice window |
-| `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
+| `mcp/`, `gui/` | the ways in: the MCP server and the LangSlice window |
+| `cli/` | the `langslice` command: `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
 | `runtime/` | the machine's CPU and GPU slots (`slots.py`), where a task runs: the engine service, threads or worker processes (`executor.py`), machine facts, the monitor, file writes; imports nothing of LangSlice's |
-| `providers/` | the built-in agent's model access (OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |
 
 `connectors/` holds what is installed into someone else's program: the
 `claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` and `environment.yml` hold the source
@@ -39,7 +38,7 @@ installation.
 ## Rules that hold in the code
 
 - Every way in goes through one job folder (`<images>/langslice/`) and its
-  verbs: `langslice linear run`, the agent CLI, the library
+  verbs: the agent CLI, the library
   (`langslice.open_job`, `create_job`) and MCP. A door translates; it holds no
   registration logic.
 - A project (`job/project.py`, `langslice-project.json` in a folder the
@@ -92,8 +91,7 @@ installation.
 - Judge image output by looking at it: open the raw output, describe what is
   anatomically right and wrong, and report a disagreement between the picture
   and a metric as a finding. Metrics are secondary diagnostics.
-- The built-in agent's rules are in `src/langslice/agent/AGENTS.md`,
-  the window's in `src/langslice/gui/AGENTS.md`.
+- The window's rules are in `src/langslice/gui/AGENTS.md`.
 - Names use image registration's own terms, as ANTs, ITK and the
   registration literature use them: fixed and moving image, fixed (reference)
   image space, transform, affine, displacement field, initial transform,
@@ -127,10 +125,8 @@ installation.
   registration agent loads no skill: what it needs is in the launch prompt
   (`verbs/descriptions/`).
 - Debug output: `<job folder>/logs/events.jsonl` is the one record of a run:
-  every tool call on every door is a `tool_start` / `tool_end` line, every
-  agent CLI command a `call` line, and the built-in agent's turns `model`
-  lines; `langslice linear run --trace-dir` adds a full JSONL trace of the
-  agent session.
+  every tool call on every door is a `tool_start` / `tool_end` line and every
+  agent CLI command a `call` line.
 
 ## Docs
 
@@ -140,15 +136,11 @@ site is the bare minimum a user needs: `index.md`, `getting-started/install.md`,
 pages. The reference for agents and developers stays in the repository, read on
 GitHub and left out of the site (`exclude_patterns`): `docs/agents/`,
 `docs/reference/` (`tools.md`, `settings.md`, `file_formats.md`) and
-`docs/developers/` (`library.md`, `architecture.md`, `gui.md`,
-`builtin.md`).
+`docs/developers/` (`library.md`, `architecture.md`, `gui.md`).
 A site page links to them by their GitHub address. `README.md` and
 `CONTRIBUTING.md` are for people.
 
-The built-in agent (`langslice linear run`) is a fixed loop for
-comparing models on a benchmark: `README.md`, the site and `docs/agents/` do
-not present it, and installation and setup are written for Claude Code,
-Antigravity and Codex.
+Installation and setup are written for Claude Code, Antigravity and Codex.
 
 ## Environment and checks
 

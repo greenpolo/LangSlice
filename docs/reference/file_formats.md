@@ -30,12 +30,11 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
+  exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
   layers/               the layers a script left through job.context (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
-                        door, every agent CLI command, the built-in agent's session and model
-                        turns, a script_write line per write a script's job.context landed,
+                        door, every agent CLI command, a script_write line per write a script's job.context landed,
                         a script's script_start and script_end),
                         replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
@@ -432,18 +431,12 @@ follow the job through it.
 | `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `views`, `failed`, `status` |
-| `call` | an agent CLI command, a script run with `langslice job FOLDER python`, or a script the built-in agent runs, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
-| `session` | the built-in agent's session starts | `door`, `agent`, `model` |
-| `model` | one of its model turns | `door`, `turn`, `text`, `thought`, `function_calls`, `usage` |
-| `spend` | its spend estimate passed another step | `door`, `turn`, `text`, `usd`, `threshold` |
-| `error` | the model answered with an error; the session stops | `door`, `message` |
-| `summary` | its session ends | `door`, `tool_calls`, `turns`, `submitted`, `tokens`, `spend` |
+| `call` | an agent CLI command or a script run with `langslice job FOLDER python`, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
 | `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.job.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
 
-The tool lines are written for every door (the MCP door's own `start_job` and `show_stack`, and a call it refuses before a tool runs, too): `door` is `agent` (the built-in
-agent and `langslice linear run`), `mcp`, `cli` (the agent
+The tool lines are written for every door (the MCP door's own `start_job` and `show_stack`, and a call it refuses before a tool runs, too): `door` is `mcp`, `cli` (the agent
 CLI) or `library` (a script). `execution_id` pairs a call's two lines.
 `target_ids` are the sections the call names (every section for `status`,
 `submit` and a stack-wide call), as filenames. `args` are the
@@ -520,31 +513,6 @@ FOLDER show` (`result.window`), so the person and their agent see one picture
 | `brain`, `section` | the brain open and the section the person picked |
 | `shown` | the sections on screen |
 | `says` | all of it as one sentence |
-
-## Settings (`~/.langslice/settings.json`)
-
-Outside the job folder: the built-in agent's model choice
-([built-in agent](../developers/builtin.md)), written by hand. No key is in it.
-
-```json
-{
- "version": 1,
- "connection": "openai-api",
- "agent": {
-  "openai-api": {"model": "gpt-6.1-sol", "reasoning": null},
-  "anthropic-api": {"model": "anthropic-api/claude-opus-5-5", "reasoning": "high"}
- }
-}
-```
-
-`connection` is one of `openai-api`, `anthropic-api`,
-`gemini-api`, or null. `agent` keeps a model per connection, spelled as
-`langslice linear run --model` takes it, and a `reasoning` effort (`low`,
-`medium`, `high`, `xhigh`, `max`, or null for the provider's own).
-`langslice linear run` started without `--model` runs on the chosen
-connection's saved model, with its saved effort unless `--reasoning` is
-given. A value LangSlice does not know reads as
-unset. `LANGSLICE_SETTINGS` names another file, or `off` for none.
 
 ## Exports (`exports/`)
 
@@ -888,20 +856,9 @@ or under two grid pixels of area are left out. A grid pixel centre `(c, r)`
 lies at file coordinate `((c + 0.5) * file_w / grid_w, (r + 0.5) * file_h /
 grid_h)`, then turned and flipped into the display.
 
-### `spend.json`
-
-Written by `langslice linear run` after every model
-call, so it holds the account so far while the run goes, and once more when
-the session ends (also when it fails), for the person or agent monitoring the
-run: `provider` and `model`; `tokens`
-(`input_uncached`, `input_cached`, `output`, `reasoning`, the model's reported
-counts summed over the run); `usd_estimate` (list prices times tokens,
-null for a model without a known price); `note`.
-
 ## Importing a registration
 
-Use `langslice job FOLDER init --registration FILE`, `langslice linear run
-FOLDER --registration FILE`, or `langslice.create_job(FOLDER,
+Use `langslice job FOLDER init --registration FILE` or `langslice.create_job(FOLDER,
 registration=FILE)`. The file's linear placement becomes supplied positions,
 cutting angles, orientation and affine transforms. Tasks default to
 `nonlinear`; explicitly enable linear tasks to revise that placement.

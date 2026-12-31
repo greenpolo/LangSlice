@@ -11,7 +11,6 @@ import langslice
 def build_parser() -> argparse.ArgumentParser:
     from langslice.cli.gui import add_gui_parser
     from langslice.cli.job.calls import add_job_parser
-    from langslice.cli.linear import add_run_parser
     from langslice.cli.mcp import add_mcp_parser
     from langslice.cli.project import add_project_parser
     from langslice.cli.transcripts import (
@@ -26,13 +25,6 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command")
 
     subparsers.add_parser("version", help="Print version info")
-
-    linear = subparsers.add_parser(
-        "linear",
-        help="Linear methods: section order, position and in-plane alignment",
-    )
-    linear_sub = linear.add_subparsers(dest="subcommand", required=True)
-    add_run_parser(linear_sub)
 
     add_job_parser(subparsers)
 
@@ -55,7 +47,7 @@ def main(argv: list[str] | None = None) -> int | None:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    command = getattr(args, "subcommand", None) or args.command
+    command = args.command
 
     if command == "version":
         print(f"langslice {langslice.__version__}")
@@ -63,12 +55,6 @@ def main(argv: list[str] | None = None) -> int | None:
         from langslice.cli.gui import run_gui
 
         run_gui(args)
-    elif command == "run":
-        from langslice.cli.linear import run_linear
-        from langslice.providers.credentials import load_credentials
-
-        load_credentials()
-        run_linear(args)
     elif command == "job":
         from langslice.cli.job.calls import run as run_job
 

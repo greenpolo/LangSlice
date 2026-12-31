@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 
-from langslice.cli.linear import build_job_spec, spec_from_args
+from langslice.cli.job_spec import build_job_spec, spec_from_args
 from langslice.job.settings.flags import add_flags
 
 

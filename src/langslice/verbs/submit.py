@@ -16,8 +16,6 @@ def submit_tool(
     summary: str,
     notes: list[str],
     interval_breaks: list[str],
-    *,
-    tool_context: Any = None,
 ) -> dict[str, Any]:
     """End the run and answer with ``status`` and every section's row, the cutting angles and the
     interval breaks.
@@ -36,6 +34,4 @@ def submit_tool(
             "interval_breaks": done.interval_breaks,
         }
     )
-    if tool_context is not None:
-        tool_context.actions.escalate = True
     return {"status": "ok", **run.rows()}

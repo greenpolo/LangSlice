@@ -28,10 +28,7 @@ classifiers = [
 # Python 3.11 only: FireANTs 1.5.0 pins SimpleITK 2.2.1, whose wheels stop at 3.11.
 requires-python = ">=3.11,<3.12"
 dependencies = [
-    "google-genai",
-    "google-adk",
     "pydantic>=2",
-    "litellm>=1.83.3",
     "brainglobe-atlasapi>=3.0.1",
     # pandas 3.1 breaks BrainGlobe's atlas loading ("cannot safely cast
     # non-equivalent int64 to uint16" reading structures.csv, 2026-10-22, with
@@ -60,7 +57,6 @@ dependencies = [
     # tifffile's zarr store; a deformation record's arrays are an OME-Zarr
     # store (langslice.core.stack.ome_warp).
     "zarr>=3",
-    "python-dotenv",
     "itk-elastix",
     # The deformable engine (langslice.core.stack): fireants_syn fits
     # with FireANTs' SyN on torch (on the GPU when
@@ -92,10 +88,6 @@ dependencies = [
     # The LangSlice window as a desktop app of its own (gui/app.py):
     # pywebview shows the page in the system's web view.
     "pywebview>=6.1",
-    # Claude agent models via an Anthropic API key (``anthropic-api/<model>``,
-    # providers/anthropic_api.py, on ADK's AnthropicLlm).
-    "anthropic>=1.13",
-    "httpx2",
     # Slides, converted to OME-TIFF sections when images are added
     # (langslice.core.sections.slides): bioio and its readers of CZI (GPL-3,
     # through aicspylibczi), ND2, LIF, OME-TIFF and OME-Zarr; Bio-Formats for
@@ -168,12 +160,12 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layers: cli > mcp | agent | gui > verbs > engines > job > core > runtime"
+name = "Layers: cli > mcp | gui > verbs > engines > job > core > runtime"
 type = "layers"
 containers = ["langslice"]
 layers = [
     "cli",
-    "mcp | agent | gui",
+    "mcp | gui",
     "verbs",
     "engines",
     "job",
@@ -182,23 +174,13 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-id = "no-models-below-the-doors"
-name = "engines, job, core and runtime import no provider, agent framework or model client"
+id = "no-mcp-below-the-doors"
+name = "engines, job, core and runtime import no MCP SDK"
 type = "forbidden"
 source_modules = [
     "langslice.runtime", "langslice.core", "langslice.job", "langslice.engines",
 ]
-forbidden_modules = ["langslice.providers", "google", "litellm", "openai", "mcp"]
-
-[[tool.importlinter.contracts]]
-id = "providers-import-core-only"
-name = "providers import nothing of a job, an engine, a verb or a door"
-type = "forbidden"
-source_modules = ["langslice.providers"]
-forbidden_modules = [
-    "langslice.job", "langslice.engines", "langslice.verbs", "langslice.mcp",
-    "langslice.agent", "langslice.gui", "langslice.cli",
-]
+forbidden_modules = ["mcp"]
 
 [[tool.importlinter.contracts]]
 id = "labels-are-the-windows"
