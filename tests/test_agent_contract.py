@@ -196,11 +196,11 @@ def test_each_piece_of_a_section_moves_by_its_own_map() -> None:
 def test_damage_is_marked_and_cleared_by_region() -> None:
     with slab_job(positions=POSITIONS) as job:
         marked = job.mark_damage(section=THIRD, regions=["CTX"], note="torn")
-        assert marked["status"] == "ok" and marked["damaged"] is True
+        assert marked.damaged is True
         assert job.section(THIRD).damaged_regions == ("CTX",)
         assert job.section(THIRD).damage_note == "torn"
         assert all(not job.section(name).damaged_regions for name in (FIRST, SECOND))
-        assert job.mark_damage(section=THIRD, regions=[], note="")["status"] == "ok"
+        assert job.mark_damage(section=THIRD, regions=[], note="").written
         assert job.section(THIRD).damaged_regions == ()
 
 
@@ -260,8 +260,8 @@ def test_a_script_draws_tiles_and_saves_pictures_and_reads_the_status() -> None:
         tiles = [np.full((20, 20), 8 * k, np.uint8) for k in range(30)]
         assert len(job.pictures.sheets(tiles, per_sheet=12)) == 3
         looked = job.look(mode="overlay", sections=[FIRST])
-        assert looked["pictures"] and Path(looked.pictures[0].path).is_file()
-        rows = job.status()["rows"]
+        assert looked.pictures and Path(looked.pictures[0].path).is_file()
+        rows = job.status().rows
         assert [row["id"] for row in rows] == list(POSITIONS)
         assert [row["position_mm"] for row in rows] == list(POSITIONS.values())
 

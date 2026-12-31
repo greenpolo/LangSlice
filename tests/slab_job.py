@@ -76,7 +76,7 @@ def write_sections(folder: Path) -> None:
 def opened_again(job: Any) -> Any:
     """*job*'s folder opened again read-only, as it stands on disk: the job and its context, for
     a test of what the job holds inside."""
-    from langslice.verbs.jobs import open_folder
+    from langslice.verbs.handle import open_folder
 
     return open_folder(job.folder, persist=False)
 
@@ -85,7 +85,7 @@ def opened_again(job: Any) -> Any:
 def jobs_on(atlas: Any, home: Path | str) -> Iterator[None]:
     """Every job opened inside opens *atlas* for its atlas name, with *home* as the
     user's home folder, so no test reads the user's own atlases or settings."""
-    import langslice.verbs.jobs as jobs
+    import langslice.verbs.handle as jobs
 
     make_context = jobs.context
 

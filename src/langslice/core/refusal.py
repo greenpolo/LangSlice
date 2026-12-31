@@ -24,9 +24,6 @@ class ReplyStatus(TextEnum):
     REFUSED = "refused"
 
 
-FAILED_STATUSES = (ReplyStatus.ERROR, ReplyStatus.REFUSED)
-
-
 class RefusedError(Exception):
     """A call refused, with nothing written.
 

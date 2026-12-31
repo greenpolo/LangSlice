@@ -27,7 +27,7 @@ from langslice.cli.job.envelope import (
 from langslice.job import library_copy
 from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.opening import NoJob, find
-from langslice.verbs.jobs import Opened
+from langslice.verbs.handle import JobHandle
 
 logger = logging.getLogger(__name__)
 
@@ -184,7 +184,7 @@ def record(folder: str, verb: str, rest: list[str], envelope: Envelope, *, secon
 
     It holds the command, its arguments and the outcome: whether it answered, its exit code,
     its message, the count of warnings, the artifact paths and the seconds it took."""
-    from langslice.verbs.call_log import log_call
+    from langslice.job.folder.events import CliCall
 
     try:
         layout = JobLayout(find(folder))
@@ -198,14 +198,11 @@ def record(folder: str, verb: str, rest: list[str], envelope: Envelope, *, secon
             said = {"ok": True, "warnings": len(warnings)}
             artifacts = [item.path for item in envelope.artifacts]
     outcome = {**said, "exit": envelope.exit, "artifacts": artifacts, "seconds": round(seconds, 3)}
-    try:
-        log_call(layout, verb, rest, outcome=outcome)
-    except Exception:
-        logger.warning("Could not log the call %s %s", folder, verb, exc_info=True)
+    layout.log(CliCall(door="cli", tool=verb, args=tuple(rest), outcome=outcome))
 
 
-def _open(folder: str, *, atlas_loader: Any) -> Opened:
-    from langslice.verbs.jobs import open_folder
+def _open(folder: str, *, atlas_loader: Any) -> JobHandle:
+    from langslice.verbs.handle import open_folder
 
     try:
         return open_folder(folder, atlas_loader=atlas_loader, emit=progress, door="cli")

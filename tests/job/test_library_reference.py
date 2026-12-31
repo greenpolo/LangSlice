@@ -9,15 +9,15 @@ import re
 from pathlib import Path
 
 from langslice.job.folder.layout import JobLayout
-from langslice.verbs.descriptions.door_text import folder_slots, scripting
-from langslice.verbs.library_reference import (
+from langslice.verbs.prompt import folder_slots, scripting
+from langslice.verbs.reference_card import (
     ENGINES_FILE,
     OWN_FIT_EXAMPLE,
     PIECE_EXAMPLE,
+    card_text,
     engines_text,
     write_engine_notes,
 )
-from langslice.verbs.reference_card import card_text
 
 
 def test_the_card_ends_with_the_examples_for_its_job(tmp_path: Path) -> None:

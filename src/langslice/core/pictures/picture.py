@@ -14,8 +14,6 @@ if TYPE_CHECKING:
     from langslice.core.pictures.frame import Frame, Recipe
 
 JPEG_QUALITY = 85
-TOOL_MEDIA_PARTS_KEY = "images"
-"""The key a tool reply's pictures travel under."""
 
 
 @dataclass(frozen=True, eq=False)

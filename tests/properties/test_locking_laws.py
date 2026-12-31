@@ -53,7 +53,7 @@ def apply(job: Any, step: Step) -> None:
             assert job.write([section.transform_from(moved)]).ok
         case Damage(name, marked):
             regions = ["root"] if marked else []
-            assert job.mark_damage(section=name, regions=regions)["status"] == "ok"
+            job.mark_damage(section=name, regions=regions)
 
 
 def read_by_a_fit(job: Any, name: str) -> tuple[Any, ...]:

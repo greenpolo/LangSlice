@@ -380,7 +380,9 @@ nothing reads them.
 ## Events (`logs/events.jsonl`)
 
 One JSON object per line, appended as things happen, each with `kind` and
-`at` (UTC, ISO 8601, seconds). Readers in another process (the LangSlice GUI)
+`at` (UTC, ISO 8601, seconds); each kind is one model of
+`langslice.job.folder.events`, every field defaulted, so a line an older
+version wrote reads the same way and a kind not listed is skipped. Readers in another process (the LangSlice GUI)
 follow the job through it.
 
 | `kind` | When | Other fields |
@@ -392,7 +394,7 @@ follow the job through it.
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `views`, `failed`, `status` |
 | `call` | an agent CLI command or a script run with `langslice job FOLDER python`, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `message` when it failed, the count of `warnings`, `artifacts`) |
-| `work_start` | an engine call starts, from a script or a tool (`langslice.job.activity`) | `call`, `engine`, `work` (`fit`), `sections` (this brain's), `total` (candidates), `argv0` |
+| `work_start` | an engine call starts, from a script or a tool (`langslice.job.activity`) | `call`, `engine`, `work` (`fit`), `sections` (this brain's), `total` (candidates), `argv0`, and with an estimate `estimate_s`, `estimate_fit_s`, `estimate_side`, `estimate_ram_gib`, `estimate_gpu_gib` |
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
 
@@ -401,12 +403,11 @@ CLI) or `library` (a script). `execution_id` pairs a call's two lines.
 `target_ids` are the sections the call names (every section for `status`,
 `submit` and a stack-wide call), as filenames. `args` are the
 call's arguments as JSON; past 2048 bytes they are that JSON cut to 2048
-bytes, as a string, and the line adds `args_truncated: true`. `step` is the
-number of the latest write after the call, as a picture's `step` in `views.jsonl`.
+bytes, as a string, and the line adds `args_truncated: true`.
 `views` are the `view.jpg` paths of the saved pictures the reply lists, relative
-to the job folder. `failed` is true when the reply's status is `error` or `refused`, or the
-tool raised; `status` is the reply's status word (`ok` when it has none,
-`error` when the tool raised). The reply itself and picture bytes are never
+to the job folder. `failed` is true when the call was refused or the tool
+raised; `status` is then the refusal's status word (`error` or `refused`), or
+`error` when the tool raised, and `ok` otherwise. The reply itself and picture bytes are never
 written.
 
 The work lines tell the LangSlice window what a script runs. A call over

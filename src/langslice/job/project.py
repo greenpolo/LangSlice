@@ -607,7 +607,7 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     um}`` for files that differ, a file it does not name reading its own tags); the
     steps asked for are the project's; its cell maps are the job's ``inputs.cells``. A
     brain's ``registration`` file is imported by the caller
-    (``langslice.verbs.jobs.with_registration``).
+    (``langslice.verbs.handle.with_registration``).
     """
     held = project.brains[brain]
     where = str(brain_folder(Path(folder).resolve(), brain))

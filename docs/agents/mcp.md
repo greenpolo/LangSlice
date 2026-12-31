@@ -2,7 +2,7 @@
 
 `langslice mcp` serves a registration agent the tools it reads with over MCP
 (stdio): `start_job`, `show_stack`, `look` and `status`
-(`langslice.verbs.tools.SERVED`). None of them writes. The agent does every write
+(`langslice.verbs.events.MCP_TOOLS`). None of them writes. The agent does every write
 in Python scripts on the library (`langslice.open_job(FOLDER)`,
 `job.section(name).placed_at(...)`, `langslice.register(...)`, `job.write(...)`,
 `job.mark_damage(...)`, `job.set_landmarks(...)`, `job.submit(...)`), so a host needs

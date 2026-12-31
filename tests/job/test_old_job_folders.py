@@ -163,7 +163,7 @@ def test_a_setting_an_older_langslice_wrote_is_left_out(images: Path) -> None:
     held["spec"]["agent_model"] = "an old setting"
     (folder / "job.json").write_text(json.dumps(held), encoding="utf-8")
     with langslice.open_job(folder) as job:
-        assert job.status()["status"] == "ok"
+        assert len(job.status().rows) == len(job.sections)
 
 
 def test_an_older_state_format_is_refused_with_what_to_do(images: Path) -> None:

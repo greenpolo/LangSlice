@@ -234,7 +234,7 @@ def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
     job's plane cache, and none is the nearest voxel plane's."""
     with slab_job(tasks=["position", "transform"]) as job:
         again = opened_again(job)
-        workspace, state = again.ctx, again.job.state
+        workspace, state = again.workspace, again.job.state
         first = [grey(atlas_section(workspace, state, mm)) for mm in OFF_GRID_MM]
         again = [grey(atlas_section(workspace, state, mm)) for mm in reversed(OFF_GRID_MM)][::-1]
         for one, other in zip(first, again, strict=True):

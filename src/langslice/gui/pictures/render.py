@@ -48,7 +48,7 @@ from langslice.gui.pictures.tiles import (
 )
 from langslice.job.folder.layout import JOB_FILE
 from langslice.job.folder.opening import NoJob
-from langslice.verbs.jobs import open_folder
+from langslice.verbs.handle import open_folder
 
 logger = logging.getLogger(__name__)
 

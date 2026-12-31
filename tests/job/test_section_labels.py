@@ -53,7 +53,7 @@ def test_labels_are_the_maps_labels_and_hemispheres(
         place_affine(job, list(POSITIONS))
         _bend(job, "s1.png")
         opened = opened_again(job)
-        export = placed(opened.job, opened.ctx)
+        export = placed(opened.job, opened.workspace)
         for name in POSITIONS:
             record = export.state.by_id(name)
             assert record is not None

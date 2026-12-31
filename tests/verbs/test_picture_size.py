@@ -3,22 +3,32 @@
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
 from PIL import Image
 
 import langslice
-from langslice.verbs.replies import Reply
-from langslice.verbs.tools import PICTURE_SIZE, TOOLS
+from langslice.verbs.events import TOOL_NAMES
+from langslice.verbs.handle import JobHandle, Reply
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 FIRST = next(iter(POSITIONS))
 ALWAYS_DRAW = {"look", "mark_damage", "landmark_triangulation"}
 ASKED = 300
+PICTURE_SIZE = "resolution"
+
+
+def signature(name: str) -> inspect.Signature:
+    return inspect.signature(getattr(JobHandle, name))
+
+
+def doc(name: str) -> str:
+    return inspect.getdoc(getattr(JobHandle, name)) or ""
 
 
 def draws(name: str) -> bool:
-    return name in ALWAYS_DRAW or "view" in TOOLS[name].signature.parameters
+    return name in ALWAYS_DRAW or "view" in signature(name).parameters
 
 
 def widths(reply: Reply) -> set[int]:
@@ -27,14 +37,14 @@ def widths(reply: Reply) -> set[int]:
 
 
 def test_every_tool_that_draws_takes_the_one_size() -> None:
-    drawing = [name for name in TOOLS if draws(name)]
+    drawing = [name for name in TOOL_NAMES if draws(name)]
     assert set(drawing) >= ALWAYS_DRAW
     for name in drawing:
-        parameter = TOOLS[name].signature.parameters.get(PICTURE_SIZE)
+        parameter = signature(name).parameters.get(PICTURE_SIZE)
         assert parameter is not None and parameter.default == 0, name
-        assert "long edge" in TOOLS[name].doc.split(f"{PICTURE_SIZE}:", 1)[1].lower(), name
-    for name in set(TOOLS) - set(drawing):
-        assert PICTURE_SIZE not in TOOLS[name].signature.parameters, name
+        assert "long edge" in doc(name).split(f"{PICTURE_SIZE}:", 1)[1].lower(), name
+    for name in set(TOOL_NAMES) - set(drawing):
+        assert PICTURE_SIZE not in signature(name).parameters, name
 
 
 def test_tools_whose_bodies_never_name_the_size_draw_at_it(images: Path) -> None:

@@ -49,7 +49,7 @@ def test_the_rows_follow_the_positions(order: list[str], given_places: list[floa
     with slab_job(tasks=["position", "transform"]) as job:
         moves = dict(zip(order, given_places, strict=True))
         assert written(job.write([job.section(name).placed_at(mm) for name, mm in moves.items()]))
-        rows = job.status()["rows"]
+        rows = job.status().rows
     assert [row["id"] for row in rows] == sorted(moves, key=moves.__getitem__)
     assert {row["id"]: row["position_mm"] for row in rows} == moves
     for row, following in zip(rows, rows[1:], strict=False):
@@ -69,7 +69,7 @@ def test_every_property_is_written_whatever_the_tasks(tasks: list[str]) -> None:
             lambda: written(
                 job.write([section.transform_from(moved_placement(section, rotate_deg=7.0))])
             ),
-            lambda: job.mark_damage(section=section.id, regions=["root"])["status"] == "ok",
+            lambda: job.mark_damage(section=section.id, regions=["root"]).written,
         ]
         for attempt in attempts:
             before = registered(job)

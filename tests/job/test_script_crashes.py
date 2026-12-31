@@ -56,9 +56,8 @@ def test_a_tools_method_takes_a_section_where_it_takes_a_filename() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section("s1.png")
         marked = job.mark_damage(section, ["root"], note="lost")
-        assert marked["status"] == "ok", marked
+        assert marked.damaged, marked
         assert job.section("s1.png").damaged_regions == ("root",)
         assert job.section("s0.png").damaged_regions == ()
         drawn = job.look(mode="section", sections=[job.section("s0.png"), section])
-        assert drawn["status"] == "ok", drawn
         assert len(drawn.pictures) == 2

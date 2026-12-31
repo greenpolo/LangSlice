@@ -133,7 +133,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION])
         pictures = job.pictures
-        before = job.status()["rows"]
+        before = job.status().rows
         candidates = [POSITIONS[SECTION] + step for step in (0.0, 0.05)]
         section = job.section(SECTION)
         tiles = [section.placed_at(mm).picture() for mm in candidates]
@@ -155,8 +155,6 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert NOT_WRITTEN not in standing.caption
         looked = job.look(mode="overlay", sections=[SECTION])
         assert standing.image.size == looked.pictures[0].image.size
-        assert looked.pictures[0].number == looked["pictures"][0]["id"]
-        assert looked["pictures"][0]["path"] == str(looked.pictures[0].path)
         assert pictures.show(standing) == [standing]
         again = pictures.saved(standing.number)
         assert again.path == standing.path and again.image.size == standing.image.size
@@ -189,7 +187,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
             pictures.sheet([])
         with refused(match="uint8"):
             pictures.sheet([np.zeros((2, 2, 2))])
-        assert job.status()["rows"] == before
+        assert job.status().rows == before
 
 
 def test_raster_frames_and_fit_frame_maps() -> None:

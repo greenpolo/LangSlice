@@ -26,7 +26,7 @@ def correlation(first: np.ndarray, second: np.ndarray) -> float:
 
 def window(reply: Any) -> list[float]:
     """The zoom window a reply's first picture saved in its ``view.json``."""
-    view = Path(reply["pictures"][0]["path"]).parent / "view.json"
+    view = Path(reply.pictures[0].path).parent / "view.json"
     return json.loads(view.read_text(encoding="utf-8"))["recipe"]["args"]["zoom"]
 
 

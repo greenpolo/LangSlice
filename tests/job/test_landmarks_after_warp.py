@@ -45,7 +45,7 @@ def test_f0031_landmarks_compose_onto_a_script_written_bspline() -> None:
         written = job.write(elastix_bspline([job.section(SECTION)]))
         assert written.ok, written
         assert job.section(SECTION).deformation is not None
-        picture = job.look(mode="overlay", sections=[SECTION])["pictures"][0]["id"]
+        picture = job.look(mode="overlay", sections=[SECTION]).pictures[0].number
         pairs = [
             {
                 "atlas": {"picture": picture, "x": atlas[0], "y": atlas[1]},
@@ -53,9 +53,9 @@ def test_f0031_landmarks_compose_onto_a_script_written_bspline() -> None:
             }
             for atlas, section in ends
         ]
-        assert job.set_landmarks(section=SECTION, pairs=pairs, view=False)["status"] == "ok"
+        assert job.set_landmarks(section=SECTION, pairs=pairs, view=False).result.written
         reply = job.landmark_triangulation(section=SECTION)
-        assert reply["status"] == "ok", reply
+        assert reply.result.written, reply
 
 
 def test_a_section_write_refuses_a_non_finite_number_and_writes_nothing() -> None:

@@ -197,7 +197,7 @@ def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict
     ``prepare``) is remade from the project's when its job holds no registration yet;
     with one, the refusal stands, since remaking it would set the work aside."""
     from langslice.job.host_inputs import InputsChanged
-    from langslice.verbs.jobs import create, with_registration
+    from langslice.verbs.handle import create, with_registration
 
     made: dict[str, Any] = {}
     failed: dict[str, str] = {}
@@ -311,7 +311,7 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
 def review_launch(folder: Path, project: Project) -> dict[str, Any]:
     """The fresh-eyes review as ``launch`` prints it: the reviewers' ``model``, ``effort`` and
     ``role``, the most ``rounds`` a brain gets, and each brain's ``critique`` prompt."""
-    from langslice.verbs.descriptions.review import critique_prompt
+    from langslice.verbs.prompt import critique_prompt
 
     review = project.review
     assert review is not None

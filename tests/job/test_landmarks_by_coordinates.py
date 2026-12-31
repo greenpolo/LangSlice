@@ -51,7 +51,7 @@ def _coordinates(section: Any) -> list[dict[str, Any]]:
 def test_pairs_given_as_coordinates_are_the_pairs_a_picture_gives() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION])
-        picture = job.look(mode="overlay", sections=[SECTION])["pictures"][0]["id"]
+        picture = job.look(mode="overlay", sections=[SECTION]).pictures[0].number
         drawn = [
             {
                 "atlas": {"picture": picture, "x": atlas[0], "y": atlas[1]},
@@ -59,21 +59,21 @@ def test_pairs_given_as_coordinates_are_the_pairs_a_picture_gives() -> None:
             }
             for atlas, section in ENDS
         ]
-        assert job.set_landmarks(section=SECTION, pairs=drawn, view=False)["status"] == "ok"
+        assert job.set_landmarks(section=SECTION, pairs=drawn, view=False).result.written
         section = job.section(SECTION)
         before = section.reach.records.get(section.id).pairs
         drawn_warp = job.landmark_triangulation(section=SECTION, view=False)
-        assert drawn_warp["status"] == "ok", drawn_warp
+        assert drawn_warp.result.written, drawn_warp
         drawn_map = job.section(SECTION).native_xy()
 
         given = _coordinates(section)
-        assert job.set_landmarks(section=SECTION, delete=["all"], view=False)["status"] == "ok"
+        assert job.set_landmarks(section=SECTION, delete=["all"], view=False).result.written
         placed = job.set_landmarks(section=SECTION, pairs=given, view=False)
-        assert placed["status"] == "ok", placed
-        listed = placed["landmarks"][0]
-        assert set(listed["section"]) == {"file_px"}
-        assert set(listed["atlas"]) == {"atlas_um", "off_plane_um"}
-        assert abs(listed["atlas"]["off_plane_um"]) < 1e-6
+        assert placed.result.written, placed
+        listed = placed.result.pairs[0]
+        assert set(listed.section.to_json()) == {"file_px"}
+        assert set(listed.atlas.to_json()) == {"atlas_um", "off_plane_um"}
+        assert abs(listed.atlas.to_json()["off_plane_um"]) < 1e-6
 
         section = job.section(SECTION)
         after = section.reach.records.get(section.id).pairs
@@ -82,7 +82,7 @@ def test_pairs_given_as_coordinates_are_the_pairs_a_picture_gives() -> None:
             assert np.allclose(old.section_fraction_xy, new.section_fraction_xy, atol=1e-9)
             assert new.plane == old.plane
         given_warp = job.landmark_triangulation(section=SECTION, view=False)
-        assert given_warp["status"] == "ok", given_warp
+        assert given_warp.result.written, given_warp
         assert np.allclose(job.section(SECTION).native_xy(), drawn_map, atol=1e-4)
 
 

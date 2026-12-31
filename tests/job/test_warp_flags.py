@@ -88,7 +88,7 @@ def test_a_fold_inside_marked_damage_is_not_flagged_and_one_outside_it_is() -> N
         written = job.write([unmarked])
         assert written.rows[0]["flagged"].startswith("FOLDS ")
         assert set(written.rows[0]) == {"id", "status", "flagged"}
-        assert job.mark_damage(section, ["CTX:left"], note="lost")["status"] == "ok"
+        assert job.mark_damage(section, ["CTX:left"], note="lost").damaged
         marked = job.section(SECTION).deformation_from(folded)
         assert "FOLDS" not in _codes(marked)
         assert marked.warp.record.footprint.sum() < unmarked.warp.record.footprint.sum()

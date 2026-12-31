@@ -86,7 +86,7 @@ def test_a_script_warp_and_a_landmark_warp_on_it_open_from_0_3_and_draw_as_befor
         written = job.write([section.deformation_from(section.native_xy(warp="linear") + 0.5)])
         assert written.ok, written
         script_warp = job.section(SECTION).native_xy()
-        picture = job.look(mode="overlay", sections=[SECTION])["pictures"][0]["id"]
+        picture = job.look(mode="overlay", sections=[SECTION]).pictures[0].number
         pairs = [
             {
                 "atlas": {"picture": picture, "x": atlas[0], "y": atlas[1]},
@@ -94,8 +94,8 @@ def test_a_script_warp_and_a_landmark_warp_on_it_open_from_0_3_and_draw_as_befor
             }
             for atlas, end in ENDS
         ]
-        assert job.set_landmarks(section=SECTION, pairs=pairs, view=False)["status"] == "ok"
-        assert job.landmark_triangulation(section=SECTION)["status"] == "ok"
+        assert job.set_landmarks(section=SECTION, pairs=pairs, view=False).result.written
+        assert job.landmark_triangulation(section=SECTION).result.written
         landmark_warp = job.section(SECTION).native_xy()
         held = job.section(SECTION).deformation
         assert held is not None and len(held.records) == 2
@@ -124,7 +124,7 @@ def test_a_script_warp_and_a_landmark_warp_on_it_open_from_0_3_and_draw_as_befor
             assert np.abs(opened.native_xy() - landmark_warp).max() < 0.05
             assert np.abs(opened.native_xy() - script_warp).max() > 0.5
             drawn = again.look(mode="overlay", sections=[SECTION])
-            assert drawn["status"] == "ok" and drawn["pictures"]
+            assert drawn.pictures
 
 
 def test_an_older_pair_and_landmark_warp_read_as_today_s() -> None:

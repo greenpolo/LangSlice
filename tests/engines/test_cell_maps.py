@@ -21,9 +21,6 @@ from langslice.core.sections.cells import (
     match_files,
     section_cells,
 )
-from langslice.job.folder.opening import read_spec
-from langslice.verbs.jobs import create
-from tests.allen_slab import AllenSlab
 from tests.refusals import refused
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 from tests.vendored import recorded
@@ -172,16 +169,13 @@ def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
         tasks=["transform"],
         inputs={"cells": entries},
     ) as job:
-        folder = Path(job.folder)
-    ws = create(
-        read_spec(folder), folder=folder, atlas_loader=lambda _name: AllenSlab()
-    ).job.workspace
-    ids = list(POSITIONS)
-    channels = {channel.name: channel for channel in ws.settings.cell_channels}
-    xenium = section_cells(ws, channels["xenium"], name, ids)
-    merscope = section_cells(ws, channels["merscope"], name, ids)
-    stacked = section_cells(ws, channels["stack"], name, ids)
-    mask = section_cells(ws, channels["mask"], name, ids)
+        ws = job.job.workspace
+        ids = list(POSITIONS)
+        channels = {channel.name: channel for channel in ws.settings.cell_channels}
+        xenium = section_cells(ws, channels["xenium"], name, ids)
+        merscope = section_cells(ws, channels["merscope"], name, ids)
+        stacked = section_cells(ws, channels["stack"], name, ids)
+        mask = section_cells(ws, channels["mask"], name, ids)
     assert xenium is not None and merscope is not None and stacked is not None
     assert mask is not None
     np.testing.assert_allclose(xenium.xy_px, xy, atol=1e-6)
@@ -230,9 +224,8 @@ def test_a_fit_takes_a_cell_density_and_the_export_places_every_cell(images: Pat
         density = job.section("s1.png").cell_density("nuclei", kernel_um=30.0)
         fit_affine(job, ["s1.png"], fixed=density)
         exported = job.export_maps(sections=["s0.png", "s1.png"])
-        assert exported["status"] == "ok", exported
         folder = Path(job.folder)
-    assert "circular" not in exported
+    assert exported.written == ("s0.png", "s1.png"), exported
     for name in ("s0", "s1"):
         rows = list(csv.DictReader((folder / "sections" / name / "cells_ccf.csv").open()))
         assert len(rows) == CELLS_PER_SECTION
