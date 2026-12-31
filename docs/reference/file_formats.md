@@ -29,8 +29,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         (written by export_maps), landmarks.json (readable
                         corresponding pairs, written with registration.json),
                         deformation records (deformable/),
-                        its section images (images/<name>.png), its pictures
-                        (views/)
+                        the section images an older job folder made
+                        (images/<name>.png), its pictures (views/)
   views/                pictures of several sections
   views.jsonl           the picture index: number, tool, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
@@ -989,30 +989,20 @@ copies the layers the sections show to `exports/layers/` with a
 
 ## Section images (`sections/<stem>/images/<name>.png`)
 
-One 8-bit gray PNG per section image a section holds (the opening
-`preprocessed`; see [section images](tools.md#section-images)):
-the working copy's size, in the image file's orientation (the quarter turn and
-flip are applied where it is drawn). Files are never deleted: a name written
-again with other pixels gets a new file
-(`<name>.2.png`, ...). The section's `section.json` holds the entry under its
-`images`, absent while empty: `source` (`{"opening": "plain"}`, `"adaptive"` in
-jobs opened before the opening image was always the file in gray), `file`,
+Nothing writes a section image file: `preprocessed` is computed from the
+working copy (see [section images](tools.md#section-images)). A folder made by
+an older version may hold one 8-bit gray PNG per section image, at the working
+copy's size in the image file's orientation, with its entry under the
+section's `images` in `section.json`: `source` (`{"opening": "plain"}`,
+`{"opening": "adaptive"}`, `{"recipe": {...}}` or `{"script": note}`), `file`,
 `digest` (8 hex digits of the pixels and their shape) and `made` (ISO time).
-An entry of another name, or with a `{"recipe": {...}}` or `{"script": note}`
-source, is kept as it is: a saved picture that names it is drawn from its file,
-and no fit or `look` reads it by name. A section's stored transform records the section
+Such an entry is read from its file wherever the section's image of that name
+is read, and kept as it is. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
 `preprocessed` alone (an engine's `section_image` and `extra_images`); a
 `langslice.register` fit with `channels` records each pair (`section_image`,
 `atlas_image`, `weight`, `metric`, `normalize`) under its `fit` (a
-deformation: its step's `settings`). The
-opening `preprocessed` file is the working copy in gray;
-like every section image file, each reader reads it, resized to its own size.
-The opening images are made on threads when the job opens: as many files at once
-as the processor's cores (`LANGSLICE_CPU_CORES` sets the core count) and as fit
-in half of the memory free at that moment, counting 12 bytes for each pixel the
-largest file decodes (a pyramid's level, a JPEG at its draft scale, else the
-whole file). The images are the ones made in turn.
+deformation: its step's `settings`).
 
 A deformation record's `provenance` holds the `inputs` and
 `estimated` blocks of the fit that made it.

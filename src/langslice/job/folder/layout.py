@@ -38,7 +38,6 @@ ENV_DIR = "env"
 LAYERS_DIR = "layers"
 SPEND_FILE = "spend.json"
 DEFORMABLE_DIR = "deformable"
-IMAGES_DIR = "images"
 SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
@@ -297,10 +296,6 @@ class JobLayout:
     def deformable_dir(self, section_id: str) -> Path:
         """Where a section's applied deformation records live (one per key)."""
         return self.section_dir(section_id) / DEFORMABLE_DIR
-
-    def images_dir(self, section_id: str) -> Path:
-        """Where a section's made images live (``<name>.png``; never deleted)."""
-        return self.section_dir(section_id) / IMAGES_DIR
 
     def section_views_dir(self, section_id: str) -> Path:
         return self.section_dir(section_id) / SECTION_VIEWS_DIR

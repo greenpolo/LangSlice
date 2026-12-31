@@ -7,10 +7,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 import langslice
 from langslice.core.sections import images
 from langslice.core.sections.renders import drawn_look, render_slice
+from langslice.core.stack.images import ImageRef
 from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, slab_job
@@ -35,8 +37,14 @@ def test_a_folder_holding_made_images_opens_and_reads_them_only_as_files() -> No
         record = inner.state.by_id(FIRST)
         assert record is not None
         plane = images.image_plane(inner.workspace, record, images.PREPROCESSED)
-        entry = images.write_file(
-            inner.layout, FIRST, "density", 255 - plane, {"recipe": CELL_RECIPE}
+        file = inner.layout.section_dir(FIRST) / "images" / "density.png"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(255 - plane, mode="L").save(file)
+        entry = ImageRef(
+            source={"recipe": CELL_RECIPE},
+            file=inner.layout.relative(file),
+            digest=images.digest_of(255 - plane),
+            made="2026-01-01T00:00:00+00:00",
         )
         with inner.writing():
             held = inner.state.by_id(FIRST)
@@ -54,7 +62,6 @@ def test_a_folder_holding_made_images_opens_and_reads_them_only_as_files() -> No
             assert "density" not in section.image_names
             with refused("density"):
                 section.image("density")
-            assert list(again.status()["section_images"]) == [images.PREPROCESSED]
             look = drawn_look(kept, {"image": "density"})
             assert look == {"image": "density", "digest": entry.digest}
             drawn = render_slice(

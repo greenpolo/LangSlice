@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.refusal import RefusedError
-from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
 from langslice.core.stack import record_store
@@ -175,7 +174,6 @@ class Job:
             state = ingest(spec, workspace)
             apply_host_inputs(state, spec)
             check_damaged_regions(state, spec, workspace)
-        section_images.ensure_opening(workspace, layout, state)
         job = cls(state, spec, layout=layout, files=files, workspace=workspace)
         job.resumed = resumed
         job.commit()
@@ -209,7 +207,7 @@ class Job:
         state = files.load()
         if state is None:
             raise FileNotFoundError(f"No job state in {layout.folder}")
-        job = cls(
+        return cls(
             state,
             spec,
             layout=layout,
@@ -218,29 +216,6 @@ class Job:
             views=None if persist else DiscardedViews(layout),
             workspace=workspace,
         )
-        if section_images.ensure_opening(workspace, layout, job.state):
-            if persist and os.access(layout.folder, os.W_OK):
-                job._write_opening_if_writable()
-        return job
-
-    def _write_opening_if_writable(self) -> None:
-        """:meth:`_write_opening`, kept in memory where the folder refuses it."""
-        try:
-            self._write_opening()
-        except PermissionError as exc:
-            logger.warning(
-                "%s cannot be written (%s); the opening images are kept in memory",
-                self.layout.folder,
-                exc.strerror,
-            )
-
-    def _write_opening(self) -> None:
-        """Save the state with the opening images made, as it now stands; nothing if none."""
-        workspace = self.workspace
-        assert workspace is not None
-        with self.writing():
-            if section_images.ensure_opening(workspace, self.layout, self.state):
-                self.commit()
 
     @property
     def folder(self) -> Path:

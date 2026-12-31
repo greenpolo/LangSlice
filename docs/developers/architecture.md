@@ -48,9 +48,9 @@ model's validation. The job hands the core only the settings it reads, as
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
 host's pixel sizes and channel names, the picture level).
 
-The workspace reads a section's working copy (`Workspace.working_source`) to
-make the section's opening `preprocessed` image. Whatever else needs the
-working copy's size, or the file pixels one of its pixels spans, asks
+The workspace reads a section's working copy as its raw channel planes
+(`Workspace.section_channels`); `preprocessed` is computed from them. Whatever
+needs the working copy's size, or the file pixels one of its pixels spans, asks
 `Workspace.working_size`, which reads them from the image file's header and
 decodes nothing.
 

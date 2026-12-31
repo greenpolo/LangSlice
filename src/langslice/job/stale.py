@@ -7,7 +7,6 @@ import json
 from typing import Any
 
 from langslice.core.refusal import RefusedError
-from langslice.core.sections.images import images_digest
 from langslice.core.stack.record_store import linear_key
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
@@ -19,10 +18,9 @@ def section_inputs(
     *,
     deformation: bool = False,
 ) -> str:
-    """A digest of what a fit of *record* reads (placement, images, damage, *deformation*)."""
+    """A digest of what a fit of *record* reads (placement, damage, *deformation*)."""
     held: dict[str, Any] = {
         "linear": linear_key(state, record),
-        "images": images_digest(record),
         "damage": {"regions": list(record.damaged_regions)},
     }
     if deformation:
@@ -34,6 +32,6 @@ def section_inputs(
 def stale_refusal() -> RefusedError:
     """The refusal of a section whose inputs changed meanwhile."""
     return RefusedError(
-        "This section's placement, images or deformation changed while the "
+        "This section's placement, damage or deformation changed while the "
         "fit ran; nothing was written for it. Run the fit again.",
     )

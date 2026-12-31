@@ -20,13 +20,12 @@ from langslice.core.sections.images import (
     OPENING_SOURCE,
     PREPROCESSED,
     SectionLook,
+    colour_file,
     entry_of,
     raw_plane,
 )
 from langslice.core.sections.reading import (
-    RGB_CHANNEL_NAMES,
     IntensityRange,
-    page_count,
     read_pages,
 )
 from langslice.core.stack.section import SectionRecord
@@ -258,7 +257,7 @@ def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> Cha
     low = np.zeros(count, dtype=np.float32)
     high = np.full(count, 255.0, dtype=np.float32)
     colour = np.zeros((count, 3), dtype=np.float32)
-    coloured = tuple(names) == RGB_CHANNEL_NAMES and page_count(ws.image_path(record.id)) == 1
+    coloured = colour_file(ws, record.id)
     if look is not None and look.get("file"):
         if coloured:
             colour[...] = np.eye(3) * 255.0

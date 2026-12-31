@@ -177,8 +177,8 @@ contrast per section: black at the background and full colour at the tissue's
 95th percentile on a dark background, the 1st and 99.5th percentiles on a
 light one. A colour file's `red`, `green` and `blue` drawn together are the
 file in its own colours, unstretched. There are no display settings. Every
-caption names the image drawn and what it is (a raw channel, or how the
-opening image was made).
+caption names the image drawn and what it is (a raw channel, or how
+`preprocessed` is made).
 
 `borders` draws the boundaries between regions at one `depth` of the atlas
 ontology; a highlighted region is outlined from the leaf annotation, whatever
@@ -241,10 +241,10 @@ picture (the reply's `sheet` and `box`, the box in that picture's pixels);
 A section image is a grayscale picture of each section that `look` draws and
 every fit reads by name. **Raw** images are the planes of the image file
 (`red`, `green`, `blue` for a colour file, `gray`, or the channel names a host
-gives, else `ch1`, `ch2`, and so on), never edited. `preprocessed` is written
-for every section when the job is created, as
-`sections/<stem>/images/preprocessed.png`: the file as read, in gray, and the
-image every fit and `look` read by default. An image a script computes goes to
+gives, else `ch1`, `ch2`, and so on), never edited. `preprocessed` is the
+file as read, in gray (a colour file's luminance, else its first channel),
+computed from the working copy and never written, and is the image every fit
+and `look` read by default. An image a script computes goes to
 a fit as an array or an `Image` (`register`'s `fixed`), not by name.
 
 `job.section(name).cell_density(channel, kernel_um=60)` draws one of the job's
@@ -259,9 +259,8 @@ the job lacks, or one with no file for the section, is refused.
 
 Every fit reply's `inputs.section_image` is `{name, kind, file, digest}` (for
 a raw channel, the section's image file and no digest); a fit's
-picture is drawn on that image. `status` lists the raw channels and
-`section_images`: `preprocessed` with how it was made, and `varies` with the
-sections where that differs. No image changes geometry: every image is held
+picture is drawn on that image. `status` lists the raw channels. No image
+changes geometry: every image is held
 at the working copy's size.
 
 The job statement says what the section images are and how `preprocessed` was
@@ -282,7 +281,7 @@ holds:
   quarter turn, transform, damaged regions and note,
   deformation and how it was made and the number of the registration it holds;
 - the cutting angles and the interval breaks;
-- the raw channels and the section images made;
+- the raw channels;
 - what this run asks the agent to change.
 
 

@@ -162,10 +162,10 @@ def image_text(ws: Workspace, record: SectionRecord, name: str) -> str:
     source = None if entry is None else entry.source
     held: dict[str, Any] = dict(source or images_.OPENING_SOURCE)
     if "recipe" in held:
-        return images_.recipe_words(held["recipe"])
+        return "made from the channels by a stored recipe"
     if "script" in held:
         return f"made by a script: {held['script']}"
-    return f"{images_.opening_words(held)}, made when the job opened"
+    return images_.opening_words(held)
 
 
 def image_words(
