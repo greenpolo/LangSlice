@@ -92,7 +92,7 @@ def test_pictures_are_the_same_whether_the_images_are_kept_or_dropped() -> None:
     def drawn(job: Any) -> list[bytes]:
         looked = [
             *job.look(mode="overlay", sections=NAMES).pictures,
-            *job.zoom(box=[100, 100, 400, 400]).pictures,
+            *job.look(mode="overlay", sections=NAMES[-1:], zoom=[100, 100, 400, 400]).pictures,
             *job.look(mode="section", sections=NAMES).pictures,
         ]
         return [np.asarray(picture.image).tobytes() for picture in looked]

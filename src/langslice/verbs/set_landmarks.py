@@ -31,8 +31,8 @@ def set_landmarks(
     endpoint on the section's tissue, both read on the picture they are drawn on. The pairs
     take the ids L1, L2, ... in list order, and the reply lists them all.
 
-    Endpoints are x,y px from whole-picture top-left (including panel offsets; no fractions). On
-    a zoom, use grid numbers (whole-picture px), naming zoom or whole picture. Or give
+    Endpoints are x,y px from the named picture's top-left (including panel offsets; no
+    fractions), a zoom's in its own pixels. Or give
     coordinates instead of a picture: a section endpoint {"file_px": [x, y]} (image file
     pixels), an atlas endpoint {"atlas_um": [x, y, z]} (projected onto the section's plane; the
     reply gives off_plane_um). Warped overlay points map back to the section. Refuses

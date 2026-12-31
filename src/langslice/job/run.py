@@ -61,9 +61,9 @@ class Run:
 
 def pictured(result: dict[str, Any], looked: Looked) -> dict[str, Any]:
     """*result* with the pictures ``look`` drew and saved, which the door does not save again."""
-    result["pictures"] = list(looked.entries)
+    result["pictures"] = [entry.reply() for entry in looked.entries]
     if looked.not_shown:
-        result["not_shown"] = list(looked.not_shown)
+        result["not_shown"] = [entry.reply() for entry in looked.not_shown]
     if looked.failed:
         result["render_failed"] = list(looked.failed)
     result[TOOL_MEDIA_PARTS_KEY] = list(looked.pictures)

@@ -19,7 +19,7 @@ FIRST, SECOND, THIRD = POSITIONS
 
 def test_a_replys_pictures_are_saved_pictures_a_sheet_takes() -> None:
     with slab_job(positions=POSITIONS) as job:
-        looked = job.look(mode="overlay", sections=[FIRST, SECOND], sheet=False)
+        looked = job.look(mode="overlay", sections=[FIRST, SECOND])
         assert len(looked.pictures) == 2
         assert all(
             picture.path is not None and picture.path.is_file() for picture in looked.pictures
@@ -29,7 +29,6 @@ def test_a_replys_pictures_are_saved_pictures_a_sheet_takes() -> None:
         ]
         sheet = job.pictures.show(job.pictures.sheet(looked.pictures, labels=["a", "b"]))[0]
         assert sheet.number == looked.pictures[1].number + 1
-        assert job.zoom(picture=sheet.number, box=[10, 30, 100, 120])["status"] == "ok"
         idle = job.status()
         assert idle.pictures == [] and "pictures" not in idle
 
@@ -59,10 +58,9 @@ def test_raster_without_pixel_size_uses_the_fit_scale() -> None:
         assert abs(max(coarser.array.shape[:2]) - max(width, height) / 2) <= 1
 
 
-def test_look_names_atlas_layers_when_borders_is_asked_as_a_layer() -> None:
-    """Pairs round 2: asking ``layers=["borders"]`` is refused, naming ``atlas_layers``."""
-    with slab_job(positions=POSITIONS) as job, refused("atlas_layers"):
-        job.look(mode="section", sections=[FIRST], layers=["borders"])
+def test_look_refuses_an_argument_its_mode_does_not_take() -> None:
+    with slab_job(positions=POSITIONS) as job, refused("takes"):
+        job.look(mode="section", sections=[FIRST], atlas_layers=["borders"])
 
 
 def drawn(looked: Any) -> list[tuple[str, tuple[int, int], bytes]]:

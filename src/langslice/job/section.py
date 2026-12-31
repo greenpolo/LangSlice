@@ -5,10 +5,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import PIL.Image
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.geometry.affine import IDENTITY_PARAMS
@@ -42,14 +41,6 @@ if TYPE_CHECKING:
 SCRIPT_METHOD = "script"
 """The method a registration records when :meth:`Section.registration_from` is handed a script's own
 ``Transform`` rather than a method's ``RegistrationResult``."""
-
-
-def unorient_raster(raster: np.ndarray, rotation_deg: int, flip: bool) -> np.ndarray:
-    from langslice.core.sections.native import unorient
-
-    kind = "F" if np.issubdtype(raster.dtype, np.floating) else "I"
-    image = PIL.Image.fromarray(raster.astype(np.float32 if kind == "F" else np.int32), mode=kind)
-    return np.asarray(unorient(image, rotation_deg, flip)).astype(raster.dtype)
 
 
 class Records:
@@ -163,8 +154,6 @@ class Section:
         None without one.
     damaged_regions, damage_note
         The atlas regions ``mark_damage`` marked as lost, and its note.
-    layers
-        The names of the layers it shows.
 
     The methods read the section as it stands when they are called. A result for the
     section is a :class:`~langslice.job.registration.Registration`, which
@@ -186,7 +175,6 @@ class Section:
     deformation: DeformationRef | None
     damaged_regions: tuple[str, ...]
     damage_note: str
-    layers: tuple[str, ...]
     _at: Reach = field(repr=False, compare=False)
 
     def __repr__(self) -> str:
@@ -975,9 +963,7 @@ class Section:
         registration: Registration | None = None,
         *,
         resolution: int | None = None,
-        space: str = "atlas",
-        acronyms: bool = False,
-        regions: Any = None,
+        space: Literal["atlas", "section"] = "atlas",
         **look: Any,
     ) -> Picture:
         """The section with the atlas borders on it, as it stands, or with *registration*
@@ -986,48 +972,35 @@ class Section:
         edge (None: the job's level).
 
         *space* ``atlas`` (the default) is the overlay ``look`` draws: the section carried
-        onto the atlas plane, with every option ``look`` takes in *look* (``images``,
+        onto the atlas plane, with the overlay's fields in *look* (``images``,
         ``atlas_layers``, ``atlas_opacity``, ``warp="none"`` for the linear placement
-        alone, ``zoom``, ``highlight``, ``region_only``, ``layers``, ``depth``). *space*
+        alone, ``zoom`` as ``[x0, y0, x1, y1]`` fractions of the picture, ``highlight``,
+        ``highlight_only``, ``depth``, ``border_color``, ``border_thickness``). *space*
         ``section`` draws the section's own pixels, never resampled, with the borders its
         registration puts on them (``image`` or ``images`` pick what is drawn, ``depth``
-        how fine the regions are). *acronyms* writes each region's name in it; *regions*
-        (a ``RegionSet`` or names) names and borders those regions only. Nothing is saved
-        or written here: a tool returns the picture, ``job.pictures.show`` saves it at
-        once (saying in a caption band that a registration is not written), and
-        ``job.pictures.sheet`` tiles several candidates into one first.
+        how fine the regions are). Nothing is saved or written here: a tool returns the
+        picture, ``job.pictures.show`` saves it at once (saying in a caption band that a
+        registration is not written), and ``job.pictures.sheet`` tiles several candidates
+        into one first.
         """
-        from langslice.job.pictures import (
-            Pictures,
-            overlay_picture,
-            section_overlay,
-        )
+        from langslice.job.pictures import overlay_picture, section_overlay
 
-        if space == "section":
-            known = {"image", "images", "depth"}
-            unknown = sorted(set(look) - known)
-            if unknown:
-                raise RefusedError(
-                    f"a section-space overlay takes image, images and depth; not "
-                    f"{', '.join(unknown)}",
-                )
-            return section_overlay(
-                self,
-                registration,
-                resolution,
-                image=look.get("image"),
-                images=look.get("images"),
-                regions=regions,
-                depth=look.get("depth"),
-                acronyms=acronyms,
-            )
-        if space != "atlas":
+        if space == "atlas":
+            return overlay_picture(self._at, self.id, registration, resolution, look)
+        if space != "section":
             raise RefusedError(f"space is atlas or section; got {space!r}")
-        picture = overlay_picture(self._at, self.id, registration, resolution, look)
-        if not acronyms and regions is None:
-            return picture
-        return Pictures(self._at).labelled(
-            picture, regions=regions, depth=look.get("depth"), borders=regions is not None
+        unknown = sorted(set(look) - {"image", "images", "depth"})
+        if unknown:
+            raise RefusedError(
+                f"a section-space overlay takes image, images and depth; not {', '.join(unknown)}",
+            )
+        return section_overlay(
+            self,
+            registration,
+            resolution,
+            image=look.get("image"),
+            images=look.get("images"),
+            depth=look.get("depth"),
         )
 
 
@@ -1055,7 +1028,6 @@ def section_of(reach: Reach, record: SectionRecord) -> Section:
         else record.deformation.model_copy(deep=True),
         damaged_regions=tuple(record.damaged_regions),
         damage_note=record.damage_note,
-        layers=tuple(ref.name for ref in record.layers),
         _at=reach,
     )
 

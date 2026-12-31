@@ -91,7 +91,7 @@ def test_pictures_and_section_images_are_made_without_reading_the_working_copy()
         looked = [
             *job.look(mode="overlay", sections=names).pictures,
             *job.look(mode="section", sections=names).pictures,
-            *job.zoom(box=[100, 100, 400, 400]).pictures,
+            *job.look(mode="section", sections=names[-1:], zoom=[100, 100, 400, 400]).pictures,
         ]
         pictures = [np.asarray(picture.image).tobytes() for picture in looked]
         images = [np.asarray(section.image("preprocessed")).tobytes() for section in job.sections]

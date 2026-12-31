@@ -16,8 +16,8 @@ CRITIQUE = (
     "You did not make it, and you change nothing: you only look and report.\n\n"
     'Call start_job(image_folder="{folder}") first; pass brain="{name}" to every other '
     "tool. status lists the sections and what each holds, show_stack pages show the whole "
-    'stack, look(mode="overlay") draws sections with the atlas borders over them, and zoom '
-    "looks closer at a picture.\n\n"
+    'stack, look(mode="overlay") draws sections with the atlas borders over them, and look\'s '
+    "zoom looks closer at a part of one.\n\n"
     "Look at every section as a picky neuroanatomist would. Judge by eye, by how well visibly "
     "distinct structures (the tissue outline, ventricles, fibre tracts, layers, nuclei) lie on "
     "their atlas regions: overlap and similarity scores such as Dice, IoU or image correlation "

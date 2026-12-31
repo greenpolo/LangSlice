@@ -153,8 +153,6 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         view = json.loads((saved[0].path.parent / "view.json").read_text(encoding="utf-8"))
         assert view["tool"] == "script" and view["sections"] == [SECTION]
         assert view["extra"] == {"registrations": {}}
-        cropped = job.zoom(picture=saved[0].number, box=[10, 10, 120, 120])
-        assert cropped["status"] == "ok", cropped
 
         alone = pictures.show(section.overlay(section.placed_at(0.12)))[0]
         assert NOT_WRITTEN in alone.caption
@@ -170,8 +168,6 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         where = standing.atlas_um()
         assert where.shape == (standing.image.height, standing.image.width, 3)
         assert np.allclose(where, looked.pictures[0].atlas_um(), equal_nan=True)
-        again = pictures.saved(standing.number)
-        assert again.path == standing.path and again.image.size == standing.image.size
         with refused(match="not saved"):
             section.overlay().atlas_um()
 
@@ -179,9 +175,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert len(both) == 2 and both[1].number == both[0].number + 1
         of_saved = pictures.sheet([alone, standing], labels=["found", "as it stands"])
         tiled = pictures.show(of_saved)[0]
-        recipe = json.loads((tiled.path.parent / "view.json").read_text(encoding="utf-8"))["recipe"]
-        assert [tile["picture"] for tile in recipe["tiles"]] == [alone.number, standing.number]
-        assert job.zoom(picture=tiled.number, box=[10, 30, 100, 120])["status"] == "ok"
+        assert tiled.number is not None and tiled.number > standing.number
 
         own = np.zeros((40, 60), dtype=np.float32)
         own[10:30, 20:40] = 7.0
@@ -196,12 +190,6 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert json.loads((named.path.parent / "view.json").read_text(encoding="utf-8"))[
             "sections"
         ] == [SECTION]
-        moved = pictures.show(
-            pictures.positioning_picture(
-                list(POSITIONS), registrations=[job.section("s1").placed_at(0.17)]
-            )
-        )
-        assert moved and all(NOT_WRITTEN in item.caption for item in moved)
         pages = pictures.sheets([own] * (MAX_TILES + 1))
         assert [page.caption.split(":")[0] for page in pages] == [
             f"{MAX_TILES + 1} pictures, page 1 of 2",

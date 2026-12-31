@@ -59,9 +59,6 @@ BRAIN = (
     "than one brain is open."
 )
 
-SCRIPTS_ONLY = frozenset({"sheet"})
-"""Arguments this door leaves out: a picture sheet is for a script, which shows every picture."""
-
 INSTRUCTIONS = (
     "LangSlice places histology sections in a brain atlas. Your brains come in the message "
     "that launched you: call `start_job` with each brain's folder first. These tools read; "
@@ -283,25 +280,8 @@ def log_door_call(
     log({"kind": "tool_end", **fields, "failed": failed, "response": {"status": status}})
 
 
-def without_arguments(doc: str, names: frozenset[str]) -> str:
-    """*doc* without the ``Args:`` entries of *names* (each its line and the lines indented under
-    it)."""
-    kept: list[str] = []
-    dropping = False
-    for line in doc.split("\n"):
-        entry = line[2:].split(":", 1)[0] if line.startswith("  ") and line[2:3] != " " else None
-        if entry is not None:
-            dropping = entry in names
-        elif not line.startswith("    "):
-            dropping = False
-        if not dropping:
-            kept.append(line)
-    return "\n".join(kept)
-
-
 def served_listing(name: str) -> Listed:
-    """The tool *name* as this door lists it: its description and arguments, less
-    :data:`SCRIPTS_ONLY`, and ``brain``."""
+    """The tool *name* as this door lists it: its description and arguments, and ``brain``."""
     tool = TOOLS[name]
     parameters: dict[str, tuple[object, object]] = {
         key: (
@@ -309,12 +289,11 @@ def served_listing(name: str) -> Listed:
             ... if parameter.default is parameter.empty else parameter.default,
         )
         for key, parameter in tool.signature.parameters.items()
-        if key not in SCRIPTS_ONLY
     }
     parameters["brain"] = (str, "")
     return listed(
         name,
-        without_arguments(tool.doc, SCRIPTS_ONLY) + "\n\nbrain: " + BRAIN,
+        tool.doc + "\n\nbrain: " + BRAIN,
         parameters,
         read_only=not tool.writes,
     )

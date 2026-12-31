@@ -24,7 +24,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   registration.json     its public rendering, written at submit and by export_maps
   sections/<name>/      per section (<name>: the filename's stem): section.json (the
                         truth for the section: its order, flip and quarter turn, position,
-                        cutting angles, affine, deformation, damage, landmarks, layers and
+                        cutting angles, affine, deformation, damage, landmarks and
                         section images), its maps
                         (written by export_maps), landmarks.json (readable
                         corresponding pairs, written with registration.json),
@@ -35,9 +35,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
+  exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
-  layers/               the layers a script left with job.add_layer (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
                         door, every agent CLI command, a script_write line per write a script landed,
                         a script's script_start and script_end),
@@ -408,25 +407,26 @@ the scene's. The metadata is written from `record.json` and never read back.
 Each picture a door showed is saved as a folder `<number>_<tool>[_<mode>]/`
 under `views/` (several sections) or `sections/<name>/views/` (one;
 `job/views.py`), holding `view.jpg` (the bytes the model got) and `view.json`
-(tool, arguments, caption and the recipe `zoom` redraws it from), and listed in
-`views.jsonl`. A `look` sheet is a picture of mode `sheet` whose recipe
-(`renderer` `sheet`) lists each tile's `picture`, its `box` on the sheet and
-the picture's `size`. A
+(tool, arguments, caption and the recipe it was drawn from), and listed in
+`views.jsonl`. A `look` picture's recipe is `renderer` `look`, `args` (its
+request: `kind` `section`, `overlay`, `atlas` or `planes` and that kind's
+fields; a zoom's `zoom` is the window it shows, `[x0, y0, x1, y1]` fractions of
+the unzoomed picture), `shown` (the content's size in pixels), `frames` and
+`registration_context`. A picture saved by an earlier LangSlice may hold other
+recipe keys (`state`, `base`, `um_per_px`, a `sheet` or `crop` renderer); they
+are not read. A
 placement picture carries
 `labels.tif` (the atlas id under every pixel below the caption, no tissue
 rule), `borders.png` and a frame record in `view.json`: `picture_size`,
 `content_box`, `um_per_px`, the picture's `frame` (as in a recipe's
 `frames`), the `deformation` record drawn (relative to the job folder) and
 `pixel_to_atlas_um`.
-In a script, a saved picture's `atlas_um()` (`job.pictures.saved(number).atlas_um()`) gives every pixel's atlas
-micrometres.
 A picture an earlier LangSlice saved with a `residual.tif` beside it
 (float32, `(2, rows, cols)`, `(d_row, d_col)` in picture pixels), which its
 frame's `residual` names, is read from that file. A picture a script saves (`pictures.show`) is tool
-`script` (`<number>_script_overlay`, `<number>_script_positioning`,
+`script` (`<number>_script_overlay`, `<number>_script_planes`,
 `<number>_script_sheet`); one of a registration not written has its caption
-saying `NOT written`, its recipe a `transport_snapshot` (a zoom crops the
-saved picture); the overlay of a registration without a displacement field keeps its
+saying `NOT written`, its recipe a `transport_snapshot`; the overlay of a registration without a displacement field keeps its
 layers and frame, one with a displacement field has none.
 
 ## Events (`logs/events.jsonl`)
@@ -438,7 +438,7 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `script_write` | a script's write landed (`job.write`, `job.add_layer`) | `property`, `sections`, `notes`, `argv0`, `call` |
+| `script_write` | a script's write landed (`job.write`) | `property`, `sections`, `notes`, `argv0`, `call` |
 | `script_start` | a script file opened the job through `langslice.open_job` or `create_job` (once per process and job folder) | `script` (its absolute path), `pid`, `source` (the file's text, its first 32,000 characters), `cut` (whether it was longer) |
 | `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
@@ -937,7 +937,7 @@ applications replace the landmark method on that baseline. Maps and exports
 consume the composed residual field through
 the same path as other applied deformations.
 
-Saved look/zoom recipes carry `frames`, one per content area of the
+Saved look recipes carry `frames`, one per content area of the
 picture: its `size` and `origin` in the picture's pixels, and the spaces it
 shows. `atlas` (the plane: `plane`, `position_mm`, `pitch_deg`, `yaw_deg`,
 `native_size`, `pixel_to_native` and the `section` whose own plane it is)
@@ -948,44 +948,13 @@ a content pixel `[x, y, 1]` (pixel centres at integers, the content's
 top-left pixel `(0, 0)`); they are separate from the `[row, col, 1]`
 convention of public atlas maps. `registration_context` identifies the atlas
 plane and registration drawn. Side-by-side pictures keep each frame's
-origin. Repeated saved-image crops keep the original frames under
-`source_frames` and carry the cropped `frames`.
+origin.
 
 When MCP shrinks a numbered picture to fit its reply budget, the delivered
 JPEG gets a new picture number and geometry at its delivered size. The
 original picture remains unchanged; `extra.transport_source_picture` names
-it. Look pictures retain their native-detail redraw recipe. Other resized
-pictures use `transport_snapshot` and subsequent zooms crop that snapshot.
-
-## Layers
-
-A script leaves layers on sections with `job.add_layer`
-(`help(langslice)`). The files go under `layers/`;
-nothing else of the job is written by it.
-`layers/layers.json` is the manifest of every layer ever made:
-`tool` (`script`), `next` (the number of the next layer file) and `layers`, each with `id`
-(`script/<number>`), `section`, `name`, `kind`, `frame`, `file` (relative to the
-job folder), `tool`, `call` (the call that made it) and `created`. The layers a
-section shows now are its `layers` in its `section.json` (the same fields, without
-`section`; the key is absent while a section has none).
-
-The files are `layers/<stem>_<NNNN>_<name>.<ext>` (NNNN the layer number, four digits):
-
-| Kind | File | Content |
-|---|---|---|
-| `points` | `.csv` | header `x,y,label,value` for `section_px`, `x_um,y_um,z_um,label,value` for `atlas_um`; `label` and `value` empty where absent |
-| `lines` | `.json` | `{"kind": "lines", "frame", "features": [...]}`; a feature is a GeoJSON `LineString`, or a `Polygon` (one ring, first point repeated) for a closed line, with `properties.label` when labelled |
-| `labels` | `.png` | 16-bit grey, the integer ids; `.npz` (`labels`, `uint32`) when an id is 65536 or more |
-| `scalar` | `.npz` | `values` (`float32`, 2-D) and `level` (the level drawn as an outline) |
-| `picture` | `.png` | the picture as given |
-
-Frames: `section_px` is `[x, y]` pixels of the section's image file (pixel
-centres at integers, `(0, 0)` the centre of the first pixel; a raster covers
-the whole file whatever its size, in the file's orientation: not turned or
-flipped); `atlas_um` is `[x, y, z]` in BrainGlobe
-micrometres in the atlas's axis order (the convention above). `export_maps`
-copies the layers the sections show to `exports/layers/` with a
-`layers.json` listing them (`file` the name inside that folder).
+it. Look pictures keep their recipe; other resized pictures get a
+`transport_snapshot` one.
 
 ## Section images (`sections/<stem>/images/<name>.png`)
 

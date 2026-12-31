@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, cast
 
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.frame import Frame
-from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
+from langslice.core.pictures.requests import OverlayRequest
 from langslice.core.pictures.review_boxes import Box, ReviewBoxes
 from langslice.job.looking.look import (
     Looked,
@@ -91,8 +91,8 @@ def _outlined(
 ) -> _Picture:
     record = state.by_id(section)
     assert record is not None
-    request = Look(mode="overlay", sections=(section,), long_edge=long_edge)
-    picture = looks.look(workspace, state, request, store=job.deformations)[0]
+    request = OverlayRequest(section=section, long_edge=long_edge)
+    picture = looks.look(workspace, state, request, store=job.deformations)
     width, height = cast("list[int]", (picture.recipe or {})["shown"])
     boxes = [(f"#{c.id}", _corners(c.box)) for c in marked]
     pixels = ReviewBoxes(tuple(boxes)).paint(picture.image, Frame((width, height)))
@@ -106,13 +106,13 @@ def _saved(
     rows: list[ReviewRow],
     pictures: list[_Picture],
 ) -> Reviewed:
-    kept, rest = cast("tuple[list[_Picture], list[_Picture]]", split_shown(job, pictures))
+    kept, rest = split_shown(job, pictures)
     looks_kept = [p.picture for p in kept]
     entries = save_pictures(job, workspace, REVIEW_TOOL, looks_kept, {})
     numbers: dict[str, tuple[int, list[int]]] = {}
     for item, entry in zip(kept, entries, strict=True):
         for comment_id, pixels in item.boxes.items():
-            numbers[comment_id] = (cast("int", entry["id"]), pixels)
+            numbers[comment_id] = (entry.number, pixels)
     numbered_rows = [_numbered(row, numbers.get(row.id)) for row in rows]
     looked = Looked(
         pictures=[p.image for p in looks_kept],

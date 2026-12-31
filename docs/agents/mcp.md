@@ -1,7 +1,7 @@
 # The MCP server
 
 `langslice mcp` serves a registration agent the tools it reads with over MCP
-(stdio): `start_job`, `show_stack`, `look`, `zoom` and `status`
+(stdio): `start_job`, `show_stack`, `look` and `status`
 (`langslice.verbs.tools.SERVED`). None of them writes. The agent does every write
 in Python scripts on the library (`langslice.open_job(FOLDER)`,
 `job.section(name).placed_at(...)`, `langslice.register(...)`, `job.write(...)`,

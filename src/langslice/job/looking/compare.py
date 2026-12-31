@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, cast
 
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
-from langslice.core.pictures.options import Look
+from langslice.core.pictures.requests import OverlayRequest
 from langslice.core.refusal import RefusedError
 from langslice.job.folder.records import SNAPSHOT, review_dir
 from langslice.job.stack_files import stack_from_json, stack_to_json
@@ -166,8 +166,8 @@ def _pairs_folder(snapshot: Path) -> Path:
 
 def _drawn(job: Job, workspace: Workspace, state: Stack, section: str) -> Image.Image:
     """The ``look`` overlay of *section* under *state*, its caption cut off."""
-    request = Look(mode="overlay", sections=(section,))
-    picture = looks.look(workspace, state, request, store=job.deformations)[0]
+    request = OverlayRequest(section=section)
+    picture = looks.look(workspace, state, request, store=job.deformations)
     shown = (picture.recipe or {}).get("shown")
     if isinstance(shown, list | tuple) and len(shown) == 2:
         width, height = (int(v) for v in cast("list[int]", shown))
