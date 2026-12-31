@@ -13,19 +13,20 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from langslice.core.atlas.images import AUGMENTED_ATLAS, BORROWED_NISSL, NISSL, default_image
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.requests import BORDERS, MIN_RESOLUTION, available_atlas_channels
-from langslice.core.sections.cells import CellChannel
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import status_text
 from langslice.core.workspace import Workspace
-from langslice.job.folder.layout import JobLayout
 from langslice.job.review import read_comments, revised
 from langslice.job.settings.spec import JobSpec
+
+if TYPE_CHECKING:
+    from langslice.verbs.handle import JobHandle
 
 Channels = list[str] | dict[str, list[str]]
 
@@ -378,16 +379,11 @@ def _fits(spec: JobSpec) -> bool:
 
 @dataclass(frozen=True)
 class Brain:
-    """One brain of a launch: its name, the folder ``start_job`` names, its job and settings,
-    and the largest picture its door draws."""
+    """One brain of a launch: its name, the folder ``start_job`` names, its job and notes."""
 
     name: str
     start_folder: str
-    layout: JobLayout
-    spec: JobSpec
-    state: Stack
-    workspace: Workspace
-    max_resolution: int
+    handle: JobHandle
     notes: str = ""
 
 
@@ -405,8 +401,7 @@ def raw_channels(workspace: Workspace, state: Stack) -> Channels:
 
 
 def untouched(state: Stack) -> bool:
-    """Whether no section has been placed, aligned or marked and no run note added: the status
-    table would only repeat placeholder positions."""
+    """Whether no section has been placed, aligned or marked and no run note added."""
     return all(note.startswith("ingest:") for note in state.notes) and all(
         section.position_source == INITIAL
         and section.transform is None
@@ -416,32 +411,10 @@ def untouched(state: Stack) -> bool:
     )
 
 
-def _section_facts(spec: JobSpec, state: Stack) -> list[str]:
-    ordered = state.in_order()
-    initial = [s for s in ordered if s.position_source == INITIAL]
-    facts = [SET_POSITIONS]
-    if len(initial) == len(ordered):
-        facts = [ALL_INITIAL]
-    elif initial:
-        facts = [INITIAL_POSITIONS.format(initial=len(initial), count=len(ordered))]
-    damaged = [s.id for s in ordered if s.damaged]
-    if damaged:
-        facts.append(DAMAGED.format(sections=", ".join(damaged)))
-    noted = [s.id for s in ordered if s.id in (spec.inputs.damaged or {})]
-    if noted:
-        facts.append(NOTED.format(sections=", ".join(noted)))
-    return facts
-
-
-def _given_facts(spec: JobSpec) -> list[str]:
-    facts = [] if spec.has("position") else [POSITIONS_GIVEN]
-    if spec.has("transform"):
-        return facts
-    return [*facts, TRANSFORMS_GIVEN if spec.has("nonlinear") else ORIENTATION_GIVEN]
-
-
-def _stack_facts(brain: Brain) -> list[str]:
-    spec, state, workspace = brain.spec, brain.state, brain.workspace
+def _facts(brain: Brain) -> list[str]:
+    """The run facts of one brain: its stack, its sections, what was given, its images."""
+    job, workspace = brain.handle.job, brain.handle.workspace
+    spec, state = job.spec, job.state
     low, high = workspace.position_range
     low_end, high_end = workspace.axis_ends
     axis = PLANE_AXIS_LABEL.get(state.plane, "AP")
@@ -457,69 +430,68 @@ def _stack_facts(brain: Brain) -> list[str]:
         pitch, yaw = state.stack_angles
         words = STACK_ANGLES if spec.inputs.angles is not None else STARTING_ANGLES
         facts.append(words.format(pitch=pitch, yaw=yaw))
-    facts += _section_facts(spec, state) + _given_facts(spec)
-    if spec.has("transform"):
+    ordered = state.in_order()
+    initial = [s for s in ordered if s.position_source == INITIAL]
+    if len(initial) == len(ordered):
+        facts.append(ALL_INITIAL)
+    elif initial:
+        facts.append(INITIAL_POSITIONS.format(initial=len(initial), count=len(ordered)))
+    else:
+        facts.append(SET_POSITIONS)
+    if damaged := [s.id for s in ordered if s.damaged]:
+        facts.append(DAMAGED.format(sections=", ".join(damaged)))
+    if noted := [s.id for s in ordered if s.id in (spec.inputs.damaged or {})]:
+        facts.append(NOTED.format(sections=", ".join(noted)))
+    if not spec.has("position"):
+        facts.append(POSITIONS_GIVEN)
+    if not spec.has("transform"):
+        facts.append(TRANSFORMS_GIVEN if spec.has("nonlinear") else ORIENTATION_GIVEN)
+    else:
         facts.append(CANVAS)
-    return facts + [f"- {fact.strip()}" for fact in spec.facts if fact.strip()]
-
-
-def _cell_facts(channels: Sequence[CellChannel]) -> list[str]:
-    if not channels:
-        return []
-    named = "; ".join(
-        f"`{channel.name}`" + (f" ({channel.marker})" if channel.marker else "")
-        for channel in channels
-    )
-    return [CELLS.format(named=named)]
-
-
-def _image_facts(brain: Brain) -> list[str]:
-    """The raw channels, the section images, the user's cell maps, the atlas images and the
-    picture size."""
-    channels = raw_channels(brain.workspace, brain.state)
-    facts: list[str] = []
+    facts += [f"- {fact.strip()}" for fact in spec.facts if fact.strip()]
+    channels = raw_channels(workspace, state)
     if isinstance(channels, list) and channels:
         facts.append(CHANNELS_SHARED.format(names=", ".join(channels)))
     elif isinstance(channels, dict) and channels:
         listed = "; ".join(f"{name}: {', '.join(names)}" for name, names in channels.items())
         facts.append(CHANNELS_PER_SECTION.format(names=listed))
     facts.append(PREPROCESSED_FACT)
-    facts += _cell_facts(brain.spec.image_settings().cell_channels)
-    atlas_channels = available_atlas_channels(brain.workspace)
-    images = [name for name in atlas_channels if name not in (BORDERS, NISSL)]
-    if images:
+    if cells := spec.image_settings().cell_channels:
+        named = "; ".join(f"`{c.name}`" + (f" ({c.marker})" if c.marker else "") for c in cells)
+        facts.append(CELLS.format(named=named))
+    atlas_channels = available_atlas_channels(workspace)
+    if images := [name for name in atlas_channels if name not in (BORDERS, NISSL)]:
         line = ATLAS_IMAGES.format(images=", ".join(images))
-        nissl = default_image(cast("object", brain.workspace.atlas))
-        if nissl:
+        if nissl := default_image(cast("object", workspace.atlas)):
             line += DEFAULT_NISSL.format(nissl=NISSL, image=nissl)
         facts.append(line)
-    facts.append(PICTURE_SIZE.format(low=MIN_RESOLUTION, high=brain.max_resolution))
+    facts.append(PICTURE_SIZE.format(low=MIN_RESOLUTION, high=brain.handle.run.max_view_edge))
     if BORROWED_NISSL in atlas_channels:
         facts.append(BORROWED.format(borrowed=BORROWED_NISSL, atlas=AUGMENTED_ATLAS))
     return facts
+
+
+def _opening(brain: Brain, words: str, **more: str) -> str:
+    state = brain.handle.job.state
+    return words.format(
+        count=len(state.slices),
+        plane=state.plane,
+        atlas=state.atlas,
+        species=brain.handle.workspace.species,
+        **more,
+    )
 
 
 def statement(brains: Sequence[Brain]) -> str:
     """The job statement of a run over one brain or several: what to do and how (from the first
     brain's settings: a project asks every brain for the same steps), the facts every brain
     shares, once, then each brain's own."""
-    first = brains[0]
-    each = [_stack_facts(brain) + _image_facts(brain) for brain in brains]
+    spec = brains[0].handle.job.spec
+    each = [_facts(brain) for brain in brains]
     shared = [line for line in each[0] if all(line in held for held in each)]
     several = len(brains) > 1
-    if several:
-        opening = SEVERAL_BRAINS.format(
-            count=len(brains), names=", ".join(brain.name for brain in brains)
-        )
-    else:
-        opening = ONE_BRAIN.format(
-            count=len(first.state.slices),
-            plane=first.state.plane,
-            atlas=first.state.atlas,
-            species=first.workspace.species,
-        )
-    spec = first.spec
-    jobs = [
+    names = ", ".join(brain.name for brain in brains)
+    asked = [
         words
         for task, words in (
             ("position", JOB_POSITIONS_AND_ANGLES),
@@ -530,10 +502,12 @@ def statement(brains: Sequence[Brain]) -> str:
     ]
     parts = [
         STATEMENT.format(
-            opening=opening,
+            opening=SEVERAL_BRAINS.format(count=len(brains), names=names)
+            if several
+            else _opening(brains[0], ONE_BRAIN),
             goal=GOAL,
             each=FOR_EACH_BRAIN if several else "",
-            job="; ".join(jobs) or JOB_REVIEW,
+            job="; ".join(asked) or JOB_REVIEW,
             method="\n".join(text for text, stands in PRINCIPLES if stands(spec)),
             of_every=OF_EVERY_BRAIN if several else "",
             facts="\n".join(shared),
@@ -542,23 +516,14 @@ def statement(brains: Sequence[Brain]) -> str:
     if several:
         for brain, shown in zip(brains, each, strict=True):
             own = "".join(f"\n{line}" for line in shown if line not in shared)
-            parts.append(
-                BRAIN_FACTS.format(
-                    name=brain.name,
-                    count=len(brain.state.slices),
-                    plane=brain.state.plane,
-                    atlas=brain.state.atlas,
-                    species=brain.workspace.species,
-                    own=own,
-                )
-            )
+            parts.append(_opening(brain, BRAIN_FACTS, name=brain.name, own=own))
     return "\n\n".join(parts)
 
 
 def folder_slots(own: str | Path, brain: str | Path) -> dict[str, str]:
     """The path slots of the paragraph on scripts: ``brain`` a brain's job folder, its
-    ``brain_card`` and ``engines_doc``, and the agent's own folder's ``scripts``, ``scratch``
-    and ``card``."""
+    ``brain_card`` and ``engines_doc``, and the agent's own ``scripts``, ``scratch`` and
+    ``card``."""
     folder = Path(own)
     return {
         "brain": str(brain),
@@ -590,17 +555,6 @@ def scripting(*, several: bool, library: bool = False) -> str:
     )
 
 
-def review_lines(name: str, layout: JobLayout, state: Stack) -> list[str]:
-    """The line on brain *name*'s review comments still open; none without one."""
-    still_open = [c for c in read_comments(layout) if not revised(c, state)]
-    if not still_open:
-        return []
-    sections = list(dict.fromkeys(c.section for c in still_open))
-    count = "a comment" if len(still_open) == 1 else f"{len(still_open)} comments"
-    named = ", ".join(sections) if len(sections) <= 3 else f"{len(sections)} sections"
-    return [REVIEW_OPEN.format(name=name, comments=count, sections=named)]
-
-
 def launch_text(
     brains: Sequence[Brain],
     *,
@@ -619,14 +573,20 @@ def launch_text(
         role = ONE_ROLE.format(name=brains[0].name, folder=brains[0].start_folder)
     lines = [role, "", statement(brains), ""]
     for brain in brains:
+        job = brain.handle.job
         lines.append(OPENING_BRAIN.format(name=brain.name))
         if brain.notes.strip():
             lines.append(BRAIN_NOTES.format(name=brain.name, notes=brain.notes))
-        lines += review_lines(brain.name, brain.layout, brain.state)
-        if not untouched(brain.state):
-            recent = [f"- {note}" for note in brain.state.notes[-RECENT_NOTES:]]
+        still_open = [c for c in read_comments(job.layout) if not revised(c, job.state)]
+        if still_open:
+            sections = list(dict.fromkeys(c.section for c in still_open))
+            count = "a comment" if len(still_open) == 1 else f"{len(still_open)} comments"
+            named = ", ".join(sections) if len(sections) <= 3 else f"{len(sections)} sections"
+            lines.append(REVIEW_OPEN.format(name=brain.name, comments=count, sections=named))
+        if not untouched(job.state):
+            recent = [f"- {note}" for note in job.state.notes[-RECENT_NOTES:]]
             table = STATUS_TABLE.format(
-                table=status_text(brain.state), notes="\n".join(recent) or NO_RUN_NOTES
+                table=status_text(job.state), notes="\n".join(recent) or NO_RUN_NOTES
             )
             lines += [BRAIN_STATUS.format(name=brain.name), table, ""]
     lines += [MCP_SERVED.format(served=f"{', '.join(served[:-1])} and {served[-1]}"), "", scripts]

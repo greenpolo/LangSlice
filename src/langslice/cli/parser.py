@@ -1,81 +1,126 @@
-"""The ``langslice`` command, one module per command group."""
+"""The ``langslice`` command: ``version``, ``job``, ``project``, ``gui``, ``window``, ``mcp`` and
+``session-end``."""
 
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
+from pathlib import Path
+from typing import cast
 
 import langslice
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from langslice.cli.gui import add_gui_parser
     from langslice.cli.job.calls import add_job_parser
-    from langslice.cli.mcp import add_mcp_parser
     from langslice.cli.project import add_project_parser
-    from langslice.cli.transcripts import (
-        add_parser as add_session_end_parser,
-    )
-    from langslice.cli.window import add_window_parser
+    from langslice.cli.transcripts import add_parser as add_session_end_parser
+    from langslice.gui.window import TABS
 
     parser = argparse.ArgumentParser(
-        prog="langslice",
-        description="Register histology sections to BrainGlobe atlases",
+        prog="langslice", description="Register histology sections to BrainGlobe atlases"
     )
-    subparsers = parser.add_subparsers(dest="command")
-
-    subparsers.add_parser("version", help="Print version info")
-
-    add_job_parser(subparsers)
-
-    add_project_parser(subparsers)
-
-    add_gui_parser(subparsers)
-
-    add_window_parser(subparsers)
-
-    add_mcp_parser(subparsers)
-
-    add_session_end_parser(subparsers)
-
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("version", help="Print version info")
+    add_job_parser(commands)
+    add_project_parser(commands)
+    gui = commands.add_parser(
+        "gui",
+        help="Open the LangSlice window: projects, their setup, and the agent viewer",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    gui.add_argument(
+        "folders",
+        nargs="*",
+        metavar="FOLDER",
+        help="Project folders, or job folders (or image folders with a langslice/ "
+        "job folder), to show besides the recent projects and jobs",
+    )
+    gui.add_argument("--port", type=int, default=0, help="Serve on this local port (0: any)")
+    gui.add_argument(
+        "--no-window",
+        action="store_true",
+        help="Do not open a window; print the address and keep serving",
+    )
+    gui.add_argument(
+        "--tab",
+        choices=TABS,
+        default=None,
+        help="The tab the window opens on (default: the first project's Start "
+        "page, else the first job's viewer, else the Projects page)",
+    )
+    commands.add_parser(
+        "window", help="What the LangSlice window shows now, JSON on stdout (for a coding agent)"
+    )
+    mcp = commands.add_parser(
+        "mcp",
+        help="Serve the registration tools over MCP (stdio) to an AI app: Claude Code, "
+        "Codex or Antigravity",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    mcp.add_argument(
+        "--harness",
+        default="",
+        help="The host that starts this server, when it needs pictures of its own "
+        "(antigravity: smaller JPEGs and a picture budget)",
+    )
+    add_session_end_parser(commands)
     return parser
 
 
+def run_gui(args: argparse.Namespace) -> None:
+    from langslice.gui import serve
+    from langslice.job.folder.layout import JOB_DIRNAME, JOB_FILE
+    from langslice.job.project import project_file
+
+    folders: list[Path] = []
+    projects: list[Path] = []
+    for given in cast("list[str]", args.folders):
+        folder = Path(given).expanduser().resolve()
+        if project_file(folder).exists():
+            projects.append(folder)
+            continue
+        if not (folder / JOB_FILE).exists() and (folder / JOB_DIRNAME / JOB_FILE).exists():
+            folder = folder / JOB_DIRNAME
+        folders.append(folder)
+    tab = cast("str | None", args.tab)
+    serve(folders, projects=projects, port=args.port, window=not args.no_window, tab=tab)
+
+
 def main(argv: list[str] | None = None) -> int | None:
-    """Run one ``langslice`` command; ``job`` returns its exit code (a script's own under
-    ``python``)."""
+    """Run one ``langslice`` command; ``job``, ``project`` and ``window`` return their exit code
+    (a script's own under ``job FOLDER python``)."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    match cast("str | None", args.command):
+        case "version":
+            print(f"langslice {langslice.__version__}")
+        case "gui":
+            run_gui(args)
+        case "job":
+            from langslice.cli.job.calls import run
 
-    command = args.command
+            return run(args)
+        case "project":
+            from langslice.cli.project import run
 
-    if command == "version":
-        print(f"langslice {langslice.__version__}")
-    elif command == "gui":
-        from langslice.cli.gui import run_gui
+            return run(args)
+        case "window":
+            from langslice.cli.job.envelope import Ok, emit
+            from langslice.cli.project import shown
 
-        run_gui(args)
-    elif command == "job":
-        from langslice.cli.job.calls import run as run_job
+            logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+            return emit(Ok(result=shown()))
+        case "mcp":
+            from langslice.mcp.server import serve
 
-        return run_job(args)
-    elif command == "project":
-        from langslice.cli.project import run as run_project
+            serve(harness=cast("str", args.harness))
+        case "session-end":
+            from langslice.cli.transcripts import run
 
-        return run_project(args)
-    elif command == "window":
-        from langslice.cli.window import run as run_window
-
-        return run_window(args)
-    elif command == "mcp":
-        from langslice.cli.mcp import run_mcp
-
-        run_mcp(args)
-    elif command == "session-end":
-        from langslice.cli.transcripts import run as run_session_end
-
-        run_session_end(args)
-    else:
-        parser.print_help()
-        sys.exit(1)
+            run(args)
+        case _:
+            parser.print_help()
+            sys.exit(1)
     return None
