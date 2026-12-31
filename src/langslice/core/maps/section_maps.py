@@ -6,7 +6,7 @@ import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
@@ -50,22 +50,30 @@ def rowcol(matrix: np.ndarray) -> np.ndarray:
     return SWAP @ np.asarray(matrix, dtype=np.float64) @ SWAP
 
 
+GridSpace = Literal["stored", "oriented"]
+"""A section's pixels as its file stores them, or turned and flipped as the renders are."""
+
+Calibration = Literal["file", "host", "uncalibrated"]
+"""Where a section's pixel size comes from: its file's tags, the host's settings, or neither
+(the section's width mapped onto the atlas plane's)."""
+
+
 def section_grid(
     size: tuple[int, int],
     fixed_size: tuple[int, int],
     rotation_deg: int,
     flip: bool,
     *,
-    oriented: bool,
+    space: GridSpace,
     spacing_mm: float,
 ) -> Image:
     """A grid of a section's pixels, *size* ``(width, height)``, placed in the
     section's millimetres: the fixed image grid of *fixed_size*'s pixel ``i`` at ``i *
-    spacing_mm``. The section as stored (*oriented* False) or turned and flipped
-    as the renders are (True), resized either way to the whole section.
+    spacing_mm``. The section as stored or turned and flipped as the renders are (*space*),
+    resized either way to the whole section.
     """
     width, height = int(size[0]), int(size[1])
-    if oriented:
+    if space == "oriented":
         to_fit = pixel_center_map((width, height), fixed_size)
     else:
         on_turned = turned((width, height), rotation_deg)
@@ -142,7 +150,7 @@ class SectionFrame:
     render_size: tuple[int, int]
     render_um_per_px: float
     file_um_per_px: float
-    calibration_source: str
+    calibration_source: Calibration
     placement: Placement
     rotation_deg: int
     flip: bool
@@ -160,7 +168,7 @@ class SectionFrame:
             self.fixed_size,
             self.rotation_deg,
             self.flip,
-            oriented=oriented,
+            space="oriented" if oriented else "stored",
             spacing_mm=self.spacing_mm,
         )
 
@@ -358,15 +366,18 @@ def _section_frame(state: Stack, workspace: Workspace, record: SectionRecord) ->
     sizes = render_sizes(workspace, record.id)
     file_size, working, factor = sizes.file_size, sizes.working_size, sizes.working_factor
     unturned_render, render_scale = sizes.unturned_render, sizes.render_scale
-    file_um, source = workspace.calibration(record.id)
+    file_um, given = workspace.calibration(record.id)
+    source: Calibration
     if file_um is not None:
         render_um = float(file_um) * render_scale
+        source = "host" if given == "host" else "file"
     else:
         from langslice.core.geometry.calibration import calibrate
 
         working_frame = render_slice(workspace, record, long_edge=PREVIEW_LONG_EDGE)
-        render_um, source = calibrate(state, workspace, record, working_frame)
+        render_um, _uncalibrated = calibrate(state, workspace, record, working_frame)
         file_um = render_um / render_scale
+        source = "uncalibrated"
     if not np.isfinite(render_um) or render_um <= 0:
         raise ValueError(f"{record.id}: the pixel size must be finite and positive")
     rotation = int(record.rotation_deg)
@@ -399,7 +410,7 @@ def _section_frame(state: Stack, workspace: Workspace, record: SectionRecord) ->
         render_size=render_size,
         render_um_per_px=float(render_um),
         file_um_per_px=float(file_um),
-        calibration_source=str(source or ""),
+        calibration_source=source,
         placement=Placement.from_plane_to_pixels(
             plane,
             SlicePlane(position, record.pitch_deg, record.yaw_deg),

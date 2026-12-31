@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import PIL.Image
@@ -361,7 +361,7 @@ class Section:
             self.fixed_size,
             int(record.rotation_deg),
             bool(record.flip),
-            oriented=bool(oriented),
+            space="oriented" if oriented else "stored",
             spacing_mm=self.spacing_mm,
         )
         return placed.with_array(array)
@@ -444,7 +444,7 @@ class Section:
             fixed_size,
             rotation,
             bool(record.flip),
-            oriented=frame == CoordinateSpace.ORIENTED,
+            space="oriented" if frame == CoordinateSpace.ORIENTED else "stored",
             spacing_mm=step,
         )
 
@@ -559,7 +559,7 @@ class Section:
         self,
         matrix: Any = None,
         *,
-        warp: str = "applied",
+        warp: Literal["applied", "linear"] = "applied",
         stride: int = 1,
     ) -> np.ndarray:
         """``(H', W', 2)``: the native atlas pixel ``[x, y]`` of the section's plane under each
@@ -871,7 +871,7 @@ class Section:
         native_xy: Any,
         *,
         note: str = "",
-        initial_transform: str = "linear",
+        initial_transform: Literal["linear", "current"] = "linear",
         digest: str | None = None,
         position_mm: float | None = None,
         angles: Sequence[float] | None = None,

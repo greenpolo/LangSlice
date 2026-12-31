@@ -7,11 +7,14 @@ import math
 import operator
 from dataclasses import dataclass
 from itertools import product
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
 from numpy.lib.mixins import NDArrayOperatorsMixin
+
+Order = Literal[0, 1]
+"""How an image is read between its pixels: 0 the nearest pixel (labels kept exactly), 1 linear."""
 
 
 @dataclass(frozen=True)
@@ -256,7 +259,9 @@ class Image(NDArrayOperatorsMixin):
             inside = within if inside is None else inside & within
         return np.asarray(inside)
 
-    def values(self, index: npt.ArrayLike, *, order: int = 1, fill: Any = 0.0) -> np.ndarray:
+    def values(
+        self, index: npt.ArrayLike, *, order: Order = 1, fill: float | None = 0.0
+    ) -> np.ndarray:
         """The pixels at a continuous index ``(..., d)``, ``(..., *components)``.
 
         *order* 0 is the nearest pixel (``rint``), gathered as stored: label
@@ -287,7 +292,7 @@ class Image(NDArrayOperatorsMixin):
             return self.array.reshape(-1, width).take(position, axis=0)
         return self.array[np.unravel_index(position, self.shape)].reshape(-1, width)
 
-    def _nearest_values(self, held: np.ndarray, fill: Any) -> np.ndarray:
+    def _nearest_values(self, held: np.ndarray, fill: float | None) -> np.ndarray:
         """:meth:`values` of order 0."""
         position: np.ndarray | int = 0
         outside: np.ndarray | None = None
@@ -305,7 +310,7 @@ class Image(NDArrayOperatorsMixin):
             gathered[outside] = fill
         return gathered
 
-    def _linear_values(self, held: np.ndarray, fill: Any) -> np.ndarray:
+    def _linear_values(self, held: np.ndarray, fill: float | None) -> np.ndarray:
         """:meth:`values` of order 1: each corner's pixels weighted by the product of the axes'
         weights, added in the corners' order (the pixel at the lower edge for an axis one
         pixel long)."""
@@ -357,7 +362,9 @@ class Image(NDArrayOperatorsMixin):
             np.multiply(value[:, column], weight, out=value[:, column])
         return value
 
-    def values_at(self, points: npt.ArrayLike, *, order: int = 1, fill: Any = 0.0) -> np.ndarray:
+    def values_at(
+        self, points: npt.ArrayLike, *, order: Order = 1, fill: float | None = 0.0
+    ) -> np.ndarray:
         """:meth:`values` at physical points ``(..., D)``."""
         return self.values(self.physical_to_index(points), order=order, fill=fill)
 
