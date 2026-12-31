@@ -4,7 +4,7 @@ import contextlib
 import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, cast
+from typing import Literal, Protocol
 
 from brainglobe_space import AnatomicalSpace
 
@@ -14,21 +14,16 @@ PLANES: tuple[Plane, ...] = ("coronal", "sagittal", "horizontal")
 
 
 def shown_transposed(plane: Plane) -> bool:
-    """Tell whether a plane is shown with its two in-plane atlas axes exchanged.
-
-    A plane cut flat off the volume has the lower atlas axis down its rows:
-    a coronal plane shows dorsal up and a horizontal plane nose up, each with
-    the midline down the picture. A sagittal plane would stand on its nose,
-    so its axes are exchanged and it lies with the anterior-posterior axis
-    across. True for a sagittal plane.
-    """
+    """Whether a plane is shown with its in-plane atlas axes exchanged: a sagittal plane, which
+    would otherwise stand on its nose (coronal and horizontal planes show the midline down)."""
     return plane == "sagittal"
 
 
 def as_plane(text: str) -> Plane:
     """Return *text* as a cutting plane; ``ValueError`` names the three when it is none."""
-    if text in PLANES:
-        return cast("Plane", text)
+    for plane in PLANES:
+        if text == plane:
+            return plane
     raise ValueError(f"Unsupported plane {text!r}; expected one of {PLANES}")
 
 
@@ -73,14 +68,9 @@ _context_cache: weakref.WeakKeyDictionary[SpacedAtlas, AtlasSpaceContext] = (
 
 
 def atlas_space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
-    """The axes, shape and resolution of *atlas*, worked out once for an atlas object.
-
-    The shape is the template's, and a BrainGlobe atlas's template is a file opened at each
-    read, while one picture asks for the context some thirty times. The context is kept while
-    the atlas object lives; an object that cannot be a weak key is asked every time.
-    ``ValueError`` for an atlas that is not 3-D or whose anterior-posterior axis does not run
-    anterior to posterior.
-    """
+    """The axes, shape and resolution of *atlas*, kept while the atlas object lives (its template
+    is a file read at each access). ``ValueError`` for an atlas that is not 3-D or whose
+    anterior-posterior axis does not run anterior to posterior."""
     try:
         return _context_cache[atlas]
     except (KeyError, TypeError):
@@ -104,8 +94,7 @@ class AtlasFacts:
 def atlas_facts(atlas: SpacedAtlas) -> AtlasFacts:
     """*atlas*'s :class:`AtlasFacts`."""
     context = atlas_space_context(atlas)
-    metadata = getattr(atlas, "metadata", None)
-    version = metadata.get("version") if isinstance(metadata, dict) else None
+    version = getattr(atlas, "metadata", {}).get("version")
     return AtlasFacts(
         name=context.atlas_name,
         version=None if version is None else str(version),
@@ -126,8 +115,7 @@ def _space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
     ap_axis_index = space.get_axis_idx("sagittal")
     dv_axis_index = space.get_axis_idx("vertical")
     ml_axis_index = space.get_axis_idx("frontal")
-    ap_axis_letter = space.origin[ap_axis_index]
-    if ap_axis_letter != "a":
+    if space.origin_string[ap_axis_index] != "a":
         raise ValueError(
             f"Atlas '{atlas_name}' orientation '{space.origin_string}' is not supported. "
             + "LangSlice requires the AP axis to increase from anterior to posterior."
@@ -145,14 +133,9 @@ def _space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
 
 
 def slice_axis_index(context: AtlasSpaceContext, plane: Plane) -> int:
-    """Return the axis index normal to the given slicing plane."""
-    match plane:
-        case "coronal":
-            return context.ap_axis_index
-        case "sagittal":
-            return context.ml_axis_index
-        case "horizontal":
-            return context.dv_axis_index
+    """The index of the axis normal to *plane*."""
+    axes = {"coronal": context.ap_axis_index, "sagittal": context.ml_axis_index}
+    return axes.get(plane, context.dv_axis_index)
 
 
 AXIS_ENDS: dict[str, tuple[str, str]] = {
@@ -168,9 +151,5 @@ axis runs to."""
 
 
 def slice_axis_ends(context: AtlasSpaceContext, plane: Plane) -> tuple[str, str]:
-    """(low, high) anatomical ends of the axis normal to *plane*.
-
-    Positions are measured from index 0: the first name is what 0 mm sits at,
-    the second what positions increase toward.
-    """
-    return AXIS_ENDS[context.space.origin[slice_axis_index(context, plane)]]
+    """The anatomical end the axis normal to *plane* starts at (0 mm), then the one it runs to."""
+    return AXIS_ENDS[context.space.origin_string[slice_axis_index(context, plane)]]
