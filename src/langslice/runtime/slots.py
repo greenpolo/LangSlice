@@ -22,30 +22,29 @@ Resource = Literal["cpu", "gpu"]
 
 FOLDER_VARIABLE = "LANGSLICE_SLOTS_FOLDER"
 GPU_SLOTS_VARIABLE = "LANGSLICE_GPU_SLOTS"
-GIB_PER_GPU_FIT = 2.0
 GPU_DEVICE = "cuda"
 SLOT_POLL_S = 0.05
 OOM_RETRIES = 4
 OOM_WAIT_S = 5.0
+GPU_ALLOCATION_FAILURES = (
+    "out of memory",
+    "CUDNN_STATUS_INTERNAL_ERROR",
+    "CUBLAS_STATUS_ALLOC_FAILED",
+)
 
 Result = TypeVar("Result")
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class GpuMemory:
-    """What a process holds on the GPU while it fits, in GiB, and how a GPU turn waits for it.
+    """A GPU slot in GiB: a fit's batches (*fit_gib*) and what its process holds besides
+    (*process_gib*: CUDA, libraries, the atlas). Windows spills past the card into system memory
+    instead of failing, so batches leave *spare_gib* free (:func:`gpu_room`) and a GPU turn taken
+    while another process holds one waits, every *poll_s* for at most *wait_s*, for a slot's
+    memory."""
 
-    A fit's batches take up to *fit_gib* (:data:`GIB_PER_GPU_FIT`). The process holds *process_gib*
-    besides: CUDA's context and libraries and the atlas on the device (about 0.4 and 0.9 for a
-    sampler of the 25 um Allen template), so a GPU slot is the two together. Windows does not fail
-    an allocation past the card's memory: it moves the overflow into system memory, and the GPU
-    then waits on the PCIe bus while it shows full use. So a batch is sized to what the card has
-    free when it starts, less *spare_gib* left to the desktop and other programs
-    (:func:`gpu_room`), and a GPU turn taken while another process holds one waits until a slot's
-    memory is free, looking every *poll_s*, for at most *wait_s*.
-    """
-
-    fit_gib: float = GIB_PER_GPU_FIT
+    fit_gib: float = 2.0
     process_gib: float = 1.5
     spare_gib: float = 0.5
     poll_s: float = 0.5
@@ -54,22 +53,21 @@ class GpuMemory:
 
 GPU_MEMORY = GpuMemory()
 
-logger = logging.getLogger(__name__)
-
 _HELD: contextvars.ContextVar[frozenset[Resource]] = contextvars.ContextVar(
     "langslice_slots_held", default=frozenset()
 )
+_GRAPH_CAPTURE = threading.Lock()
 
 
 def folder() -> Path:
-    """The folder of the slots' lock files and lines."""
+    """The folder of the slots' lock files."""
     given = os.environ.get(FOLDER_VARIABLE, "").strip()
     return Path(given) if given else Path.home() / ".cache" / "langslice" / "slots"
 
 
 def gpu_slots() -> int:
     """The fits that may run on the GPU at once: ``LANGSLICE_GPU_SLOTS``, else the first GPU's
-    memory over a slot's (:class:`GpuMemory`), at least one."""
+    memory over a slot's, at least one."""
     given = os.environ.get(GPU_SLOTS_VARIABLE, "").strip()
     if given.isdigit() and int(given) > 0:
         return int(given)
@@ -91,11 +89,8 @@ def held() -> frozenset[Resource]:
 
 @contextlib.contextmanager
 def inside(resources: frozenset[Resource]) -> Generator[None, None, None]:
-    """Run as holding turns of *resources* that a caller took.
-
-    Work handed to a thread, a worker process or the engine service runs outside its caller's
-    context; this keeps nested work from waiting on itself.
-    """
+    """Run as holding the turns of *resources* a caller in another thread or process took, so
+    work handed on does not wait on itself."""
     token = _HELD.set(_HELD.get() | resources)
     try:
         yield
@@ -114,23 +109,32 @@ def _take(resource: Resource, slot: int) -> FileLock | None:
 
 @contextlib.contextmanager
 def turn(resource: Resource, n: int = 1) -> Generator[Turn, None, None]:
-    """Take *n* slots of *resource* while the block runs; yields the :class:`Turn`.
+    """Take *n* slots of *resource* (at most all it has) while the block runs.
 
-    The slots are taken whole, the taker holding the resource's line until it has them all; more
-    than the resource has takes every slot. A GPU turn then waits, still holding the line, until
-    the card has a slot's memory free for each slot taken, unless no other process holds a GPU
-    turn (:class:`GpuMemory`). A turn taken inside another of the same resource is the turn it is
-    in.
-    """
+    The taker holds the resource's line until it has them all; a GPU turn then waits for the
+    card's memory while another process holds a GPU turn (:class:`GpuMemory`). A turn inside
+    another of its resource takes nothing."""
     if resource in _HELD.get() or n <= 0:
         yield Turn()
         return
     started = time.perf_counter()
-    taken = _take_all(resource, n)
-    taken_turn = Turn(slots=len(taken), waited_s=time.perf_counter() - started)
+    total = cpu_cores() if resource == "cpu" else gpu_slots()
+    wanted = min(n, total)
+    folder().mkdir(parents=True, exist_ok=True)
+    taken: dict[int, FileLock] = {}
+    with FileLock(str(folder() / f"{resource}.line.lock"), thread_local=False):
+        while len(taken) < wanted:
+            for slot in set(range(total)) - set(taken):
+                lock = _take(resource, slot) if len(taken) < wanted else None
+                if lock is not None:
+                    taken[slot] = lock
+            if len(taken) < wanted:
+                time.sleep(SLOT_POLL_S)
+        if resource == "gpu":
+            _wait_for_memory(total, taken)
     token = _HELD.set(_HELD.get() | frozenset((resource,)))
     try:
-        yield taken_turn
+        yield Turn(slots=len(taken), waited_s=time.perf_counter() - started)
     finally:
         _HELD.reset(token)
         if resource == "gpu":
@@ -139,63 +143,30 @@ def turn(resource: Resource, n: int = 1) -> Generator[Turn, None, None]:
             lock.release()
 
 
-def _take_all(resource: Resource, n: int) -> dict[int, FileLock]:
-    """Take *n* slots of *resource* (at most all it has), holding its line until they are taken
-    and, for the GPU, their memory is free."""
-    total = cpu_cores() if resource == "cpu" else gpu_slots()
-    wanted = max(1, min(n, total))
-    folder().mkdir(parents=True, exist_ok=True)
-    taken: dict[int, FileLock] = {}
-    with FileLock(str(folder() / f"{resource}.line.lock"), thread_local=False):
-        while True:
-            for slot in range(total):
-                if len(taken) == wanted:
-                    break
-                if slot not in taken and (lock := _take(resource, slot)) is not None:
-                    taken[slot] = lock
-            if len(taken) == wanted:
-                break
-            time.sleep(SLOT_POLL_S)
-        if resource == "gpu":
-            _wait_for_memory(total, taken, wanted)
-    return taken
-
-
-def _others_hold_gpu(total: int, taken: dict[int, FileLock]) -> bool:
-    for slot in range(total):
-        if slot in taken:
-            continue
-        lock = _take("gpu", slot)
-        if lock is None:
-            return True
-        lock.release()
-    return False
-
-
-def _wait_for_memory(total: int, taken: dict[int, FileLock], wanted: int) -> None:
-    """Wait until the card has *wanted* slots' memory free, while another process holds a turn."""
-    need = (GPU_MEMORY.fit_gib * wanted + GPU_MEMORY.process_gib) * GIB
+def _wait_for_memory(total: int, taken: dict[int, FileLock]) -> None:
+    """Wait until the card has the slots' memory free, while another process holds a GPU turn."""
+    need = (GPU_MEMORY.fit_gib * len(taken) + GPU_MEMORY.process_gib) * GIB
     deadline = time.monotonic() + GPU_MEMORY.wait_s
     told = False
     while time.monotonic() < deadline:
         room = gpu_room()
-        if room is None or room >= need or not _others_hold_gpu(total, taken):
+        others = [slot for slot in range(total) if slot not in taken]
+        free = [lock for slot in others if (lock := _take("gpu", slot)) is not None]
+        for lock in free:
+            lock.release()
+        if room is None or room >= need or len(free) == len(others):
             return
         if not told:
             logger.warning(
-                "waiting for GPU memory: %.1f GB free, a fit takes %.1f GB, and other LangSlice "
-                "processes hold the rest",
-                room / GIB,
-                need / GIB,
+                "waiting for GPU memory: %.1f GB free, a fit takes %.1f GB", room / GIB, need / GIB
             )
             told = True
         time.sleep(GPU_MEMORY.poll_s)
 
 
 def gpu_room(device: object = GPU_DEVICE) -> int | None:
-    """The bytes this process can still take on *device*'s GPU without passing the card's memory:
-    what the driver counts free, every process's use taken out, plus what this process's PyTorch
-    keeps cached, less :class:`GpuMemory`'s spare; None off a GPU or before torch is imported."""
+    """The bytes this process can still take on *device*'s GPU: the driver's free memory plus
+    PyTorch's cache, less the spare; None off a GPU or before torch is imported."""
     torch = sys.modules.get("torch")
     if torch is None or not on_gpu(device):
         return None
@@ -209,30 +180,18 @@ def gpu_room(device: object = GPU_DEVICE) -> int | None:
     return max(0, int(free + cached - GPU_MEMORY.spare_gib * GIB))
 
 
-_GRAPH_CAPTURE = threading.Lock()
-
-
 @contextlib.contextmanager
 def capturing_graph() -> Generator[None, None, None]:
-    """Hold while this thread captures a CUDA graph.
-
-    Freeing GPU memory waits on the whole GPU, and a stream another thread is capturing cannot be
-    waited on: the free fails and the capture is lost. :func:`release_cached_gpu_memory` waits
-    for a capture to end, and a capture for a release; :func:`making_fft_plans` likewise.
-    """
+    """Hold while this thread captures a CUDA graph: freeing GPU memory or making a cuFFT plan
+    in another thread meanwhile fails the capture (:func:`making_fft_plans`)."""
     with _GRAPH_CAPTURE:
         yield
 
 
 @contextlib.contextmanager
 def making_fft_plans(device: object = GPU_DEVICE) -> Generator[None, None, None]:
-    """Hold while this thread runs an FFT of a size *device* (a GPU) may not have run before.
-
-    cuFFT makes a plan at the first FFT of each size and keeps it for the process. Making one
-    while another thread captures a CUDA graph fails (``CUFFT_INTERNAL_ERROR``) and the capture
-    is lost with it, so this waits for a capture to end, and a capture for this
-    (:func:`capturing_graph`). On the CPU there is nothing to wait for.
-    """
+    """Hold while this thread runs an FFT of a size *device* may not have planned yet (cuFFT
+    plans at the first FFT of each size); nothing to wait for on the CPU."""
     if not on_gpu(device):
         yield
         return
@@ -241,12 +200,8 @@ def making_fft_plans(device: object = GPU_DEVICE) -> Generator[None, None, None]
 
 
 def release_cached_gpu_memory() -> None:
-    """Hand this process's cached, unused GPU memory back to the driver.
-
-    PyTorch keeps what a fit freed so the next one starts quickly, and keeps it while the process
-    idles, so other processes see the GPU full at 0% use. Does nothing before torch or CUDA is in
-    use here, and waits for a graph another thread is capturing (:func:`capturing_graph`).
-    """
+    """Hand this process's cached, unused GPU memory back to the driver, so other processes do
+    not see the GPU full while it idles; nothing before torch or CUDA is in use."""
     torch = sys.modules.get("torch")
     if torch is None:
         return
@@ -263,11 +218,8 @@ def on_gpu(device: object) -> bool:
 
 @contextlib.contextmanager
 def gpu_turn(device: object) -> Generator[Turn, None, None]:
-    """Take a slot of the GPU for work on *device*; work on the CPU takes none.
-
-    ``langslice.gpu_turn``: a script wraps its own torch work in it. It is :func:`turn` of the
-    GPU, so a script that holds one and calls an engine takes no second slot.
-    """
+    """``langslice.gpu_turn``: a slot of the GPU for a script's own torch work on *device* (none
+    on the CPU); an engine called inside takes no second slot."""
     if not on_gpu(device):
         yield Turn()
         return
@@ -275,33 +227,23 @@ def gpu_turn(device: object) -> Generator[Turn, None, None]:
         yield taken
 
 
-GPU_ALLOCATION_FAILURES = (
-    "CUDNN_STATUS_INTERNAL_ERROR",
-    "CUBLAS_STATUS_ALLOC_FAILED",
-)
-
-
-def out_of_memory(exc: BaseException) -> bool:
-    """Whether an error is the GPU running out of memory (torch's, CUDA's, cuDNN's, cuBLAS's)."""
-    text = str(exc)
-    if type(exc).__name__ == "OutOfMemoryError" or "out of memory" in text:
-        return True
-    return any(failure in text for failure in GPU_ALLOCATION_FAILURES)
+def out_of_memory(error: BaseException) -> bool:
+    """Whether *error* is the GPU running out of memory (torch's, CUDA's, cuDNN's, cuBLAS's)."""
+    text = str(error)
+    named = type(error).__name__ == "OutOfMemoryError"
+    return named or any(failure in text for failure in GPU_ALLOCATION_FAILURES)
 
 
 def retried_on_oom(call: Callable[[], Result], *, gpu: bool) -> tuple[Result, int]:
-    """Run *call*, again while the GPU is out of memory; returns its value and the reruns.
-
-    A process outside the queue can fill the GPU while a fit holds its slot; the fit then runs
-    again, up to :data:`OOM_RETRIES` times, waiting :data:`OOM_WAIT_S` times the attempt, with
-    torch's cache emptied first. Any other failure, and any failure off the GPU, is raised.
-    """
+    """*call*'s value and its reruns: on the GPU, it runs again while out of memory (another
+    process filled it), up to :data:`OOM_RETRIES` times, waiting :data:`OOM_WAIT_S` times the
+    attempt with torch's cache emptied; any other failure is raised."""
     attempt = 0
     while True:
         try:
             return call(), attempt
-        except Exception as exc:
-            if not gpu or attempt == OOM_RETRIES or not out_of_memory(exc):
+        except Exception as error:
+            if not gpu or attempt == OOM_RETRIES or not out_of_memory(error):
                 raise
             release_cached_gpu_memory()
             attempt += 1

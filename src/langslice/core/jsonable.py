@@ -13,41 +13,27 @@ JsonObject: TypeAlias = Mapping[str, Json]
 
 
 def empty_object() -> JsonObject:
-    """Return a new empty JSON object (a dataclass field's default)."""
+    """A new empty JSON object (a dataclass field's default)."""
     return {}
 
 
 @overload
-def to_jsonable(value: Mapping[str, Json], *, strict: bool = False) -> dict[str, JsonValue]: ...
+def to_jsonable(value: Mapping[str, Json]) -> dict[str, JsonValue]: ...
 @overload
-def to_jsonable(value: object, *, strict: bool = False) -> JsonValue: ...
-def to_jsonable(value: object, *, strict: bool = False) -> JsonValue:
-    """Return *value* as JSON values.
-
-    Mappings become dicts with text keys, lists and tuples become lists,
-    a numpy number its Python number and a numpy array nested lists.
-
-    With *strict*, a value JSON cannot hold (a set is one) raises ``TypeError``.
-    Without it a set becomes a list sorted by each item's text, and anything
-    else its text.
-    """
+def to_jsonable(value: object) -> JsonValue: ...
+def to_jsonable(value: object) -> JsonValue:
+    """*value* as JSON values: mappings as dicts with text keys, lists and tuples as lists, numpy
+    numbers and arrays as Python numbers and nested lists, a set as a list sorted by text, and
+    anything else as its text."""
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
-    if isinstance(value, np.generic):
-        number = cast("object", value.item())
-        return to_jsonable(number, strict=strict)
-    if isinstance(value, np.ndarray):
-        nested = cast("object", value.tolist())
-        return to_jsonable(nested, strict=strict)
+    if isinstance(value, (np.generic, np.ndarray)):
+        return to_jsonable(cast("object", value.tolist()))
     if isinstance(value, Mapping):
         mapping = cast("Mapping[object, object]", value)
-        return {str(key): to_jsonable(item, strict=strict) for key, item in mapping.items()}
+        return {str(key): to_jsonable(item) for key, item in mapping.items()}
     if isinstance(value, (list, tuple)):
-        items = cast("Sequence[object]", value)
-        return [to_jsonable(item, strict=strict) for item in items]
-    if strict:
-        raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+        return [to_jsonable(item) for item in cast("Sequence[object]", value)]
     if isinstance(value, (set, frozenset)):
-        members = cast("set[object]", value)
-        return [to_jsonable(item) for item in sorted(members, key=str)]
+        return [to_jsonable(item) for item in sorted(cast("set[object]", value), key=str)]
     return str(value)

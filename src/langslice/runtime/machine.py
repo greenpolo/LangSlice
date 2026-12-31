@@ -13,6 +13,22 @@ CORES_VARIABLE = "LANGSLICE_CPU_CORES"
 GIB = 2**30
 
 
+@dataclass(frozen=True)
+class MachineScale:
+    """How caches and thread pools grow with the machine: a cache keeps its base entries per
+    *gib_per_step* of free memory (one to *max_steps* steps); a share of free memory counts
+    *unknown_gib* when the system does not say; image and filter threads take every core, up to
+    *max_io_threads*."""
+
+    gib_per_step: float = 32.0
+    max_steps: int = 8
+    max_io_threads: int = 32
+    unknown_gib: float = 16.0
+
+
+SCALE = MachineScale()
+
+
 def cpu_cores() -> int:
     """The logical cores this process may run on: ``LANGSLICE_CPU_CORES`` or its affinity's."""
     given = os.environ.get(CORES_VARIABLE, "").strip()
@@ -37,43 +53,23 @@ def first_gpu() -> tuple[str | None, float]:
     return name, total / GIB
 
 
-def memory_gib() -> float:
-    """The machine's physical memory in GiB."""
-    return psutil.virtual_memory().total / GIB
-
-
-def free_memory_gib() -> float | None:
-    """The memory the system can give new work right now, in GiB; None when it does not say."""
-    try:
-        return psutil.virtual_memory().available / GIB
-    except (OSError, RuntimeError):
-        return None
-
-
 @functools.cache
 def gpu_memory_gib() -> float:
     """The first GPU's memory in GiB (0 without one), read once per process."""
     return first_gpu()[1]
 
 
-@dataclass(frozen=True)
-class MachineScale:
-    """How caches and thread pools grow with the machine.
-
-    A cache keeps its base count of entries per *gib_per_step* of the memory free now (one to
-    *max_steps* steps). A cache kept by its bytes takes a share of the memory free now, of
-    *unknown_gib* when the system does not say. Free memory already counts what other
-    processes hold. Threads that open images or run a separable filter take every core, up to
-    *max_io_threads*.
-    """
-
-    gib_per_step: float = 32.0
-    max_steps: int = 8
-    max_io_threads: int = 32
-    unknown_gib: float = 16.0
+def memory_gib() -> float:
+    """The machine's physical memory in GiB."""
+    return psutil.virtual_memory().total / GIB
 
 
-SCALE = MachineScale()
+def free_memory_gib() -> float | None:
+    """The memory the system can give new work now, other processes' use taken out, in GiB."""
+    try:
+        return psutil.virtual_memory().available / GIB
+    except (OSError, RuntimeError):
+        return None
 
 
 def memory_scaled(base: int) -> int:
@@ -86,7 +82,7 @@ def memory_scaled(base: int) -> int:
 def memory_share_bytes(share: float) -> int:
     """*share* of the memory free now, in bytes."""
     free = free_memory_gib()
-    return int((free if free is not None else SCALE.unknown_gib) * GIB * share)
+    return int((SCALE.unknown_gib if free is None else free) * GIB * share)
 
 
 def io_threads() -> int:

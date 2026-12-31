@@ -13,25 +13,21 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-
-@dataclass(frozen=True)
-class Detached:
-    """The ``subprocess.Popen`` options of a process that runs on past the one that started it.
-
-    A session of its own on Linux and macOS; on Windows a process group and a console of its own
-    with no window."""
-
-    creationflags: int
-    start_new_session: bool
-
-
 LIBRARY_VARIABLE = "LANGSLICE_LIBRARY"
 
-DETACHED = (
-    Detached(creationflags=0x00000200 | 0x08000000, start_new_session=False)
-    if sys.platform == "win32"
-    else Detached(creationflags=0, start_new_session=True)
-)
+
+@dataclass(frozen=True)
+class _Windows:
+    """Windows API values: a detached process's creation flags (a process group and a console of
+    its own, no window) and those :func:`process_alive` reads."""
+
+    detached_flags: int = 0x00000200 | 0x08000000
+    query_limited_information: int = 0x1000
+    still_active: int = 259
+    access_denied: int = 5
+
+
+WINDOWS = _Windows()
 
 
 @functools.cache
@@ -50,19 +46,21 @@ def library_copy() -> Path | None:
     return Path(given).resolve() if given else None
 
 
-def library_hash(copy: Path) -> str:
-    """The content of the library copy in *copy*, hashed: every ``.py`` file of its
-    ``langslice``, so identical copies hash alike and any edit hashes anew."""
-    package = copy / "langslice"
-    if not package.is_dir():
-        raise FileNotFoundError(f"{copy} holds no langslice folder")
-    digest = hashlib.sha256()
-    for path in sorted(package.rglob("*.py")):
-        digest.update(path.relative_to(package).as_posix().encode())
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
-    return digest.hexdigest()[:16]
+def copy_is_release(copy: Path) -> bool:
+    """Whether the library copy in *copy* holds the release's code: each subpackage it has holds
+    the release's ``.py`` files, byte for byte."""
+    mine = copy / "langslice"
+    release = Path(__file__).resolve().parents[1]
+    names = [path.name for path in mine.iterdir() if path.is_dir()] if mine.is_dir() else []
+    return _sources(mine, names) == _sources(release, names)
+
+
+def _sources(package: Path, names: Iterable[str]) -> dict[str, bytes]:
+    return {
+        path.relative_to(package).as_posix(): path.read_bytes()
+        for name in names
+        for path in (package / name).rglob("*.py")
+    }
 
 
 def module_command(module: str, *arguments: str) -> list[str]:
@@ -95,9 +93,11 @@ def child_environment(
 def start_detached(
     command: Sequence[str], log: Path, without: Iterable[str] = ()
 ) -> subprocess.Popen[bytes]:
-    """Start *command* as a process that outlives this one: no stdin, output appended to *log*,
-    the environment :func:`child_environment` without the variables *without* names."""
+    """Start *command* as a process that outlives this one (a session or, on Windows, a process
+    group of its own): no stdin, output appended to *log*, :func:`child_environment` without
+    *without*."""
     log.parent.mkdir(parents=True, exist_ok=True)
+    windows = sys.platform == "win32"
     with log.open("ab") as out:
         return subprocess.Popen(
             list(command),
@@ -105,22 +105,10 @@ def start_detached(
             stdout=out,
             stderr=subprocess.STDOUT,
             env=child_environment(without=without),
-            creationflags=DETACHED.creationflags,
-            start_new_session=DETACHED.start_new_session,
+            creationflags=WINDOWS.detached_flags if windows else 0,
+            start_new_session=not windows,
             close_fds=True,
         )
-
-
-@dataclass(frozen=True)
-class _WindowsProcess:
-    """The Windows API values :func:`process_alive` reads."""
-
-    query_limited_information: int = 0x1000
-    still_active: int = 259
-    access_denied: int = 5
-
-
-WINDOWS_PROCESS = _WindowsProcess()
 
 
 def process_alive(pid: object) -> bool:
@@ -131,14 +119,14 @@ def process_alive(pid: object) -> bool:
         import ctypes
 
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        handle = kernel.OpenProcess(WINDOWS_PROCESS.query_limited_information, False, pid)
+        handle = kernel.OpenProcess(WINDOWS.query_limited_information, 0, pid)
         if not handle:
-            return ctypes.get_last_error() == WINDOWS_PROCESS.access_denied
+            return ctypes.get_last_error() == WINDOWS.access_denied
         try:
             code = ctypes.c_ulong(0)
             if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
                 return True
-            return code.value == WINDOWS_PROCESS.still_active
+            return code.value == WINDOWS.still_active
         finally:
             kernel.CloseHandle(handle)
     try:

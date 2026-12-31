@@ -558,7 +558,7 @@ class Registrations(list[Registration]):
                     section=failure.section,
                     position_mm=failure.position_mm,
                     angles=failure.angles,
-                    status="refused" if failure.refusal.status.value == "refused" else "error",
+                    status=failure.refusal.status,
                     facts=to_jsonable(failure.refusal.facts),
                 )
                 for failure in self.failed

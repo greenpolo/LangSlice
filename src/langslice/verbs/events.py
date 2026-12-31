@@ -89,7 +89,7 @@ def tool_call(
         with held:
             yield call
     except RefusedError as refused:
-        _log(job, ToolEnd.model_validate({**line, "failed": True, "status": refused.status.value}))
+        _log(job, ToolEnd.model_validate({**line, "failed": True, "status": refused.status}))
         raise
     except Exception:
         _log(job, ToolEnd.model_validate({**line, "failed": True, "status": "error"}))

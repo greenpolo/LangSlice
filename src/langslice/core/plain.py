@@ -1,9 +1,5 @@
-"""Numpy scalars as the Python numbers they hold, at the library's edge.
-
-:func:`plain_numbers` wraps a public function so every numpy scalar among its
-arguments (``np.int64(512)``, which ``isinstance(value, int)`` refuses)
-arrives as a plain ``int``, ``float`` or ``bool``.
-"""
+"""Numpy scalars as the Python numbers they hold, at the library's edge: ``np.int64(512)`` fails
+``isinstance(value, int)``."""
 
 from __future__ import annotations
 
@@ -27,8 +23,8 @@ def plain_numbers(function: Callable[_P, _R]) -> Callable[_P, _R]:
 
     @functools.wraps(function)
     def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
-        held_args = tuple(plain(value) for value in args)
-        held_kwargs = {name: plain(value) for name, value in kwargs.items()}
-        return cast("Callable[..., _R]", function)(*held_args, **held_kwargs)
+        plain_args = [plain(value) for value in args]
+        plain_kwargs = {name: plain(value) for name, value in kwargs.items()}
+        return cast("Callable[..., _R]", function)(*plain_args, **plain_kwargs)
 
     return wrapper

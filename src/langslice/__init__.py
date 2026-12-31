@@ -92,7 +92,6 @@ LIBRARY: dict[str, str] = {
     "AtlasPlanes": "langslice.core.atlas.planes",
     "CompositeTransform": "langslice.core.geometry.transforms",
     "DisplacementField": "langslice.core.geometry.transforms",
-    "ENGINE_FAILURES": "langslice.core.failures",
     "ElastixAffineRegistration": "langslice.engines",
     "ElastixBSplineRegistration": "langslice.engines",
     "FireantsSyNRegistration": "langslice.engines",
