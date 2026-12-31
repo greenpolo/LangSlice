@@ -142,12 +142,11 @@ def make_section_image(
                 message=f"no section named holds a made image {label!r}.",
             )
         with job.writing():
-            before = job.snapshot()
             held_now = [job.state.by_id(record.id) for record in holding]
             for record in held_now:
                 if record is not None:
                     record.images.pop(label, None)
-            job.commit(before)
+            job.commit()
         return ImagesMade(
             name=label,
             sections=[record.id for record in holding],
@@ -204,7 +203,6 @@ def make_section_image(
     applied: list[str] = []
     stale: list[str] = []
     with job.writing():
-        before = job.snapshot()
         for section, entry in entries.items():
             record = job.state.by_id(section)
             if record is None or _sources_of(record, recipe) != read[section]:
@@ -213,7 +211,7 @@ def make_section_image(
             record.images[label] = entry
             applied.append(section)
         if applied:
-            job.commit(before)
+            job.commit()
     if not applied:
         raise RefusedError(
             RefusalCode.STALE_INPUT,
@@ -339,9 +337,8 @@ def add_image(
     entry = images.write_file(
         job.layout, record.id, label, held, {"script": str(note or "").strip() or "no note"}
     )
-    before = job.snapshot()
     live = job.state.by_id(record.id)
     assert live is not None
     live.images[label] = entry
-    job.commit(before)
+    job.commit()
     return entry.to_json()

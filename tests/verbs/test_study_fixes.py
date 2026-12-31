@@ -83,7 +83,6 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         linear = job.section(SECTION).affine
-        steps = len(job.section(SECTION).history)
         assert job.write(list(engines.stalign(job.section(SECTION), iterations=10))).ok
         warp = job.section(SECTION).deformation
         assert warp is not None
@@ -92,10 +91,9 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
         assert settings["engine"] == "LDDMMRegistration" and "STalign" in settings["version"]
         assert "SlideTissueLevels" in settings["preprocess"]
         assert job.section(SECTION).affine == linear
-        assert len(job.section(SECTION).history) == steps + 1
         made = elastix(job.section(SECTION))
         assert len(made) == 1 and not made.failed
-        assert len(job.section(SECTION).history) == steps + 1
+        assert job.section(SECTION).deformation == warp
         assert job.section(SECTION).affine == linear
 
 

@@ -55,8 +55,8 @@ class Stack(Shape):
     """Hold the whole stack: its inputs, its sections and run bookkeeping.
 
     Mutable: the job's live state, written under the job folder's lock and
-    refilled in place by undo (:meth:`replace_with`), since the tools of a run
-    share one stack object.
+    refilled in place (:meth:`replace_with`) when another writer's state is read, since the
+    tools of a run share one stack object.
 
     Parameters
     ----------

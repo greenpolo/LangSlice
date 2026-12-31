@@ -70,7 +70,6 @@ def submit(
     """
     breaks = clean_breaks(job, interval_breaks)
     state = job.state
-    before = job.snapshot()
     state.interval_breaks = sorted(set(breaks))
     reversed_order = bool(normalize_to_atlas_order(state))
     if reversed_order:
@@ -85,7 +84,7 @@ def submit(
     if summary_text:
         state.notes.append(f"submit: {summary_text}")
     state.submitted = True
-    job.commit(before)
+    job.commit()
     job.views.flush()
     exported = None
     if workspace is not None and job.persist:

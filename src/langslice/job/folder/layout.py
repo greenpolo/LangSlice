@@ -22,8 +22,6 @@ from filelock import FileLock, Timeout
 JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
 STATE_FILE = "state.json"
-HISTORY_DIR = "history"
-SECTION_HISTORY_FILE = "history.jsonl"
 _BINARY = getattr(os, "O_BINARY", 0)
 SECTIONS_DIR = "sections"
 VIEWS_DIR = "views"
@@ -224,10 +222,6 @@ class JobLayout:
         return self.folder / STATE_FILE
 
     @property
-    def history_dir(self) -> Path:
-        return self.folder / HISTORY_DIR
-
-    @property
     def sections_dir(self) -> Path:
         return self.folder / SECTIONS_DIR
 
@@ -314,10 +308,6 @@ class JobLayout:
     def section_dir(self, section_id: str) -> Path:
         return self.sections_dir / self.section_name(section_id)
 
-    def section_history(self, section_id: str) -> Path:
-        """Return the path of a section's ``history.jsonl``, appended to by every write."""
-        return self.section_dir(section_id) / SECTION_HISTORY_FILE
-
     def deformable_dir(self, section_id: str) -> Path:
         """Where a section's applied deformation records live (one per key)."""
         return self.section_dir(section_id) / DEFORMABLE_DIR
@@ -345,7 +335,6 @@ class JobLayout:
         """Create the job folder and its fixed subfolders."""
         for folder in (
             self.folder,
-            self.history_dir,
             self.sections_dir,
             self.views_dir,
             self.exports_dir,

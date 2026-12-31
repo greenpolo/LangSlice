@@ -23,7 +23,6 @@ def card_text(layout: JobLayout) -> str:
     verbs = "\n".join(f"- `{name}`: {one_line(summary(name), 110)}" for name in VERBS)
     script_only = [f"`{name}`" for name in VERBS if name not in SERVED]
     in_scripts = f"{', '.join(script_only[:-1])} and {script_only[-1]}"
-    histories = "`sections/<name>/history.jsonl`: every registration a section held."
     return f"""# LangSlice job folder
 
 One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
@@ -33,11 +32,12 @@ Written by LangSlice {langslice.__version__} from its code; regenerated on open,
 - `state.json`: THE TRUTH. Order, positions, flips, transforms and the applied
   deformation of every section. Change it through `job.write` and the verbs below; a
   running agent picks up a script's writes.
-- `registration.json`: the same registrations in public units (read only,
-  rewritten on every change): per section its parameters and `pixel_to_atlas_um`
-  (image file pixel [row, col, 1] -> atlas um).
-- `job.json`: settings (tasks, atlas, plane); {histories}
-- `sections/<name>/`: per section `deformable/<key>/` (applied deformation records) and `views/`.
+- `registration.json`: the same registrations in public units (read only, written at
+  submit and by `export_maps`): per section its parameters and
+  `pixel_to_atlas_um` (image file pixel [row, col, 1] -> atlas um).
+- `job.json`: settings (tasks, atlas, plane).
+- `sections/<name>/`: per section `deformable/<key>/` (the applied deformation's record; a
+  replaced one is deleted) and `views/`.
 - `views/`, `views.jsonl` (pictures, their index); `logs/replies/` (each MCP tool's full answer).
 Pictures are derived, never read back: editing one changes no registration.
 

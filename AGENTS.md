@@ -24,7 +24,7 @@ names).
 | Package | Role |
 |---|---|
 | `core/` | the science and the stack's shapes: `stack/` (the stack, its sections and the stored deformation records), `geometry/` (images, transforms, fields, the arithmetic of fits), `atlas/`, section files and renders, pictures, maps; `refusal.py` |
-| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `exchange`, `ToolContext` |
+| `job/` | the `Job` and its folder: state, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `exchange`, `ToolContext` |
 | `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`lddmm/`, `stackfit/`, `deepslice_fit/`, `spomialign_fit/`, `stalign_fit/`, `emlddmm_fit/`, each named apart from its call); what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
 | `verbs/` | every agent tool, one module each (`<tool>_tool` over a `Run`); the run's tools built over its job (`build.py`, `jobs.py`), the call pipeline (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `open_job`, `create_job`) |
 | `mcp/`, `agent/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent and the LangSlice window |
@@ -64,9 +64,12 @@ installation.
   `ctx.section(name)`, makes changes as `Proposal`s (from a section, or
   `ctx.exchange` for files made elsewhere) and writes job state only through
   `ctx.writes`.
-- Every write appends a line to the history of each section it changed
-  and checkpoints `state.json`. `registration.json`,
-  pictures and maps are derived from it and never read back.
+- A write sets the state's fields and saves `state.json` once, as the
+  outermost `Job.writing` block ends; there is no history or undo.
+  `registration.json` (written at submit and by `export_maps`), pictures and
+  maps are derived from it and never read back. A write that replaces a
+  section's deformation deletes the replaced record unless a review snapshot
+  names it; opening a job folder deletes nothing.
 - A refusal is `RefusedError(code, message, **facts)` with one of the ten
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
   says what to do next.

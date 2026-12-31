@@ -71,7 +71,8 @@ class SectionRecord(Shape):
     """Hold everything the run knows or proposes about one section image.
 
     Mutable: the job's live state, written under the job folder's lock and
-    refilled in place by undo; its parts are frozen values.
+    refilled in place when another writer's state is read; its parts are frozen
+    values.
 
     Parameters
     ----------

@@ -16,10 +16,9 @@ against the tool table.
 
 Words that are not the library's API are not checked: a part in capitals is
 a placeholder (``job.TOOL``), a last part in :data:`FILE_SUFFIXES` is a file
-name (``job.json``, ``langslice.exe``), and :data:`NOT_API` holds the two
-keys of the job folder's JSON files that read like attributes
-(``state.json``'s ``section.history``, the atlas metadata's
-``atlas.orientation``).
+name (``job.json``, ``langslice.exe``), and :data:`NOT_API` holds the key of
+the job folder's JSON files that reads like an attribute (the atlas
+metadata's ``atlas.orientation``).
 """
 
 from __future__ import annotations
@@ -63,7 +62,7 @@ MARKDOWN_TEXT = (
     *sorted((ROOT / "docs" / "reference").glob("*.md")),
 )
 FILE_SUFFIXES = frozenset({"json", "jsonl", "lock", "exe", "rules", "md", "py", "tif", "png"})
-NOT_API = frozenset({"section.history", "atlas.orientation"})
+NOT_API = frozenset({"atlas.orientation"})
 ROOTS: dict[str, object] = {
     "langslice": langslice,
     "engines": engines,

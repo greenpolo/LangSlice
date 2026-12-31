@@ -24,6 +24,8 @@ from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices,
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.core.sections.slides import slide_stem
 from langslice.core.space import Plane
+from langslice.core.stack.affine import StoredAffine
+from langslice.core.stack.section import WRITTEN
 from langslice.job.converting import converted_from
 from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.recent import remember_project
@@ -35,7 +37,7 @@ from langslice.job.settings.spec import (
     Strict,
     Task,
 )
-from langslice.job.steps.history import SectionHistories
+from langslice.job.state_file import read_checkpoint
 from langslice.runtime.files import write_json_atomic
 
 PROJECT_FILE = "langslice-project.json"
@@ -596,15 +598,38 @@ def unknown_pixel_sizes(project: Project) -> dict[str, list[str]]:
     return unknown
 
 
-def nothing_registered(folder: str | os.PathLike[str], project: Project, brain: str) -> bool:
-    """Whether brain *brain*'s job folder holds no write but its sections' openings, so
-    remaking it from the project's settings loses no work."""
-    histories = SectionHistories(JobLayout(brain_folder(Path(folder).resolve(), brain)))
-    return all(
-        row.step == 0
-        for section in section_ids(project.brains[brain])
-        for row in histories.rows(section)
-    )
+def nothing_registered(folder: str | os.PathLike[str], brain: str) -> bool:
+    """Whether brain *brain*'s job folder holds no registration yet, so remaking it from the
+    project's settings loses no work: by its ``state.json``, no section holds a written
+    position, a deformation, or a transform other than the one its inputs supplied. A folder
+    without a state holds none; one whose state does not read is taken to hold work."""
+    layout = JobLayout(brain_folder(Path(folder).resolve(), brain))
+    try:
+        read = read_checkpoint(str(layout.state_file))
+    except (OSError, ValueError):
+        return False
+    if read is None:
+        return True
+    spec = read.fields.get("spec")
+    inputs = spec.get("inputs") if isinstance(spec, dict) else None
+    supplied = inputs.get("transforms") if isinstance(inputs, dict) else None
+    given = supplied if isinstance(supplied, dict) else {}
+    rows = read.fields.get("slices")
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        if row.get("position_source") == WRITTEN or row.get("deformation"):
+            return False
+        transform = row.get("transform")
+        if not transform:
+            continue
+        held = given.get(row.get("id"))
+        try:
+            if held is None or StoredAffine.from_json(transform) != StoredAffine.from_json(held):
+                return False
+        except ValueError:
+            return False
+    return True
 
 
 def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> JobSpec:

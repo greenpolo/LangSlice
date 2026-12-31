@@ -97,8 +97,8 @@ class EventLog:
     """One ``logs/events.jsonl`` line per tool event.
 
     A line holds ``name``, ``execution_id``, ``door``, ``target_ids`` and ``args``;
-    ``tool_end`` adds ``step`` (the undo history's depth after the call), ``views`` (relative to
-    the job folder), ``failed`` and ``status`` (``ok`` when the reply has none). Never the reply
+    ``tool_end`` adds ``views`` (relative to the job folder), ``failed`` and ``status`` (``ok``
+    when the reply has none). Never the reply
     or picture bytes. A job that writes nothing logs nothing.
     """
 
@@ -122,7 +122,6 @@ class EventLog:
             status = reply_status(event.get("response"))
             views = cast("list[str]", event.get("views") or [])
             fields.update(
-                step=job.journal.last_step,
                 views=[job.layout.relative(path) for path in views],
                 failed=bool(event.get("failed")),
                 status="ok" if status is None else str(status),

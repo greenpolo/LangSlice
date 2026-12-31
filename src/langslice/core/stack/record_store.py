@@ -116,8 +116,8 @@ class RecordStore:
 
     On disk a record is ``<folder>/<key[:24]>``: *folder_of* gives a section's
     folder; without it, ``<root>/<section filename>``. A record's parent is a
-    sibling folder named in its ``record.json``. Nothing removes a saved
-    record: undo returns to a parent's key. A record put here is rounded to
+    sibling folder named in its ``record.json``. The store removes no saved
+    record (the job deletes one a write replaced). A record put here is rounded to
     the precision it is saved at, so memory and disk agree.
     """
 
@@ -148,9 +148,8 @@ class RecordStore:
                     raise RefusedError(
                         RefusalCode.IO_ERROR,
                         f"{section_id}'s deformation cannot be read ({exc}); "
-                        "nothing was drawn or fitted from it. Put the section "
-                        "back on another registration, or undo the step that "
-                        "applied it.",
+                        "nothing was drawn or fitted from it. Write the section a "
+                        "new deformation, or a new placement, which clears it.",
                         id=section_id,
                     ) from exc
         if record is not None:

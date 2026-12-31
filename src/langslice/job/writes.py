@@ -20,7 +20,6 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.part import Written
 from langslice.job.caller import SCRIPT_CALLER
-from langslice.job.history import Registration
 from langslice.job.proposal import Proposal, is_stale
 from langslice.job.refusal import refused_row, unknown_sections
 from langslice.job.section import Reach, unorient_raster
@@ -165,9 +164,9 @@ class Writes:
 
     @contextlib.contextmanager
     def writing(self) -> Iterator[Self]:
-        """Hold the job's write lock around several writes: they share one write number. A
-        long computation runs first and applies inside: a proposal whose section changed
-        since its digest is refused.
+        """Hold the job's write lock around several writes: ``state.json`` is saved once, as the
+        block ends. A long computation runs first and applies inside: a proposal whose section
+        changed since its digest is refused.
         """
         job = self._run.job
         call = self._call
@@ -223,14 +222,11 @@ class Writes:
 
     def write(
         self,
-        proposals: Sequence[Proposal | Registration],
+        proposals: Sequence[Proposal],
         *,
         angles: Sequence[float] | None = None,
     ) -> WriteResult:
         """Write *proposals* as one write: ``job.write``.
-
-        An entry of ``section.history`` (:class:`Registration`) puts that registration
-        back: orientation, transform and deformation together.
 
         Each proposal is one section's position, in-plane transform or deformation (a
         section makes them: ``placed_at``, ``transform_from``, ``deformation_from``,
@@ -259,8 +255,7 @@ class Writes:
         A batch an engine returned (:class:`~langslice.job.proposals.Proposals`) writes its
         proposals; each section with no proposal in it, only failed candidates, gets one row
         after them with its first candidate's refusal, so ``ok`` is False when a fit failed. An
-        entry that is neither a proposal nor a history entry refuses the call whole
-        (``BAD_ARGUMENT``).
+        entry that is not a proposal refuses the call whole (``BAD_ARGUMENT``).
         """
         asked = list(proposals)
         _refuse_unwritable(asked)
@@ -273,18 +268,13 @@ class Writes:
 
     def _write_asked(
         self,
-        asked: list[Proposal | Registration],
+        asked: list[Proposal],
         angles: Sequence[float] | None,
     ) -> WriteResult:
-        """:meth:`write` of *asked*, every entry a proposal or a history entry."""
+        """:meth:`write` of *asked*, every entry a proposal."""
         here = Path(self._run.job.layout.folder).resolve()
         foreign = sorted(
-            {
-                item.id
-                for item in asked
-                if isinstance(item, Proposal)
-                and Path(item.reach.run.job.layout.folder).resolve() != here
-            }
+            {item.id for item in asked if Path(item.reach.run.job.layout.folder).resolve() != here}
         )
         if foreign:
             raise RefusedError(
@@ -292,51 +282,14 @@ class Writes:
                 f"proposals of another job's sections ({', '.join(foreign)}): "
                 "write each with its own job's write",
             )
-        asked = _with_planes(asked, _tilt(angles))
-        entries = [at for at, item in enumerate(asked) if isinstance(item, Registration)]
-        if entries:
-            return self._logged(
-                ["affine", "deformation"],
-                lambda: self._with_history(asked, entries, angles),
-            )
-        given = [item for item in asked if isinstance(item, Proposal)]
         tilt = _tilt(angles)
+        given = _with_planes(asked, tilt)
         properties = _properties(given, tilt)
         return self._logged(
             properties,
             lambda: self._write(given, tilt, properties),
             lambda result: {p.id: p.note for p in given if p.note and p.id in result.written},
         )
-
-    def _with_history(
-        self,
-        asked: list[Proposal | Registration],
-        entries: list[int],
-        angles: Sequence[float] | None,
-    ) -> WriteResult:
-        from langslice.job.changing.registrations import restore
-
-        backs = [item for item in asked if isinstance(item, Registration)]
-        rest = [item for item in asked if isinstance(item, Proposal)]
-        with self.writing():
-            refusal = self._placement_refusal(
-                rest, _tilt(angles), {item.id for item in backs if not item.held}
-            )
-            if refusal is not None:
-                return WriteResult.refused(refusal)
-            back_rows = restore(self._run.job, backs)
-            result = self.write(rest, angles=angles) if rest or angles is not None else None
-        if result is not None and not result.accepted:
-            return result
-        rows: list[dict[str, Any]] = []
-        back_iter, rest_iter = iter(back_rows), iter(result.rows if result else [])
-        for at in range(len(asked)):
-            rows.append(next(back_iter) if at in entries else next(rest_iter))
-        written = [str(row["id"]) for row in back_rows if row.get("status") == "ok"]
-        for name in result.written if result else []:
-            if name not in written:
-                written.append(name)
-        return WriteResult(written=written, rows=rows, details=result.details if result else {})
 
     def _open_rows(
         self,
@@ -358,29 +311,6 @@ class Writes:
                 open_rows.append(at)
         placed = [at for at in open_rows if proposals[at].position_mm is not None]
         return open_rows, placed
-
-    def _placement_refusal(
-        self,
-        proposals: list[Proposal],
-        angles: tuple[float, float] | None,
-        restored: set[str],
-    ) -> RefusedError | None:
-        """The placement part's whole-call refusal once *restored* are back, or None."""
-        from langslice.job.changing import positions
-
-        _, placed = self._open_rows(proposals, [{"id": p.id} for p in proposals], angles)
-        todo = [
-            (held.id, float(held.position_mm))
-            for held in (proposals[at] for at in placed)
-            if held.id not in restored and held.position_mm is not None
-        ]
-        if not todo and angles is None:
-            return None
-        try:
-            positions.checked_request(self._run.job, todo, angles)
-        except RefusedError as refusal:
-            return refusal
-        return None
 
     def _write(
         self,
@@ -443,9 +373,8 @@ class Writes:
                     rows[at] = unknown_sections(job.state, [name]).payload(section_id=name)
                     rows[at].pop("ids", None)
                     continue
-                before = job.snapshot()
                 record.transform = stored
-                job.commit(before)
+                job.commit()
                 written += [name] if name not in written else []
                 rows[at] = {**rows[at], "id": name, "status": "ok"}
             bent = [
@@ -546,11 +475,10 @@ class Writes:
         with self.writing():
             record = self._run.state.by_id(held.id)
             assert record is not None
-            before = job.snapshot()
             ref = register_layer(
                 job.layout, record, SCRIPT_CALLER, self._call.id, layer, persist=job.persist
             )
-            job.commit(before)
+            job.commit()
         return next(held_ref for held_ref in record.layers if held_ref.id == ref["id"])
 
 
@@ -569,26 +497,26 @@ def _warp_of(proposal: Proposal) -> MappedWarp:
 
 
 def _refuse_unwritable(asked: Sequence[object]) -> None:
-    """Refuse a write (``BAD_ARGUMENT``) holding an entry that is neither a proposal nor a
-    history entry: such an entry would be written as nothing."""
+    """Refuse a write (``BAD_ARGUMENT``) holding an entry that is not a proposal: such an entry
+    would be written as nothing."""
     for at, item in enumerate(asked):
-        if not isinstance(item, (Proposal, Registration)):
+        if not isinstance(item, Proposal):
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"entry {at} is a {type(item).__name__}, which a write cannot hold: a write takes "
                 "proposals (section.placed_at, transform_from, deformation_from, proposal_from, "
-                "an engine's Proposals) and entries of section.history; nothing was written",
+                "an engine's Proposals); nothing was written",
             )
 
 
-def _failed_alone(given: object, asked: Sequence[Proposal | Registration]) -> list[Failed]:
+def _failed_alone(given: object, asked: Sequence[Proposal]) -> list[Failed]:
     """The first failed candidate of each section of *given* (a batch an engine returned) that
     has no proposal among *asked*."""
     from langslice.job.proposals import Proposals
 
     if not isinstance(given, Proposals):
         return []
-    named = {item.id for item in asked if isinstance(item, Proposal)}
+    named = {item.id for item in asked}
     alone: dict[str, Failed] = {}
     for failure in given.failed:
         if failure.section not in named:
@@ -597,18 +525,15 @@ def _failed_alone(given: object, asked: Sequence[Proposal | Registration]) -> li
 
 
 def _with_planes(
-    asked: list[Proposal | Registration],
+    asked: list[Proposal],
     tilt: tuple[float, float] | None,
-) -> list[Proposal | Registration]:
+) -> list[Proposal]:
     """*asked* with candidate-plane positions added; conflicting angles refuse that row."""
-    placed = {
-        item.id for item in asked if isinstance(item, Proposal) and item.position_mm is not None
-    }
-    out: list[Proposal | Registration] = []
+    placed = {item.id for item in asked if item.position_mm is not None}
+    out: list[Proposal] = []
     for item in asked:
         if (
-            isinstance(item, Proposal)
-            and item.at_position_mm is not None
+            item.at_position_mm is not None
             and item.position_mm is None
             and item.id not in placed
             and not _angles_differ(item, tilt)

@@ -1,20 +1,14 @@
-"""The checkpoint: the state file, and what is written and told after it."""
+"""The checkpoint: the state file."""
 
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
 
 from langslice.core.jsonable import JsonObject
 from langslice.core.stack.stack import Stack
-from langslice.job.exports import public_files as formats
 from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.lock import FolderLock
 from langslice.job.state_file import stack_from_json, write_checkpoint
-
-if TYPE_CHECKING:
-    from langslice.core.workspace import Workspace
-
 
 Stamp = tuple[int, int, int] | None
 
@@ -39,9 +33,9 @@ def state_from_file(data: JsonObject, path: str | os.PathLike[str]) -> Stack:
 class Checkpoints:
     """Write the state file.
 
-    The files derived from the state are written as the outermost hold of *lock* ends;
     *persist* False writes nothing; *seen* is the state file's stamp taken before it was
-    read (None takes it now).
+    read (None takes it now). ``registration.json`` and the landmark files are written at
+    submit and by the ``registration`` export, never here.
     """
 
     def __init__(
@@ -54,13 +48,10 @@ class Checkpoints:
         seen: Stamp = None,
     ) -> None:
         self.state = state
-        self.workspace: Workspace | None = None
         self._layout = layout
         self.stamp: Stamp = seen if seen is not None else file_stamp(self.path)
         self._lock = lock
         self._persist = persist
-        self._derived_due = False
-        lock.before_release.append(self._write_derived)
 
     @property
     def path(self) -> str:
@@ -68,14 +59,8 @@ class Checkpoints:
         return str(self._layout.state_file)
 
     def write(self) -> None:
-        """Write the state (atomically, versioned), then tell every observer.
-
-        ``registration.json`` (:func:`langslice.job.exports.public_files.write_registration`;
-        a failure there is logged, never raised) and the landmark files follow once, as the
-        outermost hold of the job folder's lock ends: a write that checkpoints several
-        times in one hold maps the stack once, from the state it leaves, still under the
-        lock.
-        """
+        """Write the state (atomically, versioned), under the job folder's lock, with each
+        landmark pair's ``stale`` mark brought up to date."""
         from langslice.core.geometry.landmarks import stale
 
         for section in self.state.slices:
@@ -90,12 +75,3 @@ class Checkpoints:
         with self._lock.held():
             write_checkpoint(self.state, self.path)
             self.stamp = file_stamp(self.path)
-            self._derived_due = True
-
-    def _write_derived(self) -> None:
-        """``registration.json`` and the landmark files, when a checkpoint owes them."""
-        if not self._derived_due or not self._persist:
-            return
-        self._derived_due = False
-        formats.write_registration(self._layout, self.state, self.workspace)
-        formats.write_landmarks(self._layout, self.state)

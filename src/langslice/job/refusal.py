@@ -19,10 +19,10 @@ if TYPE_CHECKING:
 
 
 PUT_BACK = (
-    "Put the section back on another registration "
-    "(job.write([job.section(name).history[n]])), or undo the step that applied it."
+    "Write the section a new deformation built on its linear placement (start='linear'), "
+    "or write it a new placement, which clears the deformation."
 )
-"""How to leave a deformation that cannot be read: another registration, or undo."""
+"""How to leave a deformation that cannot be read: write another one, or a new placement."""
 
 
 def unknown_sections(state: Stack, refs: object) -> RefusedError:

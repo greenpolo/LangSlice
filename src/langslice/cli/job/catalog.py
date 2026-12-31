@@ -45,7 +45,7 @@ JOB_COMMANDS: dict[str, str] = {
     "(`result.judge`) and which letter is the section as it stands (`result.key`, for you "
     "alone). Writes nothing to the job.",
     "put_back SNAPSHOT SECTION [SECTION ...]": "Put those sections back as SNAPSHOT held "
-    "them, as one write that each section's history lists.",
+    "them, as one write.",
 }
 
 
