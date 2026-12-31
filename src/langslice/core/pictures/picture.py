@@ -43,11 +43,6 @@ class Picture:
     number: int | None = None
     path: Path | None = None
 
-    @property
-    def placed(self) -> bool:
-        """Whether it shows an atlas plane."""
-        return self.frame is not None and self.frame.atlas is not None
-
     def unsaved(self, image: Image.Image | None = None) -> Picture:
         """This picture (with *image* in place of its own) as one not saved yet."""
         return replace(self, image=self.image if image is None else image, number=None, path=None)

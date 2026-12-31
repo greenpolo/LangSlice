@@ -20,10 +20,9 @@ from langslice.core.pictures.requests import (
     box_window,
     refused,
 )
-from langslice.core.pictures.sizes import AUTO_RESOLUTION, clamp_resolution
+from langslice.core.pictures.sizes import clamp_resolution
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import named_sections
-from langslice.job.views import view_number
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -90,25 +89,13 @@ class Looked:
 
 def save_pictures(
     job: Job,
-    workspace: Workspace,
     tool: str,
     drawn: Sequence[Picture],
     arguments: Mapping[str, JsonValue],
 ) -> list[ShownPicture]:
     """Save *drawn* through the job's picture store, in order."""
-    if not drawn:
-        return []
-    placed = any(picture.placed for picture in drawn)
-    names = job.views.save(
-        tool=tool,
-        pictures=list(drawn),
-        arguments=dict(arguments),
-        atlas=workspace.atlas if placed else None,
-    )
-    return [
-        ShownPicture(view_number(name), picture.caption)
-        for name, picture in zip(names, drawn, strict=True)
-    ]
+    saved = job.views.write(tool=tool, pictures=list(drawn), arguments=dict(arguments))
+    return [ShownPicture(picture.number or 0, picture.caption) for picture in saved]
 
 
 def split_shown(job: Job, drawn: Sequence[Shown]) -> tuple[list[Shown], list[Shown]]:
@@ -142,7 +129,7 @@ def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list
 def requested_edge(run: Run, resolution: float | None) -> tuple[int | None, str]:
     """``(edge, note)``: the long edge a tool's ``resolution`` asks for, clamped to what the model
     takes (None: the run's default), and the note when clamped; refused if not a number."""
-    if not resolution or run.level != AUTO_RESOLUTION:
+    if not resolution:
         return None, ""
     try:
         return clamp_resolution(resolution, run.max_view_edge)
@@ -244,7 +231,7 @@ def look_pictures(
     mode = str(arguments.get("mode") or "")
     return Looked(
         pictures=[picture.image for picture in shown],
-        entries=save_pictures(job, workspace, LOOK_TOOL, shown, arguments),
+        entries=save_pictures(job, LOOK_TOOL, shown, arguments),
         not_shown=not_shown(rest, mode),
     )
 
@@ -275,7 +262,7 @@ def show_result(
     arguments: dict[str, JsonValue] = {"mode": "overlay", "sections": list(sections)}
     return Looked(
         pictures=[picture.image for picture in shown],
-        entries=save_pictures(job, workspace, tool, shown, arguments),
+        entries=save_pictures(job, tool, shown, arguments),
         not_shown=not_shown(rest, "overlay", verb=LOOK_TOOL),
         failed=failed,
     )

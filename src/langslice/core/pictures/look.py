@@ -175,7 +175,7 @@ def _section_picture(ws: Workspace, state: Stack, request: SectionRequest) -> tu
     style = request.style()
     names, image = style.shown_images(ws, record)
     seen = style.section_look(ws, record)
-    long_edge = style.edge(ws)
+    long_edge = style.edge()
     window = request.zoom
     base = render_slice(ws, record, long_edge=long_edge, look=seen).size
     picture: Rendered | None = None
@@ -362,7 +362,7 @@ def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> Pictur
     angles, section = _atlas_angles(state, request)
     position_mm = request.position_mm
     style = request.style()
-    long_edge = style.edge(ws)
+    long_edge = style.edge()
     voxel = atlas_um_per_px(ws.atlas)
     whole = framed_atlas(ws, state, position_mm, style, long_edge=long_edge, angles=angles)
     native = atlas_section(ws, state, position_mm, frame=True, angles=angles)
@@ -466,7 +466,7 @@ def _planes_picture(ws: Workspace, state: Stack, request: PlanesRequest) -> Pict
         f"{record.id} beside the atlas{angles_label(angles)}, one scale"
         f" (section at {size:.2f} of its physical size)"
     )
-    tiled = sheets.tile(tiles, request.long_edge or picture_edge(ws), title=title)
+    tiled = sheets.tile(tiles, request.long_edge or picture_edge(), title=title)
     return Picture(
         image=tiled.image,
         caption=title + ": " + ", ".join(f"{mm:.2f} mm" for mm in request.positions_mm),
@@ -487,7 +487,7 @@ def content_size(
             record = _record(state, whole.section)
             style = whole.style()
             return render_slice(
-                ws, record, long_edge=style.edge(ws), look=style.section_look(ws, record)
+                ws, record, long_edge=style.edge(), look=style.section_look(ws, record)
             ).size
         case OverlayRequest():
             record = _record(state, whole.section)
@@ -543,7 +543,7 @@ def _drawn_together(ws: Workspace, requests: Sequence[PictureRequest]) -> int:
     zoomed = any(not isinstance(item, PlanesRequest) and item.zoom for item in requests)
     if len(requests) < 2 or zoomed or free_gib is None:
         return 1
-    edge = max(item.long_edge or picture_edge(ws) for item in requests)
+    edge = max(item.long_edge or picture_edge() for item in requests)
     each = TOGETHER.bytes_per_pixel * edge * edge
     return max(
         1, min(len(requests) - 1, io_threads(), int(free_gib * GIB * TOGETHER.free_share) // each)

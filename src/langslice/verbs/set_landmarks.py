@@ -74,7 +74,7 @@ def set_landmarks(
             for pair in saved
             if pair.id in edited.changed
         ]
-        entries = save_pictures(job, workspace, "set_landmarks", pictures, {})
+        entries = save_pictures(job, "set_landmarks", pictures, {})
         looked = Looked(pictures=[p.image for p in pictures], entries=entries)
         return pictured(result, looked)
     except (RefusedError, *IMAGE_FAILURES) as exc:

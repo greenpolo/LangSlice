@@ -106,7 +106,7 @@ def _saved(
 ) -> Reviewed:
     kept, rest = split_shown(job, pictures)
     looks_kept = [p.picture for p in kept]
-    entries = save_pictures(job, workspace, REVIEW_TOOL, looks_kept, {})
+    entries = save_pictures(job, REVIEW_TOOL, looks_kept, {})
     numbers: dict[str, tuple[int, list[int]]] = {}
     for item, entry in zip(kept, entries, strict=True):
         for comment_id, pixels in item.boxes.items():

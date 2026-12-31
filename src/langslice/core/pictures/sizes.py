@@ -14,7 +14,6 @@ from collections.abc import Iterator
 DEFAULT_EDGE_PX = 1024
 OPENING_EDGE_PX = 512
 MIN_RESOLUTION = 128
-AUTO_RESOLUTION = "auto"
 MAX_IMAGES_PER_CALL = 4
 
 _ASKED_EDGE: contextvars.ContextVar[int | None] = contextvars.ContextVar(
@@ -32,7 +31,7 @@ def asked_edge(edge: int | None) -> Iterator[None]:
         _ASKED_EDGE.reset(token)
 
 
-def picture_edge(_workspace: object = None, requested: int | None = None) -> int:
+def picture_edge(requested: int | None = None) -> int:
     """Long edge of a picture: the one its call asked for, else *requested*, else
     :data:`DEFAULT_EDGE_PX`."""
     return int(_ASKED_EDGE.get() or requested or DEFAULT_EDGE_PX)

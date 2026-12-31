@@ -78,9 +78,9 @@ class Look:
     border_color: str = AUTO_BORDER_COLOR
     border_thickness: float = DEFAULT_BORDER_THICKNESS
 
-    def edge(self, ws: Workspace) -> int:
+    def edge(self) -> int:
         """The long edge the pictures are drawn at."""
-        return int(self.long_edge or picture_edge(ws))
+        return int(self.long_edge or picture_edge())
 
     @property
     def outlines(self) -> str:

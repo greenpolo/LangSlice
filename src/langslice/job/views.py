@@ -79,11 +79,6 @@ def view_name(seq: int, tool: str, mode: str | None) -> str:
     return "_".join(part for part in parts if part)
 
 
-def view_number(name: str) -> int:
-    """The sequence number of a picture named by :func:`view_name`."""
-    return int(name.split("_", 1)[0])
-
-
 class ViewStore:
     """The job folder's saved pictures, read back by number. *persist* False numbers the
     pictures it is given and writes nothing."""
@@ -124,21 +119,6 @@ class ViewStore:
             with self.layout.views_index.open("a", encoding="utf-8", newline="\n") as handle:
                 handle.write("".join(line for _picture, line in written))
         return [picture for picture, _line in written]
-
-    def save(
-        self,
-        *,
-        tool: str,
-        pictures: Sequence[Picture],
-        arguments: object = None,
-        call_id: str | None = None,
-        atlas: object = None,
-        tiles: bool = False,
-    ) -> list[str]:
-        """The names of :meth:`write`'s pictures (*atlas* and *tiles* are not used)."""
-        del atlas, tiles
-        saved = self.write(tool=tool, pictures=pictures, arguments=arguments, call_id=call_id)
-        return [view_name(picture.number or 0, tool, picture.mode) for picture in saved]
 
     def records(self) -> list[PictureRecord]:
         """Every indexed picture, in order."""

@@ -418,7 +418,7 @@ def canvas_layers(
     :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick in every mode, the outlines
     then at :data:`REGION_CONTEXT_ALPHA`. *matrix_label* names the matrix in the caption.
     """
-    edge = look.edge(ws)
+    edge = look.edge()
     planes = AtlasPlanes.at(ws.atlas, state.plane, position, record.pitch_deg, record.yaw_deg)
     window: list[float] = []
     if zoom_px:

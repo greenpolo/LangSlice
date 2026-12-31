@@ -97,6 +97,6 @@ def test_a_store_that_persists_nothing_numbers_after_the_folder_and_writes_nothi
     drawn = store.write(tool="look", pictures=[_picture("dry"), _picture()])
 
     assert [(p.number, p.path) for p in drawn] == [(3, None), (4, None)]
-    assert store.save(tool="look", pictures=[_picture()]) == ["000005_look_overlay"]
+    assert [p.number for p in store.write(tool="look", pictures=[_picture()])] == [5]
     assert store.lookup(3) is None
     assert not (tmp_path / "views").exists() and not (tmp_path / "views.seq").exists()
