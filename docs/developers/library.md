@@ -123,7 +123,7 @@ and `job.section(name)` (a section's facts, `fixed_size`, `spacing_um`,
 a `Registration` the section makes (`placed_at`, `transform_from`,
 `deformation_from`, `fit`), which `registration.picture()` draws and
 `job.write([registration, ...])` writes; `job.pictures` tiles and saves pictures
-(`sheet`, `show`). `help(job)` indexes all of them with their arguments. The
+(`sheet`, `show`). The job folder's `LIBRARY.md` lists their members, one line each. The
 rest is on `job.context`, a script's context, which holds the same things (`c.atlas`, `c.section(name)`,
 `c.pictures`, `c.writes.write`) and two parts: `c.exchange` (`write_frame`,
 `map_from_itk`, `transform_from_itk`, `read_registration`) and `c.writes`
@@ -765,7 +765,9 @@ job.write(model.registrations(), angles=model.angles)
   contrast inside it.
 - `StackPlacement(sections)` starts from the job's placement: `start_mm` and
   `spacing_mm` (a depth line through the positions), `offset_mm` per section,
-  `angles_deg`, and per section `matrix` (2x2) and `shift` (native pixels).
+  `angles_deg`, and per section `matrix` (2x2) and `shift` (native pixels);
+  `parameters()` lists them for an optimizer, as `WarpField`'s and
+  `VelocityField`'s do.
   `points(fit_xy)` maps section pixels to atlas micrometres exactly as the
   job does (`plane_to_um` is `AtlasPlanes.pixel_to_um` with gradients);
   `drift()` measures how far each matrix moved from its start, the term that

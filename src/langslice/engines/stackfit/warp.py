@@ -21,7 +21,7 @@ from langslice.job.registration import Registration
 from langslice.job.section import Section
 
 
-class WarpField(torch.nn.Module):
+class WarpField:
     """``(n, 2, rows, cols)`` displacements in native atlas pixels, zero to
     start.
 
@@ -34,8 +34,11 @@ class WarpField(torch.nn.Module):
     """
 
     def __init__(self, sections: int, grid: tuple[int, int] = (8, 8), *, device: Any = "cpu"):
-        super().__init__()
         self.grid = torch.nn.Parameter(torch.zeros((sections, 2, *grid), device=device))
+
+    def parameters(self) -> list[torch.nn.Parameter]:
+        """The grid, for ``torch.optim.Adam(warp.parameters())``."""
+        return [self.grid]
 
     def displacement(self, size: tuple[int, int]) -> torch.Tensor:
         dense = F.interpolate(self.grid, size=size, mode="bicubic", align_corners=True)

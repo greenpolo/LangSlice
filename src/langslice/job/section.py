@@ -1149,14 +1149,16 @@ class Section:
         section, not written: an affine as the in-plane transform, anything else as the
         deformation over the section's fixed image grid, held at *plane* when one is given
         (:meth:`Registration.at`). Its record keeps the method, its version, runtime and
-        parameters, and *record* (what the caller wants kept of how it ran). *digest* is
-        the section's as the registration read it (now by default). *taper* (a
+        parameters (an affine's plain ones alone), and *record* (what the caller wants kept of
+        how it ran). *digest* is the section's as the registration read it (now by default).
+        *taper* (a
         ``SectionMask`` of the section or fixed image grid weights, ``SectionMask.taper``) weighs
         the deformation the method added over its initial transform: 1 keeps it, 0 keeps
         the transform before it (an affine ``LDDMMRegistration(refit_affine=True)`` refitted
         stays; ``BAD_ARGUMENT`` for an affine result).
         """
         from langslice.core.geometry.registration import RegistrationResult, collapsed
+        from langslice.core.stack.affine import plain_parameters
         from langslice.job.registration import map_registration, matrix_registration
 
         if isinstance(result, Transform):
@@ -1194,7 +1196,7 @@ class Section:
                 digest=digest,
                 position_mm=None if own else here.position_mm,
                 angles=None if own else here.angles,
-                fit={**kept, "parameters": dict(result.parameters)},
+                fit={**kept, "parameters": plain_parameters(result.parameters)},
             )
         width, height = self.fixed_size
         fit = Image.grid((height, width), np.diag([step, step, 1.0]))

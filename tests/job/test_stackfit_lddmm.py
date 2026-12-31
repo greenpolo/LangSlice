@@ -21,6 +21,7 @@ from PIL import Image
 from langslice.engines import stackfit
 from langslice.engines.graphs import GRAPHING, run_steps
 from langslice.engines.stackfit import velocity as velocity_module
+from langslice.engines.stackfit.mixture import border_intensity
 from langslice.engines.stackfit.velocity import flow
 from tests.allen_plates import FOLDER
 from tests.vendored import recorded
@@ -268,7 +269,7 @@ def test_a_bend_that_folds_in_one_step_does_not_fold_as_a_flow() -> None:
 def test_the_mixture_weights_take_a_missing_piece_of_a_real_plate_out_of_the_metric() -> None:
     moving = _plate(118, 160)
     fixed = moving.clone()
-    slide = float(stackfit.border_intensity(fixed, torch.ones_like(fixed))[0, 0])
+    slide = float(border_intensity(fixed, torch.ones_like(fixed))[0, 0])
     assert 0.0 < slide < TISSUE_BRIGHTNESS
     fixed[MISSING] = slide
     observed = torch.ones_like(fixed)

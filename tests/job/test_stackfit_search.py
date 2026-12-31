@@ -12,9 +12,10 @@ import pytest
 import torch
 
 from langslice.core.atlas.extent import EXTENT_SHARE
+from langslice.core.atlas.sampler import AtlasSample
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
-from langslice.engines.stackfit.search import SEARCH
+from langslice.engines.stackfit.search import SEARCH, PairImages
 from tests.allen_slab import PLANES, VOXEL_MM, in_region, plane_labels, plane_of
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
@@ -349,7 +350,7 @@ def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
 
     from langslice.core.refusal import RefusalCode, RefusedError
 
-    def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
+    def broadcast(sample: AtlasSample, images: PairImages) -> torch.Tensor:
         return stackfit.losses.outline(sample.inside, images.tissue, images.background)
 
     with slab_job(positions=POSITIONS) as job:

@@ -11,7 +11,7 @@ import pytest
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.registration import RegistrationInputs, channels
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField
-from langslice.engines import (
+from langslice.engines.stain import (
     EdgeChannel,
     FootprintMasks,
     MaskMovingImage,

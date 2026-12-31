@@ -11,7 +11,9 @@ import pytest
 import torch
 
 from langslice.core.atlas import sampler as sampler_module
+from langslice.core.atlas.sampler import AtlasSampler
 from langslice.engines import stackfit
+from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 
@@ -21,8 +23,8 @@ from tests.slab_job import POSITIONS, fit_affine, slab_job
 def test_the_torch_plane_is_the_jobs_plane(position: float, pitch: float, yaw: float) -> None:
     with slab_job(positions=POSITIONS) as job:
         planes = job.atlas.planes(position, pitch_deg=pitch, yaw_deg=yaw)
-        frame = stackfit.PlaneFrame.of(planes.atlas, planes.plane)
-        made = stackfit.plane_to_um(
+        frame = PlaneFrame.of(planes.atlas, planes.plane)
+        made = plane_to_um(
             frame,
             torch.tensor(position, dtype=torch.float64),
             torch.tensor(pitch, dtype=torch.float64),
@@ -85,7 +87,7 @@ def test_a_sampler_built_in_thin_slabs_holds_what_one_built_whole_holds(
         xy = np.stack([x, y], axis=-1).astype(np.float64)
         points = torch.as_tensor(plane.points_um(xy), dtype=torch.float32)
 
-        def build(slab_voxels: int) -> stackfit.AtlasSampler:
+        def build(slab_voxels: int) -> AtlasSampler:
             sampling = replace(sampler_module.SAMPLING, slab_voxels=slab_voxels)
             monkeypatch.setattr(sampler_module, "SAMPLING", sampling)
             return job.atlas.sampler(

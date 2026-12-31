@@ -217,7 +217,7 @@ def bilinear_read(image: torch.Tensor, unit: torch.Tensor) -> torch.Tensor:
     return held.reshape(1, channels, *unit.shape[1:-1])
 
 
-class VelocityField(torch.nn.Module):
+class VelocityField:
     """Smooth velocity fields over a box, and the transform their flow makes.
 
     Parameters
@@ -269,7 +269,6 @@ class VelocityField(torch.nn.Module):
         device: Any = "cpu",
         dtype: torch.dtype | None = None,
     ) -> None:
-        super().__init__()
         dims = len(low)
         if dims not in (2, 3) or len(high) != dims:
             raise ValueError("a velocity field's box has 2 or 3 axes, low and high alike")
@@ -296,16 +295,11 @@ class VelocityField(torch.nn.Module):
         self.whitened_velocity = torch.nn.Parameter(
             torch.zeros((fields, steps, dims, *grid), device=device, dtype=held)
         )
-        self.unit_um: torch.Tensor
-        self.low_um: torch.Tensor
-        self.high_um: torch.Tensor
-        self.root_kernel: torch.Tensor
-        self.register_buffer("unit_um", torch.tensor(units, device=device, dtype=held))
-        self.register_buffer("low_um", torch.tensor(low_um, device=device, dtype=held))
-        self.register_buffer("high_um", torch.tensor(high_um, device=device, dtype=held))
-        self.register_buffer(
-            "root_kernel",
-            kernel_spectrum(grid, tuple(reversed(spacing)), kernel_um, power, device, held),
+        self.unit_um = torch.tensor(units, device=device, dtype=held)
+        self.low_um = torch.tensor(low_um, device=device, dtype=held)
+        self.high_um = torch.tensor(high_um, device=device, dtype=held)
+        self.root_kernel = kernel_spectrum(
+            grid, tuple(reversed(spacing)), kernel_um, power, device, held
         )
         self._make_fft_plans()
 
@@ -363,6 +357,10 @@ class VelocityField(torch.nn.Module):
             device=placement.matrix.device,
             **options,
         )
+
+    def parameters(self) -> list[torch.nn.Parameter]:
+        """The whitened velocity, for ``torch.optim.Adam(field.parameters())``."""
+        return [self.whitened_velocity]
 
     def velocity(self) -> torch.Tensor:
         """``(fields, steps, d, *grid)``: the velocity fields, micrometres per unit of time."""

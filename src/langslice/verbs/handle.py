@@ -4,7 +4,6 @@ and arguments as the agent tools."""
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import faulthandler
 import functools
 import inspect
@@ -16,7 +15,6 @@ from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
 from langslice.job.atlas import Atlas
-from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
 from langslice.job.registration import Registration
 from langslice.job.script_run import log_script_start
@@ -95,9 +93,9 @@ class JobHandle:
     ``reply["tiled"]``: ``job.pictures.saved(number)`` gives one. A refusal is a
     reply too: check ``reply["status"]`` and ``reply["error"]``.
 
-    The job's things, for a method of your own (indexed below, each with
-    its own ``help``): :attr:`atlas`, :attr:`sections` and :meth:`section`,
-    :attr:`pictures`. A result of your own is a
+    The job's things, for a method of your own (``LIBRARY.md`` in the job
+    folder lists their members, each with its own ``help``): :attr:`atlas`,
+    :attr:`sections` and :meth:`section`, :attr:`pictures`. A result of your own is a
     registration a section makes (``job.section(name).transform_from(matrix)``,
     ``.deformation_from(native_xy)``, ``.placed_at(position_mm)``,
     or a registration's, ``langslice.register(section, method)``);
@@ -334,57 +332,6 @@ def tool_index(tools: Mapping[str, Callable[..., Any]], groups: Mapping[str, str
     return "\n".join(lines)
 
 
-NOUNS: tuple[tuple[str, type], ...] = (
-    ("job.atlas", Atlas),
-    ("job.section(name), and each of job.sections", Section),
-    ("a registration (a section makes it; job.write writes it)", Registration),
-    ("job.pictures", Pictures),
-    (
-        "a picture (a section, a registration or job.pictures draws it; a reply carries them)",
-        Picture,
-    ),
-)
-
-
-def first_sentence(member: object) -> str:
-    """The first sentence of *member*'s docstring, on one line."""
-    opening = (inspect.getdoc(member) or "").split("\n\n", 1)[0]
-    return " ".join(opening.split()).split(". ", 1)[0].rstrip(".") + "."
-
-
-def shown_signature(function: Callable[..., Any]) -> str:
-    """*function*'s arguments as a caller writes them: no ``self``, no annotations."""
-    signature = inspect.signature(function)
-    kept = [
-        parameter.replace(annotation=inspect.Parameter.empty)
-        for name, parameter in signature.parameters.items()
-        if name != "self"
-    ]
-    return str(signature.replace(parameters=kept, return_annotation=inspect.Signature.empty))
-
-
-def noun_index() -> str:
-    """The head of ``help(job)``'s index: each noun's members, arguments and first sentence."""
-    lines = ["The job's things:"]
-    for label, owner in NOUNS:
-        lines.extend(["", f"{label}:"])
-        if dataclasses.is_dataclass(owner):
-            facts = [
-                item.name
-                for item in dataclasses.fields(owner)
-                if item.repr and not item.name.startswith("_")
-            ]
-            lines.append(f"- facts: {', '.join(facts)}")
-        for name, member in vars(owner).items():
-            if name.startswith("_"):
-                continue
-            if isinstance(member, property):
-                lines.append(f"- .{name}: {first_sentence(member)}")
-            elif inspect.isfunction(member):
-                lines.append(f"- .{name}{shown_signature(member)}: {first_sentence(member)}")
-    return "\n".join(lines)
-
-
 def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHandle:
     """A :class:`JobHandle` of a class made for this job, its tools methods listed in its help."""
     from langslice.job.settings.tool_table import TOOLS
@@ -402,7 +349,7 @@ def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHan
         JobHandle.__name__,
         (JobHandle,),
         {
-            "__doc__": f"{guide}\n\n{noun_index()}\n\n{tool_index(tools, groups)}\n",
+            "__doc__": f"{guide}\n\n{tool_index(tools, groups)}\n",
             "__module__": JobHandle.__module__,
             **{name: staticmethod(method) for name, method in tools.items()},
         },
