@@ -48,23 +48,11 @@ DELETE_ALL = "all"
 MAX_PAIR_PICTURES = 4
 INSIDE_MARGIN_PX = 1.5
 """How far inside the atlas outline, native pixels, the point an off-atlas refusal names is."""
-MAX_FOLDS_LISTED = 8
 METHOD = "landmark_triangulation"
 ATLAS_ENDS: TypeAdapter[PicturePoint | AtlasPoint] = TypeAdapter(AtlasEnd)
 SECTION_ENDS: TypeAdapter[PicturePoint | FilePoint] = TypeAdapter(SectionEnd)
 FILE_UNIT = "fractions of the section's image file"
 NATIVE_UNIT = "native atlas plane pixels"
-DISPLACEMENT_NOTE = (
-    "displacement_mm is the whole deformation now applied to the section (every step "
-    "since its linear placement, the landmark warp included); step_displacement_mm, when "
-    "present, is only the change this application made over the warp it replaced or "
-    "was applied onto."
-)
-FOLDS_NOTE = (
-    "Folded triangles are applied as VisuAlign does (outlined in magenta on the picture). A "
-    "fold means the section points of these pairs are ordered differently from their atlas "
-    "points; fix those pairs' endpoints if it is wrong."
-)
 
 
 End = TypeVar("End", covariant=True)
@@ -296,18 +284,6 @@ class LandmarksEdited:
     atlas_endpoint_regions: dict[str, str]
     pairs: tuple[Pair, ...]
 
-    def reply(self) -> dict[str, Any]:
-        """``status``, ``section``, ``written``, ``atlas_endpoint_regions`` when pairs were given,
-        and ``landmarks``: each pair's id and endpoints as given."""
-        reply: dict[str, Any] = {"status": "ok", "section": self.section, "written": self.written}
-        if self.atlas_endpoint_regions:
-            reply["atlas_endpoint_regions"] = self.atlas_endpoint_regions
-        reply["landmarks"] = [
-            {"id": pair.id, "atlas": pair.atlas.to_json(), "section": pair.section.to_json()}
-            for pair in self.pairs
-        ]
-        return reply
-
 
 def set_landmarks(
     job: Job,
@@ -369,7 +345,12 @@ def set_landmarks(
 
 @dataclass(frozen=True)
 class LandmarksApplied:
-    """What :func:`landmark_triangulation` applied, or found applied."""
+    """What :func:`landmark_triangulation` applied (``written``) or found applied: the pairs it
+    was ``built_from``, the deformation's ``summary`` (``displacement_mm`` the whole deformation
+    since the linear placement, ``step_displacement_mm`` this warp's change over the one below),
+    its folded triangles (``folds``, outlined in magenta: those pairs' section points are ordered
+    unlike their atlas points), and whether it was ``composed`` onto a deformation or
+    ``replaced`` a landmark warp."""
 
     section: str
     written: bool
@@ -378,33 +359,6 @@ class LandmarksApplied:
     folds: Folds | None
     composed: bool = False
     replaced: bool = False
-
-    def reply(self) -> dict[str, Any]:
-        """``status``, ``section``, ``written``, ``landmark_count``, ``built_from``, ``composed``
-        and ``replaced`` when written, the numbers and their note, and ``folds``."""
-        reply: dict[str, Any] = {
-            "status": "ok",
-            "section": self.section,
-            "written": self.written,
-            "landmark_count": len(self.built_from),
-            "built_from": list(self.built_from),
-        }
-        if self.written:
-            reply |= {"composed": self.composed, "replaced": self.replaced}
-        if self.summary is not None:
-            reply |= self.summary.to_json()
-        reply["displacement_note"] = DISPLACEMENT_NOTE
-        if self.folds is not None:
-            triangles = self.folds.triangles
-            ids = sorted({i for tri in triangles for i in tri}, key=lambda s: (len(s), s))
-            reply["folds"] = {
-                "area_fraction": self.folds.area_fraction,
-                "pairs": ids,
-                "triangles": [list(tri) for tri in triangles[:MAX_FOLDS_LISTED]],
-                "triangle_count": len(triangles),
-                "note": FOLDS_NOTE,
-            }
-        return reply
 
 
 def _mesh(

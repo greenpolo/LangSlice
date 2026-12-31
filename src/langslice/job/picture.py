@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import TYPE_CHECKING, TypeAlias
 
 import numpy as np
@@ -71,21 +70,4 @@ def saved_picture(
     )
 
 
-def reply_pictures(job: Job, entries: Sequence[object], media: Sequence[object]) -> list[Picture]:
-    """The pictures a tool's reply carried (*media*), numbered by its ``pictures`` *entries* in
-    the same order; one the job did not save has no number or path."""
-    listed = [entry for entry in entries if isinstance(entry, dict)]
-    images = [held.image for held in map(picture_of, media) if held is not None]
-    out: list[Picture] = []
-    for place, image in enumerate(images):
-        entry: dict[str, object] = listed[place] if place < len(listed) else {}
-        number, said = entry.get("id"), entry.get("caption")
-        caption = None if said is None else str(said)
-        if isinstance(number, int) and job.views.lookup(number) is not None:
-            out.append(saved_picture(job, number, image=image, caption=caption))
-        else:
-            out.append(Picture(image, caption=caption or ""))
-    return out
-
-
-__all__ = ["Picture", "Tileable", "array_tile", "as_picture", "reply_pictures", "saved_picture"]
+__all__ = ["Picture", "Tileable", "array_tile", "as_picture", "saved_picture"]

@@ -108,9 +108,8 @@ A call over a limit is refused and nothing is done.
   scaled: the working pixels (20 µm in the adult mouse, 34 µm in the rat),
   so a rat section is fitted as a mouse section drawn smaller;
   `smoothness_um`; the edge channel's blur and the local-correlation
-  window; the outline and damage margins; the restricted neighbourhood and
-  its taper; the displacement and smallest-region limits of the
-  plausibility flags. A fit's reply reports its engine numbers at the job's
+  window; the outline and damage margins; the displacement and
+  smallest-region limits of the plausibility flags. A fit's reply reports its engine numbers at the job's
   scale (`core/atlas/brain_size.py`).
 - **`view`.** Every tool that changes the registration returns a picture of
   the result unless called with `view` false.

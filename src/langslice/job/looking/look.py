@@ -49,9 +49,6 @@ class ShownPicture:
     number: int
     caption: str
 
-    def reply(self) -> dict[str, JsonValue]:
-        return {"id": self.number, "caption": self.caption}
-
 
 @dataclass(frozen=True)
 class NotShown:
@@ -62,15 +59,6 @@ class NotShown:
     position_mm: float | None
     caption: str
     how: str
-
-    def reply(self) -> dict[str, JsonValue]:
-        return {
-            "mode": self.mode,
-            "sections": list(self.sections),
-            "positions_mm": [] if self.position_mm is None else [self.position_mm],
-            "caption": self.caption,
-            "how": self.how,
-        }
 
 
 @dataclass(frozen=True)
