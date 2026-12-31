@@ -54,16 +54,13 @@ _plane_lock = threading.Lock()
 def template_picture(planes: AtlasPlanes) -> Image.Image:
     """The template on one plane, grayscale, stretched to its own brightest value; black where
     it holds nothing (:data:`EMPTY_PLANE_PEAK_FRACTION`)."""
-    values = planes.sample(TEMPLATE, order=3)
+    values = np.asarray(planes.sample(TEMPLATE, order=3), dtype=np.float32)
     touched = float(planes.sample(TEMPLATE, order=1).max(initial=0.0))
-    if touched <= EMPTY_PLANE_PEAK_FRACTION * image_peak(planes.atlas, TEMPLATE):
-        values = np.zeros_like(values)
-    if values.size == 0:
-        return Image.fromarray(values.astype(np.uint8), mode="L")
-    peak = float(np.max(values.astype(np.float32, copy=False)))
+    empty = touched <= EMPTY_PLANE_PEAK_FRACTION * image_peak(planes.atlas, TEMPLATE)
+    peak = 0.0 if empty else float(values.max(initial=0.0))
     if peak <= 0:
         return Image.fromarray(np.zeros(values.shape, dtype=np.uint8), mode="L")
-    stretched = np.clip((values.astype(np.float32, copy=False) / peak) * 255.0, 0, 255)
+    stretched = np.clip((values / peak) * 255.0, 0, 255)
     return Image.fromarray(stretched.astype(np.uint8), mode="L")
 
 

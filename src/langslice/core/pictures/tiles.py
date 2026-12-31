@@ -1,14 +1,7 @@
-"""A section's overlay as a deep-zoom pyramid of tiles, drawn from its placement layers.
-
-The overlay's content (the section under its current registration on the millimetre-true canvas,
-:func:`~langslice.core.pictures.canvas.placement_layers`) is cut into tiles at every scale down to
-the image file's own pixels, so a slide is never read whole: each tile's pixels are placed through
-the overlay's :class:`~langslice.core.pictures.frame.Frame` (the deformation included), read from
-the overlay itself while the tile is no finer than it, from the working copy while that is fine
-enough, and from the image file's own pyramid level beyond
-(:func:`~langslice.core.sections.native.section_pixels`), but for a made image, which is enlarged
-from the working copy.
-"""
+"""A section's overlay as a deep-zoom pyramid of tiles, each placed through the overlay's
+:class:`~langslice.core.pictures.frame.Frame` and read from the overlay, the working copy or the
+image file's own pyramid level, whichever is fine enough (a made image only from the working
+copy)."""
 
 from __future__ import annotations
 
@@ -37,17 +30,20 @@ if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
 
 
-@dataclass(frozen=True)
-class TileReach:
-    """Where a tile's pixels come from: the overlay itself while a tile pixel spans at least
-    *overlay_px* of its pixels, the working copy while it spans at least *working_px* of those,
-    and the image file below that."""
-
-    overlay_px: float = 1.0
-    working_px: float = 0.85
+OVERLAY_PX = 1.0
+"""A tile pixel spanning at least this many overlay pixels is read from the overlay."""
+WORKING_PX = 0.85
+"""A tile pixel spanning at least this many working-copy pixels is read from the working copy."""
 
 
-REACH = TileReach()
+def _shrunk(picture: np.ndarray, step: int) -> np.ndarray:
+    size = (max(1, round(picture.shape[1] / step)), max(1, round(picture.shape[0] / step)))
+    return cv2.resize(picture, size, interpolation=cv2.INTER_AREA)
+
+
+def _step(span: float) -> int:
+    """The power of two at most *span* (at least 1)."""
+    return 2 ** max(0, math.floor(math.log2(max(span, 1.0)) + 1e-6))
 
 
 @dataclass(frozen=True)
@@ -101,14 +97,12 @@ class SectionTiles:
         layers: PlacementLayers,
         look: SectionLook,
         fill: tuple[int, int, int],
-        reach: TileReach = REACH,
     ) -> None:
         self.ws = ws
         self.record = record
         self.layers = layers
         self.look = look
         self.fill = fill
-        self.reach = reach
         self.pyramid = _pyramid(ws, record, layers)
         work_w = ws.working_size(record.id)[0][0]
         file_w = ws.file_size(record.id)[0]
@@ -120,7 +114,7 @@ class SectionTiles:
 
     def pixels(self, tile: TileBox) -> Tile:
         """The section's pixels on *tile* under the overlay's registration, *fill* off the image."""
-        if tile.enlarged <= self.reach.overlay_px:
+        if tile.enlarged <= OVERLAY_PX:
             return self._from_overlay(tile)
         width, height = tile.size
         frame = tile.frame(self.layers.frame)
@@ -135,7 +129,7 @@ class SectionTiles:
         y = (fractions[:, 1] * work_h - 0.5).reshape(height, width)
         spacing = self._working_per_content / tile.enlarged
         shown = self._shown
-        if spacing >= self.reach.working_px or shown is None:
+        if spacing >= WORKING_PX or shown is None:
             rgb, inside = self._from_working(x, y, spacing)
         else:
             found = section_pixels(self.ws, self.record, self.look, x, y, shown=shown)
@@ -166,23 +160,18 @@ class SectionTiles:
         with self._lock:
             held = self._shrunk.get(step)
             if held is None:
-                size = (
-                    max(1, round(drawn.shape[1] / step)),
-                    max(1, round(drawn.shape[0] / step)),
-                )
-                held = cv2.resize(drawn, size, interpolation=cv2.INTER_AREA)
-                self._shrunk[step] = held
+                held = self._shrunk[step] = _shrunk(drawn, step)
             return held
 
     def _from_overlay(self, tile: TileBox) -> Tile:
         """A tile no finer than the overlay, resampled from the overlay's own pixels."""
         x0, y0, x1, y1 = tile.box
-        step = 2 ** max(0, math.floor(math.log2(1.0 / max(tile.enlarged, 1e-9)) + 1e-6))
+        step = _step(1.0 / max(tile.enlarged, 1e-9))
         picture = self._overlay
         if step > 1:
-            size = (max(1, round(picture.shape[1] / step)), max(1, round(picture.shape[0] / step)))
-            picture = cv2.resize(picture, size, interpolation=cv2.INTER_AREA)
-            sx, sy = size[0] / self._overlay.shape[1], size[1] / self._overlay.shape[0]
+            picture = _shrunk(picture, step)
+            sx = picture.shape[1] / self._overlay.shape[1]
+            sy = picture.shape[0] / self._overlay.shape[0]
             x0, x1 = (x0 + 0.5) * sx - 0.5, (x1 + 0.5) * sx - 0.5
             y0, y1 = (y0 + 0.5) * sy - 0.5, (y1 + 0.5) * sy - 0.5
         to_box = pixel_center_map(tile.size, (x1 - x0, y1 - y0), (x0, y0))
@@ -203,8 +192,7 @@ class SectionTiles:
         drawn = self._working_look()
         height, width = drawn.shape[:2]
         inside = (x >= -0.5) & (x <= width - 0.5) & (y >= -0.5) & (y <= height - 0.5)
-        step = 2 ** max(0, math.floor(math.log2(max(spacing, 1.0)) + 1e-6))
-        picture = self._shrunk_working(step)
+        picture = self._shrunk_working(_step(spacing))
         sx, sy = picture.shape[1] / width, picture.shape[0] / height
         mx = ((x + 0.5) * sx - 0.5).astype(np.float32)
         my = ((y + 0.5) * sy - 0.5).astype(np.float32)
