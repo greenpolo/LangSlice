@@ -149,7 +149,7 @@ class Tools:
             if not self.answers:
                 raise
             logger.exception("Tool %s failed", name)
-            return RefusedError.from_exception(error).payload()
+            return RefusedError(f"{type(error).__name__}: {error}").payload()
 
     def _holding(self, tool: Tool) -> contextlib.AbstractContextManager[object]:
         """The job held as *tool* needs it: a long tool waits for writes in progress and then
@@ -182,7 +182,7 @@ class Tools:
             with captured() as saved:
                 reply = self._drawn(tool, given)
         except Exception as error:
-            crash = RefusedError.from_exception(error).payload()
+            crash = RefusedError(f"{type(error).__name__}: {error}").payload()
             self._notify({"kind": "tool_end", **fields, "failed": True, "response": crash})
             raise
         response = plain(reply)

@@ -146,11 +146,7 @@ class Atlas:
                 split_side(entry)
         except ValueError as exc:
             raise RefusedError(str(exc)) from exc
-        try:
-            return RegionSet.of(self._run.workspace.atlas, items)
-        except RefusedError as exc:
-            details = {k: v for k, v in exc.facts.items() if k != "message"}
-            raise RefusedError(exc.message or str(exc), **details) from exc
+        return RegionSet.of(self._run.workspace.atlas, items)
 
     def find(self, text: str, *, section: object = None, limit: int = 40) -> RegionSet:
         """The regions whose id, acronym or name matches *text*, best match
