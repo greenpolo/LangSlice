@@ -9,10 +9,10 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
+from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusedError
 from langslice.job.folder.events import Door, ToolEnd, ToolStart
 from langslice.job.job import Job
-from langslice.job.picture import Picture
 
 ToolName = Literal[
     "look",

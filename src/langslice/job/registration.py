@@ -24,10 +24,10 @@ from langslice.core.stack.affine import Calibration, PhysicalAffine, StoredAffin
 from langslice.core.stack.record_store import linear_key
 
 if TYPE_CHECKING:
+    from langslice.core.pictures.picture import Picture
     from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.job.changing.warps import MappedWarp
-    from langslice.job.picture import Picture
     from langslice.job.section import Reach, Section
 
 Start = Literal["linear", "current"]

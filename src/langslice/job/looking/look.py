@@ -6,7 +6,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
-from PIL import Image
 from pydantic import TypeAdapter, ValidationError
 
 from langslice.core.failures import IMAGE_FAILURES
@@ -43,14 +42,6 @@ MODE_FIELDS: dict[str, frozenset[str]] = {
 
 
 @dataclass(frozen=True)
-class ShownPicture:
-    """A saved picture a reply lists: its number and caption."""
-
-    number: int
-    caption: str
-
-
-@dataclass(frozen=True)
 class NotShown:
     """A picture left out of a reply: what it shows and how to get it."""
 
@@ -63,20 +54,11 @@ class NotShown:
 
 @dataclass(frozen=True)
 class Looked:
-    """What a call showed: the pictures, their entries, the rest and the failures."""
+    """What a call showed: the pictures saved, those left out, and the failures."""
 
-    pictures: list[Image.Image] = field(default_factory=list[Image.Image])
-    entries: list[ShownPicture] = field(default_factory=list[ShownPicture])
+    pictures: list[Picture] = field(default_factory=list[Picture])
     not_shown: list[NotShown] = field(default_factory=list[NotShown])
     failed: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
-
-
-def save_pictures(
-    job: Job, tool: str, drawn: Sequence[Picture], arguments: Mapping[str, JsonValue]
-) -> list[ShownPicture]:
-    """Save *drawn* through the job's picture store, in order."""
-    saved = job.views.write(tool=tool, pictures=list(drawn), arguments=dict(arguments))
-    return [ShownPicture(picture.number or 0, picture.caption) for picture in saved]
 
 
 def split_shown(job: Job, drawn: Sequence[Shown]) -> tuple[list[Shown], list[Shown]]:
@@ -89,7 +71,7 @@ def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list
     """The pictures left out of a reply, each with the arguments that get it."""
     out: list[NotShown] = []
     for picture in pictures:
-        held = picture.noted.get("position_mm")
+        held = None if picture.recipe is None else picture.recipe.args.get("position_mm")
         position = float(held) if isinstance(held, (int, float)) else None
         ask = f"mode={mode!r}"
         if picture.sections:
@@ -175,6 +157,16 @@ def _zoomed(
     return looks.look(workspace, state, zoomed, store=store, base=base)
 
 
+def _shown(
+    job: Job, tool: str, drawn: Sequence[Picture], arguments: Mapping[str, object]
+) -> Looked:
+    shown, rest = split_shown(job, drawn)
+    mode = arguments.get("mode")
+    saved = job.views.write(tool=tool, pictures=shown, arguments=arguments)
+    verb = "" if tool == LOOK_TOOL else LOOK_TOOL
+    return Looked(saved, not_shown(rest, str(mode or ""), verb=verb))
+
+
 def look_pictures(
     job: Job,
     workspace: Workspace,
@@ -190,12 +182,7 @@ def look_pictures(
         drawn = [_zoomed(job, workspace, requests, zoom, region)]
     else:
         drawn = looks.look_all(workspace, job.state, requests, store=job.deformations)
-    shown, rest = split_shown(job, drawn)
-    return Looked(
-        pictures=[picture.image for picture in shown],
-        entries=save_pictures(job, LOOK_TOOL, shown, arguments),
-        not_shown=not_shown(rest, str(arguments.get("mode") or "")),
-    )
+    return _shown(job, LOOK_TOOL, drawn, dict(arguments))
 
 
 def show_result(
@@ -215,11 +202,6 @@ def show_result(
         except IMAGE_FAILURES as exc:
             message = f"{exc}; check the section file opens, then try again."
             failed.append({"id": section, "message": message})
-    shown, rest = split_shown(job, drawn)
     arguments: dict[str, JsonValue] = {"mode": "overlay", "sections": list(sections)}
-    return Looked(
-        pictures=[picture.image for picture in shown],
-        entries=save_pictures(job, tool, shown, arguments),
-        not_shown=not_shown(rest, "overlay", verb=LOOK_TOOL),
-        failed=failed,
-    )
+    looked = _shown(job, tool, drawn, arguments)
+    return Looked(looked.pictures, looked.not_shown, failed)

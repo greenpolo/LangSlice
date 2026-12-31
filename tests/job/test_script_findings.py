@@ -13,7 +13,7 @@ import pytest
 import langslice
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
-from langslice.job.picture import Picture
+from langslice.core.pictures.picture import Picture
 from langslice.job.registration import REGISTRATIONS
 from langslice.job.section import Section
 from tests.refusals import refused

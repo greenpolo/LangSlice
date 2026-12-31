@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 import langslice
 
 if TYPE_CHECKING:
-    from langslice.job.picture import Picture
+    from langslice.core.pictures.picture import Picture
     from langslice.verbs.handle import JobHandle
 
 GAP_PX = 6

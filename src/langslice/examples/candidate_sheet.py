@@ -19,7 +19,7 @@ from langslice import Registrations
 from .contact_sheet import chosen
 
 if TYPE_CHECKING:
-    from langslice.job.picture import Picture
+    from langslice.core.pictures.picture import Picture
     from langslice.job.registration import Registration
     from langslice.job.writes import WriteResult
     from langslice.verbs.handle import JobHandle

@@ -38,8 +38,8 @@ import pytest
 import langslice
 from langslice import engines
 from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.pictures.picture import Picture
 from langslice.job.atlas import Atlas
-from langslice.job.picture import Picture
 from langslice.job.registration import Registration, Registrations
 from langslice.job.section import Section
 from langslice.verbs.handle import JobHandle

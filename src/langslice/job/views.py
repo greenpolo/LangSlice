@@ -1,21 +1,17 @@
-"""Every picture the model was shown, saved in the job folder.
-
-Per picture, one folder ``<seq>_<tool>[_<mode>]`` (``seq`` zero-padded, one number per picture
-across the job's life) under ``sections/<name>/views/`` for a picture of one section, else under
-``views/``, holding ``view.jpg`` and ``view.json``; ``views.jsonl`` indexes them in order. A save
-is written before it returns, numbered under ``views.seq``'s lock.
-"""
+"""Every picture the model was shown, saved in the job folder: per picture a folder
+``<seq>_<tool>[_<mode>]`` (``sections/<name>/views/`` for a picture of one section, else
+``views/``) with ``view.jpg`` and ``view.json``, indexed in order by ``views.jsonl``. A save is
+written before it returns, numbered under ``views.seq``'s lock."""
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
-from typing import Annotated, Any
+from typing import Annotated, Any, TypeVar
 
 from filelock import FileLock
 from pydantic import BaseModel, ConfigDict, ValidationError, ValidatorFunctionWrapHandler
@@ -31,8 +27,8 @@ NUMBERING_TIMEOUT_S = 30.0
 VIEW_FORMAT_VERSION = 1
 PICTURE_FILE = "view.jpg"
 VIEW_FILE = "view.json"
-
 _NAME_PART = re.compile(r"[^a-zA-Z0-9_]+")
+Line = TypeVar("Line", bound=BaseModel)
 
 
 def _recipe_or_none(value: object, handler: ValidatorFunctionWrapHandler) -> Recipe | None:
@@ -47,7 +43,6 @@ class PictureRecord(BaseModel):
     """One saved picture, as its ``views.jsonl`` line holds it."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
-
     seq: int
     name: str = ""
     path: str = ""
@@ -63,7 +58,6 @@ class _Counter(BaseModel):
     """``views.seq``: the next picture number and the last call number handed out."""
 
     model_config = ConfigDict(extra="ignore")
-
     seq: int = 1
     call: int = 0
 
@@ -83,10 +77,8 @@ class ViewStore:
     def __init__(self, layout: JobLayout, *, persist: bool = True) -> None:
         self.layout = layout
         self.persist = persist
-        self._lock = threading.Lock()
-        self._records: list[PictureRecord] = []
-        self._read_bytes = 0
         self._unsaved = _Counter()
+        self._lock = threading.Lock()
 
     def write(
         self,
@@ -116,9 +108,7 @@ class ViewStore:
 
     def records(self) -> list[PictureRecord]:
         """Every indexed picture, in order."""
-        with self._lock:
-            self._take_in()
-            return list(self._records)
+        return self._read(PictureRecord)
 
     def lookup(self, seq: int) -> PictureRecord | None:
         """The first picture numbered *seq*, or None."""
@@ -129,33 +119,31 @@ class ViewStore:
         drawn = [record for record in self.records() if record.tool != exclude_tool]
         return max(drawn, key=lambda record: record.seq, default=None)
 
-    def _take_in(self) -> None:
-        """Read the whole lines the index gained since the last read (all when it shrank)."""
+    def _read(self, model: type[Line]) -> list[Line]:
+        """The index's whole lines as *model*, past any that hold none."""
         try:
-            with self.layout.views_index.open("rb") as handle:
-                size = handle.seek(0, os.SEEK_END)
-                if size < self._read_bytes:
-                    self._records, self._read_bytes = [], 0
-                handle.seek(self._read_bytes)
-                grown = handle.read(size - self._read_bytes)
+            lines = self.layout.views_index.read_bytes().splitlines()
         except FileNotFoundError:
-            self._records, self._read_bytes = [], 0
-            return
-        ended = grown.rfind(b"\n") + 1
-        for line in grown[:ended].splitlines():
+            return []
+        read: list[Line] = []
+        for line in lines:
             try:
-                self._records.append(PictureRecord.model_validate_json(line))
+                read.append(model.model_validate_json(line))
             except ValidationError:
                 continue
-        self._read_bytes += ended
+        return read
+
+    def _after_index(self, held: _Counter) -> _Counter:
+        indexed = self._read(_Counter)
+        held.seq = max([held.seq, *(line.seq + 1 for line in indexed)])
+        held.call = max([held.call, *(line.call for line in indexed)])
+        return held
 
     @contextmanager
-    def _numbers(self) -> Iterator[_Counter]:
+    def _numbers(self) -> Generator[_Counter]:
         """The next numbers, held across processes; saved as the block ends."""
         if not self.persist:
-            self._take_in()
-            self._unsaved.seq = max([self._unsaved.seq, *(r.seq + 1 for r in self._records)])
-            yield self._unsaved
+            yield self._after_index(self._unsaved)
             return
         counter = self.layout.folder / VIEWS_COUNTER
         lock = FileLock(str(counter) + ".lock", timeout=NUMBERING_TIMEOUT_S)
@@ -165,9 +153,7 @@ class ViewStore:
                 held = _Counter.model_validate_json(counter.read_bytes())
             except (FileNotFoundError, ValidationError):
                 held = _Counter()
-            self._take_in()
-            held.seq = max([held.seq, *(record.seq + 1 for record in self._records)])
-            held.call = max([held.call, *(record.call for record in self._records)])
+            held = self._after_index(held)
             yield held
             write_json_atomic(str(counter), held.model_dump())
         finally:
@@ -176,13 +162,14 @@ class ViewStore:
     def _written(
         self, picture: Picture, seq: int, index: int, call: dict[str, Any], arguments: object
     ) -> tuple[Picture, str]:
-        """Write *picture*'s folder, the *index*-th of *call*'s; the picture as saved and its
+        """Write *picture*'s folder, the *index*-th of *call*'s: the picture as saved and its
         index line."""
         name = view_name(seq, call["tool"], picture.mode)
         sections = picture.sections
         one = len(sections) == 1
-        folder = self.layout.section_views_dir(sections[0]) if one else self.layout.views_dir
-        folder = folder / name
+        folder = (
+            self.layout.section_views_dir(sections[0]) if one else self.layout.views_dir
+        ) / name
         folder.mkdir(parents=True, exist_ok=True)
         data = encode_jpeg(picture.image)
         (folder / PICTURE_FILE).write_bytes(data)
@@ -211,7 +198,6 @@ class ViewStore:
             "sections": list(sections),
             "mode": picture.mode,
             "picture": {"file": PICTURE_FILE, "size": list(picture.image.size), "bytes": len(data)},
-            **({"extra": picture.noted} if picture.noted else {}),
         }
         text = json.dumps(view, indent=1, default=str) + "\n"
         (folder / VIEW_FILE).write_text(text, encoding="utf-8", newline="\n")

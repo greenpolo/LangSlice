@@ -96,7 +96,7 @@ LIBRARY: dict[str, str] = {
     "ElastixBSplineRegistration": "langslice.engines",
     "FireantsSyNRegistration": "langslice.engines",
     "Image": "langslice.core.geometry.image",
-    "Picture": "langslice.job.picture",
+    "Picture": "langslice.core.pictures.picture",
     "Registration": "langslice.job.registration",
     "RefusedError": "langslice.core.refusal",
     "RegionSet": "langslice.core.atlas.regions",

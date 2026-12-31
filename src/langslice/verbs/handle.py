@@ -19,6 +19,7 @@ from typing_extensions import TypedDict
 
 from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.failures import IMAGE_FAILURES
+from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import DEFAULT_EDGE_PX, clamp_resolution
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.status import Angles, StatusRow
@@ -29,8 +30,7 @@ from langslice.job.folder.events import Door
 from langslice.job.folder.layout import job_folder_for, locate_job_folder
 from langslice.job.folder.opening import context, find, read_spec
 from langslice.job.job import Job
-from langslice.job.looking.look import LookMode, NotShown, ShownPicture
-from langslice.job.picture import Picture, saved_picture
+from langslice.job.looking.look import LookMode, NotShown
 from langslice.job.pictures import Pictures
 from langslice.job.registration import Registration
 from langslice.job.run import Run
@@ -43,8 +43,6 @@ from langslice.verbs.events import ToolCall, ToolName, tool_call
 from langslice.verbs.reference_card import write_card
 
 if TYPE_CHECKING:
-    from PIL import Image
-
     from langslice.job.exports.maps import SectionMaps
     from langslice.job.exports.placed import Progress, Skipped, Written
     from langslice.job.landmarks import LandmarksApplied, LandmarksEdited
@@ -70,7 +68,7 @@ class CuttingAngles(TypedDict, total=False):
 @dataclass(frozen=True, kw_only=True)
 class Reply:
     """A tool's answer. ``pictures`` are the pictures it drew, each saved
-    (:class:`~langslice.job.picture.Picture`: ``path`` the file to open, ``number`` what
+    (:class:`~langslice.core.pictures.picture.Picture`: ``path`` the file to open, ``number`` what
     ``set_landmarks`` names, ``image``, ``caption``)."""
 
     pictures: tuple[Picture, ...] = ()
@@ -146,7 +144,7 @@ class JobHandle:
 
     The job's tools are its methods (``look``, ``status``, ``mark_damage``, ``submit`` ...,
     ``help(job.look)`` for one); each returns a typed reply whose ``pictures`` are saved
-    :class:`~langslice.job.picture.Picture` s, and a refused call raises
+    :class:`~langslice.core.pictures.picture.Picture` s, and a refused call raises
     :class:`~langslice.core.refusal.RefusedError` (``.message``).
 
     The job's things, for a method of your own: :attr:`atlas`, :attr:`sections` and
@@ -250,15 +248,6 @@ class JobHandle:
 
     def _every(self) -> list[str]:
         return [record.id for record in self.job.state.in_order()]
-
-    def _saved(
-        self, entries: Sequence[ShownPicture], images: Sequence[Image.Image]
-    ) -> tuple[Picture, ...]:
-        """The saved pictures *entries* number, with the *images* drawn for them."""
-        return tuple(
-            saved_picture(self.job, entry.number, image=image, caption=entry.caption)
-            for entry, image in zip(entries, images, strict=False)
-        )
 
     def look(
         self,
@@ -366,7 +355,7 @@ class JobHandle:
                 zoom=fields.get("zoom", ()),
                 region=fields.get("region", ""),
             )
-            pictures = self._saved(looked.entries, looked.pictures)
+            pictures = tuple(looked.pictures)
             call.shown(pictures)
             return LookReply(
                 pictures=pictures,
@@ -391,16 +380,17 @@ class JobHandle:
         A section's id is its filename, the same in status, look and job.submit. While nothing
         is placed, the reply says so in one line instead of listing every row.
         """
-        from langslice.job.looking.status import stack_status
+        from langslice.core.stack.stack import break_ids
+        from langslice.core.stack.status import stack_angles_entry, status_rows
         from langslice.verbs.prompt import raw_channels
 
         with self._call("status", self._every(), {}):
-            table = stack_status(self.job)
+            state = self.job.state
             return StatusReply(
-                rows=tuple(table.rows),
-                cutting_angles_deg=table.cutting_angles_deg,
-                interval_breaks=tuple(table.interval_breaks),
-                raw_channels=raw_channels(self.workspace, self.job.state),
+                rows=tuple(status_rows(state, frozenset(self.job.host_damaged))),
+                cutting_angles_deg=stack_angles_entry(state),
+                interval_breaks=tuple(break_ids(state)),
+                raw_channels=raw_channels(self.workspace, state),
             )
 
     def review_comments(self) -> ReviewReply:
@@ -413,13 +403,13 @@ class JobHandle:
 
         with self._call("review_comments", [], {}) as call:
             reviewed = review_pictures(self.job, self.workspace)
-            pictures = self._saved(reviewed.looked.entries, reviewed.looked.pictures)
+            pictures = tuple(reviewed.pictures)
             call.shown(pictures)
             return ReviewReply(
                 open=sum(1 for row in reviewed.rows if row.state == "open"),
                 comments=tuple(reviewed.rows),
                 pictures=pictures,
-                not_shown=tuple(reviewed.looked.not_shown),
+                not_shown=tuple(reviewed.not_shown),
             )
 
     def mark_damage(
@@ -512,7 +502,6 @@ class JobHandle:
         from langslice.core.pictures.landmarks import pair_picture
         from langslice.job.landmarks import MAX_PAIR_PICTURES
         from langslice.job.landmarks import set_landmarks as edited_landmarks
-        from langslice.job.looking.look import save_pictures
 
         name = _name(section)
         given: list[dict[str, Any]] = [dict(pair) for pair in pairs]
@@ -552,8 +541,9 @@ class JobHandle:
                 ]
             except (RefusedError, *IMAGE_FAILURES) as exc:
                 return Shown(result=edited, render_failed=str(exc))
-            entries = save_pictures(self.job, "set_landmarks", drawn, {})
-            pictures = self._saved(entries, [picture.image for picture in drawn])
+            pictures = tuple(
+                self.job.views.write(tool="set_landmarks", pictures=drawn, arguments={})
+            )
             call.shown(pictures)
             return Shown(result=edited, pictures=pictures)
 
@@ -591,7 +581,7 @@ class JobHandle:
                 [applied.section],
                 resolution=edge,
             )
-            pictures = self._saved(shown.entries, shown.pictures)
+            pictures = tuple(shown.pictures)
             call.shown(pictures)
             failed = "; ".join(entry["message"] for entry in shown.failed)
             return Shown(result=applied, pictures=pictures, render_failed=failed)
