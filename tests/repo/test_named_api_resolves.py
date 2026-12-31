@@ -56,7 +56,6 @@ PYTHON_TEXT = (
 )
 MARKDOWN_TEXT = (
     *sorted((ROOT / "connectors").rglob("*.md")),
-    ROOT / "docs" / "developers" / "library.md",
     *sorted((ROOT / "docs" / "agents").glob("*.md")),
     *sorted((ROOT / "docs" / "reference").glob("*.md")),
 )
@@ -270,7 +269,6 @@ def test_the_model_facing_text_is_read() -> None:
     assert {
         "langslice.open_job",
         "langslice.register",
-        "job.atlas.reslice",
         "section.registration_from",
         "SectionMask.pieces",
     } <= every

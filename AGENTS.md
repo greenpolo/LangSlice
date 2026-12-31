@@ -136,7 +136,7 @@ site is the bare minimum a user needs: `index.md`, `getting-started/install.md`,
 pages. The reference for agents and developers stays in the repository, read on
 GitHub and left out of the site (`exclude_patterns`): `docs/agents/`,
 `docs/reference/` (`tools.md`, `settings.md`, `file_formats.md`) and
-`docs/developers/` (`library.md`, `architecture.md`, `gui.md`).
+`docs/developers/` (`architecture.md`, `gui.md`).
 A site page links to them by their GitHub address. `README.md` and
 `CONTRIBUTING.md` are for people.
 

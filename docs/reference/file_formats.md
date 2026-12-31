@@ -270,7 +270,7 @@ before steps named their method has none and is read as one of these),
 `smoothness_um`, and for a stain fit `metric`, `edges` and `detail`; a step
 saved before these were recorded lacks them) and regions; a landmark
 application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.context`
-([your own method](../developers/library.md#your-own-method)), `{"method": "script", "start": "linear" |
+(`help(langslice)`), `{"method": "script", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
 the section held, whose steps come first and whose record is its record's
 `parent`; `settings`: the call's), whose record has the
@@ -293,7 +293,7 @@ A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 Written only by the `export_maps` verb (CLI and library), for every section
 with a position; never on a write or at `submit` (they are large). The
 library's `job.section_maps(section)` returns the same arrays in memory
-without writing them ([library](../developers/library.md#reading-results)). The grid
+without writing them (`help(langslice)`). The grid
 is the section's working copy (a whole-slide TIFF's smallest pyramid level of at least 1536 px, otherwise the
 file downsampled to at most 3072 px), or with `full_resolution` the file's
 own pixels. A grid pixel `[row, col]` maps to the file by pixel centres
@@ -945,7 +945,7 @@ pictures use `transport_snapshot` and subsequent zooms crop that snapshot.
 ## Layers
 
 A script leaves layers on sections through `job.context`
-([layers](../developers/library.md#layers)). The files go under `layers/`;
+(`help(langslice)`). The files go under `layers/`;
 nothing else of the job is written by it.
 `layers/layers.json` is the manifest of every layer ever made:
 `tool` (`script`), `next` (the number of the next layer file) and `layers`, each with `id`

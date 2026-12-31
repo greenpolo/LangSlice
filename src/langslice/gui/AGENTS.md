@@ -9,7 +9,7 @@ the activity log on demand; Review & export shows one section at a time, deep-zo
 with its atlas borders, takes review comments and writes the exports. The page is a React app in `web/`
 built into `static/` (fixed names, no inline script or style, so the content
 policy stays `'self'`); the build is committed, so installing LangSlice needs no
-Node. The user's page is `docs/developers/gui.md`.
+Node. How the window works is in `docs/developers/gui.md`.
 
 ## Layout
 

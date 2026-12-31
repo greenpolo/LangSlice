@@ -303,7 +303,7 @@ same name. One write per call. Through the library
 
 A script adds an image it computed with
 `job.context.writes.add_image(id, name, array, note="")`
-([library](../developers/library.md#your-own-method)): an `(H, W)` array on
+(`help(langslice)`): an `(H, W)` array on
 the section's working grid in the file's orientation, `uint8` or floats from
 0 to 1, or an `Image` of the section's (`section.image()`, `raster()`) with
 grey levels 0..255, read onto that grid; recorded with the note as its

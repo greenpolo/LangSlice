@@ -92,7 +92,7 @@ at once. A deformation as LangSlice stores it is `core/stack/`
 (`deformable_record.py`, `record_store.py`), how a field or a map
 becomes one `record_build.py`, and a record's stored fields `record_fields.py`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
 engine with tools in the tool table; the others are calls a script makes and
-writes with `job.write` (see [the scripting library](library.md)). A script's context
+writes with `job.write` (see `help(langslice)`). A script's context
 (`job/context.py`) writes through the same operations the tools use.
 
 `state.json` is the checkpoint, saved once as the outermost write block

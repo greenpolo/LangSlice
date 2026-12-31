@@ -22,7 +22,7 @@ registration verbs:
 |---|---|---|
 | Agent CLI | The main session of a coding agent with a shell (Claude Code, Antigravity, Codex): it reads or builds the project, launches the registration agents and checks the result; it runs no registration tool | `langslice project FOLDER COMMAND`, `langslice job FOLDER COMMAND` |
 | MCP | An agent in an MCP host, or a coding agent's `register` subagent | `langslice mcp` |
-| Python | A script: the `register` agent's own, or a coding agent's workflow | [Python library](../developers/library.md) |
+| Python | A script: the `register` agent's own, or a coding agent's workflow | `import langslice` (`help(langslice)`) |
 
 Rules for a main session that sets up a registration (the connectors'
 `register-brain` skill holds them in full):

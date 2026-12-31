@@ -6,7 +6,7 @@ Antigravity, Codex) makes a job with it, writes the message that launches a
 registration agent, reads the job's status and exports its results. It does
 not register: a registration agent works through the
 [MCP tools](mcp.md), and through scripts of its own with the
-[Python library](../developers/library.md) when it has a shell. Every call
+Python library (`help(langslice)`) when it has a shell. Every call
 prints one JSON envelope.
 
 ## Start a job
@@ -187,7 +187,7 @@ flag's message ends with the command's usage).
 
 A coding agent that writes its own method (an affine, a displacement field, an
 outside engine's answer) puts its result into the job as a registration through the library's
-`job.write` ([your own method](../developers/library.md#your-own-method)); the job folder's
+`job.write` (`help(langslice)`); the job folder's
 card points to it.
 
 The library caps no pictures per call: `look`, `make_image` and the change
@@ -251,5 +251,5 @@ connector:
 
 | Role | Tools |
 |---|---|
-| `register` | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the [Python library](../developers/library.md), run with the job's own Python. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds every brain the agent was given |
+| `register` | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the Python library (`help(langslice)`), run with the job's own Python. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds every brain the agent was given |
 
