@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol
 
 import numpy as np
 import numpy.typing as npt
-from scipy import ndimage
-from scipy.spatial.transform import Rotation
+from scipy.spatial import transform
 
 from langslice.core.atlas.atlas import BrainAtlas
+from langslice.core.geometry.image import map_coordinates
 from langslice.core.space import Plane, shown_transposed, slice_axis_index
 
 if TYPE_CHECKING:
@@ -22,7 +22,14 @@ SNAP_TOLERANCE_VOXELS = 1e-6
 """How near a voxel plane a flat plane must lie to read it: this absorbs floating point only
 (``0.15 / 0.05`` is not exactly 3)."""
 Order = Literal[0, 1, 3]
-read_at: Callable[..., np.ndarray] = ndimage.map_coordinates
+
+
+class _Rotation(Protocol):
+    def as_matrix(self) -> np.ndarray: ...
+
+
+from_euler: Callable[..., _Rotation] = vars(transform)["Rotation"].from_euler
+"""SciPy's ``Rotation.from_euler``, typed (SciPy's compiled ``Rotation`` has no types)."""
 
 
 def plane_axes(atlas: BrainAtlas, plane: Plane = "coronal") -> tuple[int, int, int]:
@@ -39,13 +46,13 @@ def build_rotation_matrix(
     """3x3 rotation ``R_yaw @ R_pitch``: *pitch_deg* about *col_axis*, then *yaw_deg* about
     *row_axis* (atlas array axes)."""
     letters = "".join("xyz"[axis] for axis in (col_axis, row_axis))
-    turn: Rotation = Rotation.from_euler(letters, [pitch_deg, yaw_deg], degrees=True)
+    turn = from_euler(letters, [pitch_deg, yaw_deg], degrees=True)
     return np.asarray(turn.as_matrix(), dtype=np.float64)
 
 
 def left_is_high_index(atlas: BrainAtlas) -> bool:
     """Whether the left hemisphere holds the larger medio-lateral indices."""
-    return atlas.space.space.origin[atlas.space.ml_axis_index] == "r"
+    return atlas.space.orientation[atlas.space.ml_axis_index] == "r"
 
 
 def _high_hemisphere(atlas: BrainAtlas) -> int | None:
@@ -94,17 +101,6 @@ class SlicePlane:
     def angles(self) -> tuple[float, float]:
         """``(pitch_deg, yaw_deg)``."""
         return float(self.pitch_deg), float(self.yaw_deg)
-
-
-@dataclass(frozen=True)
-class _Basis:
-    """One plane in voxel index coordinates: its *centre*, one native pixel's steps down its raw
-    rows and across its raw columns, and whether it lies on a voxel plane."""
-
-    centre: np.ndarray
-    step_row: np.ndarray
-    step_col: np.ndarray
-    on_voxel_plane: bool
 
 
 @dataclass(frozen=True, eq=False)
@@ -157,8 +153,7 @@ class AtlasPlanes:
     @property
     def grid_shape(self) -> tuple[int, int]:
         """``(rows, columns)`` of a plane's native grid, oriented for display."""
-        _normal, row_axis, col_axis = plane_axes(self.atlas, self.plane)
-        rows, cols = self.atlas.shape[row_axis], self.atlas.shape[col_axis]
+        rows, cols = self._raw_shape()
         return (cols, rows) if shown_transposed(self.plane) else (rows, cols)
 
     @property
@@ -168,51 +163,45 @@ class AtlasPlanes:
         down, across = self.atlas.resolution[row_axis], self.atlas.resolution[col_axis]
         return (down, across) if shown_transposed(self.plane) else (across, down)
 
-    def _bases(self) -> Iterator[_Basis]:
-        """Each plane of the flat batch in voxel index coordinates. A flat plane lies at
-        ``position_mm / resolution`` along the normal, snapped onto a voxel plane within
-        :data:`SNAP_TOLERANCE_VOXELS`; ``ValueError`` when its nearest voxel plane is outside the
-        volume. A tilted plane reads zero where it leaves the volume."""
-        normal_axis, row_axis, col_axis = plane_axes(self.atlas, self.plane)
+    def _bases(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """``(centre, step_row, step_col, on_voxel_plane)`` of the flat batch: each plane's centre
+        and a native pixel's steps down its raw rows and across its raw columns ``(n, 3)`` in
+        voxel indices, a flat one snapped onto its voxel plane within
+        :data:`SNAP_TOLERANCE_VOXELS` (``ValueError`` when that is outside the volume)."""
+        normal, row, col = plane_axes(self.atlas, self.plane)
         shape = self.atlas.shape
         res = np.asarray([r / 1000.0 for r in self.atlas.resolution], dtype=np.float64)
-        for position, pitch, yaw in zip(
-            self.position_mm.ravel(), self.pitch_deg.ravel(), self.yaw_deg.ravel(), strict=True
-        ):
-            position_mm, pitch_deg, yaw_deg = float(position), float(pitch), float(yaw)
-            rotation = build_rotation_matrix(
-                pitch_deg, yaw_deg, row_axis=row_axis, col_axis=col_axis
+        pitch, yaw = self.pitch_deg.ravel(), self.yaw_deg.ravel()
+        turns = [
+            build_rotation_matrix(p, y, row_axis=row, col_axis=col)
+            for p, y in zip(pitch, yaw, strict=True)
+        ]
+        rotation = np.stack(turns).reshape(-1, 3, 3)
+        index = self.position_mm.ravel() / res[normal]
+        flat, nearest = (pitch == 0) & (yaw == 0), np.rint(index)
+        outside = flat & ((nearest < 0) | (nearest >= shape[normal]))
+        if outside.any():
+            last = (shape[normal] - 1) * res[normal]
+            raise ValueError(
+                f"Position {self.position_mm.ravel()[outside][0]:.3f} mm is outside "
+                f"{self.atlas.atlas_name}'s {self.plane} planes, 0.0 to {last:.3f} mm"
             )
-            index = position_mm / res[normal_axis]
-            centre = np.zeros(3)
-            centre[normal_axis] = index
-            flat = not (pitch_deg or yaw_deg)
-            if flat:
-                nearest = round(index)
-                if nearest < 0 or nearest >= shape[normal_axis]:
-                    raise ValueError(
-                        f"Position {position_mm:.3f}mm (plane={self.plane}) maps to index "
-                        f"{nearest}, out of range [0, {shape[normal_axis] - 1}]. Valid range for "
-                        f"'{self.atlas.atlas_name}': 0.0mm to "
-                        f"{(shape[normal_axis] - 1) * res[normal_axis]:.3f}mm"
-                    )
-                if abs(index - nearest) <= SNAP_TOLERANCE_VOXELS:
-                    centre[normal_axis] = float(nearest)
-            centre[row_axis] = (shape[row_axis] - 1) / 2.0
-            centre[col_axis] = (shape[col_axis] - 1) / 2.0
-            yield _Basis(
-                centre,
-                rotation[:, row_axis] * res[row_axis] / res,
-                rotation[:, col_axis] * res[col_axis] / res,
-                flat and float(centre[normal_axis]).is_integer(),
-            )
+        centre = np.zeros((index.size, 3))
+        centre[:, normal] = np.where(
+            flat & (np.abs(index - nearest) <= SNAP_TOLERANCE_VOXELS), nearest, index
+        )
+        centre[:, row], centre[:, col] = (shape[row] - 1) / 2.0, (shape[col] - 1) / 2.0
+        step_row = rotation[:, :, row] * res[row] / res
+        step_col = rotation[:, :, col] * res[col] / res
+        return centre, step_row, step_col, flat & (centre[:, normal] % 1 == 0)
 
-    def _batched(self, per_plane: list[np.ndarray]) -> np.ndarray:
-        return np.stack(per_plane).reshape(*self.batch_shape, *per_plane[0].shape)
+    def _raw_shape(self) -> tuple[int, int]:
+        _normal, row_axis, col_axis = plane_axes(self.atlas, self.plane)
+        return self.atlas.shape[row_axis], self.atlas.shape[col_axis]
 
-    def _coords(self, xy: npt.ArrayLike | None) -> Iterator[tuple[_Basis, np.ndarray]]:
-        """Each plane of the flat batch with the ``(3, ...)`` voxel index of native pixels *xy*
-        ``(..., 2)``, or of every pixel of the native grid (*xy* None)."""
+    def _coords(self, xy: npt.ArrayLike | None) -> Iterator[tuple[bool, np.ndarray]]:
+        """Each plane's ``(3, ...)`` voxel index of native pixels *xy* ``(..., 2)`` (every pixel
+        of the native grid when None), and whether the plane lies on a voxel plane."""
         if xy is None:
             rows, cols = self.grid_shape
             down, across = np.mgrid[0:rows, 0:cols].astype(np.float64)
@@ -221,29 +210,28 @@ class AtlasPlanes:
             points = np.asarray(xy, dtype=np.float64)
             if not points.shape or points.shape[-1] != 2:
                 raise ValueError("xy is (..., 2) native pixels [x, y]")
-        height, width = self.grid_shape[::-1] if shown_transposed(self.plane) else self.grid_shape
-        x, y = points[..., 0], points[..., 1]
-        rows = (x if shown_transposed(self.plane) else y) - (height - 1) / 2.0
-        cols = (y if shown_transposed(self.plane) else x) - (width - 1) / 2.0
-        for basis in self._bases():
+        (height, width), transposed = self._raw_shape(), shown_transposed(self.plane)
+        rows = points[..., 0 if transposed else 1] - (height - 1) / 2.0
+        cols = points[..., 1 if transposed else 0] - (width - 1) / 2.0
+        centre, step_row, step_col, on_voxel_plane = self._bases()
+        for k in range(len(centre)):
             coords = [
-                basis.centre[axis] + rows * basis.step_row[axis] + cols * basis.step_col[axis]
-                for axis in range(3)
+                centre[k, a] + rows * step_row[k, a] + cols * step_col[k, a] for a in range(3)
             ]
-            yield basis, np.stack(coords)
+            yield bool(on_voxel_plane[k]), np.stack(coords)
+
+    def _batched(self, per_plane: list[np.ndarray]) -> np.ndarray:
+        return np.stack(per_plane).reshape(*self.batch_shape, *per_plane[0].shape)
 
     def pixel_to_index(self) -> np.ndarray:
         """``(*batch, 3, 3)``: a native pixel ``[x, y, 1]`` to its voxel index (atlas array order,
         voxel centres at whole numbers). ``ValueError`` for a flat plane outside the volume."""
-        height, width = self.grid_shape[::-1] if shown_transposed(self.plane) else self.grid_shape
-        maps: list[np.ndarray] = []
-        for basis in self._bases():
-            down, across = basis.step_row, basis.step_col
-            origin = basis.centre - (height - 1) / 2.0 * down - (width - 1) / 2.0 * across
-            if shown_transposed(self.plane):
-                down, across = across, down
-            maps.append(np.column_stack([across, down, origin]))
-        return self._batched(maps)
+        height, width = self._raw_shape()
+        centre, down, across, _ = self._bases()
+        origin = centre - (height - 1) / 2.0 * down - (width - 1) / 2.0 * across
+        if shown_transposed(self.plane):
+            down, across = across, down
+        return np.stack([across, down, origin], axis=-1).reshape(*self.batch_shape, 3, 3)
 
     def pixel_to_um(self) -> np.ndarray:
         """``(*batch, 3, 3)``: a native pixel ``[x, y, 1]`` to atlas micrometres (atlas axis
@@ -252,11 +240,11 @@ class AtlasPlanes:
 
     def index_grid(self) -> np.ndarray:
         """``(*batch, 3, rows, columns)``: the voxel index of every pixel of the native grid."""
-        return self._batched([coords for _basis, coords in self._coords(None)])
+        return self._batched([coords for _flat, coords in self._coords(None)])
 
     def points_um(self, xy: npt.ArrayLike) -> np.ndarray:
         """Native pixels *xy* ``(..., 2)`` in atlas micrometres, ``(*batch, ..., 3)``."""
-        index = self._batched([coords for _basis, coords in self._coords(xy)])
+        index = self._batched([coords for _flat, coords in self._coords(xy)])
         return np.moveaxis(index, len(self.batch_shape), -1) * np.asarray(self.atlas.resolution)
 
     def onto_plane(self, points_um: npt.ArrayLike) -> tuple[np.ndarray, np.ndarray]:
@@ -298,11 +286,11 @@ class AtlasPlanes:
             if order == 0 and volume.dtype.kind in "biu":
                 output = None
         sampled: list[np.ndarray] = []
-        for basis, coords in self._coords(xy):
-            read = min(order, 1) if basis.on_voxel_plane and xy is None else order
+        for on_voxel_plane, coords in self._coords(xy):
+            read = min(order, 1) if on_voxel_plane and xy is None else order
             held = volume if spline is None or read != 3 else self.atlas.spline(spline)
             sampled.append(
-                read_at(
+                map_coordinates(
                     held,
                     coords,
                     output=output,
@@ -333,5 +321,5 @@ class AtlasPlanes:
     def left_hemisphere(self, xy: npt.ArrayLike | None = None) -> np.ndarray:
         """Bool, shaped as :meth:`sample`: which points lie in the animal's left hemisphere."""
         return self._batched(
-            [left_of_voxels(self.atlas, coords) for _basis, coords in self._coords(xy)]
+            [left_of_voxels(self.atlas, coords) for _flat, coords in self._coords(xy)]
         )

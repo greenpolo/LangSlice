@@ -14,7 +14,7 @@ from torch.nn import functional
 from langslice.core.atlas.atlas import BrainAtlas
 
 PERCENTILE = 99.0
-"""An image is divided by this percentile of its values inside the brain."""
+"""An image is divided by this percentile of its values inside the brain (1 when it has none)."""
 SLAB_PLANES = 16
 """Planes of an image converted to float32 at a time, so no whole float32 copy is held besides
 the sampler's own."""
@@ -48,12 +48,13 @@ class AtlasSampler:
             for start in range(0, self.shape[0], SLAB_PLANES):
                 slab = np.array(volume[start : start + SLAB_PLANES], dtype=np.float32)
                 self._volumes[0, at, start : start + SLAB_PLANES] = torch.from_numpy(slab)
-            self._volumes[0, at] /= _scale(volume, inside)
+            values = volume[inside]
+            values = values[:: max(1, values.size // 1_000_000)]
+            top = float(np.percentile(values.astype(np.float32), PERCENTILE)) if values.size else 0
+            self._volumes[0, at] /= top if top > 0 else 1.0
         self._volumes[0, count] = torch.from_numpy(inside).to(device)
-        outline = self._volumes[:, count : count + 1]
-        self._volumes[:, count] = functional.avg_pool3d(outline, 3, 1, 1, count_include_pad=False)[
-            :, 0
-        ]
+        brain = functional.avg_pool3d(self._volumes[:, count:], 3, 1, 1, count_include_pad=False)
+        self._volumes[:, count] = brain[:, 0]
         span = 2.0 / (np.asarray(self.shape, dtype=np.float64) - 1.0)
         affine = np.zeros((3, 4))
         affine[[0, 1, 2], [0, 1, 2]] = span / np.asarray(atlas.resolution, dtype=np.float64)
@@ -79,13 +80,3 @@ class AtlasSampler:
         ).reshape(self._volumes.shape[1], *grid.shape[:-1])
         images = {name: read[i] for i, name in enumerate(self.image_names)}
         return AtlasSample(images, read[len(self.image_names)])
-
-
-def _scale(volume: np.ndarray, inside: np.ndarray) -> float:
-    """The image's :data:`PERCENTILE` over the voxels *inside* marks (1 when none)."""
-    values = volume[inside]
-    if values.size == 0:
-        return 1.0
-    step = max(1, values.size // 1_000_000)
-    top = float(np.percentile(np.asarray(values[::step], dtype=np.float32), PERCENTILE))
-    return top if top > 0 else 1.0

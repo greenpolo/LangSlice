@@ -83,15 +83,19 @@ class Atlas:
         ``job.atlas.planes(8.2, pitch_deg=-11).sample("annotation", xy=section.native_xy(M))``.
         ``RefusedError`` for values that are not finite, or both or neither of *position_mm* and
         *sections*."""
-        if (position_mm is None) == (sections is None):
-            raise RefusedError("give position_mm (with the angles) or sections")
-        if sections is not None:
+        if sections is None and position_mm is not None:
+            placed = (position_mm, pitch_deg, yaw_deg)
+        elif sections is not None and position_mm is None:
             records = [self._records.get(s.id if isinstance(s, Section) else s) for s in sections]
-            position_mm = [record.position_mm for record in records]
-            pitch_deg = [record.pitch_deg for record in records]
-            yaw_deg = [record.yaw_deg for record in records]
+            placed = (
+                [record.position_mm for record in records],
+                [record.pitch_deg for record in records],
+                [record.yaw_deg for record in records],
+            )
+        else:
+            raise RefusedError("give position_mm (with the angles) or sections")
         try:
-            return AtlasPlanes.at(self._atlas, self.slicing, position_mm, pitch_deg, yaw_deg)
+            return AtlasPlanes.at(self._atlas, self.slicing, *placed)
         except (TypeError, ValueError) as exc:
             raise RefusedError(str(exc)) from exc
 

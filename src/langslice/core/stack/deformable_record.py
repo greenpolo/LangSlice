@@ -13,7 +13,6 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 
 from langslice.core.atlas.atlas import brain_scale
 from langslice.core.atlas.planes import ANNOTATION, SlicePlane
-from langslice.core.atlas.regions import structure_acronyms
 from langslice.core.geometry.bands import in_bands, joined
 from langslice.core.geometry.inversion import invert_px
 from langslice.core.geometry.placement import Placement
@@ -372,7 +371,8 @@ def deformation_record(
         footprint &= _labels_at(damage.astype(np.uint8), to_plane, offset, (height, width)) == 0
         excluded = frozenset(int(i) for i in np.unique(native[damage]) if i != 0)
     scale = brain_scale(atlas)
-    acronyms = {int(k): v for k, v in structure_acronyms(atlas, np.unique(native)).items()}
+    named = atlas.ontology.acronym
+    acronyms = {int(i): named.get(int(i), str(int(i))) for i in np.unique(native)}
     regions = region_flags(
         jacobian_determinant(total, mm),
         warped,

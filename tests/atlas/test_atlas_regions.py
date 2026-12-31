@@ -17,10 +17,9 @@ from langslice.core.atlas.regions import (
     restrict,
     sides_for,
     split_side,
-    structure_acronyms,
 )
 from langslice.core.refusal import RefusedError
-from tests.allen_slab import CTX, STR, VL, VS, AllenSlab, ids_of
+from tests.allen_slab import CTX, STR, VS, AllenSlab, ids_of
 
 ATLAS = AllenSlab()
 TILTED = AtlasPlanes.at(ATLAS, "coronal", 0.12, 4.0, 12.0)
@@ -45,7 +44,6 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     empty = RegionSet.of(ATLAS, [])
     assert len(empty) == 0 and empty.ids.size == 0 and empty.ids.dtype == np.int64
     assert empty.masks(np.array([0, CTX])).shape == (0, 2)
-    assert structure_acronyms(ATLAS, [VL, 999]) == {VL: "VL", 999: "999"}
     with pytest.raises(RefusedError, match="Unknown atlas structures") as missing:
         RegionSet.of(ATLAS, ["CTX", "CTZ", "12345:left"])
     assert "Unknown atlas structures: CTZ, 12345" in str(missing.value)

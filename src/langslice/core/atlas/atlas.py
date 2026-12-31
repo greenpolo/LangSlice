@@ -17,7 +17,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import Any, Literal, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -28,9 +28,6 @@ from typing_extensions import TypedDict
 from langslice.core.atlas.ontology import Ontology
 from langslice.core.space import AtlasSpaceContext, Plane, slice_axis_index, space_context
 from langslice.runtime.files import atomic_file, replace_file
-
-if TYPE_CHECKING:
-    from brainglobe_atlasapi import BrainGlobeAtlas
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +48,11 @@ DETAILS_FILE = Path(__file__).with_name("brainglobe_atlas_details.json")
 REFERENCE_VOLUME_MM3 = 505.4
 SCALE_STEP = 0.05
 SAMPLE_UM = 100.0
+affine_transform: Callable[..., object] = vars(ndimage)["affine_transform"]
+spline_filter: Callable[..., object] = vars(ndimage)["spline_filter"]
+open_memmap: Callable[..., np.memmap] = vars(np.lib.format)["open_memmap"]
+"""SciPy's resampling and spline prefilter and NumPy's ``.npy`` memory map, typed: they write
+into a given array, which their own signatures do not allow."""
 
 
 class Structure(TypedDict):
@@ -85,6 +87,21 @@ class BrainGlobeFacts(BaseModel):
 
 
 Build = Callable[[Path | None], np.ndarray]
+
+
+class BrainGlobeAtlas(Protocol):
+    """What LangSlice reads of BrainGlobe's atlas object."""
+
+    atlas_name: str
+    orientation: str
+    resolution: tuple[float, float, float]
+    shape: tuple[int, int, int]
+    metadata: dict[str, Any]
+    structures: Mapping[int, Mapping[str, object]]
+    additional_references: Mapping[str, np.ndarray]
+    brainglobe_dir: Path
+    root_dir: Path
+    local_full_name: str | None
 
 
 @dataclass(frozen=True, eq=False)
@@ -210,10 +227,9 @@ class BrainAtlas:
         source = load_atlas(AUGMENTED_ATLAS).template
         step = np.asarray(self.resolution) / 1000.0 / AUGMENTED_VOXEL_MM
         offset = 0.5 * step - 0.5 + np.array([AUGMENTED_AP_OFFSET_MM / AUGMENTED_VOXEL_MM, 0, 0])
-        shift: Callable[..., object] = ndimage.affine_transform
 
         def borrow(out: np.ndarray) -> None:
-            shift(
+            affine_transform(
                 source, np.diag(step), offset=offset, output_shape=self.shape, order=1, output=out
             )
             out[self.annotation == 0] = 0
@@ -223,11 +239,10 @@ class BrainAtlas:
     def spline(self, name: str) -> np.ndarray:
         """The cubic spline coefficients of the atlas image *name*, kept in the atlas cache."""
         image = self.image(name)
-        prefilter: Callable[..., object] = ndimage.spline_filter
         return self.written(
             f"{name}_spline3",
             np.float32,
-            lambda out: prefilter(image, order=3, mode="constant", output=out),
+            lambda out: spline_filter(image, order=3, mode="constant", output=out),
         )
 
     def peak(self, name: str) -> float:
@@ -287,7 +302,7 @@ def _filled(
         return volume
     part = path.with_name(f"{path.name}.{os.getpid()}.part")
     try:
-        written = np.lib.format.open_memmap(part, "w+", dtype, shape)
+        written = open_memmap(part, "w+", dtype, shape)
         fill(written)
         written.flush()
         del written
@@ -322,9 +337,9 @@ def atlas_lock(atlas_name: str) -> Generator[None]:
 def brainglobe_atlas(atlas_name: str) -> BrainGlobeAtlas:
     """BrainGlobe's object of *atlas_name* (any name BrainGlobe can download, which its own
     list of names may lag), not asking the network for a newer version."""
-    from brainglobe_atlasapi import BrainGlobeAtlas
+    import brainglobe_atlasapi
 
-    make: Callable[..., BrainGlobeAtlas] = BrainGlobeAtlas
+    make: Callable[..., BrainGlobeAtlas] = vars(brainglobe_atlasapi)["BrainGlobeAtlas"]
     with contextlib.redirect_stdout(sys.stderr), atlas_lock(atlas_name):
         return make(atlas_name, check_latest=False)
 
@@ -396,7 +411,7 @@ def load_atlas(name: str) -> BrainAtlas:
     atlas_name = name.strip()
     root = cache_root()
     path = None if root is None else root / f"{_safe(atlas_name)}.json"
-    facts, made = _kept_facts(path), []
+    facts, made = _kept_facts(path), list[BrainGlobeAtlas]()
     if facts is None:
         facts, first = _read_facts(atlas_name)
         made.append(first)
