@@ -143,7 +143,8 @@ Each entry of `inputs.cells` is one channel of cells:
 | `pixel_size_um` | Micrometres per pixel of the image the coordinates were measured on, when it is not the section image. |
 | `transform` | A 2x3 or 3x3 affine (or a file holding one, such as MERSCOPE's `micron_to_mosaic_pixel.csv`) taking the coordinates to the pixels of the image they were measured on. |
 
-Exactly one of `files`, `folder` and `table`. Paths are relative to the image
+Exactly one of `files`, `folder` and `table`; `section_column` and `sections`
+belong to a `table`, and any other key is refused. Paths are relative to the image
 folder. A file is a table (`.csv`, `.tsv`, `.csv.gz`, `.tsv.gz`, `.parquet`;
 one row per cell) or a label mask (`.tif`, `.tiff`, `.png`, `.npy`; an integer
 image, 0 the background, each label's centroid one cell; a mask whose size
