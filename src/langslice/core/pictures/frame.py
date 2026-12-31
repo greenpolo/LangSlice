@@ -288,8 +288,8 @@ class FrameModel(BaseModel):
 
 class Recipe(BaseModel):
     """What drew a saved picture: its ``renderer``, its request as ``args`` (``args.zoom`` the
-    window shown), its content size ``shown``, its ``frames``, the registration a section's
-    picture was drawn under, and what of a registration it draws ``unwritten``."""
+    window shown), its content size ``shown``, its ``frames`` and the registration a section's
+    picture was drawn under."""
 
     model_config = ConfigDict(frozen=True)
     renderer: str = ""
@@ -297,7 +297,6 @@ class Recipe(BaseModel):
     shown: tuple[float, float] | None = None
     frames: tuple[FrameModel, ...] = ()
     registration_context: dict[str, Any] = Field(default_factory=dict[str, Any])
-    unwritten: str = ""
 
     def to_json(self) -> dict[str, JsonValue]:
         """The recipe as a saved picture's files hold it."""
