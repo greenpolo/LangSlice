@@ -131,9 +131,11 @@ additional reference images as BrainGlobe reads them, the template's (and any
 image's) cubic spline coefficients, from which every tilted picture of it is
 sampled (`core/atlas/planes.py`), the borrowed Nissl, each image's brightest
 voxel, the ids the annotation holds and the atlas brain's volume (from which
-`brain_scale` is read). The first process that needs one builds it; later
-processes open it, so a look at a tilted plane or `open_job` reads only the
-planes it needs. Planes sampled from the cache are identical to planes sampled
+`brain_scale` is read). The spline coefficients and the borrowed Nissl are
+written straight into their files (`BrainAtlas.written`) when the disk has room
+for them, so a 10 um atlas's copy is never whole in memory. The first process
+that needs one builds it; later processes open it, so a look at a tilted plane
+or `open_job` reads only the planes it needs. Planes sampled from the cache are identical to planes sampled
 without it. BrainGlobe never checks for a newer version: a process opens its
 local copy without asking the network. `LANGSLICE_ATLAS_CACHE` names another
 folder, or `off` keeps nothing.

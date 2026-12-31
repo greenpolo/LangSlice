@@ -6,6 +6,7 @@ volumes for later processes while BrainGlobe's files are unchanged."""
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import logging
 import math
@@ -293,13 +294,28 @@ def _filled(
     fill: Callable[[np.ndarray], object],
 ) -> np.ndarray:
     """A *shape* *dtype* volume that *fill* writes: into a new file at *path* when its disk has
-    room for it twice over, else in memory."""
+    room for it twice over, else (or when the file cannot be made) in memory."""
     if path is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-    if path is None or shutil.disk_usage(path.parent).free < 2 * math.prod(shape) * dtype.itemsize:
-        volume = np.empty(shape, dtype)
-        fill(volume)
-        return volume
+        try:
+            kept = _filled_file(path, shape, dtype, fill)
+        except OSError as exc:
+            logger.warning("atlas cache: could not write %s (%s)", path, exc)
+        else:
+            return kept
+    volume = np.empty(shape, dtype)
+    fill(volume)
+    return volume
+
+
+def _filled_file(
+    path: Path,
+    shape: tuple[int, int, int],
+    dtype: np.dtype[np.generic],
+    fill: Callable[[np.ndarray], object],
+) -> np.ndarray:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(path.parent).free < 2 * math.prod(shape) * dtype.itemsize:
+        raise OSError(errno.ENOSPC, "no room for the volume twice over", str(path.parent))
     part = path.with_name(f"{path.name}.{os.getpid()}.part")
     try:
         written = open_memmap(part, "w+", dtype, shape)
