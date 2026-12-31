@@ -69,8 +69,9 @@ def test_the_callers_tissue_is_read_at_every_resolution() -> None:
             sections, um_per_px=50.0, tissue=[given[section.id] for section in sections]
         )
         assert torch.equal(listed.tissue, fine.tissue)
-        with pytest.raises(RefusedError):
+        with pytest.raises(RefusedError) as one_array:
             stackfit.StackImages.read(sections, um_per_px=50.0, tissue=quadrant(sections[0]))
+        assert one_array.value.code == RefusalCode.BAD_ARGUMENT
 
 
 @pytest.mark.slow
