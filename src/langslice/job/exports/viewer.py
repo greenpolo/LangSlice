@@ -28,7 +28,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import turned
 from langslice.core.maps.section_maps import placement_problem, section_frame, section_grid
 from langslice.core.refusal import RefusedError
-from langslice.core.sections.channels import auto_limits, channel_colors, intensity_ranges
+from langslice.core.sections.channels import auto_limits, channel_colors
 from langslice.core.sections.native import MAX_READ_PIXELS, section_region, window_planes, windowed
 from langslice.core.sections.reading import (
     RGB_CHANNEL_NAMES,
@@ -154,7 +154,7 @@ class Source:
         path = workspace.image_path(section_id)
         windows = section_id in workspace.originals or windowed(path)
         names = tuple(workspace.channel_names(section_id))
-        ranges = intensity_ranges(workspace, section_id)
+        ranges = workspace.intensity_ranges(section_id)
         size = workspace.file_size(section_id)
         return cls(workspace, section_id, path, names, ranges, page_count(path), size, windows)
 

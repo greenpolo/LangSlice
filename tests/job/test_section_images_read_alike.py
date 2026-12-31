@@ -18,7 +18,7 @@ from PIL import Image
 
 import langslice
 from langslice.core import workspace as workspace_module
-from langslice.core.sections.reading import read_working_image, read_working_pages, working_size
+from langslice.core.sections.reading import read_working_image, working_copy, working_size
 from langslice.core.workspace import KEPT_FILES
 from tests.slab_job import POSITIONS, slab_job
 
@@ -104,10 +104,10 @@ def test_a_file_read_at_working_size_is_its_plain_read_made_rgb_and_shrunk(
 def test_the_pages_of_a_stack_are_its_channels_stretched_and_shrunk(tmp_path: Path) -> None:
     stack = np.stack([noise((1050, 1100), np.uint16, seed) for seed in (11, 12, 13)])
     tifffile.imwrite(tmp_path / "channels.tif", stack, photometric="minisblack")
-    pages, factor = read_working_pages(tmp_path / "channels.tif", max_edge=400)
-    for page, channel in zip(pages, stack, strict=True):
+    held = working_copy(tmp_path / "channels.tif", max_edge=400)
+    for page, channel in zip(held.planes, stack, strict=True):
         assert np.array_equal(page, np.asarray(shrunk(Image.fromarray(stretched(channel)), 400)))
-    assert len(pages) == 3 and factor == 1100 / pages[0].shape[1]
+    assert len(held.planes) == 3 and held.factor == 1100 / held.planes[0].shape[1]
 
 
 def drawn(job: Any) -> list[bytes]:
@@ -119,8 +119,12 @@ def drawn(job: Any) -> list[bytes]:
     return [np.asarray(picture.image).tobytes() for picture in looked]
 
 
+def no_memory(_share: float) -> int:
+    return 0
+
+
 def test_pictures_are_the_same_with_the_images_kept_or_dropped_and_drawn_again() -> None:
-    with mock.patch.object(workspace_module, "memory_share_bytes", lambda _share: 0):
+    with mock.patch.object(workspace_module, "memory_share_bytes", no_memory):
         with slab_job(positions=POSITIONS) as job:
             dropped = drawn(job)
     with slab_job(positions=POSITIONS) as job:

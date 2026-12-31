@@ -4,20 +4,25 @@ from __future__ import annotations
 
 import csv
 import math
+import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import numpy as np
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
     StringConstraints,
+    Tag,
+    TypeAdapter,
     ValidationError,
     field_validator,
+    model_validator,
 )
 
 from langslice.core.geometry.image import Image
@@ -43,14 +48,9 @@ NAME_SEPARATORS = re.compile(r"[_\-. ]+")
 
 @dataclass(frozen=True)
 class CellDensity:
-    """How a channel's cells become a density image.
-
-    Each cell adds a Gaussian of standard deviation ``blur_um`` (or
-    ``blur_working_px`` working pixels on a section with no pixel size); the
-    sum is divided by its ``top_percentile`` over the pixels holding any
-    density and written as 8 bits. The default kernel is STalign's own: a
-    Gaussian of standard deviation 60 um.
-    """
+    """Each cell adds a Gaussian of SD ``blur_um`` (``blur_working_px`` working pixels with no
+    pixel size; STalign's own kernel is 60 um); the sum over its ``top_percentile`` of the pixels
+    above ``floor`` is 255."""
 
     blur_um: float = 60.0
     blur_working_px: float = 2.0
@@ -59,10 +59,9 @@ class CellDensity:
 
 
 DENSITY = CellDensity()
-
-
 Matrix = tuple[tuple[float, float, float], ...]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+_ENTRY: TypeAdapter[dict[str, object]] = TypeAdapter(dict[str, object])
 
 
 def _rows(value: object, where: str) -> Matrix:
@@ -78,15 +77,10 @@ def _rows(value: object, where: str) -> Matrix:
 
 
 class _Cells(BaseModel):
-    """What every cell channel says, as ``inputs.cells`` names it.
-
-    ``name`` (``channel`` in the entry) is how an image made from cells names the channel;
-    ``marker`` what it marks, in the host's words. ``columns`` are the coordinate columns
-    ``(x, y)`` (None: the first pair of :data:`COORDINATE_COLUMNS` the table has), in ``units``
-    ``px`` or ``um`` (None: the columns' own), measured on an image of ``pixel_size_um``
-    micrometres per pixel (None: the section file's own pixels). ``transform`` is a 3x3 affine
-    (rows of ``[x, y, 1]``) or a file holding one.
-    """
+    """A cell channel: ``channel`` names it, ``marker`` says what it marks; ``columns`` are its
+    ``(x, y)`` columns (None: the first of :data:`COORDINATE_COLUMNS` there), in ``units`` (None:
+    the columns' own) on an image of ``pixel_size_um`` (None: the section file's); ``transform``
+    a 3x3 affine of ``[x, y, 1]`` rows, or a file holding one."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
 
@@ -96,6 +90,14 @@ class _Cells(BaseModel):
     units: Units | None = None
     pixel_size_um: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
     transform: Matrix | Text | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _given(cls, value: object) -> object:
+        if not isinstance(value, dict):
+            return value
+        given = _ENTRY.validate_python(value)
+        return {key: held for key, held in given.items() if held is not None and held != {}}
 
     @field_validator("name")
     @classmethod
@@ -127,9 +129,9 @@ class FolderCells(_Cells):
 
 
 class TableCells(_Cells):
-    """Cells from one table of every section's cells: ``section_column`` names each row's
-    section and ``sections`` maps a section filename to its value there (a section missing is
-    matched by its filename's stem); without ``section_column`` the table is every section's."""
+    """Cells from one table: ``section_column`` names each row's section, ``sections`` maps a
+    section filename to its value there (else matched by the filename's stem); without
+    ``section_column`` every row is every section's."""
 
     table: Text
     section_column: Text | None = None
@@ -137,37 +139,51 @@ class TableCells(_Cells):
 
 
 CellChannel = FilesCells | FolderCells | TableCells
-SOURCES: dict[str, type[FilesCells] | type[FolderCells] | type[TableCells]] = {
-    "files": FilesCells,
-    "folder": FolderCells,
-    "table": TableCells,
-}
 
 
-def _channel(value: object, index: int) -> CellChannel:
-    where = f"inputs.cells[{index}]"
-    if not isinstance(value, Mapping):
-        raise ValueError(f"{where} is an object with at least channel and its files")
-    entry = {str(key): held for key, held in cast("Mapping[object, object]", value).items()}
-    given = [key for key in SOURCES if entry.get(key)]
-    if len(given) != 1:
-        raise ValueError(f"{where} names its cells by one of files, folder or table")
-    entry = {key: held for key, held in entry.items() if held is not None and held != {}}
+def _source(value: object) -> str | None:
+    if not isinstance(value, dict):
+        return None
+    given = [key for key in ("files", "folder", "table") if value.get(key)]
+    return given[0] if len(given) == 1 else None
+
+
+_CHANNELS: TypeAdapter[list[CellChannel]] = TypeAdapter(
+    list[
+        Annotated[
+            Annotated[FilesCells, Tag("files")]
+            | Annotated[FolderCells, Tag("folder")]
+            | Annotated[TableCells, Tag("table")],
+            Discriminator(
+                _source,
+                custom_error_type="cells_source",
+                custom_error_message="names its cells by one of files, folder or table",
+            ),
+        ]
+    ]
+)
+
+
+def cell_channels(value: object) -> tuple[CellChannel, ...]:
+    """Read ``inputs.cells`` (empty: no cells); ``ValueError`` for a bad or repeated channel."""
     try:
-        return SOURCES[given[0]].model_validate(entry)
+        channels = tuple(_CHANNELS.validate_python([] if value is None else value))
     except ValidationError as exc:
         problem = exc.errors()[0]
-        place = ".".join(str(part) for part in problem["loc"])
-        raise ValueError(f"{where}.{place}: {problem['msg']}") from None
+        loc = problem["loc"]
+        place = "".join([f"[{part}]" for part in loc[:1]] + [f".{part}" for part in loc[2:]])
+        raise ValueError(f"inputs.cells{place}: {problem['msg']}") from None
+    names = [channel.name for channel in channels]
+    doubled = sorted({name for name in names if names.count(name) > 1})
+    if doubled:
+        raise ValueError(f"inputs.cells names channel(s) {doubled} twice")
+    return channels
 
 
 @dataclass(frozen=True)
 class SectionCells:
-    """One channel's cells on one section.
-
-    ``xy_px`` is ``(N, 2)`` float64, ``(x, y)`` in the section file's pixels;
-    ``rows`` is ``(N,)`` int64, each cell's row in its table (a mask's label).
-    """
+    """One channel's cells on one section: ``xy_px`` ``(N, 2)`` in the section file's pixels,
+    ``rows`` ``(N,)`` each cell's row in its table (a mask's label)."""
 
     channel: CellChannel
     section_id: str
@@ -181,57 +197,30 @@ class SectionCells:
         return len(self.xy_px)
 
 
-def cell_channels(value: object) -> tuple[CellChannel, ...]:
-    """Read ``inputs.cells`` (empty: no cells); ``ValueError`` for a bad or repeated channel."""
-    if value is None or value == []:
-        return ()
-    if not isinstance(value, list):
-        raise ValueError("inputs.cells is a list of channels, each {channel, files|folder|table}")
-    entries = cast("list[object]", value)
-    channels = tuple(_channel(entry, index) for index, entry in enumerate(entries))
-    names = [channel.name for channel in channels]
-    doubled = sorted({name for name in names if names.count(name) > 1})
-    if doubled:
-        raise ValueError(f"inputs.cells names channel(s) {doubled} twice")
-    return channels
-
-
-def _stem(name: str) -> str:
-    lowered = Path(name).name
-    for suffix in (*TABLE_SUFFIXES, *MASK_SUFFIXES, ".ome.tif", ".ome.tiff", ".jpg", ".jpeg"):
-        if lowered.lower().endswith(suffix):
-            return lowered[: -len(suffix)]
-    return Path(lowered).stem
-
-
 def _tokens(name: str) -> list[str]:
-    return [token for token in NAME_SEPARATORS.split(_stem(name).lower()) if token]
-
-
-def _shared(a: list[str], b: list[str]) -> int:
-    count = 0
-    for left, right in zip(a, b, strict=False):
-        if left != right:
-            break
-        count += 1
-    return count
+    base = Path(name).name
+    endings = (*TABLE_SUFFIXES, *MASK_SUFFIXES, ".ome.tif", ".ome.tiff", ".jpg", ".jpeg")
+    found = next((end for end in endings if base.lower().endswith(end)), None)
+    stem = base[: -len(found)] if found else Path(base).stem
+    return [token for token in NAME_SEPARATORS.split(stem.lower()) if token]
 
 
 def match_files(files: Sequence[str], section_ids: Sequence[str]) -> dict[str, str]:
+    """Each section's file of *files*: the one sharing the most leading words with it, and all
+    but at most one of the section's own."""
     matched: dict[str, str] = {}
     for name in files:
         words = _tokens(name)
-        scores = {sid: _shared(words, _tokens(sid)) for sid in section_ids}
+        scores = {sid: len(os.path.commonprefix([words, _tokens(sid)])) for sid in section_ids}
         best = max(scores.values(), default=0)
-        if best == 0:
-            continue
         winners = [sid for sid, score in scores.items() if score == best]
-        sid = winners[0]
-        if len(winners) > 1 or best < max(1, len(_tokens(sid)) - 1):
+        if best == 0 or len(winners) > 1 or best < max(1, len(_tokens(winners[0])) - 1):
             continue
-        if sid in matched:
-            raise ValueError(f"{sid} matches two cell files: {matched[sid]} and {name}")
-        matched[sid] = name
+        if winners[0] in matched:
+            raise ValueError(
+                f"{winners[0]} matches two cell files: {matched[winners[0]]} and {name}"
+            )
+        matched[winners[0]] = name
     return matched
 
 
@@ -240,22 +229,18 @@ def _resolve(folder: str, path: str) -> Path:
     return given if given.is_absolute() else Path(folder) / given
 
 
-def _read_table(path: Path) -> pd.DataFrame:
+def _table(ws: Workspace, path: Path) -> pd.DataFrame:
     import pandas as pd
 
-    name = path.name.lower()
-    if name.endswith(".parquet"):
-        return pd.read_parquet(path)
-    separator = "\t" if name.endswith((".tsv", ".tsv.gz")) else ","
-    return pd.read_csv(path, sep=separator)
-
-
-def _table(ws: Workspace, path: Path) -> pd.DataFrame:
     stamp = path.stat()
     key = (str(path), stamp.st_mtime_ns, stamp.st_size)
     held = ws.cell_cache.get(key)
     if held is None:
-        held = _read_table(path)
+        name = path.name.lower()
+        if name.endswith(".parquet"):
+            held = pd.read_parquet(path)
+        else:
+            held = pd.read_csv(path, sep="\t" if name.endswith((".tsv", ".tsv.gz")) else ",")
         ws.cell_cache.clear()
         ws.cell_cache[key] = held
     return held
@@ -281,9 +266,9 @@ def _read_mask(path: Path) -> np.ndarray:
         import tifffile
 
         return np.asarray(tifffile.imread(path))
-    from PIL import Image
+    from PIL import Image as Picture
 
-    with Image.open(path) as image:
+    with Picture.open(path) as image:
         return np.asarray(image)
 
 
@@ -304,17 +289,14 @@ def mask_centroids(labels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def _transform(channel: CellChannel, folder: str) -> np.ndarray | None:
     given = channel.transform
-    if given is None:
-        return None
-    if isinstance(given, str):
-        path = _resolve(folder, given)
-        with path.open(encoding="utf-8") as handle:
-            sample = handle.read(4096)
-            handle.seek(0)
-            dialect = csv.Sniffer().sniff(sample, delimiters=", \t")
-            rows = [[float(v) for v in row if v.strip()] for row in csv.reader(handle, dialect)]
-        return np.asarray(_rows([row for row in rows if row], str(path)), np.float64)
-    return np.asarray(given, np.float64)
+    if given is None or not isinstance(given, str):
+        return None if given is None else np.asarray(given, np.float64)
+    path = _resolve(folder, given)
+    with path.open(encoding="utf-8") as handle:
+        dialect = csv.Sniffer().sniff(handle.read(4096), delimiters=", \t")
+        handle.seek(0)
+        rows = [[float(v) for v in row if v.strip()] for row in csv.reader(handle, dialect)]
+    return np.asarray(_rows([row for row in rows if row], str(path)), np.float64)
 
 
 def _to_file_px(
@@ -323,9 +305,10 @@ def _to_file_px(
     section_id: str,
     xy: np.ndarray,
     units: Units,
-    measured_width: int | None,
+    mask_width: int | None,
 ) -> np.ndarray:
-    """*xy* in the channel's coordinates -> the section file's pixels."""
+    """*xy* in the channel's coordinates (on a label mask *mask_width* wide) as the section
+    file's pixels."""
     points = np.asarray(xy, np.float64)
     matrix = _transform(channel, ws.image_folder)
     section_um = ws.calibration(section_id)[0]
@@ -345,10 +328,9 @@ def _to_file_px(
                 "inputs.pixel_size_um"
             )
         return points * (channel.pixel_size_um / section_um)
-    if measured_width is not None:
+    if mask_width is not None:
         size, factor = ws.working_size(section_id)
-        file_width = size[0] * factor
-        return points * (file_width / measured_width)
+        return points * (size[0] * factor / mask_width)
     return points
 
 
@@ -372,32 +354,29 @@ def channel_files(
     return {sid: where / name for sid, name in match_files(names, section_ids).items()}
 
 
-def _section_rows(channel: CellChannel, table: pd.DataFrame, section_id: str) -> pd.DataFrame:
+def _column(table: pd.DataFrame, name: str) -> np.ndarray:
+    return table.filter(items=[name]).to_numpy()[:, 0]
+
+
+def _picked(channel: CellChannel, table: pd.DataFrame, section_id: str) -> np.ndarray | None:
+    """Which rows of a stack's table are *section_id*'s (None: every row)."""
     if not isinstance(channel, TableCells) or channel.section_column is None:
-        return table
-    column = channel.section_column
-    if column not in table.columns:
-        raise ValueError(f"the table has no column {column!r}")
+        return None
+    if channel.section_column not in table.columns:
+        raise ValueError(f"the table has no column {channel.section_column!r}")
+    values = _column(table, channel.section_column).astype(str)
     wanted = channel.sections.get(section_id)
-    values = table[column].astype(str)
-    if wanted is not None:
-        return table.loc[values == wanted]
-    stems = sorted(set(values))
-    matched = match_files(stems, [section_id])
-    if section_id not in matched:
-        return table.iloc[0:0]
-    return table.loc[values == matched[section_id]]
+    if wanted is None:
+        wanted = match_files(sorted(set(values)), [section_id]).get(section_id)
+    return np.zeros(len(values), bool) if wanted is None else values == wanted
 
 
 def section_cells(
     ws: Workspace, channel: CellChannel, section_id: str, section_ids: Sequence[str]
 ) -> SectionCells | None:
-    """*channel*'s cells on one section, in the section file's pixels.
-
-    *section_ids* is every section's filename, to match files by name. None
-    when the channel has no file for the section; ``ValueError`` or ``OSError``
-    for a file that cannot be read or does not fit its description.
-    """
+    """*channel*'s cells on one section in the section file's pixels (*section_ids* every
+    section's filename, to match files by name); None when it has no file for the section,
+    ``ValueError`` or ``OSError`` for a file that does not read as described."""
     path = channel_files(ws, channel, section_ids).get(section_id)
     if path is None:
         return None
@@ -408,38 +387,14 @@ def section_cells(
         width = int(np.squeeze(labels).shape[1])
         points = _to_file_px(ws, channel, section_id, xy, channel.units or "px", width)
         return SectionCells(channel, section_id, (str(path),), points, ids)
-    table = _section_rows(channel, _table(ws, path), section_id)
+    table = _table(ws, path)
+    picked = _picked(channel, table, section_id)
     x, y, units = _columns(channel, list(table.columns))
-    xy = np.stack([table[x].to_numpy(np.float64), table[y].to_numpy(np.float64)], axis=-1).reshape(
-        -1, 2
-    )
-    keep = np.all(np.isfinite(xy), axis=1)
+    xy = np.stack([_column(table, x), _column(table, y)], -1).astype(np.float64).reshape(-1, 2)
+    keep = np.all(np.isfinite(xy), axis=1) & (True if picked is None else picked)
     rows = np.asarray(table.index.to_numpy(), dtype=np.int64)[keep]
     points = _to_file_px(ws, channel, section_id, xy[keep], units, None)
     return SectionCells(channel, section_id, (str(path),), points, rows)
-
-
-def density_plane(
-    cells: SectionCells,
-    working_size: tuple[int, int],
-    file_px_per_working_px: float,
-    file_um_per_px: float | None,
-    kernel_um: float = DENSITY.blur_um,
-    density: CellDensity = DENSITY,
-) -> np.ndarray:
-    """The cells' density on the working copy's grid: ``(H, W)`` uint8."""
-    width, height = working_size
-    at = (cells.xy_px + 0.5) / file_px_per_working_px - 0.5
-    sigma = density.blur_working_px
-    if file_um_per_px is not None:
-        sigma = kernel_um / (file_um_per_px * file_px_per_working_px)
-    grid = Image.grid((height, width), np.eye(3))
-    blurred = cell_density(at, grid, max(float(sigma), 0.5))
-    held = blurred[blurred > density.floor]
-    if held.size == 0:
-        return np.zeros((height, width), np.uint8)
-    top = float(np.percentile(held, density.top_percentile))
-    return np.clip(blurred / max(top, density.floor) * 255.0, 0, 255).astype(np.uint8)
 
 
 def cell_density(points: np.ndarray, grid: Image, sd: float) -> np.ndarray:
@@ -452,15 +407,13 @@ def cell_density(points: np.ndarray, grid: Image, sd: float) -> np.ndarray:
     held = np.asarray(points, np.float64).reshape(-1, 2)
     held = held[np.all(np.isfinite(held), axis=1)]
     height, width = grid.shape
-    factors = []
+    factors: list[sparse.csr_matrix] = []
     for axis, count in ((1, height), (0, width)):
         step = float(linear[axis, axis])
-        origin = float(grid.affine[axis, 2])
+        at = (held[:, axis] - float(grid.affine[axis, 2])) / step
         reach = math.ceil(2.0 * sd / abs(step))
-        at = (held[:, axis] - origin) / step
-        centre = np.round(at).astype(np.int64)
         offsets = np.arange(-reach, reach + 1)
-        index = centre[:, None] + offsets[None, :]
+        index = np.round(at).astype(np.int64)[:, None] + offsets[None, :]
         inside = (index >= 0) & (index < count)
         kernel = np.where(
             inside, np.exp(-(((index - at[:, None]) * step) ** 2) / (2.0 * sd**2)), 0.0
@@ -468,58 +421,35 @@ def cell_density(points: np.ndarray, grid: Image, sd: float) -> np.ndarray:
         total = kernel.sum(1, keepdims=True)
         kernel = np.divide(kernel, total, out=np.zeros_like(kernel), where=total > 0)
         cells = np.repeat(np.arange(len(held)), len(offsets))
-        factors.append(
-            sparse.csr_matrix(
-                (kernel.ravel(), (cells, np.clip(index, 0, count - 1).ravel())),
-                shape=(len(held), count),
-            )
-        )
+        where = (cells, np.clip(index, 0, count - 1).ravel())
+        factors.append(sparse.csr_matrix((kernel.ravel(), where), shape=(len(held), count)))
     rows, cols = factors
     return np.asarray((rows.T @ cols).toarray(), np.float64)
-
-
-def channel_named(ws: Workspace, name: str) -> CellChannel:
-    """The job's cell channel *name*; ``ValueError`` naming the channels for another."""
-    for channel in ws.settings.cell_channels:
-        if channel.name == name:
-            return channel
-    named = ", ".join(channel.name for channel in ws.settings.cell_channels) or "none"
-    raise ValueError(f"the job has no cell channel {name!r}; its cell channels: {named}")
 
 
 def cell_plane(
     ws: Workspace, name: str, section_id: str, section_ids: Sequence[str], kernel_um: float
 ) -> np.ndarray:
-    """Cell channel *name*'s density on one section, uint8 at the working copy's size.
-
-    ``ValueError`` when the channel has no file for the section.
-    """
-    channel = channel_named(ws, name)
-    cells = section_cells(ws, channel, section_id, section_ids)
+    """Cell channel *name*'s density on one section, uint8 at the working copy's size;
+    ``ValueError`` for a channel the job lacks or one with no file for the section."""
+    found = [channel for channel in ws.settings.cell_channels if channel.name == name]
+    if not found:
+        named = ", ".join(channel.name for channel in ws.settings.cell_channels) or "none"
+        raise ValueError(f"the job has no cell channel {name!r}; its cell channels: {named}")
+    cells = section_cells(ws, found[0], section_id, section_ids)
     if cells is None:
         raise ValueError(
             f"cell channel {name!r} has no file for {section_id}; draw it on a section that has one"
         )
-    size, factor = ws.working_size(section_id)
-    return density_plane(cells, size, factor, ws.calibration(section_id)[0], kernel_um)
-
-
-__all__ = [
-    "COORDINATE_COLUMNS",
-    "DENSITY",
-    "cell_density",
-    "CellChannel",
-    "CellDensity",
-    "FilesCells",
-    "FolderCells",
-    "TableCells",
-    "SectionCells",
-    "cell_channels",
-    "cell_plane",
-    "channel_files",
-    "channel_named",
-    "density_plane",
-    "mask_centroids",
-    "match_files",
-    "section_cells",
-]
+    (width, height), factor = ws.working_size(section_id)
+    file_um_per_px = ws.calibration(section_id)[0]
+    at = (cells.xy_px + 0.5) / factor - 0.5
+    sigma = DENSITY.blur_working_px
+    if file_um_per_px is not None:
+        sigma = kernel_um / (file_um_per_px * factor)
+    blurred = cell_density(at, Image.grid((height, width), np.eye(3)), max(float(sigma), 0.5))
+    held = blurred[blurred > DENSITY.floor]
+    if held.size == 0:
+        return np.zeros((height, width), np.uint8)
+    top = float(np.percentile(held, DENSITY.top_percentile))
+    return np.clip(blurred / max(top, DENSITY.floor) * 255.0, 0, 255).astype(np.uint8)

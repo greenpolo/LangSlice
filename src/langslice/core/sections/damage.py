@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -35,23 +34,29 @@ if TYPE_CHECKING:
 DAMAGE_HATCH = Hatch(colour=(255, 64, 160), spacing_px=9, width_px=2, alpha=0.8)
 
 
-def entry_key(entry: str | int) -> tuple[str, str | None]:
-    """``(region lowercased, side or None)``: equal keys name the same thing."""
-    region, side = split_side(entry)
-    return region.lower(), side
-
-
-def normalized_entries(entries: Iterable[str | int]) -> list[str]:
-    """Region entries stripped, sides lowercased, blanks and case-insensitive repeats dropped."""
+def _distinct(entries: Iterable[str | int], canonical: bool) -> list[str]:
+    """*entries* stripped, blanks and repeats (same region, any case, same side) dropped: as
+    written, or *canonical* (``region:side``, the side lowercased)."""
     out: dict[tuple[str, str | None], str] = {}
     for entry in entries:
         if not str(entry).strip():
             continue
         region, side = split_side(entry)
-        if not region:
+        if not region and canonical:
             raise ValueError(f"Region entry {str(entry)!r} names no region")
-        out.setdefault(entry_key(entry), region if side is None else f"{region}{SEPARATOR}{side}")
+        written = region if side is None else f"{region}{SEPARATOR}{side}"
+        out.setdefault((region.lower(), side), written if canonical else str(entry).strip())
     return list(out.values())
+
+
+def normalized_entries(entries: Iterable[str | int]) -> list[str]:
+    """Region entries as ``mark_damage`` stores them: stripped, sides lowercased, repeats out."""
+    return _distinct(entries, canonical=True)
+
+
+def marked_entries(record: SectionRecord) -> tuple[str, ...]:
+    """The regions marked as lost on *record*, blanks and repeats dropped."""
+    return tuple(_distinct(record.damaged_regions, canonical=False))
 
 
 def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -> list[str]:
@@ -119,17 +124,6 @@ def side_pair_refusal(
     return None
 
 
-def marked_entries(record: SectionRecord) -> tuple[str, ...]:
-    """The regions marked as lost on *record*, blanks and repeats (same region and side)
-    dropped."""
-    kept: dict[tuple[str, str | None], str] = {}
-    for name in record.damaged_regions:
-        text = str(name).strip()
-        if text:
-            kept.setdefault(entry_key(text), text)
-    return tuple(kept.values())
-
-
 def marked_area(
     ws: Workspace, record: SectionRecord, frame: Frame, size: tuple[int, int]
 ) -> np.ndarray:
@@ -147,28 +141,6 @@ def marked_area(
     return frame.native_layer(regions.mask(annotation, sides), size)
 
 
-@dataclass(frozen=True, eq=False)
-class DamageHatch:
-    """*record*'s marked regions as a picture layer of diagonal hatch lines."""
-
-    ws: Workspace
-    record: SectionRecord
-
-    def paint(self, image: Image.Image, frame: Frame) -> None:
-        mask = marked_area(self.ws, self.record, frame, image.size)
-        image.paste(hatched(image, mask, DAMAGE_HATCH))
-
-
-def beside(left: Image.Image, right: Image.Image) -> Image.Image:
-    """*left* next to *right* on black, top-aligned, a thin gap between."""
-    gap = 6
-    height = max(left.height, right.height)
-    out = Image.new("RGB", (left.width + gap + right.width, height), (0, 0, 0))
-    out.paste(left.convert("RGB"), (0, 0))
-    out.paste(right.convert("RGB"), (left.width + gap, 0))
-    return out
-
-
 def damage_picture(
     ws: Workspace,
     state: Stack,
@@ -177,16 +149,9 @@ def damage_picture(
     store: RecordStore | None = None,
     long_edge: int | None = None,
 ) -> Picture:
-    """The section's marked regions, hatched, on the section and on the atlas.
-
-    Left: the section under its current registration (identity without a
-    transform; the applied deformation from *store* when current) with faint
-    atlas borders and strong outlines of the marked regions. Right: the atlas
-    template at the section's position and angles, same canvas and lines. Each
-    panel is *long_edge* on its long side (1024 when None), captioned with the
-    regions and the note. Refused for a section without marked
-    regions; the refusals of an unknown region and of the sides pass through.
-    """
+    """The section's marked regions hatched on the section under its current registration
+    (the applied deformation from *store*) and on the atlas template at its plane, each panel
+    *long_edge* long; refused for a section without marked regions."""
     from langslice.core.geometry.calibration import calibrate
     from langslice.core.pictures.canvas import (
         canvas_layers,
@@ -203,15 +168,13 @@ def damage_picture(
     if not entries:
         raise RefusedError("The section has no marked regions.")
     look = OverlayRequest(
-        section=record.id,
-        atlas_opacity=0.0,
-        long_edge=long_edge,
-        highlight=tuple(entries),
+        section=record.id, atlas_opacity=0.0, long_edge=long_edge, highlight=tuple(entries)
     )
     section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, _source = calibrate(state, ws, record, section)
     params, kind = stored_placement(record, section)
     warp = current_warp(store, state, record) if store is not None else None
+    label = f"{record.id} damage"
     shown = canvas_layers(
         ws,
         state,
@@ -221,15 +184,12 @@ def damage_picture(
         params,
         look,
         mode="overlay",
-        label=f"{record.id} damage",
+        label=label,
         warp_record=warp,
         matrix_label=transform_words(record, kind, warp=warp is not None),
     )
-    resolved = shown.border_color
-    atlas_look = look.model_copy(
-        update={"atlas_layers": ("template", "borders")}
-        | ({} if resolved is None else {"border_color": resolved})
-    )
+    colour = {} if shown.border_color is None else {"border_color": shown.border_color}
+    atlas_look = look.model_copy(update={"atlas_layers": ("template", "borders"), **colour})
     atlas = canvas_layers(
         ws,
         state,
@@ -239,21 +199,22 @@ def damage_picture(
         params,
         atlas_look,
         mode="template",
-        label=f"{record.id} damage",
+        label=label,
         matrix_label=transform_words(record, kind),
     )
-    panels = []
-    for layers in (shown, atlas):
-        image = compose_view(layers)
-        DamageHatch(ws, record).paint(image, layers.frame)
-        panels.append(image)
-    border_word = shown.border_word
-
+    left, right = (compose_view(layers) for layers in (shown, atlas))
+    gap = 6
+    both = Image.new("RGB", (left.width + gap + right.width, max(left.height, right.height)))
+    for at, (image, layers) in zip(
+        (0, left.width + gap), ((left, shown), (right, atlas)), strict=True
+    ):
+        mask = marked_area(ws, record, layers.frame, image.size)
+        both.paste(hatched(image, mask, DAMAGE_HATCH).convert("RGB"), (at, 0))
     text = (
         "marked damaged (hatched): "
         + ", ".join(entries)
         + (f"  note: {record.damage_note}" if record.damage_note else "")
-        + (f"; borders {border_word}" if border_word else "")
+        + (f"; borders {shown.border_word}" if shown.border_word else "")
         + "\nleft: the section under its current registration; right: the atlas"
     )
-    return Picture(caption(beside(*panels), text), sections=(record.id,), mode="damage")
+    return Picture(caption(both, text), sections=(record.id,), mode="damage")

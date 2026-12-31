@@ -1,15 +1,10 @@
 """Section images made from slides and QuPath projects, and where they live.
 
-Images are converted when they are added: each section of a slide (a CZI, ND2, LIF, VSI, SVS,
-NDPI, multi-image OME-TIFF or OME-Zarr; :mod:`langslice.core.sections.slides`) and each image of
-a QuPath project becomes one pyramidal OME-TIFF, and the job lists those files as any other
-section images. Where the slide's reader reads windows fast (:attr:`SlideFormat.windows`) that
-file is a working copy (``working/<name>``, the working level down) and full-resolution pixels
-are read from the slide; else it is a full copy (``<name>``). The originals are never changed.
-A project keeps its converted images in ``<project>/converted/``, a job made from an image
-folder in ``<job folder>/converted/``; each source folder (or QuPath project) gets one folder
-there, whose ``langslice-converted.json`` records where each file came from, so adding the same
-slide again reuses its files.
+Each section of a slide and each image of a QuPath project becomes one pyramidal OME-TIFF when it
+is added, under the project's (or job folder's) ``converted/``: one folder per source folder or
+QuPath project, whose ``langslice-converted.json`` records where each file came from, so a slide
+added again reuses them. Where the slide's reader reads windows fast the file is a working copy
+(``working/<name>``, full resolution read from the slide), else a full copy (``<name>``).
 """
 
 from __future__ import annotations
@@ -18,7 +13,7 @@ import contextlib
 import hashlib
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -56,11 +51,9 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9_.\-]+")
 
 
 class ConvertedFile(Strict):
-    """Where one converted section image came from: the source file as it was (size and
-    modification time), the scene in it, the pixel size written, and the QuPath project and
-    image it was listed as, when it came from one. *resolution* says what the file holds: the scene
-    at full resolution, or a working copy of the scene of ``size_px`` full-resolution pixels
-    (``(width, height)``) at ``scene_pixel_size_um``."""
+    """Where one converted file came from: the source as it was, its scene, the pixel size
+    written and the QuPath entry it was listed as; *resolution* ``working`` for a working copy
+    of a scene of ``size_px`` full-resolution pixels at ``scene_pixel_size_um``."""
 
     source: str
     scene: int
@@ -113,8 +106,7 @@ class Skipped:
 
 @dataclass(frozen=True)
 class SectionImages:
-    """What a set of added paths gives: the section image files in order, and each source
-    left out with its reason."""
+    """The section image files a set of added paths gives, in order, and each source left out."""
 
     images: list[str] = field(default_factory=list[str])
     skipped: list[Skipped] = field(default_factory=list[Skipped])
@@ -130,8 +122,8 @@ class WholeSlide:
 
 @dataclass(frozen=True)
 class QuPathImage:
-    """One image of a QuPath project: series *series* of *source* (None: its first section),
-    at the project's pixel size, listed as entry *entry* of *project*."""
+    """Series *series* of *source* (None: its first section), at the project's pixel size,
+    listed as entry *entry* of the QuPath project *project*."""
 
     source: str
     group: Path
@@ -145,8 +137,8 @@ Wanted = WholeSlide | QuPathImage
 
 
 def converted_folder(into: Path, group: Path) -> Path:
-    """The folder under *into* for the sections of the files of *group* (a source folder or a
-    QuPath project's folder): its name, then a short digest of its full path."""
+    """The folder under *into* for the files of *group* (a source folder or a QuPath project's
+    folder): its name, then a short digest of its full path."""
     digest = hashlib.sha1(os.path.normcase(str(group.resolve())).encode()).hexdigest()[:8]
     name = _UNSAFE.sub("_", group.name).strip("._") or "images"
     return into / f"{name}-{digest}"
@@ -155,23 +147,18 @@ def converted_folder(into: Path, group: Path) -> Path:
 def _stamp(path: str) -> tuple[int, int]:
     """Size and modification time of a file, or of a folder's files (an OME-Zarr)."""
     where = Path(path)
-    if where.is_dir():
-        size, newest = 0, 0
-        for item in where.rglob("*"):
-            if item.is_file():
-                info = item.stat()
-                size, newest = size + info.st_size, max(newest, info.st_mtime_ns)
-        return size, newest
-    info = where.stat()
-    return info.st_size, info.st_mtime_ns
+    if not where.is_dir():
+        info = where.stat()
+        return info.st_size, info.st_mtime_ns
+    found = [item.stat() for item in where.rglob("*") if item.is_file()]
+    return sum(info.st_size for info in found), max((info.st_mtime_ns for info in found), default=0)
 
 
 def read_record(folder: Path) -> ConvertedRecord:
     """The record of converted folder *folder* (empty when it has none or it cannot be read)."""
     try:
-        return ConvertedRecord.model_validate_json(
-            (folder / RECORD_FILE).read_text(encoding="utf-8")
-        )
+        text = (folder / RECORD_FILE).read_text(encoding="utf-8")
+        return ConvertedRecord.model_validate_json(text)
     except (OSError, ValidationError):
         return ConvertedRecord()
 
@@ -187,8 +174,7 @@ def converted_from(path: str | os.PathLike[str]) -> ConvertedFile | None:
 
 
 def original_scene(path: str | os.PathLike[str]) -> OriginalScene | None:
-    """The slide scene whose full-resolution pixels the working copy *path* stands for; None
-    for any other section image."""
+    """The slide scene whose full-resolution pixels the working copy *path* stands for."""
     held = converted_from(path)
     if held is None or held.resolution != "working" or held.size_px is None:
         return None
@@ -197,8 +183,8 @@ def original_scene(path: str | os.PathLike[str]) -> OriginalScene | None:
 
 def full_copy(path: str | os.PathLike[str]) -> Path:
     """The section image *path* at full resolution, for a program that opens the file: itself,
-    or for a working copy its full copy (``<name>`` beside ``working/``), written from the slide
-    when it is not there yet. Refused when the slide is gone or changed."""
+    or a working copy's full copy (``<name>`` beside ``working/``), written from the slide the
+    first time. Refused when the slide is gone or changed."""
     where = Path(path)
     held = converted_from(where)
     if held is None or held.resolution == "full":
@@ -228,19 +214,16 @@ def full_copy(path: str | os.PathLike[str]) -> Path:
     return out
 
 
-def is_input(path: str | os.PathLike[str]) -> bool:
-    """Whether *path* is something images are added from: a section image, a slide, or a
-    QuPath project (its folder or ``project.qpproj``)."""
-    where = Path(path)
-    if qupath_project_file(where) is not None:
-        return True
-    if slide_format(where) is not None:
-        return True
-    return where.is_file() and where.suffix.lower() in IMAGE_EXTENSIONS
-
-
 def _scene_file(source: str, scene: int) -> str:
     return f"{_UNSAFE.sub('_', slide_stem(source))}_s{scene + 1:02d}{CONVERTED_SUFFIX}"
+
+
+def _image(path: Path) -> bool:
+    return path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+
+
+def _converts(path: Path) -> bool:
+    return slide_format(path) is not None and (path.is_dir() or is_slide(path))
 
 
 def _wanted(paths: list[str], skipped: list[Skipped]) -> list[str | Wanted]:
@@ -258,28 +241,25 @@ def _wanted(paths: list[str], skipped: list[Skipped]) -> list[str | Wanted]:
             skipped += [Skipped(item["name"], item["reason"]) for item in read.skipped]
             out += [
                 QuPathImage(
-                    source=image.path,
-                    group=project.parent,
-                    series=image.series,
-                    pixel_size_um=image.pixel_size_um,
-                    project=str(project),
-                    entry=image.entry_id,
+                    image.path,
+                    project.parent,
+                    image.series,
+                    image.pixel_size_um,
+                    str(project),
+                    image.entry_id,
                 )
                 for image in read.images
             ]
         elif _converts(path):
-            out.append(WholeSlide(source=str(path), group=path.parent))
+            out.append(WholeSlide(str(path), path.parent))
         elif path.is_dir():
-            entries = sorted(os.listdir(path), key=natural_key)
-            inside = [str(path / name) for name in entries if is_input(path / name)]
-            out += _wanted([item for item in inside if qupath_project_file(item) is None], skipped)
-        elif path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS:
+            listed = [path / name for name in sorted(os.listdir(path), key=natural_key)]
+            out += _wanted(
+                [str(item) for item in listed if _converts(item) or _image(item)], skipped
+            )
+        elif _image(path):
             out.append(str(path))
     return out
-
-
-def _converts(path: Path) -> bool:
-    return slide_format(path) is not None and (path.is_dir() or is_slide(path))
 
 
 def has_slides(paths: list[str]) -> bool:
@@ -302,28 +282,25 @@ class _Converter:
         self.progress = progress
         self.record = read_record(folder)
 
-    def save(self) -> None:
-        write_json_atomic(self.folder / RECORD_FILE, self.record.model_dump(mode="json"))
+    def _keep(self, record: ConvertedRecord) -> None:
+        self.record = record
+        write_json_atomic(self.folder / RECORD_FILE, record.model_dump(mode="json"))
 
     def listed(self, name: str) -> Path:
-        """The file a section image of the record is listed as: its working or full copy."""
+        """The file a section image of the record is: its working or full copy."""
         held = self.record.files.get(name)
         working = held is not None and held.resolution == "working"
         return self.folder / WORKING_DIR / name if working else self.folder / name
 
     def current(self, name: str, wanted: Wanted, stamp: tuple[int, int]) -> bool:
         held = self.record.files.get(name)
-        pixel_size_um, entry = (
-            (wanted.pixel_size_um, wanted.entry)
-            if isinstance(wanted, QuPathImage)
-            else (None, None)
-        )
+        qupath = wanted if isinstance(wanted, QuPathImage) else None
         return (
             held is not None
             and self.listed(name).is_file()
             and (held.source_size, held.source_mtime_ns) == stamp
-            and held.pixel_size_um == pixel_size_um
-            and held.qupath_entry == entry
+            and held.pixel_size_um == (None if qupath is None else qupath.pixel_size_um)
+            and held.qupath_entry == (None if qupath is None else qupath.entry)
         )
 
     def write(
@@ -338,73 +315,60 @@ class _Converter:
                 self.progress(Converting(wanted.source, scene.name, fraction))
 
         qupath = wanted if isinstance(wanted, QuPathImage) else None
-        pixel_size_um = None if qupath is None else qupath.pixel_size_um
+        size_um = None if qupath is None else qupath.pixel_size_um
         found = slide_format(wanted.source)
         level = working_level(level_sizes(scene.size)) if found is None or found.windows else 0
         out = self.folder / WORKING_DIR / name if level else self.folder / name
         for stale in (self.folder / name, self.folder / WORKING_DIR / name):
             stale.unlink(missing_ok=True)
-        write_scene(
-            reader, scene, out, first_level=level, pixel_size_um=pixel_size_um, progress=heard
-        )
-        files = dict(self.record.files)
-        files[name] = ConvertedFile(
+        write_scene(reader, scene, out, first_level=level, pixel_size_um=size_um, progress=heard)
+        made = ConvertedFile(
             source=wanted.source,
             scene=scene.index,
             scene_name=scene.name,
             source_size=stamp[0],
             source_mtime_ns=stamp[1],
-            pixel_size_um=pixel_size_um,
+            pixel_size_um=size_um,
             qupath_project="" if qupath is None else qupath.project,
             qupath_entry=None if qupath is None else qupath.entry,
             resolution="working" if level else "full",
             size_px=scene.size,
-            scene_pixel_size_um=pixel_size_um if pixel_size_um is not None else scene.pixel_size_um,
+            scene_pixel_size_um=size_um if size_um is not None else scene.pixel_size_um,
         )
-        self.record = self.record.model_copy(update={"files": files})
-        self.save()
+        self._keep(self.record.model_copy(update={"files": {**self.record.files, name: made}}))
         return str(out)
 
     def convert(self, wanted: Wanted) -> list[str]:
         stamp = _stamp(wanted.source)
+        known: list[str] | None = None
         match wanted:
-            case QuPathImage(series=series):
-                name = None if series is None else _scene_file(wanted.source, series)
-                if name is not None and self.current(name, wanted, stamp):
-                    return [str(self.listed(name))]
-                with _opened(wanted.source) as reader:
-                    chosen = (
-                        section_scenes(reader.scenes)[:1]
-                        if series is None
-                        else [scene for scene in reader.scenes if scene.index == series]
-                    )
-                    if not chosen:
-                        raise ValueError(f"{wanted.source} has no series {series}")
-                    return [self.write(reader, chosen[0], wanted, stamp)]
-            case WholeSlide():
-                held = self.record.sources.get(wanted.source)
-                if (
-                    held is not None
-                    and (held.source_size, held.source_mtime_ns) == stamp
-                    and all(self.current(name, wanted, stamp) for name in held.files)
-                ):
-                    return [str(self.listed(name)) for name in held.files]
-                with _opened(wanted.source) as reader:
-                    scenes = section_scenes(reader.scenes)
-                    written = [self.write(reader, scene, wanted, stamp) for scene in scenes]
-                sources = dict(self.record.sources)
-                sources[wanted.source] = SourceFiles(
-                    source_size=stamp[0],
-                    source_mtime_ns=stamp[1],
-                    files=[Path(path).name for path in written],
-                )
-                self.record = self.record.model_copy(update={"sources": sources})
-                self.save()
-                return written
+            case QuPathImage(series=int() as series):
+                known = [_scene_file(wanted.source, series)]
+            case WholeSlide(source=source) if held := self.record.sources.get(source):
+                known = held.files if (held.source_size, held.source_mtime_ns) == stamp else None
+            case _:
+                pass
+        if known is not None and all(self.current(name, wanted, stamp) for name in known):
+            return [str(self.listed(name)) for name in known]
+        with _opened(wanted.source) as reader:
+            scenes = section_scenes(reader.scenes)
+            if isinstance(wanted, QuPathImage) and wanted.series is not None:
+                scenes = [scene for scene in reader.scenes if scene.index == wanted.series]
+                if not scenes:
+                    raise ValueError(f"{wanted.source} has no series {wanted.series}")
+            if isinstance(wanted, QuPathImage):
+                scenes = scenes[:1]
+            written = [self.write(reader, scene, wanted, stamp) for scene in scenes]
+        if isinstance(wanted, WholeSlide):
+            files = [Path(path).name for path in written]
+            made = SourceFiles(source_size=stamp[0], source_mtime_ns=stamp[1], files=files)
+            sources = {**self.record.sources, wanted.source: made}
+            self._keep(self.record.model_copy(update={"sources": sources}))
+        return written
 
 
 @contextlib.contextmanager
-def _opened(source: str) -> Iterator[SlideReader]:
+def _opened(source: str) -> Generator[SlideReader]:
     reader = open_slide(source)
     try:
         yield reader
@@ -418,14 +382,9 @@ def section_images(
     *,
     progress: Progress | None = None,
 ) -> SectionImages:
-    """The section image files *paths* give, converting what LangSlice does not read as it is.
-
-    Each path is a section image (kept where it is), a slide (each section converted), a
-    QuPath project (each image converted at the pixel size set in QuPath) or a folder of
-    those (its QuPath projects are not opened from a folder of images). Converted files go
-    under *into* (:func:`converted_folder`) and are reused while their source is unchanged.
-    A source that cannot be read is left out with its reason.
-    """
+    """The section image files *paths* give: a section image kept where it is, each section of
+    a slide and each image of a QuPath project (at its pixel size) converted under *into*, a
+    folder of those (its QuPath projects not opened). A source that cannot be read is skipped."""
     skipped: list[Skipped] = []
     images: list[str] = []
     for item in _wanted(paths, skipped):
@@ -448,12 +407,8 @@ def folder_images(
     *,
     progress: Progress | None = None,
 ) -> dict[str, str]:
-    """Each section image of a job made from *image_folder*, by name, when the folder holds
-    slides (each slide's sections converted into ``<job folder>/converted``); empty when it
-    holds none, so the job reads the folder's images itself.
-
-    ``ValueError`` when no slide of the folder could be read.
-    """
+    """Each section image by name of a job made from *image_folder* when it holds slides
+    (converted into ``<job folder>/converted``), else empty; ``ValueError`` when none reads."""
     if not has_slides([os.fspath(image_folder)]):
         return {}
     job_folder = locate_job_folder(image_folder, job_dir)
