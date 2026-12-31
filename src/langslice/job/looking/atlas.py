@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace

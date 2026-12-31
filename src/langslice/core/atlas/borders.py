@@ -7,9 +7,8 @@ from typing import Any
 import cv2
 import numpy as np
 
-from langslice.core.atlas.levels import labels_at
-from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.atlas.ontology import ontology_of
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
 from langslice.core.space import Plane
 
 __all__ = [
@@ -124,6 +123,8 @@ def region_outlines(
     """Polylines of every region at ontology *depth*, in atlas-native pixels."""
     labels = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
     contours = region_contours(
-        labels_at(labels, atlas, depth), smooth_window=smooth_window, min_area_px=min_area_px
+        ontology_of(atlas).at_depth(labels, depth),
+        smooth_window=smooth_window,
+        min_area_px=min_area_px,
     )
     return [poly for _uid, polys in sorted(contours.items()) for poly in polys]

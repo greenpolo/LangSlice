@@ -22,7 +22,7 @@ import cv2
 import numpy as np
 from scipy import ndimage
 
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.maps.section_maps import GridSampler
 
 if TYPE_CHECKING:
@@ -326,7 +326,6 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
     width, height = grid_size(frame)
     sampler = GridSampler(frame, warp, (width, height))
     resolution = np.asarray(frame.atlas["resolution_um"], dtype=np.float64)
-    hemispheres = AtlasPlanes.at(atlas, "coronal", 0.0)
     prep = _SmoothPrep.of(frame.plane.array)
     labels = np.zeros((height, width), dtype=np.uint32)
     left = np.zeros((height, width), dtype=bool)
@@ -341,7 +340,7 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
             inside = ids > 0
             if inside.any():
                 rows = left[r0:r1]
-                rows[inside] = hemispheres.left_of_voxels((um[inside] / resolution).T)
+                rows[inside] = left_of_voxels(atlas, (um[inside] / resolution).T)
     return LabelGrid(labels, left, (width, height))
 
 

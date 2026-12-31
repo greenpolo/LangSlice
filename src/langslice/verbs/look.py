@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Literal
 
-from langslice.core.atlas.levels import OVERLAY_DEPTH
+from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.pictures.options import Look
 from langslice.job.looking.look import look_pictures, requested_edge
 from langslice.job.run import Run, as_list, pictured

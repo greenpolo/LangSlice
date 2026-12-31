@@ -9,8 +9,8 @@ from dataclasses import replace
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
-from langslice.core.atlas.sampling import ANNOTATION, image_peak
+from langslice.core.atlas.images import image_peak
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import resize_long_edge
 from langslice.core.pictures.frame import Rendered, atlas_frame

@@ -90,8 +90,21 @@ def test_the_tree_walks_from_a_region_to_its_children_descendants_and_ancestors(
     assert ontology.depth[mtn] == 6 and mtn in ontology and 12345 not in ontology
 
 
-def test_a_region_set_finds_its_members_by_name_or_id_and_gives_their_colour() -> None:
+def test_labels_are_read_at_a_depth_through_their_ancestors() -> None:
+    ontology = Ontology.build(_atlas())
+    labels = np.array([[ALLEN_SLICE["PVT"][0], ALLEN_SLICE["HB"][0], 0, 12345]], dtype=np.uint32)
+    held = ontology.at_depth(labels, 4)
+    assert held.dtype == labels.dtype and held.shape == labels.shape
+    assert held.tolist() == [[ALLEN_SLICE["TH"][0], ALLEN_SLICE["HB"][0], 0, 12345]]
+    assert np.array_equal(ontology.at_depth(labels, 0)[0, :2], [997, 997])
+
+
+def test_regions_are_found_by_id_acronym_and_name_and_suggested_when_misspelt() -> None:
+    ontology = Ontology.build(_atlas())
+    mtn = ALLEN_SLICE["MTN"][0]
+    assert ontology.find(str(mtn))[0] == mtn and ontology.find("mtn") == (mtn,)
+    assert _acronyms(ontology, ontology.find("DOR")) == {"DORsm", "DORpm"}
+    assert len(ontology.find("o", limit=3)) == 3
+    assert ontology.suggest("MTX")[0] == mtn
     regions = RegionSet.of(_atlas(), ["MTN:left", "HB"])
-    assert "HB" in regions and ALLEN_SLICE["HB"][0] in regions and "CB" not in regions
-    assert regions.acronyms == ("MTN", "HB")
-    assert regions.colours[1] == (ALLEN_SLICE["HB"][0] % 256, 0, 0)
+    assert regions.acronyms == ("MTN", "HB") and regions.sides == ("left", None)

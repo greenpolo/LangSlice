@@ -106,15 +106,16 @@ def test_nothing_is_masked_unless_the_caller_gives_a_mask() -> None:
         assert (np.asarray(labels.array) == STR).any()
 
 
-def test_an_atlas_image_of_your_own_is_fitted_and_sampled_by_name() -> None:
+def test_an_atlas_volume_of_your_own_is_fitted_and_resliced() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        name = job.atlas.add_image("painted", regions={"root": 0.2, "CTX": 1.0})
-        assert name in job.atlas.images
-        plane = np.asarray(job.atlas.reslice(section.slice_plane, "painted").array)
+        annotation = job.atlas.volume("annotation")
+        cortex = np.isin(annotation, job.atlas.regions("CTX").ids)
+        volume = np.where(cortex, 1.0, np.where(annotation > 0, 0.2, 0.0)).astype(np.float32)
+        plane = np.asarray(job.atlas.reslice(section.slice_plane, volume).array)
         assert plane.max() > 0.9 and np.isclose(plane[plane > 0].min(), 0.2, atol=0.05)
-        painted = elastix(section, moving="painted")
+        painted = elastix(section, moving=volume)
         plain = elastix(section)
         assert len(painted) == 1 and not painted.failed
         assert not np.allclose(painted[0].matrix, plain[0].matrix, atol=0.05)

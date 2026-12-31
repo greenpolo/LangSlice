@@ -8,7 +8,7 @@ points and to whatever placed them.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,23 +16,20 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from langslice.core.atlas.sampling import compact_annotation
+from langslice.core.atlas.images import atlas_volume
 
 
 @dataclass(frozen=True)
-class _Sampling:
-    """How volumes are read: ``percentile`` scales images.
-
-    A volume goes to the device in slabs of whole planes, about ``slab_voxels`` voxels each,
-    and is averaged there slab by slab: the device never holds a second whole volume beside
-    the ones the sampler keeps, and the computer's memory no float copy of one.
-    """
+class Reading:
+    """How the volumes reach the device: an image is divided by its *percentile* inside the
+    brain, and every volume is copied *slab_voxels* voxels of whole planes at a time, so the
+    computer's memory never holds a float copy of a whole volume."""
 
     percentile: float = 99.0
     slab_voxels: int = 1 << 23
 
 
-SAMPLING = _Sampling()
+READING = Reading()
 
 
 @dataclass
@@ -50,105 +47,47 @@ class AtlasSample:
 
 
 class AtlasSampler:
-    """The atlas's volumes on *device*, read at points in atlas micrometres
-    (``job.atlas.sampler(...)`` makes one).
+    """The atlas's *images* (``template``, ``nissl``, ...) and ``inside`` (the brain, its
+    outline smoothed over each voxel's 3x3x3 neighbourhood) on *device*, read at points in
+    atlas micrometres (``job.atlas.sampler(...)`` makes one)."""
 
-    Parameters
-    ----------
-    images
-        The atlas images to read (``template``, ``nissl``, ...).
-    um
-        Read the volumes averaged to about this many micrometres per voxel (a
-        whole number of the atlas's own); None keeps the atlas's.
-    read_image
-        Image name to its volume on the atlas grid.
-    exclude
-        Atlas region ids read as outside the brain: ``inside`` 0 and every
-        image 0 there.
-    """
-
-    def __init__(
-        self,
-        atlas: Any,
-        *,
-        images: Sequence[str],
-        device: Any,
-        um: float | None,
-        read_image: Any,
-        exclude: Iterable[int] = (),
-    ) -> None:
-        self.device = torch.device(device)
+    def __init__(self, atlas: Any, images: Sequence[str], device: torch.device) -> None:
+        self.device = device
         self.resolution_um = tuple(float(r) for r in atlas.resolution)
-        self.factor = 1 if um is None else max(1, round(float(um) / max(self.resolution_um)))
-        ids, indices = compact_annotation(atlas)
-        self._annotation = np.asarray(indices)
-        inside = self._annotation != _background_index(ids)
-        excluded = np.asarray(list(exclude), dtype=np.int64)
-        kept = None
-        if excluded.size:
-            kept = ~np.isin(np.asarray(ids, dtype=np.int64), excluded)[self._annotation]
-            inside &= kept
+        annotation = np.asarray(atlas.annotation)
+        inside = annotation != 0
         self.image_names = tuple(images)
-        self.shape = tuple(int(n) // self.factor for n in self._annotation.shape)
+        self.shape = tuple(int(n) for n in annotation.shape)
         count = len(self.image_names)
-        self._volumes = self._empty(count + 1)
+        self._volumes = torch.empty((1, count + 1, *self.shape), dtype=torch.float32, device=device)
         for at, name in enumerate(self.image_names):
-            self._fill(self._volumes[0, at], _scaled(read_image(name), inside, kept))
-        self._fill(self._volumes[0, count], _as_float(inside), smooth=True)
+            volume = atlas_volume(atlas, name)
+            self._fill(self._volumes[0, at], volume, _scale(volume, inside))
+        self._fill(self._volumes[0, count], inside, 1.0)
+        outline = self._volumes[:, count : count + 1]
+        self._volumes[:, count] = F.avg_pool3d(outline, 3, 1, 1, count_include_pad=False)[:, 0]
         self.to_grid = self._to_grid()
 
-    def _empty(self, channels: int) -> torch.Tensor:
-        """``(1, channels, D, H, W)`` on the device, for :meth:`_fill` to write each channel."""
-        return torch.empty((1, channels, *self.shape), dtype=torch.float32, device=self.device)
-
-    def _plane_runs(self) -> list[tuple[int, int]]:
-        """The sampler's planes in runs ``(low, high)``, each made from about
-        :data:`SAMPLING` ``slab_voxels`` voxels of the atlas grid.
-        """
-        _depth, height, width = self._annotation.shape
-        return _runs(self.shape[0], SAMPLING.slab_voxels // (height * width * self.factor))
-
-    def _averaged(self, slab: torch.Tensor) -> torch.Tensor:
-        """*slab*, whole planes of the atlas grid on the device, averaged by :attr:`factor`."""
-        f = self.factor
-        return slab if f == 1 else F.avg_pool3d(slab[None, None], f, f)[0, 0]
-
-    def _fill(
-        self,
-        held: torch.Tensor,
-        planes: Callable[[int, int], np.ndarray],
-        *,
-        smooth: bool = False,
-    ) -> None:
-        """Write a volume averaged by :attr:`factor` into *held* ``(D, H, W)``: *planes*
-        gives its planes ``low`` to ``high`` on the atlas grid as float32. *smooth* then
-        averages over each voxel's 3x3x3 neighbourhood (the outline's slope): a run is made
-        with a plane more on each side, so every voxel gets the whole volume's average.
-        """
-        f, depth, halo = self.factor, self.shape[0], 1 if smooth else 0
-        for low, high in self._plane_runs():
-            first, last = max(low - halo, 0), min(high + halo, depth)
-            slab = self._averaged(torch.from_numpy(planes(first * f, last * f)).to(self.device))
-            if smooth:
-                slab = F.avg_pool3d(slab[None, None], 3, 1, 1, count_include_pad=False)[0, 0]
-            held[low:high] = slab[low - first : high - first]
+    def _fill(self, held: torch.Tensor, volume: np.ndarray, scale: float) -> None:
+        """Write *volume* over *scale* into *held* ``(D, H, W)``, whole planes at a time."""
+        step = max(1, READING.slab_voxels // max(1, int(np.prod(self.shape[1:]))))
+        for low in range(0, self.shape[0], step):
+            part = np.array(volume[low : low + step], dtype=np.float32)
+            held[low : low + step] = torch.from_numpy(part).to(self.device) / scale
 
     def __repr__(self) -> str:
         return (
             f"AtlasSampler({', '.join(self.image_names) or 'no images'}; {self.shape} voxels "
-            f"of {self.factor} atlas voxels on {self.device})"
+            f"on {self.device})"
         )
 
     def _to_grid(self) -> torch.Tensor:
         """``(3, 4)``: atlas micrometres ``[a0, a1, a2, 1]`` to ``grid_sample`` coordinates."""
         resolution = np.asarray(self.resolution_um, dtype=np.float64)
-        size = np.asarray(self.shape, dtype=np.float64)
-        span = 2.0 / (self.factor * (size - 1.0))
-        scale = span / resolution
-        shift = -span * (self.factor - 1) / 2.0 - 1.0
+        span = 2.0 / (np.asarray(self.shape, dtype=np.float64) - 1.0)
         affine = np.zeros((3, 4))
-        affine[[0, 1, 2], [0, 1, 2]] = scale
-        affine[:, 3] = shift
+        affine[[0, 1, 2], [0, 1, 2]] = span / resolution
+        affine[:, 3] = -1.0
         return torch.as_tensor(affine[::-1].copy(), dtype=torch.float32, device=self.device)
 
     def _grid(self, points_um: torch.Tensor) -> torch.Tensor:
@@ -174,50 +113,11 @@ class AtlasSampler:
         return AtlasSample(images, read[len(self.image_names)])
 
 
-def _runs(depth: int, planes: int) -> list[tuple[int, int]]:
-    """*depth* planes as runs ``(low, high)`` of *planes* each, none shorter than 2 while
-    *depth* allows: with a neighbouring plane on one side a run is then 3 planes deep, the
-    least ``avg_pool3d`` takes for a kernel of 3.
-    """
-    lows = list(range(0, depth, max(2, planes)))
-    if len(lows) > 1 and depth - lows[-1] < 2:
-        lows.pop()
-    return list(zip(lows, [*lows[1:], depth], strict=False))
-
-
-def _as_float(volume: np.ndarray) -> Callable[[int, int], np.ndarray]:
-    """*volume*'s planes ``low`` to ``high`` as a float32 array of their own."""
-    return lambda low, high: np.array(volume[low:high], dtype=np.float32)
-
-
-def _scaled(
-    volume: np.ndarray, inside: np.ndarray, kept: np.ndarray | None
-) -> Callable[[int, int], np.ndarray]:
-    """The image *volume*'s planes ``low`` to ``high`` as float32, 0 where *kept* is False,
-    over the image's :func:`_scale` inside the brain.
-    """
-    scale = _scale(volume, inside)
-
-    def planes(low: int, high: int) -> np.ndarray:
-        part = np.array(volume[low:high], dtype=np.float32)
-        if kept is not None:
-            part = part * kept[low:high]
-        return part / scale
-
-    return planes
-
-
-def _background_index(ids: Any) -> int:
-    """The compact index of region id 0 (outside the brain)."""
-    found = np.flatnonzero(np.asarray(ids) == 0)
-    return int(found[0]) if found.size else -1
-
-
 def _scale(volume: np.ndarray, inside: np.ndarray) -> float:
-    """The image's :data:`SAMPLING` ``percentile`` over the voxels *inside* marks (1 when empty)."""
+    """The image's :data:`READING` ``percentile`` over the voxels *inside* marks (1 when empty)."""
     values = volume[inside]
     if values.size == 0:
         return 1.0
     step = max(1, values.size // 1_000_000)
-    top = float(np.percentile(np.asarray(values[::step], dtype=np.float32), SAMPLING.percentile))
+    top = float(np.percentile(np.asarray(values[::step], dtype=np.float32), READING.percentile))
     return top if top > 0 else 1.0

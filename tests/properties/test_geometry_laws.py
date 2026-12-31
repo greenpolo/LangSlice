@@ -290,7 +290,7 @@ def test_the_plane_matrix_names_the_voxels_the_plane_grid_samples(
     low, high = get_position_range_mm(ATLAS, plane=cut)
     position = low + along * (high - low)
     grid = AtlasPlanes.at(ATLAS, cut, position, pitch, yaw).index_grid()
-    matrix = AtlasPlanes.at(ATLAS, cut, position, pitch, yaw).pixel_to_index("row_col")
+    matrix = AtlasPlanes.at(ATLAS, cut, position, pitch, yaw).pixel_to_index()[..., [1, 0, 2]]
     rows, cols = np.indices(grid.shape[1:], dtype=float)
     pixels = np.stack([rows, cols, np.ones_like(rows)], axis=0)
     named = np.einsum("ij,jhw->ihw", matrix, pixels)

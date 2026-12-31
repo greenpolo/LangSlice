@@ -15,7 +15,6 @@ from typing import Any
 import numpy as np
 import pytest
 
-from langslice.core.atlas.load import orient_slice_for_display
 from langslice.core.atlas.planes import AtlasPlanes, plane_axes
 from langslice.core.space import PLANES, Plane, atlas_space_context, shown_transposed
 
@@ -74,10 +73,13 @@ def test_a_horizontal_picture_has_the_nose_up() -> None:
 def test_every_reader_of_the_layout_agrees(plane: Plane) -> None:
     held = atlas()
     coords = AtlasPlanes.at(held, plane, 0.1).index_grid()
-    index = AtlasPlanes.at(held, plane, 0.1).pixel_to_index("row_col")
+    index = AtlasPlanes.at(held, plane, 0.1).pixel_to_index()
     rows, cols = coords.shape[1:]
     for row, col in ((0, 0), (rows - 1, 0), (0, cols - 1), (rows - 1, cols - 1)):
-        assert np.allclose(index @ np.array([row, col, 1.0]), coords[:, row, col])
+        assert np.allclose(index @ np.array([col, row, 1.0]), coords[:, row, col])
     normal = plane_axes(held, plane)[0]
-    flat = np.take(np.arange(np.prod(SHAPE)).reshape(SHAPE), 4, axis=normal)
-    assert orient_slice_for_display(flat, plane).shape == (rows, cols)
+    volume = np.arange(np.prod(SHAPE)).reshape(SHAPE)
+    flat = np.take(volume, 4, axis=normal)
+    shown = AtlasPlanes.at(held, plane, 4 * 0.025).sample(volume, order=0)
+    assert shown.shape == (rows, cols)
+    assert np.array_equal(shown, flat.T if shown_transposed(plane) else flat)

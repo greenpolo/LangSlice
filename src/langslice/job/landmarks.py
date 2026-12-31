@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from langslice.core.atlas.tree import structure_table
+from langslice.core.atlas.ontology import structure_table
 from langslice.core.geometry import landmarks as geometry
 from langslice.core.jsonable import JsonObject
 from langslice.core.pictures.frame import Frame, frames_of

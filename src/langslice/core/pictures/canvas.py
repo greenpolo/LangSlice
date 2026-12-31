@@ -18,8 +18,7 @@ from langslice.core.atlas.borders import (
     is_dark_background,
     region_outlines,
 )
-from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
-from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import (
     denormalized_affine,
@@ -577,7 +576,7 @@ def canvas_layers(
             np.linalg.inv(linear) * geometry.atlas_scale,
         )
         highlighted = region_polys(geometry.annotation, regions, sides)
-        if sides is not None and sides.shown_names is not None and np.linalg.det(linear) < 0:
+        if sides is not None and sides.halves is not None and np.linalg.det(linear) < 0:
             sides_note = " (the picture's halves; this placement mirrors the section)"
     atlas_head = f"atlas {look.atlas_name(ws)}"
 

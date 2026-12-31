@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from PIL import Image
 
+from langslice.core.atlas.planes import ANNOTATION
 from langslice.core.atlas.regions import (
     SEPARATOR,
     SHOWN_TOP_BOTTOM,
@@ -19,7 +20,6 @@ from langslice.core.atlas.regions import (
     sides_for,
     split_side,
 )
-from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusedError
@@ -101,7 +101,7 @@ def side_pair_refusal(
     sides = sides_for(
         names, placement.on(workspace.atlas), placement.plane_to_pixels(frame.spacing_mm)
     )
-    pair = None if sides is None else sides.shown_names
+    pair = None if sides is None or sides.halves is None else sides.halves.names
     for name in names:
         region, side = split_side(name)
         if not is_shown(side) or pair is None or side in pair:

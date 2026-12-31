@@ -27,8 +27,6 @@ from langslice.job.section import Section
 if TYPE_CHECKING:
     from langslice.job.atlas import Atlas
 
-NISSL = "nissl"
-
 
 def named(value: Any) -> Any:
     """What a reply keeps of an argument: a name as it is, else its type or callable's name."""
@@ -174,11 +172,8 @@ def inputs_block(
     further images fitted with it, the atlas image (as asked and as resolved), the section mask
     (``"none"`` or ``"script"``), the atlas-side damage and what the engine does to brightness.
     """
-    from langslice.core.atlas.images import nissl_note
     from langslice.job.masks import damage_margin_um
 
-    by_name = isinstance(atlas_image, str)
-    note = nissl_note(section.reach.run.workspace.atlas, atlas_image) if by_name else None
     return {
         "section_image": image_reference(section, section_image)
         if isinstance(section_image, str)
@@ -190,7 +185,6 @@ def inputs_block(
         ),
         "atlas_image": named(atlas_image),
         "atlas_image_resolved": atlas_name(section, atlas_image),
-        **({"atlas_image_note": note} if note and atlas_image == NISSL else {}),
         "mask": mask,
         "damage": {
             "regions": list(section.damaged_regions),

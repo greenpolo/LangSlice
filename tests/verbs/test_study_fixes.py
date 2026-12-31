@@ -37,9 +37,9 @@ def test_a_unique_start_of_a_filename_names_its_section() -> None:
 def test_a_region_is_found_by_its_full_name_in_any_case() -> None:
     with slab_job(positions=POSITIONS) as job:
         by_acronym = job.atlas.regions("STR")
-        assert by_acronym.roots == frozenset({STR})
+        assert [region.root for region in by_acronym] == [STR]
         for spelled in ("Striatum", "striatum", "STRIATUM", "sTrIaTuM"):
-            assert job.atlas.regions(spelled).roots == frozenset({STR}), spelled
+            assert [region.root for region in job.atlas.regions(spelled)] == [STR], spelled
         with pytest.raises(RefusedError, match="Unknown atlas structures: Striatumm"):
             job.atlas.regions("Striatumm")
 

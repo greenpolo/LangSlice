@@ -114,37 +114,32 @@ is independent of which interface produced the registration.
 ## Atlas cache
 
 BrainGlobe keeps the atlases it downloads in `~/.brainglobe`. LangSlice keeps
-two volumes it derives from an atlas in `~/.langslice/atlas-cache/`, one
-folder per atlas name and version: the template's cubic spline coefficients,
-from which every tilted template plane is sampled, and the annotation as
-indices into its sorted region ids, from which every tilted label plane is
-sampled. The first run on an atlas builds them (about 1.6 GB for
-`whs_sd_rat_39um`, 0.4 GB for `allen_mouse_25um`); later processes open them
-memory-mapped, which takes about 5 s off the start of a run on an angled rat
-stack and off every `langslice job` call that draws a tilted plane. Planes
-sampled from the cache are identical to planes sampled without it.
-
-The cache also keeps the atlas brain's volume (from which `brain_scale` is
-read), so opening a job does not read the whole annotation. BrainGlobe never
-checks for a newer version: a process opens its local copy without asking the
-network. With
-those and the bytecode below, `open_job` on a mouse job takes about 2 s
-instead of 5 s on the lab PC.
+the atlas's whole volumes and what it derives from them in
+`~/.langslice/atlas-cache/`, one folder per atlas name and version, each a
+`.npy` file read memory-mapped (`core/atlas/disk_cache.py`): the template,
+annotation, hemispheres and additional reference images as BrainGlobe reads
+them, the template's (and any image's) cubic spline coefficients, from which
+every tilted picture of it is sampled (`core/atlas/planes.py`), the borrowed
+Nissl, each image's brightest voxel and the atlas brain's volume (from which
+`brain_scale` is read). The first process that needs one builds it; later
+processes open it, so a look at a tilted plane or `open_job` reads only the
+planes it needs. Planes sampled from the cache are identical to planes sampled
+without it. BrainGlobe never checks for a newer version: a process opens its
+local copy without asking the network.
 
 The cache keeps each atlas's facts as well (`facts/<atlas>.json`: its name,
 orientation, resolution, shape and metadata, its region table without the
 meshes, and the names of its additional reference images), written by the
 process that loads the atlas through BrainGlobe. While the atlas's source
 files are unchanged a process opens the atlas from those facts and the
-cached volumes (`core/atlas/held.py`, `HeldAtlas`) without importing
+cached volumes (`core/atlas/load.py`, `HeldAtlas`) without importing
 `brainglobe_atlasapi`, which takes about 1.5 s and 100 MB off every process
 that opens an atlas. The facts are read only while BrainGlobe's configuration
 file, the atlas's manifest and terminology files and the list of its
 installed versions are as they were when the facts were written; after any
 change BrainGlobe loads the atlas again. BrainGlobe's own object is made, and
-`brainglobe_atlasapi` imported, when something else is asked of the atlas:
-`job.atlas.brainglobe`, a volume that is not in the cache yet, or a volume the
-cache's disk has no room for.
+`brainglobe_atlasapi` imported, only to read a volume that is not in the cache
+yet; it is let go once the volume is.
 
 A coding agent's shell often sets `PYTHONDONTWRITEBYTECODE`, so every script
 compiled LangSlice, torch and BrainGlobe from source again. The first
@@ -154,37 +149,17 @@ compiled LangSlice, torch and BrainGlobe from source again. The first
 bytecode without writing any. `LANGSLICE_COMPILE=off` skips it.
 
 `LANGSLICE_ATLAS_CACHE` names another folder, `off` turns the cache off, and `on` is the default folder.
-An atlas of any size is cached, so a process holds none of an atlas's whole
-volumes in memory: it reads the planes it needs from the memory-mapped files.
-A volume is kept only where the cache's disk has twice its size free
-(`core/atlas/disk_cache.py`, `Room`); one that is not kept is computed in
-memory by every process that needs it. `allen_mouse_10um` (1.2 billion
-voxels) takes about 20 GB for a job that draws its template and fits against
-its Nissl: 4.8 GB each for the annotation, the float32 template and the
-float32 Nissl, 2.4 GB each for the template, the Nissl and the annotation
-indices, and 4.8 GB more for each image whose tilted planes are sampled (its
-spline coefficients), 33 GB with both images' and the hemispheres. Building
-all of it takes about two minutes. With them a look or an Elastix fit on that
-atlas holds 1 to 2.5 GB; a process that computes them in memory instead (the
-cache off, or no room on its disk) holds 11 GB for a look and more than 17 GB
-for a fit.
-
-The volumes LangSlice derives (the float32 copies, the annotation indices, the
-borrowed Nissl, the spline coefficients) are built into their files
-(`built_volume`), 64 MB at a time where they are copied, and are never held
-whole. A whole volume read from BrainGlobe is held twice while BrainGlobe
-reads it (9 GB for the 10 um annotation), once for each atlas version, and
-BrainGlobe's object, which keeps every volume it read, is let go as soon as
-the volume is in the cache. The cache keeps each image's brightest voxel too
-(drawing an atlas plane asks for it), so one process reads the whole image
-for it and the others read one number.
+A volume LangSlice derives is built into its file (`built_volume`), 64 MB at a
+time where it is copied, and is never held whole; a volume that cannot be
+saved (the cache off, or a write that fails) is computed in memory by every
+process that needs it. A whole volume read from BrainGlobe is held twice while
+BrainGlobe reads it (9 GB for the 10 um annotation).
 
 A cache folder that cannot be written, or a damaged file, is never an
 error: the volume is computed in memory, and a damaged file is rewritten. A
-file a stopped process was building stays under a temporary name and is
-removed, six hours after it was last written, by the next process that
-builds a volume of that atlas. A new BrainGlobe version of an atlas gets a
-new folder; old folders can be deleted at any time.
+file a killed process was building stays as a `.tmp` file beside the others
+and is never read. A new BrainGlobe version of an atlas gets a new folder;
+old folders and `.tmp` files can be deleted at any time.
 
 ## Verification and diagnostics
 

@@ -16,8 +16,8 @@ import numpy as np
 import pytest
 
 from langslice.core.atlas.disk_cache import ENV
-from langslice.core.atlas.held import HeldAtlas, Source, facts_of, remember, remembered
-from langslice.core.atlas.images import added_images, atlas_images
+from langslice.core.atlas.images import atlas_images
+from langslice.core.atlas.load import HeldAtlas, Source, facts_of, remember, remembered
 from langslice.core.atlas.ontology import ontology_of
 
 NAME = "toy_mouse_100um"
@@ -64,16 +64,11 @@ class Made:
             template=np.arange(24, dtype=np.uint16).reshape(SHAPE),
             annotation=np.full(SHAPE, 8, np.uint32),
             hemispheres=np.ones(SHAPE, np.uint8),
-            hierarchy="the tree BrainGlobe builds",
         )
 
     def __call__(self) -> Any:
         self.times += 1
         return self.atlas
-
-
-def read(atlas: Any, name: str) -> np.ndarray:
-    return np.asarray(getattr(atlas, name))
 
 
 @pytest.fixture
@@ -203,7 +198,7 @@ def test_a_source_with_a_file_missing_is_none(read_from: tuple[list[str], str]) 
 
 def test_a_held_atlas_answers_from_its_facts_without_brainglobes_object(cache: Path) -> None:
     made = Made()
-    atlas = HeldAtlas(facts_of(made.atlas), made, read)
+    atlas = HeldAtlas(facts_of(made.atlas), made)
 
     assert atlas.atlas_name == NAME
     assert atlas.orientation == "asr"
@@ -215,13 +210,12 @@ def test_a_held_atlas_answers_from_its_facts_without_brainglobes_object(cache: P
     assert "mesh" not in atlas.structures[8]
     assert list(atlas.additional_references) == ["nissl"]
     assert ontology_of(atlas).parent[8] == 997
-    assert added_images(atlas) == {}
     assert made.times == 0
 
 
 def test_a_held_atlas_reads_a_volume_from_brainglobe_once_then_from_the_cache(cache: Path) -> None:
     made = Made()
-    first = HeldAtlas(facts_of(made.atlas), made, read)
+    first = HeldAtlas(facts_of(made.atlas), made)
 
     template = first.template
     assert made.times == 1
@@ -229,7 +223,7 @@ def test_a_held_atlas_reads_a_volume_from_brainglobe_once_then_from_the_cache(ca
     assert template.dtype == np.uint16
 
     later = Made()
-    second = HeldAtlas(facts_of(later.atlas), later, read)
+    second = HeldAtlas(facts_of(later.atlas), later)
     assert isinstance(second.template, np.memmap)
     assert np.array_equal(second.template, made.atlas.template)
     assert atlas_images(second)[0] == "template"
@@ -245,15 +239,15 @@ def test_brainglobes_object_is_let_go_once_a_volume_read_from_it_is_in_the_cache
     cache: Path,
 ) -> None:
     made = Made()
-    atlas = HeldAtlas(facts_of(made.atlas), made, read, made=made.atlas)
+    atlas = HeldAtlas(facts_of(made.atlas), made, made=made.atlas)
 
-    assert atlas.brainglobe is made.atlas
+    assert atlas.brainglobe() is made.atlas
     assert made.times == 0
     assert isinstance(atlas.annotation, np.memmap)
     assert made.times == 0
     assert isinstance(atlas.hemispheres, np.memmap)
     assert made.times == 1
-    assert atlas.brainglobe is made.atlas
+    assert atlas.brainglobe() is made.atlas
     assert made.times == 2
 
 
@@ -262,7 +256,7 @@ def test_brainglobes_object_is_kept_while_its_volumes_are_not_in_the_cache(
 ) -> None:
     monkeypatch.setenv(ENV, "off")
     made = Made()
-    atlas = HeldAtlas(facts_of(made.atlas), made, read)
+    atlas = HeldAtlas(facts_of(made.atlas), made)
 
     assert np.array_equal(atlas.annotation, made.atlas.annotation)
     assert np.array_equal(atlas.hemispheres, made.atlas.hemispheres)
@@ -270,13 +264,11 @@ def test_brainglobes_object_is_kept_while_its_volumes_are_not_in_the_cache(
     assert made.times == 1
 
 
-def test_what_a_held_atlas_does_not_hold_is_read_from_brainglobes_object(cache: Path) -> None:
+def test_an_additional_reference_is_read_from_brainglobes_object(cache: Path) -> None:
     made = Made()
-    atlas = HeldAtlas(facts_of(made.atlas), made, read)
+    atlas = HeldAtlas(facts_of(made.atlas), made)
 
-    assert atlas.hierarchy == "the tree BrainGlobe builds"
-    assert atlas.brainglobe is made.atlas
     assert np.array_equal(atlas.additional_references["nissl"], np.full(SHAPE, 7, np.uint16))
     assert "golgi" not in atlas.additional_references
-    assert getattr(atlas, "no_such_attribute_of_brainglobe", None) is None
+    assert atlas.brainglobe() is made.atlas
     assert made.times == 1

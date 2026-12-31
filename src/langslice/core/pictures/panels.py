@@ -13,8 +13,7 @@ from langslice.core.atlas.borders import (
     region_outlines,
 )
 from langslice.core.atlas.images import TEMPLATE
-from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
-from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.atlas_plane import template_picture
 from langslice.core.pictures.frame import Rendered, atlas_frame, section_frame

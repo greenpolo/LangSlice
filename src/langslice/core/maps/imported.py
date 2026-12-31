@@ -182,7 +182,7 @@ def placement_from_pixel_map(
     position = (
         plane_position_mm(matrix[:, 2], exact_normal, atlas, plane) if at is None else float(at[0])
     )
-    native_to_um = AtlasPlanes.at(atlas, plane, position, pitch, yaw).pixel_to_um("row_col")
+    native_to_um = AtlasPlanes.at(atlas, plane, position, pitch, yaw).pixel_to_um()[:, [1, 0, 2]]
 
     basis = native_to_um[:, :2]
     pinv = np.linalg.pinv(basis)
