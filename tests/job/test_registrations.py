@@ -57,7 +57,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert np.allclose(bent.map, frame.native_xy())
         assert bent.summary["displacement_mm"]["max"] < 0.01 and turned.summary == {}
         assert turned.transform is not None and turned.kind == "affine"
-        assert np.allclose(turned.matrix, moved_placement(job.section(SECOND), **TURNED))
+        assert np.allclose(turned.matrix, moved_placement(job.section(SECOND), **TURNED)[:2])
         assert turned.transform.note == "by hand"
         assert bent.kind == "field" and bent.warp.step.note == "as it stands"
         assert moved.position_mm == 0.23
