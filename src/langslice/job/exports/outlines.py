@@ -6,13 +6,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import cv2
 import numpy as np
 from scipy import ndimage
 
-from langslice.core.atlas.detail import RING_UNIT_PX, SIDE_NAMES, DetailLevel, at_depth
+from langslice.core.atlas.detail import RING_UNIT_PX, DetailLevel, at_depth
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.atlas.regions import HEMISPHERES, LEFT, Hemisphere
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 Ring = np.ndarray
 Polygon = list[Ring]
 Box = tuple[slice, slice]
+OUTLINE_BYTES_PER_WORKING_PX = 96
 
 
 @dataclass(frozen=True)
@@ -51,9 +52,9 @@ ROI_TRACING = RoiTracing()
 class BorderTracing:
     """The run viewer's rings: a label grid of ``grid_px_per_voxel`` pixels per atlas voxel
     (no finer than the file, at most ``max_grid_px`` long), each pixel the region weighing most
-    among the 4 x 4 voxels around it under a Gaussian ``smooth_voxels`` wide (borders without
-    the voxels' staircase); ``chunk_points`` weighed and ``block_rows`` placed at once; rings
-    under ``min_points`` or ``min_area_px`` left out."""
+    among the 4 x 4 voxels around it under a Gaussian ``smooth_voxels`` wide; ``chunk_points``
+    weighed and ``block_rows`` placed at once; rings under ``min_points`` or ``min_area_px``
+    left out."""
 
     grid_px_per_voxel: float = 3.0
     smooth_voxels: float = 0.7
@@ -80,8 +81,8 @@ class _Leaves:
         flat = labels.ravel()
         ids = np.unique(flat[np.flatnonzero(np.r_[True, flat[1:] != flat[:-1]])])
         index = np.searchsorted(ids, labels).astype(np.int32)
-        boxes = [box for box in ndimage.find_objects(index + 1) if box is not None]
-        return cls(ids, index, boxes)
+        found = cast("list[Box | None]", ndimage.find_objects(index + 1))
+        return cls(ids, index, [box for box in found if box is not None])
 
     def mask(self, members: Sequence[int]) -> tuple[Box, np.ndarray]:
         """The pixels of the ids at places *members*, over the box they span."""
@@ -96,8 +97,7 @@ class _Leaves:
 @dataclass(frozen=True)
 class RegionOutline:
     """One region on one hemisphere of a section, or on both (``side`` None): its pieces in
-    file pixels, each an outer ring then its holes (closed ``(n, 2)`` ``x, y``), and its
-    subregions."""
+    file pixels, each an outer ring then its holes (closed ``(n, 2)`` ``x, y``)."""
 
     region_id: int
     parent_id: int
@@ -106,37 +106,15 @@ class RegionOutline:
     side: Hemisphere | None
     colour: tuple[int, int, int]
     polygons: list[Polygon]
-    children: list[RegionOutline] = field(default_factory=list)
-
-    @property
-    def label(self) -> str:
-        """``<side>: <acronym>``, as QuPath shows the region's class."""
-        return f"{SIDE_NAMES[self.side] if self.side else ''}: {self.acronym}"
-
-    def walk(self) -> list[RegionOutline]:
-        """This region, then each subregion's walk, in order."""
-        found: list[RegionOutline] = [self]
-        for child in self.children:
-            found += child.walk()
-        return found
 
 
 @dataclass(frozen=True)
 class SectionOutlines:
-    """A section's top regions (of each hemisphere, or of both) and, with both, each
-    hemisphere's outline over the whole file."""
+    """A section's regions, each before its subregions, and with both hemispheres at once
+    each hemisphere's outline over the whole file."""
 
-    section_id: str
-    file_size: tuple[int, int]
     regions: list[RegionOutline]
     hemispheres: dict[Hemisphere, list[Polygon]] = field(default_factory=dict)
-
-    def walk(self) -> list[RegionOutline]:
-        """Every region, each before its subregions."""
-        found: list[RegionOutline] = []
-        for region in self.regions:
-            found += region.walk()
-        return found
 
 
 def rings(
@@ -147,7 +125,7 @@ def rings(
     contours, hierarchy = cv2.findContours(
         mask.view(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE
     )
-    if hierarchy is None:
+    if len(contours) == 0:
         return []
     found: dict[int, Ring] = {}
     for index, contour in enumerate(contours):
@@ -159,7 +137,7 @@ def rings(
         closed = np.concatenate([simple, simple[:1]]).astype(np.float64)
         closed = (closed + np.asarray(origin) + 0.5) * np.asarray(scale)
         found[index] = np.round(closed, ROI_TRACING.decimals)
-    links = hierarchy[0].tolist()
+    links = cast("list[list[int]]", hierarchy[0].tolist())
     polygons: list[Polygon] = []
     for index, outer in found.items():
         if links[index][3] != -1:
@@ -174,24 +152,11 @@ def rings(
     return polygons
 
 
-def _hemispheres(
-    labels: np.ndarray, left: np.ndarray, scale: tuple[float, float]
-) -> dict[Hemisphere, list[Polygon]]:
-    """Each hemisphere's outline over the whole grid, a pixel outside the atlas going with the
-    nearest one inside."""
-    inside = labels > 0
-    if not inside.any():
-        return {}
-    nearest = ndimage.distance_transform_edt(~inside, return_distances=False, return_indices=True)
-    rows, cols = np.asarray(nearest)
-    on_left = left[rows, cols]
-    return {"left": rings(on_left, scale), "right": rings(~on_left, scale)}
-
-
 def _region_outlines(
     ontology: Ontology, labels: np.ndarray, side: Hemisphere | None, scale: tuple[float, float]
 ) -> list[RegionOutline]:
-    """The regions of *labels* with every region above them, nested, the top ones first."""
+    """The regions of *labels* with every region above them, each before its subregions; a
+    region with no outline leaves out its subregions."""
     leaves = _Leaves.of(labels)
     members: dict[int, list[int]] = {}
     for place, sid in enumerate(leaves.ids.tolist()):
@@ -201,24 +166,21 @@ def _region_outlines(
     below: dict[int, list[int]] = {}
     for sid in sorted(members, key=lambda region: (ontology.depth[region], region)):
         below.setdefault(ontology.parent.get(sid, 0), []).append(sid)
+    found: list[RegionOutline] = []
 
-    def outline(sid: int) -> RegionOutline | None:
+    def outline(sid: int) -> None:
         (rows, cols), mask = leaves.mask(members[sid])
         polygons = rings(mask, scale, (cols.start, rows.start))
-        if not polygons:
-            return None
-        return RegionOutline(
-            region_id=sid,
-            parent_id=int(ontology.parent.get(sid, 0)),
-            acronym=ontology.acronym[sid],
-            name=ontology.name[sid],
-            side=side,
-            colour=ontology.colour[sid],
-            polygons=polygons,
-            children=[found for child in below.get(sid, []) if (found := outline(child))],
-        )
+        if polygons:
+            parent = int(ontology.parent.get(sid, 0))
+            acronym, name, colour = ontology.acronym[sid], ontology.name[sid], ontology.colour[sid]
+            found.append(RegionOutline(sid, parent, acronym, name, side, colour, polygons))
+            for child in below.get(sid, []):
+                outline(child)
 
-    return [found for sid in below.get(0, []) if (found := outline(sid))]
+    for sid in below.get(0, []):
+        outline(sid)
+    return found
 
 
 def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> SectionOutlines:
@@ -232,21 +194,22 @@ def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> S
         frame.file_size[1] / float(labelled.grid_size[1]),
     )
     ontology = ontology_of(placed.workspace.atlas)
-    if not split:
-        return SectionOutlines(
-            section_id=record.id,
-            file_size=frame.file_size,
-            regions=_region_outlines(ontology, labels, None, scale),
-            hemispheres=_hemispheres(labels, left, scale),
+    if split:
+        regions: list[RegionOutline] = []
+        for side in HEMISPHERES:
+            on_side = left if side == LEFT else ~left
+            regions += _region_outlines(ontology, np.where(on_side, labels, 0), side, scale)
+        return SectionOutlines(regions)
+    hemispheres: dict[Hemisphere, list[Polygon]] = {}
+    inside = labels > 0
+    if inside.any():
+        nearest = ndimage.distance_transform_edt(
+            ~inside, return_distances=False, return_indices=True
         )
-    regions: list[RegionOutline] = []
-    for side in HEMISPHERES:
-        on_side = left if side == LEFT else ~left
-        regions += _region_outlines(ontology, np.where(on_side, labels, 0), side, scale)
-    return SectionOutlines(section_id=record.id, file_size=frame.file_size, regions=regions)
-
-
-OUTLINE_BYTES_PER_WORKING_PX = 96
+        rows, cols = cast("np.ndarray", nearest)
+        on_left = left[rows, cols]
+        hemispheres = {"left": rings(on_left, scale), "right": rings(~on_left, scale)}
+    return SectionOutlines(_region_outlines(ontology, labels, None, scale), hemispheres)
 
 
 def outline_cost(stack: Placed, records: Sequence[SectionRecord]) -> executor.Cost:
@@ -283,8 +246,7 @@ class LabelGrid:
 def grid_size(frame: SectionFrame) -> tuple[int, int]:
     """The label grid's ``(width, height)`` for *frame*'s file (:class:`BorderTracing`)."""
     voxel_um = min(float(value) for value in frame.atlas.resolution_um)
-    target_um = voxel_um / BORDER_TRACING.grid_px_per_voxel
-    scale = min(1.0, frame.file_um_per_px / target_um)
+    scale = min(1.0, frame.file_um_per_px / (voxel_um / BORDER_TRACING.grid_px_per_voxel))
     width = max(1, round(frame.file_size[0] * scale))
     height = max(1, round(frame.file_size[1] * scale))
     longest = max(width, height)
@@ -294,20 +256,9 @@ def grid_size(frame: SectionFrame) -> tuple[int, int]:
     return width, height
 
 
-def _uniform(annotation: np.ndarray) -> np.ndarray:
-    """Where the 4 x 4 window from ``(row - 1, col - 1)`` lies inside and holds one id."""
-    rows, cols = annotation.shape[:2]
-    uniform = np.zeros((rows, cols), dtype=bool)
-    if rows < 4 or cols < 4:
-        return uniform
-    windows = np.lib.stride_tricks.sliding_window_view(annotation, (4, 4))
-    uniform[1 : rows - 2, 1 : cols - 2] = (windows == windows[:, :, :1, :1]).all(axis=(2, 3))
-    return uniform
-
-
 def _smooth_points(annotation: np.ndarray, uniform: np.ndarray, points: np.ndarray) -> np.ndarray:
     """The Gaussian-weighted mode of the 4 x 4 voxels around each native point (0 off the
-    plane; a tie goes to the id met first)."""
+    plane; a tie goes to the id met first); *uniform* marks the voxels whose window is one id."""
     rows, cols = annotation.shape[:2]
     base = np.floor(points).astype(np.int64)
     base_col, base_row = base[:, 0], base[:, 1]
@@ -343,7 +294,10 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
     sampler = GridSampler(frame, warp, (width, height))
     resolution = np.asarray(frame.atlas.resolution_um, dtype=np.float64)
     annotation = frame.plane.array
-    uniform = _uniform(annotation)
+    uniform = np.zeros(annotation.shape[:2], dtype=bool)
+    if min(annotation.shape[:2]) >= 4:
+        windows = np.lib.stride_tricks.sliding_window_view(annotation, (4, 4))
+        uniform[1:-2, 1:-2] = (windows == windows[:, :, :1, :1]).all(axis=(2, 3))
     labels = np.zeros((height, width), dtype=np.uint32)
     left = np.zeros((height, width), dtype=bool)
     for r0 in range(0, height, BORDER_TRACING.block_rows):
@@ -361,10 +315,13 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
     return LabelGrid(labels, left, (width, height))
 
 
-def _doubled(mask: np.ndarray) -> np.ndarray:
-    """*mask* padded by one pixel at doubled resolution, set outside the region: its borders
-    are the region's lines through the midpoints between inside and outside pixels (inside
-    four-connected), so two neighbouring regions trace the same line."""
+def mask_rings(
+    mask: np.ndarray, offset: tuple[int, int], to_display: np.ndarray
+) -> list[list[int]]:
+    """The rings of *mask* (a crop of the grid from ``offset`` ``(row, col)``) in display
+    coordinates (*to_display*, 3x3 from ``[col, row, 1]``), each ``[x0, y0, dx1, dy1, ...]`` in
+    :data:`RING_UNIT_PX` pixels: lines through the midpoints between inside and outside pixels
+    (inside four-connected), so two neighbouring regions trace the same line."""
     padded = np.pad(mask.astype(bool), 1)
     height, width = padded.shape
     doubled = np.zeros((2 * height + 1, 2 * width + 1), dtype=np.uint8)
@@ -374,43 +331,27 @@ def _doubled(mask: np.ndarray) -> np.ndarray:
     places[1::2, 0::2] = ~(padded[:-1] & padded[1:])
     inside = padded[:-1, :-1].astype(np.uint8) + padded[:-1, 1:] + padded[1:, :-1] + padded[1:, 1:]
     places[1::2, 1::2] = inside <= 2
-    return doubled
-
-
-def _stored(points: np.ndarray, offset: tuple[int, int], to_display: np.ndarray) -> list[int]:
-    """One traced line (doubled ``x, y`` of the padded mask) as a stored ring, empty when too
-    small; only exactly collinear points are dropped."""
-    before, after = np.roll(points, 1, axis=0), np.roll(points, -1, axis=0)
-    turn = (points - before)[:, ::-1] * (after - points)
-    points = points[turn[:, 0] != turn[:, 1]]
-    if len(points) < BORDER_TRACING.min_points:
-        return []
-    pc, pr = points[:, 0], points[:, 1]
-    area8 = abs(int(np.dot(pr, np.roll(pc, -1)) - np.dot(pc, np.roll(pr, -1))))
-    if area8 < BORDER_TRACING.min_area_px * 8.0:
-        return []
-    grid = np.c_[pc * 0.5 + (offset[1] - 1.0), pr * 0.5 + (offset[0] - 1.0), np.ones(len(pc))]
-    steps = np.round((grid @ to_display.T)[:, :2] / RING_UNIT_PX).astype(np.int64)
-    steps[1:] = np.diff(steps, axis=0)
-    return steps.ravel().tolist()
-
-
-def mask_rings(
-    mask: np.ndarray, offset: tuple[int, int], to_display: np.ndarray
-) -> list[list[int]]:
-    """The rings of *mask* (a crop of the grid from ``offset`` ``(row, col)``) in display
-    coordinates (*to_display*, 3x3 from ``[col, row, 1]``), each ``[x0, y0, dx1, dy1, ...]`` in
-    :data:`RING_UNIT_PX` pixels."""
-    contours, hierarchy = cv2.findContours(_doubled(mask), cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
-    if hierarchy is None:
+    contours, hierarchy = cv2.findContours(doubled, cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
+    if len(contours) == 0:
         return []
     found: list[list[int]] = []
-    for contour, link in zip(contours, hierarchy[0].tolist(), strict=True):
+    for contour, link in zip(contours, cast("list[list[int]]", hierarchy[0].tolist()), strict=True):
         if link[3] == -1:
             continue
-        ring = _stored(contour.reshape(-1, 2).astype(np.int64) - 1, offset, to_display)
-        if ring:
-            found.append(ring)
+        points = contour.reshape(-1, 2).astype(np.int64) - 1
+        before, after = np.roll(points, 1, axis=0), np.roll(points, -1, axis=0)
+        turn = (points - before)[:, ::-1] * (after - points)
+        points = points[turn[:, 0] != turn[:, 1]]
+        if len(points) < BORDER_TRACING.min_points:
+            continue
+        pc, pr = points[:, 0], points[:, 1]
+        area8 = abs(int(np.dot(pr, np.roll(pc, -1)) - np.dot(pc, np.roll(pr, -1))))
+        if area8 < BORDER_TRACING.min_area_px * 8.0:
+            continue
+        grid = np.c_[pc * 0.5 + (offset[1] - 1.0), pr * 0.5 + (offset[0] - 1.0), np.ones(len(pc))]
+        steps = np.round((grid @ to_display.T)[:, :2] / RING_UNIT_PX).astype(np.int64)
+        steps[1:] = np.diff(steps, axis=0)
+        found.append(cast("list[int]", steps.ravel().tolist()))
     return found
 
 
@@ -425,10 +366,7 @@ class Traced:
 
 
 def trace(
-    ontology: Ontology,
-    grid: LabelGrid,
-    levels: Iterable[DetailLevel],
-    to_display: np.ndarray,
+    ontology: Ontology, grid: LabelGrid, levels: Iterable[DetailLevel], to_display: np.ndarray
 ) -> Traced:
     """Every detail level's region rings of *grid* and its left hemisphere's, in display
     coordinates; a region is traced once for all levels that draw the same pixels."""
@@ -436,11 +374,11 @@ def trace(
     cached: dict[tuple[int, ...], list[list[int]]] = {}
     traced = Traced()
     for level in levels:
-        drawn = [at_depth(ontology, int(sid), level.depth) for sid in leaves.ids]
         members: dict[int, list[int]] = {}
-        for place, sid in enumerate(drawn):
-            if sid != 0:
-                members.setdefault(sid, []).append(place)
+        for place, sid in enumerate(leaves.ids):
+            drawn = at_depth(ontology, int(sid), level.depth)
+            if drawn != 0:
+                members.setdefault(drawn, []).append(place)
         regions: list[list[object]] = []
         for sid, held in sorted(members.items()):
             key = tuple(held)
