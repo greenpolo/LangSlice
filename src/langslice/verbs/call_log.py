@@ -21,12 +21,10 @@ def log_call(
     *,
     door: str = "cli",
     outcome: Mapping[str, Any] | None = None,
-    reply: str | None = None,
 ) -> None:
     """Write one call of *door* as a ``call`` line of ``logs/events.jsonl`` (never raises).
 
-    *layout* is the job folder, *outcome* holds ``exit`` and ``seconds`` at least, *reply* the
-    kept envelope relative to the job folder (:func:`save_reply`).
+    *layout* is the job folder, *outcome* holds ``exit`` and ``seconds`` at least.
     """
     layout.log_event(
         "call",
@@ -34,7 +32,6 @@ def log_call(
         tool=tool,
         args=list(args),
         **({"outcome": dict(outcome)} if outcome else {}),
-        **({"reply": reply} if reply else {}),
     )
 
 

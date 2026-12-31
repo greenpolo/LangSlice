@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import difflib
 import json
 import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from langslice.job.folder.layout import JobLayout
+from typing import Any, cast
 
 _UNQUOTED = r"[^\s\"';|&]+" if sys.platform == "win32" else r"[^\s\"'\\;|&]+"
 FOLDER_PATTERNS = (
@@ -22,8 +18,6 @@ FOLDER_PATTERNS = (
 )
 START_JOB = re.compile(r"(?:^|__)start_job$")
 START_JOB_KEYS = ("image_folder",)
-SUBMIT_PATTERN = re.compile(r"langslice\s+job\s+\S+\s+submit\b|\.submit\(")
-MCP_SUBMIT = re.compile(r"(?:^|__)submit$")
 NOT_FOLDERS = frozenset({"-h", "--help"})
 INLINE_DATA_CHARS = 4096
 _BASE64 = re.compile(r"[A-Za-z0-9+/=\s]+")
@@ -57,7 +51,6 @@ def run(args: argparse.Namespace) -> None:
 
 def session_end(hook: dict[str, Any], harness: str) -> list[Path]:
     """Copy the hook's transcript into each job folder it names; the copies."""
-    from langslice.cli.job import environment as jobenv
     from langslice.job.folder.layout import JobLayout
 
     transcript = transcript_path(hook)
@@ -71,29 +64,14 @@ def session_end(hook: dict[str, Any], harness: str) -> list[Path]:
         or transcript.stem
     )
     copies = []
-    said = _said(text)
-    submitted = SUBMIT_PATTERN.search(said) is not None or called(text, MCP_SUBMIT)
+    said = "\n".join(_strings(text))
     for folder in job_folders(said, Path(str(hook.get("cwd") or ".")), also=started_jobs(text)):
         layout = JobLayout(folder)
         target = layout.trace_dir / f"{harness}_{_safe(session)}.jsonl"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(slim_lines(text), encoding="utf-8", newline="\n")
         copies.append(target)
-        write_launch_check(layout, text, target.with_suffix(".launch.json"))
-        if submitted or job_submitted(layout):
-            jobenv.remove(layout)
     return copies
-
-
-def job_submitted(layout: JobLayout) -> bool:
-    """Tell whether the job's state says it is submitted."""
-    from langslice.job.stack_files import stored_stack
-
-    try:
-        state = stored_stack(layout.folder)
-    except (OSError, ValueError):
-        return False
-    return state is not None and state.submitted
 
 
 def transcript_path(hook: dict[str, Any]) -> Path | None:
@@ -134,7 +112,7 @@ def job_folders(text: str, cwd: Path, also: list[str] | tuple[str, ...] = ()) ->
     return found
 
 
-def _records(text: str) -> Iterator[Any]:
+def _records(text: str) -> Iterator[object]:
     """The records of a JSON-lines transcript, decoded; a line that is not JSON is left out."""
     for line in text.splitlines():
         try:
@@ -143,58 +121,57 @@ def _records(text: str) -> Iterator[Any]:
             continue
 
 
+def _nested(value: object) -> Iterator[object]:
+    """*value* and every value inside it, depth first; a string holding a JSON object is
+    decoded and walked too (a tool call's arguments)."""
+    yield value
+    if isinstance(value, str) and value.lstrip().startswith("{"):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return
+        yield from _nested(value)
+    elif isinstance(value, dict):
+        for item in cast("dict[str, object]", value).values():
+            yield from _nested(item)
+    elif isinstance(value, list):
+        for item in cast("list[object]", value):
+            yield from _nested(item)
+
+
+def _strings(text: str) -> Iterator[str]:
+    """Every string of a JSON-lines transcript; a line that is not JSON as it is."""
+    for line in text.splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            yield line
+            continue
+        yield from (value for value in _nested(record) if isinstance(value, str))
+
+
 def started_jobs(text: str) -> list[str]:
     """The folders the MCP ``start_job`` calls of a JSON-lines transcript opened.
 
     A call is an object one of whose strings is the tool's name (:data:`START_JOB`)."""
-    found: list[str] = []
-
-    def arguments(value: Any) -> None:
-        if isinstance(value, str) and value.lstrip().startswith("{"):
-            try:
-                value = json.loads(value)
-            except ValueError:
-                return
-        if isinstance(value, dict):
-            for key in START_JOB_KEYS:
-                named = value.get(key)
-                if isinstance(named, str) and named:
-                    found.append(named)
-            for item in value.values():
-                arguments(item)
-        elif isinstance(value, list):
-            for item in value:
-                arguments(item)
-
-    def walk(value: Any) -> None:
-        if isinstance(value, dict):
-            if any(isinstance(item, str) and START_JOB.search(item) for item in value.values()):
-                arguments(value)
-                return
-            for item in value.values():
-                walk(item)
-        elif isinstance(value, list):
-            for item in value:
-                walk(item)
-
-    for record in _records(text):
-        walk(record)
-    return found
-
-
-def called(text: str, name: re.Pattern[str]) -> bool:
-    """Whether a JSON-lines transcript holds an object one of whose strings *name* matches."""
-
-    def walk(value: Any) -> bool:
-        if isinstance(value, dict):
-            return any(
-                isinstance(item, str) and name.search(item) for item in value.values()
-            ) or any(walk(item) for item in value.values())
-        if isinstance(value, list):
-            return any(walk(item) for item in value)
-        return False
-
-    return any(walk(record) for record in _records(text))
+    calls = [
+        cast("dict[str, object]", value)
+        for record in _records(text)
+        for value in _nested(record)
+        if isinstance(value, dict)
+        and any(
+            isinstance(item, str) and START_JOB.search(item)
+            for item in cast("dict[str, object]", value).values()
+        )
+    ]
+    return [
+        named
+        for call in calls
+        for value in _nested(call)
+        if isinstance(value, dict)
+        for key in START_JOB_KEYS
+        if isinstance(named := cast("dict[str, object]", value).get(key), str) and named
+    ]
 
 
 def slim_lines(text: str) -> str:
@@ -223,113 +200,5 @@ def slim(value: Any) -> Any:
     return value
 
 
-def _said(text: str) -> str:
-    """Every string of a JSON-lines transcript as it was typed, one per line."""
-    out: list[str] = []
-
-    def walk(value: Any) -> None:
-        if isinstance(value, str):
-            out.append(value)
-        elif isinstance(value, dict):
-            for item in value.values():
-                walk(item)
-        elif isinstance(value, list):
-            for item in value:
-                walk(item)
-
-    for line in text.splitlines():
-        try:
-            walk(json.loads(line))
-        except ValueError:
-            out.append(line)
-    return "\n".join(out)
-
-
 def _safe(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", name)[:120] or "session"
-
-
-_USER_REQUEST = re.compile(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.S)
-
-
-def first_user_message(text: str) -> str | None:
-    """The first user message of a JSON-lines transcript (Claude Code or Antigravity), or None."""
-    for record in _records(text):
-        if not isinstance(record, dict):
-            continue
-        message = record.get("message")
-        if isinstance(message, dict) and message.get("role") == "user":
-            content = message.get("content")
-            if isinstance(content, str):
-                return content
-            if isinstance(content, list):
-                parts = [
-                    block.get("text", "")
-                    for block in content
-                    if isinstance(block, dict) and block.get("type") == "text"
-                ]
-                if parts:
-                    return "\n".join(parts)
-            continue
-        if record.get("type") == "USER_INPUT" and isinstance(record.get("content"), str):
-            content = record["content"]
-            found = _USER_REQUEST.search(content)
-            return found.group(1) if found else content
-    return None
-
-
-def launch_check(layout: JobLayout, text: str) -> dict[str, Any]:
-    """Compare the transcript's first user message with the job's saved launch prompts.
-
-    ``verbatim``, ``launch`` (that file, or the closest by ``similarity``), ``first_difference`` (a
-    character index; None when verbatim) and the two lengths; ``{"checked": false, "reason": ...}``
-    when there is no launch file or no message."""
-    files = sorted(layout.launches_dir.glob("*.md")) if layout.launches_dir.is_dir() else []
-    if not files:
-        return {
-            "checked": False,
-            "reason": "the job has no saved launch prompt "
-            f"({layout.launches_dir.name}/ is empty or missing)",
-        }
-    got = first_user_message(text)
-    if got is None:
-        return {"checked": False, "reason": "no first user message found in the transcript"}
-    got = got.rstrip()
-    best: tuple[float, str, str] | None = None
-    words = got.split()
-    for path in files:
-        expected = path.read_text(encoding="utf-8").rstrip()
-        if expected == got:
-            ratio = 1.0
-        else:
-            ratio = difflib.SequenceMatcher(None, expected.split(), words, autojunk=False).ratio()
-        if best is None or ratio > best[0]:
-            best = (ratio, path.name, expected)
-    assert best is not None
-    ratio, name, expected = best
-    verbatim = expected == got
-    first = None
-    if not verbatim:
-        first = next(
-            (i for i, (a, b) in enumerate(zip(expected, got, strict=False)) if a != b),
-            min(len(expected), len(got)),
-        )
-    return {
-        "checked": True,
-        "verbatim": verbatim,
-        "launch": name,
-        "similarity": round(ratio, 4),
-        "first_difference": first,
-        "expected_chars": len(expected),
-        "got_chars": len(got),
-    }
-
-
-def write_launch_check(layout: JobLayout, text: str, target: Path) -> None:
-    """Write :func:`launch_check` to *target*; never raises."""
-    try:
-        target.write_text(
-            json.dumps(launch_check(layout, text), indent=1) + "\n", encoding="utf-8", newline="\n"
-        )
-    except HOOK_FAILURES as exc:
-        print(f"langslice session-end: launch check: {type(exc).__name__}: {exc}", file=sys.stderr)

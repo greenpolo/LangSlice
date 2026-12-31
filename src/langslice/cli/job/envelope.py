@@ -2,9 +2,8 @@
 
 Every ``langslice job FOLDER COMMAND`` prints exactly one JSON object on stdout and nothing else;
 progress and logs go to stderr. Exit codes: 0 ok, 2 an invalid command, argument, section or
-path (:meth:`Envelope.invalid`), 3 refused by the job, 4 internal error. Pictures are saved in
-the job folder and listed under ``artifacts``; ``picture_files`` repeats the JPEGs' paths,
-second in the envelope, where an agent reading the reply sees them first."""
+path (:func:`invalid`), 3 refused by the job, 4 internal error. Files a call writes are listed
+under ``artifacts``."""
 
 from __future__ import annotations
 
@@ -16,62 +15,86 @@ import os
 import sys
 import typing
 from collections.abc import Iterator
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, ClassVar, Literal
 
-PICTURE_KINDS = ("view", "opening")
-
+ArtifactKind = Literal["launch", "picture"]
 EXIT_OK = 0
 EXIT_ARGUMENTS = 2
 EXIT_REFUSED = 3
 EXIT_INTERNAL = 4
+FailedExit = Literal[2, 3, 4]
 
 
-@dataclass
-class Envelope:
-    """One answer (see the module text)."""
+@dataclass(frozen=True)
+class Artifact:
+    """A file a call wrote: its absolute *path* and what it is."""
 
-    ok: bool = True
+    path: str
+    kind: ArtifactKind
+
+
+@dataclass(frozen=True, kw_only=True)
+class Ok:
+    """An answered call: its *result* (the JSON it prints), the files it wrote and its
+    warnings."""
+
+    ok: ClassVar[bool] = True
     result: Any = None
-    artifacts: list[dict[str, Any]] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-    next: list[str] = field(default_factory=list)
-    error: dict[str, Any] | None = None
-    exit: int = EXIT_OK
+    artifacts: tuple[Artifact, ...] = ()
+    warnings: tuple[str, ...] = ()
+    exit: Literal[0] = EXIT_OK
 
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"ok": self.ok}
-        pictures = [
-            str(item.get("path")) for item in self.artifacts if item.get("kind") in PICTURE_KINDS
-        ]
-        if pictures:
-            out["picture_files"] = pictures
-        out.update(
-            {
-                "result": self.result,
-                "artifacts": self.artifacts,
-                "warnings": self.warnings,
-                "next": self.next,
+
+@dataclass(frozen=True, kw_only=True)
+class Failed:
+    """A refused or failed call: what was wrong and what to do next, its exit code, and what
+    it found (*result*)."""
+
+    ok: ClassVar[bool] = False
+    message: str
+    exit: FailedExit = EXIT_REFUSED
+    result: Any = None
+
+
+Envelope = Ok | Failed
+"""One answer (see the module text)."""
+
+
+def failure(message: str, *, exit: FailedExit = EXIT_REFUSED, result: object = None) -> Failed:
+    """A refused or failed call."""
+    return Failed(message=message, exit=exit, result=result)
+
+
+def invalid(message: str, *, result: object = None) -> Failed:
+    """A call with an invalid command, argument, section or path."""
+    return Failed(message=message, exit=EXIT_ARGUMENTS, result=result)
+
+
+def to_json(envelope: Envelope) -> dict[str, Any]:
+    """The envelope as printed: ``ok``, ``result``, ``artifacts``, ``warnings`` and, for a failed
+    call, ``error``."""
+    match envelope:
+        case Ok(result=result, artifacts=artifacts, warnings=warnings):
+            return {
+                "ok": True,
+                "result": result,
+                "artifacts": [{"path": item.path, "kind": item.kind} for item in artifacts],
+                "warnings": list(warnings),
             }
-        )
-        if self.error is not None:
-            out["error"] = self.error
-        return out
-
-    @classmethod
-    def failure(cls, message: str, *, exit: int = EXIT_REFUSED, result: Any = None) -> Envelope:
-        """A refused or failed call."""
-        return cls(ok=False, result=result, exit=exit, error={"message": message}, next=[])
-
-    @classmethod
-    def invalid(cls, message: str, *, result: Any = None) -> Envelope:
-        """A call with an invalid command, argument, section or path."""
-        return cls.failure(message, exit=EXIT_ARGUMENTS, result=result)
+        case Failed(message=message, result=result):
+            return {
+                "ok": False,
+                "result": result,
+                "artifacts": [],
+                "warnings": [],
+                "error": {"message": message},
+            }
 
 
 def dumps(envelope: Envelope) -> str:
     """The envelope as one line of JSON."""
-    return json.dumps(envelope.to_dict(), default=str, ensure_ascii=True)
+    return json.dumps(to_json(envelope), default=str, ensure_ascii=True)
 
 
 def emit(envelope: Envelope) -> int:
@@ -106,8 +129,8 @@ def stdout_to_stderr() -> Iterator[None]:
 class Refusal(Exception):
     """Carry a command's own refusal out of a call, its envelope made where it is raised."""
 
-    def __init__(self, envelope: Envelope) -> None:
-        super().__init__(envelope.error)
+    def __init__(self, envelope: Failed) -> None:
+        super().__init__(envelope.message)
         self.envelope = envelope
 
 
@@ -116,4 +139,4 @@ class JobParser(argparse.ArgumentParser):
 
     def error(self, message: str) -> typing.NoReturn:
         usage = " ".join(self.format_usage().removeprefix("usage:").split())
-        raise Refusal(Envelope.invalid(f"{message}. Usage: {usage}"))
+        raise Refusal(invalid(f"{message}. Usage: {usage}"))

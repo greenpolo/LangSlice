@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import langslice
-from langslice.cli.job.envelope import Envelope
+from langslice.cli.job.envelope import Envelope, to_json
 from langslice.cli.project import call
 from langslice.job.project import nothing_registered, read_project
 from tests.allen_slab import AllenSlab
@@ -17,7 +17,7 @@ from tests.slab_job import POSITIONS, TRUE_PLACEMENT, write_sections
 
 
 def _result(envelope: Envelope) -> dict[str, Any]:
-    data: dict[str, Any] = json.loads(json.dumps(envelope.to_dict(), default=str))
+    data: dict[str, Any] = json.loads(json.dumps(to_json(envelope), default=str))
     assert data["ok"], data
     return data["result"]
 
@@ -70,12 +70,12 @@ def test_a_brain_prepared_before_its_pixel_size_is_remade_until_it_holds_work(
 
 def test_refusals_say_what_to_do(tmp_path: Path) -> None:
     folder = str(tmp_path / "Exp")
-    missing = call(folder, "show", []).to_dict()
+    missing = to_json(call(folder, "show", []))
     assert not missing["ok"] and "project" in missing["error"]["message"]
     call(folder, "new", [])
-    unknown = call(folder, "assign", ["F9", "--agent", "agent-1"]).to_dict()
+    unknown = to_json(call(folder, "assign", ["F9", "--agent", "agent-1"]))
     assert "F9" in unknown["error"]["message"]
-    per_brain = call(folder, "set", ["stain=DAPI"]).to_dict()
+    per_brain = to_json(call(folder, "set", ["stain=DAPI"]))
     assert not per_brain["ok"] and "--brain" in per_brain["error"]["message"]
 
 
@@ -94,7 +94,7 @@ def test_a_slide_added_to_a_project_is_one_brain_of_its_scenes(tmp_path: Path) -
     broken.write_bytes(b"no")
     folder = tmp_path / "Exp"
     _result(call(str(folder), "new", []))
-    envelope = call(str(folder), "add", [str(slide), str(broken)]).to_dict()
+    envelope = to_json(call(str(folder), "add", [str(slide), str(broken)]))
     assert envelope["ok"] and any("F8.nd2" in line for line in envelope["warnings"])
     images = read_project(folder).brains["BrainF"].images
     assert [Path(path).name for path in images] == [f"BrainF_s0{n}.ome.tif" for n in (1, 2, 3)]
@@ -127,7 +127,7 @@ def test_the_fresh_eyes_review_is_set_on_and_off_and_launches_a_critique_per_bra
     assert "start_job(image_folder=" in prompt and "brains" in prompt and "change nothing" in prompt
     _result(call(folder, "set", ["review=null"]))
     assert read_project(folder).review is None
-    refused = call(folder, "set", ["review"]).to_dict()
+    refused = to_json(call(folder, "set", ["review"]))
     assert not refused["ok"] and "KEY=VALUE" in refused["error"]["message"]
-    unknown_setting = call(folder, "set", ["reviews=null"]).to_dict()
+    unknown_setting = to_json(call(folder, "set", ["reviews=null"]))
     assert not unknown_setting["ok"] and "reviews" in unknown_setting["error"]["message"]

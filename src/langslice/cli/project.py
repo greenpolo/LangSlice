@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from langslice.cli.converting import ConvertingLines
-from langslice.cli.job.envelope import Envelope, emit, stdout_to_stderr
+from langslice.cli.job.envelope import Envelope, Ok, emit, failure, invalid, stdout_to_stderr
 from langslice.cli.window import shown
 from langslice.job import project as projects
 from langslice.job.converting import CONVERTED_DIR, describe_skipped, section_images
@@ -270,12 +270,12 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
 
     found = projects.problems(project)
     if found:
-        return Envelope.invalid("; ".join(found), result=described(folder, project))
+        return invalid("; ".join(found), result=described(folder, project))
     chosen = [agent] if agent else [name for name, held in project.agents.items() if held.brains]
     if agent and (agent not in project.agents or not project.agents[agent].brains):
-        return Envelope.invalid(f"The project has no agent {agent} with brains.")
+        return invalid(f"The project has no agent {agent} with brains.")
     if not chosen:
-        return Envelope.invalid(
+        return invalid(
             "No agent has a brain yet: give each agent its brains "
             f"(`langslice project {folder} assign BRAIN --agent NAME`, or in the window).",
         )
@@ -286,7 +286,7 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
     made = prepare(folder, project, atlas_loader=atlas_loader)
     if made["failed"]:
         failed = "; ".join(f"brain {name}: {why}" for name, why in made["failed"].items())
-        return Envelope.invalid(failed, result=made)
+        return invalid(failed, result=made)
     agents: dict[str, Any] = {}
     for name in chosen:
         prompt = agent_prompt(folder, project, name, atlas_loader=atlas_loader)
@@ -305,9 +305,7 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
     result = {**described(folder, project), "agents": agents}
     if project.review is not None:
         result["review"] = review_launch(folder, project)
-    envelope = Envelope(result=result)
-    envelope.warnings = pixel_size_warnings(project)
-    return envelope
+    return Ok(result=result, warnings=tuple(pixel_size_warnings(project)))
 
 
 def review_launch(folder: Path, project: Project) -> dict[str, Any]:
@@ -335,38 +333,39 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     try:
         args = _parser(command).parse_args(rest)
     except (argparse.ArgumentError, SystemExit) as exc:
-        return Envelope.invalid(f"{command}: {exc}")
+        return invalid(f"{command}: {exc}")
     if command == "new":
         try:
             project = projects.new_project(where, args.name)
         except FileExistsError as exc:
-            return Envelope.invalid(str(exc))
-        return Envelope(result=described(where, project))
+            return invalid(str(exc))
+        return Ok(result=described(where, project))
     try:
         project = projects.read_project(where)
     except FileNotFoundError:
-        return Envelope.invalid(
+        return invalid(
             f"No LangSlice project in {where}: make it with `langslice project {where} new`.",
         )
     except ValueError as exc:
-        return Envelope.invalid(str(exc))
+        return invalid(str(exc))
     if command == "show":
-        return Envelope(result={**described(where, project), "window": shown()})
+        return Ok(result={**described(where, project), "window": shown()})
     if command == "launch":
         with stdout_to_stderr():
             return launch(where, project, args.agent, atlas_loader=atlas_loader)
     if command == "prepare":
         found = projects.problems(project)
         if found:
-            return Envelope.invalid("; ".join(found), result=described(where, project))
+            return invalid("; ".join(found), result=described(where, project))
         with stdout_to_stderr():
             made = prepare(where, project, atlas_loader=atlas_loader)
-        envelope = Envelope(result={**described(where, project), **made})
-        envelope.warnings = [
-            *(f"brain {name}: {why}" for name, why in made["failed"].items()),
-            *pixel_size_warnings(project),
-        ]
-        return envelope
+        return Ok(
+            result={**described(where, project), **made},
+            warnings=(
+                *(f"brain {name}: {why}" for name, why in made["failed"].items()),
+                *pixel_size_warnings(project),
+            ),
+        )
     warnings: list[str] = []
     if command == "add":
         with stdout_to_stderr():
@@ -378,14 +377,12 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
         changed = projects.edited(project, edit_request(command, args))
         changed = Project.model_validate_json(changed.model_dump_json())
     except ValueError as exc:
-        return Envelope.invalid(str(exc))
+        return invalid(str(exc))
     try:
         written = projects.write_project(where, changed)
     except projects.StaleProject as exc:
-        return Envelope.failure(str(exc))
-    envelope = Envelope(result=described(where, written))
-    envelope.warnings = warnings
-    return envelope
+        return failure(str(exc))
+    return Ok(result=described(where, written), warnings=tuple(warnings))
 
 
 def run(args: argparse.Namespace) -> int:
