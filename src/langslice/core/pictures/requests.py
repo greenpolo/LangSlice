@@ -1,8 +1,6 @@
-"""What one picture is asked to show: a request tagged by its ``kind``, and the picture sizes.
-
-A picture's recipe saves its request as ``args``; ``args.zoom`` is the window it shows,
-``[x0, y0, x1, y1]`` fractions of the unzoomed picture's content.
-"""
+"""What one picture is asked to show: a request tagged by its ``kind``. A saved picture's
+recipe holds it as ``args``; ``args.zoom`` is the window shown, ``[x0, y0, x1, y1]`` fractions
+of the unzoomed picture's content."""
 
 from __future__ import annotations
 
@@ -16,7 +14,6 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 from langslice.core.atlas.images import atlas_images
 from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.atlas.regions import RegionSet
-from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.refusal import RefusedError
 from langslice.core.sections import images as images_
 from langslice.core.sections.channels import channel_colors, colour_page
@@ -31,22 +28,17 @@ from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
 
 DEFAULT_EDGE_PX = 1024
-OPENING_EDGE_PX = 512
 MIN_RESOLUTION = 128
 MAX_IMAGES_PER_CALL = 4
-MAX_PLANES = 15
 MAX_OVERLAY_CHANNELS = 6
 MIN_ZOOM_PX = 2.0
-"""The least width and height, in pixels of the unzoomed picture, a zoom box covers."""
-DEFAULT_BORDER_THICKNESS = 1.0
 BORDERS = "borders"
 
 Angles = tuple[float, float]
-Edge = Annotated[int, Ge(1)] | None
-"""A picture's long edge in pixels; None: :data:`DEFAULT_EDGE_PX`."""
 Fraction = Annotated[float, Ge(0.0), Le(1.0)]
 BorderColor = Literal["auto", "black", "white"]
-Deformation = Literal["applied", "none"]
+Thickness = Annotated[float, Ge(0.25), Le(8.0)]
+Depth = Annotated[int, Ge(0)]
 
 
 def _ordered(window: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
@@ -56,79 +48,74 @@ def _ordered(window: tuple[float, float, float, float]) -> tuple[float, float, f
 
 
 Window = Annotated[tuple[Fraction, Fraction, Fraction, Fraction], AfterValidator(_ordered)]
-FROZEN = ConfigDict(frozen=True, extra="forbid")
 
 
-class AtlasRequest(BaseModel):
+class _Request(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    long_edge: Annotated[int, Ge(1)] | None = None
+
+    @property
+    def edge(self) -> int:
+        """The long edge the picture is drawn at."""
+        return self.long_edge or DEFAULT_EDGE_PX
+
+
+class AtlasRequest(_Request):
     """The atlas plane at *position_mm*: at *section*'s own plane (its landmarks marked), else
     at *cutting_angles* (None: the stack's)."""
 
-    model_config = FROZEN
     kind: Literal["atlas"] = "atlas"
     position_mm: float
     section: str | None = None
     cutting_angles: Angles | None = None
     atlas_layers: tuple[str, ...] = ("template",)
-    depth: Annotated[int, Ge(0)] = OVERLAY_DEPTH
-    border_color: BorderColor = AUTO_BORDER_COLOR
-    border_thickness: float = DEFAULT_BORDER_THICKNESS
-    long_edge: Edge = None
+    depth: Depth = OVERLAY_DEPTH
+    border_color: BorderColor = "auto"
+    border_thickness: Thickness = 1.0
     zoom: Window | None = None
 
 
-class SectionRequest(BaseModel):
+class SectionRequest(_Request):
     """One section as corrected, alone: *images* (none: ``preprocessed``)."""
 
-    model_config = FROZEN
     kind: Literal["section"] = "section"
     section: str
     images: tuple[str, ...] = ()
-    long_edge: Edge = None
     zoom: Window | None = None
 
 
-class OverlayRequest(BaseModel):
+class OverlayRequest(_Request):
     """One section under its registration with *atlas_layers* on it (``borders`` the region
     lines), the atlas images at *atlas_opacity*, the *highlight* regions thick (with
     *highlight_only*, alone)."""
 
-    model_config = FROZEN
     kind: Literal["overlay"] = "overlay"
     section: str
     images: tuple[str, ...] = ()
     atlas_layers: tuple[str, ...] = (BORDERS,)
     atlas_opacity: Fraction = 0.5
-    warp: Deformation = "applied"
-    depth: Annotated[int, Ge(0)] = OVERLAY_DEPTH
+    warp: Literal["applied", "none"] = "applied"
+    depth: Depth = OVERLAY_DEPTH
     highlight: tuple[str, ...] = ()
     highlight_only: bool = False
-    border_color: BorderColor = AUTO_BORDER_COLOR
-    border_thickness: float = DEFAULT_BORDER_THICKNESS
-    long_edge: Edge = None
+    border_color: BorderColor = "auto"
+    border_thickness: Thickness = 1.0
     zoom: Window | None = None
 
 
-class PlanesRequest(BaseModel):
+class PlanesRequest(_Request):
     """*section* beside the atlas at each of *positions_mm*, at one scale, at *cutting_angles*
     (None: the section's own)."""
 
-    model_config = FROZEN
     kind: Literal["planes"] = "planes"
     section: str
-    positions_mm: Annotated[tuple[float, ...], Len(1, MAX_PLANES)]
+    positions_mm: Annotated[tuple[float, ...], Len(1, 15)]
     cutting_angles: Angles | None = None
-    long_edge: Edge = None
 
 
 PictureRequest = Annotated[
     AtlasRequest | SectionRequest | OverlayRequest | PlanesRequest, Field(discriminator="kind")
 ]
-ZoomedRequest = AtlasRequest | SectionRequest | OverlayRequest
-
-
-def drawn_edge(request: AtlasRequest | SectionRequest | OverlayRequest | PlanesRequest) -> int:
-    """The long edge *request*'s picture is drawn at."""
-    return request.long_edge or DEFAULT_EDGE_PX
 
 
 def refused(error: ValidationError) -> RefusedError:
@@ -145,30 +132,13 @@ def clamp_resolution(value: float, max_edge: int, default: int) -> tuple[int, st
     and the reply's note when it was clamped. ``ValueError`` when it is not finite."""
     if not value:
         return default, ""
-    number = float(value)
-    if not math.isfinite(number):
+    if not math.isfinite(float(value)):
         raise ValueError("resolution must be a number of pixels")
-    asked = int(round(number))
+    asked = int(round(float(value)))
     clamped = min(int(max_edge), max(MIN_RESOLUTION, asked))
     if clamped == asked:
         return asked, ""
     return clamped, f"resolution {asked} is outside {MIN_RESOLUTION}..{max_edge}; used {clamped}"
-
-
-def box_window(box: Sequence[float], content: tuple[int, int]) -> tuple[float, ...]:
-    """*box* ``[x0, y0, x1, y1]`` (pixels of a picture whose content is *content*) as ordered
-    fractions of that content, clamped; refused without area inside it."""
-    if len(box) != 4:
-        raise RefusedError("zoom is four numbers [x0, y0, x1, y1] in pixels of the picture.")
-    width, height = max(content[0], 1), max(content[1], 1)
-    x0, x1 = sorted((min(max(box[0], 0.0), width), min(max(box[2], 0.0), width)))
-    y0, y1 = sorted((min(max(box[1], 0.0), height), min(max(box[3], 0.0), height)))
-    if x1 - x0 < MIN_ZOOM_PX or y1 - y0 < MIN_ZOOM_PX:
-        raise RefusedError(
-            f"the zoom box {list(box)} has no area inside the picture ({width} x {height} px "
-            "above its caption): give [x0, y0, x1, y1] in its pixels. Nothing was drawn."
-        )
-    return (x0 / width, y0 / height, x1 / width, y1 / height)
 
 
 def zoom_fractions(zoom: Sequence[float], shown: tuple[int, int]) -> tuple[float, ...]:
@@ -178,12 +148,26 @@ def zoom_fractions(zoom: Sequence[float], shown: tuple[int, int]) -> tuple[float
     width, height = max(int(shown[0]), 1), max(int(shown[1]), 1)
     x0, x1 = sorted((float(zoom[0]), float(zoom[2])))
     y0, y1 = sorted((float(zoom[1]), float(zoom[3])))
-    return (
-        min(max(x0 / width, 0.0), 1.0),
-        min(max(y0 / height, 0.0), 1.0),
-        min(max(x1 / width, 0.0), 1.0),
-        min(max(y1 / height, 0.0), 1.0),
+    return tuple(
+        min(max(value, 0.0), 1.0) for value in (x0 / width, y0 / height, x1 / width, y1 / height)
     )
+
+
+def box_window(box: Sequence[float], content: tuple[int, int]) -> tuple[float, ...]:
+    """*box* ``[x0, y0, x1, y1]`` (pixels of a picture whose content is *content*) as ordered
+    fractions of that content, clamped; refused without area inside it."""
+    if len(box) != 4:
+        raise RefusedError("zoom is four numbers [x0, y0, x1, y1] in pixels of the picture.")
+    width, height = max(content[0], 1), max(content[1], 1)
+    window = zoom_fractions(box, (width, height))
+    if (window[2] - window[0]) * width < MIN_ZOOM_PX or (window[3] - window[1]) * height < (
+        MIN_ZOOM_PX
+    ):
+        raise RefusedError(
+            f"the zoom box {list(box)} has no area inside the picture ({width} x {height} px "
+            "above its caption): give [x0, y0, x1, y1] in its pixels. Nothing was drawn."
+        )
+    return window
 
 
 def available_atlas_channels(ws: Workspace) -> tuple[str, ...]:
@@ -197,8 +181,8 @@ def atlas_channels(ws: Workspace, layers: Sequence[str]) -> tuple[str, ...]:
     unknown = [name for name in dict.fromkeys(layers) if name not in allowed]
     if unknown:
         raise RefusedError(
-            f"atlas layer {', '.join(map(repr, unknown))} is not "
-            f"drawn here; layers: {', '.join(allowed)}",
+            f"atlas layer {', '.join(map(repr, unknown))} is not drawn here; layers: "
+            f"{', '.join(allowed)}"
         )
     return tuple(name for name in allowed if name in layers)
 
@@ -239,8 +223,8 @@ def shown_images(
     unknown = [name for name in wanted if name not in known]
     if unknown:
         raise RefusedError(
-            f"{record.id} has no section image "
-            f"{', '.join(map(repr, unknown))}; its images: {', '.join(known)}",
+            f"{record.id} has no section image {', '.join(map(repr, unknown))}; its images: "
+            f"{', '.join(known)}"
         )
     if len(wanted) == 1:
         return (), wanted[0]
@@ -248,8 +232,8 @@ def shown_images(
     made = [name for name in wanted if name not in raw]
     if made:
         raise RefusedError(
-            f"{made[0]!r} is a made image and is drawn alone; "
-            "several images are drawn together only when all are raw channels",
+            f"{made[0]!r} is a made image and is drawn alone; several images are drawn "
+            "together only when all are raw channels"
         )
     if len(wanted) > MAX_OVERLAY_CHANNELS:
         raise RefusedError(f"at most {MAX_OVERLAY_CHANNELS} raw channels are drawn together")
@@ -257,8 +241,8 @@ def shown_images(
 
 
 def section_look(ws: Workspace, record: SectionRecord, images: Sequence[str]) -> SectionLook:
-    """What of *record* is drawn: one section image, raw channels, or the file's own colours
-    when those channels are a colour page's red, green and blue."""
+    """What of *record* is drawn: one image, raw channels, or the file's own colours when those
+    channels are a colour page's red, green and blue."""
     names, image = shown_images(ws, record, images)
     if names and colour_page(ws, record.id, names):
         return FileColours()

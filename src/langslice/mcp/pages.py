@@ -191,7 +191,6 @@ def _saved_shrunk(job: Job, picture: Picture, original: Item, delivered: Item) -
         mode=old.mode,
         recipe=recipe,
         caption=old.caption or "",
-        noted={"transport_source_picture": old.seq},
     )
     saved = job.views.write(
         tool=old.tool, pictures=[held], arguments={"transport_source_picture": old.seq}

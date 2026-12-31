@@ -1,11 +1,10 @@
-"""The pictures of a script's context (``job.pictures``): what ``look``
-draws with a registration applied, several pictures on one sheet, and pictures saved.
-"""
+"""A script's pictures (``job.pictures``): planes, sheets and pictures saved; and the overlay of
+``Section.overlay``, as it stands or with a registration drawn and not written."""
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -13,54 +12,35 @@ import numpy as np
 from PIL import Image
 from pydantic import ValidationError
 
+from langslice.core.atlas.ontology import OVERLAY_DEPTH, ontology_of
+from langslice.core.atlas.planes import ANNOTATION
 from langslice.core.jsonable import to_jsonable
-from langslice.core.pictures.frame import Recipe
-from langslice.core.pictures.picture import Picture
+from langslice.core.pictures import look as looks
+from langslice.core.pictures import sheet as sheets
+from langslice.core.pictures.captions import caption
+from langslice.core.pictures.picture import Picture, as_picture
 from langslice.core.pictures.requests import OverlayRequest, PlanesRequest, refused
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.deformation import DeformationRef
-from langslice.job.picture import as_picture, saved_picture
+from langslice.core.stack.record_store import RecordStore
 from langslice.job.registration import AffineFit, FieldFit, Move
 
 if TYPE_CHECKING:
-    from langslice.job.changing.warps import MappedWarp
     from langslice.job.registration import Registration
     from langslice.job.section import Reach, Section
 
-UNWRITTEN_CAPTION = "registration: {what} drawn as it would be written, NOT written"
+Drawn = Picture | Image.Image | np.ndarray
 NOT_WRITTEN = "NOT written"
-SNAPSHOT_RENDERER = "transport_snapshot"
+UNWRITTEN_CAPTION = "registration: {what} drawn as it would be written, NOT written"
+LABEL_BORDER_RGB = (255.0, 230.0, 60.0)
+LABEL_BORDER_ALPHA = 0.9
 
 
-def pictures_of(
-    draw: Callable[[], list[Picture]],
-    *,
-    unwritten: str = "",
-    framed: bool = True,
-) -> list[Picture]:
-    """The pictures *draw* makes, as a tool's door and :meth:`Pictures.show` save them."""
-    made: list[Picture] = []
-    for shown in draw():
-        if unwritten:
-            shown = replace(
-                shown,
-                noted={**shown.noted, "registrations": {}},
-                recipe=Recipe(renderer=SNAPSHOT_RENDERER, unwritten=unwritten),
-            )
-        if not framed:
-            shown = replace(shown, frame=None)
-        made.append(shown.unsaved())
-    return made
-
-
-def captioned(picture: Picture, text: str, sections: Sequence[object] = ()) -> Picture:
-    """*picture* with *text* in a caption band, keeping its frame, caption and *sections*."""
-    from langslice.core.pictures.captions import caption
-
-    image = caption(picture.image, text)
+def _captioned(picture: Picture, text: str, sections: Sequence[object] = ()) -> Picture:
+    """*picture* with *text* in a caption band, showing *sections* (none: its own)."""
     named = tuple(str(name) for name in sections) or picture.sections
     return replace(
-        picture.unsaved(image),
+        picture.unsaved(caption(picture.image, text)),
         sections=named,
         mode=picture.mode or ("script" if named else None),
         caption=f"{text}: {picture.caption}" if picture.caption else text,
@@ -86,43 +66,25 @@ def overlay_picture(
             what = ", ".join(named + ["angles"] * (registration.angles is not None))
         case FieldFit():
             what = "deformation"
-    warped = isinstance(registration, FieldFit)
-    return pictures_of(
-        lambda: [_overlay(reach, section, registration, resolution, dict(look or {}))],
-        unwritten=what,
-        framed=not warped,
-    )[0]
-
-
-def _overlay(
-    reach: Reach,
-    section: str,
-    registration: Registration | None,
-    resolution: int | None,
-    look: dict[str, Any],
-) -> Picture:
-    from langslice.core.pictures import look as looks
-
     record = reach.records.get(section)
-    state = reach.run.state
-    store = reach.run.job.deformations
+    state, store = reach.run.state, reach.run.job.deformations
+    edge = int(resolution) if resolution else None
     try:
         request = OverlayRequest.model_validate(
-            {**look, "section": record.id, "long_edge": int(resolution) if resolution else None}
+            {**(look or {}), "section": record.id, "long_edge": edge}
         )
     except ValidationError as error:
         raise refused(error) from None
     if registration is not None:
         if registration.id != record.id:
-            raise RefusedError(
-                f"the registration is {registration.id}'s, not {record.id}'s",
-            )
+            raise RefusedError(f"the registration is {registration.id}'s, not {record.id}'s")
         state = copy.deepcopy(state)
         held = state.by_id(record.id)
         assert held is not None
         if isinstance(registration, FieldFit):
             warp = registration.warp
-            store = _drawn_store(reach, warp)
+            store = RecordStore(store.folder_of)
+            store.put(warp.key, warp.record)
             held.deformation = DeformationRef(
                 key=warp.key, linear_key=warp.linear_key, steps=(warp.step,)
             )
@@ -134,27 +96,16 @@ def _overlay(
             if registration.angles is not None:
                 held.angles = registration.angles
             held.deformation = None
-    return looks.look(reach.run.workspace, state, request, store=store)
-
-
-def _drawn_store(reach: Reach, warp: MappedWarp) -> Any:
-    from langslice.core.stack.record_store import RecordStore
-
-    store = RecordStore(reach.run.job.deformations.folder_of)
-    store.put(warp.key, warp.record)
-    return store
-
-
-def _several(pictures: Any) -> list[Any]:
-    if isinstance(pictures, (Picture, Image.Image)) or hasattr(pictures, "shape"):
-        return [pictures]
-    return list(pictures)
+    picture = looks.look(reach.run.workspace, state, request, store=store).unsaved()
+    if not what:
+        return picture
+    frame = None if isinstance(registration, FieldFit) else picture.frame
+    return replace(picture, recipe=None, frame=frame, unwritten=what)
 
 
 class Pictures:
-    """The job's pictures: planes, captions, several pictures on one sheet, pictures saved at
-    once (``job.pictures``).
-    """
+    """The job's pictures (``job.pictures``): planes, several pictures on one sheet, pictures
+    saved."""
 
     def __init__(self, reach: Reach) -> None:
         self._run = reach.run
@@ -165,26 +116,20 @@ class Pictures:
         section: object,
         *,
         positions_mm: Sequence[float],
-        angles: Any = None,
+        angles: Sequence[float] | Sequence[Sequence[float]] | None = None,
         resolution: int | None = None,
     ) -> list[Picture]:
-        """*section* beside the atlas plane at each of *positions_mm*, every tile at one
-        scale with the section at its registered size (``look`` mode ``planes``): one
-        picture per pair of cutting angles in *angles* (one ``(pitch_deg, yaw_deg)``,
-        several, or None for the section's own), at most 15 positions each. Not saved
-        (:meth:`show` saves them).
-        """
-        from langslice.core.pictures import look as looks
-
+        """*section* beside the atlas at each of *positions_mm* (at most 15), all at one scale
+        with the section at its registered size (``look`` mode ``planes``): one picture per
+        ``(pitch_deg, yaw_deg)`` in *angles* (one pair, several, or None: the section's own).
+        Not saved (:meth:`show` saves them)."""
         name = self._records.get(getattr(section, "id", section)).id
         pairs: list[tuple[float, float] | None] = [None]
         if angles is not None:
             table = np.asarray(angles, dtype=np.float64)
             table = table[None, :] if table.ndim == 1 else table
             if table.ndim != 2 or table.shape[1] != 2 or not len(table):
-                raise RefusedError(
-                    "angles is one (pitch_deg, yaw_deg) pair or a list of them",
-                )
+                raise RefusedError("angles is one (pitch_deg, yaw_deg) pair or a list of them")
             pairs = [(float(pitch), float(yaw)) for pitch, yaw in table]
         made: list[Picture] = []
         for pair in pairs:
@@ -197,24 +142,12 @@ class Pictures:
                 )
             except ValidationError as error:
                 raise refused(error) from None
-            made += pictures_of(
-                lambda request=request: [looks.look(self._run.workspace, self._run.state, request)]
-            )
+            made.append(looks.look(self._run.workspace, self._run.state, request).unsaved())
         return made
-
-    def caption(self, picture: Any, text: str, *, sections: Sequence[object] = ()) -> Picture:
-        """*picture* (a :class:`~langslice.job.picture.Picture`, or a PIL image or array of
-        your own) with *text* in a caption band below it: pictures reach a model as bare
-        attachments, so what one shows is said in the picture, and in the caption its entry
-        in the reply's ``pictures`` carries. The captioned picture keeps what *picture*
-        shows (a ``section.overlay``'s section and frame), or shows *sections*
-        (filenames) for a picture of the caller's own: its saved index line names them.
-        """
-        return captioned(as_picture(picture), text, sections)
 
     def sheets(
         self,
-        tiles: Sequence[Any],
+        tiles: Sequence[Drawn],
         *,
         labels: Sequence[str] = (),
         title: str = "",
@@ -222,57 +155,40 @@ class Pictures:
         per_sheet: int | None = None,
         columns: int | None = None,
     ) -> list[Picture]:
-        """Any number of pictures as :meth:`sheet` pages of *per_sheet* each (None:
-        :data:`langslice.core.pictures.sheet.MAX_TILES`), in order, *columns* as
-        :meth:`sheet` takes it, each page's title saying which part of how many it is:
-        ``job.pictures.show(job.pictures.sheets(pictures))`` saves them all.
-        """
-        from langslice.core.pictures import sheet as sheets
-
+        """Any number of pictures as :meth:`sheet` pages of *per_sheet* (None:
+        :data:`~langslice.core.pictures.sheet.MAX_TILES`) each, in order, each page's title
+        saying which of how many it is: ``job.pictures.show(job.pictures.sheets(pictures))``."""
         if not tiles:
             raise RefusedError("sheets needs at least one picture")
         size = sheets.MAX_TILES if per_sheet is None else max(1, int(per_sheet))
         names = [str(label) for label in labels]
         pages = range(0, len(tiles), size)
-        made: list[Picture] = []
-        for page, start in enumerate(pages, start=1):
-            heading = title or f"{len(tiles)} pictures"
-            made.append(
-                self.sheet(
-                    list(tiles[start : start + size]),
-                    labels=names[start : start + size],
-                    title=f"{heading}, page {page} of {len(pages)}" if len(pages) > 1 else heading,
-                    long_edge=long_edge,
-                    columns=columns,
-                )
+        heading = title or f"{len(tiles)} pictures"
+        return [
+            self.sheet(
+                list(tiles[start : start + size]),
+                labels=names[start : start + size],
+                title=f"{heading}, page {page} of {len(pages)}" if len(pages) > 1 else heading,
+                long_edge=long_edge,
+                columns=columns,
             )
-        return made
+            for page, start in enumerate(pages, start=1)
+        ]
 
     def sheet(
         self,
-        tiles: Sequence[Any],
+        tiles: Sequence[Drawn],
         *,
         labels: Sequence[str] = (),
         title: str = "",
         long_edge: int | None = None,
         columns: int | None = None,
     ) -> Picture:
-        """Several pictures tiled into one, each scaled down whole under a header with its
-        label: one picture to look at for a section against candidate planes, the atlas at
-        several depths, or a stack at a glance.
-
-        *tiles* are pictures (``section.overlay``'s, a reply's, saved ones), PIL images, or
-        arrays (``uint8`` gray or RGB as they are, a mask white on black, other numbers
-        stretched), as many as you like (each is smaller the more there are). *labels*
-        names them in order; *title* captions the sheet; *long_edge* bounds it (None: the
-        largest picture this job shows); *columns* sets the columns (None: the sheet
-        closest to square). A tile that is a saved picture is headed with its number. A sheet
-        that holds a registration's picture says in its caption that registrations are not
-        written. Nothing is saved here:
-        a tool returns the sheet, :meth:`show` saves it at once. ``RefusedError`` for no tiles.
-        """
-        from langslice.core.pictures import sheet as sheets
-
+        """*tiles* (pictures, PIL images, or arrays: ``uint8`` as they are, a mask white on
+        black, other numbers stretched) scaled down whole into one picture, each under its label
+        from *labels* (a saved one with its number); *title* captions it, *long_edge* bounds it
+        (None: the largest picture this job shows), *columns* (None: closest to square). Not
+        saved: :meth:`show` saves it. ``RefusedError`` for no tiles."""
         if not tiles:
             raise RefusedError("a sheet tiles at least one picture")
         names = [str(label) for label in labels]
@@ -280,11 +196,11 @@ class Pictures:
         sections: dict[str, None] = {}
         unwritten = False
         for place, tile in enumerate(tiles):
-            label = names[place] if place < len(names) else ""
             picture = as_picture(tile)
             if picture.number is None:
                 sections.update(dict.fromkeys(picture.sections))
-                unwritten = unwritten or picture.noted.get("registrations") == {}
+                unwritten = unwritten or bool(picture.unwritten)
+            label = names[place] if place < len(names) else ""
             made.append(sheets.Tile(picture.image, picture.number, label))
         edge = int(long_edge) if long_edge else int(self._run.max_view_edge)
         heading = title or f"sheet of {len(made)} pictures"
@@ -299,79 +215,52 @@ class Pictures:
             sections=tuple(sections),
             mode=sheets.RENDERER,
             caption=said,
-            noted={"registrations": {}} if unwritten else {},
+            unwritten="registrations" if unwritten else "",
         )
-
-    def saved(self, number: int) -> Picture:
-        """The job's saved picture *number* (one a reply's ``pictures`` or ``tiled`` lists, or
-        ``status`` names), read from its file. ``RefusedError`` for a number
-        the job has no picture of.
-        """
-        self._records.fresh()
-        return saved_picture(self._run.job, number)
 
     def show(
         self,
-        pictures: Any,
+        pictures: Drawn | Sequence[Drawn],
         *,
         caption: str = "",
         sections: Sequence[object] = (),
     ) -> list[Picture]:
-        """Save *pictures* (one, or several; a picture, a PIL image or an array each) as
-        numbered pictures of the job, written before this returns: each comes back saved,
-        its ``path`` the file to open and its ``number`` what ``set_landmarks`` names.
-
-        A picture drawn by the job (``section.overlay``, :meth:`planes`, :meth:`sheet`,
-        :meth:`caption`) is saved with what it shows, as ``look`` saves its own: its sections
-        and recipe, and for a registration a caption band saying it is NOT written. *caption*
-        adds a caption band to each first; *sections* (filenames) says which sections a
-        picture of your own shows. A picture that is saved already comes back as it is.
-
-        A script's pictures are saved as the tool ``script``.
-        """
-        given = [as_picture(item) for item in _several(pictures)]
+        """Save *pictures* (one or several pictures, PIL images or arrays) as numbered pictures
+        of the job, as the tool ``script``, written before this returns: each comes back with
+        its ``path`` and the ``number`` ``set_landmarks`` names. *caption* adds a caption band
+        to each; *sections* (filenames) says what a picture of your own shows. A registration's
+        picture says in a band that it is NOT written; a saved picture comes back as it is."""
+        one = isinstance(pictures, (Picture, Image.Image, np.ndarray))
+        given = [as_picture(item) for item in ([pictures] if one else pictures)]
         ready: list[Picture] = []
         for picture in given:
-            if picture.number is not None:
-                ready.append(picture)
-                continue
-            if caption:
-                picture = captioned(picture, caption, sections)
-            elif sections:
+            if picture.number is None and caption:
+                picture = _captioned(picture, caption, sections)
+            elif picture.number is None and sections:
                 named = tuple(str(name) for name in sections)
                 picture = replace(picture, sections=named, mode=picture.mode or "script")
-            unwritten = None if picture.recipe is None else picture.recipe.unwritten
-            if unwritten and NOT_WRITTEN not in picture.caption:
-                picture = captioned(picture, UNWRITTEN_CAPTION.format(what=unwritten))
+            if picture.number is None and picture.unwritten and NOT_WRITTEN not in picture.caption:
+                picture = _captioned(picture, UNWRITTEN_CAPTION.format(what=picture.unwritten))
             ready.append(picture)
         fresh = [picture for picture in ready if picture.number is None]
         if not fresh:
             return ready
-        registrations = [
-            held.recipe.unwritten
-            for held in fresh
-            if held.recipe is not None and held.recipe.unwritten
-        ]
         arguments: dict[str, Any] = {
             "sections": list(dict.fromkeys(name for held in fresh for name in held.sections))
         }
-        if registrations:
-            arguments["unwritten"] = registrations[0]
-        landed = iter(
-            self._run.job.views.write(
-                tool="script",
-                pictures=fresh,
-                arguments=to_jsonable(arguments),
-            )
+        unwritten = [held.unwritten for held in fresh if held.unwritten]
+        if unwritten:
+            arguments["unwritten"] = unwritten[0]
+        saved = self._run.job.views.write(
+            tool="script", pictures=fresh, arguments=to_jsonable(arguments)
         )
+        landed = iter(saved)
         return [picture if picture.number is not None else next(landed) for picture in ready]
 
 
 def _at_depth(atlas: Any, labels: np.ndarray, depth: int | None) -> np.ndarray:
     """*labels* (atlas ids) each as its ancestor at *depth* (None: the overlay's), or itself
     where it is that coarse already."""
-    from langslice.core.atlas.ontology import OVERLAY_DEPTH, ontology_of
-
     tree = ontology_of(atlas)
     level = OVERLAY_DEPTH if depth is None else int(depth)
     found = np.unique(labels)
@@ -392,14 +281,9 @@ def section_overlay(
     images: Sequence[str] | None = None,
     depth: int | None = None,
 ) -> Picture:
-    """*section*'s own pixels, unwarped, with the atlas borders its registration (or
-    *registration*) puts on them (``Section.overlay(space="section")``): where the regions at
-    *depth* meet.
-    """
-    from langslice.core.atlas.planes import ANNOTATION
-    from langslice.core.pictures.captions import caption
-    from langslice.core.pictures.lines import with_borders
-
+    """*section*'s own pixels, unwarped, with the borders (yellow) where the atlas regions at
+    *depth* meet through its registration (or *registration*): ``Section.overlay(space=
+    "section")``."""
     raster = section.raster(
         image, images=images, long_edge=None if resolution is None else int(resolution)
     )
@@ -411,7 +295,13 @@ def section_overlay(
     plane = section.plane_of(registration)
     labels = np.asarray(plane.sample(ANNOTATION, xy=native, order=0)).reshape(height, width)
     grouped = _at_depth(section.reach.run.workspace.atlas, labels, depth)
-    drawn_image = with_borders(Image.fromarray(raster.array), grouped)
+    edge = np.zeros(grouped.shape, dtype=bool)
+    edge[:, :-1] |= grouped[:, :-1] != grouped[:, 1:]
+    edge[:-1, :] |= grouped[:-1, :] != grouped[1:, :]
+    pixels = np.asarray(Image.fromarray(raster.array).convert("RGB"), dtype=np.float32).copy()
+    ink = np.asarray(LABEL_BORDER_RGB, dtype=np.float32)
+    pixels[edge] = pixels[edge] * (1.0 - LABEL_BORDER_ALPHA) + ink * LABEL_BORDER_ALPHA
+    drawn = Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), mode="RGB")
     said = f"{section.id}: the section as imaged, atlas borders through its registration"
     if registration is not None:
         said = (
@@ -419,9 +309,9 @@ def section_overlay(
             f"{NOT_WRITTEN}"
         )
     return Picture(
-        caption(drawn_image, said),
+        caption(drawn, said),
         caption=said,
         sections=(section.id,),
         mode="section_space",
-        noted={"registrations": {}} if registration is not None else {},
+        unwritten="registration" if registration is not None else "",
     )

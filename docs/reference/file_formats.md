@@ -389,7 +389,7 @@ script tiles (`pictures.sheet`) is a picture of mode `sheet` with no recipe. A
 picture a script saves (`pictures.show`) is tool
 `script` (`<number>_script_overlay`, `<number>_script_planes`,
 `<number>_script_sheet`); one of a registration not written has its caption
-saying `NOT written`, its recipe a `transport_snapshot`. A folder an earlier
+saying `NOT written`, no recipe, and `arguments.unwritten` naming what it shows. A folder an earlier
 LangSlice wrote may also hold `labels.tif`, `borders.png` or `residual.tif`,
 and its recipe other keys (`state`, `base`, `um_per_px`, a `crop` renderer);
 nothing reads them.

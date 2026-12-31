@@ -17,9 +17,9 @@ from PIL import Image
 
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
+from langslice.core.pictures.picture import Picture, as_picture
 from langslice.core.pictures.sheet import MAX_TILES
 from langslice.core.refusal import RefusedError
-from langslice.job.picture import Picture, array_tile
 from langslice.job.pictures import NOT_WRITTEN
 from tests.allen_slab import in_region, plane_labels
 from tests.refusals import refused
@@ -145,7 +145,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert NOT_WRITTEN in saved[0].caption and f"{candidates[1]:.2f} mm" in saved[0].caption
         view = json.loads((saved[0].path.parent / "view.json").read_text(encoding="utf-8"))
         assert view["tool"] == "script" and view["sections"] == [SECTION]
-        assert view["extra"] == {"registrations": {}}
+        assert view["arguments"]["unwritten"]
 
         alone = pictures.show(section.overlay(section.placed_at(0.12)))[0]
         assert NOT_WRITTEN in alone.caption
@@ -156,8 +156,6 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         looked = job.look(mode="overlay", sections=[SECTION])
         assert standing.image.size == looked.pictures[0].image.size
         assert pictures.show(standing) == [standing]
-        again = pictures.saved(standing.number)
-        assert again.path == standing.path and again.image.size == standing.image.size
 
         both = pictures.show([alone.image, standing.image])
         assert len(both) == 2 and both[1].number == both[0].number + 1
@@ -173,7 +171,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
             sections=[SECTION],
         )[0]
         assert "three of my own" in mine.caption and mine.path.is_file()
-        assert np.asarray(array_tile(own)).max() == 255
+        assert np.asarray(as_picture(own).image).max() == 255
         named = pictures.show(Image.new("RGB", (30, 20)), sections=[SECTION])[0]
         assert json.loads((named.path.parent / "view.json").read_text(encoding="utf-8"))[
             "sections"

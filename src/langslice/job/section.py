@@ -23,10 +23,10 @@ from langslice.core.stack.stack import unknown_sections
 if TYPE_CHECKING:
     from langslice.core.geometry.registration import RegistrationResult
     from langslice.core.maps.section_maps import SectionFrame
+    from langslice.core.pictures.picture import Picture
     from langslice.core.sections.native import Region
     from langslice.core.stack.affine import StoredAffine
     from langslice.core.stack.deformation import DeformationRef
-    from langslice.job.picture import Picture
     from langslice.job.registration import Registration
     from langslice.job.run import Run
 

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import langslice
 
 if TYPE_CHECKING:
-    from langslice.job.picture import Picture
+    from langslice.core.pictures.picture import Picture
     from langslice.job.section import Section
     from langslice.verbs.handle import JobHandle
 

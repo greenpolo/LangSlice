@@ -1,11 +1,7 @@
-"""A brain's sections as they stand against an earlier snapshot of them, drawn for a blind
-comparison: the fresh-eyes review's A/B test (:class:`~langslice.job.project.ProjectReview`).
-
-A snapshot is the job's state saved to a file before a change. Each section whose placement or
-registration differs from it is drawn twice, the same way (the ``look`` overlay, captions cut
-off), once as it stands and once as the snapshot held it, as A and B in an order chosen at
-random, so a judge shown the two files cannot tell which is the change.
-"""
+"""A brain's sections against an earlier snapshot of them, drawn for a blind comparison (the
+fresh-eyes review's A/B test, :class:`~langslice.job.project.ProjectReview`): each section whose
+placement differs is drawn as it stands and as the snapshot held it, the same way, as A and B in
+a random order, so a judge cannot tell which is the change."""
 
 from __future__ import annotations
 
@@ -46,8 +42,7 @@ PLACEMENT_KEYS = (
 
 @dataclass(frozen=True)
 class Pair:
-    """One section drawn twice: the files ``a`` and ``b``, and which of them is the section as
-    it stands (``now``)."""
+    """One section drawn twice, as files ``a`` and ``b``; ``now`` is the one as it stands."""
 
     section: str
     a: Path
@@ -57,24 +52,27 @@ class Pair:
 
 @dataclass(frozen=True)
 class Compared:
-    """The pairs drawn, the sections that are as the snapshot held them, and those that could
-    not be drawn, with why."""
+    """The pairs drawn, the sections as the snapshot held them, and those not drawn, with why."""
 
     pairs: list[Pair] = field(default_factory=list[Pair])
     same: list[str] = field(default_factory=list[str])
     failed: dict[str, str] = field(default_factory=dict[str, str])
 
 
+def _free(folder: Path, stem: str, suffix: str = "") -> Path:
+    """``folder/stem+suffix``, or with ``-2``, ``-3``... after *stem* where that is taken."""
+    held, serial = folder / f"{stem}{suffix}", 1
+    while held.exists():
+        serial += 1
+        held = folder / f"{stem}-{serial}{suffix}"
+    return held
+
+
 def save_snapshot(job: Job) -> Path:
     """Save the job's state as it stands to a new file in ``scratch/review/``; its path."""
     folder = review_dir(job.layout)
     folder.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    path = folder / f"{SNAPSHOT}-{stamp}.json"
-    serial = 1
-    while path.exists():
-        serial += 1
-        path = folder / f"{SNAPSHOT}-{stamp}-{serial}.json"
+    path = _free(folder, f"{SNAPSHOT}-{time.strftime('%Y%m%d-%H%M%S')}", ".json")
     write_json_atomic(path, snapshot_json(job.state))
     return path
 
@@ -97,76 +95,51 @@ def placement(record: SectionRecord) -> JsonObject:
     return {key: row[key] for key in PLACEMENT_KEYS}
 
 
-def changed_sections(job: Job, snapshot: Stack) -> tuple[list[str], list[str]]:
-    """``(changed, same)``: the job's sections whose placement differs from *snapshot*'s, and
-    those it holds as the snapshot did, in stack order."""
-    changed: list[str] = []
-    same: list[str] = []
+def _drawn(job: Job, workspace: Workspace, state: Stack, section: str) -> Image.Image:
+    """The ``look`` overlay of *section* under *state*, its caption cut off."""
+    picture = looks.look(workspace, state, OverlayRequest(section=section), store=job.deformations)
+    if picture.frame is None:
+        return picture.image
+    return picture.image.crop((0, 0, *picture.frame.size))
+
+
+def blind_pairs(
+    job: Job, workspace: Workspace, snapshot_path: str | Path, *, order: random.Random | None = None
+) -> Compared:
+    """Draw each section changed since the snapshot at *snapshot_path* as it stands and as the
+    snapshot held it, as ``<section>-A.png`` and ``-B.png`` in a ``pairs-<stamp>`` folder beside
+    it, each pair's order drawn from *order*. Writes nothing to the job."""
+    snapshot = read_snapshot(snapshot_path, job.layout.folder)
+    order = order or random.SystemRandom()
+    where = Path(snapshot_path)
+    folder = _free(where.parent, where.stem.replace(SNAPSHOT, PAIRS, 1))
+    compared = Compared()
     for record in job.state.in_order():
         before = snapshot.by_id(record.id)
         if before is None:
             continue
-        (same if placement(before) == placement(record) else changed).append(record.id)
-    return changed, same
-
-
-def blind_pairs(
-    job: Job,
-    workspace: Workspace,
-    snapshot_path: str | Path,
-    *,
-    order: random.Random | None = None,
-) -> Compared:
-    """Draw each section that changed since the snapshot at *snapshot_path* as it stands and as
-    the snapshot held it, saved beside the snapshot as ``<section>-A.png`` and ``-B.png`` in a
-    folder of its own (``pairs-<stamp>``), the order of each pair drawn from *order*. Nothing is
-    written to the job's state or its pictures."""
-    snapshot = read_snapshot(snapshot_path, job.layout.folder)
-    changed, same = changed_sections(job, snapshot)
-    order = order or random.SystemRandom()
-    folder = _pairs_folder(Path(snapshot_path))
-    pairs: list[Pair] = []
-    failed: dict[str, str] = {}
-    for section in changed:
+        if placement(before) == placement(record):
+            compared.same.append(record.id)
+            continue
         try:
-            now = _drawn(job, workspace, job.state, section)
-            before = _drawn(job, workspace, snapshot, section)
+            now = _drawn(job, workspace, job.state, record.id)
+            old = _drawn(job, workspace, snapshot, record.id)
         except RefusedError as refusal:
-            failed[section] = refusal.message
+            compared.failed[record.id] = refusal.message
             continue
         except IMAGE_FAILURES as exc:
-            failed[section] = f"{type(exc).__name__}: {exc}"
+            compared.failed[record.id] = f"{type(exc).__name__}: {exc}"
             continue
         first_is_now = order.random() < 0.5
-        a, b = (now, before) if first_is_now else (before, now)
-        stem = Path(section).stem
+        stem = Path(record.id).stem
         pair = Pair(
-            section,
+            record.id,
             folder / f"{stem}-A.png",
             folder / f"{stem}-B.png",
             "A" if first_is_now else "B",
         )
         folder.mkdir(parents=True, exist_ok=True)
-        a.save(pair.a)
-        b.save(pair.b)
-        pairs.append(pair)
-    return Compared(pairs=pairs, same=same, failed=failed)
-
-
-def _pairs_folder(snapshot: Path) -> Path:
-    base = snapshot.with_name(snapshot.stem.replace(SNAPSHOT, PAIRS, 1))
-    folder = base
-    serial = 1
-    while folder.exists():
-        serial += 1
-        folder = base.with_name(f"{base.name}-{serial}")
-    return folder
-
-
-def _drawn(job: Job, workspace: Workspace, state: Stack, section: str) -> Image.Image:
-    """The ``look`` overlay of *section* under *state*, its caption cut off."""
-    request = OverlayRequest(section=section)
-    picture = looks.look(workspace, state, request, store=job.deformations)
-    if picture.frame is None:
-        return picture.image
-    return picture.image.crop((0, 0, *picture.frame.size))
+        (now if first_is_now else old).save(pair.a)
+        (old if first_is_now else now).save(pair.b)
+        compared.pairs.append(pair)
+    return compared

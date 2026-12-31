@@ -186,7 +186,7 @@ class SectionTiles:
             x0, x1 = (x0 + 0.5) * sx - 0.5, (x1 + 0.5) * sx - 0.5
             y0, y1 = (y0 + 0.5) * sy - 0.5, (y1 + 0.5) * sy - 0.5
         to_box = pixel_center_map(tile.size, (x1 - x0, y1 - y0), (x0, y0))
-        rgb = cv2.warpAffine(
+        rgb: np.ndarray = cv2.warpAffine(
             picture,
             to_box[:2],
             tile.size,

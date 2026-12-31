@@ -19,7 +19,7 @@ BACKGROUND = (24, 24, 24)
 
 @dataclass(frozen=True)
 class Tile:
-    """One picture to tile: its image, its saved number (None if unsaved) and a short label."""
+    """One picture to tile: its image, its saved number (None: unsaved) and a short label."""
 
     image: Image.Image
     number: int | None
@@ -36,14 +36,12 @@ class Sheet:
 
 def grid(count: int, aspect: float) -> tuple[int, int]:
     """``(columns, rows)`` for *count* tiles of *aspect* that keeps the sheet closest to square."""
-    best: tuple[float, int, int] | None = None
-    for columns in range(1, count + 1):
-        rows = math.ceil(count / columns)
-        score = abs(math.log(max((columns * aspect) / rows, 1e-6)))
-        if best is None or score < best[0]:
-            best = (score, columns, rows)
-    assert best is not None
-    return best[1], best[2]
+
+    def off_square(columns: int) -> float:
+        return abs(math.log(max((columns * aspect) / math.ceil(count / columns), 1e-6)))
+
+    columns = min(range(1, count + 1), key=off_square)
+    return columns, math.ceil(count / columns)
 
 
 def tile(tiles: Sequence[Tile], long_edge: int, *, title: str, columns: int | None = None) -> Sheet:
@@ -79,8 +77,7 @@ def tile(tiles: Sequence[Tile], long_edge: int, *, title: str, columns: int | No
         )
         shrunk = picture.image.convert("RGB").resize(size, Image.Resampling.LANCZOS)
         named = picture.label
-        if picture.number is not None:
-            named = f"picture {picture.number}  {picture.label}"
+        named = named if picture.number is None else f"picture {picture.number}  {named}"
         header = wrap_caption(named, face, int(round(cell_w * scale)) - 4).split("\n")[0]
         draw.text((x0 + 2, y0 + 3), header, fill=(255, 255, 255), font=face)
         sheet.paste(shrunk, (x0, y0 + HEADER_PX))
