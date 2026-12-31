@@ -847,9 +847,10 @@ points themselves, rounded to 0.1 pixel, with no `unit`; the page reads
 both.) The labels are LangSlice's maps of the section
 (its frame and its warp, as `export_maps` places them) on a grid of the
 image file of a third of an atlas voxel a pixel (never finer than the
-file's pixels, at most 4096 on the long edge). Each region's pixels are
-contoured with marching squares at 0.5 on the mask padded by one empty
-pixel, so two neighbouring regions run through the same points; only
+file's pixels, at most 4096 on the long edge). Each region's line runs
+through the midpoints between its inside and outside grid pixels (its
+pixels four-connected), followed by OpenCV's `findContours` on the mask at
+doubled resolution, so two neighbouring regions run through the same points; only
 exactly collinear points are dropped, and rings of fewer than three points
 or under two grid pixels of area are left out. A grid pixel centre `(c, r)`
 lies at file coordinate `((c + 0.5) * file_w / grid_w, (r + 0.5) * file_h /

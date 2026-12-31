@@ -6,9 +6,10 @@ takes the region with the most weight among the 4 x 4 atlas voxels around it, we
 narrow Gaussian of the distance, rather than the one nearest voxel: the borders follow the
 atlas's regions without the staircase of its voxels, which shows as soon as a slide is zoomed
 past the atlas's resolution, and the regions still tile the section. Each region's
-pixels are contoured with marching squares at iso 0.5 on the mask padded by one empty pixel,
-so the line runs through the midpoints between inside and outside pixels and two neighbouring
-regions trace the very same line. Only exactly collinear points are dropped.
+line runs through the midpoints between its inside and outside pixels (its pixels four-connected,
+the outside eight-connected, as marching squares at iso 0.5 draws it), so two neighbouring regions
+trace the very same line: OpenCV's ``findContours`` follows it on the mask at doubled resolution
+(:func:`_doubled`). Only exactly collinear points are dropped.
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import cv2
 import numpy as np
+from scipy import ndimage
 
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.maps.section_maps import GridSampler
@@ -51,43 +54,6 @@ class Outlines:
 
 
 OUTLINES = Outlines()
-
-
-@dataclass(frozen=True)
-class MarchingSquares:
-    """Lookup tables for binary marching squares at iso 0.5 with low values fully connected and
-    positively oriented.
-
-    Each 2 x 2 cell has a 4-bit code ``(ul << 3) | (ur << 2) | (lr << 1) | ll``. Edges are
-    numbered 0 top, 1 right, 2 bottom, 3 left, with midpoint offsets ``edge_dr`` and ``edge_dc``
-    in doubled grid coordinates. Saddle codes (5 and 10) emit a second segment after the first.
-    """
-
-    seg1_src: np.ndarray = field(
-        default_factory=lambda: np.array(
-            [-1, 3, 2, 3, 1, 1, 2, 3, 0, 0, 0, 0, 1, 1, 2, -1], dtype=np.int8
-        )
-    )
-    seg1_dst: np.ndarray = field(
-        default_factory=lambda: np.array(
-            [-1, 2, 1, 1, 0, 0, 0, 0, 3, 2, 3, 1, 3, 2, 3, -1], dtype=np.int8
-        )
-    )
-    seg2_src: np.ndarray = field(
-        default_factory=lambda: np.array(
-            [-1, -1, -1, -1, -1, 3, -1, -1, -1, -1, 2, -1, -1, -1, -1, -1], dtype=np.int8
-        )
-    )
-    seg2_dst: np.ndarray = field(
-        default_factory=lambda: np.array(
-            [-1, -1, -1, -1, -1, 2, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1], dtype=np.int8
-        )
-    )
-    edge_dr: np.ndarray = field(default_factory=lambda: np.array([0, 1, 2, 1], dtype=np.int64))
-    edge_dc: np.ndarray = field(default_factory=lambda: np.array([1, 2, 1, 0], dtype=np.int64))
-
-
-MARCHING_SQUARES = MarchingSquares()
 
 
 @dataclass(frozen=True)
@@ -379,107 +345,52 @@ def label_grid(atlas: object, frame: SectionFrame, warp: DeformableRecord | None
     return LabelGrid(labels, left, (width, height))
 
 
-def _emit_segments(
-    codes: np.ndarray, r2: np.ndarray, c2: np.ndarray, stride: int
-) -> tuple[np.ndarray, np.ndarray]:
-    """Directed edge-midpoint pairs ``(u, v)`` in flat doubled coordinates for *codes*."""
-    table = MARCHING_SQUARES
-    e_src = table.seg1_src[codes]
-    e_dst = table.seg1_dst[codes]
-    u1 = (r2 + table.edge_dr[e_src]) * stride + (c2 + table.edge_dc[e_src])
-    v1 = (r2 + table.edge_dr[e_dst]) * stride + (c2 + table.edge_dc[e_dst])
-    saddles = (codes == 5) | (codes == 10)
-    if saddles.any():
-        pos = np.flatnonzero(saddles)
-        sc = codes[pos]
-        sr2 = r2[pos]
-        sc2 = c2[pos]
-        e2_src = table.seg2_src[sc]
-        e2_dst = table.seg2_dst[sc]
-        u2 = (sr2 + table.edge_dr[e2_src]) * stride + (sc2 + table.edge_dc[e2_src])
-        v2 = (sr2 + table.edge_dr[e2_dst]) * stride + (sc2 + table.edge_dc[e2_dst])
-        return np.insert(u1, pos + 1, u2), np.insert(v1, pos + 1, v2)
-    return u1, v1
+def _doubled(mask: np.ndarray) -> np.ndarray:
+    """*mask* padded by one empty pixel, as a grid of twice its resolution plus a border, set
+    where the region's line runs or outside it: a pixel's own place, set when it is outside; the
+    midpoint between two neighbours, set unless both are inside; the centre of four pixels, set
+    unless three or four are inside (two inside on a diagonal leave it outside, so the outside is
+    eight-connected). Every border of the set part but its outermost is then one of the region's
+    lines through the midpoints, in doubled coordinates of the padded mask plus one."""
+    padded = np.pad(mask.astype(bool), 1)
+    height, width = padded.shape
+    doubled = np.zeros((2 * height + 1, 2 * width + 1), dtype=np.uint8)
+    places = doubled[1:-1, 1:-1]
+    places[0::2, 0::2] = ~padded
+    places[0::2, 1::2] = ~(padded[:, :-1] & padded[:, 1:])
+    places[1::2, 0::2] = ~(padded[:-1] & padded[1:])
+    inside = padded[:-1, :-1].astype(np.uint8) + padded[:-1, 1:] + padded[1:, :-1] + padded[1:, 1:]
+    places[1::2, 1::2] = inside <= 2
+    return doubled
 
 
-def _trace_cycles(
-    u_arr: np.ndarray,
-    v_arr: np.ndarray,
-    stride: int,
-    max_node: int,
-    offset: tuple[int, int],
-    to_display: np.ndarray,
-) -> list[list[int]]:
-    """Chain directed segments ``(u_arr, v_arr)`` into closed rings in row-major contour order.
-
-    Every midpoint on a zero-padded binary mask has degree 2, so following ``u -> v`` closes each
-    simple cycle directly. Starting each cycle at the destination of its last-emitted segment
-    matches ``skimage.measure.find_contours``'s ordering and start vertex.
-    """
-    if len(u_arr) == 0:
+def _stored(points: np.ndarray, offset: tuple[int, int], to_display: np.ndarray) -> list[int]:
+    """One traced line (``(n, 2)`` doubled ``x, y`` of the padded mask) as a stored ring, or an
+    empty list when it is under :data:`OUTLINES`' ``min_points`` or ``min_area_px``."""
+    pc = points[:, 0]
+    pr = points[:, 1]
+    keep = (pr - np.roll(pr, 1)) * (np.roll(pc, -1) - pc) != (pc - np.roll(pc, 1)) * (
+        np.roll(pr, -1) - pr
+    )
+    pr = pr[keep]
+    pc = pc[keep]
+    if len(pr) < OUTLINES.min_points:
         return []
-    shift = max(1, int(max_node).bit_length())
-    mask_v = (1 << shift) - 1
-    u_list: list[int] = u_arr.tolist()
-    packed: list[int] = ((np.arange(len(u_arr), dtype=np.int64) << shift) | v_arr).tolist()
-    nxt = dict(zip(u_list, packed, strict=True))
-    rings: list[list[int]] = []
-    off_c = offset[1] - 1.0
-    off_r = offset[0] - 1.0
-    a00 = float(to_display[0, 0])
-    a01 = float(to_display[0, 1])
-    a02 = float(to_display[0, 2])
-    a10 = float(to_display[1, 0])
-    a11 = float(to_display[1, 1])
-    a12 = float(to_display[1, 2])
-    inv_unit = 1.0 / OUTLINES.unit
-    min_points = OUTLINES.min_points
-    min_area8 = OUTLINES.min_area_px * 8.0
-    for start in u_list:
-        first = nxt.pop(start, None)
-        if first is None:
-            continue
-        pts = [start]
-        max_i = first >> shift
-        cur = first & mask_v
-        max_pos = 1
-        while cur != start:
-            pts.append(cur)
-            entry = nxt.pop(cur)
-            idx = entry >> shift
-            cur = entry & mask_v
-            if idx > max_i:
-                max_i = idx
-                max_pos = len(pts)
-        if len(pts) < min_points:
-            continue
-        if max_pos < len(pts):
-            pts = pts[max_pos:] + pts[:max_pos]
-        arr = np.asarray(pts, dtype=np.int64)
-        pr = arr // stride
-        pc = arr % stride
-        br = np.roll(pr, 1)
-        bc = np.roll(pc, 1)
-        ar = np.roll(pr, -1)
-        ac = np.roll(pc, -1)
-        keep = (pr - br) * (ac - pc) != (pc - bc) * (ar - pr)
-        pr = pr[keep]
-        pc = pc[keep]
-        if len(pr) < min_points:
-            continue
-        area8 = abs(int(np.dot(pr, np.roll(pc, -1)) - np.dot(pc, np.roll(pr, -1))))
-        if area8 < min_area8:
-            continue
-        cols = pc * 0.5 + off_c
-        rows = pr * 0.5 + off_r
-        sx = a00 * cols + a01 * rows + a02
-        sy = a10 * cols + a11 * rows + a12
-        steps = np.empty((len(pr), 2), dtype=np.int64)
-        steps[:, 0] = np.round(sx * inv_unit)
-        steps[:, 1] = np.round(sy * inv_unit)
-        steps[1:] = np.diff(steps, axis=0)
-        rings.append(steps.ravel().tolist())
-    return rings
+    area8 = abs(int(np.dot(pr, np.roll(pc, -1)) - np.dot(pc, np.roll(pr, -1))))
+    if area8 < OUTLINES.min_area_px * 8.0:
+        return []
+    cols = pc * 0.5 + (offset[1] - 1.0)
+    rows = pr * 0.5 + (offset[0] - 1.0)
+    affine = to_display
+    steps = np.empty((len(pr), 2), dtype=np.int64)
+    steps[:, 0] = np.round(
+        (affine[0, 0] * cols + affine[0, 1] * rows + affine[0, 2]) / OUTLINES.unit
+    )
+    steps[:, 1] = np.round(
+        (affine[1, 0] * cols + affine[1, 1] * rows + affine[1, 2]) / OUTLINES.unit
+    )
+    steps[1:] = np.diff(steps, axis=0)
+    return steps.ravel().tolist()
 
 
 def mask_rings(
@@ -489,18 +400,17 @@ def mask_rings(
     col)``), in display coordinates (*to_display*, 3x3 from a grid pixel centre ``[col, row,
     1]``), each a flat ``[x0, y0, x1 - x0, y1 - y0, ...]`` list in ``OUTLINES.unit`` pixels
     (:func:`ring_points` reads one back)."""
-    height, width = mask.shape
-    padded = np.zeros((height + 2, width + 2), dtype=np.uint8)
-    padded[1:-1, 1:-1] = mask
-    code = (
-        (padded[:-1, :-1] << 3) | (padded[:-1, 1:] << 2) | (padded[1:, 1:] << 1) | padded[1:, :-1]
-    )
-    rows, cols = np.nonzero((code != 0) & (code != 15))
-    if len(rows) == 0:
+    contours, hierarchy = cv2.findContours(_doubled(mask), cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
+    if hierarchy is None:
         return []
-    stride = 2 * (width + 2)
-    u_arr, v_arr = _emit_segments(code[rows, cols], rows * 2, cols * 2, stride)
-    return _trace_cycles(u_arr, v_arr, stride, 2 * (height + 2) * stride, offset, to_display)
+    rings: list[list[int]] = []
+    for contour, link in zip(contours, hierarchy[0].tolist(), strict=True):
+        if link[3] == -1:
+            continue
+        ring = _stored(contour.reshape(-1, 2).astype(np.int64) - 1, offset, to_display)
+        if ring:
+            rings.append(ring)
+    return rings
 
 
 def ring_points(ring: list[int], unit: float) -> np.ndarray:
@@ -525,120 +435,37 @@ def trace(
     to_display: np.ndarray,
 ) -> Traced:
     """Every detail level's region rings of *grid*, and its left hemisphere's, in display
-    coordinates (*to_display*, 3x3 from a grid pixel centre ``[col, row, 1]``)."""
-    level_list = list(levels)
-    height, width = grid.labels.shape
-    stride = 2 * (width + 2)
-    max_node = 2 * (height + 2) * stride
-    padded = np.zeros((height + 2, width + 2), dtype=np.uint32)
-    padded[1:-1, 1:-1] = grid.labels
-
-    ul = padded[:-1, :-1]
-    ur = padded[:-1, 1:]
-    lr = padded[1:, 1:]
-    ll = padded[1:, :-1]
-    br, bc = np.nonzero((ul != ur) | (ul != lr) | (ul != ll))
-    traced = Traced()
-    if len(br) == 0:
-        traced.levels = [[] for _ in level_list]
-        return traced
-
-    corners = np.stack([ul[br, bc], ur[br, bc], lr[br, bc], ll[br, bc]], axis=1)
-    present, inv_corners = np.unique(corners, return_inverse=True)
-    inv_corners = inv_corners.reshape(-1, 4)
-    p_ul = inv_corners[:, 0]
-    p_ur = inv_corners[:, 1]
-    p_lr = inv_corners[:, 2]
-    p_ll = inv_corners[:, 3]
-    r2_all = br * 2
-    c2_all = bc * 2
-
+    coordinates (*to_display*, 3x3 from a grid pixel centre ``[col, row, 1]``). A region is
+    traced in its own bounding box, and once for every level that draws the same pixels."""
+    flat = grid.labels.ravel()
+    present = np.unique(flat[np.flatnonzero(np.r_[True, flat[1:] != flat[:-1]])])
+    leaf = np.searchsorted(present, grid.labels).astype(np.int32)
+    leaf_boxes = [box for box in ndimage.find_objects(leaf + 1) if box is not None]
     ring_cache: dict[tuple[int, ...], list[list[int]]] = {}
-    for level in level_list:
+    traced = Traced()
+    for level in levels:
         drawn = np.array(
             [at_depth(ontology, int(sid), level.depth) for sid in present], dtype=np.uint32
         )
         ids, lut = np.unique(drawn, return_inverse=True)
-        l_ul = lut[p_ul]
-        l_ur = lut[p_ur]
-        l_lr = lut[p_lr]
-        l_ll = lut[p_ll]
-        ldiff = (l_ul != l_ur) | (l_ul != l_lr) | (l_ul != l_ll)
-        if not ldiff.any():
-            traced.levels.append([])
-            continue
-        k_ul = l_ul[ldiff]
-        k_ur = l_ur[ldiff]
-        k_lr = l_lr[ldiff]
-        k_ll = l_ll[ldiff]
-        kr2 = r2_all[ldiff]
-        kc2 = c2_all[ldiff]
-
-        leaf_groups: dict[int, tuple[int, ...]] = {}
-        need_trace = np.zeros(len(ids), dtype=bool)
-        for idx_l, sid_np in enumerate(ids):
-            if sid_np == 0:
-                continue
-            key = tuple(np.flatnonzero(lut == idx_l).tolist())
-            leaf_groups[idx_l] = key
-            if key not in ring_cache:
-                need_trace[idx_l] = True
-
-        if need_trace.any():
-            m0 = need_trace[k_ul]
-            m1 = need_trace[k_ur] & (k_ur != k_ul)
-            m2 = need_trace[k_lr] & (k_lr != k_ul) & (k_lr != k_ur)
-            m3 = need_trace[k_ll] & (k_ll != k_ul) & (k_ll != k_ur) & (k_ll != k_lr)
-
-            parts_lbl: list[np.ndarray] = []
-            parts_pos: list[np.ndarray] = []
-            parts_code: list[np.ndarray] = []
-            for mask_c, corner_vals in ((m0, k_ul), (m1, k_ur), (m2, k_lr), (m3, k_ll)):
-                if not mask_c.any():
-                    continue
-                pos = np.flatnonzero(mask_c)
-                vals = corner_vals[pos]
-                code_c = (
-                    ((k_ul[pos] == vals).astype(np.uint8) << 3)
-                    | ((k_ur[pos] == vals).astype(np.uint8) << 2)
-                    | ((k_lr[pos] == vals).astype(np.uint8) << 1)
-                    | (k_ll[pos] == vals).astype(np.uint8)
-                )
-                parts_lbl.append(vals)
-                parts_pos.append(pos)
-                parts_code.append(code_c)
-
-            if parts_lbl:
-                all_lbl = np.concatenate(parts_lbl)
-                all_pos = np.concatenate(parts_pos)
-                all_code = np.concatenate(parts_code)
-                pos_bits = max(1, len(kr2).bit_length())
-                sort_key = (all_lbl.astype(np.int64) << pos_bits) | all_pos.astype(np.int64)
-                order = np.argsort(sort_key)
-                s_lbl = all_lbl[order]
-                s_pos = all_pos[order]
-                s_code = all_code[order]
-                uniq_lbl, starts, counts = np.unique(s_lbl, return_index=True, return_counts=True)
-                for lbl_i, st_i, cnt_i in zip(
-                    uniq_lbl.tolist(), starts.tolist(), counts.tolist(), strict=True
-                ):
-                    sl = slice(st_i, st_i + cnt_i)
-                    cell_idx = s_pos[sl]
-                    u_arr, v_arr = _emit_segments(s_code[sl], kr2[cell_idx], kc2[cell_idx], stride)
-                    ring_cache[leaf_groups[lbl_i]] = _trace_cycles(
-                        u_arr, v_arr, stride, max_node, (0, 0), to_display
-                    )
-
         regions: list[list[object]] = []
-        for idx_l, sid_np in enumerate(ids):
+        for index, sid_np in enumerate(ids):
             sid = int(sid_np)
             if sid == 0:
                 continue
-            rings = ring_cache.get(leaf_groups[idx_l], [])
+            members = np.flatnonzero(lut == index)
+            key = tuple(members.tolist())
+            if key not in ring_cache:
+                boxes = [leaf_boxes[member] for member in key]
+                rows = slice(min(box[0].start for box in boxes), max(box[0].stop for box in boxes))
+                cols = slice(min(box[1].start for box in boxes), max(box[1].stop for box in boxes))
+                ring_cache[key] = mask_rings(
+                    lut[leaf[rows, cols]] == index, (rows.start, cols.start), to_display
+                )
+            rings = ring_cache[key]
             if rings:
                 regions.append([sid, rings])
                 traced.drawn.add(sid)
         traced.levels.append(regions)
-
     traced.left = mask_rings(grid.left & (grid.labels > 0), (0, 0), to_display)
     return traced
