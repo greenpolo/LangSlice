@@ -44,7 +44,7 @@ def test_a_transform_of_the_scripts_own_stays_out_of_the_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(elastix_engine, "elastix_in_workers", lambda: True)
-    monkeypatch.setattr(elastix_engine.executor, "run", _sent((np.eye(3), {}, 0.0, "test")))
+    monkeypatch.setattr(elastix_engine.executor, "run", _sent((np.eye(3), "test")))
     method = ElastixAffineRegistration()
     fixed, moving = _images()
     initial = ScriptShift(np.array([[1.0, 0.0, 0.1], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]))

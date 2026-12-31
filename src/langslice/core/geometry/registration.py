@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Any, Protocol
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Literal, Protocol, get_args
 
 import cv2
 import numpy as np
@@ -16,9 +16,11 @@ from langslice.core.geometry.transforms import (
     Transform,
 )
 
-Metric = str | Callable[..., Any]
-"""A metric by name (``mutual_information``, ``local_correlation``,
-``mean_squares``, or an engine's own name) or a callable the engine calls."""
+Metric = Literal["mutual_information", "local_correlation", "mean_squares"]
+"""A metric by name: mutual information (the default), local (normalized) correlation or mean
+squares."""
+
+METRICS: tuple[Metric, ...] = get_args(Metric)
 
 IDENTITY_TOLERANCE = 1e-9
 """How far from the identity an index map may be and still read a grid as it is."""
@@ -28,58 +30,47 @@ MASK_THRESHOLD = 0.5
 
 
 @dataclass(frozen=True)
+class FitDefaults:
+    """What LangSlice's methods share: *mutual_information_bins* histogram bins a side,
+    *threads* CPU threads one fit takes (Elastix, FireANTs on the CPU), so a machine's cores
+    fit several sections side by side, and the *random_seed* every sampler and optimizer
+    starts from, so a fit run again gives the same answer."""
+
+    mutual_information_bins: int = 32
+    threads: int = 8
+    random_seed: int = 20261002
+
+
+FIT = FitDefaults()
+
+
+@dataclass(frozen=True)
 class RegistrationResult:
-    """A method's answer: ``transform`` (fixed physical points to moving
-    physical points, the initial transform included), the method's name, its
-    engine's version, how long it ran and the ``parameters`` it ran with."""
+    """A method's answer: ``transform`` (fixed physical points to moving physical points, the
+    initial transform included), the method's name, its engine's version, how long it ran and a
+    ``warning`` for the registration's note (empty for none)."""
 
     transform: Transform
     method: str
     version: str = ""
     runtime_s: float = 0.0
-    parameters: Mapping[str, Any] = field(default_factory=dict)
+    warning: str = ""
 
     def __repr__(self) -> str:
-        """The method, the transform's type and the runtime; ``parameters`` holds the rest
-        (an Elastix parameter map runs to kilobytes)."""
         return (
             f"RegistrationResult({self.method}, {type(self.transform).__name__}, "
             f"{self.runtime_s:.1f} s)"
         )
 
 
-@dataclass(frozen=True)
-class RegistrationInputs:
-    """What a registration starts from, as a preprocessing step takes and
-    returns it: the ``fixed`` and ``moving`` images, the
-    ``initial_transform`` (None: the identity), the masks (None: every
-    pixel), ``labels``, the atlas's region ids on the moving image's grid
-    (None when no step needs them), and per channel of the images:
-    ``weights`` (None: each 1), and ``metric`` (None, or one per channel, None
-    where the method's own).
-    ``moving_initial_transform`` is ITK's: a transform of moving points the moving image was
-    already read through (a step that resampled it through a warp sets it), applied after the
-    method's transform and not fitted; :func:`~langslice.engines.register` composes the method's
-    result with it (None: nothing to compose)."""
-
-    fixed: Image
-    moving: Image
-    initial_transform: Transform | None = None
-    moving_initial_transform: Transform | None = None
-    fixed_mask: Image | np.ndarray | None = None
-    moving_mask: Image | np.ndarray | None = None
-    labels: Image | None = None
-    weights: tuple[float, ...] | None = None
-    metric: tuple[Metric | None, ...] | None = None
-
-
-Preprocess = Callable[[RegistrationInputs], RegistrationInputs]
-"""A preprocessing step: :class:`RegistrationInputs` in, the same kind out."""
-
-
 class RegistrationMethod(Protocol):
-    """Anything with ``register``: LangSlice's Elastix and FireANTs methods,
-    or an object of the caller's own."""
+    """Anything with ``register`` and ``parallel_fits``: LangSlice's Elastix and FireANTs
+    methods, or an object of the caller's own."""
+
+    @property
+    def parallel_fits(self) -> int:
+        """How many sections a call fits together on threads."""
+        ...
 
     def register(
         self,
@@ -89,8 +80,7 @@ class RegistrationMethod(Protocol):
         initial_transform: Transform | None = None,
         fixed_mask: Image | np.ndarray | None = None,
         moving_mask: Image | np.ndarray | None = None,
-        metric: Metric | Sequence[Metric | None] | None = None,
-        regularizer: Any = None,
+        metric: Metric | Sequence[Metric] | None = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
         """Register *moving* to *fixed*, starting at *initial_transform*."""
@@ -154,9 +144,10 @@ def resampled(
     runs as OpenCV's ``warpAffine``; a grid already on *reference* is read
     as it is."""
     values = np.asarray(image.array)
-    to_index = index_map(image, transform, reference)
+    affine = collapsed(transform)
     height, width = reference.shape
-    if to_index is not None:
+    if affine is not None and image.dimension == 2 and reference.dimension == 2:
+        to_index = AffineTransform(image.affine).inverse().matrix @ affine.matrix @ reference.affine
         if image.shape == reference.shape and np.allclose(
             to_index, np.eye(3), atol=IDENTITY_TOLERANCE
         ):
@@ -190,16 +181,6 @@ def resampled(
         ),
         order,
     )
-
-
-def index_map(image: Image, transform: Transform, reference: Image) -> np.ndarray | None:
-    """3x3: *reference*'s 2-D index to *image*'s 2-D index through
-    *transform* when it is affine; None otherwise."""
-    affine = collapsed(transform)
-    if affine is None or image.dimension != 2 or reference.dimension != 2:
-        return None
-    to_index = AffineTransform(image.affine).inverse().matrix
-    return to_index @ affine.matrix @ reference.affine
 
 
 def collapsed(transform: Transform) -> AffineTransform | None:
@@ -299,16 +280,15 @@ def on_fixed_grid(
     )
 
 
-def per_channel(
-    metric: Metric | Sequence[Metric | None] | None, count: int, default: Metric
-) -> tuple[Metric, ...]:
-    """One metric per channel: *metric* for every channel, a sequence of one
-    per channel (None entries *default*), or *default* for None."""
+def per_channel(metric: Metric | Sequence[Metric] | None, count: int) -> tuple[Metric, ...]:
+    """One metric per channel: *metric* for every channel, a sequence of one per channel, or
+    mutual information for None; ``ValueError`` for a name not in :data:`METRICS`."""
     if metric is None:
-        return (default,) * count
-    if isinstance(metric, str) or callable(metric):
-        return (metric,) * count
-    held = tuple(default if one is None else one for one in metric)
+        return ("mutual_information",) * count
+    held = (metric,) * count if isinstance(metric, str) else tuple(metric)
     if len(held) != count:
         raise ValueError(f"metric has {len(held)} entries for {count} channels")
+    unknown = [str(one) for one in held if one not in METRICS]
+    if unknown:
+        raise ValueError(f"a metric is one of {', '.join(METRICS)}; got {', '.join(unknown)}")
     return held

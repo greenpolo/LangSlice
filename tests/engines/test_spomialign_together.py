@@ -75,15 +75,17 @@ def test_sections_are_matched_one_at_a_time_and_fitted_beside_each_other(
 def test_a_section_that_cannot_start_or_fails_leaves_the_others(matching: _Matching) -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST, SECOND])
-        nothing = np.zeros(job.section(SECOND).fixed_size[::-1], bool)
         made = engines.spomialign(
-            [job.section(name) for name in POSITIONS],
-            fit="warp",
-            mask={SECOND: nothing},
-            device="cpu",
+            [job.section(name) for name in POSITIONS], fit="warp", device="cpu"
         )
-        assert [registration.id for registration in made] == [FIRST]
-        assert {miss.section for miss in made.failed} == {THIRD, SECOND}
+        assert [registration.id for registration in made] == [FIRST, SECOND]
+        assert {miss.section for miss in made.failed} == {THIRD}
+        nothing = np.zeros(job.section(SECOND).fixed_size[::-1], bool)
+        masked = engines.spomialign(
+            [job.section(FIRST), job.section(SECOND)], fit="warp", mask=nothing, device="cpu"
+        )
+        assert not list(masked)
+        assert {miss.section for miss in masked.failed} == {FIRST, SECOND}
 
 
 def test_a_matcher_that_cannot_load_is_refused_once_for_the_call(

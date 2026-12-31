@@ -19,8 +19,9 @@ from langslice.core.geometry.registration import (
     on_fixed_grid,
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
+from langslice.core.refusal import RefusedError
 from tests.allen_slab import STR
-from tests.registration_calls import elastix, fireants, stain
+from tests.registration_calls import elastix, fireants, registered
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 pytestmark = pytest.mark.slow
@@ -30,6 +31,8 @@ SECTION = "s0.png"
 
 class Shift:
     """A method of the test's own: a shift of the fixed points, as a field or an affine."""
+
+    parallel_fits = 1
 
     def __init__(self, shift_mm: float, *, field: bool) -> None:
         self.shift_mm = shift_mm
@@ -45,7 +48,6 @@ class Shift:
         fixed_mask: Any = None,
         moving_mask: Any = None,
         metric: Any = None,
-        regularizer: Any = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
         grid = on_fixed_grid(
@@ -95,11 +97,11 @@ def test_nothing_is_masked_unless_the_caller_gives_a_mask() -> None:
         engines.register(section, bare)
         assert bare.seen[0].fixed_mask is None and bare.seen[0].moving_mask is None
         whole = Shift(0.0, field=True)
-        engines.register(section, whole, preprocess=stain(section))
+        registered(section, whole)
         assert whole.seen[0].fixed_mask is None and whole.seen[0].moving_mask is None
         without = Shift(0.0, field=True)
         striatum = section.plane.mask(job.atlas.regions(["STR"]))
-        engines.register(section, without, moving_mask=~striatum, preprocess=stain(section))
+        registered(section, without, moving_mask=~striatum)
         held = np.asarray(without.seen[0].moving_mask)
         assert held.sum() < held.size and held.sum() > held.size / 2
         labels = job.atlas.reslice(section.slice_plane, "annotation")
@@ -133,7 +135,9 @@ def test_elastix_takes_a_start_its_parameter_map_and_a_rigid_transform() -> None
         moved = section.fixed_to_moving.copy()
         moved[:, 2] += [3.0, 0.0]
         started = elastix(
-            section, initial_transform=moved, parameters={"MaximumNumberOfIterations": 0}
+            section,
+            initial_transform=section.transform_from(moved),
+            parameters={"MaximumNumberOfIterations": 0},
         )[0]
         assert np.allclose(started.matrix, moved, atol=0.05)
         assert not np.allclose(plain.matrix, started.matrix)
@@ -151,10 +155,11 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         native = section.native_xy()
-        warped = engines.register(
+        warped = registered(
             section,
             engines.ElastixBSplineRegistration(parameters={"MaximumNumberOfIterations": 20}),
-            preprocess=stain(section, edges=False, spacing_um=40.0),
+            edges=False,
+            spacing_um=40.0,
         )
         assert len(warped) == 1 and not warped.failed, warped.failed
         assert list(working.iterdir()) == []
@@ -162,10 +167,8 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
         assert moved[first_bump] == pytest.approx([1.8, 0.6], abs=0.5)
         assert moved[second_bump] == pytest.approx([-1.0, -1.4], abs=0.5)
         assert job.write(warped).ok
-        brief = engines.register(
-            section,
-            engines.FireantsSyNRegistration(iterations=(0, 1)),
-            preprocess=stain(section, spacing_um=40.0),
+        brief = registered(
+            section, engines.FireantsSyNRegistration(iterations=(0, 1)), spacing_um=40.0
         )
         full = fireants(section)
         assert len(brief) == 1 and not brief.failed, brief.failed
@@ -189,10 +192,16 @@ def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
         assert np.all(weights[near] == 1.0)
         assert weights.min() == 0.0 and 0.0 < weights.mean() < 1.0
         native = section.native_xy()
-        whole = engines.register(section, Shift(0.1, field=True))[0].map - native
-        faded = engines.register(section, Shift(0.1, field=True), taper=weights)[0].map - native
+        fixed, moving = section.image("preprocessed"), job.atlas.reslice(section.slice_plane)
+
+        def result(field: bool) -> RegistrationResult:
+            shift = Shift(0.1, field=field)
+            return shift.register(fixed, moving, initial_transform=section.transform())
+
+        whole = section.registration_from(result(True)).map - native
+        faded = section.registration_from(result(True), taper=weights).map - native
         outside = weights == 0.0
         assert np.allclose(faded[near], whole[near], atol=1e-6)
         assert np.allclose(faded[outside], 0.0, atol=1e-6)
-        refused = engines.register(section, Shift(0.1, field=False), taper=weights)
-        assert not refused and "a taper weighs" in refused.failed[0].refusal.message
+        with pytest.raises(RefusedError, match="a taper weighs"):
+            section.registration_from(result(False), taper=weights)

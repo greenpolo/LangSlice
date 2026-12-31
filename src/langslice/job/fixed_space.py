@@ -166,7 +166,6 @@ class FixedSpace:
         result = RegistrationResult(
             transform=after_initial(self.initial_transform, step),
             method=str(method),
-            parameters=dict(settings or {}),
         )
         record = {
             "fixed_space": {
@@ -177,6 +176,7 @@ class FixedSpace:
                 "moving": list(self.moving),
             },
             **({"unfolded_sigma_px": unfolded_sigma} if unfolded_sigma is not None else {}),
+            **({"settings": dict(settings)} if settings else {}),
         }
         return self.section.registration_from(
             result,

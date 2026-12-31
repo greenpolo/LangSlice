@@ -1,44 +1,38 @@
-"""``langslice.register``: the registration stages in order, over sections.
+"""``langslice.register``: a registration method over sections, and the loop every engine call
+runs its sections through.
 
-Each stage is a public call that works alone; :func:`register` only orders them for each
-section at each plane.
+Each stage is a public call that works alone: the fixed image (``section.image(name)``), the
+moving image (``job.atlas.reslice(plane, name)``), ``method.register(fixed, moving, ...)`` and
+``section.registration_from(result)``; :func:`register` only orders them for each section.
 """
 
 from __future__ import annotations
 
+import contextvars
+import sys
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
 
 import cv2
 import numpy as np
 
-from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.image import Image
-from langslice.core.geometry.registration import (
-    Preprocess,
-    RegistrationInputs,
-    RegistrationMethod,
-    RegistrationResult,
-)
-from langslice.core.geometry.transforms import AffineTransform, CompositeTransform, Transform
+from langslice.core.geometry.registration import Metric, RegistrationMethod, RegistrationResult
+from langslice.core.geometry.transforms import Transform
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusedError
 from langslice.engines import estimates
-from langslice.engines.blocks import atlas_of
-from langslice.engines.candidates import fit_each, sections_of, tell
 from langslice.engines.estimates import FitEstimate
-from langslice.job.given_images import (
-    fixed_image_from,
-    moving_image_from,
-    moving_on_plane,
-    picked,
-)
-from langslice.job.registration import digest_now
+from langslice.job.activity import Work
+from langslice.job.given_images import fixed_image_from, moving_image_from
+from langslice.job.registration import Failed, Registration, Registrations, digest_now
 
 if TYPE_CHECKING:
-    from langslice.job.registration import Registration, Registrations
     from langslice.job.section import Section
 
 
@@ -53,12 +47,99 @@ FIT_FAILURES: tuple[type[Exception], ...] = (
     ValueError,
     cv2.error,
 )
-"""What a preprocessing step or a method raises when its fit fails (LangSlice's own raise these:
-an engine's error, a GPU out of memory, inputs the method cannot take); any other exception is a
-bug and is raised as it is."""
+"""What a method raises when its fit fails (LangSlice's own raise these: an engine's error, a GPU
+out of memory, inputs the method cannot take); any other exception is a bug and is raised as it
+is."""
 
 FAILURE_CHARS = 240
 """The most characters of an engine error's first line a refusal repeats."""
+
+FixedGiven = str | Sequence[str] | Image | np.ndarray
+"""A fixed image: a section image's name, names stacked as channels, an ``Image`` in the
+section's millimetres or an array on the fixed image grid (channels last)."""
+
+MovingGiven = str | Image | np.ndarray
+"""A moving image: an atlas image's name, ``annotation``, a volume on the atlas grid, an array on
+the plane's native pixels (channels last) or an ``Image`` in atlas micrometres."""
+
+InitialTransform = Transform | Registration | Literal["current"] | None
+"""Where a fit starts: None (the section's placement), a ``Transform``, a registration of the
+section holding a transform, or ``"current"`` (its placement and deformation)."""
+
+
+def tell(line: str) -> None:
+    """Write one progress line on standard error, flushed."""
+    sys.stderr.write(line + "\n")
+    sys.stderr.flush()
+
+
+def sections_of(sections: Section | Sequence[Section]) -> list[Section]:
+    """*sections* (a ``Section`` or a list, all of one job) as a list; else refused."""
+    from langslice.job.section import Section
+
+    held: list[object] = [sections] if isinstance(sections, Section) else list(sections)
+    found = [item for item in held if isinstance(item, Section)]
+    if not found or len(found) != len(held):
+        raise RefusedError(
+            "sections is a Section or a list of them (job.section(name), job.sections)",
+        )
+    jobs = {str(Path(item.reach.run.job.layout.folder).resolve()) for item in found}
+    if len(jobs) > 1:
+        raise RefusedError(
+            f"the sections belong to {len(jobs)} jobs: call the engine once per job",
+        )
+    return found
+
+
+def fit_each(
+    sections: Section | Sequence[Section],
+    fit: Callable[[Section], Registration],
+    *,
+    at_once: int = 1,
+    engine: str,
+    facts: Mapping[str, Any] | None = None,
+) -> Registrations:
+    """``fit(section)`` for every section: the registrations made, and each failed section with
+    its refusal, in the order of the sections.
+
+    *at_once* sections run together on threads (so the engine service's GPU slots fit a stack's
+    sections side by side). The call is a ``Work`` of the job's events named *engine* (the
+    window shows it), with *facts* on its start; a call of more than one section also tells how
+    far it is, a line per section on standard error.
+    """
+    held = sections_of(sections)
+    told = Work.start(engine, "fit", held, len(held), **(facts or {}))
+    lock = threading.Lock()
+    ended = [0]
+
+    def one(section: Section) -> Registration | Failed:
+        begun = time.monotonic()
+        try:
+            made: Registration | Failed = fit(section)
+            outcome = "done"
+        except RefusedError as refusal:
+            made = Failed(section.id, None, None, refusal)
+            outcome = f"failed: {refusal.message}"
+        with lock:
+            ended[0] += 1
+            done = ended[0]
+        if len(held) > 1:
+            seconds = time.monotonic() - begun
+            tell(f"[{engine}] {done}/{len(held)} {section.id} {outcome} in {seconds:.1f} s")
+        told.step(section, outcome, done)
+        return made
+
+    if at_once <= 1 or len(held) <= 1:
+        results = [one(section) for section in held]
+    else:
+        with ThreadPoolExecutor(min(at_once, len(held)), thread_name_prefix="fit") as pool:
+            futures = [
+                pool.submit(contextvars.copy_context().run, one, section) for section in held
+            ]
+        results = [future.result() for future in futures]
+    refused = [made for made in results if isinstance(made, Failed)]
+    told.end(failed=len(refused))
+    return Registrations([made for made in results if isinstance(made, Registration)], refused)
 
 
 def _failure(exc: BaseException) -> str:
@@ -77,70 +158,65 @@ def _failure(exc: BaseException) -> str:
     return first + ("" if first.endswith(".") else ".")
 
 
-def _after(outer: Transform, inner: Transform) -> Transform:
-    """*outer* after *inner*, an affine where they meet multiplied into one, so a method's own
-    step stays the first of the whole (a taper weighs it)."""
-    if isinstance(outer, CompositeTransform) and isinstance(outer.transforms[0], AffineTransform):
-        rest = outer.transforms[1:]
-        met = outer.transforms[0] @ inner
-        return CompositeTransform(rest) @ met if rest else met
-    return outer @ inner
-
-
-def _single(metric: Any) -> bool:
-    """Whether *metric* is one metric (or None) rather than one per channel."""
-    return metric is None or isinstance(metric, str) or callable(metric)
-
-
-def _metrics(single: Any, inputs: RegistrationInputs) -> Any:
-    """The metric a method is called with: *single* where the inputs leave it to the method."""
-    if inputs.metric is None:
-        return single
-    return tuple(single if one is None else one for one in inputs.metric)
-
-
-def _initial(value: Any, section: Section, plane: SlicePlane) -> Transform:
+def _initial(value: InitialTransform, section: Section) -> Transform:
     if value is None:
-        return section.transform(plane)
+        return section.transform()
     if isinstance(value, Transform):
         return value
-    if isinstance(value, str) and value == "current":
+    if isinstance(value, Registration):
+        return section.transform(initial_transform=value)
+    if value == "current":
         return section.transform(deformation=True)
-    return section.transform(plane, initial_transform=value)
+    raise RefusedError(
+        "initial_transform is None, a Transform, a registration of the section "
+        f'(section.transform_from(matrix)) or "current"; got {type(value).__name__}',
+    )
 
 
-def _fixed_mask(value: Any, section: Section) -> Any:
-    """A section mask as its weights on the fixed image grid; an ``Image`` or None as it is."""
+def _fixed_mask(value: Image | np.ndarray | None, section: Section) -> Image | None:
+    """A fixed image grid array (bool, or weights in 0..1) as its weights on the section's fixed
+    image grid, which a method reads onto whatever grid the fixed image has; an ``Image`` or None
+    as it is."""
     from langslice.job.masks import mask_weights
 
     if value is None or isinstance(value, Image):
         return value
-    return mask_weights(value, section)
+    step = section.spacing_mm
+    return Image.from_spacing(mask_weights(value, section), (step, step))
 
 
-def _moving_mask(value: Any) -> Any:
-    """A native-plane array, an ``Image`` or None as it is; refused for anything else."""
-    if value is None or isinstance(value, (Image, np.ndarray)):
+def _moving_mask(value: Image | np.ndarray | None, section: Section) -> Image | None:
+    """A bool array on the section's native plane as an ``Image`` there; an ``Image`` or None as
+    it is; refused for anything else."""
+    if value is None or isinstance(value, Image):
         return value
-    raise RefusedError("moving_mask is a bool array on the native plane or an Image")
+    native = _annotation(section)
+    if not isinstance(value, np.ndarray) or value.shape[:2] != native.shape[:2]:
+        raise RefusedError(
+            f"moving_mask is a bool array on the native plane {native.shape[:2]} or an Image",
+        )
+    return native.with_array(np.asarray(value, np.float32))
 
 
-def _damage_left_out(given: Any, section: Section, plane: SlicePlane, moving: Image) -> Any:
-    """*given* (the moving mask as :func:`_moving_mask` made it) times 0 on the section's marked
-    damage widened by its margin (as ``damage_zone``, worked out at *plane*), on *moving*'s grid
-    or *given*'s own; *given* while nothing is marked."""
+def _annotation(section: Section) -> Image:
+    from langslice.job.atlas import Atlas
+
+    return Atlas(section.reach.run, section.reach.records).reslice(
+        section.slice_plane, "annotation"
+    )
+
+
+def _damage_left_out(given: Image | None, section: Section) -> Image | None:
+    """*given* times 0 on the section's marked damage widened by its margin (``damage_zone``),
+    on *given*'s grid, or on the native plane without one; *given* while nothing is marked."""
     from langslice.job.masks import damage_zone
 
     if not section.damaged_regions:
         return given
-    run = section.reach.run
-    zone = damage_zone(section, plane.on(run.workspace.atlas, run.state.plane))
-    kept = atlas_of(section).reslice(plane, "annotation").with_array((~zone).astype(np.float32))
-    if isinstance(given, Image):
-        weights = np.asarray(given.array, np.float32) * _read_on(kept, given)
-        return given.with_array(weights)
-    on_moving = _read_on(kept, moving)
-    return on_moving if given is None else np.asarray(given, np.float32) * on_moving
+    kept = _annotation(section).with_array((~damage_zone(section)).astype(np.float32))
+    if given is None:
+        return kept
+    return given.with_array(np.asarray(given.array, np.float32) * _read_on(kept, given))
 
 
 def _read_on(mask: Image, grid: Image) -> np.ndarray:
@@ -151,171 +227,212 @@ def _read_on(mask: Image, grid: Image) -> np.ndarray:
     return np.asarray(mask.values_at(points, order=0, fill=1.0), np.float32)
 
 
-def plane_of(registration: Registration) -> SlicePlane:
-    """The plane a registration is held at (its candidate plane), else its section's own."""
-    own = registration.section.slice_plane
-    position = own.position_mm if registration.plane_mm is None else float(registration.plane_mm)
-    angles = own.angles if registration.at_angles is None else registration.at_angles
-    return SlicePlane(position, float(angles[0]), float(angles[1]))
+@dataclass(frozen=True)
+class _Arguments:
+    """One :func:`register` call's arguments but the method, and a section's fit from them."""
+
+    fixed: FixedGiven
+    moving: MovingGiven
+    initial_transform: InitialTransform
+    fixed_mask: Image | np.ndarray | None
+    moving_mask: Image | np.ndarray | None
+    metric: Metric | Sequence[Metric] | None
+    weights: Sequence[float] | None
+    damage: bool
+
+    def registered(self, section: Section, method: RegistrationMethod) -> Registration:
+        """The section's registration by *method*."""
+        reach = section.reach
+        digest = digest_now(reach, reach.records.get(section.id))
+        label = f"{type(method).__name__} of {section.id}"
+        try:
+            fixed = fixed_image_from(self.fixed, section)
+            moving = moving_image_from(self.moving, section, section.slice_plane)
+            initial = _initial(self.initial_transform, section)
+            fixed_mask = _fixed_mask(self.fixed_mask, section)
+            moving_mask = _moving_mask(self.moving_mask, section)
+            if self.damage:
+                moving_mask = _damage_left_out(moving_mask, section)
+        except INPUT_FAILURES as exc:
+            raise RefusedError(
+                f"{section.id}: the registration's inputs could not be made "
+                f"({type(exc).__name__}: {exc}); check that fixed, moving and the masks are "
+                "images this section and the atlas have, one size per side",
+            ) from exc
+        try:
+            result = method.register(
+                fixed,
+                moving,
+                initial_transform=initial,
+                fixed_mask=fixed_mask,
+                moving_mask=moving_mask,
+                metric=self.metric,
+                weights=None if self.weights is None else tuple(self.weights),
+            )
+        except FIT_FAILURES as exc:
+            raise RefusedError(f"{section.id}: the {label} failed: {_failure(exc)}") from exc
+        given: object = result.transform if isinstance(result, RegistrationResult) else result
+        if not isinstance(given, Transform):
+            raise RefusedError(
+                f"{section.id}: the {label}'s result did not become a registration (its transform "
+                f"is a {type(given).__name__}); a method returns a RegistrationResult whose "
+                "transform maps the section's millimetres to the atlas's micrometres",
+            )
+        try:
+            return section.registration_from(
+                result, digest=digest, record={"settings": repr(method)}
+            )
+        except ValueError as exc:
+            raise RefusedError(
+                f"{section.id}: the {label}'s result did not become a registration "
+                f"({type(exc).__name__}: {exc}); a method returns a RegistrationResult whose "
+                "transform maps the section's millimetres to the atlas's micrometres",
+            ) from exc
 
 
-def matched_fraction(
-    *, fixed: Any = "preprocessed", moving: Any = "nissl", damage: bool = True
-) -> Callable[[Registration], float]:
-    """A score of registrations, to rank a section's candidates (``max(found, key=score)``):
-    the share of the section image *fixed*'s variance that the atlas image *moving*,
-    read under the registration at its plane and mapped into the section's
-    intensities by a gain and an offset per channel (least squares), explains,
-    over every fixed image grid pixel: 1 is a perfect match, 0 none. *fixed*
-    and *moving* are what :func:`register` takes for them (a name, an image or
-    an array of your own), or a dict of them by section id or a callable
-    ``f(section, plane)``; a moving ``Image`` is resampled onto the plane's native pixels.
-    *damage* leaves out the pixels the registration lays on the section's marked damage and its
-    margin, as :func:`register` does."""
-
-    def score(registration: Registration) -> float:
-        section = registration.section
-        plane = plane_of(registration)
-        native = moving_on_plane(picked(moving, section, plane), section, plane)
-        under = native.values(registration.map).reshape(-1, 1 if native.array.ndim == 2 else -1)
-        width, height = section.fixed_size
-        step = section.spacing_mm
-        rows, cols = np.mgrid[0:height, 0:width].astype(np.float64)
-        points = np.stack([cols * step, rows * step], -1)
-        image = fixed_image_from(picked(fixed, section, plane), section)
-        seen = image.values_at(points).reshape(height * width, -1)
-        if damage and section.damaged_regions:
-            kept = _damage_left_out(None, section, plane, native)
-            compared = native.with_array(kept).values(registration.map, order=0, fill=1.0) >= 0.5
-            seen, under = seen[compared.reshape(-1)], under[compared.reshape(-1)]
-        return explained_variance(seen, under)
-
-    return score
+def _check_method(method: object) -> None:
+    """Refuse a *method* no fit could run, before any fit does: one with no ``register`` or no
+    ``parallel_fits``, or a method's class handed over in place of an instance of it."""
+    if isinstance(method, type):
+        raise RefusedError(
+            f"method is an instance such as {method.__name__}(); {method.__name__} is the class",
+        )
+    if callable(getattr(method, "register", None)) and isinstance(
+        getattr(method, "parallel_fits", None), int
+    ):
+        return
+    shown = repr(method) if isinstance(method, (str, int, float)) else type(method).__name__
+    raise RefusedError(
+        "method is an object with register(fixed, moving, ...) and parallel_fits (an int), such "
+        "as langslice.ElastixAffineRegistration() or langslice.FireantsSyNRegistration(); "
+        f"got {shown}",
+    )
 
 
-def explained_variance(fixed: np.ndarray, moving: np.ndarray) -> float:
-    """``1 - SSE / SST`` of *fixed* ``(n, C)`` fitted by ``[1, moving]`` per channel."""
-    basis = np.concatenate([np.ones((len(moving), 1)), moving], 1)
-    coefficients, *_ = np.linalg.lstsq(basis, fixed, rcond=None)
-    residual = fixed - basis @ coefficients
-    total = float(np.sum((fixed - fixed.mean(0)) ** 2))
-    return 1.0 - float(np.sum(residual**2)) / total if total > 0 else 0.0
+@dataclass(frozen=True)
+class _Ahead:
+    """A call's plan for its estimate, and the estimate (None when nothing measured it)."""
+
+    plan: estimates.Planned
+    estimate: FitEstimate | None
+
+
+def _ahead(
+    arguments: _Arguments,
+    method: RegistrationMethod,
+    sections: list[Section],
+    *,
+    fresh: bool = False,
+) -> _Ahead | None:
+    """The estimate of a call over *sections*, from the first one; None when its inputs cannot
+    be made."""
+    section = sections[0]
+    try:
+        shape = fixed_image_from(arguments.fixed, section).shape
+    except (RefusedError, *INPUT_FAILURES):
+        return None
+    plan = estimates.planned(
+        type(method).__name__,
+        method,
+        pixels=int(np.prod(shape[:2])),
+        fits=len(sections),
+        at_once=method.parallel_fits,
+    )
+
+    def run(short: RegistrationMethod) -> object:
+        return arguments.registered(section, short)
+
+    try:
+        return _Ahead(plan, estimates.estimated(plan, method, run, fresh=fresh))
+    except RefusedError:
+        return _Ahead(plan, None)
 
 
 @plain_numbers
 def register(
-    sections: Any,
-    method: RegistrationMethod | Any,
+    sections: Section | Sequence[Section],
+    method: RegistrationMethod,
     *,
-    fixed: Any = "preprocessed",
-    moving: Any = "nissl",
-    preprocess: Sequence[Preprocess] = (),
-    initial_transform: Any = None,
-    fixed_mask: Any = None,
-    moving_mask: Any = None,
-    metric: Any = None,
-    regularizer: Any = None,
+    fixed: FixedGiven = "preprocessed",
+    moving: MovingGiven = "nissl",
+    initial_transform: InitialTransform = None,
+    fixed_mask: Image | np.ndarray | None = None,
+    moving_mask: Image | np.ndarray | None = None,
+    metric: Metric | Sequence[Metric] | None = None,
     weights: Sequence[float] | None = None,
-    taper: Any = None,
-    at: SlicePlane | Mapping[str, SlicePlane] | None = None,
-    at_once: int | None = None,
     damage: bool = True,
 ) -> Registrations:
-    """Register each section (a ``Section`` or a list of them) with *method*, as registrations
-    not written. Every argument holds for every section; a setting of one section's own is a
-    call of its own.
+    """Register each section (a ``Section`` or a list of them) at its own plane with *method*, as
+    registrations not written. Every argument holds for every section; a setting of one
+    section's own is a call of its own.
 
-    - *method*: any object with ``register(fixed, moving, ...)``, a solver of your own included.
-    - *fixed*: a section image's name, a list of names (stacked as channels), an ``Image`` or a
-      fixed image grid array (channels last for several).
+    - *method*: any object with ``register(fixed, moving, ...)`` and ``parallel_fits`` (the fits
+      run together on threads), a solver of your own included.
+    - *fixed*: a section image's name, a list of names (stacked as channels), an ``Image`` in the
+      section's millimetres or a fixed image grid array (channels last for several).
     - *moving*: an atlas image's name, ``annotation``, a volume on the atlas grid (each through
       ``job.atlas.reslice(plane, image=...)``), an array on the plane's native pixels (that
-      reslice's shape, channels last for several) or an ``Image``.
-    - *preprocess*: callables of a
-      :class:`~langslice.core.geometry.registration.RegistrationInputs` returning one, run in
-      order; none by default (:mod:`langslice.engines.stain` holds ``ResampleToSpacing`` and
-      ``EdgeChannel``).
-    - *initial_transform*: None (the section's placement at the plane), a ``Transform``, a
-      registration holding a transform, a fixed image grid-to-native matrix, or ``"current"``
-      (placement and deformation, which ``ResampleToSpacing`` reads exactly).
+      reslice's shape, channels last for several) or an ``Image`` in atlas micrometres.
+      Anything else a fit should compare (an edge channel, intensities brought to 0..1, a
+      coarser grid) is an image or array you make and give here.
+    - *initial_transform*: None (the section's placement), a ``Transform``, a registration
+      holding a transform (``section.transform_from(matrix)``), or ``"current"`` (placement and
+      deformation).
     - *fixed_mask*: a fixed image grid array (bool, or weights in 0..1) or an ``Image``;
-      *moving_mask*: a bool array on the native plane the section is fitted at
-      (``planes.mask(regions)`` there) or an ``Image``. No mask by default.
+      *moving_mask*: a bool array on the section's native plane (``section.plane.mask(regions)``)
+      or an ``Image``. No mask by default.
     - *damage*: the section's marked damage (``mark_damage``), widened by
-      ``damage_margin_um(section)`` and worked out at the section's plane, is left out of the
-      moving side: the method's moving mask is *moving_mask* (every pixel without one) times 0
-      there. False compares the marked regions too.
-    - *metric*, *regularizer*, *weights*: as the method takes them, *weights* and a *metric*
-      given as a sequence one entry per channel; a channel a preprocessing step adds carries its
-      own.
-    - *taper*: weighs a deformation the method added (:func:`langslice.job.masks.taper`). A
-      restricted fit, ``um = s.spacing_um`` and ``atlas_um = min(s.plane.px_um)``:
-      ``fixed_mask=dilate(region_mask(s, r), 300, um_per_px=um)``,
-      ``moving_mask=dilate(s.plane.mask(r), 300, um_per_px=atlas_um)``,
-      ``taper=taper(dilate(region_mask(s, r), 300, um_per_px=um), 300, um_per_px=um)``.
-    - *at*: the plane to fit at, a ``SlicePlane`` for every section or ``{section id:
-      SlicePlane}``; None (and a section the dict leaves out) fits at the section's own. A
-      registration at another plane holds it (``at_position_mm``, ``at_angles``); trying several
-      planes is a loop of calls.
-    - *at_once*: fits run together on threads (the method's ``parallel_fits``, else one).
+      ``damage_margin_um(section)``, is left out of the moving side: the method's moving mask is
+      *moving_mask* (every pixel without one) times 0 there. False compares the marked regions
+      too.
+    - *metric*, *weights*: as the method takes them, one entry per channel for a sequence.
 
-    A failed section is in ``.failed`` with its refusal, which says why: its inputs
-    cannot be made, a step or the method fails, or its result cannot be stored.
-    An exception a step or the method raises that is not a fit's failure (a bug in a method of
-    your own) is raised as it is.
+    Before the fits, the call says on standard error what it will cost on this computer
+    (:func:`estimate`; ``LANGSLICE_ESTIMATES=off`` stops it). A failed section is in ``.failed``
+    with its refusal, which says why: its inputs cannot be made, the method fails, or its result
+    cannot be stored. An exception the method raises that is not a fit's failure (a bug in a
+    method of your own) is raised as it is.
     """
     _check_method(method)
-    call = _Call(
-        method=method,
-        fixed=fixed,
-        moving=moving,
-        preprocess=tuple(preprocess),
-        initial_transform=initial_transform,
-        fixed_mask=fixed_mask,
-        moving_mask=moving_mask,
-        metric=metric,
-        regularizer=regularizer,
-        weights=weights,
-        taper=taper,
-        damage=damage,
-        at=at,
+    held = sections_of(sections)
+    arguments = _Arguments(
+        fixed, moving, initial_transform, fixed_mask, moving_mask, metric, weights, damage
     )
-    together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
-    ahead = _ahead(call, sections, together) if estimates.switched_on() else None
+    name = type(method).__name__
+    ahead = _ahead(arguments, method, held) if estimates.switched_on() else None
     if ahead is not None and ahead.estimate is not None:
         tell(estimates.said(ahead.estimate))
     begun = time.monotonic()
     facts = None if ahead is None or ahead.estimate is None else ahead.estimate.facts()
-    made = fit_each(sections, call.fit, at_once=together, engine=call.name, facts=facts)
+
+    def fit(section: Section) -> Registration:
+        return arguments.registered(section, method)
+
+    made = fit_each(held, fit, at_once=method.parallel_fits, engine=name, facts=facts)
     if ahead is not None and made and not made.failed:
         elapsed = time.monotonic() - begun
         estimates.observe(ahead.plan, elapsed)
         if ahead.estimate is not None and ahead.plan.fits > 1:
             tell(
-                f"[{call.name}] took {estimates.duration(elapsed)}; "
+                f"[{name}] took {estimates.duration(elapsed)}; "
                 f"estimated {estimates.duration(ahead.estimate.call_s)}"
             )
     return made
 
 
 def estimate(
-    sections: Any,
-    method: RegistrationMethod | Any,
+    sections: Section | Sequence[Section],
+    method: RegistrationMethod,
     *,
-    fixed: Any = "preprocessed",
-    moving: Any = "nissl",
-    preprocess: Sequence[Preprocess] = (),
-    initial_transform: Any = None,
-    fixed_mask: Any = None,
-    moving_mask: Any = None,
-    metric: Any = None,
-    regularizer: Any = None,
+    fixed: FixedGiven = "preprocessed",
+    moving: MovingGiven = "nissl",
+    initial_transform: InitialTransform = None,
+    fixed_mask: Image | np.ndarray | None = None,
+    moving_mask: Image | np.ndarray | None = None,
+    metric: Metric | Sequence[Metric] | None = None,
     weights: Sequence[float] | None = None,
-    taper: Any = None,
-    at: SlicePlane | Mapping[str, SlicePlane] | None = None,
-    at_once: int | None = None,
-    fresh: bool = False,
     damage: bool = True,
+    fresh: bool = False,
 ) -> FitEstimate | None:
     """What :func:`register` with these arguments would cost on this computer, before it runs:
     the time of one fit and of the call, and the RAM and GPU memory a fit adds.
@@ -329,172 +446,8 @@ def estimate(
     section's inputs cannot be made.
     """
     _check_method(method)
-    call = _Call(
-        method=method,
-        fixed=fixed,
-        moving=moving,
-        preprocess=tuple(preprocess),
-        initial_transform=initial_transform,
-        fixed_mask=fixed_mask,
-        moving_mask=moving_mask,
-        metric=metric,
-        regularizer=regularizer,
-        weights=weights,
-        taper=taper,
-        damage=damage,
-        at=at,
+    arguments = _Arguments(
+        fixed, moving, initial_transform, fixed_mask, moving_mask, metric, weights, damage
     )
-    together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
-    ahead = _ahead(call, sections, together, fresh=fresh)
+    ahead = _ahead(arguments, method, sections_of(sections), fresh=fresh)
     return None if ahead is None else ahead.estimate
-
-
-def _check_method(method: Any) -> None:
-    """Refuse a *method* no fit could run, before any fit does: one with no
-    ``register``, or a method's class handed over in place of an instance of it."""
-    if isinstance(method, type):
-        raise RefusedError(
-            f"method is an instance such as {method.__name__}(); {method.__name__} is the class",
-        )
-    if callable(getattr(method, "register", None)):
-        return
-    shown = repr(method) if isinstance(method, (str, int, float)) else type(method).__name__
-    raise RefusedError(
-        "method is an object with register(fixed, moving, ...), such as "
-        "langslice.ElastixAffineRegistration() or langslice.FireantsSyNRegistration(); "
-        f"got {shown}",
-    )
-
-
-@dataclass(frozen=True)
-class _Ahead:
-    """A call's plan for its estimate, and the estimate (None when nothing measured it)."""
-
-    plan: estimates.Planned
-    estimate: FitEstimate | None
-
-
-def _ahead(call: _Call, sections: Any, together: int, *, fresh: bool = False) -> _Ahead | None:
-    """The estimate of *call* over *sections*, from the first one; None when its inputs cannot
-    be made."""
-    work = sections_of(sections)
-    section = work[0]
-    try:
-        shape = fixed_image_from(call.fixed, section).shape
-    except (RefusedError, *INPUT_FAILURES):
-        return None
-    plan = estimates.planned(
-        call.name, call.method, pixels=int(np.prod(shape[:2])), fits=len(work), at_once=together
-    )
-
-    def run(short: Any) -> object:
-        return call.registered(section, short)
-
-    try:
-        return _Ahead(plan, estimates.estimated(plan, call.method, run, fresh=fresh))
-    except RefusedError:
-        return _Ahead(plan, None)
-
-
-@dataclass(frozen=True)
-class _Call:
-    """One :func:`register` call's arguments, and a section's fit from them."""
-
-    method: Any
-    fixed: Any
-    moving: Any
-    preprocess: tuple[Preprocess, ...]
-    initial_transform: Any
-    fixed_mask: Any
-    moving_mask: Any
-    metric: Any
-    regularizer: Any
-    weights: Sequence[float] | None
-    taper: Any
-    damage: bool
-    at: SlicePlane | Mapping[str, SlicePlane] | None
-
-    @property
-    def name(self) -> str:
-        return str(getattr(self.method, "__name__", type(self.method).__name__))
-
-    def plane(self, section: Section) -> tuple[SlicePlane, SlicePlane | None]:
-        """The plane the section is fitted at, and it again when it is not the section's own."""
-        given = self.at.get(section.id) if isinstance(self.at, Mapping) else self.at
-        if given is None:
-            return section.slice_plane, None
-        if not isinstance(given, SlicePlane):
-            raise RefusedError(
-                "at is a SlicePlane, or a dict of them by section id "
-                f"(langslice.SlicePlane(position_mm, pitch_deg, yaw_deg)); got {given!r}",
-            )
-        return given, given
-
-    def fit(self, section: Section) -> Registration:
-        return self.registered(section)
-
-    def registered(self, section: Section, fitting: Any = None) -> Registration:
-        """The section's registration at its plane, by *fitting* (default: the call's method)."""
-        plane, explicit = self.plane(section)
-        reach = section.reach
-        digest = digest_now(reach, reach.records.get(section.id))
-        fitting = self.method if fitting is None else fitting
-        label = f"{type(fitting).__name__} of {section.id}"
-        try:
-            moving_image = moving_image_from(self.moving, section, plane)
-            moving_mask = _moving_mask(self.moving_mask)
-            if self.damage:
-                moving_mask = _damage_left_out(moving_mask, section, plane, moving_image)
-            inputs = RegistrationInputs(
-                fixed=fixed_image_from(self.fixed, section),
-                moving=moving_image,
-                initial_transform=_initial(self.initial_transform, section, plane),
-                fixed_mask=_fixed_mask(self.fixed_mask, section),
-                moving_mask=moving_mask,
-                labels=atlas_of(section).reslice(plane, "annotation") if self.preprocess else None,
-                weights=None if self.weights is None else tuple(self.weights),
-                metric=None if _single(self.metric) else tuple(self.metric),
-            )
-        except INPUT_FAILURES as exc:
-            raise RefusedError(
-                f"{section.id}: the registration's inputs could not be made "
-                f"({type(exc).__name__}: {exc}); check that fixed, moving and the masks are "
-                "images this section and the atlas have, one size per side",
-            ) from exc
-        try:
-            for step in self.preprocess:
-                inputs = step(inputs)
-            result = fitting.register(
-                inputs.fixed,
-                inputs.moving,
-                initial_transform=inputs.initial_transform,
-                fixed_mask=inputs.fixed_mask,
-                moving_mask=inputs.moving_mask,
-                metric=_metrics(self.metric if _single(self.metric) else None, inputs),
-                regularizer=self.regularizer,
-                weights=inputs.weights,
-            )
-        except FIT_FAILURES as exc:
-            raise RefusedError(f"{section.id}: the {label} failed: {_failure(exc)}") from exc
-        transform = result.transform if isinstance(result, RegistrationResult) else result
-        if not isinstance(transform, Transform):
-            raise RefusedError(
-                f"{section.id}: the {label}'s result did not become a registration (its transform "
-                f"is a {type(transform).__name__}); a method returns a RegistrationResult whose "
-                "transform maps the section's millimetres to the atlas's micrometres",
-            )
-        if inputs.moving_initial_transform is not None:
-            whole = _after(inputs.moving_initial_transform, transform)
-            result = (
-                replace(result, transform=whole)
-                if isinstance(result, RegistrationResult)
-                else whole
-            )
-        try:
-            return section.registration_from(result, explicit, digest=digest, taper=self.taper)
-        except ValueError as exc:
-            raise RefusedError(
-                f"{section.id}: the {label}'s result did not become a registration "
-                f"({type(exc).__name__}: {exc}); a method returns a RegistrationResult whose "
-                "transform maps the section's millimetres to the atlas's micrometres",
-            ) from exc

@@ -215,7 +215,7 @@ def test_fits_run_together_keep_their_order() -> None:
     import threading
     import time
 
-    from langslice.engines.candidates import fit_each
+    from langslice.engines.registration import fit_each
 
     with slab_job(positions=POSITIONS) as job:
         sections = job.sections
@@ -233,8 +233,8 @@ def test_fits_run_together_keep_their_order() -> None:
                 raise RefusedError("this one fails")
             return section.placed_at(0.1)
 
-        together = fit_each(sections, fit, at_once=4)
-        alone = fit_each(sections, fit)
+        together = fit_each(sections, fit, at_once=4, engine="test")
+        alone = fit_each(sections, fit, engine="test")
         assert most[0] > 1
         assert [(p.id, p.position_mm) for p in together] == [(p.id, p.position_mm) for p in alone]
         assert [f.section for f in together.failed] == [SECOND]

@@ -71,7 +71,7 @@ def _answers(
 ) -> Any:
     def run(mode: str, matches: int, device: str, pair: Any) -> engine.EngineAnswer:
         seen.append(pair)
-        return engine.EngineAnswer(
+        return engine.WarpFit(
             pairs=matches,
             matrix=np.eye(3)[:2],
             residual=np.zeros((*pair.target.shape[:2], 2), np.float32),

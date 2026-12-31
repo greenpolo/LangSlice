@@ -73,18 +73,14 @@ def centre_and_spread(mask):
 scale = atlas_spread / piece_spread
 offset = atlas_at - scale * piece_at
 start = section.transform_from(np.hstack([scale * np.eye(2), offset[:, None]]))
-prepared = (langslice.ResampleToSpacing(), langslice.EdgeChannel())
 fitted = langslice.register(
     [section],
     langslice.ElastixAffineRegistration(transform="similarity"),
-    preprocess=prepared,
     fixed_mask=loose,
     moving_mask=langslice.dilate(target, 300, um_per_px=min(plane.px_um)),
     initial_transform=start,
 )
-warped = langslice.register(
-    [section], langslice.FireantsSyNRegistration(), preprocess=prepared, fixed_mask=body
-)
+warped = langslice.register([section], langslice.FireantsSyNRegistration(), fixed_mask=body)
 joined = section.pieces_deformation(
     [(body, warped[0].map), (loose, fitted[0].matrix)],
     note="the cerebellum fitted on its own",

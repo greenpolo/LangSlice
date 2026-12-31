@@ -124,7 +124,9 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
         width, height = section.fixed_size
         left_half = np.zeros((height, width), bool)
         left_half[:, : width // 2] = True
-        weights = _fixed_mask(left_half, section)
+        held = _fixed_mask(left_half, section)
+        assert held is not None
+        weights = np.asarray(held.array)
         assert (
             weights[height // 2, width // 4] == 1.0 and weights[height // 2, 3 * width // 4] == 0.0
         )
@@ -132,9 +134,11 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
         rows, cols = section.plane.grid_shape
         middle = np.zeros((rows, cols), bool)
         middle[rows // 2, cols // 2] = True
-        assert _moving_mask(middle) is middle and _moving_mask(None) is None
+        moving = _moving_mask(middle, section)
+        assert moving is not None and np.array_equal(np.asarray(moving.array) > 0, middle)
+        assert _moving_mask(None, section) is None
         with pytest.raises(RefusedError, match="moving_mask is a bool array"):
-            _moving_mask([[True]])
+            _moving_mask(np.ones((1, 1), bool), section)
 
 
 def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissue_pixel() -> None:
