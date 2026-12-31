@@ -43,7 +43,6 @@ class ImageSettings:
 
     atlas: str
     plane: Plane
-    supplied_pixel_size: object
     stack_pixel_size_um: float | None
     file_pixel_sizes_um: Mapping[str, float]
     channel_names: tuple[str, ...] | None

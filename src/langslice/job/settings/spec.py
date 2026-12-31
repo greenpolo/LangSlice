@@ -465,8 +465,7 @@ class JobSpec(Strict):
     def image_settings(self) -> ImageSettings:
         """Return the settings of this job the core reads (:class:`ImageSettings`)."""
         inputs: dict[str, object] = self.inputs
-        supplied = inputs.get("pixel_size_um")
-        stack_um, file_um = supplied_pixel_sizes(supplied)
+        stack_um, file_um = supplied_pixel_sizes(inputs.get("pixel_size_um"))
         names = inputs.get("channel_names")
         channel_names = None
         if isinstance(names, list):
@@ -475,7 +474,6 @@ class JobSpec(Strict):
         return ImageSettings(
             atlas=self.atlas,
             plane=as_plane(self.plane),
-            supplied_pixel_size=supplied,
             stack_pixel_size_um=stack_um,
             file_pixel_sizes_um=file_um,
             channel_names=channel_names,

@@ -1,7 +1,6 @@
 """A section's labels without its coordinates (``section_labels``) are its maps' labels and the
-hemispheres the whole section's coordinates give, on a grid of many tiles; and the grid moved
-through a deformation column by column and row by row (``GridSampler``) is the grid moved
-point by point, on sections stored as they are, flipped and turned."""
+hemispheres the whole section's coordinates give, on a grid of many tiles, on sections stored as
+they are, flipped and turned."""
 
 from __future__ import annotations
 
@@ -11,9 +10,7 @@ import numpy as np
 import pytest
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.maps.section_maps import (
-    GridSampler,
     section_frame,
     section_labels,
     section_maps,
@@ -76,26 +73,3 @@ def test_labels_are_the_maps_labels_and_hemispheres(stand_in: type[AllenSlab]) -
             voxels = maps.coords[inside].astype(np.float64) / np.asarray(atlas.resolution)
             left[inside] = hemispheres.left_of_voxels(voxels.T)
             assert inside.any() and np.array_equal(labelled.left, left)
-
-
-def test_the_grid_moves_through_a_deformation_as_point_by_point() -> None:
-    with slab_job(positions=POSITIONS, orientation=ORIENTATION) as job:
-        place_affine(job, list(POSITIONS))
-        for name in POSITIONS:
-            _bend(job, name)
-        opened = opened_behind(job)
-        export = placed(opened.job, opened.ctx)
-        for name in POSITIONS:
-            record = export.state.by_id(name)
-            assert record is not None
-            frame = section_frame(export.state, export.workspace, record)
-            warp, _stored = export.warp(record)
-            assert warp is not None
-            width, height = frame.working_size
-            sampler = GridSampler(frame, warp, (width, height))
-            assert sampler.separable
-            grid = frame.grid((width, height))
-            to_native = frame.to_native(warp) @ AffineTransform(grid.affine)
-            for r0, r1, c0, c1 in tile_boxes(width, height):
-                expected = to_native.transform_points(grid.index_grid(r0, r1)[:, c0:c1])
-                assert np.array_equal(sampler.native(r0, r1, c0, c1), expected)

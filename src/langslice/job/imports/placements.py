@@ -455,7 +455,9 @@ def registration_inputs(
 
     held = source if isinstance(source, RegistrationFile) else read_registration(source)
     result = import_placements(held, workspace)
-    host_size = bool(workspace.settings.supplied_pixel_size)
+    host_size = workspace.settings.stack_pixel_size_um is not None or bool(
+        workspace.settings.file_pixel_sizes_um
+    )
     pixel_size: float | None = None
     overridden: list[str] = []
     if (
@@ -468,7 +470,6 @@ def registration_inputs(
         if overridden:
             fixed = replace(
                 workspace.settings,
-                supplied_pixel_size=pixel_size,
                 stack_pixel_size_um=pixel_size,
                 file_pixel_sizes_um={},
             )
