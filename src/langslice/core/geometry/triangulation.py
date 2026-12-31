@@ -47,14 +47,12 @@ class PiecewiseAffine:
             or not np.isfinite(self.target).all()
         ):
             raise ValueError("Mesh vertices must be finite corresponding x,y pairs")
-        _, first, inverse = np.unique(self.source, axis=0, return_index=True, return_inverse=True)
-        if len(first) != len(self.source):
-            groups: dict[int, list[int]] = {}
-            for index, group in enumerate(np.ravel(inverse)):
-                groups.setdefault(int(group), []).append(index)
+        _, inverse, counts = np.unique(self.source, axis=0, return_inverse=True, return_counts=True)
+        if (counts > 1).any():
+            owner = np.ravel(inverse)
             raise DegenerateMesh(
                 "Repeated section landmarks have no unique triangulation",
-                [members for members in groups.values() if len(members) > 1],
+                [np.flatnonzero(owner == g).tolist() for g in np.flatnonzero(counts > 1)],
                 repeated=True,
             )
         self.delaunay = Delaunay(self.source) if simplices is None else None
