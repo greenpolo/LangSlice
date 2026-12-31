@@ -1,0 +1,55 @@
+{
+  "attributes": {
+    "ome": {
+      "version": "0.6",
+      "multiscales": [
+        {
+          "name": "footprint",
+          "type": "none",
+          "metadata": {
+            "description": "a single full-resolution level"
+          },
+          "coordinateSystems": [
+            {
+              "name": "section",
+              "axes": [
+                {
+                  "name": "y",
+                  "type": "space",
+                  "unit": "millimeter"
+                },
+                {
+                  "name": "x",
+                  "type": "space",
+                  "unit": "millimeter"
+                }
+              ]
+            }
+          ],
+          "datasets": [
+            {
+              "path": "s0",
+              "coordinateTransformations": [
+                {
+                  "type": "scale",
+                  "scale": [
+                    0.04166666666666667,
+                    0.04166666666666667
+                  ],
+                  "input": {
+                    "path": "s0"
+                  },
+                  "output": {
+                    "name": "section"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "zarr_format": 3,
+  "node_type": "group"
+}

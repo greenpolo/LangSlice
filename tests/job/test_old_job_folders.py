@@ -1,13 +1,24 @@
 """A job folder whose state is the one ``state.json`` of LangSlice 0.3 opens: its first save
 writes ``stack.json`` and the section files beside it and leaves ``state.json`` as it was. A
-state or job file older than 0.3.0 is refused, and the refusal says to start a new job."""
+state or job file older than 0.3.0 is refused, and the refusal says to start a new job.
+
+``tests/data/old_folders`` holds two job folders as LangSlice wrote them, moved here from where
+they were made: ``state_json_v10`` by LangSlice 0.3.0 (its state in ``state.json``) and
+``stack_json_v11`` by the code of 318d3f5 (``stack.json`` and the section files), each on the
+three sections of the Allen slab, placed at cutting angles, two with a transform, one of those
+with a deformation, one flipped and turned and marked damaged. Beside each, ``<folder>.json``
+holds what the code that made it read of each section: position, angles, orientation, damage,
+the linear map and the whole native map (deformation included) on a grid of every ``stride``-th
+pixel."""
 
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 import langslice
@@ -20,9 +31,13 @@ from langslice.job.stack_files import (
     stack_to_json,
     stored_stack,
 )
+from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, state_json
 
 OLD_SECTION = next(iter(POSITIONS))
+OLD_FOLDERS = Path(__file__).resolve().parents[1] / "data" / "old_folders"
+RECORDED = ("state_json_v10", "stack_json_v11")
+MAP_TOLERANCE_PX = 1e-6
 
 
 def make_job(images: Path) -> Path:
@@ -103,3 +118,53 @@ def test_an_older_job_file_is_refused_with_what_to_do(images: Path) -> None:
     )
     with pytest.raises(ValueError, match="older than 0.3.0.*Start a new job"):
         read_job_file(layout)
+
+
+def sections_match(job: Any, expected: dict[str, Any]) -> None:
+    """Every section of *job* is where the code that made the folder read it."""
+    stride = int(expected["stride"])
+    held = expected["sections"]
+    assert [section.id for section in job.sections] == list(held)
+    for section in job.sections:
+        want = held[section.id]
+        assert section.position_mm == pytest.approx(want["position_mm"])
+        assert section.angles == pytest.approx(tuple(want["angles"]))
+        assert (section.flip, section.rotation_deg) == (want["flip"], want["rotation_deg"])
+        assert list(section.damaged_regions) == want["damaged_regions"]
+        assert (section.affine is not None) is want["transform"]
+        assert (section.deformation is not None) is want["deformation"]
+        assert np.allclose(section.fixed_to_moving, want["fixed_to_moving"], atol=1e-9)
+        mapped = np.asarray(section.native_xy())[::stride, ::stride]
+        assert np.abs(mapped - np.asarray(want["native_xy"])).max() < MAP_TOLERANCE_PX
+
+
+@pytest.mark.parametrize("name", RECORDED)
+def test_a_recorded_old_job_folder_opens_with_its_placements_and_deformation(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    expected = read(OLD_FOLDERS / f"{name}.json")
+    images = tmp_path / name
+    shutil.copytree(OLD_FOLDERS / name, images)
+    folder = images / "langslice"
+    old = folder / "state.json"
+    kept = old.read_bytes() if old.is_file() else None
+    atlas = AllenSlab()
+    with langslice.open_job(images, atlas_loader=lambda _name: atlas) as job:
+        sections_match(job, expected)
+        warped = next(section for section in job.sections if section.deformation is not None)
+        assert warped.deformation is not None and warped.deformation.steps
+        assert job.write([job.section(OLD_SECTION).placed_at(0.7)]).ok
+    assert (folder / STACK_FILE).is_file()
+    if kept is not None:
+        assert old.read_bytes() == kept
+    held = expected["sections"]
+    moved = {key: 0.7 if key == OLD_SECTION else held[key]["position_mm"] for key in held}
+    with langslice.open_job(images, atlas_loader=lambda _name: atlas) as again:
+        assert {section.id: section.position_mm for section in again.sections} == pytest.approx(
+            moved
+        )
+        assert [section.deformation is not None for section in again.sections] == [
+            held[key]["deformation"] for key in held
+        ]

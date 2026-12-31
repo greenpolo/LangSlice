@@ -1,0 +1,77 @@
+{
+  "format_version": 11,
+  "id": "s1.png",
+  "index_original": 1,
+  "index_corrected": 1,
+  "flip": false,
+  "rotation_deg": 0,
+  "damaged_regions": [],
+  "damage_note": "",
+  "position_mm": 1.0,
+  "position_source": "written",
+  "transform": {
+    "kind": "script",
+    "params": [
+      0.9961946980917454,
+      -0.06272572394717822,
+      -0.00909090909090909,
+      0.12110061097569343,
+      0.9961946980917454,
+      0.0
+    ],
+    "physical": {
+      "rotation_deg": -5.0,
+      "scale_x": 1.0,
+      "scale_y": 1.0,
+      "translate_x_mm": -0.4659,
+      "translate_y_mm": 0.4643,
+      "shear": 0.0,
+      "pivot": [
+        0.5,
+        0.5
+      ]
+    },
+    "calibration": {
+      "section_um_per_px": 41.6667,
+      "source": "host"
+    },
+    "mirrored": false,
+    "note": "script fit"
+  },
+  "deformation": {
+    "record": "sections/s1/deformable/0c93bf27657277a0ffc963fe",
+    "key": "0c93bf27657277a0ffc963fe8c56533c21aef17e23fd728fcb150eeeada8093d",
+    "linear_key": "a14c380069487e71a54d80f414d6cdc046ca6fc57c699c3372b8eb10b16367d2",
+    "steps": [
+      {
+        "method": "script",
+        "start": "linear",
+        "note": "script warp"
+      }
+    ],
+    "summary": {
+      "displacement_mm": {
+        "max": 0.075,
+        "median": 0.062
+      },
+      "fold_fraction": 0.0
+    },
+    "inverse_source": "fixed-point inversion of the supplied map"
+  },
+  "landmarks": {},
+  "images": {
+    "preprocessed": {
+      "source": {
+        "opening": "plain"
+      },
+      "file": "sections/s1/images/preprocessed.png",
+      "digest": "7b668d3a",
+      "made": "2026-12-31T18:19:40.964223+00:00"
+    }
+  },
+  "caveats": [],
+  "cutting_angles_deg": {
+    "pitch": 2.0,
+    "yaw": -1.0
+  }
+}
