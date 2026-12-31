@@ -1,12 +1,10 @@
-"""In-plane transforms: their calibration and the arithmetic every route shares."""
+"""A section's pixel size on the canvas, measured or mapped from the atlas plane's width."""
 
 from __future__ import annotations
 
-import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.geometry.affine import decompose_affine
 from langslice.core.pictures.borders import atlas_um_per_px
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, canvas_um_per_px
 from langslice.core.stack.section import SectionRecord
@@ -30,23 +28,3 @@ def calibrate(
         ctx.atlas, state.plane, record.position_mm, record.pitch_deg, record.yaw_deg
     ).grid_shape[1]
     return width * atlas_um_per_px(ctx.atlas) / float(section.width), "uncalibrated"
-
-
-def physical_params(
-    matrix: np.ndarray, *, pivot: tuple[float, float], um_per_px: float
-) -> dict[str, float]:
-    """A 2x3 in canvas pixels as rotation, scales and shear (``decompose_affine``) and the
-    shift left once *pivot*'s own displacement is taken out, in millimetres."""
-    values = np.asarray(matrix, dtype=np.float64).reshape(2, 3)
-    linear, offset = values[:, :2], values[:, 2]
-    centre = np.asarray(pivot, dtype=np.float64)
-    shift = offset - centre + linear @ centre
-    parts = decompose_affine(values)
-    return {
-        "rotation_deg": parts.rotation_deg,
-        "scale_x": parts.scale_x,
-        "scale_y": parts.scale_y,
-        "translate_x_mm": round(float(shift[0]) * um_per_px / 1000.0, 4),
-        "translate_y_mm": round(float(shift[1]) * um_per_px / 1000.0, 4),
-        "shear": parts.shear,
-    }

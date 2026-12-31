@@ -14,12 +14,7 @@ from PIL import Image
 
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.geometry.affine import (
-    denormalized_affine,
-    orientation_matrix,
-    resize_long_edge,
-    turned,
-)
+from langslice.core.geometry.affine import orientation_matrix, resize_long_edge, turned
 from langslice.core.geometry.calibration import calibrate
 from langslice.core.geometry.image import Image as Grid
 from langslice.core.geometry.transforms import AffineTransform
@@ -571,8 +566,6 @@ def stored_placement(
 
     transform = section.transform
     kind = "stored" if transform is None else transform.kind or "stored"
-    if transform is not None and transform.params is not None and len(transform.params) == 6:
-        return denormalized_affine(transform.params, rendered.size), kind
     if transform is None or transform.fraction_to_plane_mm is None:
         return np.eye(3)[:2], "identity"
     planes = AtlasPlanes.at(

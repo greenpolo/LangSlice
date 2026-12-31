@@ -71,7 +71,7 @@ def test_supplied_inputs_are_checked_once_and_saved_as_given() -> None:
         "params": [1.0, 0.0, 0.0, 0.0, -1.0, 0.0],
     }
     transforms = spec.inputs.transforms
-    assert transforms is not None and transforms["a.png"].mirrored
+    assert transforms is not None
     older = {"a.png": {**saved["transforms"]["a.png"], "mirrored": True}}
     assert JobSpec.make(".", inputs={"transforms": older}).inputs.transforms == transforms
     assert saved["orientation"] == {"a.png": {"rotation_deg": 90}}

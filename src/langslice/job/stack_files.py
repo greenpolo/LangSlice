@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from langslice.core.jsonable import JsonValue
@@ -75,10 +76,12 @@ def snapshot_stack(path: Path, job_folder: Path) -> Stack:
 class StackFiles:
     """One job folder's state files: remembers each file's content and stamp as last read or
     written, so :meth:`save` writes only what changed and :meth:`refreshed` rereads only when
-    another process wrote. A file of an older format is remembered unwritten."""
+    another process wrote. A file of an older format is remembered unwritten. *anchor* converts
+    six-number transforms in each stack read (:func:`~langslice.core.stack.legacy.anchored`)."""
 
-    def __init__(self, layout: JobLayout) -> None:
+    def __init__(self, layout: JobLayout, anchor: Callable[[Stack], None] | None = None) -> None:
         self.layout = layout
+        self.anchor = anchor
         self._held: dict[Path, JsonValue] = {}
         self.stamps: dict[Path, Stamp] = {}
 
@@ -98,6 +101,8 @@ class StackFiles:
             except ValueError as exc:
                 raise ValueError(f"{old}: {exc}") from exc
         self._held, self.stamps = held, stamps
+        if state is not None and self.anchor is not None:
+            self.anchor(state)
         return state
 
     def _read(self, top: Path, held: dict[Path, JsonValue], stamps: dict[Path, Stamp]) -> Stack:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -17,7 +18,7 @@ from langslice.core.jsonable import to_jsonable
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
-from langslice.core.stack import record_store
+from langslice.core.stack import legacy, record_store
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack, initial_positions
 from langslice.job.folder import recent
@@ -146,7 +147,7 @@ class Job:
             )
         layout = _layout(folder, workspace)
         layout.ensure()
-        files = StackFiles(layout)
+        files = StackFiles(layout, functools.partial(legacy.anchored, workspace=workspace))
         state = files.load() if spec.resume else None
         if state is not None:
             changed = changed_inputs((read_job_file(layout) or {}).get("spec"), spec)
@@ -160,6 +161,7 @@ class Job:
         else:
             state = ingest(spec, workspace)
             apply_host_inputs(state, spec)
+            legacy.anchored(state, workspace)
             check_damaged_regions(state, spec, workspace)
         job = cls(state, spec, layout=layout, files=files, workspace=workspace)
         job.commit()
@@ -179,7 +181,7 @@ class Job:
         """Open an existing job folder as it stands, writing nothing until its first write;
         ``FileNotFoundError`` without state, ``ValueError`` for another format or image folder."""
         layout = _layout(folder, workspace)
-        files = StackFiles(layout)
+        files = StackFiles(layout, functools.partial(legacy.anchored, workspace=workspace))
         state = files.load()
         if state is None:
             raise FileNotFoundError(f"No job state in {layout.folder}")

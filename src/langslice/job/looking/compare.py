@@ -15,6 +15,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.requests import OverlayRequest
 from langslice.core.refusal import RefusedError
+from langslice.core.stack.legacy import anchored
 from langslice.job.stack_files import SNAPSHOT, review_dir, snapshot_json, snapshot_stack
 from langslice.runtime.files import write_json_atomic
 
@@ -76,11 +77,15 @@ def save_snapshot(job: Job) -> Path:
     return path
 
 
-def read_snapshot(path: str | Path, job_folder: Path) -> Stack:
-    """The stack a snapshot file holds; refused when there is no such file or it holds none."""
+def read_snapshot(path: str | Path, job: Job) -> Stack:
+    """The stack a snapshot file holds, its six-number transforms read as anchorings; refused
+    when there is no such file or it holds none."""
     where = Path(path)
     try:
-        return snapshot_stack(where, job_folder)
+        snapshot = snapshot_stack(where, job.layout.folder)
+        if job.workspace is not None:
+            anchored(snapshot, job.workspace)
+        return snapshot
     except FileNotFoundError:
         raise RefusedError(f"No snapshot file {where}.") from None
     except (OSError, ValueError, TypeError) as exc:
@@ -108,7 +113,7 @@ def blind_pairs(
     """Draw each section changed since the snapshot at *snapshot_path* as it stands and as the
     snapshot held it, as ``<section>-A.png`` and ``-B.png`` in a ``pairs-<stamp>`` folder beside
     it, each pair's order drawn from *order*. Writes nothing to the job."""
-    snapshot = read_snapshot(snapshot_path, job.layout.folder)
+    snapshot = read_snapshot(snapshot_path, job)
     order = order or random.SystemRandom()
     where = Path(snapshot_path)
     folder = _free(where.parent, where.stem.replace(SNAPSHOT, PAIRS, 1))

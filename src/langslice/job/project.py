@@ -20,6 +20,7 @@ from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices,
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.core.sections.slides import slide_stem
 from langslice.core.space import Plane
+from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.section import WRITTEN
 from langslice.job.converting import converted_from
 from langslice.job.folder.layout import JobLayout, read_job_file
@@ -467,10 +468,14 @@ def nothing_registered(folder: str | os.PathLike[str], brain: str) -> bool:
         given = read_inputs(held).transforms or {}
     except (OSError, ValueError, TypeError, AttributeError):
         return False
+
+    def made(affine: StoredAffine | None) -> tuple[str | None, str | None] | None:
+        return None if affine is None else (affine.kind, affine.note)
+
     return not any(
         section.position_source == WRITTEN
         or section.deformation is not None
-        or (section.transform is not None and section.transform != given.get(section.id))
+        or made(section.transform) not in (None, made(given.get(section.id)))
         for section in state.slices
     )
 

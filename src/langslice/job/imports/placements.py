@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.geometry.affine import orientation_matrix
+from langslice.core.geometry.affine import orientation_matrix, turned
 from langslice.core.maps.imported import (
     ANGLE_EPSILON_DEG,
     RecoveredPlacement,
@@ -21,6 +21,7 @@ from langslice.core.maps.imported import (
 from langslice.core.maps.section_maps import SWAP
 from langslice.core.pictures.borders import atlas_um_per_px
 from langslice.core.space import atlas_facts
+from langslice.core.stack.affine import StoredAffine
 from langslice.job.exports.quint import (
     from_target_grid,
     quicknii_points_to_atlas_um,
@@ -32,7 +33,6 @@ from langslice.job.settings.spec import Inputs, read_inputs
 
 if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
-    from langslice.core.maps.section_maps import RenderSizes
     from langslice.core.workspace import Workspace
 
 IMPORTED_KIND = "imported"
@@ -59,24 +59,20 @@ class ImportedPlacement:
     pixel_size_source: str
     problems: list[str]
 
-    def transform(self) -> dict[str, Any]:
-        """The stored-transform record this placement is supplied as."""
-        return {
-            "kind": IMPORTED_KIND,
-            "params": list(self.placement.params),
-            "physical": self.placement.physical(),
-            "calibration": {
-                "section_um_per_px": self.placement.render_um_per_px,
-                "source": self.pixel_size_source,
-            },
-            "note": f"imported from {self.entry.filename}",
-        }
+    def transform(self) -> StoredAffine:
+        """The stored transform this placement is supplied as."""
+        return StoredAffine(
+            kind=IMPORTED_KIND,
+            fraction_to_plane_mm=self.placement.fraction_to_plane_mm,
+            physical=self.placement.physical,
+            note=f"imported from {self.entry.filename}",
+        )
 
 
 @dataclass(frozen=True)
 class ImportResult:
-    """Every matched section's placement, what did not match or place, and the pixel size the
-    six numbers are relative to: the job's own, else the median the imported maps imply
+    """Every matched section's placement, what did not match or place, and the pixel size its
+    affine parameters are read at: the job's own, else the median the imported maps imply
     (``pixel_size_source`` ``"imported"``), which the job must then be given."""
 
     source: RegistrationFile
@@ -93,7 +89,7 @@ class _Matched:
     section_id: str
     rule: str
     entry: RegistrationEntry
-    sizes: RenderSizes
+    file_size: tuple[int, int]
     matrix: np.ndarray
     problems: list[str]
 
@@ -145,7 +141,6 @@ def import_placements(
     mapping (the image's width onto the atlas plane's, ``"uncalibrated"``). An entry that cannot
     be placed is ``refused``; an ambiguous match raises
     :class:`~langslice.job.imports.readers.AmbiguousMatch`."""
-    from langslice.core.maps.section_maps import render_sizes
     from langslice.core.sections.discovery import section_files
 
     held = source if isinstance(source, RegistrationFile) else read_file(source)
@@ -160,13 +155,13 @@ def import_placements(
         entry = held.entries[index]
         try:
             fractions = _pixel_map(entry, workspace, held.target or None)
-            sizes = render_sizes(workspace, section_id)
+            file_size = workspace.file_size(section_id)
         except (OSError, ValueError) as exc:
             refused[section_id] = str(exc)
             continue
         oriented = registered_on == "oriented"
         turn = turns.get(section_id, (0, False)) if oriented else (0, False)
-        width, height = sizes.file_size
+        width, height = file_size
         shown = (height, width) if int(turn[0]) % 180 == 90 else (width, height)
         problems: list[str] = []
         if entry.size is not None:
@@ -178,9 +173,9 @@ def import_placements(
                 )
         matrix = pixel_map_on(fractions, shown)
         if oriented:
-            turned = orientation_matrix(sizes.file_size, int(turn[0]), bool(turn[1]))
-            matrix = matrix @ SWAP @ turned @ SWAP
-        matched.append(_Matched(section_id, rule, entry, sizes, matrix, problems))
+            on_file = orientation_matrix(file_size, int(turn[0]), bool(turn[1]))
+            matrix = matrix @ SWAP @ on_file @ SWAP
+        matched.append(_Matched(section_id, rule, entry, file_size, matrix, problems))
 
     known = {item.section_id: workspace.calibration(item.section_id) for item in matched}
     implied = [implied_pixel_size_um(item.matrix) for item in matched]
@@ -204,8 +199,8 @@ def import_placements(
             if width_mapped and how == "imported":
                 at = placement.plane
                 cut = AtlasPlanes.at(atlas, plane, at.position_mm, at.pitch_deg, at.yaw_deg)
-                render_um = cut.grid_shape[1] * atlas_um_per_px(atlas) / placement.render_size[0]
-                value = render_um * placement.file_um_per_px / placement.render_um_per_px
+                shown = turned(item.file_size, placement.rotation_deg)
+                value = cut.grid_shape[1] * atlas_um_per_px(atlas) / shown[0]
                 how = "uncalibrated"
                 placement = _placed(item, atlas, plane, value, turns, planes or {})
         except ValueError as exc:
@@ -243,7 +238,7 @@ def _placed(
         item.matrix,
         atlas=atlas,
         plane=plane,
-        sizes=item.sizes,
+        file_size=item.file_size,
         file_um_per_px=um_per_px,
         orientation=turns.get(item.section_id),
         at=planes.get(item.section_id),

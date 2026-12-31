@@ -16,12 +16,7 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from langslice.core.atlas.planes import AtlasPlanes, build_rotation_matrix
-from langslice.core.geometry.affine import (
-    decompose_affine,
-    denormalized_affine,
-    normalized_affine,
-    pixel_fraction_map,
-)
+from langslice.core.geometry.affine import decompose_affine, pixel_fraction_map
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.geometry.triangulation import PiecewiseAffine
 from langslice.core.geometry.warp_fields import compose_forward, compose_inverse
@@ -38,30 +33,6 @@ angles = st.floats(min_value=-179.0, max_value=179.0, allow_nan=False)
 scales = st.floats(min_value=0.2, max_value=5.0, allow_nan=False)
 shears = st.floats(min_value=-1.0, max_value=1.0, allow_nan=False)
 tilts = st.floats(min_value=-20.0, max_value=20.0, allow_nan=False)
-
-
-@given(st.lists(entries, min_size=6, max_size=6), sizes)
-def test_the_six_stored_numbers_and_the_pixel_matrix_are_inverses(
-    numbers: list[float], size: tuple[int, int]
-) -> None:
-    """fec77a33: a stored transform means one map at every render size."""
-    again = normalized_affine(denormalized_affine(numbers, size), size)
-    assert np.allclose(again, numbers, rtol=1e-9, atol=1e-9)
-
-
-@given(st.lists(entries, min_size=6, max_size=6), sizes, st.tuples(entries, entries))
-def test_the_six_stored_numbers_act_on_fractions_of_the_frame(
-    numbers: list[float], size: tuple[int, int], pixel: tuple[float, float]
-) -> None:
-    """fec77a33: the six numbers are a map of fractions of the frame, so the
-    pixel matrix takes a pixel to the pixel that the fractions' map takes its
-    fraction to."""
-    frame = np.array(size, dtype=float)
-    fractions = np.array(numbers).reshape(2, 3)
-    pixel_matrix = denormalized_affine(numbers, size)
-    there = pixel_matrix @ np.array([*pixel, 1.0])
-    expected = frame * (fractions @ np.array([*(np.array(pixel) / frame), 1.0]))
-    assert np.allclose(there, expected, rtol=1e-9, atol=1e-9)
 
 
 @given(angles, scales, scales, shears, st.booleans())
