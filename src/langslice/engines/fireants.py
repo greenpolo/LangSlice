@@ -438,7 +438,7 @@ def _run_warp(
                 release_cached_gpu_memory()
             return forward_mm, inverse_mm
 
-    (forward_mm, inverse_mm), retries = retried_on_oom(on_gpu(device), fit_once)
+    (forward_mm, inverse_mm), retries = retried_on_oom(fit_once, gpu=on_gpu(device))
     options: dict[str, Any] = {
         "loss_terms": [[_named(one), weight] for one, weight in terms],
         "scales": scales,

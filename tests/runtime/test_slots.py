@@ -146,15 +146,17 @@ def test_a_gpu_turn_waits_for_memory_while_another_process_holds_one(
     other.release()
 
 
-def test_a_fit_takes_its_share_or_what_the_card_has_free(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_room_on_the_gpu_is_what_the_card_has_free_less_the_spare(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import sys
 
     free = [12.0]
     monkeypatch.setitem(sys.modules, "torch", fake_cuda(free))
-    assert slots.fit_bytes("cuda") == int(slots.GIB_PER_GPU_FIT * machine.GIB)
-    free[0] = 1.0
-    assert slots.fit_bytes("cuda") == int((1.0 - slots.GPU_MEMORY.spare_gib) * machine.GIB)
-    assert slots.fit_bytes("cpu") == int(slots.GIB_PER_GPU_FIT * machine.GIB)
+    assert slots.gpu_room("cuda") == int((12.0 - slots.GPU_MEMORY.spare_gib) * machine.GIB)
+    free[0] = 0.25
+    assert slots.gpu_room("cuda") == 0
+    assert slots.gpu_room("cpu") is None
 
 
 def test_a_gpu_slot_is_a_fit_and_what_its_process_holds(monkeypatch: pytest.MonkeyPatch) -> None:

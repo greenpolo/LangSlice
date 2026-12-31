@@ -82,7 +82,7 @@ def _matcher(device: torch.device) -> Generator[Matcher, None, None]:
     on_gpu = device.type == GPU_DEVICE
     with _MATCHING, gpu_turn(str(device)):
         try:
-            yield retried_on_oom(on_gpu, lambda: executor.kept(("roma", str(device)), build))[0]
+            yield retried_on_oom(lambda: executor.kept(("roma", str(device)), build), gpu=on_gpu)[0]
         finally:
             if on_gpu:
                 release_cached_gpu_memory()
@@ -107,7 +107,9 @@ def match_pair(
     device = torch_device(device_name)
     with _matcher(device) as model:
         match = functools.partial(ranked_matches, model, device, pair.target, pair.source)
-        (atlas_grid, section_grid, certainty), _ = retried_on_oom(device.type == GPU_DEVICE, match)
+        (atlas_grid, section_grid, certainty), _ = retried_on_oom(
+            match, gpu=device.type == GPU_DEVICE
+        )
     kept = choose_pairs(pair, atlas_grid, section_grid, grid_maps(pair)[1], top_k=top_k)
     return atlas_grid[kept], section_grid[kept], certainty[kept]
 
