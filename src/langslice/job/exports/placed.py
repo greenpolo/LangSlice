@@ -44,7 +44,7 @@ class Skipped:
 
 @dataclass(frozen=True)
 class ErrorUm:
-    """A warp's spline against the deformation, in micrometres: median, 99th percentile, most."""
+    """A warp's spline against the deformation in micrometres: median, 99th percentile, most."""
 
     median: float
     p99: float
@@ -53,11 +53,7 @@ class ErrorUm:
     @classmethod
     def of_mm(cls, median_mm: float, p99_mm: float, max_mm: float) -> ErrorUm:
         """The error measured in millimetres, rounded to hundredths of a micrometre."""
-        return cls(
-            round(median_mm * UM_PER_MM, 2),
-            round(p99_mm * UM_PER_MM, 2),
-            round(max_mm * UM_PER_MM, 2),
-        )
+        return cls(*(round(mm * UM_PER_MM, 2) for mm in (median_mm, p99_mm, max_mm)))
 
 
 @dataclass(frozen=True)
@@ -71,8 +67,8 @@ class AbbaFacts:
 
 @dataclass(frozen=True)
 class QuPathFacts:
-    """The projects written to, the atlas as ABBA names it, the sections left without a
-    transform file, and each warp's error."""
+    """The projects written to, ABBA's atlas name, the sections without a transform file, and
+    each warp's error."""
 
     projects: list[Path]
     atlas: str
@@ -189,13 +185,12 @@ def nothing_placed(skipped: Sequence[Skipped] = ()) -> RefusedError:
 def placed_records(
     stack: Placed, sections: Sequence[str] = (), *, refuse: bool = True
 ) -> tuple[list[SectionRecord], list[Skipped]]:
-    """The placed sections among *sections* (every one when empty), in stack order, and the
-    rest with why; with *refuse*, refused when none is placed."""
-    chosen = set(sections)
+    """The placed sections among *sections* (every one when empty) in stack order and the rest
+    with why; with *refuse*, refused when none is placed."""
     records: list[SectionRecord] = []
     skipped: list[Skipped] = []
     for record in stack.state.in_order():
-        if chosen and record.id not in chosen:
+        if sections and record.id not in sections:
             continue
         problem = placement_problem(stack.state, record)
         if problem is None:
@@ -208,13 +203,12 @@ def placed_records(
 
 
 def sections_cost(section_bytes: int) -> executor.Cost:
-    """The cores each section holds when the largest holds *section_bytes*: all the cores,
-    shared by as many sections as fit in :data:`SECTIONS_MEMORY_FRACTION` of the free memory."""
+    """The cores each section holds when the largest holds *section_bytes*: all the cores, shared
+    by as many sections as fit in :data:`SECTIONS_MEMORY_FRACTION` of the free memory."""
     free_gib = free_memory_gib()
     if section_bytes <= 0 or free_gib is None:
         return executor.ONE_CORE
-    allowed = free_gib * GIB * SECTIONS_MEMORY_FRACTION
-    at_once = max(1, int(allowed // section_bytes))
+    at_once = max(1, int(free_gib * GIB * SECTIONS_MEMORY_FRACTION // section_bytes))
     return executor.Cost(cpu=max(1, math.ceil(cpu_cores() / at_once)))
 
 
@@ -223,14 +217,12 @@ def each_section(
     records: Sequence[SectionRecord],
     work: Callable[[SectionRecord], _T],
     cost: executor.Cost = executor.ONE_CORE,
-) -> list[_T | Skipped]:
-    """*work* on each of *records* on the machine's cores, in order: what it made, or the
-    section skipped with the ``OSError``, ``ValueError`` or refusal it raised; ``stack.progress``
-    hears each end."""
-    total = len(records)
+) -> tuple[list[tuple[SectionRecord, _T]], list[Skipped]]:
+    """*work* on each of *records* on the machine's cores: the sections done with what each made,
+    and those that raised ``OSError``, ``ValueError`` or a refusal; the progress hears each."""
     lock = threading.Lock()
     finished = [0]
-    stack.progress(0, total)
+    stack.progress(0, len(records))
 
     def one(record: SectionRecord) -> _T | Skipped:
         try:
@@ -240,9 +232,9 @@ def each_section(
         finally:
             with lock:
                 finished[0] += 1
-                stack.progress(finished[0], total)
+                stack.progress(finished[0], len(records))
 
-    return executor.map(one, records, cost=cost)
+    return split(records, executor.map(one, records, cost=cost))
 
 
 def split(

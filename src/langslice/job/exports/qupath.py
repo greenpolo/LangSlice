@@ -30,7 +30,6 @@ from langslice.job.exports.placed import (
     Written,
     each_section,
     placed_records,
-    split,
 )
 from langslice.job.exports.tps_landmarks import world_landmarks
 from langslice.job.imports.qupath import QUPATH_PROJECT_FILE, uri_path
@@ -325,13 +324,12 @@ def write_qupath(stack: Placed, sections: Sequence[str]) -> Written:
 
     by_id = {target.record.id: target for target in targets}
     cost = outline_cost(stack, [target.record for target in targets])
-    outcomes = each_section(
+    done, failed = each_section(
         stack,
         [target.record for target in targets],
         lambda record: write_entry(by_id[record.id]),
         cost,
     )
-    done, failed = split([target.record for target in targets], outcomes)
     projects = list(dict.fromkeys(target.project for target in targets))
     files: list[Path] = []
     for project in projects:

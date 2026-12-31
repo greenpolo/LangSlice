@@ -30,7 +30,6 @@ from langslice.job.exports.placed import (
     each_section,
     placed_records,
     sections_cost,
-    split,
 )
 from langslice.runtime.files import remove_tree
 
@@ -377,7 +376,7 @@ def write_napari(stack: Placed, sections: Sequence[str]) -> Written:
         return path, write_section(stack, record, path).downsample
 
     cost = sections_cost(max(_section_bytes(stack, record) for record in records))
-    done, failed = split(records, each_section(stack, records, write, cost))
+    done, failed = each_section(stack, records, write, cost)
     downsample = {record.id: factor for record, (_path, factor) in done if factor > 1}
     message = f"{len(done)} sections"
     if downsample:

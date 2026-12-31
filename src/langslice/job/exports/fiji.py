@@ -25,7 +25,6 @@ from langslice.job.exports.placed import (
     Written,
     each_section,
     placed_records,
-    split,
 )
 from langslice.runtime.files import atomic_file
 
@@ -116,9 +115,7 @@ def write_fiji(stack: Placed, sections: Sequence[str]) -> Written:
         rois = [region_roi(region) for region in outlines.walk()]
         return path, write_roi_set(path, rois), image
 
-    done, failed = split(
-        records, each_section(stack, records, write_set, outline_cost(stack, records))
-    )
+    done, failed = each_section(stack, records, write_set, outline_cost(stack, records))
     paths = [path for _record, (path, _count, _image) in done]
     images = {path: image for _record, (path, _count, image) in done}
     regions = sum(count for _record, (_path, count, _image) in done)
