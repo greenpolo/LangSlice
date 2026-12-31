@@ -150,22 +150,12 @@ def _name(section: SectionName) -> str:
 
 
 class JobHandle:
-    """One open LangSlice job folder: ``job = langslice.open_job(folder)``.
-
-    The job's tools are its methods (``look``, ``status``, ``mark_damage``, ``submit`` ...,
-    ``help(job.look)`` for one); each returns a typed reply whose ``pictures`` are saved
-    :class:`~langslice.job.picture.Picture` s, and a refused call raises
-    :class:`~langslice.core.refusal.RefusedError` (``.message``).
-
-    The job's things, for a method of your own: :attr:`atlas`, :attr:`sections` and
-    :meth:`section`, :attr:`pictures`. A result of your own is a registration a section makes
-    (``job.section(name).transform_from(matrix)``, ``.deformation_from(native_xy)``,
-    ``.placed_at(position_mm)``, or ``langslice.register(section, method)``);
-    ``registration.picture()`` draws it and :meth:`write` writes registrations as one write.
-    :meth:`section_maps` gives a section's atlas coordinates and labels as arrays, :meth:`export`
-    writes the job in another program's format. Every call is logged in ``logs/events.jsonl``.
-    The job folder's ``AGENTS.md`` describes its files; ``help(langslice)`` lists the rest.
-    """
+    """One open job folder, ``job = langslice.open_job(folder)``: its tools are methods
+    (``help(job.look)``), each returning a typed reply whose ``pictures`` are saved, a refusal
+    raising :class:`~langslice.core.refusal.RefusedError`. :attr:`atlas`, :attr:`sections`,
+    :meth:`section` and :attr:`pictures` are its things; a section makes registrations
+    (``.transform_from``, ``.deformation_from``, ``.placed_at``, ``langslice.register``) that
+    :meth:`write` writes. Every call is logged in ``logs/events.jsonl``."""
 
     def __init__(
         self,
@@ -236,7 +226,7 @@ class JobHandle:
         return self._writes.write(registrations, angles=angles)
 
     def writing(self) -> AbstractContextManager[Writes]:
-        """``with job.writing():`` makes the writes inside one save, as the block ends."""
+        """``with job.writing():`` saves the writes inside once, as the block ends."""
         return self._writes.writing()
 
     def _call(
@@ -247,8 +237,7 @@ class JobHandle:
         return tool_call(self.job, self.door, name, ids, arguments)
 
     def _edge(self, resolution: int) -> tuple[int | None, str]:
-        """The long edge *resolution* asks for (0: None, the default) held to the door's
-        largest picture, and the note when it was clamped."""
+        """*resolution* (0: the default) held to the door's largest picture, and the note."""
         if not resolution:
             return None, ""
         try:
@@ -649,16 +638,10 @@ class JobHandle:
             )
 
     def section_maps(self, section: SectionName, *, full_resolution: bool = False) -> SectionMaps:
-        """One section's maps in memory, written nowhere: the arrays ``export_maps`` writes to
-        ``sections/<name>/`` (:class:`langslice.job.exports.maps.SectionMaps`): ``coords``
-        ``(rows, cols, 3)`` float32 atlas micrometres (NaN outside the atlas), ``labels``
-        ``(rows, cols)`` uint32 atlas ids, ``residual`` ``(rows, cols, 2)`` float32
-        ``(d_row, d_col)`` grid pixels (None without a deformation), ``pixel_to_atlas_um`` (3x3
-        on ``[row, col, 1]``: ``coords = pixel_to_atlas_um @ [row + d_row, col + d_col, 1]``),
-        ``grid_size``, ``um_per_px``. The grid is the section's working copy, or with
-        *full_resolution* the image file's own pixels. A section without a placement, or whose
-        deformation cannot be read, raises ``ValueError``; an unknown name,
-        :class:`~langslice.core.refusal.RefusedError`."""
+        """One section's maps as arrays, written nowhere: ``coords`` (rows, cols, 3) atlas um
+        (NaN off the atlas), ``labels`` atlas ids, ``residual`` (d_row, d_col) grid pixels or
+        None, ``pixel_to_atlas_um`` (``coords = M @ [row + d_row, col + d_col, 1]``), on the
+        working copy or, *full_resolution*, the file's pixels. ``ValueError`` when unplaced."""
         from langslice.job.exports.formats import section_maps
 
         return section_maps(
@@ -674,39 +657,13 @@ class JobHandle:
         full_resolution: bool = False,
         compare: Sequence[str] = (),
     ) -> Written:
-        """Write the job in *format*, under ``exports/`` (the per-section maps and
-        ``registration.json`` in the job folder), from the stack as it stands; nothing in the
-        state changes.
-
-        The formats (:data:`langslice.job.exports.formats.FORMATS`):
-
-        - ``abba``: ``exports/<image folder>.abba``, which ABBA 0.25 opens with File > Load
-          State on its Allen CCFv3 atlas (``facts.warp_error_um``: each spline's distance from
-          the deformation).
-        - ``quicknii``, ``visualign``, ``pynutil``: both QUINT files and the section images
-          they name; PyNutil reads ``visualign.json``.
-        - ``dmc_brainmap``: ``exports/dmc_brainmap/<animal>/``, linear only (each deformation is
-          named in ``facts.warps_left_out``).
-        - ``qupath``: each section's atlas regions as ABBA writes them for QuPath's ABBA
-          extension, in the QuPath project its image came from or in
-          ``exports/qupath/project.qpproj``.
-        - ``fiji``: each section's atlas regions as an ImageJ ROI set,
-          ``exports/fiji/<name>.zip``.
-        - ``napari``: each section's image with its atlas regions as a label image,
-          ``exports/napari/<name>.ome.zarr``.
-        - ``viewer``: ``exports/viewer/<job name>.zip`` for the run viewer page (copied beside
-          it as ``index.html``); *compare* names other job folders of the same images, each a
-          layer of borders.
-        - ``maps``: each section's maps in ``sections/<name>/``, on the image files' own pixels
-          with *full_resolution*.
-        - ``registration``: ``registration.json``.
-
-        *sections* (empty: every section) limits the QuPath, Fiji, napari, viewer and maps
-        exports; *progress* is called ``(done, total)`` as they write their sections. Returns
-        the :class:`~langslice.job.exports.placed.Written`: the file to open (``path``), every
-        file, the sections written and skipped with why, and the format's ``facts``. An unknown
-        format or section raises :class:`~langslice.core.refusal.RefusedError`.
-        """
+        """Write the job in *format* under ``exports/`` from the stack as it stands: ``abba``
+        (ABBA 0.25, File > Load State), ``quicknii``, ``visualign``, ``pynutil``,
+        ``dmc_brainmap`` (linear only), ``qupath`` (ABBA's regions, in the image's QuPath
+        project), ``fiji`` (ROI sets), ``napari`` (label images), ``viewer`` (*compare*: other
+        job folders of the same images), ``maps`` (``sections/<name>/``) or ``registration``.
+        *sections* (empty: all) limits the per-section formats; *progress* gets ``(done,
+        total)``. Returns the ``Written``: ``path`` to open, files, sections skipped and why."""
         from langslice.job.exports.formats import export
         from langslice.job.exports.placed import quiet
 
@@ -721,8 +678,7 @@ class JobHandle:
         )
 
     def close(self) -> None:
-        """Close the handle (a ``with`` block does). Every write and picture is on disk when its
-        call returns, and the job stays usable."""
+        """Nothing to release: every write is on disk when its call returns."""
 
     def __enter__(self) -> JobHandle:
         return self
@@ -810,7 +766,10 @@ def open_job(
 ) -> JobHandle:
     """Open the job in *folder* (the job folder, or the image folder beside it). Create one
     with :func:`create_job`. *atlas_loader* replaces BrainGlobe's (tests, offline hosts)."""
-    handle = open_folder(folder, atlas_loader=atlas_loader, emit=emit)
+    return _scripted(open_folder(folder, atlas_loader=atlas_loader, emit=emit))
+
+
+def _scripted(handle: JobHandle) -> JobHandle:
     tell_crashes()
     log_script_start(handle.job.layout)
     return handle
@@ -871,7 +830,4 @@ def create_job(
     imported: dict[str, Any] | None = None
     if registration is not None:
         spec, imported = with_registration(spec, registration, atlas_loader=atlas_loader, emit=emit)
-    handle = create(spec, atlas_loader=atlas_loader, emit=emit, imported=imported)
-    tell_crashes()
-    log_script_start(handle.job.layout)
-    return handle
+    return _scripted(create(spec, atlas_loader=atlas_loader, emit=emit, imported=imported))
