@@ -211,7 +211,7 @@ def place(job: Any, places: list[float], cut: tuple[float, float], turned: list[
 
 def stored_params(section: Any, params: Any, plane: Any) -> Registration:
     """The six numbers *params* at *plane* as a registration of *section*, not written."""
-    record = section.reach.records.get(section.id)
+    record = section.reach.record(section.id)
     return params_registration(
         section.reach,
         record,

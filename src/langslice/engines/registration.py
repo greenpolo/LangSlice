@@ -179,9 +179,7 @@ def _moving_mask(value: object, section: Section, damage: bool) -> Image | None:
     from langslice.job.atlas import Atlas
     from langslice.job.masks import damage_margin_um, damage_mask
 
-    native = Atlas(section.reach.run, section.reach.records).reslice(
-        section.slice_plane, "annotation"
-    )
+    native = Atlas(section.reach).reslice(section.slice_plane, "annotation")
     mask: Image | None
     if value is None or isinstance(value, Image):
         mask = value
@@ -256,7 +254,7 @@ def register(
 
     def fitted(section: Section, using: RegistrationMethod) -> Registration:
         reach = section.reach
-        digest = digest_now(reach, reach.records.get(section.id))
+        digest = digest_now(reach, reach.record(section.id))
         label = f"{section.id}: the {type(using).__name__} of {section.id}"
         try:
             fixed_image = fixed_image_from(fixed, section)

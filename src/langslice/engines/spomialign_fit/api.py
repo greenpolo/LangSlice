@@ -275,8 +275,8 @@ def spomialign(
         from langslice.job.registration import FitFacts, map_registration
 
         reach = section.reach
-        digest = digest_now(reach, reach.records.get(section.id))
-        labels = Atlas(reach.run, reach.records).reslice(section.slice_plane, "annotation")
+        digest = digest_now(reach, reach.record(section.id))
+        labels = Atlas(reach).reslice(section.slice_plane, "annotation")
         on_current = fit == "warp" and initial_transform == "current" and section.deformation
         applied = np.asarray(section.native_xy(), np.float32) if on_current else None
         pair = _pair(
@@ -298,7 +298,7 @@ def spomialign(
             case engine.WarpFit(pairs=pairs) as warp:
                 return map_registration(
                     reach,
-                    reach.records.get(section.id),
+                    reach.record(section.id),
                     _full_map(section, pair, warp),
                     digest=digest,
                     note=f"SPOmiAlign warp, atlas {name}, {pairs} pairs",

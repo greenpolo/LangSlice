@@ -166,7 +166,7 @@ def _placements(
     """DeepSlice's anchorings as placements of *names*, at the file's planes or *planes*."""
     from langslice.job.imports.placements import import_placements
 
-    reach.records.fresh()
+    reach.run.job.sync()
     return import_placements(
         read,
         reach.run.workspace,
@@ -228,7 +228,7 @@ def deepslice(
         for k, section in enumerate(run):
             number = rank.get(section)
             path = Path(folder) / f"{bad_pattern(k)}{f's{number}' if number else ''}.png"
-            record, look = reach.records.get(section), FileColours()
+            record, look = reach.record(section), FileColours()
             render_slice(reach.run.workspace, record, long_edge=long_edge, look=look).save(path)
             images.append((section, path))
         answers: list[Anchored] = executor.run(
@@ -260,7 +260,7 @@ def deepslice(
         for name, plane in planes.items():
             one = reach.section(name).placed_at(plane.position_mm)
             if name in params:
-                record = reach.records.get(name)
+                record = reach.record(name)
                 one = params_registration(
                     reach,
                     record,

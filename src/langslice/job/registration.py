@@ -218,7 +218,7 @@ def _as_registration(held: _Made) -> Registration:
 
 def _matrix(made: _Made) -> np.ndarray:
     held = _as_registration(made)
-    record = held.reach.records.get(held.id)
+    record = held.reach.record(held.id)
     stored = held.transform if isinstance(held, AffineFit) else record.transform
     return placement_matrix(
         held.reach, record, stored, position_mm=held.position_mm, angles=held.angles

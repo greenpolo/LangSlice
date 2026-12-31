@@ -14,13 +14,12 @@ from langslice.core.atlas.regions import RegionSet
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.refusal import RefusedError
 from langslice.core.space import Plane
-from langslice.job.section import Records
+from langslice.job.section import Reach
 
 if TYPE_CHECKING:
     import torch
 
     from langslice.core.atlas.sampler import AtlasSampler
-    from langslice.job.run import Run
 
 Values = float | Sequence[float] | np.ndarray
 
@@ -28,9 +27,9 @@ Values = float | Sequence[float] | np.ndarray
 class Atlas:
     """The atlas the job registers to: ``job.atlas``."""
 
-    def __init__(self, run: Run, records: Records) -> None:
-        self._run = run
-        self._records = records
+    def __init__(self, reach: Reach) -> None:
+        self._run = reach.run
+        self._reach = reach
 
     @property
     def _atlas(self) -> BrainAtlas:
@@ -90,7 +89,7 @@ class Atlas:
             if position_mm is not None:
                 return AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg)
             assert sections is not None
-            records = [self._records.get(getattr(section, "id", section)) for section in sections]
+            records = [self._reach.record(getattr(section, "id", section)) for section in sections]
             return AtlasPlanes.at(
                 atlas,
                 plane,

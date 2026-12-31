@@ -84,7 +84,7 @@ def damage_mask(
     fits leave out ``damage_mask(s, margin_um=damage_margin_um(s))``."""
     held = section.plane if planes is None else planes
     run = section.reach.run
-    record = section.reach.records.get(section.id)
+    record = section.reach.record(section.id)
     try:
         marked = marked_on_plane(run.state, run.workspace, record, held)
     except ValueError as exc:
@@ -222,7 +222,7 @@ def pieces_deformation(
     affine_only = carried if rest_inverse is None else flow.carry(grid)
     return map_registration(
         section.reach,
-        section.reach.records.get(section.id),
+        section.reach.record(section.id),
         carried @ to_native[:2, :2].T + to_native[:2, 2],
         note=note or "per-piece maps",
         inverse_xy=back,
