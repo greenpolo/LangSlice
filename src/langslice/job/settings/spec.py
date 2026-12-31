@@ -128,7 +128,11 @@ class Orientation(Strict):
 
 
 def _affine(value: object) -> object:
-    """Six numbers ``[a, b, tx, c, d, ty]`` as an interactive transform record."""
+    """Six numbers ``[a, b, tx, c, d, ty]`` as an interactive transform record; a record's
+    ``mirrored``, which older hosts wrote and the numbers already say, is left out."""
+    if isinstance(value, Mapping):
+        held = cast("Mapping[str, object]", value)
+        return {key: entry for key, entry in held.items() if key != "mirrored"}
     if not isinstance(value, list | tuple):
         return value
     numbers = [
@@ -138,8 +142,7 @@ def _affine(value: object) -> object:
     ]
     if len(numbers) != AFFINE_NUMBERS or len(cast("Sequence[object]", value)) != AFFINE_NUMBERS:
         raise ValueError("a transform is six finite numbers [a, b, tx, c, d, ty] or a record")
-    a, b, _tx, c, d, _ty = numbers
-    return {"kind": "interactive", "params": numbers, "mirrored": a * d - b * c < 0}
+    return {"kind": "interactive", "params": numbers}
 
 
 def _region_entry(value: object) -> object:

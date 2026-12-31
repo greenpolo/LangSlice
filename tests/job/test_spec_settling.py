@@ -64,8 +64,11 @@ def test_supplied_inputs_are_checked_once_and_saved_as_given() -> None:
     assert saved["transforms"]["a.png"] == {
         "kind": "interactive",
         "params": [1.0, 0.0, 0.0, 0.0, -1.0, 0.0],
-        "mirrored": True,
     }
+    transforms = spec.inputs.transforms
+    assert transforms is not None and transforms["a.png"].mirrored
+    older = {"a.png": {**saved["transforms"]["a.png"], "mirrored": True}}
+    assert JobSpec.make(".", inputs={"transforms": older}).inputs.transforms == transforms
     assert saved["orientation"] == {"a.png": {"rotation_deg": 90}}
     assert saved["damaged_regions"] == {"a.png": ["672", "CTX:left"]}
     assert JobSpec.from_dict(spec.to_dict()) == spec
