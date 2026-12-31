@@ -16,7 +16,7 @@ import re
 import shutil
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from langslice.core.refusal import RefusedError
-from langslice.core.sections.reading import WORKING_MIN_EDGE
+from langslice.core.sections.reading import PLAIN_DTYPES, WORKING_MIN_EDGE
 from langslice.runtime.files import scratch_folder
 
 Reader = Literal[
@@ -109,7 +109,7 @@ def is_slide(path: str | Path) -> bool:
         with tifffile.TiffFile(path) as handle:
             (series,) = handle.series
             plain = series.axes in ("YX", "YXS", "CYX")
-            return not (plain and series.dtype in (np.uint8, np.uint16))
+            return not (plain and series.dtype in PLAIN_DTYPES)
     except (OSError, ValueError, tifffile.TiffFileError):
         return True
 
@@ -329,22 +329,13 @@ def section_scenes(scenes: list[Scene]) -> list[Scene]:
     return [scene for scene in scenes if not EXTRA_SCENE.search(scene.name)] or list(scenes)
 
 
-def slide_scenes(path: str | Path) -> list[Scene]:
-    """The sections of the slide *path*, in the file's order."""
-    reader = open_slide(path)
-    try:
-        return section_scenes(reader.scenes)
-    finally:
-        reader.close()
-
-
 def as_stored(rows: np.ndarray) -> np.ndarray:
     """Rows as 8 or 16 bits in the machine's byte order (other samples clipped into 16 bits)."""
     if not rows.dtype.isnative:
         rows = rows.astype(rows.dtype.newbyteorder("="))
     if rows.dtype == np.bool_:
         return rows.astype(np.uint8) * 255
-    if rows.dtype in (np.uint8, np.uint16):
+    if rows.dtype in PLAIN_DTYPES:
         return rows
     return np.clip(rows, 0, 65535).astype(np.uint16)
 
@@ -428,13 +419,11 @@ def write_scene(
     target = out.with_name(f".{out.name}.part")
     try:
         with scratch_folder(".converting-", out.parent) as scratch:
-            half = None
+            half: np.ndarray | None = None
             if len(sizes) > 1:
                 half_w, half_h = sizes[1]
                 shape = (planes, half_h, half_w, 3) if scene.rgb else (planes, half_h, half_w)
-                half = np.lib.format.open_memmap(
-                    Path(scratch) / "level1.npy", mode="w+", dtype=dtype, shape=shape
-                )
+                half = np.memmap(Path(scratch) / "level1", dtype=dtype, mode="w+", shape=shape)
 
             def level_zero() -> Iterator[np.ndarray]:
                 for plane in range(planes):
@@ -466,8 +455,8 @@ def write_scene(
                 else:
                     for _tile in level_zero():
                         pass
-                level = None if half is None else np.asarray(half)
-                for index in range(1, len(sizes)) if level is not None else ():
+                level = np.zeros(0) if half is None else np.asarray(half)
+                for index in range(1, len(sizes)):
                     written = level[0] if scene.rgb else level
                     if index == first_level:
                         subifds = len(sizes) - 1 - index
@@ -476,7 +465,7 @@ def write_scene(
                         tif.write(written, subfiletype=1, **options)
                     if index + 1 < len(sizes):
                         level = np.stack([_halved(np.asarray(plane)) for plane in level])
-            half = level = None
+            half, level = None, np.zeros(0)
         target.replace(out)
     finally:
         target.unlink(missing_ok=True)
@@ -501,7 +490,7 @@ _held_lock = threading.Lock()
 
 
 @contextlib.contextmanager
-def held_slide(original: OriginalScene) -> Iterator[tuple[SlideReader, Scene]]:
+def held_slide(original: OriginalScene) -> Generator[tuple[SlideReader, Scene]]:
     """The open slide of *original* (the :data:`OPEN_SLIDES` read last stay open) and its scene,
     read by one thread at a time; a slide missing or changed is refused, naming its path."""
     try:

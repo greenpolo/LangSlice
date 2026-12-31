@@ -311,10 +311,11 @@ def section_pixels(
         )
         rgb = (np.clip(drawn, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
         return NativePixels(rgb, inside, enlarged)
-    bx0 = max(0, int(math.floor(x[inside].min())) - READ_MARGIN)
-    by0 = max(0, int(math.floor(y[inside].min())) - READ_MARGIN)
-    bx1 = min(width, int(math.ceil(x[inside].max())) + READ_MARGIN + 1)
-    by1 = min(height, int(math.ceil(y[inside].max())) + READ_MARGIN + 1)
+    xs, ys = np.extract(inside, x), np.extract(inside, y)
+    bx0 = max(0, int(math.floor(float(xs.min()))) - READ_MARGIN)
+    by0 = max(0, int(math.floor(float(ys.min()))) - READ_MARGIN)
+    bx1 = min(width, int(math.ceil(float(xs.max()))) + READ_MARGIN + 1)
+    by1 = min(height, int(math.ceil(float(ys.max()))) + READ_MARGIN + 1)
     box = (
         int(math.floor(bx0 * fx)) - 2,
         int(math.floor(by0 * fy)) - 2,

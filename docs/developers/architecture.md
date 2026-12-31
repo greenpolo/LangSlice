@@ -56,7 +56,7 @@ decodes nothing.
 
 A workspace keeps in memory the channel planes it read last
 (`channel_cache`), within a sixteenth of the memory free when one is added
-(`KeptImages`; 16 GB when the system does not say how much is free). The one
+(`PLANES_MEMORY_SHARE`; 16 GB when the system does not say how much is free). The one
 read last is always kept, and a section dropped is read from its file again.
 The window keeps eight.
 

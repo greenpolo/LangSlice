@@ -119,8 +119,12 @@ def drawn(job: Any) -> list[bytes]:
     return [np.asarray(picture.image).tobytes() for picture in looked]
 
 
+def no_memory(_share: float) -> int:
+    return 0
+
+
 def test_pictures_are_the_same_with_the_images_kept_or_dropped_and_drawn_again() -> None:
-    with mock.patch.object(workspace_module, "memory_share_bytes", lambda _share: 0):
+    with mock.patch.object(workspace_module, "memory_share_bytes", no_memory):
         with slab_job(positions=POSITIONS) as job:
             dropped = drawn(job)
     with slab_job(positions=POSITIONS) as job:

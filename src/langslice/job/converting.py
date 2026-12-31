@@ -13,7 +13,7 @@ import contextlib
 import hashlib
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -214,16 +214,12 @@ def full_copy(path: str | os.PathLike[str]) -> Path:
     return out
 
 
-def is_input(path: str | os.PathLike[str]) -> bool:
-    """Whether images are added from *path*: a section image, a slide or a QuPath project."""
-    where = Path(path)
-    if qupath_project_file(where) is not None or slide_format(where) is not None:
-        return True
-    return where.is_file() and where.suffix.lower() in IMAGE_EXTENSIONS
-
-
 def _scene_file(source: str, scene: int) -> str:
     return f"{_UNSAFE.sub('_', slide_stem(source))}_s{scene + 1:02d}{CONVERTED_SUFFIX}"
+
+
+def _image(path: Path) -> bool:
+    return path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
 
 
 def _converts(path: Path) -> bool:
@@ -257,10 +253,11 @@ def _wanted(paths: list[str], skipped: list[Skipped]) -> list[str | Wanted]:
         elif _converts(path):
             out.append(WholeSlide(str(path), path.parent))
         elif path.is_dir():
-            entries = sorted(os.listdir(path), key=natural_key)
-            inside = [str(path / name) for name in entries if is_input(path / name)]
-            out += _wanted([item for item in inside if qupath_project_file(item) is None], skipped)
-        elif path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS:
+            listed = [path / name for name in sorted(os.listdir(path), key=natural_key)]
+            out += _wanted(
+                [str(item) for item in listed if _converts(item) or _image(item)], skipped
+            )
+        elif _image(path):
             out.append(str(path))
     return out
 
@@ -371,7 +368,7 @@ class _Converter:
 
 
 @contextlib.contextmanager
-def _opened(source: str) -> Iterator[SlideReader]:
+def _opened(source: str) -> Generator[SlideReader]:
     reader = open_slide(source)
     try:
         yield reader

@@ -20,7 +20,7 @@ import tifffile
 
 from langslice.core.sections.native import read_original
 from langslice.core.sections.reading import read_pixel_size_um
-from langslice.core.sections.slides import open_slide, section_scenes, slide_scenes
+from langslice.core.sections.slides import open_slide, section_scenes
 from langslice.job.converting import full_copy, original_scene, section_images
 
 pytestmark = pytest.mark.slow
@@ -62,7 +62,11 @@ def _path(slide: Slide) -> Path:
 @pytest.mark.parametrize("slide", SLIDES, ids=lambda slide: Path(slide.file).suffix)
 def test_a_real_slide_lists_its_sections_as_its_scanner_wrote_them(slide: Slide) -> None:
     """The sections, the first one's size, its channel count and names, and its pixel size."""
-    scenes = section_scenes(slide_scenes(_path(slide)))
+    reader = open_slide(_path(slide))
+    try:
+        scenes = section_scenes(reader.scenes)
+    finally:
+        reader.close()
     assert len(scenes) == slide.sections
     first = scenes[0]
     assert first.size == slide.first_size
@@ -127,7 +131,8 @@ def test_a_czi_s_colours_are_red_green_blue() -> None:
         reader.close()
     formats = Reader(path)
     formats.set_scene(1)
-    theirs = np.asarray(formats.get_image_dask_data("YXS", T=0, C=0, Z=0)[1000:1200].compute())
+    rows = slice(1000, 1200)
+    theirs = np.asarray(formats.get_image_dask_data("YXS", T=0, C=0, Z=0, Y=rows))
     same = (ours == theirs[..., :3]).all(axis=-1).mean()
     turned = (ours[..., ::-1] == theirs[..., :3]).all(axis=-1).mean()
     assert same > 0.99 and turned < 0.5

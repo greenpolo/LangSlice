@@ -13,14 +13,7 @@ from PIL import Image
 
 import langslice
 from langslice.core.geometry.image import Image as GridImage
-from langslice.core.sections.cells import (
-    cell_channels,
-    cell_density,
-    density_plane,
-    mask_centroids,
-    match_files,
-    section_cells,
-)
+from langslice.core.sections.cells import cell_channels, cell_density, match_files, section_cells
 from tests.refusals import refused
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 from tests.vendored import recorded
@@ -35,14 +28,8 @@ def section_size(images: Path, name: str) -> tuple[int, int]:
 
 def cell_points(images: Path, name: str, seed: int) -> np.ndarray:
     """Cells spread over the middle of the section, in the file's pixels."""
-    width, height = section_size(images, name)
-    rng = np.random.default_rng(seed)
-    return np.column_stack(
-        [
-            rng.uniform(0.3 * width, 0.7 * width, CELLS_PER_SECTION),
-            rng.uniform(0.3 * height, 0.7 * height, CELLS_PER_SECTION),
-        ]
-    )
+    size = np.array(section_size(images, name), float)
+    return np.random.default_rng(seed).uniform(0.3 * size, 0.7 * size, (CELLS_PER_SECTION, 2))
 
 
 def write_tables(images: Path) -> Path:
@@ -86,27 +73,6 @@ def test_cell_files_are_matched_to_sections_by_their_leading_words() -> None:
     }
     with pytest.raises(ValueError, match="two cell files"):
         match_files(["s0_a.csv", "s0_b.csv"], ["s0.png"])
-
-
-def test_a_label_mask_gives_one_cell_per_label_at_its_centroid() -> None:
-    labels = np.zeros((20, 30), np.uint16)
-    labels[2:5, 3:6] = 7
-    labels[10:12, 20:24] = 9
-    xy, ids = mask_centroids(labels)
-    assert ids.tolist() == [7, 9]
-    np.testing.assert_allclose(xy, [[4.0, 3.0], [21.5, 10.5]])
-
-
-def test_a_density_image_is_brightest_where_the_cells_are() -> None:
-    from langslice.core.sections.cells import FolderCells, SectionCells
-
-    xy = np.array([[50.0, 40.0]] * 5 + [[150.0, 120.0]])
-    cells = SectionCells(FolderCells(channel="n", folder="x"), "s", (), xy, np.arange(6))
-    plane = density_plane(cells, (100, 80), 2.0, 1.0, kernel_um=20.0)
-    assert plane.shape == (80, 100)
-    assert plane[20, 25] == plane.max()
-    assert 0 < plane[60, 75] < plane[20, 25]
-    assert plane[0, 99] == 0
 
 
 @pytest.mark.parametrize("name", ["stalign_rasterize_30um", "stalign_rasterize_15um"])
@@ -170,36 +136,35 @@ def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
         inputs={"cells": entries},
     ) as job:
         ws = job.job.workspace
+        assert ws is not None
         ids = list(POSITIONS)
         channels = {channel.name: channel for channel in ws.settings.cell_channels}
-        xenium = section_cells(ws, channels["xenium"], name, ids)
-        merscope = section_cells(ws, channels["merscope"], name, ids)
-        stacked = section_cells(ws, channels["stack"], name, ids)
-        mask = section_cells(ws, channels["mask"], name, ids)
-    assert xenium is not None and merscope is not None and stacked is not None
-    assert mask is not None
-    np.testing.assert_allclose(xenium.xy_px, xy, atol=1e-6)
-    np.testing.assert_allclose(merscope.xy_px, xy, atol=1e-6)
-    np.testing.assert_allclose(stacked.xy_px, xy[:2], atol=1e-6)
-    np.testing.assert_allclose(mask.xy_px, xy[:5] + 0.25, atol=0.6)
+        read = {key: section_cells(ws, channel, name, ids) for key, channel in channels.items()}
+    expected = {"xenium": (xy, 1e-6), "merscope": (xy, 1e-6), "stack": (xy[:2], 1e-6)}
+    for key, (want, atol) in {**expected, "mask": (xy[:5] + 0.25, 0.6)}.items():
+        cells = read[key]
+        assert cells is not None
+        np.testing.assert_allclose(cells.xy_px, want, atol=atol)
+    mask = read["mask"]
+    assert mask is not None and mask.rows.tolist() == [1, 2, 3, 4, 5]
 
 
-def open_with_cells(images: Path, **settings: object) -> langslice.JobHandle:
+def open_with_cells(images: Path) -> langslice.JobHandle:
     folder = write_tables(images)
     entries = [{"channel": "nuclei", "marker": "DAPI: every nucleus", "folder": str(folder)}]
     return langslice.create_job(
         images,
         positions=POSITIONS,
         pixel_size_um=PIXEL_SIZE_UM,
+        tasks=["transform"],
         inputs={"cells": entries},
-        **settings,
     )
 
 
 def test_a_sections_cell_density_is_a_fixed_image_brightest_where_its_cells_are(
     images: Path,
 ) -> None:
-    with open_with_cells(images, tasks=["transform"]) as job:
+    with open_with_cells(images) as job:
         section = job.section("s0.png")
         density = section.cell_density("nuclei", kernel_um=30.0)
         stain = section.image()
@@ -219,7 +184,7 @@ def test_a_sections_cell_density_is_a_fixed_image_brightest_where_its_cells_are(
 
 @pytest.mark.slow
 def test_a_fit_takes_a_cell_density_and_the_export_places_every_cell(images: Path) -> None:
-    with open_with_cells(images, tasks=["transform"]) as job:
+    with open_with_cells(images) as job:
         fit_affine(job, ["s0.png"])
         density = job.section("s1.png").cell_density("nuclei", kernel_um=30.0)
         fit_affine(job, ["s1.png"], fixed=density)

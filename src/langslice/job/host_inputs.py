@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+from pydantic import TypeAdapter, ValidationError
+
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.damage import (
     checked_entries,
@@ -18,6 +20,8 @@ from langslice.job.settings.spec import JobSpec, read_inputs
 START_FRESH = (
     "start a fresh job instead (`--no-resume` on the command line, resume=False in a spec)"
 )
+
+_OBJECT: TypeAdapter[dict[str, object]] = TypeAdapter(dict[str, object])
 
 
 def host_damaged_ids(spec: JobSpec) -> set[str]:
@@ -108,13 +112,15 @@ class InputsChanged(ValueError):
 def changed_inputs(saved_spec: object, spec: JobSpec) -> list[str]:
     """The ``inputs`` keys whose values differ between the saved spec and *spec* (every key
     the new spec gives, when the saved ones no longer read)."""
-    if not isinstance(saved_spec, dict) or "inputs" not in saved_spec:
+    try:
+        saved = _OBJECT.validate_python(saved_spec)
+    except ValidationError:
         return []
-    saved: dict[str, object] = dict(saved_spec)
-    held = saved.get("inputs")
+    if "inputs" not in saved:
+        return []
     new = spec.inputs.to_json()
     try:
-        old = read_inputs(held if isinstance(held, dict) else {}).to_json()
+        old = read_inputs(_OBJECT.validate_python(saved["inputs"] or {})).to_json()
     except ValueError:
         return sorted(new)
     return sorted(key for key in set(old) | set(new) if old.get(key) != new.get(key))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import math
+import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -60,6 +61,7 @@ class CellDensity:
 DENSITY = CellDensity()
 Matrix = tuple[tuple[float, float, float], ...]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+_ENTRY: TypeAdapter[dict[str, object]] = TypeAdapter(dict[str, object])
 
 
 def _rows(value: object, where: str) -> Matrix:
@@ -94,7 +96,7 @@ class _Cells(BaseModel):
     def _given(cls, value: object) -> object:
         if not isinstance(value, dict):
             return value
-        given: dict[object, object] = dict(value)
+        given = _ENTRY.validate_python(value)
         return {key: held for key, held in given.items() if held is not None and held != {}}
 
     @field_validator("name")
@@ -142,8 +144,7 @@ CellChannel = FilesCells | FolderCells | TableCells
 def _source(value: object) -> str | None:
     if not isinstance(value, dict):
         return None
-    entry: dict[object, object] = dict(value)
-    given = [key for key in ("files", "folder", "table") if entry.get(key)]
+    given = [key for key in ("files", "folder", "table") if value.get(key)]
     return given[0] if len(given) == 1 else None
 
 
@@ -204,22 +205,13 @@ def _tokens(name: str) -> list[str]:
     return [token for token in NAME_SEPARATORS.split(stem.lower()) if token]
 
 
-def _shared(a: list[str], b: list[str]) -> int:
-    count = 0
-    for left, right in zip(a, b, strict=False):
-        if left != right:
-            break
-        count += 1
-    return count
-
-
 def match_files(files: Sequence[str], section_ids: Sequence[str]) -> dict[str, str]:
     """Each section's file of *files*: the one sharing the most leading words with it, and all
     but at most one of the section's own."""
     matched: dict[str, str] = {}
     for name in files:
         words = _tokens(name)
-        scores = {sid: _shared(words, _tokens(sid)) for sid in section_ids}
+        scores = {sid: len(os.path.commonprefix([words, _tokens(sid)])) for sid in section_ids}
         best = max(scores.values(), default=0)
         winners = [sid for sid, score in scores.items() if score == best]
         if best == 0 or len(winners) > 1 or best < max(1, len(_tokens(winners[0])) - 1):
@@ -362,17 +354,21 @@ def channel_files(
     return {sid: where / name for sid, name in match_files(names, section_ids).items()}
 
 
-def _section_rows(channel: CellChannel, table: pd.DataFrame, section_id: str) -> pd.DataFrame:
+def _column(table: pd.DataFrame, name: str) -> np.ndarray:
+    return table.filter(items=[name]).to_numpy()[:, 0]
+
+
+def _picked(channel: CellChannel, table: pd.DataFrame, section_id: str) -> np.ndarray | None:
+    """Which rows of a stack's table are *section_id*'s (None: every row)."""
     if not isinstance(channel, TableCells) or channel.section_column is None:
-        return table
-    column = channel.section_column
-    if column not in table.columns:
-        raise ValueError(f"the table has no column {column!r}")
-    values = table[column].astype(str)
+        return None
+    if channel.section_column not in table.columns:
+        raise ValueError(f"the table has no column {channel.section_column!r}")
+    values = _column(table, channel.section_column).astype(str)
     wanted = channel.sections.get(section_id)
     if wanted is None:
         wanted = match_files(sorted(set(values)), [section_id]).get(section_id)
-    return table.iloc[0:0] if wanted is None else table.loc[values == wanted]
+    return np.zeros(len(values), bool) if wanted is None else values == wanted
 
 
 def section_cells(
@@ -391,35 +387,14 @@ def section_cells(
         width = int(np.squeeze(labels).shape[1])
         points = _to_file_px(ws, channel, section_id, xy, channel.units or "px", width)
         return SectionCells(channel, section_id, (str(path),), points, ids)
-    table = _section_rows(channel, _table(ws, path), section_id)
+    table = _table(ws, path)
+    picked = _picked(channel, table, section_id)
     x, y, units = _columns(channel, list(table.columns))
-    columns = [table[x].to_numpy(np.float64), table[y].to_numpy(np.float64)]
-    xy = np.stack(columns, -1).reshape(-1, 2)
-    keep = np.all(np.isfinite(xy), axis=1)
+    xy = np.stack([_column(table, x), _column(table, y)], -1).astype(np.float64).reshape(-1, 2)
+    keep = np.all(np.isfinite(xy), axis=1) & (True if picked is None else picked)
     rows = np.asarray(table.index.to_numpy(), dtype=np.int64)[keep]
     points = _to_file_px(ws, channel, section_id, xy[keep], units, None)
     return SectionCells(channel, section_id, (str(path),), points, rows)
-
-
-def density_plane(
-    cells: SectionCells,
-    working_size: tuple[int, int],
-    file_px_per_working_px: float,
-    file_um_per_px: float | None,
-    kernel_um: float = DENSITY.blur_um,
-) -> np.ndarray:
-    """The cells' density on the working copy's grid: ``(H, W)`` uint8."""
-    width, height = working_size
-    at = (cells.xy_px + 0.5) / file_px_per_working_px - 0.5
-    sigma = DENSITY.blur_working_px
-    if file_um_per_px is not None:
-        sigma = kernel_um / (file_um_per_px * file_px_per_working_px)
-    blurred = cell_density(at, Image.grid((height, width), np.eye(3)), max(float(sigma), 0.5))
-    held = blurred[blurred > DENSITY.floor]
-    if held.size == 0:
-        return np.zeros((height, width), np.uint8)
-    top = float(np.percentile(held, DENSITY.top_percentile))
-    return np.clip(blurred / max(top, DENSITY.floor) * 255.0, 0, 255).astype(np.uint8)
 
 
 def cell_density(points: np.ndarray, grid: Image, sd: float) -> np.ndarray:
@@ -466,5 +441,15 @@ def cell_plane(
         raise ValueError(
             f"cell channel {name!r} has no file for {section_id}; draw it on a section that has one"
         )
-    size, factor = ws.working_size(section_id)
-    return density_plane(cells, size, factor, ws.calibration(section_id)[0], kernel_um)
+    (width, height), factor = ws.working_size(section_id)
+    file_um_per_px = ws.calibration(section_id)[0]
+    at = (cells.xy_px + 0.5) / factor - 0.5
+    sigma = DENSITY.blur_working_px
+    if file_um_per_px is not None:
+        sigma = kernel_um / (file_um_per_px * factor)
+    blurred = cell_density(at, Image.grid((height, width), np.eye(3)), max(float(sigma), 0.5))
+    held = blurred[blurred > DENSITY.floor]
+    if held.size == 0:
+        return np.zeros((height, width), np.uint8)
+    top = float(np.percentile(held, DENSITY.top_percentile))
+    return np.clip(blurred / max(top, DENSITY.floor) * 255.0, 0, 255).astype(np.uint8)

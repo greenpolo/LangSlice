@@ -88,13 +88,13 @@ def auto_limits(planes: Sequence[np.ndarray]) -> list[tuple[float, float]]:
         return (low, high if high > low else low + 1.0)
 
     fallback = [spread(values) for values in sampled]
-    mean = np.mean(np.stack(sampled), axis=0)
+    mean = np.asarray(np.mean(np.stack(sampled), axis=0), np.float32)
     border = np.concatenate([mean[0], mean[-1], mean[:, 0], mean[:, -1]])
     scanned = mean > 0
     if float(np.median(border)) > float(np.median(mean)) or scanned.sum() < 100:
         return fallback
     values = np.clip(mean[scanned], 0, 255).astype(np.uint8).reshape(-1, 1)
-    threshold, _ = cv2.threshold(values, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    threshold = float(cv2.threshold(values, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0])
     tissue = mean > threshold
     if tissue.sum() < 100 or (~tissue).sum() < 100:
         return fallback

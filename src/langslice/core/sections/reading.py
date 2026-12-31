@@ -22,6 +22,7 @@ WORKING_MAX_EDGE = 3072
 MAX_RENDER_PIXELS = 12_000_000
 RGB_CHANNEL_NAMES = ("red", "green", "blue")
 STRETCH_BAND_VALUES = 1 << 20
+PLAIN_DTYPES = (np.dtype(np.uint8), np.dtype(np.uint16))
 WIDE_MODES = ("I", "I;16", "I;16B", "I;32", "F")
 FRAME_MARGIN = 0.06
 _LENGTH_UM: dict[str, float] = {"nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6}
@@ -87,7 +88,7 @@ class TiffSeries:
     @property
     def plain(self) -> bool:
         """One 8- or 16-bit grey or colour image: its working copy is read from a level."""
-        if self.axes == "CYX" or self.dtype not in (np.uint8, np.uint16):
+        if self.axes == "CYX" or self.dtype not in PLAIN_DTYPES:
             return False
         return self.axes == "YX" or self.shapes[0][-1] in (3, 4)
 
@@ -313,7 +314,7 @@ def working_copy(
         factor = found.size[0] / float(image.width)
         if np.array_equal(planes[0], planes[1]) and np.array_equal(planes[1], planes[2]):
             return WorkingCopy(("gray",), planes[:1], {"gray": _range(page)}, factor)
-        ranges = dict.fromkeys(RGB_CHANNEL_NAMES, _range(page))
+        ranges: dict[str, IntensityRange] = dict.fromkeys(RGB_CHANNEL_NAMES, _range(page))
         return WorkingCopy(RGB_CHANNEL_NAMES, planes, ranges, factor)
     if isinstance(found, TiffSeries) and found.planes_pyramid:
         pages = list(_level_array(path, found.working_level(min_edge)))
