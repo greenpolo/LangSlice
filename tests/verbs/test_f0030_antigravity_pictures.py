@@ -11,7 +11,7 @@ import anyio
 from mcp.types import ImageContent, TextContent
 
 import langslice
-from langslice.mcp.budget import is_antigravity
+from langslice.mcp.server import is_antigravity
 from langslice.mcp.server import Session, build_server
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS

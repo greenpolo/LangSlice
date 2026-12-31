@@ -38,7 +38,6 @@ The files most readers use are the exports (`exports/quicknii.json`,
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
                         door, every agent CLI command, a script_write line per write a script landed,
                         a script's script_start and script_end),
-                        replies/<n>_<verb>.json (each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
                         library.patch (written at submit for an agent with its own copy of the
                         library, the one LANGSLICE_LIBRARY or library_copy.json names: the unified

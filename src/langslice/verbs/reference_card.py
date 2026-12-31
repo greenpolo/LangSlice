@@ -120,7 +120,7 @@ and ends with worked examples of scripts.
 - `job.json`: settings (tasks, atlas, plane).
 - `sections/<name>/`: per section `section.json`, `deformable/<key>/` (the applied
   deformation's record; a replaced one is deleted) and `views/`.
-- `views/`, `views.jsonl` (pictures, their index); `logs/replies/` (each MCP tool's full answer).
+- `views/`, `views.jsonl` (pictures, their index).
 Pictures are derived, never read back: editing one changes no registration.
 
 ## Pictures and coordinates
