@@ -10,10 +10,11 @@ from pathlib import Path
 WRITER = """
 import sys
 from pathlib import Path
+from langslice.job.folder.events import CliCall
 from langslice.job.folder.layout import JobLayout
 layout = JobLayout(Path(sys.argv[1]))
 for index in range(int(sys.argv[3])):
-    layout.log_event("probe", writer=sys.argv[2], index=index, pad="x" * 6000)
+    layout.log(CliCall(tool=sys.argv[2], args=(str(index), "x" * 6000)))
 """
 
 
@@ -27,6 +28,6 @@ def test_concurrent_processes_append_whole_lines(tmp_path: Path) -> None:
     found = (tmp_path / "logs" / "events.jsonl").read_text(encoding="utf-8").splitlines()
     records = [json.loads(line) for line in found]
     assert len(records) == writers * lines
-    assert {(r["writer"], r["index"]) for r in records} == {
-        (str(w), i) for w in range(writers) for i in range(lines)
+    assert {(r["tool"], r["args"][0]) for r in records} == {
+        (str(w), str(i)) for w in range(writers) for i in range(lines)
     }

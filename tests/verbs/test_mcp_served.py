@@ -10,7 +10,7 @@ from pathlib import Path
 import anyio
 
 from langslice.mcp.server import Session, build_server
-from langslice.verbs.tools import SERVED
+from langslice.verbs.events import SERVED
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM
 
@@ -26,7 +26,7 @@ def test_mcp_lists_only_the_looking_tools(images: Path) -> None:
         listed = {tool.name for tool in anyio.run(build.list_tools)}
         assert listed == {"start_job", "show_stack", *SERVED}
         session = next(iter(sessions.values()))
-        assert session.tools.door == "mcp"
+        assert session.handle.door == "mcp"
     finally:
         for held in sessions.values():
             held.close()
@@ -77,13 +77,16 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
     sessions: dict[str, Session] = {}
     build = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
-        with pytest.raises(ToolFailed, match="Error executing tool look: 1 validation error"):
-            anyio.run(build.call_tool, "look", {})
+        missing = json.loads(_text(anyio.run(build.call_tool, "look", {})))
+        assert missing["message"] == "look: mode: Field required. Nothing was done."
         stray = json.loads(_text(anyio.run(build.call_tool, "status", {"bogus": 1})))
-        assert (stray["status"], stray["problems"][0]["unknown"]) == ("error", ["bogus"])
+        assert (stray["status"], stray["message"]) == (
+            "error",
+            "status: bogus: Extra inputs are not permitted. Nothing was done.",
+        )
         nested = {"mode": "atlas", "positions_mm": [0.1], "cutting_angles": {"bogus": 1}}
         refused = json.loads(_text(anyio.run(build.call_tool, "look", nested)))
-        assert refused["problems"][0]["argument"] == "cutting_angles"
+        assert refused["message"].startswith("look: cutting_angles.bogus: ")
         numbered = {"mode": "section", "sections": [0]}
         unnamed = json.loads(_text(anyio.run(build.call_tool, "look", numbered)))
         assert unnamed["status"] == "error" and "filename" in unnamed["message"]
@@ -119,13 +122,13 @@ def test_two_brains_share_one_tool_list_and_the_door_logs_its_calls(
         clamped = json.loads(_text(anyio.run(build.call_tool, "look", sized)))
         assert "is outside 128.." in clamped["resolution_note"]
         anyio.run(build.call_tool, "show_stack", {"page": 1, "brain": images.name})
-        events = (sessions[images.name].job.folder / "logs" / "events.jsonl").read_text(
+        events = (sessions[images.name].handle.job.folder / "logs" / "events.jsonl").read_text(
             encoding="utf-8"
         )
         logged = [json.loads(line) for line in events.splitlines()]
         names = [line["name"] for line in logged if line["kind"] == "tool_end"]
         assert names[:2] == ["start_job", "look"]
-        folder = sessions[images.name].job.folder
+        folder = sessions[images.name].handle.job.folder
         looked = next(
             line for line in logged if line["kind"] == "tool_end" and line["name"] == "look"
         )

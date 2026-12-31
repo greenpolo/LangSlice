@@ -76,7 +76,7 @@ def write_sections(folder: Path) -> None:
 def jobs_on(atlas: Any, home: Path | str) -> Iterator[None]:
     """Every job opened inside opens *atlas* for its atlas name, with *home* as the
     user's home folder, so no test reads the user's own atlases or settings."""
-    import langslice.verbs.jobs as jobs
+    import langslice.verbs.handle as jobs
 
     make_context = jobs.context
 

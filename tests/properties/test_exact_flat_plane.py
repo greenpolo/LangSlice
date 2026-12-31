@@ -29,7 +29,6 @@ from langslice.core.atlas.planes import (
 from langslice.core.geometry.placement import Placement
 from langslice.core.pictures.atlas_plane import atlas_section, brain_mask, template_picture
 from langslice.core.space import PLANES, Plane, shown_transposed
-from langslice.verbs.handle import opened_behind
 from tests.allen_slab import AllenSlab
 from tests.slab_job import POSITIONS, slab_job
 
@@ -234,7 +233,7 @@ def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
     one after the other, in either order, gives each its own picture from the
     job's plane cache, and none is the nearest voxel plane's."""
     with slab_job(tasks=["position", "transform"]) as job:
-        workspace, state = opened_behind(job).ctx, opened_behind(job).job.state
+        workspace, state = job.workspace, job.job.state
         first = [grey(atlas_section(workspace, state, mm)) for mm in OFF_GRID_MM]
         again = [grey(atlas_section(workspace, state, mm)) for mm in reversed(OFF_GRID_MM)][::-1]
         for one, other in zip(first, again, strict=True):

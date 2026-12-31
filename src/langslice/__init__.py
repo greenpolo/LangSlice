@@ -20,8 +20,8 @@ Where everything is:
   registrations it makes: a transform, a deformation or a position of your own,
   not written), ``job.write`` (registrations written as one write) and
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
-  tools, grouped, each a method with the agent tool's
-  name and arguments (``help(job.look)``). The handle's own methods:
+  tools, each a method with the agent tool's name and arguments
+  (``help(job.look)``), answering a typed reply. The handle's own methods:
   ``close``, ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign, DMC-BrainMap, the
   maps, ``registration.json``).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):

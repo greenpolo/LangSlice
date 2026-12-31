@@ -12,13 +12,12 @@ import numpy as np
 
 from langslice.core.sections.renders import render_slice
 from langslice.core.workspace import KEPT_FILES, Workspace
-from langslice.verbs.handle import opened_behind
 from tests.slab_job import slab_job
 
 
 def test_a_new_workspace_reads_the_kept_render_and_a_changed_image_is_drawn_again() -> None:
     with slab_job() as job:
-        inner = opened_behind(job).job
+        inner = job.job
         workspace = inner.workspace
         record = inner.state.slices[0]
         first = np.asarray(render_slice(workspace, record))

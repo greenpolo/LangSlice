@@ -43,15 +43,13 @@ from langslice.job.picture import Picture
 from langslice.job.registration import Registration, Registrations
 from langslice.job.section import Section
 from langslice.verbs.handle import JobHandle
-from langslice.verbs.tools import TOOLS
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "langslice"
 PYTHON_TEXT = (
-    *sorted((SOURCE / "verbs" / "descriptions").glob("*.py")),
-    *(SOURCE / "verbs" / f"{name}.py" for name in TOOLS),
+    SOURCE / "verbs" / "prompt.py",
+    SOURCE / "verbs" / "handle.py",
     SOURCE / "verbs" / "reference_card.py",
-    SOURCE / "verbs" / "library_reference.py",
 )
 MARKDOWN_TEXT = (
     *sorted((ROOT / "connectors").rglob("*.md")),
@@ -237,8 +235,6 @@ def is_api(root: str, parts: list[str]) -> bool:
 
 def problem(root: str, parts: list[str], keywords: list[str]) -> str:
     """What is wrong with a name, or empty when it resolves."""
-    if root == "job" and parts and parts[0] in TOOLS:
-        return ""
     found, target = resolved(ROOTS.get(root, EXPORTED.get(root)), parts)
     if not found:
         return "no such name"

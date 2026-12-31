@@ -273,7 +273,7 @@ def call(step: Step, job: Any, other: Any, model: Model) -> tuple[bool, set[str]
             taken = marked != model.damaged[name]
             model.damaged[name] = marked
             reply = job.mark_damage(section=name, regions=["root"] if marked else [], note="")
-            assert reply["status"] == "ok", reply
+            assert reply.damaged == marked, reply
             return taken, {name}
         case Refused(name):
             with refused(match="angles"):
@@ -313,7 +313,7 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
                 folders = {Path(name).stem for name in touched}
                 assert {key for key in files if files[key] != after[key]} <= folders, step
                 assert derived_of.setdefault(now, derived(job)) == derived(job), step
-        rows = job.status()["rows"]
+        rows = job.status().rows
         with langslice.open_job(job.folder) as again:
-            assert again.status()["rows"] == rows
+            assert again.status().rows == rows
             assert agrees(held_by(again), model.held())

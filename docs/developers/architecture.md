@@ -18,7 +18,7 @@ its names listed in `langslice.LIBRARY`).
 | `cli` | The `langslice` command: `mcp`, `gui`, `window`, `session-end`, and the `job` and `project` groups for coding agents (`cli/job/`, `cli/project.py`) |
 | `mcp` | The MCP server a coding agent's host runs |
 | `gui` | The LangSlice window (`langslice gui`) |
-| `verbs` | Every agent tool, one module each (a function of a `Run`, its docstring its description); the tools and the wrapper every call goes through (`tools.py`), opening a job (`jobs.py`), the job statement (`descriptions/`), lean replies, the call log and the job folder's reference card; the script door (`handle.py`: `langslice.open_job`, `create_job` and the job's tool methods; `library_reference.py`: the worked examples and the job folder's `ENGINES.md`) |
+| `verbs` | The script door (`handle.py`: `langslice.open_job`, `create_job` and `JobHandle`, whose methods are the tools, each answering a typed reply); the tool names and the one context manager every call goes through (`events.py`); the launch prompt and job statement (`prompt.py`); the job folder's reference card, its worked examples and its `ENGINES.md` (`reference_card.py`) |
 | `engines` | Every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`deepslice_fit/`, `spomialign_fit/`); what they share beside them (`registration.py`, `devices.py`, `estimates.py`) |
 | `job` | The `Job` and its folder: checkpoint, inputs, submit and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, QuPath, `registration.json`), imports (`imports/`: registrations made elsewhere, QuPath projects) and the slides converted when images are added (`converting.py`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
 | `core` | The science and the stack's shapes: the stack and section state and the stored deformation records (`stack/`), geometry with the transform and field arithmetic (`geometry/`), atlas access (`atlas/`), the section files and images (`sections/`, the slide readers and the OME-TIFF writer in `slides.py`), pictures, maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
@@ -60,13 +60,17 @@ A workspace keeps in memory the channel planes it read last
 read last is always kept, and a section dropped is read from its file again.
 The window keeps eight.
 
-`verbs/tools.py` lists the tools (`TOOLS`), what each writes, the ones MCP
-serves (`SERVED`: the three that read) and the one wrapper every call goes
-through (`Tools.call`: the job's read or write block, the `tool_start` and `tool_end` lines,
-the pictures saved, stale deformations dropped). Each tool is a function of
-its module in `verbs/`, its docstring its description and its signature its
-arguments, as `help(job.TOOL)` and the MCP listing show them; a script's
-call raises a refusal and an MCP call answers with it. Every run has every tool: the tasks say what is
+`verbs/events.py` names the tools (`ToolName`), the ones that write
+(`WRITING_TOOLS`), the ones MCP serves (`SERVED`: the two that read, `look` and `status`) and the one
+context manager every call goes through (`tool_call`: the job's read or write
+block and the `tool_start` and `tool_end` lines). Each tool is a method of
+`JobHandle` (`verbs/handle.py`), its docstring its description and its
+signature its arguments, as `help(job.TOOL)` and the MCP listing show them; it
+answers a typed reply (a frozen dataclass with its saved `pictures`). A script's
+call raises a refusal and an MCP call answers with it: the MCP door checks its
+arguments once, against a pydantic model per tool (`mcp/server.py`). The lines
+of `logs/events.jsonl` are one pydantic union on `kind`
+(`job/folder/events.py`), written by every door and read by the window. Every run has every tool: the tasks say what is
 asked, and what the person wants left alone reaches the agent as an
 instruction in the job statement, never as a tool taken away or a write
 refused. See [tools and options](../reference/tools.md).

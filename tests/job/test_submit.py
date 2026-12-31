@@ -7,7 +7,7 @@ from pathlib import Path
 import langslice
 from langslice.job.folder.opening import read_spec
 from langslice.job.submit import submit
-from langslice.verbs.jobs import create
+from langslice.verbs.handle import create
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM
 

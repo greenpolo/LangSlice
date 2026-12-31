@@ -36,7 +36,7 @@ import langslice
 from tests.allen_slab import allen_slab
 
 with langslice.open_job({folder!r}, atlas_loader=allen_slab) as job:
-    print(job.submit(summary="Registered.", notes=[], interval_breaks=[])["status"])
+    print(job.submit(summary="Registered.", notes=[], interval_breaks=[]).summary)
 """
 
 
@@ -72,7 +72,7 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
     sessions: dict[str, Session] = {}
     server = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
-        folder = str(next(iter(sessions.values())).job.folder)
+        folder = str(next(iter(sessions.values())).handle.job.folder)
         opened = called(server, "start_job", {"image_folder": str(images)})
         assert opened and all(isinstance(block, TextContent) for block in opened)
         assert "show_stack" in " ".join(block.text for block in opened)
@@ -82,15 +82,15 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
             called(server, "show_stack", {"page": page})
         looked = called(server, "look", {"mode": "section", "sections": list(POSITIONS)})
         assert any(isinstance(block, ImageContent) for block in looked)
-        assert reply_of(looked)["status"] == "ok"
+        assert "status" not in reply_of(looked) and reply_of(looked)["pictures"]
         assert script(WRITES_THE_REGISTRATION, folder) == ""
         rows = reply_of(called(server, "status", {}))["rows"]
         assert {row["id"]: row["position_mm"] for row in rows} == {
             name.removesuffix(".png"): mm for name, mm in POSITIONS.items()
         }
-        assert script(SUBMITS, folder) == "ok"
+        assert script(SUBMITS, folder) == "Registered."
         with langslice.open_job(folder, atlas_loader=lambda _name: AllenSlab()) as again:
-            assert again.status()["status"] == "ok"
+            assert len(again.status().rows) == len(POSITIONS)
         assert state_json(folder)["submitted"] is True
     finally:
         next(iter(sessions.values())).close()

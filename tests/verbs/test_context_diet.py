@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from langslice.mcp.server import status_body
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -15,17 +16,18 @@ ENDS = [
 
 def test_status_is_one_line_until_something_is_placed() -> None:
     with slab_job() as job:
-        reply = job.status()
-        assert "rows" not in reply
-        assert reply["note"].startswith("3 sections, none placed yet")
+        body = status_body(job, job.status())
+        assert "rows" not in body
+        assert str(body["note"]).startswith("3 sections, none placed yet")
     with slab_job(positions=POSITIONS) as job:
-        assert len(job.status()["rows"]) == 3
+        assert len(job.status().rows) == 3
+        assert "note" not in status_body(job, job.status())
 
 
 def test_set_landmarks_replaces_the_whole_list_and_answers_with_it_not_the_table() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION])
-        picture = job.look(mode="overlay", sections=[SECTION])["pictures"][0]["id"]
+        picture = job.look(mode="overlay", sections=[SECTION]).pictures[0].number
 
         def pair(atlas: tuple[float, float], section: tuple[float, float]) -> dict[str, object]:
             return {
@@ -36,17 +38,16 @@ def test_set_landmarks_replaces_the_whole_list_and_answers_with_it_not_the_table
         first = job.set_landmarks(
             section=SECTION, pairs=[pair(*ENDS[0]), pair(*ENDS[1])], view=False
         )
-        assert first["status"] == "ok" and "rows" not in first
-        assert [row["id"] for row in first["landmarks"]] == ["L1", "L2"]
+        assert [row["id"] for row in first.result.landmarks] == ["L1", "L2"]
         every = job.set_landmarks(section=SECTION, pairs=[pair(*end) for end in ENDS], view=False)
-        assert [row["id"] for row in every["landmarks"]] == ["L1", "L2", "L3"]
+        assert [row["id"] for row in every.result.landmarks] == ["L1", "L2", "L3"]
         one = job.set_landmarks(section=SECTION, pairs=[pair(*ENDS[2])], view=False)
-        assert one["written"] and len(one["landmarks"]) == 1
+        assert one.result.written and len(one.result.landmarks) == 1
         listing = job.set_landmarks(section=SECTION, view=False)
-        assert not listing["written"] and len(listing["landmarks"]) == 1
-        with refused(r"Unknown key\(s\) in pairs\[0\]: id"):
+        assert not listing.result.written and len(listing.result.landmarks) == 1
+        with refused("a pair is its atlas and section endpoints, no more"):
             job.set_landmarks(section=SECTION, pairs=[{"id": "L1", **pair(*ENDS[0])}], view=False)
         with refused("whole list"):
             job.set_landmarks(section=SECTION, delete=["L1"], view=False)
         cleared = job.set_landmarks(section=SECTION, delete=["all"], view=False)
-        assert cleared["written"] and cleared["landmarks"] == []
+        assert cleared.result.written and list(cleared.result.landmarks) == []

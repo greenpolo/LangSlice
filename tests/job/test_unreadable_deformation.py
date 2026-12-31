@@ -29,6 +29,6 @@ def test_an_unreadable_deformation_skips_its_section_and_exports_the_rest() -> N
             path.write_text(json.dumps(meta), encoding="utf-8")
         with langslice.open_job(folder) as reopened:
             reply = reopened.export_maps(sections=[BROKEN, KEPT])
-        assert reply["written"] == [KEPT]
-        assert [row["id"] for row in reply["skipped"]] == [BROKEN]
-        assert "cannot be read" in reply["skipped"][0]["reason"]
+        assert reply.written == (KEPT,)
+        assert [row.id for row in reply.skipped] == [BROKEN]
+        assert "cannot be read" in reply.skipped[0].reason

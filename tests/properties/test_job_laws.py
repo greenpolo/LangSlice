@@ -154,11 +154,11 @@ def test_a_note_in_any_script_survives_the_job_folder(text: str) -> None:
     section = SECTIONS[0]
     with slab_job(positions=POSITIONS, tasks=["transform"]) as job:
         noted = job.mark_damage(section=section, regions=["root"], note=text)
-        assert noted["status"] == OK, noted
+        assert noted.written, noted
         folder = job.folder
         job.close()
         with langslice.open_job(folder) as again:
-            assert again.status()["status"] == OK
+            assert len(again.status().rows) == len(SECTIONS)
             state = state_json(folder)
     row = next(row for row in state["slices"] if row["id"] == section)
     assert text.strip() in json.dumps(row, ensure_ascii=False)
@@ -175,7 +175,7 @@ def test_a_second_handle_sees_what_the_first_wrote(moves: list[tuple[str, float]
                 writer, reader = (first, second) if turn % 2 == 0 else (second, first)
                 wrote = placed(writer, [(section, place)])
                 assert outcome(wrote) == OK, wrote
-                rows = {row["id"]: row for row in reader.status()["rows"]}
+                rows = {row["id"]: row for row in reader.status().rows}
                 assert rows[section]["position_mm"] == place
 
 
@@ -188,7 +188,7 @@ def test_the_rows_follow_the_positions(order: list[str], given_places: list[floa
         moves = list(zip(order, given_places, strict=True))
         wrote = placed(job, moves)
         assert outcome(wrote) == OK, wrote
-        rows = job.status()["rows"]
+        rows = job.status().rows
     positions = [row["position_mm"] for row in rows]
     assert positions == sorted(positions)
     assert {row["id"]: row["position_mm"] for row in rows} == dict(moves)
@@ -203,8 +203,8 @@ def attempts(job: Any, section: str) -> dict[str, Callable[[], str]]:
         "angles": lambda: outcome(job.write([], angles=(2.0, 1.0))),
         "orientation": lambda: outcome(turned(job, section, {"flip": True})),
         "affine": lambda: outcome(turned(job, section, {"rotation_deg": 7.0})),
-        "damage": lambda: str(
-            job.mark_damage(section=section, regions=["root"], note="")["status"]
+        "damage": lambda: (
+            OK if job.mark_damage(section=section, regions=["root"], note="").written else "no"
         ),
     }
 

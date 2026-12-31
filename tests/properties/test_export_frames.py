@@ -36,7 +36,6 @@ from langslice.job.exports.quint import (
     to_target_grid,
 )
 from langslice.job.imports.placements import import_placements
-from langslice.verbs.handle import opened_behind
 from tests.placing import adjusted, from_params
 from tests.slab_job import POSITIONS, slab_job
 
@@ -176,7 +175,7 @@ def registration(job: Any) -> dict[str, Any]:
 
 def affine_params(job: Any, name: str) -> list[float]:
     """The six numbers of a section's in-plane affine, as the job holds them."""
-    transform = opened_behind(job).job.state.by_id(name).transform
+    transform = job.job.state.by_id(name).transform
     assert transform is not None
     return list(transform.params)
 
@@ -496,7 +495,7 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
         written = registration(job)
         file = Path(job.folder, "exports", "quicknii.json")
         with placed_job(tasks=["position", "transform"], pixel_size_um=None) as again:
-            read = import_placements(file, opened_behind(again).ctx, width_mapped=True)
+            read = import_placements(file, again.workspace, width_mapped=True)
             rows = {row.section_id: row for row in read.placements}
             assert {row.pixel_size_source for row in rows.values()} == {"uncalibrated"}
             planes = {name: rows[name].placement.plane for name in SECTIONS}
@@ -665,7 +664,7 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
-        order = [row["id"] for row in job.status()["rows"]]
+        order = [row["id"] for row in job.status().rows]
         exported = job.export("abba")
         assert exported.sections == order and not exported.skipped
         angles, slices = abba_slices(exported.path)
@@ -691,9 +690,9 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             apart_in_abba = np.linalg.norm(world[:, None, :2] - world[None, :, :2], axis=-1)
             assert np.allclose(apart_in_abba, apart_in_atlas, atol=1e-6)
             frame = section_frame(
-                opened_behind(job).job.state,
-                opened_behind(job).ctx,
-                opened_behind(job).job.state.by_id(name),
+                job.job.state,
+                job.workspace,
+                job.job.state.by_id(name),
             )
             held = abba_placement(frame, *rotations(*cut))
             assert np.allclose(held.native_to_world @ frame.file_to_native(), held.file_to_world)
@@ -735,7 +734,7 @@ def test_a_mirrored_section_exports_as_mirrored(
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         registration(job)
-        order = [row["id"] for row in job.status()["rows"]]
+        order = [row["id"] for row in job.status().rows]
         flipped = {name: bool(turn["flip"]) for name, turn in zip(SECTIONS, turned, strict=True)}
         anchorings = quint_file(job, "quicknii.json")
         _angles, slices = abba_slices(job.export("abba").path)
@@ -778,9 +777,9 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
             [job.section(section).deformation_from(native.astype(np.float32), note="bump")]
         )
         assert section in stored.written, stored
-        record = opened_behind(job).job.state.by_id(section)
-        frame = section_frame(opened_behind(job).job.state, opened_behind(job).ctx, record)
-        behind = opened_behind(job).job
+        record = job.job.state.by_id(section)
+        frame = section_frame(job.job.state, job.workspace, record)
+        behind = job.job
         warp = behind.deformations.applied_record(behind.state, record)
         placed = abba_placement(frame, *rotations(*cut))
         marks = world_landmarks(frame, warp, placed.file_to_world, placed.native_to_world)

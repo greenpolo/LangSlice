@@ -14,7 +14,6 @@ import numpy as np
 
 from langslice.core import workspace as workspace_module
 from langslice.core.workspace import KEPT_IMAGES, channel_planes_bytes
-from langslice.verbs.handle import opened_behind
 from tests.slab_job import POSITIONS, slab_job
 
 NAMES = list(POSITIONS)
@@ -35,7 +34,7 @@ def room_for(copies: float, of: int) -> Iterator[list[float]]:
 
 def emptied(job: Any) -> Any:
     """The job's workspace with no channel planes kept."""
-    workspace = opened_behind(job).job.workspace
+    workspace = job.job.workspace
     workspace.channel_cache.clear()
     return workspace
 
@@ -70,6 +69,6 @@ def test_pictures_are_the_same_whether_the_images_are_kept_or_dropped() -> None:
         kept = drawn(job)
     with room_for(0.0, 1), slab_job(positions=POSITIONS) as job:
         dropped = drawn(job)
-        assert len(opened_behind(job).job.workspace.channel_cache) <= 1
+        assert len(job.job.workspace.channel_cache) <= 1
     assert len(kept) > len(NAMES)
     assert kept == dropped

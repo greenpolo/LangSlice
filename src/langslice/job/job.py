@@ -21,6 +21,7 @@ from langslice.core.stack import record_store
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack, initial_positions
 from langslice.job.folder import recent
+from langslice.job.folder.events import JobOpen
 from langslice.job.folder.layout import (
     JobLayout,
     check_owner,
@@ -179,7 +180,7 @@ class Job:
             check_damaged_regions(state, spec, workspace)
         job = cls(state, spec, layout=layout, files=files, workspace=workspace)
         job.commit()
-        layout.log_event("open", resumed=resumed)
+        layout.log(JobOpen(resumed=resumed))
         recent.remember(layout.folder, images, spec.atlas)
         return job
 

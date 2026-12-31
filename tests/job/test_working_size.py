@@ -16,7 +16,6 @@ from PIL import Image
 import langslice
 from langslice.core import workspace as workspace_module
 from langslice.core.sections.reading import read_working_image, working_size
-from langslice.verbs.handle import opened_behind
 from tests.slab_job import POSITIONS, slab_job
 
 
@@ -118,7 +117,7 @@ def test_pictures_and_section_images_are_made_without_reading_the_working_copy()
 
 def test_the_workspace_gives_the_size_of_the_copy_it_reads() -> None:
     with slab_job(positions=POSITIONS) as job:
-        workspace = opened_behind(job).job.workspace
+        workspace = job.job.workspace
         for name in POSITIONS:
             copy, factor = read_working_image(workspace.image_path(name))
             assert workspace.working_size(name) == (copy.size, factor)
@@ -127,7 +126,7 @@ def test_the_workspace_gives_the_size_of_the_copy_it_reads() -> None:
 def test_a_file_whose_header_does_not_say_is_read_for_its_size() -> None:
     with slab_job(positions=POSITIONS) as job:
         name = next(iter(POSITIONS))
-        known = opened_behind(job).job.workspace.working_size(name)
+        known = job.job.workspace.working_size(name)
         with mock.patch.object(workspace_module, "working_size", return_value=None):
-            workspace = opened_behind(langslice.open_job(job.folder)).job.workspace
+            workspace = langslice.open_job(job.folder).job.workspace
             assert workspace.working_size(name) == known

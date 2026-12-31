@@ -163,8 +163,8 @@ def python(folder: str, rest: list[str]) -> int:
     the call is logged. A call that cannot start the script prints the envelope of its refusal and
     returns its exit code."""
     from langslice.cli.job.envelope import emit
+    from langslice.job.folder.events import CliCall
     from langslice.job.folder.opening import NoJob, find
-    from langslice.verbs.call_log import log_call
 
     try:
         layout = JobLayout(find(folder))
@@ -189,10 +189,10 @@ def python(folder: str, rest: list[str]) -> int:
     sys.stderr.flush()
     started = time.perf_counter()
     code = subprocess.call([str(interpreter), *rest], stdin=None)
-    log_call(
-        layout,
-        "python",
-        rest,
-        outcome={"exit": code, "seconds": round(time.perf_counter() - started, 3)},
+    seconds = round(time.perf_counter() - started, 3)
+    layout.log(
+        CliCall(
+            door="cli", tool="python", args=tuple(rest), outcome={"exit": code, "seconds": seconds}
+        )
     )
     return code

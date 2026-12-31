@@ -24,13 +24,12 @@ def test_a_replys_pictures_are_saved_pictures_a_sheet_takes() -> None:
         assert all(
             picture.path is not None and picture.path.is_file() for picture in looked.pictures
         )
-        assert [picture.number for picture in looked.pictures] == [
-            entry["id"] for entry in looked["pictures"]
-        ]
+        numbers = [picture.number for picture in looked.pictures]
+        assert numbers == sorted(numbers) and None not in numbers
         sheet = job.pictures.show(job.pictures.sheet(looked.pictures, labels=["a", "b"]))[0]
         assert sheet.number == looked.pictures[1].number + 1
         idle = job.status()
-        assert idle.pictures == [] and "pictures" not in idle
+        assert idle.pictures == ()
 
 
 def test_a_mirrored_transform_keeps_its_size_in_the_planes_picture() -> None:

@@ -23,7 +23,7 @@ from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
 from langslice.job.registration import Registration
 from langslice.job.section import Section
-from langslice.verbs.descriptions.door_text import opening_line
+from langslice.verbs.prompt import OPENING_BRAIN
 from tests.refusals import refused
 from tests.registration_calls import elastix
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job
@@ -126,14 +126,14 @@ def test_a_field_named_only_inside_another_word_is_not_documented() -> None:
 
 
 def test_the_opening_line_leaves_the_page_count_to_start_job() -> None:
-    line = opening_line("F38")
+    line = OPENING_BRAIN.format(name="F38")
     assert 'show_stack(brain="F38", page=1)' in line and "start_job" in line
 
 
 def test_writing_only_cutting_angles_says_so(images: Path) -> None:
     with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, tasks=["position"]) as job:
         reply = job.write([], angles=(1.0, 0.0))
-        held = job.status()["cutting_angles_deg"]
+        held = job.status().cutting_angles_deg
     assert reply.ok, reply
     assert reply.details["angles"] == [1.0, 0.0], reply
     assert held == {"pitch": 1.0, "yaw": 0.0}
@@ -141,14 +141,13 @@ def test_writing_only_cutting_angles_says_so(images: Path) -> None:
 
 def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None:
     with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
-        before = job.status()["cutting_angles_deg"]
+        before = job.status().cutting_angles_deg
         tilted = {"pitch_deg": 4.0, "yaw_deg": -3.0}
         looked = job.look(mode="atlas", positions_mm=[0.15], cutting_angles=tilted)
         with refused():
             job.look(mode="overlay", cutting_angles=tilted)
-        after = job.status()["cutting_angles_deg"]
-    assert looked["status"] == "ok", looked
-    assert "yaw -3" in looked["pictures"][0]["caption"], looked["pictures"][0]["caption"]
+        after = job.status().cutting_angles_deg
+    assert "yaw -3" in looked.pictures[0].caption, looked.pictures[0].caption
     assert before == after
 
 
@@ -162,15 +161,14 @@ def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path
         with refused():
             job.look(mode="planes", sections=[], positions_mm=[0.05])
         drawn = job.pictures.planes(name, positions_mm=[0.05, 0.1], angles=[(0, 0), (3, 0)])
-    assert looked["status"] == "ok", looked
-    caption = looked["pictures"][0]["caption"]
+    caption = looked.pictures[0].caption
     assert "one scale" in caption and "0.15 mm" in caption, caption
     assert len(drawn) == 2
 
 
 def test_the_registering_agent_is_told_it_may_use_any_method() -> None:
     from langslice.mcp.server import INSTRUCTIONS
-    from langslice.verbs.descriptions.door_text import scripting
+    from langslice.verbs.prompt import scripting
 
     connectors = Path(__file__).resolve().parents[2] / "connectors"
     agents = [
@@ -192,13 +190,13 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         tasks=["transform"],
     ) as job:
         section = next(iter(POSITIONS))
-        before = job.status()["rows"]
+        before = job.status().rows
         candidate = POSITIONS[section] + 0.05
         own = job.section(section).slice_plane
         at = SlicePlane(candidate, own.pitch_deg, own.yaw_deg)
         registration = elastix(job.section(section), at=at)[0]
         picture = registration.picture()
-        after = job.status()["rows"]
+        after = job.status().rows
     assert registration.transform is not None and registration.at_position_mm == candidate
     assert registration.transform.fit is not None
     assert picture.image.width > 0
@@ -206,10 +204,10 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
 
 
 def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
-    from langslice.verbs.tools import TOOLS
+    from langslice.verbs.handle import JobHandle
 
-    assert "pictures are numbered" in TOOLS["look"].doc
-    assert "take effect on the next fit" in TOOLS["mark_damage"].doc
+    assert "pictures are numbered" in (inspect.getdoc(JobHandle.look) or "")
+    assert "take effect on the next fit" in (inspect.getdoc(JobHandle.mark_damage) or "")
 
 
 def test_a_position_past_the_atlas_is_clamped_and_the_reply_says_from_where() -> None:

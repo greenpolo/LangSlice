@@ -26,7 +26,7 @@ TURNED = [1.0, 0.02, 0.01, -0.02, 1.0, 0.03]
 
 
 def registered(job: object) -> object:
-    return job.status()["rows"]
+    return job.status().rows
 
 
 @pytest.mark.slow
@@ -249,7 +249,7 @@ def test_cutting_angles_with_one_sections_position_leave_the_others_where_they_w
         reply = job.write(
             [job.section(names[0]).placed_at(before[names[0]] + 0.05)], angles=(2.0, 0.0)
         )
-        held = job.status()["cutting_angles_deg"]
+        held = job.status().cutting_angles_deg
         after = {n: job.section(n).position_mm for n in names}
     assert reply.ok, reply
     assert held == {"pitch": 2.0, "yaw": 0.0}

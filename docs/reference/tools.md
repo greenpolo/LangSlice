@@ -7,8 +7,11 @@ tool taken away.
 
 The Python library (`job.TOOL(...)`) has every tool. The MCP server serves the
 two that read, `look` and `status`, beside `start_job` and
-`show_stack`; every write is made in a script. A refused call raises
-`RefusedError` in a script and answers with the refusal over MCP. The agent CLI
+`show_stack`; every write is made in a script. In a script a tool answers a
+typed reply (a frozen dataclass: `job.status().rows`, `job.look(...).pictures`)
+and a refused call raises `RefusedError`; over MCP the reply is JSON, and a
+refusal, or an argument the tool's schema does not take, answers
+`{"status": "error", "message": ...}`. The agent CLI
 (`langslice job`) runs no tool: the session that set a job up reads it with the
 library.
 
@@ -245,8 +248,11 @@ holds:
   quarter turn, transform, damaged regions and note,
   deformation and how it was made and the number of the registration it holds;
 - the cutting angles and the interval breaks;
-- the raw channels;
-- what this run asks the agent to change.
+- the raw channels.
+
+Over MCP, while no section has been placed the rows are left out for one
+`note` saying so, and each row gives only what is not a default, its
+transform and deformation by kind.
 
 
 **Details.** Every status row (here, and the rows of the sections a write
@@ -256,8 +262,7 @@ changed) gives the section's `transform`: its `kind`, the affine parameters (`ro
 method, first first) and `settings` (what the last step was made with: the
 registration method's parameters and the inputs it was given). A section with landmark pairs carries `landmarks:
 {total, stale}` (`stale`: placed against an atlas plane the section has left; null
-without pairs), and `can_change` names
-the landmark tools. Replies give a transform's values under
+without pairs). Replies give a transform's values under
 `transform` everywhere.
 
 ### `review_comments`

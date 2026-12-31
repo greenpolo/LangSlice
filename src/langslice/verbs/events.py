@@ -1,121 +1,102 @@
-"""The events of a tool call: ``tool_start`` and ``tool_end``."""
+"""The tools by name, and the one context manager every tool call runs in."""
 
 from __future__ import annotations
 
+import contextlib
 import json
-import logging
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import Any, cast
+import uuid
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Literal, get_args
 
-from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-from langslice.core.stack.stack import Stack
+from langslice.core.refusal import RefusedError
+from langslice.job.folder.events import Door, ToolEnd, ToolStart
 from langslice.job.job import Job
+from langslice.job.picture import Picture
 
-logger = logging.getLogger(__name__)
-
-_STACK_TOOLS = frozenset({"status", "submit"})
+ToolName = Literal[
+    "look",
+    "status",
+    "review_comments",
+    "mark_damage",
+    "set_landmarks",
+    "landmark_triangulation",
+    "submit",
+    "export_maps",
+]
+TOOL_NAMES: tuple[ToolName, ...] = get_args(ToolName)
+WRITING_TOOLS: frozenset[str] = frozenset(
+    {"mark_damage", "set_landmarks", "landmark_triangulation", "submit"}
+)
+"""The tools that write the job, each inside one write block."""
+LONG_TOOLS: frozenset[str] = frozenset({"export_maps"})
+"""The tools that hold no block: each enters one only to apply."""
+SERVED: tuple[ToolName, ...] = ("look", "status")
+"""The tools the MCP door serves besides ``start_job`` and ``show_stack``: every write is a
+script's."""
+MCP_TOOLS: tuple[str, ...] = ("start_job", "show_stack", *SERVED)
+"""Every tool the MCP door lists, in order."""
 EVENT_ARGS_BYTES = 2048
-_HIDDEN_KEYS = frozenset({TOOL_MEDIA_PARTS_KEY, "thought_signature", "encrypted_content"})
 
 
-def plain(value: object) -> object:
-    """Copy JSON content without object reprs, media bytes or secrets; other content is
-    ``<non-text content>``.
-    """
-    if value is None or isinstance(value, (str, bool, int, float)):
-        return value
-    if isinstance(value, dict):
-        items = cast("dict[object, object]", value).items()
-        return {
-            key: plain(item)
-            for key, item in items
-            if isinstance(key, str) and key not in _HIDDEN_KEYS
-        }
-    if isinstance(value, (list, tuple)):
-        return [plain(item) for item in cast("Sequence[object]", value)]
-    return "<non-text content>"
-
-
-def reply_status(reply: object) -> object:
-    if not isinstance(reply, dict):
-        return None
-    return cast("dict[object, object]", reply).get("status")
-
-
-def target_ids(state: Stack, name: str, args: Mapping[str, object]) -> list[str]:
-    """The filenames of the sections a call names, each once (every section for a call on the
-    whole stack), resolved before a tool can reorder the stack.
-    """
-    every = [record.id for record in state.in_order()]
-    sections = args.get("sections")
-    if name in _STACK_TOOLS:
-        return every
-    if name == "look" and not sections and args.get("mode") != "atlas":
-        return every
-    refs: list[object] = []
-    if isinstance(sections, (list, tuple)):
-        for entry in cast("Sequence[object]", sections):
-            ref = entry
-            if isinstance(entry, dict):
-                ref = cast("dict[str, object]", entry).get("id", "")
-            refs.append(ref)
-    for key in ("section", "id"):
-        if args.get(key) not in (None, ""):
-            refs.append(args[key])
-    refs.extend(cast("Sequence[object]", args.get("slices") or []))
-    targets: list[str] = []
-    for ref in refs:
-        record = state.resolve(ref)
-        if record is not None and record.id not in targets:
-            targets.append(record.id)
-    return targets
-
-
-def event_args(arguments: object) -> dict[str, object]:
-    """A call's arguments for one event line: as given within :data:`EVENT_ARGS_BYTES`, else their
-    JSON cut to it with ``args_truncated``.
-    """
-    data = json.dumps(arguments, default=str, ensure_ascii=False)
-    encoded = data.encode("utf-8")
-    if len(encoded) <= EVENT_ARGS_BYTES:
-        return {"args": arguments}
-    cut = encoded[:EVENT_ARGS_BYTES].decode("utf-8", "ignore")
-    return {"args": cut, "args_truncated": True}
-
-
-@dataclass(frozen=True)
-class EventLog:
-    """One ``logs/events.jsonl`` line per tool event.
-
-    A line holds ``name``, ``execution_id``, ``door``, ``target_ids`` and ``args``;
-    ``tool_end`` adds ``views`` (relative to the job folder), ``failed`` and ``status`` (``ok``
-    when the reply has none). Never the reply
-    or picture bytes. A job that writes nothing logs nothing.
-    """
+@dataclass
+class ToolCall:
+    """One tool call in progress: the pictures its ``tool_end`` line lists."""
 
     job: Job
-    door: str
+    views: list[str] = field(default_factory=list[str])
 
-    def __call__(self, event: dict[str, Any]) -> None:
-        """Write *event* as one line of the event log."""
-        job = self.job
-        if not job.persist:
-            return
-        kind = str(event.get("kind"))
-        fields: dict[str, Any] = {
-            "name": event.get("name"),
-            "execution_id": event.get("execution_id"),
-            "door": self.door,
-            "target_ids": list(event.get("target_ids") or []),
-            **event_args(event.get("args") or {}),
-        }
-        if kind == "tool_end":
-            status = reply_status(event.get("response"))
-            views = cast("list[str]", event.get("views") or [])
-            fields.update(
-                views=[job.layout.relative(path) for path in views],
-                failed=bool(event.get("failed")),
-                status="ok" if status is None else str(status),
-            )
-        job.layout.log_event(kind, **fields)
+    def shown(self, pictures: Sequence[Picture]) -> None:
+        """List *pictures*, saved, on the call's ``tool_end``."""
+        layout = self.job.layout
+        self.views += [layout.relative(str(p.path)) for p in pictures if p.path is not None]
+
+
+@contextlib.contextmanager
+def tool_call(
+    job: Job,
+    door: Door,
+    name: str,
+    targets: Sequence[str],
+    arguments: Mapping[str, object],
+) -> Iterator[ToolCall]:
+    """Run one call of tool *name* between its ``tool_start`` and ``tool_end`` lines, *targets*
+    the sections it names: a writing tool in a write block, another of :data:`TOOL_NAMES` in a
+    read block, a long tool or the MCP door's own in none. A refusal or a crash ends it failed
+    and is raised."""
+    encoded = json.dumps(arguments, default=str, ensure_ascii=False).encode("utf-8")
+    cut = len(encoded) > EVENT_ARGS_BYTES
+    line: dict[str, object] = {
+        "name": name,
+        "execution_id": uuid.uuid4().hex,
+        "door": door,
+        "target_ids": list(dict.fromkeys(targets)),
+        "args": encoded[:EVENT_ARGS_BYTES].decode("utf-8", "ignore")
+        if cut
+        else json.loads(encoded),
+        "args_truncated": cut,
+    }
+    _log(job, ToolStart.model_validate(line))
+    held = (
+        job.writing()
+        if name in WRITING_TOOLS
+        else job.reading()
+        if name in TOOL_NAMES and name not in LONG_TOOLS
+        else contextlib.nullcontext()
+    )
+    call = ToolCall(job)
+    try:
+        with held:
+            yield call
+    except RefusedError as refused:
+        _log(job, ToolEnd.model_validate({**line, "failed": True, "status": refused.status.value}))
+        raise
+    except Exception:
+        _log(job, ToolEnd.model_validate({**line, "failed": True, "status": "error"}))
+        raise
+    _log(job, ToolEnd.model_validate({**line, "views": list(call.views)}))
+
+
+def _log(job: Job, line: ToolStart | ToolEnd) -> None:
+    if job.persist:
+        job.layout.log(line)

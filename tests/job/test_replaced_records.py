@@ -9,7 +9,6 @@ from typing import Any
 import langslice
 from langslice.job.changing.put_back import PutBack, put_back
 from langslice.job.looking.compare import save_snapshot
-from langslice.verbs.handle import opened_behind
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
@@ -27,7 +26,7 @@ def record_folder(job: Any) -> Path:
     """The folder of SECTION's applied deformation record."""
     held = job.section(SECTION).deformation
     assert held is not None
-    return opened_behind(job).job.deformations.directory(SECTION, held.key)
+    return job.job.deformations.directory(SECTION, held.key)
 
 
 def files(folder: Path) -> dict[str, bytes]:
@@ -42,12 +41,12 @@ def test_a_replaced_deformation_is_deleted_unless_a_review_snapshot_names_it() -
     with slab_job(positions=POSITIONS, tasks=["transform", "nonlinear"]) as job:
         place_affine(job, [SECTION])
         first = bend(job, 0.5)
-        snapshot = save_snapshot(opened_behind(job).job)
+        snapshot = save_snapshot(job.job)
         second = bend(job, 1.0)
         assert first.is_dir() and second.is_dir()
         third = bend(job, 1.5)
         assert first.is_dir() and not second.exists() and third.is_dir()
-        rows = put_back(opened_behind(job).job, snapshot, [SECTION])
+        rows = put_back(job.job, snapshot, [SECTION])
         assert rows == [PutBack(SECTION)]
         assert record_folder(job) == first
         assert not third.exists()

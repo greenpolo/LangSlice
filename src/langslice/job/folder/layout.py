@@ -20,6 +20,8 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
+from langslice.job.folder.events import EVENT, Event
+
 JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
 _BINARY = getattr(os, "O_BINARY", 0)
@@ -312,12 +314,13 @@ class JobLayout:
         ):
             folder.mkdir(parents=True, exist_ok=True)
 
-    def log_event(self, kind: str, **fields: Any) -> None:
-        """Append one line to ``logs/events.jsonl``; a failure is not fatal."""
+    def log(self, event: Event) -> None:
+        """Append *event*, stamped with the time now, as one line of ``logs/events.jsonl``; a
+        failure is not fatal."""
+        at = datetime.now(UTC).isoformat(timespec="seconds")
+        line = (event.model_copy(update={"at": at}).model_dump_json() + "\n").encode("utf-8")
         try:
             self.logs_dir.mkdir(parents=True, exist_ok=True)
-            record = {"kind": kind, **fields, "at": datetime.now(UTC).isoformat(timespec="seconds")}
-            line = (json.dumps(record, default=str) + "\n").encode("utf-8")
             events = self.logs_dir / EVENTS_FILE
             with FileLock(str(events) + ".lock", timeout=30):
                 descriptor = os.open(events, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _BINARY)
@@ -327,6 +330,10 @@ class JobLayout:
                     os.close(descriptor)
         except (OSError, Timeout):
             pass
+
+    def log_event(self, kind: str, **fields: Any) -> None:
+        """:meth:`log` of the event *kind* with *fields*."""
+        self.log(EVENT.validate_python({"kind": kind, **fields}))
 
 
 def relative_to(root: str | os.PathLike[str]) -> Callable[[str], str]:

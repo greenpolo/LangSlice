@@ -44,7 +44,7 @@ settings.load_profile(os.environ.get("LANGSLICE_HYPOTHESIS", "repeatable"))
 @pytest.fixture
 def images(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Three sections of the Allen slab in a folder, opened on the slab."""
-    import langslice.verbs.jobs as jobs
+    import langslice.verbs.handle as jobs
     from tests.allen_slab import AllenSlab
     from tests.slab_job import write_sections
 

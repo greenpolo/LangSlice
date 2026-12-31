@@ -132,12 +132,13 @@ def test_the_agents_own_calls_and_their_ends_are_read(tmp_path: Path) -> None:
 
 def test_a_script_run_is_read_as_a_note(tmp_path: Path) -> None:
     from langslice.gui.watch.jobs import JobWatcher
+    from langslice.job.folder.events import CliCall
     from langslice.job.folder.layout import JobLayout
-    from langslice.verbs.call_log import log_call
 
     job = tmp_path / "brain"
     (job / "logs").mkdir(parents=True)
-    log_call(JobLayout(job), "python", ["a.py"], outcome={"exit": 1, "seconds": 2.5})
+    call = CliCall(door="cli", tool="python", args=("a.py",), outcome={"exit": 1, "seconds": 2.5})
+    JobLayout(job).log(call)
     watcher = JobWatcher(job)
     watcher.poll(force=True)
     notes = [item for item in watcher.items if item.get("error")]

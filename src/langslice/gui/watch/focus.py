@@ -6,8 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from langslice.core.jsonable import JsonObject
-from langslice.verbs.tools import TOOLS
+from langslice.job.folder.events import ScriptWrite, ToolEnd, ToolStart, WorkStart
+from langslice.verbs.events import TOOL_NAMES, WRITING_TOOLS
 
 FOLLOWED_READS = frozenset({"look", "zoom"})
 
@@ -56,56 +56,35 @@ class Focus:
 
 
 def is_followed(name: str) -> bool:
-    """Tell whether a tool's calls move the viewer's focus."""
-    tool = TOOLS.get(name)
-    if tool is None:
-        return True
-    return name in FOLLOWED_READS or tool.writes
+    """Tell whether a tool's calls move the viewer's focus: a look, a write, or a call of a tool
+    this version has not got."""
+    return name not in TOOL_NAMES or name in FOLLOWED_READS or name in WRITING_TOOLS
 
 
-def started_focus(record: JsonObject) -> Focus | None:
+def started_focus(event: ToolStart) -> Focus | None:
     """The focus a ``tool_start`` event sets: the call's target sections, in order and without
     repeats, with its tool, ``execution_id`` and start; None when not followed or none named."""
-    name = record.get("name")
-    targets = record.get("target_ids")
-    if not isinstance(name, str) or not is_followed(name):
+    if not is_followed(event.name) or not event.target_ids:
         return None
-    if not isinstance(targets, list) or not targets:
-        return None
-    sections = tuple(dict.fromkeys(str(target) for target in targets))
-    call = record.get("execution_id")
-    at = record.get("at")
-    call_id = None if call is None else str(call)
-    started = at if isinstance(at, str) else None
-    return Focus(sections, name, call_id, started)
+    sections = tuple(dict.fromkeys(event.target_ids))
+    return Focus(sections, event.name, event.execution_id or None, event.at or None)
 
 
-def shown_focus(record: JsonObject, section_ids: Sequence[str]) -> Focus | None:
-    """The focus a followed read sets when it ends having named no section, or None.
-
-    A ``zoom`` names an earlier picture; the sections its new pictures show are the ones looked at.
-    """
-    name = record.get("name")
-    if not isinstance(name, str) or not is_followed(name) or record.get("target_ids"):
-        return None
-    views = record.get("views")
-    if not isinstance(views, list):
+def shown_focus(event: ToolEnd, section_ids: Sequence[str]) -> Focus | None:
+    """The focus a followed read sets when it ends having named no section, or None: the
+    sections its pictures show."""
+    if not is_followed(event.name) or event.target_ids:
         return None
     by_stem = {PurePosixPath(sid).stem: sid for sid in section_ids}
     shown: list[str] = []
-    for view in views:
-        parts = PurePosixPath(str(view).replace("\\", "/")).parts
+    for view in event.views:
+        parts = PurePosixPath(view.replace("\\", "/")).parts
         if len(parts) > 2 and parts[0] == "sections" and parts[1] in by_stem:
             shown.append(by_stem[parts[1]])
     if not shown:
         return None
-    call = record.get("execution_id")
-    at = record.get("at")
     return Focus(
-        tuple(dict.fromkeys(shown)),
-        name,
-        None if call is None else str(call),
-        at if isinstance(at, str) else None,
+        tuple(dict.fromkeys(shown)), event.name, event.execution_id or None, event.at or None
     )
 
 
@@ -130,20 +109,18 @@ def joined(before: Focus | None, new: Focus, gap_s: float | None) -> Focus:
     )
 
 
-def written_focus(record: JsonObject, before: Focus | None, gap_s: float | None) -> Focus | None:
+def written_focus(
+    event: ScriptWrite | WorkStart, before: Focus | None, gap_s: float | None
+) -> Focus | None:
     """The focus a ``script_write`` or ``work_start`` line sets: the sections it names; a script's
     write within :attr:`Writes.gap_s` (*gap_s*) of the same process's previous write joins it.
     None when it names no section."""
-    sections = tuple(dict.fromkeys(str(s) for s in _named(record.get("sections"))))
+    sections = tuple(dict.fromkeys(event.sections))
     if not sections:
         return None
-    kind = str(record.get("kind") or SCRIPT_WRITE)
-    call = record.get("call")
-    call_id = None if call is None else str(call)
-    at = record.get("at")
-    started = at if isinstance(at, str) else None
+    call_id = event.call or None
     follows = (
-        kind == SCRIPT_WRITE
+        event.kind == SCRIPT_WRITE
         and before is not None
         and before.tool == SCRIPT_WRITE
         and _process(before.call) == _process(call_id)
@@ -154,7 +131,7 @@ def written_focus(record: JsonObject, before: Focus | None, gap_s: float | None)
         sections = tuple(dict.fromkeys(before.sections + sections))[
             -max(WRITES.kept, len(sections)) :
         ]
-    return Focus(sections, kind, call_id, started)
+    return Focus(sections, event.kind, call_id, event.at or None)
 
 
 def _process(call: str | None) -> str | None:
@@ -164,7 +141,3 @@ def _process(call: str | None) -> str | None:
         return None
     head, _sep, tail = call.rpartition("-")
     return head if head and tail.isdigit() else call
-
-
-def _named(value: object) -> list[object]:
-    return value if isinstance(value, list) else []

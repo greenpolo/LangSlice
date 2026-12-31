@@ -26,7 +26,6 @@ from langslice.core.refusal import RefusedError
 from langslice.job.folder.layout import JobLayout
 from langslice.job.stack_files import STACK_FILE, file_stamp, section_file
 from langslice.runtime import slots
-from langslice.verbs.handle import opened_behind
 from tests.placing import adjusted, from_params
 from tests.slab_job import POSITIONS, counted_saves, registered, slab_job
 
@@ -159,7 +158,7 @@ def test_one_thread_writes_a_job_at_a_time(depths: list[int]) -> None:
     write block at a time, however deep it holds it."""
     crowd = Crowd()
     with slab_job(positions=POSITIONS) as job:
-        inner = opened_behind(job).job
+        inner = job.job
 
         def write(who: int) -> None:
             with ExitStack() as held:
@@ -183,7 +182,7 @@ def test_reads_run_side_by_side_beside_an_open_write(readers: int) -> None:
     leave, opened = threading.Event(), threading.Event()
     seen: list[float] = []
     with slab_job(positions=POSITIONS) as job:
-        inner = opened_behind(job).job
+        inner = job.job
         before = inner.state.slices[0].position_mm
 
         def write() -> None:
@@ -254,9 +253,10 @@ def write(job: Any, step: tuple[Any, ...]) -> dict[str, Any]:
     if tool == "turn":
         return turn_to(job, section, value)
     try:
-        return job.mark_damage(section=section, regions=["root"] if value else [], note="")
+        job.mark_damage(section=section, regions=["root"] if value else [], note="")
     except RefusedError as refusal:
         return refusal.payload()
+    return {"status": OK}
 
 
 def state_stamps(job: Any) -> dict[str, Any]:
@@ -302,20 +302,20 @@ def test_a_read_answers_while_another_handle_is_in_its_write_block(
         for section, place in moves:
             done = threading.Event()
             rows: list[dict[str, Any]] = []
-            saved_at = {row["id"]: row["position_mm"] for row in second.status()["rows"]}
+            saved_at = {row["id"]: row["position_mm"] for row in second.status().rows}
 
             def read(rows: list[dict[str, Any]] = rows, done: threading.Event = done) -> None:
-                rows.extend(second.status()["rows"])
+                rows.extend(second.status().rows)
                 done.set()
 
-            with opened_behind(first).job.writing():
+            with first.job.writing():
                 wrote = write(first, ("place", section, place))
                 assert wrote["status"] == OK, wrote
                 reader = threading.Thread(target=read, daemon=True)
                 reader.start()
                 assert done.wait(WAIT_S)
             assert {row["id"]: row["position_mm"] for row in rows}[section] == saved_at[section]
-            after = {row["id"]: row["position_mm"] for row in second.status()["rows"]}
+            after = {row["id"]: row["position_mm"] for row in second.status().rows}
             assert after[section] == place
 
 
@@ -348,7 +348,7 @@ def test_writes_made_together_all_land_each_its_own_save(
         threads = started([lambda which=which: turn_section(which) for which in range(len(turned))])
         assert all(finished(thread) for thread in threads)
         assert [reply["status"] for reply in replies] == [OK] * sum(map(len, turned)), replies
-        rows = {row["id"]: row for row in job.status()["rows"]}
+        rows = {row["id"]: row for row in job.status().rows}
         for which, values in enumerate(turned):
             assert rows[SECTIONS[which]]["transform"]["rotation_deg"] == values[-1]
         assert len(saves) == sum(map(len, turned))

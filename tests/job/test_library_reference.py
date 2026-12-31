@@ -14,9 +14,8 @@ from langslice import engines
 from langslice.job import masks
 from langslice.job.folder.layout import JobLayout
 from langslice.job.section import Section
-from langslice.verbs.descriptions.door_text import folder_slots, scripting
-from langslice.verbs.library_reference import OWN_FIT_EXAMPLE, PIECE_EXAMPLE
-from langslice.verbs.reference_card import card_text
+from langslice.verbs.prompt import folder_slots, scripting
+from langslice.verbs.reference_card import OWN_FIT_EXAMPLE, PIECE_EXAMPLE, card_text
 
 
 def example_code(text: str) -> str:
@@ -103,7 +102,7 @@ def test_the_launch_paragraph_sends_scripts_to_help_and_the_examples_and_leaves_
 def test_the_job_folder_gets_the_engine_notes_and_the_launch_paragraph_points_at_them(
     tmp_path: Path,
 ) -> None:
-    from langslice.verbs.library_reference import ENGINES_FILE, engines_text, write_engine_notes
+    from langslice.verbs.reference_card import ENGINES_FILE, engines_text, write_engine_notes
 
     assert write_engine_notes(tmp_path) == tmp_path / ENGINES_FILE
     assert (tmp_path / ENGINES_FILE).read_text(encoding="utf-8") == engines_text()
@@ -115,8 +114,8 @@ def test_the_job_folder_gets_the_engine_notes_and_the_launch_paragraph_points_at
 
 
 def test_every_name_the_engine_notes_give_exists() -> None:
-    from langslice.verbs.library_reference import engines_text
-    from langslice.verbs.tools import TOOLS
+    from langslice.verbs.events import TOOL_NAMES
+    from langslice.verbs.reference_card import engines_text
 
     named = re.findall(r"`((?:langslice\.engines\.)?[A-Za-z_]+)`", engines_text())
     missing = [
@@ -125,7 +124,7 @@ def test_every_name_the_engine_notes_give_exists() -> None:
         if not (
             hasattr(langslice.engines, name.removeprefix("langslice.engines."))
             or hasattr(langslice, name)
-            or name in TOOLS
+            or name in TOOL_NAMES
         )
     ]
     assert named and not missing, f"ENGINES.md names {missing}, which the library does not have"

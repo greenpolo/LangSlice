@@ -167,7 +167,7 @@ def test_marked_damage_is_an_atlas_mask_a_fit_of_your_own_can_use() -> None:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         assert not damage_mask(section).any() and not damage_zone(section).any()
-        assert job.mark_damage(section, ["CTX:left"], note="lost")["status"] == "ok"
+        assert job.mark_damage(section, ["CTX:left"], note="lost").damaged
         section = job.section(SECTION)
         plane = section.plane
         marked = damage_mask(section)

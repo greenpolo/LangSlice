@@ -14,7 +14,6 @@ from langslice.core.sections import images
 from langslice.core.sections.images import OneImage
 from langslice.core.sections.renders import look_token, render_slice
 from langslice.core.stack.images import ImageRef, RecipeSource
-from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, slab_job
 
@@ -34,7 +33,7 @@ CELL_RECIPE = {
 
 def test_a_folder_holding_made_images_opens_and_reads_them_only_as_files() -> None:
     with slab_job(positions=POSITIONS) as job:
-        inner = opened_behind(job).job
+        inner = job.job
         record = inner.state.by_id(FIRST)
         assert record is not None
         plane = images.image_plane(inner.workspace, record, images.PREPROCESSED)
@@ -55,7 +54,7 @@ def test_a_folder_holding_made_images_opens_and_reads_them_only_as_files() -> No
         folder = job.folder
         job.close()
         with langslice.open_job(folder) as again:
-            opened = opened_behind(again).job
+            opened = again.job
             kept = opened.state.by_id(FIRST)
             assert kept is not None and kept.images["density"].digest == entry.digest
             assert (Path(folder) / entry.file).is_file()
