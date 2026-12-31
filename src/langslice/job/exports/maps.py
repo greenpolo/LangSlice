@@ -8,7 +8,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import tifffile
@@ -18,7 +18,8 @@ from langslice.core.atlas.ontology import structure_table
 from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.geometry.bands import in_bands
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.core.maps.section_maps import placement_problem, section_frame
+from langslice.core.jsonable import JsonObject
+from langslice.core.maps.section_maps import section_frame
 from langslice.core.sections.cells import section_cells
 from langslice.job.exports.placed import MapsFacts, Placed, Skipped, Written, placed_records
 from langslice.runtime.files import atomic_file
@@ -98,7 +99,9 @@ class GridSampler:
     """A section's grid of *size* ``(width, height)`` moved tile by tile to native atlas-plane
     pixels, through *warp* when given."""
 
-    def __init__(self, frame: SectionFrame, warp: DeformableRecord | None, size: tuple[int, int]):
+    def __init__(
+        self, frame: SectionFrame, warp: DeformableRecord | None, size: tuple[int, int]
+    ) -> None:
         self.grid = frame.grid((int(size[0]), int(size[1])))
         self.to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(
             self.grid.affine
@@ -113,9 +116,10 @@ def _sampled(
     frame: SectionFrame,
     warp: DeformableRecord | None,
     size: tuple[int, int],
-    atlas: BrainAtlas | None,
-    coords: np.ndarray | None,
-    residual: np.ndarray | None,
+    *,
+    atlas: BrainAtlas | None = None,
+    coords: np.ndarray | None = None,
+    residual: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The labels of the grid of *size* and, with *atlas*, its left hemisphere; *coords* and
     *residual* filled when given, a band of rows per thread."""
@@ -161,7 +165,7 @@ def section_labels(
     """The section's labels and hemispheres on its working copy, or on the file resized to
     *size* ``(width, height)``, without holding its coordinates."""
     width, height = (int(n) for n in (size or frame.working_size))
-    labels, left = _sampled(frame, warp, (width, height), workspace.atlas, None, None)
+    labels, left = _sampled(frame, warp, (width, height), atlas=workspace.atlas)
     um_per_px = frame.grid_um_per_px((width, height))
     return SectionLabels(frame.section_id, (width, height), um_per_px, labels, left)
 
@@ -173,7 +177,7 @@ def section_maps(
     width, height = frame.file_size if full_resolution else frame.working_size
     coords = np.empty((height, width, 3), dtype=np.float32)
     residual = None if warp is None else np.empty((height, width, 2), dtype=np.float32)
-    labels, _left = _sampled(frame, warp, (width, height), None, coords, residual)
+    labels, _left = _sampled(frame, warp, (width, height), coords=coords, residual=residual)
     return SectionMaps(
         section_id=frame.section_id,
         grid_size=(width, height),
@@ -186,18 +190,8 @@ def section_maps(
     )
 
 
-def placed_maps(stack: Placed, record: SectionRecord, *, full_resolution: bool) -> SectionMaps:
-    """One section's maps as :func:`write_maps` writes them; ``ValueError`` for a section
-    without a placement or whose record or file cannot be read."""
-    problem = placement_problem(stack.state, record)
-    if problem is not None:
-        raise ValueError(f"{record.id}: {problem}")
-    frame = section_frame(stack.state, stack.workspace, record)
-    return section_maps(frame, stack.warp(record), full_resolution=full_resolution)
-
-
 def _float_channels(
-    path: Path, planes: np.ndarray, names: Iterable[str], um_per_px: float, info: dict[str, Any]
+    path: Path, planes: np.ndarray, names: Iterable[str], um_per_px: float, info: JsonObject
 ) -> Path:
     """An ImageJ hyperstack of float32 channels in micrometres, *info* as JSON in its Info."""
     data = np.ascontiguousarray(planes, dtype=np.float32)
@@ -220,7 +214,7 @@ def _float_channels(
 
 
 def _labels(
-    folder: Path, labels: np.ndarray, atlas: BrainAtlas, um_per_px: float, info: dict[str, Any]
+    folder: Path, labels: np.ndarray, atlas: BrainAtlas, um_per_px: float, info: JsonObject
 ) -> list[Path]:
     """``labels.tif``, ``labels_fiji.tif`` (each id's place, with the atlas colours) and
     ``labels.csv`` (each place's id)."""
@@ -232,12 +226,12 @@ def _labels(
     if ids.size:
         dense = (np.searchsorted(ids, labels) + 1).astype(np.uint16)
         dense[labels == 0] = 0
-    rows = structure_table(atlas)
+    structures = structure_table(atlas)
     table: list[tuple[int, int, str, str, int, int, int]] = []
     for index, uid in enumerate(int(v) for v in ids):
-        entry = rows.get(uid, {})
-        rgb = entry.get("rgb_triplet") or (255, 255, 255)
-        acronym, name = str(entry.get("acronym", uid)), str(entry.get("name", uid))
+        entry = structures.get(uid)
+        acronym, name = (str(uid), str(uid)) if entry is None else (entry["acronym"], entry["name"])
+        rgb = (entry and entry["rgb_triplet"]) or (255, 255, 255)
         table.append((index + 1, uid, acronym, name, int(rgb[0]), int(rgb[1]), int(rgb[2])))
     files = [folder / "labels.tif", folder / "labels_fiji.tif", folder / "labels.csv"]
     tifffile.imwrite(
@@ -332,6 +326,7 @@ def _cells_file(
         um, regions = frame.place(to_native.transform_points(cells.xy_px[:, :2]))
         for index in range(cells.count):
             uid = int(regions[index])
+            entry = table.get(uid) if uid else None
             rows.append(
                 [
                     cells.channel.name,
@@ -341,7 +336,7 @@ def _cells_file(
                     round(float(cells.xy_px[index, 1]), 3),
                     *(round(float(v), 2) if np.isfinite(v) else "" for v in um[index]),
                     uid,
-                    str(table.get(uid, {}).get("acronym", "")) if uid else "",
+                    "" if entry is None else entry["acronym"],
                 ]
             )
     folder = stack.job.layout.section_dir(record.id)
@@ -360,7 +355,19 @@ def _cells_file(
     return [path], unread
 
 
-def write_maps(stack: Placed, sections: Sequence[str], full_resolution: bool) -> Written:
+def _section_files(
+    stack: Placed, record: SectionRecord, *, full_resolution: bool
+) -> tuple[list[Path], list[Skipped]]:
+    """One section's map and cell files, and its cell channels left unread."""
+    frame = section_frame(stack.state, stack.workspace, record)
+    warp = stack.warp(record)
+    maps = section_maps(frame, warp, full_resolution=full_resolution)
+    cells, unread = _cells_file(stack, record, frame, warp)
+    folder = stack.job.layout.section_dir(record.id)
+    return cells + _maps_files(folder, maps, stack.workspace.atlas, stack.stored(record)), unread
+
+
+def write_maps(stack: Placed, sections: Sequence[str], *, full_resolution: bool) -> Written:
     """Write the maps of the placed sections among *sections* (every one when empty) into
     their section folders, one after another; a section that cannot be written is skipped."""
     ready, skipped = placed_records(stack, sections, refuse=False)
@@ -370,16 +377,13 @@ def write_maps(stack: Placed, sections: Sequence[str], full_resolution: bool) ->
     stack.progress(0, len(ready))
     for count, record in enumerate(ready, start=1):
         try:
-            frame = section_frame(stack.state, stack.workspace, record)
-            warp = stack.warp(record)
-            maps = section_maps(frame, warp, full_resolution=full_resolution)
-            cells, unread = _cells_file(stack, record, frame, warp)
-            folder = stack.job.layout.section_dir(record.id)
-            files += cells + _maps_files(folder, maps, stack.workspace.atlas, stack.stored(record))
-            cells_skipped += unread
-            done.append(record.id)
+            written, unread = _section_files(stack, record, full_resolution=full_resolution)
         except (OSError, ValueError) as exc:
             skipped.append(Skipped(record.id, str(exc)))
+        else:
+            files += written
+            cells_skipped += unread
+            done.append(record.id)
         stack.progress(count, len(ready))
     return Written(
         path=stack.job.layout.sections_dir,
