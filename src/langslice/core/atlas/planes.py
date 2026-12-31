@@ -12,7 +12,7 @@ from scipy.ndimage import map_coordinates, spline_filter
 from scipy.spatial.transform import Rotation
 
 from langslice.core.atlas.atlas import BrainAtlas, atlas_volume, resolve_image
-from langslice.core.space import AtlasSpaceContext, Plane, shown_transposed, slice_axis_index
+from langslice.core.space import Plane, shown_transposed, slice_axis_index
 
 if TYPE_CHECKING:
     from langslice.core.atlas.regions import RegionSet
@@ -152,34 +152,20 @@ class AtlasPlanes:
         return cls(atlas, plane, position, pitch, yaw)
 
     def __repr__(self) -> str:
-        height, width = self.grid_shape
-        x_um, y_um = self.px_um
-        if self.batch_shape:
-            where = f"{int(np.prod(self.batch_shape))} planes {self.batch_shape}"
-        else:
-            where = (
-                f"{float(self.position_mm):.3f} mm pitch {float(self.pitch_deg):g} "
-                f"yaw {float(self.yaw_deg):g}"
-            )
+        (height, width), (x_um, y_um) = self.grid_shape, self.px_um
+        where = f"{self.position_mm.size} planes {self.batch_shape}"
+        if not self.batch_shape:
+            angles = f"pitch {float(self.pitch_deg):g} yaw {float(self.yaw_deg):g}"
+            where = f"{float(self.position_mm):.3f} mm {angles}"
         return (
             f"AtlasPlanes({self.atlas.atlas_name} {self.plane}: {where}; grid {height} x {width} "
             f"px (rows x columns) at {y_um:g} x {x_um:g} um)"
         )
 
     @property
-    def space(self) -> AtlasSpaceContext:
-        """The atlas's axes and grid."""
-        return self.atlas.space
-
-    @property
     def batch_shape(self) -> tuple[int, ...]:
         """The shape of the batch of planes: ``()`` for one plane."""
         return tuple(int(n) for n in self.position_mm.shape)
-
-    @property
-    def left_is_high_index(self) -> bool:
-        """Whether the left hemisphere holds the larger medio-lateral indices."""
-        return left_is_high_index(self.atlas)
 
     def slice_planes(self) -> tuple[SlicePlane, ...]:
         """Each plane as a :class:`SlicePlane`, the batch flattened in order."""
@@ -319,15 +305,12 @@ class AtlasPlanes:
         *,
         order: Order = 1,
     ) -> np.ndarray:
-        """What the atlas holds on the planes: ``(*batch, rows, columns)`` on the native grid
-        (*xy* None), ``(*batch, ...)`` at native pixels *xy* ``(..., 2)`` ``[x, y]``.
-
-        *what* is ``annotation`` (region ids by nearest voxel), an atlas image (``template``, a
-        reference, ``nissl``; float32), or a volume of the atlas grid's shape (integers keep their
-        type at *order* 0; else float32). *order* 0 is the nearest voxel, 1 linear, 3 a cubic
-        spline; a plane on a voxel plane reads that plane's voxels. Outside the volume reads 0.
-        ``ValueError`` for an unknown image, a volume of another shape, a flat plane outside.
-        """
+        """What the atlas holds on the planes: ``(*batch, rows, columns)`` on the native grid,
+        ``(*batch, ...)`` at native pixels *xy* ``(..., 2)``. *what* is ``annotation`` (ids, by
+        nearest voxel), an atlas image (float32), or a volume on the atlas grid (integers keep
+        their type at *order* 0). *order* 0 is the nearest voxel, 1 linear, 3 a cubic spline; a
+        plane on a voxel plane reads its voxels; outside reads 0. ``ValueError`` for an unknown
+        image, a volume of another shape, or a flat plane outside the volume."""
         output: type[np.float32] | None = np.float32
         spline: str | None = None
         if isinstance(what, str) and what == ANNOTATION:

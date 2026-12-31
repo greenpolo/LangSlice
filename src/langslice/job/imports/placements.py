@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.geometry.affine import orientation_matrix
 from langslice.core.maps.imported import (
@@ -19,6 +18,7 @@ from langslice.core.maps.imported import (
     placement_from_pixel_map,
 )
 from langslice.core.maps.section_maps import SWAP
+from langslice.core.pictures.borders import atlas_um_per_px
 from langslice.core.space import AtlasFacts, atlas_facts
 from langslice.job.exports.quint import (
     from_target_grid,

@@ -4,10 +4,10 @@ draws them.
 The Review tab's pyramid (:mod:`.tiles`) shows the section on the overlay's millimetre-true canvas,
 where the atlas plane is placed by one affine (``Frame.from_native``) and the section's warp is in
 its pixels. So the borders are the atlas plane's own region outlines, traced as every other
-LangSlice picture traces them (:func:`~langslice.core.atlas.borders.region_contours`), one set per
-detail level, and carried to the pyramid's full-size pixels by that affine: the rings, detail levels
-and region table of a run viewer zip's ``borders.json`` and ``run.json``, with one layer, ``final``,
-and no hemisphere rings (the canvas does not say which side is left).
+LangSlice picture traces them (:func:`~langslice.core.pictures.borders.region_contours`), one set
+per detail level, and carried to the pyramid's full-size pixels by that affine: the rings, detail
+levels and region table of a run viewer zip's ``borders.json`` and ``run.json``, with one layer,
+``final``, and no hemisphere rings (the canvas does not say which side is left).
 """
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.atlas.borders import region_contours
 from langslice.core.atlas.detail import RING_UNIT_PX, at_depth, detail_levels, region_table
 from langslice.core.atlas.ontology import ontology_of
+from langslice.core.pictures.borders import region_contours
 
 if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas

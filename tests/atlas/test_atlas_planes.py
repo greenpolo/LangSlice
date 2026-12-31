@@ -15,7 +15,7 @@ import pytest
 from scipy.ndimage import map_coordinates
 
 from langslice.core.atlas.atlas import BrainAtlas
-from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, plane_axes
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, left_is_high_index, plane_axes
 from langslice.core.atlas.regions import PlaneSides, RegionSet
 from langslice.core.space import PLANES, Plane
 from tests.allen_slab import AllenSlab, toy_atlas
@@ -120,7 +120,7 @@ def test_a_flat_plane_on_the_grid_is_its_voxel_plane(plane: Plane) -> None:
 def test_the_left_hemisphere_follows_the_atlas_axes(orientation: str, left_is_high: bool) -> None:
     held = atlas(orientation)
     planes = AtlasPlanes.at(held, "coronal", 0.2, 3.0, 9.0)
-    assert planes.left_is_high_index is left_is_high
+    assert left_is_high_index(held) is left_is_high
     axis = held.space.ml_axis_index
     ml = planes.index_grid()[axis]
     high = ml >= SHAPE[axis] / 2 - 0.5

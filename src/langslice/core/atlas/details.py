@@ -4,20 +4,14 @@
 from __future__ import annotations
 
 import json
-from functools import cache
 from pathlib import Path
 
 DETAILS_FILE = Path(__file__).with_name("brainglobe_atlas_details.json")
 
 
-@cache
-def _details() -> dict[str, str]:
+def descriptions() -> dict[str, str]:
+    """Every atlas BrainGlobe's page describes, by name, with its paragraph."""
     try:
         return dict(json.loads(DETAILS_FILE.read_text(encoding="utf-8"))["atlases"])
     except (OSError, ValueError, KeyError):
         return {}
-
-
-def descriptions() -> dict[str, str]:
-    """Every atlas BrainGlobe's page describes, by name, with its paragraph."""
-    return dict(_details())

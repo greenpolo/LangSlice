@@ -12,12 +12,6 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.borders import (
-    HIGHLIGHT_WIDTH,
-    atlas_um_per_px,
-    is_dark_background,
-    region_outlines,
-)
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import (
@@ -30,6 +24,12 @@ from langslice.core.geometry.calibration import calibrate
 from langslice.core.geometry.image import Image as Grid
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.atlas_plane import template_picture
+from langslice.core.pictures.borders import (
+    HIGHLIGHT_WIDTH,
+    atlas_um_per_px,
+    is_dark_background,
+    region_outlines,
+)
 from langslice.core.pictures.captions import ScaleBar, caption, scale_bar
 from langslice.core.pictures.frame import AtlasView, Frame, section_view
 from langslice.core.pictures.lines import (

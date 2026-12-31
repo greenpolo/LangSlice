@@ -1,9 +1,6 @@
-"""The atlas as a differentiable function of 3-D points: ``job.atlas.sampler()``.
-
-:class:`AtlasSampler` holds the atlas's volumes on one torch device and reads them at any tensor
-of points in atlas micrometres (trilinear, through ``grid_sample``), so a loss on what it reads
-sends its gradient back to the points and to whatever placed them.
-"""
+"""The atlas as a differentiable function of 3-D points (``job.atlas.sampler()``): its volumes
+on one torch device, read trilinearly at points in atlas micrometres through ``grid_sample``,
+so a loss on what it reads sends its gradient back to the points."""
 
 from __future__ import annotations
 

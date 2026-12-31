@@ -1,4 +1,4 @@
-"""Atlas annotation contours and the native pixel scale."""
+"""Atlas region outlines on a plane (cv2 contours) and an atlas picture's pixel scale."""
 
 from __future__ import annotations
 
@@ -10,13 +10,6 @@ import numpy as np
 from langslice.core.atlas.atlas import BrainAtlas
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
 from langslice.core.space import Plane
-
-__all__ = [
-    "atlas_um_per_px",
-    "is_dark_background",
-    "region_contours",
-    "region_outlines",
-]
 
 HIGHLIGHT_WIDTH = 2.0
 

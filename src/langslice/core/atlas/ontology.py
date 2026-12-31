@@ -118,19 +118,11 @@ class Ontology:
         ranked: list[tuple[int, int, int]] = []
         for sid in self.parent:
             short, full = self.acronym[sid].lower(), self.name[sid].lower()
-            if needle.isdigit() and int(needle) == sid:
-                tier = 0
-            elif short == needle:
-                tier = 1
-            elif needle in short:
-                tier = 2
-            elif full.startswith(needle):
-                tier = 3
-            elif needle in full:
-                tier = 4
-            else:
-                continue
-            ranked.append((tier, self.depth[sid], sid))
+            hits = (needle.isdigit() and int(needle) == sid, short == needle, needle in short)
+            hits = (*hits, full.startswith(needle), needle in full)
+            tier = next((tier for tier, hit in enumerate(hits) if hit), None)
+            if tier is not None:
+                ranked.append((tier, self.depth[sid], sid))
         return tuple(sid for _tier, _depth, sid in sorted(ranked)[:limit])
 
     def suggest(self, text: str, limit: int = 5) -> tuple[int, ...]:

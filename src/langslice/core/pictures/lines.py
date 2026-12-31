@@ -12,8 +12,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.borders import region_contours
 from langslice.core.atlas.regions import PlaneSides, RegionSet
+from langslice.core.pictures.borders import region_contours
 
 AUTO_BORDER_COLOR = "auto"
 

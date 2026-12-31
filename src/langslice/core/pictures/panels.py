@@ -10,7 +10,6 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.atlas import TEMPLATE
-from langslice.core.atlas.borders import region_outlines
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.atlas_plane import (
@@ -20,6 +19,7 @@ from langslice.core.pictures.atlas_plane import (
     resized,
     template_picture,
 )
+from langslice.core.pictures.borders import region_outlines
 from langslice.core.pictures.frame import Rendered, atlas_frame, section_frame
 from langslice.core.pictures.lines import (
     border_words,
@@ -164,7 +164,7 @@ def framed_atlas(
     *um_per_px*: then drawn at exactly that scale. *zoom_px* is a window in pixels of the unzoomed
     picture.
     """
-    from langslice.core.atlas.borders import atlas_um_per_px
+    from langslice.core.pictures.borders import atlas_um_per_px
 
     edge = int(long_edge)
 

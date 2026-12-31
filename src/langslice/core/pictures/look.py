@@ -12,12 +12,12 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.calibration import calibrate
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures import sheet as sheets
 from langslice.core.pictures.atlas_plane import atlas_section
+from langslice.core.pictures.borders import atlas_um_per_px
 from langslice.core.pictures.canvas import (
     OverlayFacts,
     PlacementLayers,

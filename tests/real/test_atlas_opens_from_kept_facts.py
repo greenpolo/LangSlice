@@ -28,7 +28,8 @@ print(json.dumps({
     "count": len(atlas.structures),
     "shape": list(atlas.shape),
     "resolution": list(atlas.resolution),
-    "parents": hashlib.sha256(json.dumps(sorted(atlas.ontology.parent.items())).encode()).hexdigest(),
+    "parents": hashlib.sha256(json.dumps(sorted(atlas.ontology.parent.items())).encode())
+    .hexdigest(),
     "template": hashlib.sha256(atlas.template[100].tobytes()).hexdigest(),
 }))
 """

@@ -8,9 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageDraw
 
-from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.geometry.calibration import calibrate
 from langslice.core.pictures.atlas_plane import atlas_section, resized
+from langslice.core.pictures.borders import atlas_um_per_px
 from langslice.core.pictures.captions import angles_label, caption
 from langslice.core.pictures.panels import framed_um_per_px
 from langslice.core.pictures.requests import OPENING_EDGE_PX

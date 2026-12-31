@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal
 
 import numpy as np
 
 from langslice.core.atlas.atlas import BrainAtlas
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import AtlasPlanes, left_is_high_index
 from langslice.core.refusal import RefusedError
 
 Hemisphere = Literal["left", "right"]
@@ -35,7 +35,7 @@ def split_side(entry: str | int) -> tuple[str, Side | None]:
     side = side.strip().lower()
     if side not in SIDES:
         raise ValueError(f"Unknown side {side!r} in {text!r}: use {' or '.join(SIDES)}")
-    return region.strip(), cast(Side, side)
+    return region.strip(), side
 
 
 def has_sides(entries: Iterable[str | int] | None) -> bool:
@@ -89,7 +89,7 @@ def plane_sides(
         raise ValueError("A side of the picture needs the section's placement")
     axis = planes.atlas.space.ml_axis_index
     gradient = np.asarray(planes.pixel_to_index()[axis, :2], dtype=np.float64)
-    high = left if planes.left_is_high_index else ~left
+    high = left if left_is_high_index(planes.atlas) else ~left
     linear = np.asarray(native_to_display, dtype=np.float64)[:2, :2]
     if not np.isfinite(linear).all() or abs(np.linalg.det(linear)) < 1e-12:
         raise RefusedError("The placement is degenerate, so it has no sides.")
@@ -155,14 +155,6 @@ class Region:
     root: int
     ids: np.ndarray
 
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Region):
-            return NotImplemented
-        same = (self.entry, self.name, self.side, self.root)
-        return same == (other.entry, other.name, other.side, other.root) and np.array_equal(
-            self.ids, other.ids
-        )
-
 
 @dataclass(frozen=True, eq=False)
 class RegionSet:
@@ -176,40 +168,37 @@ class RegionSet:
         """*entries* (acronyms, names or ids, any case, each optionally with a side) resolved;
         :class:`RefusedError` for an unknown side or structure, listing the closest."""
         tree = atlas.ontology
-        by_acronym = {text.lower(): sid for sid, text in tree.acronym.items()}
-        by_name = {text.lower(): sid for sid, text in tree.name.items()}
+        words = (*tree.name.items(), *tree.acronym.items())
+        named = {text.lower(): sid for sid, text in words}
         items: Iterable[str | int] = (entries,) if isinstance(entries, (str, int)) else entries
         try:
             parsed = [(str(entry).strip(), *split_side(entry)) for entry in items]
         except ValueError as exc:
             raise RefusedError(str(exc)) from exc
-        roots: list[int | None] = []
-        for _entry, name, _side in parsed:
-            if name.isdigit():
-                roots.append(int(name) if int(name) in tree else None)
-            else:
-                roots.append(by_acronym.get(name.lower(), by_name.get(name.lower())))
-        named = list(zip(parsed, roots, strict=True))
-        unknown = list(dict.fromkeys(name for (_, name, _), root in named if root is None))
-        if unknown:
-            suggestions: dict[str, list[str]] = {}
-            for name in unknown:
-                close = [f"{tree.acronym[sid]} ({tree.name[sid]})" for sid in tree.suggest(name)]
-                if close:
-                    suggestions[name] = close
-            hints = "; ".join(f"{name}: {', '.join(close)}" for name, close in suggestions.items())
-            message = "Unknown atlas structures: " + ", ".join(unknown)
-            if hints:
-                message += ". Closest structures: " + hints
-            raise RefusedError(message, unknown=unknown, suggestions=suggestions)
-        return cls(
-            atlas,
-            tuple(
-                Region(entry, name, side, root, tree.with_descendants([root]))
-                for (entry, name, side), root in named
-                if root is not None
-            ),
+        roots = [named.get(name.lower()) for _entry, name, _side in parsed]
+        roots = [
+            int(n) if n.isdigit() and int(n) in tree else r
+            for (_, n, _), r in zip(parsed, roots, strict=True)
+        ]
+        unknown = list(
+            dict.fromkeys(n for (_, n, _), r in zip(parsed, roots, strict=True) if r is None)
         )
+        if unknown:
+            close = {
+                name: [f"{tree.acronym[i]} ({tree.name[i]})" for i in tree.suggest(name)]
+                for name in unknown
+            }
+            suggestions = {name: found for name, found in close.items() if found}
+            hints = "; ".join(f"{name}: {', '.join(found)}" for name, found in suggestions.items())
+            message = "Unknown atlas structures: " + ", ".join(unknown)
+            message += f". Closest structures: {hints}" if hints else ""
+            raise RefusedError(message, unknown=unknown, suggestions=suggestions)
+        made = (
+            Region(entry, name, side, root, tree.with_descendants([root]))
+            for (entry, name, side), root in zip(parsed, roots, strict=True)
+            if root is not None
+        )
+        return cls(atlas, tuple(made))
 
     @classmethod
     def of_ids(cls, atlas: BrainAtlas, ids: Iterable[int]) -> RegionSet:
@@ -237,9 +226,7 @@ class RegionSet:
     @property
     def ids(self) -> np.ndarray:
         """Sorted 1-D ``int64`` union of every entry's ids (descendants included)."""
-        if not self.entries:
-            return np.empty(0, dtype=np.int64)
-        return np.unique(np.concatenate([region.ids for region in self.entries])).astype(np.int64)
+        return np.unique(np.concatenate([np.empty(0, np.int64), *(r.ids for r in self.entries)]))
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -267,10 +254,7 @@ class RegionSet:
 
     def mask(self, labels: np.ndarray, sides: PlaneSides | None = None) -> np.ndarray:
         """The pixels of *labels* any entry covers (:meth:`masks`)."""
-        covered = np.zeros(np.shape(labels), dtype=bool)
-        for region in self.entries:
-            covered |= restrict(np.isin(labels, region.ids), region.side, sides)
-        return covered
+        return self.masks(labels, sides).any(axis=0)
 
     def sides_on(
         self, planes: AtlasPlanes, native_to_display: np.ndarray | None = None
