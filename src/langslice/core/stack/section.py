@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import (
     BeforeValidator,
@@ -12,12 +12,13 @@ from pydantic import (
     PlainSerializer,
     SerializerFunctionWrapHandler,
     WrapSerializer,
+    model_validator,
 )
 
 from langslice.core.jsonable import JsonValue
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.images import ImageRef, LayerRef
+from langslice.core.stack.images import ImageRef
 from langslice.core.stack.landmarks import Landmarks
 from langslice.core.stack.part import Flag, Number, Shape, Whole
 
@@ -104,9 +105,10 @@ class SectionRecord(Shape):
         The deformation it holds, on top of the linear placement it was fitted
         at; any change to position, orientation, cutting angles or affine
         clears it.
-    landmarks, layers, images, caveats
-        Its landmark pairs, the layers a script left on it, its made images by
-        name, and notes the status lists.
+    landmarks, images, caveats
+        Its landmark pairs, its made images by name, and notes the status
+        lists. A row's ``layers`` key, from a folder that held a script's
+        layers, is dropped as it is read.
     angles
         Its own cutting angles ``(pitch_deg, yaw_deg)``: the atlas plane every
         picture, fit and map of it is drawn at. Equal on every section of a
@@ -128,10 +130,21 @@ class SectionRecord(Shape):
     transform: StoredAffine | None = None
     deformation: DeformationRef | None = None
     landmarks: SectionLandmarks = None
-    layers: list[LayerRef] = Field(default_factory=list[LayerRef])
     images: dict[str, ImageRef] = Field(default_factory=dict[str, ImageRef])
     caveats: list[str] = Field(default_factory=list[str])
     angles: CuttingAngles = Field(default=FLAT, alias="cutting_angles_deg")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_layers(cls, data: object) -> object:
+        """Drop the ``layers`` key of a row written while scripts could leave layers."""
+        if isinstance(data, Mapping) and "layers" in data:
+            return {
+                key: value
+                for key, value in cast("Mapping[str, object]", data).items()
+                if key != "layers"
+            }
+        return data
 
     def fields_json(self, keys: Sequence[str]) -> dict[str, JsonValue]:
         """Return the section's row fields named by *keys*, as the row holds them.

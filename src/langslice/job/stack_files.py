@@ -3,8 +3,8 @@
 ``stack.json`` holds what belongs to the whole stack (its image folder, atlas and cutting
 plane, the settings as run, interval breaks, notes, whether it was submitted) and the ids
 of its sections in discovered order; ``sections/<name>/section.json`` holds one section:
-its order, orientation, position, cutting angles, affine, deformation, damage, landmarks,
-layers and made images. Each file is replaced whole (a temporary file and a rename), so a
+its order, orientation, position, cutting angles, affine, deformation, damage, landmarks
+and made images. Each file is replaced whole (a temporary file and a rename), so a
 reader never sees half of one, and a save writes only the files whose content changed:
 two processes that write different sections never overwrite each other, and of two that
 write the same section the later save stands.
@@ -36,7 +36,7 @@ SECTION_FILE = "section.json"
 OLD_STATE_FILE = "state.json"
 SECTIONS_KEY = "sections"
 ANGLES_KEY = "cutting_angles_deg"
-OPTIONAL_ROW_KEYS = ("layers", "images")
+OPTIONAL_ROW_KEYS = ("images",)
 
 Stamp = tuple[int, int, int] | None
 
@@ -55,8 +55,8 @@ def stack_to_json(state: Stack) -> dict[str, JsonValue]:
 
     The cutting angles are written once, on the stack (``"cutting_angles_deg":
     {"pitch", "yaw"}``), when every section shares them; otherwise the stack's is null
-    and each section row carries its own. A section row leaves out its empty ``layers``
-    and ``images``.
+    and each section row carries its own. A section row leaves out its empty
+    ``images``.
     """
     data = state.to_json()
     rows = cast("list[dict[str, JsonValue]]", data["slices"])
@@ -149,8 +149,7 @@ def _stack_fields(state: Stack) -> dict[str, JsonValue]:
 
 
 def _section_fields(section: SectionRecord) -> dict[str, JsonValue]:
-    """What a section's ``section.json`` holds: its row, without its empty ``layers`` and
-    ``images``."""
+    """What a section's ``section.json`` holds: its row, without its empty ``images``."""
     row = section.to_json()
     for key in OPTIONAL_ROW_KEYS:
         if not row[key]:

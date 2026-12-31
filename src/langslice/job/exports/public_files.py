@@ -779,11 +779,11 @@ class Maps:
 
 @dataclass(frozen=True)
 class Registration:
-    """``registration.json``, the landmark files and the layers' copy (see the module text)."""
+    """``registration.json`` and the landmark files (see the module text)."""
 
     name: str = "registration"
     label: str = "registration.json"
-    about: str = "Every section's registration in public units, and the layers' copy."
+    about: str = "Every section's registration in public units."
     group: ExportGroup | None = None
     slow: str = ""
 
@@ -802,13 +802,6 @@ class Registration:
             if path is not None:
                 files.append((str(path), "registration"))
             write_landmarks(layout, state)
-            if any(record.layers for record in state.slices):
-                from langslice.job.layer_store import export_layers
-
-                files += [
-                    (str(layout.resolve(relative)), "layer")
-                    for relative in export_layers(layout, state)
-                ]
         return Written(
             path=str(target),
             files=files,

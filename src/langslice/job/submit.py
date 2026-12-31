@@ -62,7 +62,7 @@ def submit(
     ``submit: <summary>`` note, ``submitted``. Then every queued picture is written to
     the job folder before this returns, and, with *workspace*, the stack's exports
     (:func:`langslice.job.exports.export.export_stack`: QuickNII, VisuAlign,
-    ``registration.json``, layers; a failure there is logged, the submit stands). The
+    ``registration.json``; a failure there is logged, the submit stands). The
     per-section maps are not written: the ``export_maps`` verb writes them on demand.
     Last, ``logs/partial`` goes: engine calls keep each finished candidate there only so a
     script can read them while the call runs, and a job kept them up to 4 GiB after its end.

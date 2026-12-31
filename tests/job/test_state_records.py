@@ -7,14 +7,13 @@ import pytest
 
 from langslice.core.stack.affine import Calibration, FitRegions, PhysicalAffine, StoredAffine
 from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
-from langslice.core.stack.images import ImageRef, LayerRef
+from langslice.core.stack.images import ImageRef
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.job.stack_files import stack_from_json, stack_to_json
 
 END = {"picture": 1, "registration_context": {"plane": "coronal"}, "geometry": {"size": [4, 4]}}
-LAYER = {"name": "n", "kind": "points", "frame": "f", "file": "f", "tool": "t", "call": "c"}
 
 
 def endpoint() -> Endpoint:
@@ -62,7 +61,6 @@ def full_section() -> SectionRecord:
             deformation_note=[1],
         ),
         landmarks=Landmarks(next_id=2, pairs=(pair,)),
-        layers=[LayerRef(id="t/1", created="x", **LAYER)],
         images={"i": ImageRef(source={"opening": "plain"}, file="f", digest="d", made="m")},
         angles=(1.5, 2),
     )
@@ -80,6 +78,12 @@ def test_every_part_survives_a_round_trip_with_its_unknown_keys() -> None:
     assert list(row["landmarks"]["pairs"][0])[-1] == "pair_note"
     assert list(row["landmarks"]["pairs"][0]["atlas"])[-1] == "side_note"
     assert isinstance(row["transform"]["params"][0], int)
+
+
+def test_an_old_rows_layers_are_dropped_as_it_is_read() -> None:
+    written = json.loads(json.dumps(stack_to_json(Stack(slices=[full_section()]))))
+    written["slices"][0]["layers"] = [{"id": "script/1", "name": "n", "kind": "points"}]
+    assert stack_from_json(written) == Stack(slices=[full_section()])
 
 
 @pytest.mark.parametrize(

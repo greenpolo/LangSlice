@@ -17,7 +17,7 @@ def export_maps(
     registration.
 
     Writes sections/<name>/{coords.tif, labels.tif, labels_fiji.tif, labels.csv, residual.tif,
-    maps.json, cells_ccf.csv} plus exports/{quicknii.json, visualign.json, layers/} and
+    maps.json, cells_ccf.csv} plus exports/{quicknii.json, visualign.json} and
     registration.json. Submit writes stack exports only; this writes per-section maps. Refused
     if all named sections are skipped.
 

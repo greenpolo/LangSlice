@@ -55,7 +55,7 @@ GROUPS: dict[ExportGroup, str] = {
 """The window's Export panel's groups, in its order, each with its heading."""
 STACK_FORMATS = ("quicknii", "registration")
 """What ``submit`` and ``export_maps`` write of the stack: both QUINT files
-with their images, ``registration.json`` and the layers' copy."""
+with their images and ``registration.json``."""
 LISTED_IN_REGISTRATION = frozenset({"quicknii", "visualign", "pynutil", "maps"})
 """The formats whose files ``registration.json`` lists or describes (its
 ``exports`` and each section's maps): writing one of them alone writes

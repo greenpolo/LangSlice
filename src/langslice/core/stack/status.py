@@ -100,8 +100,7 @@ def status_rows(state: Stack) -> list[dict[str, Any]]:
     the sections' cutting angles differ, each row also carries its own
     ``cutting_angles_deg``. A section with landmark pairs carries
     ``landmarks``: their ``total`` and ``stale`` (placed against another atlas
-    plane) counts. A
-    section with layers carries ``layers`` (name, kind, frame and tool of each).
+    plane) counts.
     """
     from langslice.core.geometry.landmarks import landmark_counts
 
@@ -132,21 +131,6 @@ def status_rows(state: Stack) -> list[dict[str, Any]]:
                     else {}
                 ),
                 **({"landmarks": counts} if (counts := landmark_counts(state, section)) else {}),
-                **(
-                    {
-                        "layers": [
-                            {
-                                "name": ref.name,
-                                "kind": ref.kind,
-                                "frame": ref.frame,
-                                "tool": ref.tool,
-                            }
-                            for ref in section.layers
-                        ]
-                    }
-                    if section.layers
-                    else {}
-                ),
                 "caveats": list(section.caveats),
             }
         )
@@ -209,9 +193,8 @@ def with_uniform_rows(reply: Any) -> Any:
 
 def _status_rows(value: Any) -> bool:
     """Whether *value* is a list of status rows."""
-    fields = {*ROW_FIELDS, "layers"}
     return isinstance(value, list) and all(
-        isinstance(row, dict) and set(row) <= fields for row in value
+        isinstance(row, dict) and set(row) <= set(ROW_FIELDS) for row in value
     )
 
 
