@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from langslice import engines
+from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.landmarks import section_pairs, transform
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -46,45 +47,30 @@ def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.nd
 
 
 @pytest.mark.slow
-def test_elastix_over_sections_and_candidate_planes_writes_nothing() -> None:
+def test_elastix_at_another_plane_holds_it_and_writes_nothing() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         before = {name: job.section(name).affine for name in POSITIONS}
-        planes = [POSITIONS[SECTION], POSITIONS["s1.png"]]
-        made = elastix([job.section(SECTION), job.section("s1.png")], at=planes)
-        assert isinstance(made, Registrations) and len(made) + len(made.failed) == 4
-        assert {registration.at_position_mm for registration in made.for_section(SECTION)} <= set(
-            planes
-        )
+        held = [job.section(SECTION), job.section("s1.png")]
+        own = elastix(held)
+        assert [registration.at_position_mm for registration in own] == [None, None]
+        there = SlicePlane(POSITIONS["s1.png"], 2.0, 0.0)
+        moved = elastix(held, at={SECTION: there})
+        assert isinstance(moved, Registrations) and len(moved) == 2
+        by_id = {registration.id: registration for registration in moved}
+        assert by_id[SECTION].at_position_mm == pytest.approx(there.position_mm)
+        assert by_id[SECTION].at_angles == (2.0, 0.0)
+        assert by_id["s1.png"].at_position_mm is None
         assert {name: job.section(name).affine for name in POSITIONS} == before
-
-        def nearness_to_the_cut_plane(registration: Registration) -> float:
-            return -abs((registration.at_position_mm or 0.0) - POSITIONS[registration.id])
-
-        best = made.best_per_section(nearness_to_the_cut_plane)
-        assert {
-            registration.id: registration.at_position_mm for registration in best
-        } == pytest.approx({SECTION: POSITIONS[SECTION], "s1.png": POSITIONS["s1.png"]})
-        worst = made.best_per_section(lambda registration: -nearness_to_the_cut_plane(registration))
-        assert {
-            registration.id: registration.at_position_mm for registration in worst
-        } == pytest.approx({SECTION: POSITIONS["s1.png"], "s1.png": POSITIONS[SECTION]})
-        tilted = elastix(job.section(SECTION), at=[(planes[0], (2.0, 0.0))])
-        assert len(tilted) == 1 and tilted[0].at_angles == (2.0, 0.0)
-        planes_batch = job.atlas.planes(np.array(planes))
-        batch = elastix(job.section(SECTION), at=planes_batch)
-        assert [registration.at_position_mm for registration in batch] == pytest.approx(planes)
-        single = elastix(job.section(SECTION), at=0.12)
-        assert len(single) == 1 and single[0].at_position_mm == pytest.approx(0.12)
 
 
 @pytest.mark.slow
-def test_a_failed_candidate_keeps_the_rest_and_says_why() -> None:
+def test_a_failed_section_keeps_the_rest_and_says_why() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        section = job.section(SECTION)
-        made = elastix(section, at=[POSITIONS[SECTION], 1e6])
-        assert len(made) == 1 and made[0].at_position_mm == pytest.approx(POSITIONS[SECTION])
+        fit_affine(job, [SECTION, "s1.png"])
+        held = [job.section(SECTION), job.section("s1.png")]
+        made = elastix(held, at={SECTION: SlicePlane(1e6, 0.0, 0.0)})
+        assert len(made) == 1 and made[0].id == "s1.png"
         assert len(made.failed) == 1 and made.failed[0].section == SECTION
         assert made.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
 
@@ -98,15 +84,13 @@ def test_each_section_can_take_its_own_mask() -> None:
         left = SectionMask.from_polygon(
             section, [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
         )
-        mine = elastix([section, job.section("s1.png")], fixed_mask={SECTION: left})
-        plain = elastix([section, job.section("s1.png")])
-        assert not np.allclose(
-            mine.for_section(SECTION)[0].matrix, plain.for_section(SECTION)[0].matrix
-        )
-        assert np.allclose(
-            mine.for_section("s1.png")[0].matrix, plain.for_section("s1.png")[0].matrix
-        )
-        assert job.write(mine.for_section(SECTION)).ok
+        mine = {
+            r.id: r for r in elastix([section, job.section("s1.png")], fixed_mask={SECTION: left})
+        }
+        plain = {r.id: r for r in elastix([section, job.section("s1.png")])}
+        assert not np.allclose(mine[SECTION].matrix, plain[SECTION].matrix)
+        assert np.allclose(mine["s1.png"].matrix, plain["s1.png"].matrix)
+        assert job.write([mine[SECTION]]).ok
 
 
 @pytest.mark.slow
@@ -142,7 +126,7 @@ def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
         before = section.affine
         truth, inside = truth_and_tissue(job)
         fitted = elastix(section)
-        made = fireants_affine(section, at=[POSITIONS[SECTION]])
+        made = fireants_affine(section)
         assert len(made) == 1 and not made.failed
         assert job.section(SECTION).affine == before
         assert np.allclose(made[0].matrix[:, :2], fitted[0].matrix[:, :2], atol=0.02)

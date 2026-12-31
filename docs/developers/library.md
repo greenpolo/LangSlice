@@ -597,11 +597,11 @@ the mask, the marked damage, `max_match_shift_um` and `matches` apply to
 them as to RoMa's), and loads no model when every section has its own. So
 a script can filter or add to RoMa's matches before the fit, or hand them
 to another fit.
-`register(sections, method, at=planes_near)` fits each section at 27 candidate
-planes about its written placement (`langslice.engines.planes_near`: tilts of
--6, 0 and 6 degrees, shifts of -300, 0 and 300 um; `at` takes a callable of the
-section), and `langslice.engines.matched_fraction` scores each (the share of the
-section image's variance the atlas image explains under it).
+`register(sections, method, at=langslice.SlicePlane(position_mm, pitch_deg, yaw_deg))`
+fits at that plane instead of the section's own (`at` also takes `{section id:
+SlicePlane}`); trying several planes is a loop of calls, and
+`langslice.engines.matched_fraction` scores each (the share of the section
+image's variance the atlas image explains under it).
 `langslice.engines.deepslice(sections, order=(), bad_sections=None, ensemble=True,
 long_edge=3072)` runs
 DeepSlice once over the sections (Allen mouse coronal jobs) and gives, at
@@ -915,7 +915,7 @@ micrometres, at its own plane or another, its written transform or `initial_tran
 `langslice.register(sections, method, fixed="preprocessed", moving="nissl",
 preprocess=(), initial_transform=None, fixed_mask=None, moving_mask=None,
 metric=None, regularizer=None, weights=None, channels=(), at=None,
-at_once=None, damage=True)` orders the stages over sections and candidate planes and
+at_once=None, damage=True)` orders the stages over sections and
 returns `Registrations`. `method` is an object with `register(fixed, moving,
 ...)`, a dict of them by section id, or a callable `f(section, plane)`
 returning one; anything else (a name, the class in place of an instance) is

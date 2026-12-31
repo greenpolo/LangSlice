@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from langslice.core.atlas.planes import SlicePlane
 from tests.allen_plates import allen_job, allen_positions, error_um, plates
 from tests.registration_calls import elastix, fireants_affine
 
@@ -64,10 +65,15 @@ def test_an_affine_fit_from_allens_plane_lands_near_allens_alignment(job: Any, e
 def test_a_plate_fits_its_own_plane_better_than_planes_away(job: Any) -> None:
     for plate in PLATES:
         section = job.section(plate.name)
-        at = [plate.position_mm - AWAY_MM, plate.position_mm, plate.position_mm + AWAY_MM]
-        made = elastix(section, at=at)
-        assert not made.failed and len(made) == len(at), made
-        before, own, after = (
-            error_um(job, plate, registration)["median_um"] for registration in made
-        )
+        planes = [
+            SlicePlane(position, *section.slice_plane.angles)
+            for position in (
+                plate.position_mm - AWAY_MM,
+                plate.position_mm,
+                plate.position_mm + AWAY_MM,
+            )
+        ]
+        made = [elastix(section, at=plane) for plane in planes]
+        assert all(len(one) == 1 and not one.failed for one in made), made
+        before, own, after = (error_um(job, plate, one[0])["median_um"] for one in made)
         assert own < before and own < after, (plate.name, before, own, after)

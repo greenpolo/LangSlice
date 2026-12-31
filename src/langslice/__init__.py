@@ -131,7 +131,6 @@ LIBRARY: dict[str, str] = {
     "pieces_deformation": "langslice.job.masks",
     "region_coverage": "langslice.job.masks",
     "register": "langslice.engines",
-    "planes_near": "langslice.engines",
     "matched_fraction": "langslice.engines",
     "resample": "langslice.core.geometry.transforms",
     "retried_on_oom": "langslice.runtime.slots",

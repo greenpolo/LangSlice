@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from langslice import Registrations
+from langslice.core.atlas.planes import SlicePlane
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
 from tests.registration_calls import elastix
@@ -24,7 +25,7 @@ def test_a_candidate_writes_its_plane_its_section_alone_taking_its_angles() -> N
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        candidate = elastix(section, at=[0.12])[0]
+        candidate = elastix(section, at=SlicePlane(0.12))[0]
         assert job.write([candidate]).ok
         assert job.section(SECTION).position_mm == pytest.approx(0.12)
         tilted = job.section(SECTION).transform_from(job.section(SECTION).fixed_to_moving)

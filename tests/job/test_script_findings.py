@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 import langslice
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
 from langslice.core.refusal import RefusalCode
 from langslice.core.stack.part import Shape
@@ -195,7 +195,9 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         section = next(iter(POSITIONS))
         before = job.status()["rows"]
         candidate = POSITIONS[section] + 0.05
-        registration = elastix(job.section(section), at=candidate)[0]
+        own = job.section(section).slice_plane
+        at = SlicePlane(candidate, own.pitch_deg, own.yaw_deg)
+        registration = elastix(job.section(section), at=at)[0]
         picture = registration.picture()
         after = job.status()["rows"]
     assert registration.transform is not None and registration.at_position_mm == candidate

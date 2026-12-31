@@ -222,20 +222,19 @@ def test_fits_run_together_keep_their_order() -> None:
         running, most = [0], [0]
         lock = threading.Lock()
 
-        def fit(section: object, position: float | None, _angles: object) -> object:
+        def fit(section: object) -> object:
             with lock:
                 running[0] += 1
                 most[0] = max(most[0], running[0])
             time.sleep(0.2)
             with lock:
                 running[0] -= 1
-            if section.id == SECOND and position == 0.2:
+            if section.id == SECOND:
                 raise RefusedError(RefusalCode.BAD_ARGUMENT, "this one fails")
-            return section.placed_at(position)
+            return section.placed_at(0.1)
 
-        planes = [(0.1, None), (0.2, None)]
-        together = fit_each(sections, planes, fit, at_once=4)
-        alone = fit_each(sections, planes, fit)
+        together = fit_each(sections, fit, at_once=4)
+        alone = fit_each(sections, fit)
         assert most[0] > 1
         assert [(p.id, p.position_mm) for p in together] == [(p.id, p.position_mm) for p in alone]
         assert [f.section for f in together.failed] == [SECOND]

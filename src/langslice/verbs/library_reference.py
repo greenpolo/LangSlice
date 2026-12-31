@@ -143,7 +143,6 @@ ENGINES = (
     "spomialign",
     "spomialign_matches",
     "deepslice",
-    "planes_near",
     "matched_fraction",
 )
 STACKFIT = (

@@ -7,7 +7,7 @@ section at each plane.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -26,13 +26,7 @@ from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import estimates
 from langslice.engines.blocks import atlas_of
-from langslice.engines.candidates import (
-    candidate_planes,
-    candidates_of,
-    fit_each,
-    for_section,
-    tell,
-)
+from langslice.engines.candidates import fit_each, for_section, sections_of, tell
 from langslice.engines.channels import Channel, channels_of, named
 from langslice.engines.engine_log import engine_output, failure_message
 from langslice.engines.estimates import FitEstimate
@@ -192,31 +186,6 @@ def _read_on(mask: Image, grid: Image) -> np.ndarray:
     return np.asarray(mask.values_at(points, order=0, fill=1.0), np.float32)
 
 
-Candidates = list[tuple[float | None, tuple[float, float] | None]]
-
-
-def planes_near(
-    near: Section | SlicePlane,
-    *,
-    shifts_mm: Sequence[float] = (-0.3, 0.0, 0.3),
-    tilts_deg: Sequence[float] = (-6.0, 0.0, 6.0),
-) -> list[SlicePlane]:
-    """Candidate planes about a plane (a ``SlicePlane``, or a section's own): its position
-    moved by every one of *shifts_mm* along the slicing axis and its angles by every pair of
-    *tilts_deg* (pitch, yaw); by default STalign 2.0's plane search grid (Clifton et al. 2023),
-    27 planes. ``register(..., at=planes_near)`` fits each section at its own; a callable such as
-    ``lambda s: planes_near(s, shifts_mm=(-0.1, 0.0, 0.1), tilts_deg=(-2.0, 0.0, 2.0))``
-    a finer grid.
-    """
-    plane = near if isinstance(near, SlicePlane) else near.slice_plane
-    return [
-        SlicePlane(plane.position_mm + float(shift), plane.pitch_deg + pitch, plane.yaw_deg + yaw)
-        for pitch in map(float, tilts_deg)
-        for yaw in map(float, tilts_deg)
-        for shift in shifts_mm
-    ]
-
-
 def plane_of(registration: Registration) -> SlicePlane:
     """The plane a registration is held at (its candidate plane), else its section's own."""
     own = registration.section.slice_plane
@@ -267,24 +236,6 @@ def explained_variance(fixed: np.ndarray, moving: np.ndarray) -> float:
     return 1.0 - float(np.sum(residual**2)) / total if total > 0 else 0.0
 
 
-def _planes(at: Any) -> Candidates | Callable[[Section], Candidates]:
-    """*at* as candidate planes: the forms :func:`register` takes, or a callable of the section."""
-    if callable(at) and not isinstance(at, SlicePlane):
-        return lambda section: _fixed_planes(at(section))
-    return _fixed_planes(at)
-
-
-def _fixed_planes(at: Any) -> Candidates:
-    if isinstance(at, SlicePlane):
-        at = [at]
-    if isinstance(at, Iterable) and not isinstance(at, (str, bytes)):
-        held = list(at)
-        if held and all(isinstance(item, SlicePlane) for item in held):
-            return [(item.position_mm, item.angles) for item in held]
-        return candidate_planes(held)
-    return candidate_planes(at)
-
-
 @plain_numbers
 def register(
     sections: Any,
@@ -301,16 +252,16 @@ def register(
     weights: Sequence[float] | None = None,
     channels: Any = None,
     taper: Any = None,
-    at: Any = None,
+    at: SlicePlane | Mapping[str, SlicePlane] | None = None,
     at_once: int | None = None,
     damage: bool = True,
 ) -> Registrations:
-    """Register each section (a ``Section`` or a list of them) with *method* at each
-    candidate plane, as registrations not written.
+    """Register each section (a ``Section`` or a list of them) with *method*, as registrations
+    not written.
 
-    Every argument but *sections*, *preprocess*, *channels*, *at* and *at_once* also takes a
-    dict ``{section id: value}``, or a callable ``f(section, plane)`` called once per candidate
-    (each of a channel's images does too).
+    Every argument but *sections*, *preprocess*, *channels*, *at* and *at_once* also takes a dict
+    ``{section id: value}``, or a callable ``f(section, plane)`` called once per section (each of
+    a channel's images does too).
 
     - *method*: any object with ``register(fixed, moving, ...)``, a solver of your own included.
       A callable suits a method that keeps state per fit or holds a section's own landmarks.
@@ -332,7 +283,7 @@ def register(
     - *fixed_mask*: a ``SectionMask``, a fixed image grid array or an ``Image``; *moving_mask*:
       an ``AtlasMask``, a native-plane array or an ``Image``. No mask by default.
     - *damage*: the section's marked damage (``mark_damage``), widened by
-      ``damage_margin_um(section)`` and worked out at each candidate plane, is left out of the
+      ``damage_margin_um(section)`` and worked out at the section's plane, is left out of the
       moving side: the method's moving mask is *moving_mask* (every pixel without one) times 0
       there. The registration's record says what was left out (``damage_left_out``). False
       compares the marked regions too.
@@ -343,12 +294,13 @@ def register(
       ``fixed_mask=SectionMask.from_regions(s, r).dilate(300)``,
       ``moving_mask=AtlasMask.from_regions(r).dilate(300)``,
       ``taper=SectionMask.from_regions(s, r).dilate(300).taper(300)``.
-    - *at*: None (each section's own plane), positions in mm, ``(position_mm, (pitch_deg,
-      yaw_deg))`` pairs, ``SlicePlane`` s, ``job.atlas.planes(...)``, or a callable of the
-      section (:func:`planes_near`).
+    - *at*: the plane to fit at, a ``SlicePlane`` for every section or ``{section id:
+      SlicePlane}``; None (and a section the dict leaves out) fits at the section's own. A
+      registration at another plane holds it (``at_position_mm``, ``at_angles``); trying several
+      planes is a loop of calls.
     - *at_once*: fits run together on threads (the method's ``parallel_fits``, else one).
 
-    A failed candidate is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its inputs
+    A failed section is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its inputs
     cannot be made, ``FIT_FAILED`` when a step or the method fails, or its result cannot be stored.
     """
     _check_method(method)
@@ -366,16 +318,16 @@ def register(
         channels=channels_of(channels),
         taper=taper,
         damage=damage,
+        at=at,
     )
-    planes = _planes(at)
     together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
-    ahead = _ahead(call, sections, planes, together) if estimates.switched_on() else None
+    ahead = _ahead(call, sections, together) if estimates.switched_on() else None
     if ahead is not None and ahead.estimate is not None:
         tell(ahead.estimate.words())
         estimates.checked(ahead.estimate)
     begun = time.monotonic()
     facts = None if ahead is None or ahead.estimate is None else ahead.estimate.facts()
-    made = fit_each(sections, planes, call.fit, at_once=together, engine=call.name, facts=facts)
+    made = fit_each(sections, call.fit, at_once=together, engine=call.name, facts=facts)
     if ahead is not None and made and not made.failed:
         elapsed = time.monotonic() - begun
         estimates.observe(ahead.plan, elapsed)
@@ -402,7 +354,7 @@ def estimate(
     weights: Sequence[float] | None = None,
     channels: Any = None,
     taper: Any = None,
-    at: Any = None,
+    at: SlicePlane | Mapping[str, SlicePlane] | None = None,
     at_once: int | None = None,
     fresh: bool = False,
     damage: bool = True,
@@ -410,13 +362,13 @@ def estimate(
     """What :func:`register` with these arguments would cost on this computer, before it runs:
     the time of one fit and of the call, and the RAM and GPU memory a fit adds.
 
-    It runs the method on the first candidate with its iterations cut short (about 8% of a
+    It runs the method on the first section with its iterations cut short (about 8% of a
     fit), or reads an earlier trial of the same method and settings on this computer
     (:mod:`langslice.engines.estimates`); *fresh* runs a new trial. :func:`register` does the
     same before every call, says the estimate on standard error and refuses a call estimated
     at more than an hour, or a fit needing more RAM than is free, unless it runs inside
     ``with langslice.engines.allow_long_fits():``. None when the method has no ``iterations``
-    to cut and no earlier trial of it is kept, or the first candidate's inputs cannot be made.
+    to cut and no earlier trial of it is kept, or the first section's inputs cannot be made.
     """
     _check_method(method)
     call = _Call(
@@ -433,9 +385,10 @@ def estimate(
         channels=channels_of(channels),
         taper=taper,
         damage=damage,
+        at=at,
     )
     together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
-    ahead = _ahead(call, sections, _planes(at), together, fresh=fresh)
+    ahead = _ahead(call, sections, together, fresh=fresh)
     return None if ahead is None else ahead.estimate
 
 
@@ -468,21 +421,12 @@ class _Ahead:
     estimate: FitEstimate | None
 
 
-def _ahead(
-    call: _Call,
-    sections: Any,
-    planes: Candidates | Callable[[Section], Candidates],
-    together: int,
-    *,
-    fresh: bool = False,
-) -> _Ahead | None:
-    """The estimate of *call* over the candidates of *sections* at *planes*, from the first
-    one; None when its inputs cannot be made."""
-    work = candidates_of(sections, planes)
-    if not work:
-        return None
-    section, position, angles = work[0]
-    plane, explicit = call.plane(section, position, angles)
+def _ahead(call: _Call, sections: Any, together: int, *, fresh: bool = False) -> _Ahead | None:
+    """The estimate of *call* over *sections*, from the first one; None when its inputs cannot
+    be made."""
+    work = sections_of(sections)
+    section = work[0]
+    plane, _ = call.plane(section)
     try:
         fitting = picked(call.method, section, plane)
         shape = fixed_image_from(picked(call.fixed, section, plane), section).shape
@@ -493,7 +437,7 @@ def _ahead(
     )
 
     def run(short: Any) -> object:
-        return call.registered(section, plane, explicit, short)
+        return call.registered(section, short)
 
     try:
         return _Ahead(plan, estimates.estimated(plan, fitting, run, fresh=fresh))
@@ -503,7 +447,7 @@ def _ahead(
 
 @dataclass(frozen=True)
 class _Call:
-    """One :func:`register` call's arguments, and a candidate's fit from them."""
+    """One :func:`register` call's arguments, and a section's fit from them."""
 
     method: Any
     fixed: Any
@@ -518,34 +462,32 @@ class _Call:
     channels: tuple[Channel, ...]
     taper: Any
     damage: bool
+    at: SlicePlane | Mapping[str, SlicePlane] | None
 
     @property
     def name(self) -> str:
         return str(getattr(self.method, "__name__", type(self.method).__name__))
 
-    def plane(
-        self, section: Section, position: float | None, angles: Any
-    ) -> tuple[SlicePlane, SlicePlane | None]:
-        """The candidate's plane, and it again when it is not the section's own."""
-        own = section.slice_plane
-        plane = SlicePlane(
-            own.position_mm if position is None else float(position),
-            *(own.angles if angles is None else (float(angles[0]), float(angles[1]))),
-        )
-        return plane, None if position is None and angles is None else plane
+    def plane(self, section: Section) -> tuple[SlicePlane, SlicePlane | None]:
+        """The plane the section is fitted at, and it again when it is not the section's own."""
+        given = self.at.get(section.id) if isinstance(self.at, Mapping) else self.at
+        if given is None:
+            return section.slice_plane, None
+        if not isinstance(given, SlicePlane):
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                "at is a SlicePlane, or a dict of them by section id "
+                f"(langslice.SlicePlane(position_mm, pitch_deg, yaw_deg)); got {given!r}",
+            )
+        return given, given
 
-    def fit(self, section: Section, position: float | None, angles: Any) -> Registration:
-        plane, explicit = self.plane(section, position, angles)
-        return self.registered(section, plane, explicit)
+    def fit(self, section: Section) -> Registration:
+        return self.registered(section)
 
-    def registered(
-        self,
-        section: Section,
-        plane: SlicePlane,
-        explicit: SlicePlane | None,
-        fitting: Any = None,
-    ) -> Registration:
-        """The candidate's registration, by *fitting* (default: the call's method for it)."""
+    def registered(self, section: Section, fitting: Any = None) -> Registration:
+        """The section's registration at its plane, by *fitting* (default: the call's method
+        for it)."""
+        plane, explicit = self.plane(section)
         reach = section.reach
         digest = digest_now(reach, reach.records.get(section.id))
         log = reach.run.job.engine_log
@@ -615,7 +557,7 @@ class _Call:
         try:
             return section.registration_from(
                 result,
-                None if explicit is None else plane,
+                explicit,
                 digest=digest,
                 taper=taper_value,
                 note=" ".join([result.method, *inputs.report.get("warnings", [])])
