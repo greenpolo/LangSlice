@@ -27,30 +27,20 @@ def matched_to_itself(*_given: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     return ends, ends.copy(), np.linspace(1.0, 0.0, len(ends))
 
 
-@pytest.fixture
-def matcher(monkeypatch: pytest.MonkeyPatch) -> None:
+def _stand_in(monkeypatch: pytest.MonkeyPatch, load: Any) -> None:
     monkeypatch.setenv("LANGSLICE_SERVICE", "off")
-    monkeypatch.setattr(engine.executor, "kept", lambda key, load: load())
-    monkeypatch.setattr(engine, "load_matcher", lambda device: object())
+    monkeypatch.setattr(engine.executor, "kept", lambda key, made: made())
+    monkeypatch.setattr(engine, "load_matcher", load)
     monkeypatch.setattr(engine, "ranked_matches", matched_to_itself)
 
 
-def test_a_match_moving_tissue_further_than_the_limit_is_dropped() -> None:
+def test_far_matches_are_dropped_and_the_warp_between_matches_stays_within_them() -> None:
     atlas = np.array([[100.0, 100.0], [200.0, 300.0], [400.0, 500.0], [600.0, 700.0]])
     section = atlas + np.array([[3.0, 4.0], [30.0, 0.0], [0.0, -9.0], [8.0, 6.0]])
     canvas = np.zeros((H, W, 3), np.uint8)
     for limit_px, kept in ((None, [0, 1, 2, 3]), (10.0, [0, 2, 3])):
-        pair = engine.EnginePair(
-            target=canvas,
-            source=canvas,
-            keep=np.ones((H, W), bool),
-            smoothing_px=15.0,
-            max_shift_px=limit_px,
-        )
+        pair = engine.EnginePair(canvas, canvas, np.ones((H, W), bool), 15.0, max_shift_px=limit_px)
         assert list(engine.choose_pairs(pair, atlas, section, np.eye(3), top_k=10)) == kept
-
-
-def test_the_warp_between_matches_stays_within_their_displacements() -> None:
     rng = np.random.default_rng(0)
     atlas = np.stack([rng.integers(100, 400, 3000), rng.integers(200, 700, 3000)], axis=1)
     shift = (atlas[:, 0] - 100.0) / 300.0 * 20.0
@@ -95,8 +85,9 @@ def test_a_warp_from_the_linear_placement_replaces_the_one_held(
 
 
 def test_a_section_that_fails_leaves_the_others_and_own_pixels_fit_as_named(
-    matcher: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _stand_in(monkeypatch, lambda device: object())
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST, SECOND])
         made = engines.spomialign(
@@ -110,11 +101,13 @@ def test_a_section_that_fails_leaves_the_others_and_own_pixels_fit_as_named(
         nothing = np.zeros(job.section(SECOND).fixed_size[::-1], bool)
         masked = engines.spomialign(job.section(SECOND), fit="warp", mask=nothing, device="cpu")
         assert not list(masked) and {miss.section for miss in masked.failed} == {SECOND}
-        section = job.section(FIRST)
-        own = np.asarray(section.image("preprocessed").array)
-        volume = np.asarray(job.atlas.volume("nissl"))
+        own = np.asarray(job.section(FIRST).image("preprocessed").array)
         given = engines.spomialign(
-            section, fit="warp", section_image=own, atlas_image=volume, device="cpu"
+            job.section(FIRST),
+            fit="warp",
+            section_image=own,
+            atlas_image=np.asarray(job.atlas.volume("nissl")),
+            device="cpu",
         )
         assert not given.failed and np.array_equal(given[0].map, made[0].map)
 
@@ -128,9 +121,7 @@ def test_a_matcher_that_cannot_load_is_refused_once_for_the_call(
         loads.append(device)
         raise RuntimeError("no network")
 
-    monkeypatch.setenv("LANGSLICE_SERVICE", "off")
-    monkeypatch.setattr(engine.executor, "kept", lambda key, load: load())
-    monkeypatch.setattr(engine, "load_matcher", no_weights)
+    _stand_in(monkeypatch, no_weights)
     monkeypatch.setattr(engine, "weights_missing", lambda: ["roma_outdoor.pth"])
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST, SECOND])

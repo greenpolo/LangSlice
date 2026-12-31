@@ -1,6 +1,5 @@
-"""``langslice.engines``: the engines as library calls over several sections and
-candidate planes, returning registrations that nothing writes until the script
-chooses."""
+"""``langslice.engines``: the engines as library calls over several sections and candidate
+planes, returning registrations that nothing writes until the script chooses."""
 
 from __future__ import annotations
 
@@ -12,7 +11,6 @@ import pytest
 from langslice import engines
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.refusal import RefusedError
-from langslice.job.registration import Registrations
 from tests.allen_slab import plane_of
 from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.registration_calls import elastix, fireants
@@ -22,21 +20,14 @@ SECTION = "s0.png"
 
 
 def truth_and_tissue(job: Any) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """Where each fixed image grid pixel of the slab job's sections really sits in the
-    atlas, and per section the pixels well inside its tissue."""
+    """Where each fixed image grid pixel of the slab's sections really sits in the atlas, and
+    per section the pixels well inside its tissue."""
     truth = true_native_map(job.section(SECTION).fixed_size)
-    return truth, {
-        name: tissue_pixels(truth, plane_of(position)) for name, position in POSITIONS.items()
-    }
-
-
-def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.ndarray]) -> float:
-    """How far the section's written linear placement lies from the truth."""
-    return mean_error_px(job.section(name).native_xy(), truth, inside[name])
+    return truth, {name: tissue_pixels(truth, plane_of(at)) for name, at in POSITIONS.items()}
 
 
 @pytest.mark.slow
-def test_elastix_at_another_plane_holds_it_and_writes_nothing() -> None:
+def test_elastix_at_another_plane_holds_it_a_mask_moves_its_fit_and_nothing_is_written() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         before = {name: job.section(name).affine for name in POSITIONS}
@@ -44,26 +35,17 @@ def test_elastix_at_another_plane_holds_it_and_writes_nothing() -> None:
         own = elastix(held)
         assert [registration.position_mm for registration in own] == [None, None]
         there = SlicePlane(POSITIONS["s1.png"], 2.0, 0.0)
-        moved = elastix(held, at={SECTION: there})
-        assert isinstance(moved, Registrations) and len(moved) == 2
-        by_id = {registration.id: registration for registration in moved}
-        assert by_id[SECTION].position_mm == pytest.approx(there.position_mm)
-        assert by_id[SECTION].angles == (2.0, 0.0)
-        assert by_id["s1.png"].position_mm is None
-        assert {name: job.section(name).affine for name in POSITIONS} == before
-
-
-@pytest.mark.slow
-def test_a_sections_own_mask_moves_its_fit() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        section = job.section(SECTION)
-        width, height = section.fixed_size
+        moved = {
+            registration.id: registration for registration in elastix(held, at={SECTION: there})
+        }
+        assert moved[SECTION].position_mm == pytest.approx(there.position_mm)
+        assert moved[SECTION].angles == (2.0, 0.0) and moved["s1.png"].position_mm is None
+        width, height = held[0].fixed_size
         left = np.zeros((height, width), bool)
         left[:, : width // 2] = True
-        mine = elastix(section, fixed_mask=left)
-        plain = elastix(section)
-        assert not np.allclose(mine[0].matrix, plain[0].matrix)
+        mine = elastix(held[0], fixed_mask=left)
+        assert not np.allclose(mine[0].matrix, own[0].matrix)
+        assert {name: job.section(name).affine for name in POSITIONS} == before
         assert job.write([mine[0]]).ok
 
 
@@ -72,7 +54,7 @@ def test_fireants_gives_a_deformation_that_lands_nearer_the_true_placement() -> 
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         truth, inside = truth_and_tissue(job)
-        linear = affine_error(job, SECTION, truth, inside)
+        linear = mean_error_px(job.section(SECTION).native_xy(), truth, inside[SECTION])
         made = fireants(job.section(SECTION))
         assert len(made) == 1 and not made.failed
         assert made[0].kind == "field" and made[0].map.ndim == 3
@@ -105,8 +87,7 @@ def test_spomialign_gives_transforms_without_writing() -> None:
 def test_elastix_fits_sections_together_in_its_workers_and_matches_one_at_a_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """On sixteen cores a call's sections are fitted two at once, each in a worker process, and
-    the transforms are the ones fitted in turn."""
+    """On sixteen cores two sections fit at once, each in a worker process, as fitted in turn."""
     from langslice.engines import elastix as elastix_engine
 
     monkeypatch.setenv("LANGSLICE_CPU_CORES", "16")
@@ -132,10 +113,9 @@ def test_a_deformation_made_at_a_new_plane_moves_the_section_in_the_same_write()
         assert bent.position_mm == pytest.approx(moved_to)
         written = job.write([bent])
         assert written.ok and written.rows[0]["status"] == "ok", written
-        assert job.section(SECTION).position_mm == pytest.approx(moved_to)
-        assert job.section(SECTION).deformation is not None
         held = job.section(SECTION)
+        assert held.position_mm == pytest.approx(moved_to) and held.deformation is not None
         tilted = held.deformation_from(held.native_xy(), position_mm=moved_to, angles=(3.0, 0.0))
         assert job.write([tilted]).ok
-        assert job.section(SECTION).angles == (3.0, 0.0)
-        assert job.section(SECTION).deformation is not None
+        held = job.section(SECTION)
+        assert held.angles == (3.0, 0.0) and held.deformation is not None
