@@ -9,7 +9,19 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from langslice.core.maps.section_maps import point_rows
+POINT_ROW = 1024
+
+
+def point_rows(values: np.ndarray) -> np.ndarray:
+    """A 1-D array of point coordinates laid out as rows of :data:`POINT_ROW` (the
+    last padded with its last value), for a 2-D sampler; ``[:n]`` of the
+    result's ravel gives the points back.
+    """
+    flat = np.ravel(np.asarray(values, dtype=np.float64))
+    pad = (-len(flat)) % POINT_ROW if len(flat) > POINT_ROW else 0
+    if pad:
+        flat = np.concatenate([flat, np.full(pad, flat[-1])])
+    return flat.reshape(-1, min(len(flat), POINT_ROW) or 1)
 
 
 def border_pixels(image: np.ndarray) -> np.ndarray:

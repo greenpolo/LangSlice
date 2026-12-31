@@ -10,27 +10,24 @@ ENGINES_FILE = "ENGINES.md"
 
 OWN_FIT_EXAMPLE = """## Worked example: a registration in your own code
 
-Every section's fixed image space at 256 pixels, the atlas resampled into it,
-registered together by an optimiser of your own: `A` holds each section's
-affine (2x3) and `u` its displacement field (256, 256, 2), both in pixels of
-the space, the moving image sampled at `A @ (x, y, 1) + u` (torch's
-`grid_sample` with `affine_grid` plus a displacement field). LangSlice
-composes the result with the section's placement, computes its inverse and
-unfolds it.
+Each section's fixed image and the atlas read on the same grid through its
+linear placement (`native_xy` gives the native atlas pixel `[x, y]` under each
+fixed image pixel, `plane.sample` reads the atlas there), registered by an
+optimiser of your own that returns that map, moved: `deformation_from` turns
+it into a registration of the section, computes its inverse and unfolds it
+(`transform_from` takes a 2x3 matrix instead).
 
 ```python
-import numpy as np
 import langslice
 
 job = langslice.open_job(r"{folder}")
-spaces = [section.fixed_space(size=256, square=True) for section in job.sections]
-fixed = np.stack([space.fixed["preprocessed"] for space in spaces])
-moving = np.stack([space.moving["nissl"] for space in spaces])
-A, u = my_registration(fixed, moving)
-registrations = [
-    space.registration(affine=a, displacement_field=f, unfold=True)
-    for space, a, f in zip(spaces, A, u)
-]
+registrations = []
+for section in job.sections:
+    fixed = section.image("preprocessed").array
+    start = section.native_xy(warp="linear")
+    moving = section.plane.sample("nissl", xy=start)
+    native_xy = my_registration(fixed, moving, start)
+    registrations.append(section.deformation_from(native_xy, unfold=True))
 print(job.pictures.show(registrations[0].picture())[0].path)
 job.write(registrations)
 ```

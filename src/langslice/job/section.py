@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import PIL.Image
@@ -33,7 +33,6 @@ if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.affine import StoredAffine
     from langslice.core.stack.deformation import DeformationRef
-    from langslice.job.fixed_space import FixedSpace
     from langslice.job.picture import Picture
     from langslice.job.registration import Registration
     from langslice.job.run import Run
@@ -260,43 +259,6 @@ class Section:
         return self.spacing_mm * 1000.0
 
     @plain_numbers
-    def fixed_space(
-        self,
-        *,
-        size: int | None = None,
-        square: bool = False,
-        box: Any = None,
-        fixed: Sequence[str] | Mapping[str, Any] = ("preprocessed",),
-        moving: Sequence[str] | Mapping[str, Any] = ("nissl",),
-        initial_transform: str | None = None,
-    ) -> FixedSpace:
-        """The section's fixed image space with the atlas resampled into it, as plain arrays for
-        a registration of your own (:class:`~langslice.job.fixed_space.FixedSpace`): the
-        section images *fixed* and the atlas images *moving* (lists of names, or ``{key:
-        image}`` with images of your own as ``register`` takes them: a fixed image grid array
-        or an ``Image`` in the section's millimetres, an atlas-grid volume or an ``Image`` in
-        atlas micrometres; the space holds each under its key), with the atlas's label image
-        (``labels``), the atlas resampled through the initial transform: the section's linear
-        placement (None) or with its deformation too (``"current"``). The space covers the
-        whole section, or *box* ``(x0, y0, x1, y1)`` in fixed image pixels: at the fixed image
-        grid's spacing, or *size* pixels on the long edge (on both with *square*, the short
-        side padded, so the spaces of several sections stack into one batch).
-        ``space.mask(m)`` resamples a mask into it and ``space.registration(affine=,
-        displacement_field=)`` turns your affine and displacement field into a registration of
-        the section."""
-        from langslice.job.fixed_space import make_fixed_space
-
-        return make_fixed_space(
-            self,
-            size=size,
-            square=square,
-            box=box,
-            fixed=fixed,
-            moving=moving,
-            initial_transform=initial_transform,
-        )
-
-    @plain_numbers
     def raster(
         self,
         image: str | None = None,
@@ -399,7 +361,7 @@ class Section:
             self.fixed_size,
             int(record.rotation_deg),
             bool(record.flip),
-            oriented=bool(oriented),
+            space="oriented" if oriented else "stored",
             spacing_mm=self.spacing_mm,
         )
         return placed.with_array(array)
@@ -482,7 +444,7 @@ class Section:
             fixed_size,
             rotation,
             bool(record.flip),
-            oriented=frame == CoordinateSpace.ORIENTED,
+            space="oriented" if frame == CoordinateSpace.ORIENTED else "stored",
             spacing_mm=step,
         )
 
@@ -597,7 +559,7 @@ class Section:
         self,
         matrix: Any = None,
         *,
-        warp: str = "applied",
+        warp: Literal["applied", "linear"] = "applied",
         stride: int = 1,
     ) -> np.ndarray:
         """``(H', W', 2)``: the native atlas pixel ``[x, y]`` of the section's plane under each
@@ -909,7 +871,7 @@ class Section:
         native_xy: Any,
         *,
         note: str = "",
-        initial_transform: str = "linear",
+        initial_transform: Literal["linear", "current"] = "linear",
         digest: str | None = None,
         position_mm: float | None = None,
         angles: Sequence[float] | None = None,

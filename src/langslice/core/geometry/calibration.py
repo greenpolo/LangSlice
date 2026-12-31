@@ -50,10 +50,10 @@ def physical_params(
     shift = offset - centre + linear @ centre
     parts = decompose_affine(values)
     return {
-        "rotation_deg": round(float(parts["rotation_deg"]), 3),
-        "scale_x": round(float(parts["scale_x"]), 4),
-        "scale_y": round(float(parts["scale_y"]), 4),
+        "rotation_deg": parts.rotation_deg,
+        "scale_x": parts.scale_x,
+        "scale_y": parts.scale_y,
         "translate_x_mm": round(float(shift[0]) * um_per_px / 1000.0, 4),
         "translate_y_mm": round(float(shift[1]) * um_per_px / 1000.0, 4),
-        "shear": round(float(parts["shear"]), 4),
+        "shear": parts.shear,
     }

@@ -110,11 +110,11 @@ def test_the_affine_parameters_read_back_from_the_matrix_they_built(
         matrix[:, 2], centre - linear @ centre + np.array([shift_x, shift_y]) * size, atol=1e-6
     )
     read = decompose_affine(matrix)
-    assert read["mirrored"] is mirrored
-    assert math.isclose(read["scale_x"], scale_x, abs_tol=1e-3)
-    assert math.isclose(read["scale_y"], signed_y, abs_tol=1e-3)
-    assert math.isclose(read["shear"], shear, abs_tol=1e-3)
-    turned = (read["rotation_deg"] - rotation + 180.0) % 360.0 - 180.0
+    assert read.mirrored is mirrored
+    assert math.isclose(read.scale_x, scale_x, abs_tol=1e-3)
+    assert math.isclose(read.scale_y, signed_y, abs_tol=1e-3)
+    assert math.isclose(read.shear, shear, abs_tol=1e-3)
+    turned = (read.rotation_deg - rotation + 180.0) % 360.0 - 180.0
     assert abs(turned) < 2e-3
 
 

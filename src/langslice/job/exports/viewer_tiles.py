@@ -83,9 +83,11 @@ class Orientation:
         """The orientation of a file of *file_size* shown turned by *rotation_deg*, *flip*."""
         size = turned(file_size, rotation_deg)
         stored = section_grid(
-            file_size, size, rotation_deg, flip, oriented=False, spacing_mm=1.0
+            file_size, size, rotation_deg, flip, space="stored", spacing_mm=1.0
         ).affine
-        shown = section_grid(size, size, rotation_deg, flip, oriented=True, spacing_mm=1.0).affine
+        shown = section_grid(
+            size, size, rotation_deg, flip, space="oriented", spacing_mm=1.0
+        ).affine
         centres = np.linalg.inv(shown) @ stored
         exact = np.rint(shift(0.5, 0.5) @ centres @ shift(-0.5, -0.5))
         return cls((int(file_size[0]), int(file_size[1])), size, exact)

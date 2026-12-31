@@ -9,7 +9,7 @@ from typing import Any, Protocol
 import cv2
 import numpy as np
 
-from langslice.core.geometry.image import Image
+from langslice.core.geometry.image import Image, Order
 from langslice.core.geometry.transforms import (
     AffineTransform,
     CompositeTransform,
@@ -146,7 +146,7 @@ def channels(image: Image) -> np.ndarray:
 
 
 def resampled(
-    image: Image, transform: Transform, reference: Image, *, order: int = 1
+    image: Image, transform: Transform, reference: Image, *, order: Order = 1
 ) -> np.ndarray:
     """*image*'s pixels read at *transform* of every pixel of *reference*,
     ``(H, W, *components)``; 0 off *image*. Bilinear with *order* 1, the
@@ -224,7 +224,7 @@ def _input_axes(transform: Transform) -> int:
 
 
 def _per_channel(
-    values: np.ndarray, warp: Callable[[np.ndarray], np.ndarray], order: int
+    values: np.ndarray, warp: Callable[[np.ndarray], np.ndarray], order: Order
 ) -> np.ndarray:
     """*warp* of each 2-D plane of *values*: nearest in float64, linear in float32."""
     kind = np.float64 if order == 0 else np.float32

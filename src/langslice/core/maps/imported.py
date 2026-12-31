@@ -10,6 +10,7 @@ import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane, build_rotation_matrix, plane_axes
 from langslice.core.geometry.affine import (
+    AffineParts,
     decompose_affine,
     normalized_affine,
     orientation_matrix,
@@ -110,7 +111,7 @@ class RecoveredPlacement:
     in_plane_error_px: float
     render_size: tuple[int, int]
 
-    def in_plane(self) -> dict[str, Any]:
+    def in_plane(self) -> AffineParts:
         """The six numbers read as rotation, scales, shear and whether they
         mirror, on the render's pixel frame
         (:func:`langslice.core.geometry.affine.decompose_affine`).
@@ -233,9 +234,7 @@ def placement_from_pixel_map(
             for rotation in ROTATIONS:
                 placed, render_size, _geometry = candidate(rotation, flip)
                 parts = decompose_affine(normalized_affine(placed[:2], render_size), render_size)
-                scored.append(
-                    (bool(parts["mirrored"]), abs(float(parts["rotation_deg"])), rotation, flip)
-                )
+                scored.append((parts.mirrored, abs(parts.rotation_deg), rotation, flip))
         _mirrored, _turn, rotation, flip = min(scored)
         chosen = (rotation, flip)
     placed, render_size, _geometry = candidate(*chosen)

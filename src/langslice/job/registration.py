@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -472,7 +472,7 @@ def params_registration(
             pivot=pivot,
         ),
         calibration=Calibration(section_um_per_px=scale, source=source),
-        mirrored=bool(decompose_affine(values)["mirrored"]),
+        mirrored=decompose_affine(values).mirrored,
         note=str(note or "").strip(),
         fit_images=fit_images_read(images),
     )
@@ -495,7 +495,7 @@ def map_registration(
     meta: Mapping[str, Any] | None = None,
     weights: Any = None,
     provenance: Mapping[str, Any] | None = None,
-    start: str = "linear",
+    start: Literal["linear", "current"] = "linear",
     settings: Mapping[str, Any] | None = None,
     engine_settings: Mapping[str, Any] | None = None,
     engine_version: str = "",

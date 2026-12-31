@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -167,7 +168,31 @@ def physical_affine_matrix(
     )
 
 
-def decompose_affine(params_or_matrix: Any, size: tuple[int, int] | None = None) -> dict[str, Any]:
+@dataclass(frozen=True)
+class AffineParts:
+    """A 2x3 affine read as the numbers a human reads (:func:`decompose_affine`), rounded:
+    ``scale_y`` is negative and ``mirrored`` true exactly when the map reflects; the shifts are
+    the input's own ``tx``/``ty``."""
+
+    rotation_deg: float
+    scale_x: float
+    scale_y: float
+    shear: float
+    translate_x_frac: float
+    translate_y_frac: float
+    mirrored: bool
+
+    def linear_json(self) -> dict[str, float]:
+        """The linear part's numbers: rotation, scales and shear."""
+        return {
+            "rotation_deg": self.rotation_deg,
+            "scale_x": self.scale_x,
+            "scale_y": self.scale_y,
+            "shear": self.shear,
+        }
+
+
+def decompose_affine(params_or_matrix: Any, size: tuple[int, int] | None = None) -> AffineParts:
     """A 2x3 affine as the numbers a human reads: rotation, scale, shear, shift.
 
     Accepts the normalized 6-vector ``[a, b, tx, c, d, ty]`` or a 2x3 matrix.
@@ -199,15 +224,15 @@ def decompose_affine(params_or_matrix: Any, size: tuple[int, int] | None = None)
     rotation = math.degrees(math.atan2(-c, a)) if scale_x > 0 else 0.0
     shear = float((a * b + c * d) / (scale_x**2)) if scale_x > 0 else 0.0
     scale_y = determinant / scale_x if scale_x > 0 else 0.0
-    return {
-        "rotation_deg": round(rotation, 3),
-        "scale_x": round(scale_x, 4),
-        "scale_y": round(scale_y, 4),
-        "shear": round(shear, 4),
-        "translate_x_frac": round(float(tx), 4),
-        "translate_y_frac": round(float(ty), 4),
-        "mirrored": determinant < 0,
-    }
+    return AffineParts(
+        rotation_deg=round(rotation, 3),
+        scale_x=round(scale_x, 4),
+        scale_y=round(scale_y, 4),
+        shear=round(shear, 4),
+        translate_x_frac=round(float(tx), 4),
+        translate_y_frac=round(float(ty), 4),
+        mirrored=determinant < 0,
+    )
 
 
 def denormalized_affine(params: Any, size: tuple[int, int]) -> np.ndarray:

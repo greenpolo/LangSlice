@@ -1,4 +1,4 @@
-"""The named engines and ``section.fixed_space`` take a script's own images as ``register`` does:
+"""The named engines take a script's own images as ``register`` does:
 a fixed image grid array or an ``Image`` for the section, an atlas-grid volume or an ``Image``
 for the atlas, a dict of them by section id. The section's own pixels given as arrays fit as the
 named images do.
@@ -12,7 +12,6 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core.refusal import RefusedError
 from langslice.engines.spomialign_fit import engine
 from tests.engines.test_spomialign_matches import _bent_matches
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -33,23 +32,6 @@ def _own(job: Any) -> tuple[dict[str, np.ndarray], np.ndarray]:
     sections = [job.section(name) for name in NAMES]
     own = {section.id: np.asarray(section.image("preprocessed").array) for section in sections}
     return own, np.asarray(job.atlas.volume("nissl"))
-
-
-def test_fixed_space_holds_images_of_your_own_under_their_keys() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        place_affine(job, [FIRST])
-        section = job.section(FIRST)
-        own, volume = _own(job)
-        space = section.fixed_space(
-            fixed={"mine": own[FIRST], "named": "preprocessed"},
-            moving={"volume": volume, "plane": job.atlas.reslice(section.slice_plane, "nissl")},
-        )
-        assert np.array_equal(space.fixed["mine"], space.fixed["named"])
-        named = section.fixed_space()
-        assert np.allclose(space.moving["volume"], named.moving["nissl"], atol=1e-4)
-        assert np.allclose(space.moving["plane"], named.moving["nissl"], atol=1e-3)
-        with pytest.raises(RefusedError, match="fixed is a list of image names"):
-            section.fixed_space(fixed=[own[FIRST]])
 
 
 def test_spomialign_and_its_score_fit_your_own_pixels_as_the_named_images(matcher: None) -> None:

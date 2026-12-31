@@ -12,12 +12,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 
-from langslice.core.geometry.image import Image, homogeneous
+from langslice.core.geometry.image import Image, Order, homogeneous
 
 RESAMPLE_BLOCK_ROWS = 256
 
@@ -134,8 +133,8 @@ def resample(
     transform: Transform,
     reference: Image,
     *,
-    order: int = 1,
-    fill: Any = 0.0,
+    order: Order = 1,
+    fill: float | None = 0.0,
 ) -> Image:
     """*moving* read at *transform* of every pixel of *reference*, on
     *reference*'s grid (:meth:`Image.values`: *order* 0 gathers labels

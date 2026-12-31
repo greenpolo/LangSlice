@@ -1,7 +1,7 @@
 """The laws of the export and import frames that past fixes restored.
 
 A registration leaves LangSlice as QuickNII and VisuAlign anchorings, an ABBA
-project, a DMC-BrainMap folder or an ITK transform, and comes back as an
+project or a DMC-BrainMap folder, and comes back as an
 anchoring. Each test states what must hold between two of those frames for
 every placement and names the fix whose bug it would have caught. The jobs
 stand on :class:`AllenGrid`, which has the Allen atlas's name and grid and
@@ -12,20 +12,16 @@ from __future__ import annotations
 
 import json
 import math
-import tempfile
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
-import SimpleITK as sitk
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.maps import itk
 from langslice.core.maps.section_maps import section_frame
 from langslice.job.exports.abba import abba_placement, atlas_um_to_world, rotations
 from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
@@ -860,84 +856,6 @@ def test_a_dmc_brainmap_placement_reads_back_as_the_map(
         )
     )
     assert np.abs(cut_by_dmc - voxels[:, 0]).max() <= 3.0
-
-
-entries = st.floats(min_value=-0.3, max_value=0.3)
-grids = st.tuples(st.integers(8, 64), st.integers(8, 64))
-spacings = st.floats(min_value=0.2, max_value=40.0)
-
-
-@SOME
-@given(
-    st.lists(entries, min_size=4, max_size=4),
-    st.tuples(coordinates, coordinates),
-    grids,
-    spacings,
-    st.tuples(coordinates, coordinates),
-)
-def test_an_itk_affine_reads_back_as_the_pixel_matrix_it_stands_for(
-    skew: list[float],
-    shift_px: tuple[float, float],
-    size: tuple[int, int],
-    spacing: float,
-    origin: tuple[float, float],
-) -> None:
-    """c38b63fe: a transform an outside engine wrote in physical units,
-    for a grid with any spacing and origin, is one matrix on the grid's
-    pixels, from the object and from its file, and moves every pixel there."""
-    matrix = np.eye(3)
-    matrix[:2, :2] += np.asarray(skew).reshape(2, 2)
-    matrix[:2, 2] = np.asarray(shift_px) / 10.0
-    start = np.asarray(origin)
-    linear = matrix[:2, :2]
-    transform = sitk.AffineTransform(2)
-    transform.SetMatrix(linear.ravel().tolist())
-    transform.SetTranslation((start - linear @ start + spacing * matrix[:2, 2]).tolist())
-    with tempfile.TemporaryDirectory() as root:
-        file = Path(root, "affine.tfm")
-        sitk.WriteTransform(transform, str(file))
-        for source in (transform, file):
-            read = itk.linear_matrix(source, size, spacing=spacing, origin=origin)
-            assert np.allclose(read, matrix, atol=1e-6)
-        moved = itk.mapped_points(file, size, spacing=spacing, origin=origin)
-    cols, rows = np.meshgrid(np.arange(size[0], dtype=float), np.arange(size[1], dtype=float))
-    there = np.stack([cols, rows, np.ones_like(cols)], axis=-1) @ matrix.T
-    assert np.allclose(moved, there[..., :2], atol=1e-6)
-
-
-@SOME
-@given(
-    grids,
-    spacings,
-    st.tuples(st.floats(-2.0, 2.0), st.floats(-2.0, 2.0)),
-    st.tuples(st.floats(0.3, 0.7), st.floats(0.3, 0.7)),
-)
-def test_an_itk_displacement_field_and_its_inverse_undo_each_other(
-    size: tuple[int, int],
-    spacing: float,
-    push_px: tuple[float, float],
-    where: tuple[float, float],
-) -> None:
-    """c38b63fe: a displacement field image in physical units moves every
-    pixel as the same field in pixels does, and the inverse of a smooth
-    field sends each pixel to the point that the field sends back to it."""
-    width, height = size
-    cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
-    away = (cols - where[0] * width) ** 2 + (rows - where[1] * height) ** 2
-    bump = np.exp(-away / (2.0 * (min(size) / 4.0) ** 2))
-    field = np.stack([push_px[0] * bump, push_px[1] * bump], axis=-1)
-    grid = np.stack([cols, rows], axis=-1)
-    moved = itk.mapped_points(field, size)
-    assert np.allclose(moved, grid + field)
-    with tempfile.TemporaryDirectory() as root:
-        file = itk.write_image(Path(root, "field.mha"), field * spacing, spacing=spacing)
-        assert np.allclose(itk.mapped_points(file, size, spacing=spacing), moved, atol=1e-6)
-    back = itk.inverted(moved).astype(np.float32)
-    returned = cv2.remap(
-        moved.astype(np.float32), back[..., 0], back[..., 1], cv2.INTER_LINEAR, borderValue=np.nan
-    )
-    inner = (slice(3, height - 3), slice(3, width - 3))
-    assert np.nanmax(np.abs(returned - grid)[inner]) < 0.1
 
 
 def test_an_abba_project_without_warps_writes_no_warp() -> None:

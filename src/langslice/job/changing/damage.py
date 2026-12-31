@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from langslice.core.atlas.regions import has_sides
 from langslice.core.failures import IMAGE_FAILURES
@@ -18,7 +18,6 @@ from langslice.core.sections.damage import (
 from langslice.job.refusal import named_section
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
 
@@ -34,23 +33,11 @@ class DamageRegions:
     by_user: bool = False
     written: bool = False
     pictures: list[Picture] = field(default_factory=list)
-    render_failed: dict[str, str] | None = None
+    render_failed: str | None = None
 
     @property
     def touched(self) -> list[str]:
         return [self.id] if self.written else []
-
-
-def _user_note(job: Job, record: SectionRecord) -> str:
-    """The note the host gave with its mark ("" for none, or no mark)."""
-    marks = job.spec.inputs.get("damaged") or {}
-    return str(marks.get(record.id) or "").strip() if record.id in job.host_damaged else ""
-
-
-def _joined_note(user: str, agent: str) -> str:
-    """The user's note, then the agent's (each once)."""
-    parts = [text for text in (user, agent) if text]
-    return "; ".join(dict.fromkeys(parts))
 
 
 def mark_damage(
@@ -82,8 +69,7 @@ def mark_damage(
         raise RefusedError(
             message="regions must be a list of acronyms or ids",
         )
-    atlas = cast("object", workspace.atlas)
-    names = checked_entries(atlas, regions, job.state.plane)
+    names = checked_entries(workspace.atlas, regions, job.state.plane)
 
     with job.writing():
         state = job.state
@@ -93,9 +79,10 @@ def mark_damage(
             if sides is not None:
                 raise sides
         by_user = record.id in job.host_damaged
-        user = _user_note(job, record)
         agent = str(note or "").strip() if names else ""
-        after = (names, _joined_note(user, agent) if by_user else agent)
+        user = str((job.spec.inputs.get("damaged") or {}).get(record.id) or "").strip()
+        joined = "; ".join(dict.fromkeys(text for text in (user, agent) if text))
+        after = (names, joined if by_user else agent)
         written = after != (list(record.damaged_regions), record.damage_note)
         if written:
             record.damaged_regions, record.damage_note = list(after[0]), after[1]
@@ -104,7 +91,7 @@ def mark_damage(
         kept_note = record.damage_note
         damaged = record.damaged
     drawn: list[Picture] = []
-    failed: dict[str, str] | None = None
+    failed: str | None = None
     if picture_edge is not None and marked:
         try:
             drawn = [
@@ -117,9 +104,9 @@ def mark_damage(
                 )
             ]
         except RefusedError as refusal:
-            failed = {"message": str(refusal)}
+            failed = str(refusal)
         except IMAGE_FAILURES as exc:
-            failed = {"message": f"{exc}; check the section file opens, then try again."}
+            failed = f"{exc}; check the section file opens, then try again."
     return DamageRegions(
         id=record.id,
         regions=marked,
