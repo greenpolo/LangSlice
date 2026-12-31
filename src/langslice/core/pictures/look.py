@@ -16,7 +16,6 @@ from PIL import Image
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.calibration import calibrate
-from langslice.core.geometry.landmarks import Landmarks
 from langslice.core.geometry.landmarks import context as landmark_context
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.pictures.atlas_plane import atlas_section
@@ -31,6 +30,7 @@ from langslice.core.pictures.captions import (
     view_angles_label,
 )
 from langslice.core.pictures.frame import Rendered
+from langslice.core.pictures.landmarks import Landmarks
 from langslice.core.pictures.layer import PaintLayer, painted
 from langslice.core.pictures.modes import LOOK_MODES
 from langslice.core.pictures.options import (
