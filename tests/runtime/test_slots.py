@@ -63,10 +63,10 @@ def test_a_worker_task_handed_on_from_a_turn_runs_in_it(
 ) -> None:
     monkeypatch.setenv(machine.CORES_VARIABLE, "1")
     with executor.WorkerPool(1) as pool:
-        assert pool.submit(abs, -2).result(timeout=60) == 2
+        assert pool.call(abs, -2) == 2
         with slots.turn("cpu", 1):
-            assert pool.submit(os.getpid).result(timeout=60) != os.getpid()
-        assert pool.submit(slots.held).result(timeout=60) == {"cpu"}
+            assert pool.call(os.getpid) != os.getpid()
+        assert pool.call(slots.held) == {"cpu"}
 
 
 def test_items_on_threads_each_take_their_cost_and_keep_the_callers_context(

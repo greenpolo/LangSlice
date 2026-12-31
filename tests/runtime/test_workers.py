@@ -18,7 +18,7 @@ UNGUARDED = """
 print("script ran")
 from langslice.runtime import executor
 with executor.WorkerPool(6) as pool:
-    print(list(pool.map(abs, [-1, -2, -3, -4, -5, -6])))
+    print([pool.call(abs, number) for number in (-1, -2, -3, -4, -5, -6)])
 print([executor.run(abs, number, keep="test") for number in (-7, -8)])
 """
 
@@ -41,14 +41,13 @@ def test_an_unguarded_script_runs_once_however_many_workers(tmp_path: Path) -> N
 
 def test_a_task_error_comes_back_and_a_dead_worker_breaks_the_pool() -> None:
     with WorkerPool(2) as pool:
-        assert list(pool.map(abs, [-3, 4])) == [3, 4]
+        assert [pool.call(abs, -3), pool.call(abs, 4)] == [3, 4]
         with pytest.raises(ValueError, match="invalid literal"):
-            pool.submit(int, "not a number").result()
-        dying = pool.submit(os._exit, 3)
+            pool.call(int, "not a number")
         with pytest.raises(BrokenProcessPool):
-            dying.result()
+            pool.call(os._exit, 3)
         with pytest.raises(BrokenProcessPool):
-            pool.submit(abs, -1)
+            pool.call(abs, -1)
 
 
 def test_a_process_is_running_until_it_ends_and_nothing_else_is_a_process() -> None:
@@ -66,13 +65,13 @@ def test_a_process_is_running_until_it_ends_and_nothing_else_is_a_process() -> N
 def test_an_answer_that_cannot_cross_comes_back_as_an_error_saying_so() -> None:
     with WorkerPool(1) as pool:
         with pytest.raises(RuntimeError, match="could not be sent back"):
-            pool.submit(threading.Lock).result()
+            pool.call(threading.Lock)
 
 
 def test_a_task_that_cannot_be_pickled_fails_alone_and_the_worker_lives_on() -> None:
     with WorkerPool(1) as pool:
         with pytest.raises(TypeError, match="could not be sent to a worker"):
-            pool.submit(lambda: 1).result()
+            pool.call(lambda: 1)
         with pytest.raises(TypeError, match="could not be sent to a worker"):
-            pool.submit(abs, threading.Lock()).result()
-        assert pool.submit(abs, -5).result(timeout=60) == 5
+            pool.call(abs, threading.Lock())
+        assert pool.call(abs, -5) == 5
