@@ -1,7 +1,7 @@
 # LangSlice's engines: what each is, what its paper showed, what LangSlice's tests found
 
 Read this before you choose one of these engines for a section. Each engine's call and
-arguments are in `LIBRARY.md` and `help(name)`; this file says what the engine is built to do
+arguments are in `help(name)`; this file says what the engine is built to do
 and where it fails.
 Paper numbers come from each method's own publication, scored the authors' way, and do not
 compare across papers.

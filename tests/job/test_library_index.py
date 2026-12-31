@@ -93,14 +93,14 @@ def test_help_of_a_job_lists_every_tool_with_its_arguments(images: Path) -> None
     assert not undocumented, f"these tools have no docstring: {undocumented}"
 
 
-def test_help_of_a_job_points_to_library_md_for_its_things(images: Path) -> None:
-    """``help(job)`` names the job's things and leaves their members to ``LIBRARY.md``, so it
-    stays short; a section and the atlas print as a line of facts."""
+def test_help_of_a_job_names_its_things_and_stays_short(images: Path) -> None:
+    """``help(job)`` names the job's things and leaves their members to their own ``help``, so
+    it stays short; a section and the atlas print as a line of facts."""
     with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
         text = pydoc.render_doc(job, renderer=pydoc.plaintext)
         section = job.section(next(iter(POSITIONS)))
         shown = repr(section), repr(job.atlas)
-    assert "LIBRARY.md" in text
+    assert "atlas" in text and "pictures" in text and "LIBRARY.md" not in text
     assert "- .placement_of" not in text and "- .native_xy" not in text
     assert "mm pitch" in shown[0] and "um/px" in shown[0]
     assert "shape" in shown[1] and "template" in shown[1]

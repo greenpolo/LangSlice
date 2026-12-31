@@ -95,8 +95,8 @@ class JobHandle:
     ``reply["tiled"]``: ``job.pictures.saved(number)`` gives one. A refused call
     raises :class:`~langslice.core.refusal.RefusedError` (``.code``, ``.message``).
 
-    The job's things, for a method of your own (``LIBRARY.md`` in the job
-    folder lists their members, each with its own ``help``): :attr:`atlas`,
+    The job's things, for a method of your own (each member with its own
+    ``help``): :attr:`atlas`,
     :attr:`sections` and :meth:`section`, :attr:`pictures`. A result of your own is a
     registration a section makes (``job.section(name).transform_from(matrix)``,
     ``.deformation_from(native_xy)``, ``.placed_at(position_mm)``,

@@ -118,8 +118,8 @@ def test_the_job_folder_gets_the_engine_notes_and_the_launch_paragraph_points_at
 
 
 def test_every_name_the_engine_notes_give_exists() -> None:
-    from langslice.job.settings.tool_table import TOOLS
     from langslice.verbs.library_reference import engines_text
+    from langslice.verbs.tools import TOOLS
 
     named = re.findall(r"`((?:langslice\.engines\.)?[A-Za-z_]+)`", engines_text())
     missing = [

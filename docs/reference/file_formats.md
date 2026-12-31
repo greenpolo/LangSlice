@@ -54,8 +54,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds;
                         scratch/review/ the fresh-eyes review's snapshots and blind pairs
   AGENTS.md, CLAUDE.md  the reference card for coding agents (CLAUDE.md imports AGENTS.md)
-  LIBRARY.md            the names a script uses, one line each (written by init and launch)
-  ENGINES.md            what each engine is for, what its paper and LangSlice's tests found (written with LIBRARY.md)
+  ENGINES.md            what each engine is for, what its paper and LangSlice's tests found (written by launch)
 ```
 
 The job folder is `<images>/langslice/` unless [`--job-dir`](settings.md#folders) says otherwise (a
@@ -872,7 +871,7 @@ grid_h)`, then turned and flipped into the display.
 
 ## Importing a registration
 
-Use `langslice project FOLDER set --brain NAME --registration FILE` or
+Use `langslice project FOLDER set --brain NAME registration=FILE` or
 `langslice.create_job(FOLDER, registration=FILE)`. The file's linear placement becomes supplied positions,
 cutting angles, orientation and affine transforms. Tasks default to
 `nonlinear`; explicitly enable linear tasks to revise that placement.

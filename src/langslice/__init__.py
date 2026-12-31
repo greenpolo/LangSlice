@@ -39,7 +39,6 @@ Each name is loaded on first use, so ``import langslice`` stays light:
 ``langslice.engines`` is there without an import of its own, and
 ``langslice.Registrations.load`` reads saved registrations back. The names in :data:`LIBRARY` are
 there too.
-``LIBRARY.md`` in the job folder lists the names a script uses.
 """
 
 from __future__ import annotations

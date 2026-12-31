@@ -38,9 +38,9 @@ dependencies = [
     "numpy",
     "opencv-python-headless",
     "scipy",
-    # A script makes its own tissue masks: the library reference
-    # (langslice.verbs.library_reference) names scikit-image for them, and its
-    # worked example thresholds with skimage.filters.
+    # A script makes its own tissue masks: the worked examples in the job
+    # folder's card (langslice.verbs.library_reference) threshold with
+    # skimage.filters.
     "scikit-image",
     # Sets numpy's and SciPy's OpenBLAS, already loaded, to one thread when LangSlice is imported
     # (langslice/__init__.py): several Python threads in its threaded
