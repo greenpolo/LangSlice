@@ -29,7 +29,17 @@ VERBS = (
     "submit",
     "export_maps",
 )
-JOB = ("atlas", "sections", "section", "pictures", "write", "writing", "folder", "context")
+JOB = (
+    "atlas",
+    "sections",
+    "section",
+    "pictures",
+    "write",
+    "writing",
+    "add_image",
+    "add_layer",
+    "folder",
+)
 SECTION = (
     "name",
     "channels",

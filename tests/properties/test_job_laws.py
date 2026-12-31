@@ -81,7 +81,7 @@ def test_an_identity_deformation_moves_no_point(turn: dict[str, Any]) -> None:
         moved = turned(job, section, turn)
         assert outcome(moved) == OK, moved
         before = np.asarray(job.section_maps(section).coords, dtype=float)
-        frame = job.context.section(section)
+        frame = job.section(section)
         width, height = frame.fixed_size
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)

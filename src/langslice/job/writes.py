@@ -1,13 +1,13 @@
-"""The writes of a script's context (``ctx.writes``): registrations, the stack's cutting
-angles, damage marks, made images and layers, through the operations the native
-tools use. A registration whose section changed since its digest is refused
+"""A script's writes (``job.write``, ``job.add_image``, ``job.add_layer``): registrations, the
+stack's cutting angles, made images and layers, through the operations the native tools use.
+A registration whose section changed since its digest is refused
 (``STALE_INPUT``).
 """
 
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -97,7 +97,7 @@ class WriteResult:
 
 
 class Writes:
-    """Write registrations, damage marks, made images and layers, each one write: ``ctx.writes``."""
+    """Write registrations, made images and layers, each one write."""
 
     def __init__(self, reach: Reach) -> None:
         self._reach = reach
@@ -114,7 +114,7 @@ class Writes:
         section's millimetres) with grey levels 0..255, or RGB (read as luminance): it is
         read onto the section's working grid, the edge pixel carried past its edge. Or a
         ``(H, W)`` array on that working grid in the image FILE's orientation, before the
-        section's quarter turn and flip, as ``ctx.section(...).raster(name, oriented=False)``
+        section's quarter turn and flip, as ``job.section(...).raster(name, oriented=False)``
         gives it (never an oriented ``raster()``'s array: a flipped section's oriented
         pixels handed back here would be a mirror image): ``uint8``, or floats from 0 to 1.
         Saved as ``sections/<stem>/images/<name>.png``, one write; every fit and ``look``
@@ -406,58 +406,6 @@ class Writes:
         if cleared:
             reply.details["deformation_cleared"] = cleared
         return reply
-
-    def mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
-        """Mark atlas regions a section has lost (``rows``: ``{"id", "regions", "note"?}``;
-        empty regions clear the marks), as ``mark_damage`` does.
-        """
-        return self._logged(
-            ["damage"],
-            lambda: self._mark_damage(rows),
-            lambda result: {
-                str(row.get("id")): str(row.get("note"))
-                for row in rows
-                if row.get("note") and str(row.get("id")) in result.written
-            },
-        )
-
-    def _mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
-        from langslice.job.changing import damage
-
-        job, workspace = self._run.job, self._run.workspace
-        with self.writing():
-            state = self._run.state
-            out: list[dict[str, Any]] = []
-            written: list[str] = []
-            for row in rows:
-                record = state.resolve(row.get("id"))
-                if record is None:
-                    ref = str(row.get("id"))
-                    out.append(unknown_sections(state, [ref]).payload(section_id=ref))
-                    continue
-                name = record.id
-                try:
-                    done = damage.mark_damage(
-                        job,
-                        workspace,
-                        name,
-                        list(row.get("regions") or ()),
-                        str(row.get("note") or ""),
-                    )
-                except RefusedError as refusal:
-                    out.append(refusal.payload(section_id=name))
-                    continue
-                out.append(
-                    {
-                        "id": name,
-                        "status": "ok",
-                        "regions": list(done.regions),
-                        "written": done.written,
-                    }
-                )
-                if done.written:
-                    written.append(name)
-        return WriteResult(written=written, rows=out)
 
     def add_layer(self, section: object, layer: Layer) -> LayerRef:
         """Leave *layer* on the section so ``look`` can draw it (``layers=``) and ``status``

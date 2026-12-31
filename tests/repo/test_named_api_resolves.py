@@ -45,7 +45,6 @@ from langslice.job.registration import Registration, Registrations
 from langslice.job.section import Section
 from langslice.job.settings.tool_table import TOOLS
 from langslice.verbs.handle import JobHandle
-from langslice.verbs.script_context import ScriptContext
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "langslice"
@@ -71,8 +70,6 @@ ROOTS: dict[str, object] = {
     "section": Section,
     "s": Section,
     "atlas": Atlas,
-    "c": ScriptContext,
-    "ctx": ScriptContext,
     "planes": AtlasPlanes,
     "picture": Picture,
     "registration": Registration,
@@ -285,7 +282,7 @@ def test_the_model_facing_text_is_read() -> None:
         "job.export_abba()",
         "job.section(name).prepare_fit()",
         "job.atlas.no_such_plane",
-        "job.context.writes.no_such_write(id)",
+        "job.no_such_write(id)",
         "langslice.register(sections, method, restrict_to=regions)",
         "FireantsAffineRegistration(options=None)",
     ],

@@ -154,7 +154,7 @@ def _refusal(section: Section, mode: str) -> RefusedError | None:
             RefusalCode.PRECONDITION,
             "SPOmiAlign starts from the section's placement: give it a transform first",
         )
-    if mode != engine.WARP and section.context().section(section.id).deformation:
+    if mode != engine.WARP and section.reach.section(section.id).deformation:
         return RefusedError(
             RefusalCode.PRECONDITION,
             "this fit would write a new transform, which clears the "

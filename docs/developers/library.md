@@ -123,11 +123,9 @@ and `job.section(name)` (a section's facts, `fixed_size`, `spacing_um`,
 a `Registration` the section makes (`placed_at`, `transform_from`,
 `deformation_from`, `fit`), which `registration.picture()` draws and
 `job.write([registration, ...])` writes; `job.pictures` tiles and saves pictures
-(`sheet`, `show`). `help(job)` indexes all of them with their arguments. The
-rest is on `job.context`, a script's context, which holds the same things (`c.atlas`, `c.section(name)`,
-`c.pictures`, `c.writes.write`) and two parts: `c.exchange` (`write_frame`,
-`map_from_itk`, `transform_from_itk`, `read_registration`) and `c.writes`
-(`mark_damage`, `add_layer`, `add_image`). Every write goes through the
+(`sheet`, `show`); `job.add_image` and `job.add_layer` leave an image or marks
+of your own on a section. `help(job)` indexes all of them with their
+arguments. Every write goes through the
 operations the native tools use. A section is as it stood when it was asked
 for: ask `job.section(name)` again after a write. For a script:
 
@@ -293,7 +291,7 @@ and the atlas template differ in brightness.
 import numpy as np, cv2, SimpleITK as sitk, langslice
 
 job = langslice.open_job("/scans/brain1")
-c, sid = job.context, "s07.tif"
+sid = "s07.tif"
 section = job.section(sid)
 read = section.digest                                # marks this read of the section
 w, h = section.fixed_size
@@ -312,7 +310,10 @@ reg.SetShrinkFactorsPerLevel([4, 2, 1]); reg.SetSmoothingSigmasPerLevel([2, 1, 0
 reg.SetInitialTransform(sitk.BSplineTransformInitializer(fixed, [8, 8]), inPlace=True)
 reg.SetInterpolator(sitk.sitkLinear)
 found = reg.Execute(fixed, moving)                   # a B-spline: section point -> placed-atlas point
-native_xy = c.exchange.map_from_itk(sid, found)         # the full map: fixed image grid px -> native atlas px
+shift = sitk.GetArrayFromImage(sitk.TransformToDisplacementField(found, sitk.sitkVectorFloat64, [w, h]))
+ys, xs = np.mgrid[0:h, 0:w].astype(np.float64)       # ITK arrays are [y, x], (dx, dy) last
+moved = np.stack([xs + shift[..., 0], ys + shift[..., 1], np.ones_like(xs)], axis=-1)
+native_xy = moved @ to_native.T                      # the full map: fixed image grid px -> native atlas px
 
 registration = section.deformation_from(native_xy, note="SimpleITK B-spline, MI", digest=read)
 print(registration.summary)                              # displacement, fold fraction, flags
@@ -322,41 +323,17 @@ print(done.reply())                                                     # rows: 
 job.look(mode="overlay", sections=[sid])                                # the written result, numbered
 ```
 
-`map_from_itk` does the bookkeeping that is the usual mistake by hand (ITK
-arrays are `[y, x]` with `(dx, dy)` last, a transform maps fixed points to
-moving ones, the placed atlas is not the native plane); the preview is where
-a wrong map shows. The fit compares the whole grid, so where the atlas has
+The last three lines are the bookkeeping that is the usual mistake (ITK arrays
+are `[y, x]` with `(dx, dy)` last, a transform maps fixed points to moving ones,
+the placed atlas is not the native plane: `to_native` carries it there); the
+preview is where a wrong map shows. An engine outside LangSlice works the same
+way: write `section.image()` and the atlas plane as files it reads, and turn its
+answer into a `(H, W, 2)` map of native atlas pixels for `deformation_from`, or
+a 2x3 matrix for `transform_from`. The fit compares the whole grid, so where the atlas has
 anatomy the section lost (a tear, missing ventral tissue, tissue past the
 image's edge) it pulls the nearby tissue toward the empty outlines, and at a
 cut image edge it smears the edge's pixels outward; leave such parts out with
 a fixed mask (`reg.SetMetricFixedMask`).
-
-### An outside engine's files
-
-`c.exchange.write_frame(id, folder, format="tif")` writes what an engine outside
-LangSlice registers: on the fixed image grid `section` (RGB), `stain` (the
-preprocessed channel the native fits read) and `placed_template` /
-`placed_annotation` (the atlas plane drawn there at the section's current
-placement), on the native atlas grid `template` and `annotation`, and
-`frame.json` (the sizes, the fixed image grid's millimetres per pixel,
-`section_to_plane` and `identity_section_to_plane` (section millimetres to
-native atlas pixels, the current placement and the unplaced one),
-`native_to_um`). `format` is `tif`,
-`nii.gz`, `nii`, `mha` or `nrrd`; every image has spacing 1 and origin 0, so
-an engine's answer is in pixels.
-
-`c.exchange.map_from_itk(id, source, fixed="section", atlas="placed", spacing=1.0)`
-reads the answer back as the full map `section.deformation_from` takes: a
-displacement-field image (`.nii.gz`, `.mha`, `.nrrd`), a transform file
-(`.mat`, `.txt`, `.tfm`, `.h5`, as ANTs and ITK write them), a SimpleITK
-transform or vector image, or a `(H, W, 2)` array of `(dx, dy)` pixels. It is
-read in ITK's convention (a fixed point to its moving point); `fixed="atlas"`
-says the engine had the atlas fixed (the map is inverted on the fixed image grid),
-`atlas="native"` that it registered against `template` rather than
-`placed_template`. `c.exchange.transform_from_itk(id, source, ...)` reads an affine
-(ANTs' `0GenericAffine.mat`, either way round) as a registration;
-a transform that is not affine is `BAD_ARGUMENT`. For Elastix, `transformix
--def all` writes the deformation field file.
 
 ### Points, regions and atlas planes
 
@@ -944,7 +921,7 @@ fit compares besides `fixed` and `moving`: each `(section_image,
 atlas_image)`, `(section_image, atlas_image, weight)` or a dict with `metric`
 (the call's own when left out) and `normalize` too. The section image takes
 what `fixed` takes and the atlas image what `moving` takes, one image a side: a
-name (a raw channel, `preprocessed`, one made with `c.writes.add_image`, or one
+name (a raw channel, `preprocessed`, one made with `job.add_image`, or one
 `job.atlas.add_image` added), an `Image`, an array of your own (on the fixed
 image grid for the section; for the atlas a volume on the atlas grid, or an
 image on the plane's native pixels as `job.atlas.reslice` gives one), a dict of them by
@@ -987,7 +964,7 @@ through `section.native_xy()`), so the written step keeps the section's chain;
 
 A script hands the fits and the pictures an image it computed (a colour
 deconvolution of a brightfield stain, a cell-density map, an edge map) with
-`c.writes.add_image(id, name, array, note="")`: `array` is `(H, W)` on the
+`job.add_image(id, name, array, note="")`: `array` is `(H, W)` on the
 section's working grid in the image file's orientation, before the section's
 quarter turn and flip. Compute it from
 `job.section(id).raster(name, oriented=False)[..., 0]` (one channel) or
@@ -1017,12 +994,12 @@ from skimage.color import rgb2hed
 rgb = np.asarray(job.section(sid).raster(raw=True, oriented=False))  # file orientation, working size
 hema = rgb2hed(rgb)[..., 0]
 hema = (hema - hema.min()) / (hema.max() - hema.min())
-c.writes.add_image(sid, "hema", hema, note="haematoxylin, skimage rgb2hed")
+job.add_image(sid, "hema", hema, note="haematoxylin, skimage rgb2hed")
 ```
 
 ### Marks of your own on the pictures
 
-`c.writes.add_layer(id, Layer.points(...) | Layer.lines(...) | Layer.labels(...) |
+`job.add_layer(id, Layer.points(...) | Layer.lines(...) | Layer.labels(...) |
 Layer.scalar(...) | Layer.picture(...))` (`from langslice import Layer`;
 [layers](#layers)) leaves the script's detections (cells,
 edges, matched points) on a section; its file goes under `layers/`,
@@ -1044,12 +1021,8 @@ oriented=True)`, returning an `Image`: its RGB pixels and the affine placing
 them in the section's millimetres (the fixed image grid's pixel `i` at `i * spacing_mm`),
 which `transform_points` carries to every other coordinate space. Fixed image grid
 dimensions and scale: `section.fixed_size`, `section.spacing_um`,
-`section.spacing_mm`. A registration made
-elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`.
-
-`read_registration` reads any file the script names: a benchmark that keeps a
-ground-truth registration inside or beside the job folder would be readable
-through it, so answer keys are kept out of the job folder.
+`section.spacing_mm`. A registration made elsewhere starts a job:
+`langslice.create_job(folder, registration=path)`. The atlas: `job.atlas`.
 
 ## Reading results
 
@@ -1120,7 +1093,7 @@ is called as the QuPath, Fiji, napari and maps exports write their sections, fro
 An unknown format or option is refused with `BAD_ARGUMENT`.
 The handle exposes `folder`, `imported` and `verbs`; the job's state is
 read through `job.sections`, `job.status()` and the job folder's files, and
-changed through the tools and `job.context.writes`.
+changed through the tools, `job.write`, `job.add_image` and `job.add_layer`.
 
 [File formats](../reference/file_formats.md) defines the coordinate conventions, map
 arrays and exports. Change a registration through the tools; editing
@@ -1149,55 +1122,10 @@ edge is already reduced to it) and never above the source size, so
 delivered pixels exactly for a file of that size or smaller; a larger file
 or a smaller `level` is resampled with Lanczos.
 
-## Reading a registration
-
-`c.exchange.read_registration(path, sections=(), at=None, registered_on="file")` reads a file from QuickNII,
-VisuAlign, DeepSlice or `registration.json` for the job's sections (default all)
-and returns `{"placements", "refused": {id: reason}, "missing": [id],
-"unmatched": [names in the file]}`. It writes nothing. A placement:
-
-| Key | Meaning |
-|---|---|
-| `id`, `position_mm`, `pitch_deg`, `yaw_deg` | The section's plane in the job's terms (atlas millimetres along the slicing axis; the job's own cutting-angle convention). On an augmented-atlas job the file is read on the Allen grid and the position includes the 0.350 mm offset |
-| `rotation_deg`, `flip` | The section's **current** quarter turn and flip: each section is read in the orientation the agent set, never one chosen by the reader |
-| `params` | The six normalized numbers `[a, b, tx, c, d, ty]` of the section's in-plane transform **for that oriented render**, at that plane: what `section.transform_from(params=...)` takes. A section the job has no pixel size for is read at the job's uncalibrated mapping (its width onto the atlas plane's width at that plane, `pixel_size_source` `uncalibrated`) |
-| `in_plane` | The six numbers as rotation, scales and shear on the render |
-| `pixel_size_um`, `pixel_size_source` | The calibration the numbers are relative to (`uncalibrated` means the job had none: the width mapping above) |
-| `out_of_plane_um` | How far the file's map lies off the plane it was read on (about 0 on the file's own plane) |
-
-`registered_on="oriented"` says the file's entries were made on the section as its
-orientation turns and flips it (the image `raster()` gives a method), not on the
-image file as stored: the entry's width, height and fractions then refer to the oriented
-image, and the numbers come out for the same orientation the section holds. A script that
-hands an engine `raster()` and reads its answer back uses it; with the default
-`"file"` an engine's answer about a flipped or turned section would come back with the
-flip in its numbers.
-
-`at={id: {"position_mm": mm, "angles": (pitch, yaw)}}` reads a section's map on a
-plane of your choosing (a section's final position and angles, e.g. a stack's
-propagated angle), not the file's own: `params` are then the file's map projected
-onto that plane (least squares) and `out_of_plane_um` says how much was
-discarded. `params` are only right for the plane they were read at, so a tool
-that writes a registration's placement and transform together does it as:
-
-```python
-read = c.exchange.read_registration(path, at=planes)        # planes = the final placement per section
-with c.writes.writing():                                    # one write number
-    placed = [c.section(r["id"]).placed_at(r["position_mm"]) for r in read["placements"]]
-    c.writes.write(placed, angles=(p, y))
-    turned = [c.section(r["id"]).transform_from(params=r["params"]) for r in read["placements"]]
-    c.writes.write(turned)
-```
-
-Positions and angles go first: `transform_from` builds its record on the placement
-the section holds when it is called, and takes its digest then. `write` takes one
-stack-wide angle pair (`angles`). A transform write clears the deformation, and
-the whole block is one step.
-
 ## Layers
 
 Anything the agent or the user should see that is not a section property is a
-layer a script leaves: `c.writes.add_layer(id, Layer...)`. A layer has a name (default: `script`)
+layer a script leaves: `job.add_layer(id, Layer...)`. A layer has a name (default: `script`)
 and a kind with a fixed file and frame; a layer of the same name on a section
 replaces the earlier one.
 

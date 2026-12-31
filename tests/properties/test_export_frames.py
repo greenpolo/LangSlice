@@ -39,6 +39,7 @@ from langslice.job.exports.quint import (
     quicknii_points_to_atlas_um,
     to_target_grid,
 )
+from langslice.job.imports.placements import import_placements
 from langslice.verbs.handle import opened_behind
 from tests.slab_job import POSITIONS, slab_job
 
@@ -450,7 +451,7 @@ def test_a_registration_read_back_places_every_section_where_it_was(
 
 def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map() -> None:
     """DeepSlice in a job with no pixel size wrote each section's plane and dropped its
-    in-plane transform: ``read_registration`` gave no six numbers there. Read on the plane
+    in-plane transform: the reader gave no six numbers there. Read on the plane
     the file gives, they now place every pixel where the anchoring does."""
     turned = [
         {"rotation_deg": 12.0, "scale_x": 1.15, "scale_y": 0.9, "translate_x_mm": 0.4},
@@ -462,21 +463,21 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
         written = registration(job)
         file = Path(job.folder, "exports", "quicknii.json")
         with placed_job(tasks=["position", "transform"], pixel_size_um=None) as again:
-            read = again.context.exchange.read_registration(file)
-            rows = {row["id"]: row for row in read["placements"]}
-            assert {row["pixel_size_source"] for row in rows.values()} == {"uncalibrated"}
+            read = import_placements(file, opened_behind(again).ctx, width_mapped=True)
+            rows = {row.section_id: row for row in read.placements}
+            assert {row.pixel_size_source for row in rows.values()} == {"uncalibrated"}
+            planes = {name: rows[name].placement.plane for name in SECTIONS}
             made = [
                 again.section(name)
-                .transform_from(params=tuple(rows[name]["params"]))
+                .transform_from(params=tuple(rows[name].placement.params))
                 .at(
-                    position_mm=rows[name]["position_mm"],
-                    angles=(rows[name]["pitch_deg"], rows[name]["yaw_deg"]),
+                    position_mm=planes[name].position_mm,
+                    angles=(planes[name].pitch_deg, planes[name].yaw_deg),
                 )
                 for name in SECTIONS
             ]
-            stored = again.write(
-                made, angles=(rows[SECTIONS[0]]["pitch_deg"], rows[SECTIONS[0]]["yaw_deg"])
-            )
+            first = planes[SECTIONS[0]]
+            stored = again.write(made, angles=(first.pitch_deg, first.yaw_deg))
             assert stored.ok, stored
             read_back = registration(again)
     for name in SECTIONS:
@@ -752,7 +753,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     section = SECTIONS[1]
     with placed_job(orientation=oriented([{}, turn, {}])) as job:
         place(job, [4.0, 6.0, 8.0], cut, [{}, turn, {}])
-        fit = job.context.section(section)
+        fit = job.section(section)
         width, height = fit.fixed_size
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)

@@ -1,4 +1,4 @@
-"""The job's atlas (``job.atlas``, ``ctx.atlas``): its facts, its planes, its
+"""The job's atlas (``job.atlas``): its facts, its planes, its
 regions and its volumes."""
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 class Atlas:
-    """The atlas the job registers to: ``job.atlas``, ``ctx.atlas``."""
+    """The atlas the job registers to: ``job.atlas``."""
 
     def __init__(self, run: Run, records: Records) -> None:
         self._run = run

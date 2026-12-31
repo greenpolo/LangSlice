@@ -32,9 +32,9 @@ The files most readers use are the exports (`exports/quicknii.json`,
   review.json           the review comments drawn in the LangSlice window
   exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
-  layers/               the layers a script left through job.context (layers.json and the files)
+  layers/               the layers a script left with job.add_layer (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
-                        door, every agent CLI command, a script_write line per write a script's job.context landed,
+                        door, every agent CLI command, a script_write line per write a script landed,
                         a script's script_start and script_end),
                         replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
@@ -269,7 +269,7 @@ before steps named their method has none and is read as one of these),
 `start` (`linear` or `current`), settings (`fit_section`, `fit_atlas`, `mask`,
 `smoothness_um`, and for a stain fit `metric`, `edges` and `detail`; a step
 saved before these were recorded lacks them) and regions; a landmark
-application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.context`
+application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.write`
 ([your own method](../developers/library.md#your-own-method)), `{"method": "script", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
 the section held, whose steps come first and whose record is its record's
@@ -426,7 +426,7 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
+| `script_write` | a script's write landed (`job.write`, `job.add_image`, `job.add_layer`) | `property`, `sections`, `notes`, `argv0`, `call` |
 | `script_start` | a script file opened the job through `langslice.open_job` or `create_job` (once per process and job folder) | `script` (its absolute path), `pid`, `source` (the file's text, its first 32,000 characters), `cut` (whether it was longer) |
 | `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
@@ -944,7 +944,7 @@ pictures use `transport_snapshot` and subsequent zooms crop that snapshot.
 
 ## Layers
 
-A script leaves layers on sections through `job.context`
+A script leaves layers on sections with `job.add_layer`
 ([layers](../developers/library.md#layers)). The files go under `layers/`;
 nothing else of the job is written by it.
 `layers/layers.json` is the manifest of every layer ever made:

@@ -1,4 +1,4 @@
-"""One section of the job (``job.section(name)``, ``ctx.section(name)``): what
+"""One section of the job (``job.section(name)``): what
 the job holds of it, its images, its fixed image grid and its points in the atlas."""
 
 from __future__ import annotations
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from langslice.core.stack.affine import StoredAffine
     from langslice.core.stack.deformation import DeformationRef
     from langslice.core.stack.images import LayerRef
-    from langslice.job.context import ToolContext
     from langslice.job.fixed_space import FixedSpace
     from langslice.job.picture import Picture
     from langslice.job.registration import Registration
@@ -127,6 +126,11 @@ class Reach:
     run: Run
     records: Records
     call: Call
+
+    def section(self, name: object) -> Section:
+        """The section named *name* as it stands now (``NOT_FOUND`` for a name the job does not
+        hold)."""
+        return section_of(self, self.records.get(name))
 
 
 @dataclass(frozen=True)
@@ -292,7 +296,7 @@ class Section:
     def image_names(self) -> tuple[str, ...]:
         """Every section image a fit or a picture can read, by name: its raw channels
         (:meth:`channels`), ``preprocessed`` and the images made since (``make_image``,
-        ``ctx.writes.add_image``).
+        ``job.add_image``).
         """
         from langslice.core.sections.images import image_names
 
@@ -376,7 +380,7 @@ class Section:
         both reads ``preprocessed`` (or, with *raw* True, the file as an image viewer
         shows it). *oriented* True (default) applies the section's quarter turn and flip;
         False returns pixels in the image file's own orientation (what
-        ``ctx.writes.add_image`` takes).
+        ``job.add_image`` takes).
 
         Give at most one size argument: *um_per_px* (physical pixel size in micrometres;
         a section with no known ``pixel_size_um`` reads at the fixed image grid's scale),
@@ -659,12 +663,6 @@ class Section:
     def reach(self) -> Reach:
         """What the section's registrations read the job through."""
         return self._at
-
-    def context(self) -> ToolContext:
-        """The context the section was read through, as a tool's handler gets it."""
-        from langslice.job.context import ToolContext
-
-        return ToolContext(self._at.run, self._at.call.id)
 
     def plane_of(self, registration: Registration | None = None) -> AtlasPlanes:
         """The atlas plane the section lies on: its own, or *registration*'s

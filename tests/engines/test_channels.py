@@ -67,7 +67,7 @@ def test_another_form_of_channels_is_refused(given: Any) -> None:
 def _flat_pair(job: Any) -> None:
     section = job.section(SECTION)
     rows, cols = np.asarray(section.raster(raw=True, oriented=False).array).shape[:2]
-    job.context.writes.add_image(SECTION, "flat", np.full((rows, cols), 128, np.uint8))
+    job.add_image(SECTION, "flat", np.full((rows, cols), 128, np.uint8))
     job.atlas.add_image("flat", regions={"root": 0.5})
 
 
@@ -136,7 +136,7 @@ def test_a_method_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_im
         rows, cols = np.asarray(section.raster(raw=True, oriented=False).array).shape[:2]
         half = np.zeros((rows, cols), np.float32)
         half[:, : cols // 2] = 1.0
-        job.context.writes.add_image(SECTION, "half", half)
+        job.add_image(SECTION, "half", half)
         job.atlas.add_image("painted", regions={"root": 0.5})
         own = {"section_image": "half", "atlas_image": "painted", "normalize": False}
         still = Still()

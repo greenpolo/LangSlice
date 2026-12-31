@@ -1,11 +1,10 @@
 """A script finds every part of the library from ``help()``.
 
 A coding agent learns the library by calling ``help(langslice)``,
-``help(job)`` and ``help(job.context)``. These tests hold that every tool of
-a job is a method ``help(job)`` lists with its arguments, and that every
-public name a script reaches (the package, the job handle, the context and
-its parts, :data:`langslice.LIBRARY`) says what it does in a
-docstring.
+``help(job)``. These tests hold that every tool of a job is a method
+``help(job)`` lists with its arguments, and that every public name a script
+reaches (the package, the job handle and its parts, :data:`langslice.LIBRARY`)
+says what it does in a docstring.
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ from pathlib import Path
 
 import langslice
 from langslice.job.atlas import Atlas
-from langslice.job.exchange import Exchange
 from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
 from langslice.job.registration import Registration
@@ -24,16 +22,13 @@ from langslice.job.section import Section
 from langslice.job.settings.tool_table import TOOLS
 from langslice.job.writes import Writes
 from langslice.verbs.handle import JobHandle, first_sentence, noun_index
-from langslice.verbs.script_context import ScriptContext
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 SCRIPT_CLASSES = (
     JobHandle,
-    ScriptContext,
     Atlas,
     Section,
     Registration,
-    Exchange,
     Writes,
     Pictures,
     Picture,
@@ -78,7 +73,7 @@ def test_every_public_name_a_script_reaches_has_a_docstring() -> None:
 
 def test_the_package_help_names_every_way_in() -> None:
     text = inspect.getdoc(langslice) or ""
-    named = ["help(job)", "help(job.context)", "LIBRARY", "AGENTS.md", *langslice.__all__]
+    named = ["help(job)", "LIBRARY", "AGENTS.md", *langslice.__all__]
     absent = [name for name in named if name != "__version__" and name not in text]
     assert not absent, f"help(langslice) does not name {absent}"
 

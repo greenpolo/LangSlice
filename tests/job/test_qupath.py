@@ -346,7 +346,7 @@ def test_a_warped_section_s_transform_follows_its_warp() -> None:
     section = "s1.png"
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [section])
-        fit = job.context.section(section)
+        fit = job.section(section)
         width, height = fit.fixed_size
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)

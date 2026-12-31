@@ -300,7 +300,7 @@ same name. One write per call. Through the library
 `IO_ERROR`.
 
 A script adds an image it computed with
-`job.context.writes.add_image(id, name, array, note="")`
+`job.add_image(id, name, array, note="")`
 ([library](../developers/library.md#your-own-method)): an `(H, W)` array on
 the section's working grid in the file's orientation, `uint8` or floats from
 0 to 1, or an `Image` of the section's (`section.image()`, `raster()`) with

@@ -48,7 +48,7 @@ class Layer:
     ``frame`` says what the coordinates are: ``section_px`` (pixels of the section's image file,
     ``[x, y]``, pixel centres at integers, ``(0, 0)`` the centre of the first pixel; a raster covers
     the whole file whatever its size; a raster computed on a ``section_image`` array is in frame
-    ``oriented``, which ``ctx.writes.add_layer`` turns back to the file's orientation) or
+    ``oriented``, which ``job.add_layer`` turns back to the file's orientation) or
     ``atlas_um`` (``[x, y, z]`` in BrainGlobe atlas micrometres, the atlas's axis order).
     """
 

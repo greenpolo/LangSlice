@@ -22,12 +22,9 @@ Where everything is:
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
   tools, grouped, each a method with the agent tool's
   name and arguments (``help(job.look)``). The handle's own methods:
-  ``close``, ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign,
-  DMC-BrainMap, the maps, ``registration.json``).
-- ``help(job.context)``: the rest a method of your own uses, in its parts:
-  ``exchange`` (an outside engine's ITK files, a registration file made
-  elsewhere) and ``writes`` (a section image, a layer or damage marks of
-  your own).
+  ``add_image`` (an image of your own for the fits), ``add_layer`` (marks of
+  your own on the pictures), ``close``, ``section_maps``, ``export`` (ABBA,
+  QuickNII, VisuAlign, DMC-BrainMap, the maps, ``registration.json``).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
   open a job, or make one from a folder of sections.
 - the types these give back (``langslice.Section``, ``langslice.Registration``,
@@ -126,7 +123,6 @@ LIBRARY: dict[str, str] = {
     "SlideTissueLevels": "langslice.engines",
     "AreaAverage": "langslice.engines",
     "SquaredDeviationChannel": "langslice.engines",
-    "ToolContext": "langslice.job.context",
     "WindowFixedIntensity": "langslice.engines",
     "WriteResult": "langslice.job.writes",
     "flag_words": "langslice.core.stack.record_store",
