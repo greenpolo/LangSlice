@@ -16,7 +16,7 @@ from typing import Literal
 import numpy as np
 from PIL import Image
 
-from langslice.core.sections.reading import RGB_CHANNEL_NAMES, page_count
+from langslice.core.sections.reading import RGB_CHANNEL_NAMES, section_file
 from langslice.core.stack.images import ImageRef, OpeningSource
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
@@ -120,7 +120,7 @@ def raw_plane(ws: Workspace, section_id: str, name: str) -> np.ndarray:
 def colour_file(ws: Workspace, section_id: str) -> bool:
     """Whether the section's file is one colour page (raw channels red, green and blue)."""
     names = ws.channel_names(section_id)
-    return names == RGB_CHANNEL_NAMES and page_count(ws.image_path(section_id)) == 1
+    return names == RGB_CHANNEL_NAMES and section_file(ws.image_path(section_id)).pages == 1
 
 
 def opening_plane(ws: Workspace, section_id: str) -> np.ndarray:

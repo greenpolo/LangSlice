@@ -33,8 +33,8 @@ from langslice.core.sections.native import MAX_READ_PIXELS, section_region, wind
 from langslice.core.sections.reading import (
     RGB_CHANNEL_NAMES,
     IntensityRange,
-    page_count,
     read_pages,
+    section_file,
 )
 from langslice.core.space import atlas_facts
 from langslice.core.stack.section import SectionRecord
@@ -156,7 +156,9 @@ class Source:
         names = tuple(workspace.channel_names(section_id))
         ranges = workspace.intensity_ranges(section_id)
         size = workspace.file_size(section_id)
-        return cls(workspace, section_id, path, names, ranges, page_count(path), size, windows)
+        return cls(
+            workspace, section_id, path, names, ranges, section_file(path).pages, size, windows
+        )
 
     def release(self) -> None:
         """Let a decoded file go."""
