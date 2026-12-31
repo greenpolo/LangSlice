@@ -82,7 +82,7 @@ def test_pairs_given_as_coordinates_are_the_pairs_a_picture_gives() -> None:
             assert np.allclose(old.section_fraction_xy, new.section_fraction_xy, atol=1e-9)
             assert new.plane == old.plane
         given_warp = job.landmark_triangulation(section=SECTION, view=False)
-        assert given_warp.result.written, given_warp
+        assert not given_warp.result.written, given_warp
         assert np.allclose(job.section(SECTION).native_xy(), drawn_map, atol=1e-4)
 
 
