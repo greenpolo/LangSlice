@@ -1,6 +1,6 @@
 """emlddmm as a script calls it: ``langslice.engines.emlddmm`` and ``emlddmm_plane``, each one
 :class:`StackLDDMMRegistration` of the job's atlas image to the stack of the sections, read back
-as proposals."""
+as registrations."""
 
 from __future__ import annotations
 
@@ -41,8 +41,7 @@ from langslice.engines.emlddmm_fit.stack import (
 )
 from langslice.engines.lddmm.stack import VERSION, SliceAffineTransform, StackLDDMMRegistration
 from langslice.job.context import ToolContext
-from langslice.job.proposal import Proposal
-from langslice.job.proposals import Failed, Proposals
+from langslice.job.registration import Failed, Registration, Registrations
 from langslice.runtime import executor
 from langslice.runtime.slots import release_cached_gpu_memory
 
@@ -69,23 +68,23 @@ def emlddmm(
     fit: str = "warp",
     out_of_plane: bool = False,
     plane: str = "held",
-) -> Proposals:
+) -> Registrations:
     """emlddmm's joint fit of the placed *sections* (``slice_matching``: one 3-D affine, each
     section's rigid motion in its plane and, with the warp, one 3-D warp), from their written
-    transforms, as proposals per section not written. One fit over the whole stack, in the engine
-    service; a section left out of the stack is in ``.failed``.
+    transforms, as registrations per section not written. One fit over the whole stack, in the
+    engine service; a section left out of the stack is in ``.failed``.
 
     - *slot_um*: the slot grid along the slicing axis, the section thickness or about half the
       interval between neighbours.
-    - *fit*: ``warp`` holds each motion and proposes the section's cut of the warp as its
-      deformation; ``transform`` fits the motions alone and proposes each as the section's
+    - *fit*: ``warp`` holds each motion and gives the section's cut of the warp as its
+      deformation; ``transform`` fits the motions alone and gives each as the section's
       transform (folded into a deformation the section holds); ``both`` fits them together and
-      proposes the whole map as the deformation.
+      gives the whole map as the deformation.
     - *out_of_plane*: the warp may move points along the slicing axis (emlddmm's default); each
       section keeps the part in its plane and ``meta["off_plane_um"]`` says how far the map lies
       off it.
     - *plane*: ``held`` keeps the stack's plane (``lock_slice_axis``); ``free``, with *fit*
-      ``both``, fits it too, and each proposal is held at the found plane (``at_position_mm``,
+      ``both``, fits it too, and each registration is held at the found plane (``at_position_mm``,
       ``at_angles``; write the angles in the same ``job.write(..., angles=)``).
     - *mask*: weights each section's pixels (a ``SectionMask`` or a fixed image grid array, bool
       or 0..1, or a dict ``{section id: mask}``); None weights every pixel alike.
@@ -159,13 +158,13 @@ def emlddmm(
     }
     chosen = _chosen(stack, method)
     if free:
-        made, failed = _free_plane_proposals(
+        made, failed = _free_plane_registrations(
             ctx, stack, result, centre, lattices, warped, settings, chosen
         )
-        return _proposals(made, failed)
+        return _registrations(made, failed)
     record = result.parameters["StackLDDMMRegistration"]
     note = f"emlddmm stack fit, atlas {stack.resolved}, {len(stack.sections)} sections"
-    made: list[Proposal] = []
+    made: list[Registration] = []
     for placed, lattice, points in zip(stack.sections, lattices, warped, strict=True):
         section = placed.section
         native, off_plane = section.native_from_atlas(points, lattice.shape)
@@ -208,7 +207,7 @@ def emlddmm(
                 initial_transform="current" if section.applied is not None else "linear",
             )
         )
-    return _proposals(made, stack.refused)
+    return _registrations(made, stack.refused)
 
 
 @plain_numbers
@@ -219,14 +218,14 @@ def emlddmm_plane(
     section_image: Any = "preprocessed",
     atlas_image: Any = "nissl",
     iterations: int = 100,
-) -> Proposals:
+) -> Registrations:
     """emlddmm's stack fit with the plane free and no warp, from the *sections*' written
-    placements, as position proposals not written: the stack's cutting angles and each section's
+    placements, as registrations not written: the stack's cutting angles and each section's
     position on them (*slot_um* as for :func:`emlddmm`).
 
-    Each proposal holds at the plane found (``at_position_mm``, the stack's ``at_angles``);
-    ``job.write(proposals, angles=proposals[0].at_angles)`` keeps it. A fit that ends where it
-    began has not converged: trust angles that fits started either side of them reach together.
+    Each registration holds at the plane found (``at_position_mm``, the stack's ``at_angles``);
+    ``job.write(found, angles=found[0].at_angles)`` keeps it. A fit that ends where it began has
+    not converged: trust angles that fits started either side of them reach together.
     One fit over the whole stack, in the engine service; a section left out of the stack is in
     ``.failed``.
     """
@@ -259,7 +258,7 @@ def emlddmm_plane(
         placed.section.view.placed_at(position).at(position_mm=position, angles=angles)
         for placed, position in zip(stack.sections, positions, strict=True)
     ]
-    return _proposals(made, stack.refused)
+    return _registrations(made, stack.refused)
 
 
 def stack_method(
@@ -403,7 +402,7 @@ def _found_plane(
     return angles, [float(plane["position_mm"]) for plane in found]
 
 
-def _free_plane_proposals(
+def _free_plane_registrations(
     ctx: ToolContext,
     stack: Stack,
     result: RegistrationResult,
@@ -412,12 +411,12 @@ def _free_plane_proposals(
     warped: list[np.ndarray],
     settings: dict[str, Any],
     chosen: dict[str, Any],
-) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
+) -> tuple[list[Registration], list[tuple[str, RefusedError]]]:
     """Each section's map read on its plane at the stack's found angles, a deformation held there
     that moves the section to that plane's position when written, how far the map lies off that
     plane with it; each section it could not be read for, with its refusal."""
     angles, positions = _found_plane(ctx, stack, result, centre)
-    made: list[Proposal] = []
+    made: list[Registration] = []
     failed = list(stack.refused)
     for placed, lattice, position, points in zip(
         stack.sections, lattices, positions, warped, strict=True
@@ -450,9 +449,11 @@ def _free_plane_proposals(
     return made, failed
 
 
-def _proposals(made: list[Proposal], failed: list[tuple[str, RefusedError]]) -> Proposals:
-    """The proposals made and each section that gave none with its refusal."""
-    return Proposals(
+def _registrations(
+    made: list[Registration], failed: list[tuple[str, RefusedError]]
+) -> Registrations:
+    """The registrations made and each section that gave none with its refusal."""
+    return Registrations(
         tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
     )
 

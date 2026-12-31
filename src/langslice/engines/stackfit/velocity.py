@@ -330,7 +330,7 @@ class VelocityField(torch.nn.Module):
         """One in-plane transform per section of *placement*, over the atlas
         plane's native pixels: ``field.native(placement.native(fit_xy))`` is
         each pixel's bent native position, as ``WarpField.native`` gives it,
-        and ``warp_proposals`` proposes it. *options* are the class's.
+        and ``warp_registrations`` gives it. *options* are the class's.
         """
         frame = placement.frame
         along_x, along_y = (frame.row, frame.col) if frame.transposed else (frame.col, frame.row)

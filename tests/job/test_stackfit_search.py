@@ -79,11 +79,11 @@ def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> Non
         rivals = np.where(np.eye(3, dtype=bool), np.inf, fits.loss).min(axis=1)
         assert (fits.loss.min(axis=1) < 0.4 * rivals).all()
         assert float(np.abs(fits.affine[0, 0, :, 2] - truth[0, :, 2]).max()) < 2.0
-        backwards = fits.proposals([2, 1, 0])
-        assert [proposal.position_mm for proposal in backwards[::2]] == pytest.approx(
+        backwards = fits.registrations([2, 1, 0])
+        assert [registration.position_mm for registration in backwards[::2]] == pytest.approx(
             TRUTH_MM[::-1]
         )
-        written = job.write(fits.proposals(), angles=(0.0, 0.0))
+        written = job.write(fits.registrations(), angles=(0.0, 0.0))
         assert written.ok
         assert [section.position_mm for section in job.sections] == pytest.approx(TRUTH_MM)
 
@@ -193,19 +193,19 @@ def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended(
         left[:, : width // 4] = 1.0
         right = np.zeros((height, width), np.float32)
         right[:, 3 * width // 4 :] = 1.0
-        proposal = section.pieces_deformation([(left, shifted), (right, held)])
-        assert proposal.deformation is not None
+        registration = section.pieces_deformation([(left, shifted), (right, held)])
+        assert registration.deformation is not None
         y, x = np.mgrid[0:height, 0:width].astype(np.float64)
         ones = np.ones_like(x)
         carried = np.stack([x, y, ones], axis=-1) @ shifted.T
         stayed = np.stack([x, y, ones], axis=-1) @ held.T
-        made = np.asarray(proposal.map)
+        made = np.asarray(registration.map)
         assert np.allclose(made[:, : width // 4], carried[:, : width // 4], atol=1e-3)
         assert np.allclose(made[:, 3 * width // 4 :], stayed[:, 3 * width // 4 :], atol=1e-3)
         middle = made[:, width // 2]
         assert (middle[:, 0] > stayed[:, width // 2, 0]).all()
         assert (middle[:, 0] < carried[:, width // 2, 0]).all()
-        assert job.write([proposal]).ok
+        assert job.write([registration]).ok
         for moves, why in (
             ([], "at least one"),
             ([(left, np.eye(2))], "2x3"),
@@ -236,9 +236,11 @@ def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
         assert len(found.scales) == len(found.totals) == len(found.fits)
         assert found.totals[found.scales.index(found.scale)] == min(found.totals)
         assert np.allclose(found.positions_mm, TRUTH_MM, atol=1e-4)
-        proposals = found.proposals()
-        assert len(proposals) == 2 * len(sections)
-        assert [proposal.position_mm for proposal in proposals[::2]] == pytest.approx(TRUTH_MM)
+        registrations = found.registrations()
+        assert len(registrations) == 2 * len(sections)
+        assert [registration.position_mm for registration in registrations[::2]] == pytest.approx(
+            TRUTH_MM
+        )
 
 
 def test_a_step_size_for_each_gap_picks_the_candidates_one_gap_apart() -> None:
@@ -278,9 +280,9 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         section = job.sections[0]
         whole = section.initial_transform()
         sized = section.initial_transform(size=1.1, turn=False)
-        for proposal in (whole, sized):
-            assert proposal.matrix is not None
-            assert np.all(np.isfinite(proposal.matrix))
+        for registration in (whole, sized):
+            assert registration.matrix is not None
+            assert np.all(np.isfinite(registration.matrix))
         physical = section.spacing_um / float(np.sqrt(np.prod(section.plane.px_um)))
         assert np.isclose(np.sqrt(abs(np.linalg.det(sized.matrix[:2, :2]))), 1.1 * physical)
         assert job.write([whole]).ok
@@ -292,8 +294,8 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         on_cortex = section.initial_transform(["CTX"], tissue=flat)
         turned = section.initial_transform(["CTX"], tissue=upright)
         held = section.initial_transform(["CTX"], tissue=upright, turn=False)
-        for proposal in (on_cortex, turned, held):
-            landed = proposal.matrix @ np.array([100.0, 90.0, 1.0])
+        for registration in (on_cortex, turned, held):
+            landed = registration.matrix @ np.array([100.0, 90.0, 1.0])
             assert np.allclose(landed[:2], centroid(cortex), atol=1.0)
         assert abs(turn_deg(on_cortex.matrix)) < 5.0
         assert abs(abs(turn_deg(turned.matrix)) - 90.0) < 10.0
@@ -301,8 +303,8 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
 
         later = section.initial_transform(["HY"], tissue=flat, position_mm=1.4)
         earlier = section.initial_transform(["HY"], tissue=flat)
-        for proposal, plane in ((later, plane_of(1.4)), (earlier, first_plane)):
-            landed = proposal.matrix @ np.array([100.0, 90.0, 1.0])
+        for registration, plane in ((later, plane_of(1.4)), (earlier, first_plane)):
+            landed = registration.matrix @ np.array([100.0, 90.0, 1.0])
             assert np.allclose(landed[:2], centroid(in_region(plane_labels(plane), "HY")), atol=0.6)
         assert later.at_position_mm == 1.4
         with pytest.raises(RefusedError) as empty:

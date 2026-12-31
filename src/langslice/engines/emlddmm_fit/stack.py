@@ -26,7 +26,7 @@ from langslice.engines.pixels import area_average, atlas_footprint, sample_pixel
 from langslice.job.context import ToolContext
 from langslice.job.given_images import picked
 from langslice.job.masks import damage_zone
-from langslice.job.proposal import digest_now
+from langslice.job.registration import digest_now
 from langslice.job.section import Section
 
 

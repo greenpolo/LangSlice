@@ -134,8 +134,8 @@ def warp_from_map(
                 message=f"{record.id} holds no deformation to build on: start is 'linear'.",
             )
     parent_key = record.deformation_key if previous is not None else None
-    array = _checked_map(record.id, native_xy, frame.fixed_size)
-    stored_weights = _stored_weights(record.id, weights, frame.fixed_size)
+    array = checked_map(record.id, native_xy, frame.fixed_size)
+    stored_weights = checked_weights(record.id, weights, frame.fixed_size)
     linear = record_store.linear_key(state, record)
     array = np.ascontiguousarray(array, dtype=np.float64)
     key = digest(
@@ -186,7 +186,7 @@ def warp_from_map(
     )
 
 
-def _checked_map(section_id: str, native_xy: object, size: tuple[int, int]) -> np.ndarray:
+def checked_map(section_id: str, native_xy: object, size: tuple[int, int]) -> np.ndarray:
     """The map as an array; ``BAD_ARGUMENT`` unless finite floats of the grid's ``(H, W, 2)``."""
     width, height = size
     array = np.asarray(native_xy)
@@ -210,7 +210,7 @@ def _checked_map(section_id: str, native_xy: object, size: tuple[int, int]) -> n
     return array
 
 
-def _stored_weights(section_id: str, weights: object, size: tuple[int, int]) -> np.ndarray | None:
+def checked_weights(section_id: str, weights: object, size: tuple[int, int]) -> np.ndarray | None:
     """Return the engine's weights as stored (float16 in [0, 1])."""
     if weights is None:
         return None

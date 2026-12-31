@@ -21,7 +21,7 @@ from langslice.engines.stain import AreaAverage, SlideTissueLevels
 from langslice.engines.stalign_fit.mixture import StalignMixture
 from langslice.job.context import ToolContext
 from langslice.job.given_images import fixed_on_grid, picked
-from langslice.job.proposal import Proposal, digest_now
+from langslice.job.registration import Registration, digest_now
 from langslice.job.section import Section
 
 
@@ -175,7 +175,7 @@ def _own_angles(ctx: ToolContext, points: np.ndarray, centre: np.ndarray) -> lis
     return [round(float(own["pitch_deg"]), 3), round(float(own["yaw_deg"]), 3)]
 
 
-def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
+def _fit(call: _SliceCall, name: str) -> Registration | RefusedError:
     """Fit one section and read its map on the plane at the stack's angles."""
     ctx = call.ctx
     try:
@@ -259,7 +259,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
         return refusal
 
 
-def slice_proposals(
+def slice_registrations(
     ctx: ToolContext,
     device: str,
     sections: list[str],
@@ -269,13 +269,13 @@ def slice_proposals(
     kernel_um: float,
     displacement_um: float,
     iterations: int,
-) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
-    """Each section's 3-D-to-slice fit as a deformation proposal at its plane, or its refusal."""
+) -> tuple[list[Registration], list[tuple[str, RefusedError]]]:
+    """Each section's 3-D-to-slice fit as a registration at its plane, or its refusal."""
     if not sections:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "name at least one section")
     if int(iterations) < 0:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"iterations is 0 or more; got {iterations}")
-    made: list[Proposal] = []
+    made: list[Registration] = []
     failed: list[tuple[str, RefusedError]] = []
     call = _SliceCall(
         ctx,
@@ -295,4 +295,4 @@ def slice_proposals(
     return made, failed
 
 
-__all__ = ["slice_proposals"]
+__all__ = ["slice_registrations"]

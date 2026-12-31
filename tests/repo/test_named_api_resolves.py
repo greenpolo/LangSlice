@@ -42,8 +42,7 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.engines import stackfit
 from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
-from langslice.job.proposal import Proposal
-from langslice.job.proposals import Proposals
+from langslice.job.registration import Registration, Registrations
 from langslice.job.section import Section
 from langslice.job.settings.tool_table import TOOLS
 from langslice.verbs.handle import JobHandle
@@ -77,8 +76,8 @@ ROOTS: dict[str, object] = {
     "ctx": ScriptContext,
     "planes": AtlasPlanes,
     "picture": Picture,
-    "proposal": Proposal,
-    "proposals": Proposals,
+    "registration": Registration,
+    "registrations": Registrations,
 }
 EXPORTED: dict[str, object] = {
     name: getattr(module, name)
@@ -273,7 +272,7 @@ def test_the_model_facing_text_is_read() -> None:
         "langslice.open_job",
         "langslice.register",
         "job.atlas.reslice",
-        "section.proposal_from",
+        "section.registration_from",
         "SectionMask.pieces",
     } <= every
 

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
-from langslice.job.proposal import Proposal
+from langslice.job.registration import Registration
 from langslice.job.script_run import log_script_start
 from langslice.job.section import Section
 from langslice.job.settings.spec import JobSpec
@@ -98,11 +98,11 @@ class JobHandle:
     The job's things, for a method of your own (indexed below, each with
     its own ``help``): :attr:`atlas`, :attr:`sections` and :meth:`section`,
     :attr:`pictures`. A result of your own is a
-    proposal a section makes (``job.section(name).transform_from(matrix)``,
+    registration a section makes (``job.section(name).transform_from(matrix)``,
     ``.deformation_from(native_xy)``, ``.placed_at(position_mm)``,
     or a registration's, ``langslice.register(section, method)``);
-    ``proposal.picture()`` draws it and :meth:`write`
-    writes proposals as one write.
+    ``registration.picture()`` draws it and :meth:`write`
+    writes registrations as one write.
 
     The handle's own methods: :meth:`close`, :meth:`section_maps` (a section's
     atlas coordinates and labels as arrays), :meth:`export` (the job in
@@ -176,22 +176,22 @@ class JobHandle:
     @property
     def pictures(self) -> Pictures:
         """Pictures of your own (:class:`~langslice.job.pictures.Pictures`):
-        a section's overlay with a proposal drawn, several pictures tiled
+        a section's overlay with a registration drawn, several pictures tiled
         into one sheet, a picture saved in the job for you to open, a saved
         picture's pixels in atlas micrometres."""
         return self.context.pictures
 
     def write(
-        self, proposals: Sequence[Proposal], *, angles: Sequence[float] | None = None
+        self, registrations: Sequence[Registration], *, angles: Sequence[float] | None = None
     ) -> WriteResult:
-        """Write *proposals* (a section's position, transform or deformation, made by
+        """Write *registrations* (a section's position, transform or deformation, made by
         ``job.section(name)``) as one write, and with *angles* ``(pitch_deg, yaw_deg)`` the stack's
         cutting angles. The answer (:class:`~langslice.job.writes.WriteResult`) has one row per
-        proposal, in order: ``ok``, or why it was not written (``STALE_INPUT`` when its section
-        changed since the proposal was computed, ...); ``help(job.context.writes.write)`` has the
-        rules.
+        registration, in order: ``ok``, or why it was not written (``STALE_INPUT`` when its section
+        changed since the registration was computed, ...); ``help(job.context.writes.write)`` has
+        the rules.
         """
-        return self.context.writes.write(proposals, angles=angles)
+        return self.context.writes.write(registrations, angles=angles)
 
     def writing(self) -> AbstractContextManager[Writes]:
         """``with job.writing():`` holds the lock across the writes inside."""
@@ -337,9 +337,12 @@ def tool_index(tools: Mapping[str, Callable[..., Any]], groups: Mapping[str, str
 NOUNS: tuple[tuple[str, type], ...] = (
     ("job.atlas", Atlas),
     ("job.section(name), and each of job.sections", Section),
-    ("a proposal (a section makes it; job.write writes it)", Proposal),
+    ("a registration (a section makes it; job.write writes it)", Registration),
     ("job.pictures", Pictures),
-    ("a picture (a section, a proposal or job.pictures draws it; a reply carries them)", Picture),
+    (
+        "a picture (a section, a registration or job.pictures draws it; a reply carries them)",
+        Picture,
+    ),
 )
 
 

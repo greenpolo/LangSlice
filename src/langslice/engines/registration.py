@@ -42,11 +42,10 @@ from langslice.job.given_images import (
     moving_on_plane,
     picked,
 )
-from langslice.job.proposal import digest_now
+from langslice.job.registration import digest_now
 
 if TYPE_CHECKING:
-    from langslice.job.proposal import Proposal
-    from langslice.job.proposals import Proposals
+    from langslice.job.registration import Registration, Registrations
     from langslice.job.section import Section
 
 
@@ -186,31 +185,31 @@ def planes_near(
     ]
 
 
-def plane_of(proposal: Proposal) -> SlicePlane:
-    """The plane a proposal is held at (its candidate plane), else its section's own."""
-    own = proposal.section.slice_plane
-    position = own.position_mm if proposal.plane_mm is None else float(proposal.plane_mm)
-    angles = own.angles if proposal.at_angles is None else proposal.at_angles
+def plane_of(registration: Registration) -> SlicePlane:
+    """The plane a registration is held at (its candidate plane), else its section's own."""
+    own = registration.section.slice_plane
+    position = own.position_mm if registration.plane_mm is None else float(registration.plane_mm)
+    angles = own.angles if registration.at_angles is None else registration.at_angles
     return SlicePlane(position, float(angles[0]), float(angles[1]))
 
 
 def matched_fraction(
     *, fixed: Any = "preprocessed", moving: Any = "nissl"
-) -> Callable[[Proposal], float]:
-    """A score of proposals (``Proposals.best_per_section(score)``): the share
-    of the section image *fixed*'s variance that the atlas image *moving*,
-    read under the proposal at its plane and mapped into the section's
+) -> Callable[[Registration], float]:
+    """A score of registrations, to rank a section's candidates (``max(found, key=score)``):
+    the share of the section image *fixed*'s variance that the atlas image *moving*,
+    read under the registration at its plane and mapped into the section's
     intensities by a gain and an offset per channel (least squares), explains,
     over every fixed image grid pixel: 1 is a perfect match, 0 none. *fixed*
     and *moving* are what :func:`register` takes for them (a name, an image or
     an array of your own, a dict by section id or a callable); a moving
     ``Image`` is resampled onto the plane's native pixels."""
 
-    def score(proposal: Proposal) -> float:
-        section = proposal.section
-        plane = plane_of(proposal)
+    def score(registration: Registration) -> float:
+        section = registration.section
+        plane = plane_of(registration)
         native = moving_on_plane(picked(moving, section, plane), section, plane)
-        under = native.values(proposal.map).reshape(-1, 1 if native.array.ndim == 2 else -1)
+        under = native.values(registration.map).reshape(-1, 1 if native.array.ndim == 2 else -1)
         width, height = section.fixed_size
         step = section.spacing_mm
         rows, cols = np.mgrid[0:height, 0:width].astype(np.float64)
@@ -267,9 +266,9 @@ def register(
     taper: Any = None,
     at: Any = None,
     at_once: int | None = None,
-) -> Proposals:
+) -> Registrations:
     """Register each section (a ``Section`` or a list of them) with *method* at each
-    candidate plane, as proposals not written.
+    candidate plane, as registrations not written.
 
     Every argument but *sections*, *preprocess*, *channels*, *at* and *at_once* also takes a
     dict ``{section id: value}``, or a callable ``f(section, plane)`` called once per candidate
@@ -291,8 +290,8 @@ def register(
       :class:`~langslice.core.geometry.registration.RegistrationInputs` returning one, run in
       order; none by default (``StainPreprocessing()`` is LangSlice's stain-fit chain).
     - *initial_transform*: None (the section's placement at the plane), a ``Transform``, a
-      transform proposal, a fixed image grid-to-native matrix, or ``"current"`` (placement and
-      deformation, which ``ResampleToSpacing`` reads exactly).
+      registration holding a transform, a fixed image grid-to-native matrix, or ``"current"``
+      (placement and deformation, which ``ResampleToSpacing`` reads exactly).
     - *fixed_mask*: a ``SectionMask``, a fixed image grid array or an ``Image``; *moving_mask*:
       an ``AtlasMask``, a native-plane array or an ``Image``. No mask by default.
     - *metric*, *regularizer*, *weights*: as the method takes them. *weights*, and a *metric*
@@ -308,7 +307,7 @@ def register(
     - *at_once*: fits run together on threads (the method's ``parallel_fits``, else one).
 
     A failed candidate is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its inputs
-    cannot be made, ``FIT_FAILED`` when a step, the method or the proposal fails.
+    cannot be made, ``FIT_FAILED`` when a step or the method fails, or its result cannot be stored.
     """
     _check_method(method)
     call = _Call(
@@ -489,7 +488,7 @@ class _Call:
         )
         return plane, None if position is None and angles is None else plane
 
-    def fit(self, section: Section, position: float | None, angles: Any) -> Proposal:
+    def fit(self, section: Section, position: float | None, angles: Any) -> Registration:
         plane, explicit = self.plane(section, position, angles)
         return self.registered(section, plane, explicit)
 
@@ -499,8 +498,8 @@ class _Call:
         plane: SlicePlane,
         explicit: SlicePlane | None,
         fitting: Any = None,
-    ) -> Proposal:
-        """The candidate's proposal, by *fitting* (default: the call's method for it)."""
+    ) -> Registration:
+        """The candidate's registration, by *fitting* (default: the call's method for it)."""
         reach = section.reach
         digest = digest_now(reach, reach.records.get(section.id))
         log = reach.run.job.engine_log
@@ -564,7 +563,7 @@ class _Call:
                 + failure_message(f"{type(exc).__name__}: {exc}", log, f"the {label} failed"),
             ) from exc
         try:
-            return section.proposal_from(
+            return section.registration_from(
                 result,
                 None if explicit is None else plane,
                 digest=digest,
@@ -588,7 +587,7 @@ class _Call:
         except ENGINE_FAILURES as exc:
             raise RefusedError(
                 RefusalCode.FIT_FAILED,
-                f"{section.id}: the {label}'s result did not become a proposal "
+                f"{section.id}: the {label}'s result did not become a registration "
                 f"({type(exc).__name__}: {exc}); a method returns a RegistrationResult "
                 "whose transform maps the section's millimetres to the atlas's micrometres",
             ) from exc

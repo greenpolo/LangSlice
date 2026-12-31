@@ -88,13 +88,13 @@ def test_a_candidate_whose_inputs_cannot_be_made_fails_alone() -> None:
         assert "inputs could not be made" in refusal.message
 
 
-def test_a_result_that_cannot_become_a_proposal_fails_alone() -> None:
+def test_a_result_that_cannot_become_a_registration_fails_alone() -> None:
     with slab_job(positions=POSITIONS) as job:
         sections = [job.section(name) for name in SECTIONS[:2]]
         made = engines.register(sections, Still(answer=object()))
         assert not made and len(made.failed) == 2
         assert {failed.refusal.code for failed in made.failed} == {RefusalCode.FIT_FAILED}
-        assert "did not become a proposal" in made.failed[0].refusal.message
+        assert "did not become a registration" in made.failed[0].refusal.message
 
 
 def test_a_held_warp_is_refined_through_the_stain_preparation() -> None:

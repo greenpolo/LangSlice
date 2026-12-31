@@ -1,5 +1,5 @@
 """A filename names a section within one job: an engine call and a write
-refuse sections and proposals of two jobs, the first step toward a script
+refuse sections and registrations of two jobs, the first step toward a script
 that registers several brains."""
 
 from __future__ import annotations

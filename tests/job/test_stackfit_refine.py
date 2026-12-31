@@ -43,7 +43,7 @@ def test_a_refinement_brings_shifted_sections_back_and_writes() -> None:
         assert found.positions_mm.shape == (1, 3) and found.affine.shape == (1, 3, 2, 3)
         assert np.abs(found.positions_mm[0] - truth).max() < DEPTH_TOLERANCE_MM
         assert found.totals[0] <= found.start_totals[0]
-        written = job.write(found.proposals(), angles=found.angles)
+        written = job.write(found.registrations(), angles=found.angles)
         assert written.ok
         placed = sorted(job.sections, key=lambda s: s.position_mm)
         assert np.allclose([s.position_mm for s in placed], found.positions_mm[0], atol=1e-3)
@@ -62,7 +62,7 @@ def test_seeds_run_side_by_side_and_the_least_total_is_kept() -> None:
         assert np.all(found.totals <= found.start_totals + 1e-6)
         assert np.abs(found.angles_deg).max() < 1.0
         assert np.abs(found.seeds_deg - np.array(seeds)).max() == 0.0
-        assert len(found.proposals(seed=2)) == 2 * len(sections)
+        assert len(found.registrations(seed=2)) == 2 * len(sections)
         assert found.angle_rise.shape == (2, 2) and np.isfinite(found.angle_rise).all()
 
 

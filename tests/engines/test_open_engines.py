@@ -73,7 +73,7 @@ def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
         shifting = Shift(0.1, field=True)
         made = engines.register(section, shifting)
         assert len(made) == 1 and not made.failed and shifting.seen
-        assert made[0].stored.warp is not None
+        assert made[0].warp is not None
         native = section.native_xy()
         scale = section.fixed_to_moving[0, 0]
         expected_px = 0.1 / section.spacing_mm * scale
@@ -81,7 +81,7 @@ def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
         assert moved[0] == pytest.approx(expected_px, abs=0.05)
         assert abs(moved[1]) < 0.1 * expected_px
         translated = engines.register(section, Shift(0.2, field=False))
-        assert len(translated) == 1 and translated[0].stored.transform is not None
+        assert len(translated) == 1 and translated[0].transform is not None
         step = translated[0].matrix - section.fixed_to_moving
         assert np.allclose(step[:, :2], 0.0, atol=1e-6)
         assert step[0, 2] == pytest.approx(0.2 / section.spacing_mm * scale, abs=0.05)

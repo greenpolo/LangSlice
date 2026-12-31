@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 from langslice.core.geometry.image import Image
-from langslice.job.proposal import digest_now
+from langslice.job.registration import digest_now
 from langslice.job.section import Section
 
 
@@ -42,10 +42,10 @@ class StackImages:
     A pixel within ``edge_px`` of the image's border is unobserved, not
     background: a crop edge says nothing about where the brain ends, so an
     outline loss counts neither there. ``digests`` holds each section as read,
-    which the search's proposals carry, so a write refuses a section that
+    which the search's registrations carry, so a write refuses a section that
     changed while the search ran. ``fit_xy`` ``(n, H, W, 2)`` is each pixel's
     fixed image grid position and ``rasters`` the image of each (``section.raster``), the
-    grid a deformation is proposed on.
+    grid a deformation is made on.
     """
 
     ids: list[str]

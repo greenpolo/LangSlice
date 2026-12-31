@@ -50,11 +50,11 @@ def job() -> Iterator[Any]:
         yield made
 
 
-def medians(job: Any, proposals: Any) -> list[float]:
+def medians(job: Any, registrations: Any) -> list[float]:
     """Each plate's median distance from Allen's alignment under its
-    proposal of *proposals*, micrometres."""
-    assert not proposals.failed, proposals.failed
-    by_section = {proposal.id: proposal for proposal in proposals}
+    registration of *registrations*, micrometres."""
+    assert not registrations.failed, registrations.failed
+    by_section = {registration.id: registration for registration in registrations}
     assert sorted(by_section) == sorted(plate.name for plate in PLATES)
     return [error_um(job, plate, by_section[plate.name])["median_um"] for plate in PLATES]
 
@@ -72,7 +72,9 @@ def test_a_plate_fits_its_own_plane_better_than_planes_away(job: Any) -> None:
         at = [plate.position_mm - AWAY_MM, plate.position_mm, plate.position_mm + AWAY_MM]
         made = elastix(section, at=at)
         assert not made.failed and len(made) == len(at), made
-        before, own, after = (error_um(job, plate, proposal)["median_um"] for proposal in made)
+        before, own, after = (
+            error_um(job, plate, registration)["median_um"] for registration in made
+        )
         assert own < before and own < after, (plate.name, before, own, after)
 
 
@@ -96,6 +98,6 @@ def test_stalign_3d_keeps_a_plate_near_allens_plane(job: Any) -> None:
     assert written.ok, written
     made = engines.stalign_3d(list(job.sections), iterations=200)
     assert not made.failed, made.failed
-    for proposal in made:
-        plate = next(plate for plate in PLATES if plate.name == proposal.id)
-        assert error_um(job, plate, proposal)["depth_um"] < REACHED.plane_fit_depth_um
+    for registration in made:
+        plate = next(plate for plate in PLATES if plate.name == registration.id)
+        assert error_um(job, plate, registration)["depth_um"] < REACHED.plane_fit_depth_um

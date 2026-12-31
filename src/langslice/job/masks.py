@@ -26,7 +26,7 @@ from langslice.job.picture import Picture
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import AtlasPlanes
     from langslice.core.geometry.image import Image as Grid
-    from langslice.job.proposal import Proposal
+    from langslice.job.registration import Registration
     from langslice.job.section import Section
 
 PICTURE_MODE = "masks"
@@ -189,15 +189,15 @@ class SectionMask:
 
     @classmethod
     def from_regions(
-        cls, section: Section, regions: RegionSet, *, proposal: Proposal | None = None
+        cls, section: Section, regions: RegionSet, *, registration: Registration | None = None
     ) -> SectionMask:
         """The section pixels the atlas *regions* fall on, through the
-        section's registration or *proposal*, hemisphere sides applied."""
+        section's registration or *registration*, hemisphere sides applied."""
         height, width = _shape(section)
         native = section.transform_points(
-            _grid_points(width, height), src="fixed", dst="native", proposal=proposal
+            _grid_points(width, height), src="fixed", dst="native", registration=registration
         )
-        planes = section.plane_of(proposal)
+        planes = section.plane_of(registration)
         covered = planes.mask(regions, xy=native, xy_per_plane=False)
         return cls(
             section.id,
@@ -360,7 +360,7 @@ class SectionMask:
     def taper(self, um: float) -> SectionMask:
         """Softened outward over *um* micrometres: 1 in the mask, a raised cosine to 0
         across *um* beyond it. What a restricted fit's deformation is weighed by
-        (``taper=`` of ``langslice.register`` and ``section.proposal_from``):
+        (``taper=`` of ``langslice.register`` and ``section.registration_from``):
         ``SectionMask.from_regions(section, regions).dilate(300).taper(300)``.
         """
         from scipy import ndimage
@@ -751,19 +751,19 @@ def region_coverage(
     regions: RegionSet,
     *,
     tissue: Any,
-    proposal: Proposal | None = None,
+    registration: Registration | None = None,
 ) -> list[RegionCoverage]:
     """How much of each entry of *regions* the section's tissue covers, through the
-    section's registration (or *proposal*), hemisphere sides applied: a region the
+    section's registration (or *registration*), hemisphere sides applied: a region the
     placement puts on the section with little tissue under it is one the cut lost
     (``mark_damage``), or one placed in the wrong place. *tissue* is the caller's own
     (a :class:`SectionMask` or a fixed image grid array): nothing here cuts one.
     """
     height, width = _shape(section)
     native = section.transform_points(
-        _grid_points(width, height), src="fixed", dst="native", proposal=proposal
+        _grid_points(width, height), src="fixed", dst="native", registration=registration
     )
-    planes = section.plane_of(proposal)
+    planes = section.plane_of(registration)
     footprints = np.asarray(planes.masks(regions, xy=native, xy_per_plane=False)).reshape(
         len(regions.entries), height, width
     )
@@ -811,12 +811,12 @@ def pieces_deformation(
     power: float = 2.0,
     soften_px: float = 1.0,
     note: str = "",
-) -> Proposal:
-    """A deformation that carries each tissue piece by its own map, as a proposal, not
+) -> Registration:
+    """A deformation that carries each tissue piece by its own map, as a registration, not
     written: *moves* pairs a piece (a :class:`SectionMask` of the piece, as
     :meth:`SectionMask.pieces` makes, or a fixed image grid array) with its map from fixed image
     grid pixels to native atlas pixels: a 2x3 matrix (the form ``section.transform_from``
-    takes), or an ``(H, W, 2)`` map on the fixed image grid (a deformation proposal's ``map``,
+    takes), or an ``(H, W, 2)`` map on the fixed image grid (a registration's ``map``,
     a field of your own). Between the pieces each pixel takes every piece's map weighed
     by one over (its distance to the piece in fixed image grid pixels plus *soften_px*) to the
     *power*; inside a piece its own map holds. The result is one smooth map that a torn

@@ -56,7 +56,7 @@ SECTION = (
     "transform_from",
     "deformation_from",
     "pieces_deformation",
-    "proposal_from",
+    "registration_from",
     "history",
     "undo",
 )
@@ -89,18 +89,17 @@ PICTURES = (
     "masks",
     "planes",
 )
-PROPOSAL = ("at", "picture", "matrix", "deformation", "map", "transform", "note", "summary")
-PROPOSALS = (
-    "best_per_section",
-    "by_section",
-    "for_section",
-    "load",
+REGISTRATION = (
+    "at",
+    "picture",
+    "matrix",
+    "deformation",
+    "map",
+    "note",
+    "summary",
     "save",
-    "select",
-    "where",
-    "sections",
-    "pictures",
 )
+REGISTRATIONS = ("save", "load")
 SECTION_MASK = (
     "tissue",
     "pieces",
@@ -159,7 +158,7 @@ STACKFIT = (
     "AngleSearch",
     "CandidateFits",
 )
-FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "proposal")
+FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "registration")
 IMAGE = ("size", "spacing", "values_at", "with_array")
 TRANSFORMS = ("AffineTransform", "DisplacementField", "CompositeTransform", "resample")
 
@@ -211,12 +210,12 @@ spaces = [section.fixed_space(size=256, square=True) for section in job.sections
 fixed = np.stack([space.fixed["preprocessed"] for space in spaces])
 moving = np.stack([space.moving["nissl"] for space in spaces])
 A, u = my_registration(fixed, moving)
-proposals = [
-    space.proposal(affine=a, displacement_field=f, unfold=True)
+registrations = [
+    space.registration(affine=a, displacement_field=f, unfold=True)
     for space, a, f in zip(spaces, A, u)
 ]
-print(job.pictures.show(proposals[0].picture())[0].path)
-job.write(proposals)
+print(job.pictures.show(registrations[0].picture())[0].path)
+job.write(registrations)
 ```
 """
 
@@ -256,9 +255,9 @@ for step in range(200):
     loss = loss + model.drift().sum() + 10.0 * model.offset_mm.square().sum()
     loss.backward()
     optimiser.step()
-proposals = model.proposals()
-print(job.pictures.show(proposals[-1].picture())[0].path)
-job.write(proposals, angles=model.angles)
+registrations = model.registrations()
+print(job.pictures.show(registrations[-1].picture())[0].path)
+job.write(registrations, angles=model.angles)
 ```
 """
 
@@ -311,8 +310,7 @@ def library_text(folder: str) -> str:
     from langslice.job.fixed_space import FixedSpace
     from langslice.job.masks import AtlasMask, SectionMask
     from langslice.job.pictures import Pictures
-    from langslice.job.proposal import Proposal
-    from langslice.job.proposals import Proposals
+    from langslice.job.registration import Registration, Registrations
     from langslice.job.section import Section
     from langslice.verbs.descriptions.render import summary
     from langslice.verbs.handle import JobHandle
@@ -333,11 +331,17 @@ def library_text(folder: str) -> str:
         *group("job.atlas", Atlas, ATLAS),
         *group("job.pictures", Pictures, PICTURES),
         *group(
-            "langslice.Proposal (a section's result; job.write([proposal]) writes it)",
-            Proposal,
-            PROPOSAL,
+            "langslice.Registration (a section's result, not written: `transform`, "
+            "`position_mm`, `at_position_mm`, `at_angles`; job.write([r]) writes it)",
+            Registration,
+            REGISTRATION,
         ),
-        *group("langslice.Proposals (what the engines return)", Proposals, PROPOSALS),
+        *group(
+            "langslice.Registrations (what the engines return: a list of them, the candidates "
+            "that failed in `.failed`)",
+            Registrations,
+            REGISTRATIONS,
+        ),
         *group(
             "section.fixed_space(...): `fixed`, `moving` (dicts of arrays) and `labels`",
             FixedSpace,

@@ -4,7 +4,7 @@ The engines fit one section at one plane. A stack fit moves every section's
 position, the stack's cutting angles and every in-plane map together, against
 the 3-D atlas, with ``job.atlas.sampler(...)`` reading the atlas at any points
 with gradients. The loss, its weights and the loop are the script's; the
-results are proposals for ``job.write``.
+results are registrations for ``job.write``.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ from langslice.engines.stackfit.search import (
     search_depths,
 )
 from langslice.engines.stackfit.velocity import VelocityField, VelocityTransform
-from langslice.engines.stackfit.warp import WarpField, warp_proposals
+from langslice.engines.stackfit.warp import WarpField, warp_registrations
 
 __all__ = [
     "AngleSearch",
@@ -82,5 +82,5 @@ __all__ = [
     "losses",
     "plane_to_um",
     "refine_stack",
-    "warp_proposals",
+    "warp_registrations",
 ]

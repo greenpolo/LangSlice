@@ -29,7 +29,7 @@ from langslice.engines.stackfit import losses
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.job.activity import reported
-from langslice.job.proposal import Proposal
+from langslice.job.registration import Registration
 from langslice.job.section import Section
 from langslice.runtime.slots import fit_bytes, gpu_turn, release_cached_gpu_memory
 
@@ -188,7 +188,7 @@ class CandidateFits:
         atlas pixels at its plane.
     digests
         Each section as its images were read (``StackImages.digests``): the
-        proposals carry it, so a write refuses a section that changed while
+        registrations carry it, so a write refuses a section that changed while
         the search ran (``STALE_INPUT``).
     """
 
@@ -204,16 +204,16 @@ class CandidateFits:
         """``(n,)``: each section's candidate with the lowest loss."""
         return np.asarray(self.loss.argmin(axis=1))
 
-    def proposals(self, choice: Any = None, *, note: str = "") -> list[Proposal]:
-        """Two proposals per section, its position then its in-plane
+    def registrations(self, choice: Any = None, *, note: str = "") -> list[Registration]:
+        """Two registrations per section, its position then its in-plane
         transform, at candidate ``choice[i]`` (default :meth:`best`), the
         transform held at its plane: write them with
-        ``job.write(fits.proposals(choice), angles=...)`` where the angles are the
+        ``job.write(fits.registrations(choice), angles=...)`` where the angles are the
         chosen candidates' (one pitch and yaw for the stack).
         """
         picked = self.best() if choice is None else np.asarray(choice, dtype=np.int64)
         label = note or "candidate-plane fit"
-        made: list[Proposal] = []
+        made: list[Registration] = []
         for i, (section, k) in enumerate(zip(self.sections, picked, strict=True)):
             position = float(self.positions_mm[i, k])
             angles = (float(self.pitch_deg[i, k]), float(self.yaw_deg[i, k]))
@@ -1465,8 +1465,8 @@ class DepthSearch:
         fits = self.kept
         return fits.positions_mm[np.arange(len(self.choice)), self.choice]
 
-    def proposals(self, *, note: str = "") -> list[Proposal]:
-        return self.kept.proposals(self.choice, note=note or "depth search")
+    def registrations(self, *, note: str = "") -> list[Registration]:
+        return self.kept.registrations(self.choice, note=note or "depth search")
 
 
 @reported("stackfit.search_depths", "search")

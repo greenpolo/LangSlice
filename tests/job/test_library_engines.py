@@ -1,5 +1,5 @@
 """``langslice.engines``: the engines as library calls over several sections and
-candidate planes, returning proposals that nothing writes until the script
+candidate planes, returning registrations that nothing writes until the script
 chooses."""
 
 from __future__ import annotations
@@ -16,8 +16,7 @@ from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.landmarks import section_pairs, transform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.masks import SectionMask
-from langslice.job.proposal import Proposal
-from langslice.job.proposals import Proposals
+from langslice.job.registration import Registration, Registrations
 from tests.allen_slab import AllenSlab, plane_of
 from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.registration_calls import elastix, fireants, fireants_affine
@@ -72,26 +71,28 @@ def test_elastix_over_sections_and_candidate_planes_writes_nothing() -> None:
         before = {name: job.section(name).affine for name in POSITIONS}
         planes = [POSITIONS[SECTION], POSITIONS["s1.png"]]
         made = elastix([job.section(SECTION), job.section("s1.png")], at=planes)
-        assert isinstance(made, Proposals) and len(made) + len(made.failed) == 4
-        assert {proposal.at_position_mm for proposal in made.for_section(SECTION)} <= set(planes)
+        assert isinstance(made, Registrations) and len(made) + len(made.failed) == 4
+        assert {registration.at_position_mm for registration in made.for_section(SECTION)} <= set(
+            planes
+        )
         assert {name: job.section(name).affine for name in POSITIONS} == before
 
-        def nearness_to_the_cut_plane(proposal: Proposal) -> float:
-            return -abs((proposal.at_position_mm or 0.0) - POSITIONS[proposal.id])
+        def nearness_to_the_cut_plane(registration: Registration) -> float:
+            return -abs((registration.at_position_mm or 0.0) - POSITIONS[registration.id])
 
         best = made.best_per_section(nearness_to_the_cut_plane)
-        assert {proposal.id: proposal.at_position_mm for proposal in best} == pytest.approx(
-            {SECTION: POSITIONS[SECTION], "s1.png": POSITIONS["s1.png"]}
-        )
-        worst = made.best_per_section(lambda proposal: -nearness_to_the_cut_plane(proposal))
-        assert {proposal.id: proposal.at_position_mm for proposal in worst} == pytest.approx(
-            {SECTION: POSITIONS["s1.png"], "s1.png": POSITIONS[SECTION]}
-        )
+        assert {
+            registration.id: registration.at_position_mm for registration in best
+        } == pytest.approx({SECTION: POSITIONS[SECTION], "s1.png": POSITIONS["s1.png"]})
+        worst = made.best_per_section(lambda registration: -nearness_to_the_cut_plane(registration))
+        assert {
+            registration.id: registration.at_position_mm for registration in worst
+        } == pytest.approx({SECTION: POSITIONS["s1.png"], "s1.png": POSITIONS[SECTION]})
         tilted = elastix(job.section(SECTION), at=[(planes[0], (2.0, 0.0))])
         assert len(tilted) == 1 and tilted[0].at_angles == (2.0, 0.0)
         planes_batch = job.atlas.planes(np.array(planes))
         batch = elastix(job.section(SECTION), at=planes_batch)
-        assert [proposal.at_position_mm for proposal in batch] == pytest.approx(planes)
+        assert [registration.at_position_mm for registration in batch] == pytest.approx(planes)
         single = elastix(job.section(SECTION), at=0.12)
         assert len(single) == 1 and single[0].at_position_mm == pytest.approx(0.12)
 
@@ -128,7 +129,7 @@ def test_each_section_can_take_its_own_mask() -> None:
 
 
 @pytest.mark.slow
-def test_fireants_proposes_a_deformation_that_lands_nearer_the_true_placement() -> None:
+def test_fireants_gives_a_deformation_that_lands_nearer_the_true_placement() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         truth, inside = truth_and_tissue(job)
@@ -171,7 +172,7 @@ def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
 
 
 @pytest.mark.slow
-def test_spomialign_proposes_transforms_without_writing() -> None:
+def test_spomialign_gives_transforms_without_writing() -> None:
     from langslice.engines.spomialign_fit.matching import weights_missing
 
     if weights_missing():
@@ -183,9 +184,9 @@ def test_spomialign_proposes_transforms_without_writing() -> None:
         made = engines.spomialign([job.section(SECTION), job.section("s1.png")])
         assert len(made) + len(made.failed) == 2
         assert job.section(SECTION).affine == before
-        assert all(proposal.transform is not None for proposal in made)
-        for proposal in made:
-            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.5
+        assert all(registration.transform is not None for registration in made)
+        for registration in made:
+            assert mean_error_px(registration.map, truth, inside[registration.id]) < 1.5
         for miss in made.failed:
             assert miss.refusal.code == RefusalCode.FIT_FAILED
         with pytest.raises(RefusedError) as both:
@@ -194,7 +195,7 @@ def test_spomialign_proposes_transforms_without_writing() -> None:
 
 
 @pytest.mark.slow
-def test_stalign_proposes_a_deformation_nearer_the_truth_without_writing() -> None:
+def test_stalign_gives_a_deformation_nearer_the_truth_without_writing() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         truth, inside = truth_and_tissue(job)
@@ -286,7 +287,7 @@ def test_lddmm_fits_on_several_threads_each_capture_their_graph_and_match_one_at
 
 
 @pytest.mark.slow
-def test_stalign_both_proposes_the_whole_map_and_refuses_a_bent_section() -> None:
+def test_stalign_both_gives_the_whole_map_and_refuses_a_bent_section() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         made = engines.stalign(job.section(SECTION), iterations=20, fit="both")
@@ -296,8 +297,8 @@ def test_stalign_both_proposes_the_whole_map_and_refuses_a_bent_section() -> Non
         assert not again and again.failed[0].refusal.code == "PRECONDITION"
 
 
-def landmark_error(proposal: Proposal, record: Any) -> np.ndarray:
-    gh, gw = proposal.map.shape[:2]
+def landmark_error(registration: Registration, record: Any) -> np.ndarray:
+    gh, gw = registration.map.shape[:2]
     pairs = section_pairs(record)
     fractions = [pair.section_fraction_xy for pair in pairs]
     ends = (
@@ -305,7 +306,7 @@ def landmark_error(proposal: Proposal, record: Any) -> np.ndarray:
         * np.array([gw, gh])
         - 0.5
     )
-    reached = np.array([proposal.map[round(y), round(x)] for x, y in ends])
+    reached = np.array([registration.map[round(y), round(x)] for x, y in ends])
     wanted = np.array([pair.atlas_native_xy for pair in pairs])
     return np.linalg.norm(reached - wanted, axis=1)
 
@@ -443,7 +444,7 @@ def test_stalign_landmarks_pull_through_the_deformation_a_section_holds() -> Non
 
 
 @pytest.mark.slow
-def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing(
+def test_emlddmm_gives_each_sections_cut_of_one_warp_without_writing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Four steps of the warp on the slab take each section from Elastix's 0.52 pixels to 0.39."""
@@ -454,19 +455,19 @@ def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing(
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm(held, slot_um=50.0, iterations=4)
         assert atlases == [AllenSlab().template.shape]
-        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS)
+        assert sorted(registration.id for registration in made) == sorted(POSITIONS)
         assert not made.failed
-        assert all(proposal.deformation is not None for proposal in made)
+        assert all(registration.deformation is not None for registration in made)
         assert all(job.section(name).deformation is None for name in POSITIONS)
-        for proposal in made:
-            assert proposal.map.shape[:2] == truth.shape[:2]
-            linear = affine_error(job, proposal.id, truth, inside)
-            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 0.85 * linear
+        for registration in made:
+            assert registration.map.shape[:2] == truth.shape[:2]
+            linear = affine_error(job, registration.id, truth, inside)
+            assert mean_error_px(registration.map, truth, inside[registration.id]) < 0.85 * linear
         first = held[0].id
         masked = engines.emlddmm(
             held, slot_um=50.0, iterations=4, mask={first: inside[first].astype(np.float32)}
         )
-        marks = {proposal.id: proposal.meta["inputs"]["mask"] for proposal in masked}
+        marks = {registration.id: registration.meta["inputs"]["mask"] for registration in masked}
         assert marks[first] == "script"
         assert all(mark == "none" for name, mark in marks.items() if name != first)
 
@@ -517,21 +518,21 @@ def test_emlddmm_calls_on_the_slab_stack_are_emlddmm_s(
             made = call()
             record = fits[-1].parameters["StackLDDMMRegistration"]
             assert centres[-1] == pytest.approx(slab_centre_um), name
-            assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), name
+            assert sorted(registration.id for registration in made) == sorted(POSITIONS), name
             assert np.abs(record["affine"] - case["A"]).max() < 1e-9, name
             assert np.abs(record["slice_affines"] - case["A2d"]).max() < 1e-6, name
-            for proposal in made:
-                ours = np.asarray(proposal.map, np.float32)[::8, ::8]
-                assert np.abs(ours - case[f"map_{proposal.id}"]).max() < 1e-3, name
-                if proposal.at_position_mm is not None:
-                    theirs = float(case[f"position_{proposal.id}"])
-                    assert proposal.at_position_mm == pytest.approx(theirs, abs=1e-9)
+            for registration in made:
+                ours = np.asarray(registration.map, np.float32)[::8, ::8]
+                assert np.abs(ours - case[f"map_{registration.id}"]).max() < 1e-3, name
+                if registration.at_position_mm is not None:
+                    theirs = float(case[f"position_{registration.id}"])
+                    assert registration.at_position_mm == pytest.approx(theirs, abs=1e-9)
             if made[0].at_angles is not None:
                 assert made[0].at_angles == pytest.approx(tuple(case["angles"]), abs=1e-9)
 
 
 @pytest.mark.slow
-def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations(
+def test_emlddmm_gives_slice_motions_as_transforms_and_both_as_deformations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Slice motions hold Elastix's placement (0.52 to 0.53 pixels on the slab: the stack is
@@ -543,20 +544,21 @@ def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations(
         linear = {name: affine_error(job, name, truth, inside) for name in POSITIONS}
         held = [job.section(name) for name in POSITIONS]
         moved = engines.emlddmm(held, slot_um=50.0, iterations=4, fit="transform")
-        assert sorted(proposal.id for proposal in moved) == sorted(POSITIONS)
+        assert sorted(registration.id for registration in moved) == sorted(POSITIONS)
         assert all(
-            proposal.deformation is None and proposal.transform is not None for proposal in moved
+            registration.deformation is None and registration.transform is not None
+            for registration in moved
         )
-        for proposal in moved:
-            error = mean_error_px(proposal.map, truth, inside[proposal.id])
-            assert error <= linear[proposal.id] + 0.05
+        for registration in moved:
+            error = mean_error_px(registration.map, truth, inside[registration.id])
+            assert error <= linear[registration.id] + 0.05
         assert job.write(moved).ok
         both = engines.emlddmm(held, slot_um=50.0, iterations=4, fit="both")
-        assert sorted(proposal.id for proposal in both) == sorted(POSITIONS)
-        assert all(proposal.deformation is not None for proposal in both)
-        for proposal in both:
-            error = mean_error_px(proposal.map, truth, inside[proposal.id])
-            assert error < 0.85 * linear[proposal.id]
+        assert sorted(registration.id for registration in both) == sorted(POSITIONS)
+        assert all(registration.deformation is not None for registration in both)
+        for registration in both:
+            error = mean_error_px(registration.map, truth, inside[registration.id])
+            assert error < 0.85 * linear[registration.id]
         assert job.write(both).ok
         assert atlases == [AllenSlab().template.shape] * 2
 
@@ -571,20 +573,20 @@ def test_stalign_plane_finds_each_sections_plane_and_writes_it_whole() -> None:
     with slab_job(positions=OFF_TRUTH) as job:
         held = [job.section(name) for name in POSITIONS]
         made = engines.stalign_plane(held)
-        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
-        assert all(proposal.transform is not None for proposal in made)
-        for proposal in made:
-            assert proposal.at_position_mm is not None and proposal.at_angles is not None
-            off = abs(proposal.at_position_mm - POSITIONS[proposal.id])
-            assert off <= finest_shift_mm + 1e-6, proposal.id
-            assert np.abs(proposal.at_angles).max() <= finest_tilt_deg + 1e-6, proposal.id
+        assert sorted(registration.id for registration in made) == sorted(POSITIONS), made.failed
+        assert all(registration.transform is not None for registration in made)
+        for registration in made:
+            assert registration.at_position_mm is not None and registration.at_angles is not None
+            off = abs(registration.at_position_mm - POSITIONS[registration.id])
+            assert off <= finest_shift_mm + 1e-6, registration.id
+            assert np.abs(registration.at_angles).max() <= finest_tilt_deg + 1e-6, registration.id
         assert [job.section(name).position_mm for name in POSITIONS] == list(OFF_TRUTH.values())
         written = job.write(made)
         assert written.ok and all(row["status"] == "ok" for row in written.rows), written
-        for proposal in made:
-            section = job.section(proposal.id)
-            assert section.angles == pytest.approx(proposal.at_angles)
-            assert section.position_mm == pytest.approx(proposal.at_position_mm)
+        for registration in made:
+            section = job.section(registration.id)
+            assert section.angles == pytest.approx(registration.at_angles)
+            assert section.position_mm == pytest.approx(registration.at_position_mm)
 
 
 @pytest.mark.slow
@@ -597,13 +599,13 @@ def test_emlddmm_plane_finds_the_planes_and_the_square_cut_of_the_stack(
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm_plane(held, slot_um=50.0, iterations=100)
         assert atlases == [AllenSlab().template.shape]
-        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
-        assert len({proposal.at_angles for proposal in made}) == 1
+        assert sorted(registration.id for registration in made) == sorted(POSITIONS), made.failed
+        assert len({registration.at_angles for registration in made}) == 1
         assert all(abs(angle) < 0.5 for angle in made[0].at_angles)
-        assert all(proposal.position_mm == proposal.at_position_mm for proposal in made)
-        assert {proposal.id: proposal.at_position_mm for proposal in made} == pytest.approx(
-            POSITIONS, abs=DEPTH_TOLERANCE_MM
-        )
+        assert all(registration.position_mm == registration.at_position_mm for registration in made)
+        assert {
+            registration.id: registration.at_position_mm for registration in made
+        } == pytest.approx(POSITIONS, abs=DEPTH_TOLERANCE_MM)
         assert [job.section(name).position_mm for name in POSITIONS] == list(OFF_TRUTH.values())
 
 
@@ -679,17 +681,17 @@ def test_stalign_3d_fits_the_jobs_atlas_and_holds_each_sections_place(
         still = engines.stalign_3d(held, iterations=0)
         assert not still.failed, still.failed
         assert atlases == [AllenSlab().template.shape] * len(POSITIONS)
-        for proposal in still:
-            assert proposal.position_mm == pytest.approx(POSITIONS[proposal.id], abs=1e-6)
-            placed = job.section(proposal.id).native_xy()
-            assert np.allclose(proposal.map, placed, atol=1e-3)
+        for registration in still:
+            assert registration.position_mm == pytest.approx(POSITIONS[registration.id], abs=1e-6)
+            placed = job.section(registration.id).native_xy()
+            assert np.allclose(registration.map, placed, atol=1e-3)
         moved = engines.stalign_3d(held, iterations=20)
         assert not moved.failed, moved.failed
-        for proposal in moved:
-            linear = affine_error(job, proposal.id, truth, inside)
-            assert mean_error_px(proposal.map, truth, inside[proposal.id]) <= linear + 0.05
-            assert proposal.position_mm == pytest.approx(
-                POSITIONS[proposal.id], abs=DEPTH_TOLERANCE_MM
+        for registration in moved:
+            linear = affine_error(job, registration.id, truth, inside)
+            assert mean_error_px(registration.map, truth, inside[registration.id]) <= linear + 0.05
+            assert registration.position_mm == pytest.approx(
+                POSITIONS[registration.id], abs=DEPTH_TOLERANCE_MM
             )
         assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
 
@@ -706,10 +708,10 @@ def test_emlddmm_lets_the_warp_bend_out_of_plane_and_lands_nearer_the_truth(
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm(held, slot_um=50.0, iterations=4, out_of_plane=True)
         assert atlases == [AllenSlab().template.shape]
-        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
-        for proposal in made:
-            linear = affine_error(job, proposal.id, truth, inside)
-            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 0.85 * linear
+        assert sorted(registration.id for registration in made) == sorted(POSITIONS), made.failed
+        for registration in made:
+            linear = affine_error(job, registration.id, truth, inside)
+            assert mean_error_px(registration.map, truth, inside[registration.id]) < 0.85 * linear
         assert job.write(made).ok
 
 
@@ -724,9 +726,9 @@ def test_emlddmm_free_plane_finds_the_plane_and_the_warp_in_one_write(
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm(held, slot_um=50.0, iterations=100, plane="free", fit="both")
         assert atlases == [AllenSlab().template.shape]
-        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
-        assert len({proposal.at_angles for proposal in made}) == 1
-        found = {proposal.id: proposal.position_mm for proposal in made}
+        assert sorted(registration.id for registration in made) == sorted(POSITIONS), made.failed
+        assert len({registration.at_angles for registration in made}) == 1
+        found = {registration.id: registration.position_mm for registration in made}
         assert found == pytest.approx(POSITIONS, abs=DEPTH_TOLERANCE_MM)
         written = job.write(made, angles=made[0].at_angles)
         assert written.ok and all(row["status"] == "ok" for row in written.rows), written
@@ -747,9 +749,9 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
         other = tmp_path / "other.pkl"
         other.write_bytes(b"not a batch")
         with pytest.raises(RefusedError) as unread:
-            Proposals.load(other, job)
+            Registrations.load(other, job)
         assert unread.value.code == RefusalCode.BAD_ARGUMENT
-        back = Proposals.load(saved, job)
+        back = Registrations.load(saved, job)
         assert [p.id for p in back] == [p.id for p in made]
         assert back[0].transform == made[0].transform
         assert back[0].picture() is not None

@@ -19,7 +19,7 @@ from langslice.job.atlas import Atlas
 from langslice.job.exchange import Exchange
 from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
-from langslice.job.proposal import Proposal
+from langslice.job.registration import Registration
 from langslice.job.section import Section
 from langslice.job.settings.tool_table import TOOLS
 from langslice.job.writes import Writes
@@ -32,7 +32,7 @@ SCRIPT_CLASSES = (
     ScriptContext,
     Atlas,
     Section,
-    Proposal,
+    Registration,
     Exchange,
     Writes,
     Pictures,
@@ -129,7 +129,7 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
             "image_names",
             "overlay",
         ),
-        Proposal: ("at", "matrix", "map", "picture", "summary"),
+        Registration: ("at", "matrix", "map", "picture", "summary"),
         Pictures: ("positioning_picture", "sheet", "show", "saved"),
         Picture: ("atlas_um",),
     }

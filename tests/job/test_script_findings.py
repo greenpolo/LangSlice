@@ -24,7 +24,7 @@ from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
-from langslice.job.proposal import Proposal
+from langslice.job.registration import Registration
 from langslice.job.section import Section
 from langslice.verbs.descriptions.door_text import opening_line
 from tests.registration_calls import elastix
@@ -110,7 +110,7 @@ def undocumented_fields(classes: tuple[type, ...]) -> list[str]:
 
 def test_every_object_a_script_gets_back_documents_its_fields() -> None:
     missing = undocumented_fields(
-        (*RETURNED_TO_SCRIPTS, AtlasPlanes, RegionSet, Region, PlaneSides, Picture, Proposal)
+        (*RETURNED_TO_SCRIPTS, AtlasPlanes, RegionSet, Region, PlaneSides, Picture, Registration)
     )
     assert not missing, "Say what each field holds in its class docstring:\n" + "\n".join(missing)
 
@@ -237,12 +237,12 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         section = next(iter(POSITIONS))
         before = job.status()["rows"]
         candidate = POSITIONS[section] + 0.05
-        proposal = elastix(job.section(section), at=candidate)[0]
-        picture = proposal.picture()
+        registration = elastix(job.section(section), at=candidate)[0]
+        picture = registration.picture()
         after = job.status()["rows"]
-    assert proposal.transform is not None and proposal.at_position_mm == candidate
-    assert proposal.transform.fit is not None
-    assert proposal.transform.fit["position_mm"] == candidate
+    assert registration.transform is not None and registration.at_position_mm == candidate
+    assert registration.transform.fit is not None
+    assert registration.transform.fit["position_mm"] == candidate
     assert picture.image.width > 0
     assert before == after
 

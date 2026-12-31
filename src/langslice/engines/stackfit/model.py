@@ -6,7 +6,7 @@ depth line, ``start_mm + spacing_mm * k``, plus an offset of each section from
 it), the stack's cutting angles ``(pitch_deg, yaw_deg)`` and each section's
 in-plane map from its fixed image grid pixels to native atlas pixels (2x3). It starts
 from the job's placement; the loss and the loop are the script's, and nothing
-is written until ``job.write(model.proposals(), angles=model.angles)``.
+is written until ``job.write(model.registrations(), angles=model.angles)``.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import numpy as np
 import torch
 
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
-from langslice.job.proposal import Proposal
+from langslice.job.registration import Registration
 from langslice.job.section import Section
 
 
@@ -110,7 +110,7 @@ class StackPlacement(torch.nn.Module):
         nearest point of each section's plane to *points_um* ``(n, ..., 3)``,
         and how far off the plane each point lies, micrometres. A 3-D warp
         moves a section's points off its plane; a section's deformation is
-        the part on it (``warp_proposals`` takes the pixels).
+        the part on it (``warp_registrations`` takes the pixels).
         """
         to_um = self.to_um()
         axes = to_um[:, :, :2]
@@ -126,15 +126,15 @@ class StackPlacement(torch.nn.Module):
         pitch, yaw = (float(v) for v in self.angles_deg.detach().cpu())
         return pitch, yaw
 
-    def proposals(self, *, note: str = "stack fit") -> list[Proposal]:
-        """Each section's position and in-plane transform as proposals, the
+    def registrations(self, *, note: str = "stack fit") -> list[Registration]:
+        """Each section's position and in-plane transform as registrations, the
         transform held at the section's new plane (its picture draws there):
-        ``job.write(model.proposals(), angles=model.angles)``.
+        ``job.write(model.registrations(), angles=model.angles)``.
         """
         positions = self.positions_mm.detach().cpu().numpy().astype(np.float64)
         linear = self.linear.detach().cpu().numpy().astype(np.float64)
         angles = self.angles
-        made: list[Proposal] = []
+        made: list[Registration] = []
         for section, position in zip(self.sections, positions, strict=True):
             made.append(section.placed_at(float(position)))
         for section, position, matrix in zip(self.sections, positions, linear, strict=True):

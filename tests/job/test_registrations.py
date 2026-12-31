@@ -1,10 +1,10 @@
-"""A result that is not written yet is one type, the proposal, and one write
+"""A result that is not written yet is one type, the registration, and one write
 lands it.
 
-A section makes its proposals (a position, a transform, a deformation); each
+A section makes its registrations (a position, a transform, a deformation); each
 carries the digest of the section it was computed from. ``job.write`` writes
 them as one write, refuses the ones whose section changed meanwhile and
-answers one row per proposal.
+answers one row per registration.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import NOT_WRITTEN
-from langslice.job.proposals import Failed, Proposals
+from langslice.job.registration import Failed, Registrations
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job, write_numbers
 
@@ -43,7 +43,6 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert bent.digest == frame.digest and bent.note == "as it stands"
         assert np.allclose(bent.map, frame.native_xy())
         assert bent.summary["displacement_mm"]["max"] < 0.01 and turned.summary == {}
-        assert bent.inverse_consistency_mm and turned.inverse_consistency_mm == {}
         assert turned.transform is not None and turned.transform.params == tuple(TURNED)
         assert turned.transform.note == "by hand" and turned.deformation is None
         assert bent.deformation is not None and bent.transform is None
@@ -65,7 +64,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert len(write_numbers(job)) == steps + 1
 
 
-def test_a_proposal_whose_section_changed_is_that_rows_refusal() -> None:
+def test_a_registration_whose_section_changed_is_that_rows_refusal() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         early = job.section(SECOND).placed_at(0.17)
         other = job.section(THIRD).placed_at(0.23)
@@ -96,7 +95,7 @@ def test_deformations_written_together_each_land_or_say_why_not() -> None:
             assert np.allclose(job.section(name).native_xy(), bent[name].map, atol=0.05)
 
 
-def test_a_candidate_plane_is_written_with_its_proposal() -> None:
+def test_a_candidate_plane_is_written_with_its_registration() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         section = job.section(FIRST)
         here = section.transform_from(params=TURNED)
@@ -134,13 +133,13 @@ def test_the_stacks_angles_are_written_with_some_or_all_positions() -> None:
 def test_a_batch_whose_fits_failed_writes_a_row_for_each_section_left_without_one() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         failed = RefusedError(RefusalCode.FIT_FAILED, "the fit diverged")
-        batch = Proposals(
-            (job.section(FIRST).placed_at(0.17),),
-            (
+        batch = Registrations(
+            [job.section(FIRST).placed_at(0.17)],
+            [
                 Failed(FIRST, 0.3, None, failed),
                 Failed(SECOND, None, None, failed),
                 Failed(SECOND, 0.3, None, failed),
-            ),
+            ],
         )
         result = job.write(batch)
         assert not result.ok and result.written == [FIRST]
@@ -149,11 +148,11 @@ def test_a_batch_whose_fits_failed_writes_a_row_for_each_section_left_without_on
             (SECOND, "error"),
         ]
         assert result.refusal(SECOND).code == RefusalCode.FIT_FAILED
-        nothing = job.write(Proposals((), (Failed(THIRD, None, None, failed),)))
+        nothing = job.write(Registrations([], [Failed(THIRD, None, None, failed)]))
         assert not nothing.ok and nothing.written == []
 
 
-def test_a_write_of_something_that_is_not_a_proposal_is_refused_whole() -> None:
+def test_a_write_of_something_that_is_not_a_registration_is_refused_whole() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         steps = len(write_numbers(job))
         with refused(RefusalCode.BAD_ARGUMENT, match="entry 1 is a ndarray"):
@@ -163,7 +162,7 @@ def test_a_write_of_something_that_is_not_a_proposal_is_refused_whole() -> None:
         assert len(write_numbers(job)) == steps and job.section(FIRST).position_mm != 0.17
 
 
-def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
+def test_a_registration_of_ones_own_refuses_what_it_cannot_hold() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(FIRST)
         with refused(RefusalCode.BAD_ARGUMENT, match="matrix"):
@@ -174,30 +173,34 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
 
 
-def test_a_saved_deformation_loads_with_its_arrays_as_they_were(tmp_path: Path) -> None:
+def test_a_saved_deformation_loads_and_writes_as_it_was(tmp_path: Path) -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST])
         section = job.section(FIRST)
-        bent = section.deformation_from(section.native_xy() + 0.5)
-        saved = Proposals((bent, section.placed_at(0.12))).save(tmp_path / "bent.pkl")
-        back, moved = Proposals.load(saved, job)
-        assert moved.position_mm == 0.12 and back.digest == bent.digest
-        assert back.map.dtype == bent.map.dtype and np.array_equal(back.map, bent.map)
-        assert back.map.flags.writeable
-        kept, made = back.stored.warp, bent.stored.warp
-        assert kept is not None and made is not None
-        for name in ("field_mm", "inverse_field_mm", "labels", "footprint"):
-            read, held = getattr(kept.record, name), getattr(made.record, name)
-            assert read.dtype == held.dtype and np.array_equal(read, held), name
-        assert back.summary == bent.summary
+        bent = section.deformation_from(section.native_xy() + 0.5, note="kept")
+        failed = Failed(SECOND, 0.3, None, RefusedError(RefusalCode.FIT_FAILED, "it diverged"))
+        found = Registrations([bent, section.placed_at(0.12)], [failed])
+        saved = found.save(tmp_path / "bent.npz")
+        loaded = Registrations.load(saved, job)
+        back, moved = loaded
+        assert moved.position_mm == 0.12 and back.digest == bent.digest and back.note == "kept"
+        assert np.allclose(back.map, bent.map, atol=1e-3)
+        assert back.summary["displacement_mm"] == pytest.approx(
+            bent.summary["displacement_mm"], abs=1e-4
+        )
+        assert [(f.section, f.refusal.code) for f in loaded.failed] == [
+            (SECOND, RefusalCode.FIT_FAILED)
+        ]
+        assert loaded.failed[0].refusal.message == "it diverged"
         assert job.write([back]).ok
-        cut = tmp_path / "cut.pkl"
+        assert np.allclose(job.section(FIRST).native_xy(), bent.map, atol=0.05)
+        cut = tmp_path / "cut.npz"
         cut.write_bytes(saved.read_bytes()[:64])
-        with refused(RefusalCode.BAD_ARGUMENT, match="cut short"):
-            Proposals.load(cut, job)
+        with refused(RefusalCode.BAD_ARGUMENT, match="not saved registrations"):
+            Registrations.load(cut, job)
 
 
-def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None:
+def test_a_registration_gives_back_the_facts_recorded_with_its_deformation() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST])
         section = job.section(FIRST)
@@ -208,12 +211,11 @@ def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None
         assert section.placed_at(0.12).meta == {}
 
 
-def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() -> None:
+def test_fits_run_together_keep_their_order() -> None:
     import threading
     import time
 
     from langslice.engines.candidates import fit_each
-    from langslice.job.proposals import Proposals
 
     with slab_job(positions=POSITIONS) as job:
         sections = job.sections
@@ -235,15 +237,9 @@ def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() ->
         together = fit_each(sections, planes, fit, at_once=4)
         alone = fit_each(sections, planes, fit)
         assert most[0] > 1
-        assert [(p.id, p.position_mm) for p in together.items] == [
-            (p.id, p.position_mm) for p in alone.items
-        ]
+        assert [(p.id, p.position_mm) for p in together] == [(p.id, p.position_mm) for p in alone]
         assert [f.section for f in together.failed] == [SECOND]
-        partial = Path(job.folder, "logs", "partial")
-        folders = sorted(path for path in partial.iterdir() if path.is_dir())
-        assert len(folders) >= 1 and len(list(folders[-1].glob("*.pkl"))) == 2 * len(sections)
-        kept = Proposals.load(folders[-1], job)
-        assert len(kept.items) == len(alone.items) and len(kept.failed) == 1
+        assert not Path(job.folder, "logs", "partial").exists()
 
 
 def test_cutting_angles_with_one_sections_position_leave_the_others_where_they_were() -> None:
@@ -260,34 +256,3 @@ def test_cutting_angles_with_one_sections_position_leave_the_others_where_they_w
     assert held == {"pitch": 2.0, "yaw": 0.0}
     assert after[names[0]] == pytest.approx(before[names[0]] + 0.05)
     assert after[names[1]] == pytest.approx(before[names[1]])
-
-
-def test_a_call_over_candidates_lets_old_partial_folders_go_past_the_bound(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import dataclasses
-    import os
-    import time
-
-    from langslice.engines import candidates
-    from langslice.engines.candidates import fit_each
-
-    with slab_job(positions=POSITIONS) as job:
-        partial = Path(job.folder, "logs", "partial")
-        hour = 3600.0
-        ages = {"oldest": 30 * hour, "older": 20 * hour, "old": 10 * hour, "running": 0.5 * hour}
-        for name, age in ages.items():
-            folder = partial / name
-            folder.mkdir(parents=True)
-            kept = folder / "00000.pkl"
-            kept.write_bytes(b"x" * 1000)
-            moment = time.time() - age
-            os.utime(kept, (moment, moment))
-        monkeypatch.setattr(
-            candidates, "KEPT", dataclasses.replace(candidates.KEPT, most_bytes=2500)
-        )
-        fit_each(job.sections, [(0.1, None)], lambda s, p, _a: s.placed_at(p))
-        left = {path.name for path in partial.iterdir()}
-        assert {"running", "old"} <= left
-        assert not {"older", "oldest"} & left
-        assert len(left - set(ages)) == 1

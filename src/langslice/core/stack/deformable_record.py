@@ -36,7 +36,6 @@ from langslice.core.stack.record_fields import (
     StoredStep,
     rebuilt_fields,
 )
-from langslice.runtime.mapped import on_disk
 
 logger = logging.getLogger(__name__)
 
@@ -361,15 +360,6 @@ class DeformableRecord:
             self.inverse_field_mm = _rounded(self.inverse_field_mm)
         if self.weights is not None:
             self.weights = np.asarray(self.weights).astype(np.float16)
-
-    def hold_on_disk(self) -> None:
-        """Hold the record's arrays in temporary files (:func:`~langslice.runtime.mapped.on_disk`),
-        their values as they are."""
-        self.field_mm = on_disk(self.field_mm)
-        self.labels = on_disk(self.labels)
-        self.footprint = on_disk(self.footprint)
-        if self.inverse_field_mm is not None:
-            self.inverse_field_mm = on_disk(self.inverse_field_mm)
 
     def metadata(self) -> dict[str, Any]:
         """The record's ``record.json``: everything but its arrays."""

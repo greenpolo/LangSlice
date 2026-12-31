@@ -40,7 +40,7 @@ method; it is guidance, not enforcement.
   `physical` (shift, turn, scale and shear about a pivot) next to the six
   normalized numbers.
 - Corrections are data: positions, flips, rotations, angles and transforms are
-  proposals on the state; the user's image files are never modified.
+  registrations on the state; the user's image files are never modified.
 - The order follows the positions: a position write numbers the stack by
   position, so there is no ordering tool and no order gate.
 - Spend is the operator's: warnings go to the log and the trace, NEVER into a

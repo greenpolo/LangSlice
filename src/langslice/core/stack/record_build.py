@@ -2,7 +2,7 @@
 on, the atlas labels under it, the placed atlas footprint and the plausibility report.
 
 The live deformations are a full map made elsewhere (:func:`record_from_native_map`: an
-engine's proposal, a script's map) and a landmark mesh (``engines/landmarks.py``); both are on
+engine's registration, a script's map) and a landmark mesh (``engines/landmarks.py``); both are on
 the section grid itself, so a record is built from fields at every section pixel.
 """
 

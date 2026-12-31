@@ -1,9 +1,9 @@
 # STalign in LangSlice
 
 STalign 2.0's method (Clifton et al. 2023, Nat Commun), on LangSlice's own LDDMM, as a
-script calls it: `langslice.engines.stalign(sections, ...)` returns deformation proposals and
-`langslice.engines.stalign_plane(sections, ...)` position proposals at each section's searched
-plane and `langslice.engines.stalign_3d(sections, ...)` deformation proposals held at the plane
+script calls it: `langslice.engines.stalign(sections, ...)` returns deformation registrations and
+`langslice.engines.stalign_plane(sections, ...)` position registrations at each section's searched
+plane and `langslice.engines.stalign_3d(sections, ...)` deformation registrations held at the plane
 its 3-D fit finds, nothing written; `job.write` writes the ones the script keeps.
 
 - `api.py`: the calls; `plane.py`: the plane search over the sections; `slice3d.py`: the
@@ -31,7 +31,7 @@ its own (`planes_near`: tilts of -6, 0 and 6 degrees in pitch and yaw, shifts of
 um along the slicing axis), each fit is scored by the share of the section image's variance the
 atlas image explains under it (`matched_fraction`, a gain and an offset per channel), and the
 best plane is searched again on grids three and nine times finer about the winner of the
-round before. Each proposal holds the
+round before. Each registration holds the
 in-plane transform at the plane found (`at_position_mm`, `at_angles`, the section's own pair);
 a section whose candidates all fail is in `.failed`. The same search with another method or
 score is `register(sections, method, at=planes_near).best_per_section(score)`.
@@ -45,7 +45,7 @@ its own): `iterations` steps of the 3-D affine (STalign's fixed steps and its st
 the 3-D warp of the atlas image read at 50 um (`a` `kernel_um`, `sigma_disp` `displacement_um`,
 STalign's 3-D sigmaR, its classic mixture weighting with spreads 2 and brightnesses 3 and 0). The fit
 carries each section pixel to an atlas point (`build_transform3D`); those points lie on a curved
-surface. A LangSlice deformation lies on one plane, so the proposal keeps the plane at the
+surface. A LangSlice deformation lies on one plane, so the registration keeps the plane at the
 stack's cutting angles through the tissue's centre (its position, held there with `at_angles`)
 and each pixel's point projected onto it as the deformation; `meta` holds how far the points lie
 off that plane (`off_plane_um`: median and max) and the angles of the surface's own best plane
@@ -64,7 +64,7 @@ per section at its written placement, one section after another, as LangSlice's
 `stackfit.mixture_weights`), in this process. It runs on the GPU at float32 when there is one,
 else on the CPU at float64 (device `auto`). `kernel_um` is STalign's `a`, the width of the kernel that smooths the velocity,
 not a Gaussian sigma on the displacement. With `fit="both"` the affine is refitted with the
-warp (`refit_affine`: `epL` and `epT` chosen from the images as STalign chooses them) and the whole map is the deformation proposed
+warp (`refit_affine`: `epL` and `epT` chosen from the images as STalign chooses them) and the whole map is the deformation given
 over the section's linear placement; a section that holds a deformation is refused it
 (`PRECONDITION`). With `landmarks=True` the section's landmark pairs on its current plane are
 STalign's `pointsI` and `pointsJ` (`sigmaP` is `landmark_sd_um`; on a section that holds a
@@ -76,7 +76,7 @@ the saved ones: image file pixels and atlas micrometres, with an optional `sigma
 (`LDDMMRegistration`'s `landmark_sd_um` takes one per pair); STalign's `sigmaP` is one number.
 `fit="warp"` holds the transform and bends only; on a section that holds a deformation (a
 landmark warp, an earlier fit) the atlas is first carried through it, so the landmark move is
-kept. Each proposal carries STalign's own mixture weights; a section that cannot be fitted is in
+kept. Each registration carries STalign's own mixture weights; a section that cannot be fitted is in
 the answer's `.failed`.
 
 Inputs: the section image named by `section_image` (`section.image`), grey, scaled slide 0 / tissue 1 at 10 um,

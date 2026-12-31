@@ -127,9 +127,9 @@ job from the job's own things. It reads through `job.atlas` (`planes`,
 `regions`, `find`, `partition`, `volume`), `job.sections`
 and `job.section(name)` (a section's facts, `fixed_size`, `spacing_um`,
 `frame`, `raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
-a `Proposal` the section makes (`placed_at`, `transform_from`,
-`deformation_from`, `fit`), which `proposal.picture()` draws and
-`job.write([proposal, ...])` writes; `job.pictures` tiles and saves pictures
+a `Registration` the section makes (`placed_at`, `transform_from`,
+`deformation_from`, `fit`), which `registration.picture()` draws and
+`job.write([registration, ...])` writes; `job.pictures` tiles and saves pictures
 (`sheet`, `show`). `help(job)` indexes all of them with their arguments. The
 rest is on `job.context`, a script's context, which holds the same things (`c.atlas`, `c.section(name)`,
 `c.pictures`, `c.writes.write`) and two parts: `c.exchange` (`write_frame`,
@@ -147,48 +147,48 @@ for: ask `job.section(name)` again after a write. For a script:
   LangSlice window can show the script while it runs;
 - each outermost write is one write; `with job.writing():` makes several one.
 - each read first picks up what another writer saved (a running agent, a CLI
-  call), so a section and a proposal's digest are taken from the job as it stands;
+  call), so a section and a registration's digest are taken from the job as it stands;
 - a placement write drops the deformations it made stale in the same write;
 - a script keeps its files in `scripts/` and `scratch/` and is its own computation.
 
-A proposal carries the digest of the section it was computed from. A
-computation reads `d = job.section(id).digest` first and makes its proposal
-with `digest=d`; a proposal made without one takes the section as it
-stands when it is made. `job.write(proposals, angles=None)` writes the
+A registration carries the digest of the section it was computed from. A
+computation reads `d = job.section(id).digest` first and makes its registration
+with `digest=d`; a registration made without one takes the section as it
+stands when it is made. `job.write(registrations, angles=None)` writes the
 positions, then the transforms, then the deformations as one write and
-answers a `WriteResult` with one row per proposal, in order: a section whose
-placement, made images, damage or deformation changed since the proposal's
+answers a `WriteResult` with one row per registration, in order: a section whose
+placement, made images, damage or deformation changed since the registration's
 digest is that row's `STALE_INPUT`, nothing written for it. Each section holds
 its own cutting angles (a brain cut in two blocks can hold two planes): a
-proposal made at a candidate plane gives its section those angles.
+registration made at a candidate plane gives its section those angles.
 `angles=(pitch_deg, yaw_deg)` sets one plane for every section, alone or with
-every section's position. An engine's `Proposals` written whole adds, after
-its proposals' rows, one row for each section that has only failed candidates
+every section's position. An engine's `Registrations` written whole adds, after
+its registrations' rows, one row for each section that has only failed candidates
 in it, with the first one's refusal, so `ok` is False when a fit failed. An
-entry that is neither a proposal nor a history entry refuses the whole write
+entry that is neither a registration nor a history entry refuses the whole write
 (`BAD_ARGUMENT`).
 
-`section.overlay(proposal=None, resolution=None, space="atlas",
+`section.overlay(registration=None, resolution=None, space="atlas",
 acronyms=False, regions=None, **look)` draws the overlay `look` draws (atlas
-borders on the section), as it stands or with a proposal NOT written, with
+borders on the section), as it stands or with a registration NOT written, with
 every option `look` takes (`images`, `atlas_layers`, `atlas_opacity`,
 `warp="none"` for the linear placement alone, `zoom`, `highlight`,
-`region_only`, `layers`, `depth`); `proposal.picture()` is the same
+`region_only`, `layers`, `depth`); `registration.picture()` is the same
 picture. `space="section"` draws the section's own pixels, never resampled,
-with the borders its registration (or the proposal) puts on them (`image`,
+with the borders its registration (or the one given) puts on them (`image`,
 `images` and `depth` apply). `acronyms=True` writes each region's acronym in
 it, once in each part large enough; `regions` (a `RegionSet` or names) names
 and borders those regions only. `job.pictures.labelled(picture, regions=None,
 depth=None, borders=False, min_area_px=None)` writes the acronyms on any
 placement picture (a `look` reply's, a saved one).
-`proposal.at(position_mm=, angles=(pitch, yaw))` is the proposal at a
+`registration.at(position_mm=, angles=(pitch, yaw))` is the registration at a
 candidate plane: its picture, `matrix` and `map` hold there, and a write
 writes that position and those angles for its section too, so what is written
 is what the picture showed (a write that sets `angles=` for every section
-refuses the row of a proposal made at other angles). `job.write` answers a `WriteResult`: `ok` only
+refuses the row of a registration made at other angles). `job.write` answers a `WriteResult`: `ok` only
 when every row was written, `failed()` the rows that were not, `accepted`
 False when the call was refused whole.
-`c.pictures.positioning_picture(ids, proposals=[...], angles=None)` draws the
+`c.pictures.positioning_picture(ids, registrations=[...], angles=None)` draws the
 positioning picture the same way. `job.pictures.planes(section,
 positions_mm=[...], angles=None)` draws the section beside the atlas plane at
 each position (at most 15), every tile at one scale with the section at its
@@ -196,7 +196,7 @@ registered size: one picture per `(pitch, yaw)` pair in `angles` (one pair,
 several, or None for the section's own), what `look` mode `planes` draws. None
 of them saves anything.
 Every one of these is a `Picture`, the type a reply's pictures have: one a
-section or a proposal drew is not saved yet (`number` and `path` are None).
+section or a registration drew is not saved yet (`number` and `path` are None).
 `job.pictures.sheet(tiles, labels=(), title="", long_edge=None, columns=None)`
 tiles any number of pictures into one (`columns` fixes the columns), each
 under its label: pictures these calls drew, a reply's,
@@ -211,9 +211,9 @@ sections=())` saves one picture or several as numbered pictures of the job
 `gridded(step=100)` draws a labelled pixel grid on a new picture (show it to save it
 under a number of its own; same pixels, same coordinates) to read a point's `[x, y]` off, and `to_section(xy, section,
 grid="fixed")` carries such pixels onto the section, through the atlas point
-under each and the section's registration. A proposal's
+under each and the section's registration. A registration's
 picture is saved with a caption band saying it is NOT written and with no
-registration; a linear proposal's keeps its layers (`labels.tif`,
+registration; a linear registration's keeps its layers (`labels.tif`,
 `borders.png`, the frame); a deformation's has none, its record not being in
 the job. A sheet whose tiles are all saved pictures keeps their numbers, so a
 `zoom` box on it reads the picture under the box at full detail; any other
@@ -230,7 +230,7 @@ print(job.pictures.show(sheet)[0].path)
 The written result is `job.look(...)`.
 
 `section.initial_transform(regions=None, size=None, turn=True, tissue=None)`
-proposes a first in-plane transform from the section's shape: its centre on
+gives a first in-plane transform from the section's shape: its centre on
 the centre of `regions` on the section's plane (region names or a
 `RegionSet`; None, the whole brain), its size matched by spread (the root mean
 square distance from the centre) or held at `size` times the physical size
@@ -242,10 +242,10 @@ and the shape is the preprocessed image's brightness over its ground
 `section.adjusted(shift_mm=(x, y), rotate_deg=0, scale=1 | (sx, sy), shear=0,
 initial_transform="current")` moves the section's in-plane transform by affine parameters in plain units (millimetres of tissue, degrees
 counter-clockwise on screen, scale factors, the slant `decompose_affine`
-reads), about the section's centre, and returns a proposal not written.
+reads), about the section's centre, and returns a registration not written.
 `initial_transform` is what the parameters move: `"current"` (the written transform, the
 identity when there is none), `"identity"` (the parameters are the whole
-transform) or an unwritten transform proposal, so adjustments chain before a
+transform) or an unwritten registration holding a transform, so adjustments chain before a
 single `job.write`.
 
 `job.pictures.zoom(picture, box=[x0, y0, x1, y1], region="", long_edge=None)`
@@ -278,11 +278,11 @@ of the space to any coordinate space (`"fixed"`, `"native"`, `"atlas_um"`), and
 back with `src` and `dst` swapped.
 
 A registration returns, per pixel `p = (x, y)` of the space, the point the
-moving image is sampled at: `space.proposal(affine=A)` for `A @ (x, y, 1)`
-(2x3, pixels of the space), `space.proposal(displacement_field=u)` for
+moving image is sampled at: `space.registration(affine=A)` for `A @ (x, y, 1)`
+(2x3, pixels of the space), `space.registration(displacement_field=u)` for
 `p + u(p)` (`(H, W, 2)`, `(dx, dy)` pixels), or both for
 `A @ (x, y, 1) + u(p)`: torch's `grid_sample` convention in pixels. The
-proposal is the section's result, not written: an affine alone its in-plane
+registration is the section's result, not written: an affine alone its in-plane
 transform, with a displacement field the whole transform as its deformation,
 its inverse computed by LangSlice and its folding (the share of pixels with a
 Jacobian determinant of 0 or less) in the record's diagnostics.
@@ -322,10 +322,10 @@ reg.SetInterpolator(sitk.sitkLinear)
 found = reg.Execute(fixed, moving)                   # a B-spline: section point -> placed-atlas point
 native_xy = c.exchange.map_from_itk(sid, found)         # the full map: fixed image grid px -> native atlas px
 
-proposal = section.deformation_from(native_xy, note="SimpleITK B-spline, MI", digest=read)
-print(proposal.summary)                              # displacement, fold fraction, flags
-print(job.pictures.show(proposal.picture())[0].path) # look before writing
-done = job.write([proposal])
+registration = section.deformation_from(native_xy, note="SimpleITK B-spline, MI", digest=read)
+print(registration.summary)                              # displacement, fold fraction, flags
+print(job.pictures.show(registration.picture())[0].path) # look before writing
+done = job.write([registration])
 print(done.reply())                                                     # rows: ok with the warp's numbers, or why not
 job.look(mode="overlay", sections=[sid])                                # the written result, numbered
 ```
@@ -362,7 +362,7 @@ read in ITK's convention (a fixed point to its moving point); `fixed="atlas"`
 says the engine had the atlas fixed (the map is inverted on the fixed image grid),
 `atlas="native"` that it registered against `template` rather than
 `placed_template`. `c.exchange.transform_from_itk(id, source, ...)` reads an affine
-(ANTs' `0GenericAffine.mat`, either way round) as a transform proposal;
+(ANTs' `0GenericAffine.mat`, either way round) as a registration;
 a transform that is not affine is `BAD_ARGUMENT`. For Elastix, `transformix
 -def all` writes the deformation field file.
 
@@ -377,7 +377,7 @@ built for, what its paper reported and what LangSlice's benchmark found, section
 without the extension, its short name, or the start of exactly one filename;
 a region by its acronym or its full name, in any case.
 
-`section.transform_points(xy, src=, dst=, proposal=None)` is the one route
+`section.transform_points(xy, src=, dst=, registration=None)` is the one route
 between a section's coordinate spaces and the atlas. A coordinate space is one of
 `langslice.core.geometry.coordinate_space.CoordinateSpace` (or its name): `file` (the image file's
 pixels as stored), `working` (the working copy, unoriented), `oriented` (the
@@ -392,9 +392,9 @@ transform from the fixed image grid to the native plane
 `DisplacementField` read linearly, its edge carried on past the grid); the
 native plane lies in atlas micrometres by its own affine, and atlas points are
 projected onto it. Between the section and the atlas the points go through
-the section's registration, its deformation included, or through `proposal`
+the section's registration, its deformation included, or through `registration`
 (at its candidate plane when it has one); points off the atlas volume are
-NaN. From the atlas back to the section, a proposal holding a deformation is
+NaN. From the atlas back to the section, a registration holding a deformation is
 refused (`PRECONDITION`); the section's own registration is inverted,
 deformation and all. `to_atlas_um`, `from_atlas_um`, `region_at` and the job
 folder's maps go the same way.
@@ -506,9 +506,9 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
   pieces joined by a bridge narrower than twice it: the tissue eroded by a
   disc of that radius, the cores left of at least `min_area_mm2` the pieces,
   every tissue pixel given to the nearest; to split along a line of your
-  own, erase it and pass the result as `tissue`), `from_regions(section, regions, proposal=None)` (the
+  own, erase it and pass the result as `tissue`), `from_regions(section, regions, registration=None)` (the
   section pixels a `RegionSet` falls on, through the registration or a
-  proposal, sides applied), `from_polygon(section, points, grid="fixed")`,
+  registration, sides applied), `from_polygon(section, points, grid="fixed")`,
   `from_brush(section, strokes, radius_um=, grid="fixed")` or
   `from_array(section, array, grid="fixed")`; `grid` is any coordinate space `transform_points`
   knows, or an image of the section's. Combine with `|`, `&`, `-` and `~`;
@@ -553,36 +553,25 @@ for display).
 ### Engines over many sections and planes
 
 `langslice.register(sections, method, ...)` (below) and the other engines run on one section or a list of them and
-return `Proposals`, nothing written. For `register`, `at` is None
+return `Registrations`, nothing written. For `register`, `at` is None
 (each section's own plane), a position in millimetres or several,
 `(position_mm, (pitch_deg, yaw_deg))` pairs, or `job.atlas.planes(...)`:
-every section is fitted at every plane, each proposal holding there. `mask`
+every section is fitted at every plane, each registration holding there. `mask`
 and `atlas_mask` are a `SectionMask` / `AtlasMask` or an array on the same
 grid, or a dict of them by section id (`fixed_mask` and `moving_mask` in
-`register`). `Proposals` iterates in the order the fits were made; `failed`
-holds each candidate that gave none with its refusal, so one bad section never
-loses the rest; `select(include=(), exclude=())` (filenames, with or without
-the extension, or sections), `where(keep)` (the proposals a callable of one
-answers True for), `sections` (the proposals' sections as they stand now, to
-fit them again), `for_section(name)`, `by_section`,
-`best_per_section(score)`
-(a score ranks candidates to look at; the pictures decide) and `pictures()`
-read it, and `job.write(proposals)` writes a batch. `proposals.save(path)`
-keeps a batch for a later script (a pickle with its arrays packed beside it; a
-deformation proposal carries its fields and full map) and
-`Proposals.load(path, job)` reads it back bound to the job, each proposal with
-the digest it was computed from, so
-a write still refuses one whose section changed since (`STALE_INPUT`);
-`langslice.Proposals` is the class (`langslice.engines.Proposals` too). An engine call over more than one
-candidate writes a line to standard error as each ends (flushed) and keeps
-each candidate's proposal once in the folder `logs/partial/<engine>-<time>/`,
-a path it names first, so `Proposals.load(path, job)` reads the finished
-sections while the rest run (a folder of saved batches loads as one batch).
-When it starts, it removes earlier calls' folders, oldest first, past 4 GiB in
-all, sparing any written to in the last six hours. `submit` removes
-`logs/partial/` whole. A deformation proposal holds about 60 MB; made while less
-than a quarter of the computer's memory is free, it keeps its arrays in
-temporary files instead, with the same values.
+`register`). `Registrations` is a list of them in the order the fits were made;
+`failed` holds each candidate that gave none with its refusal, so one bad
+section never loses the rest, and `job.write(registrations)` writes it.
+`registrations.save(path)` keeps them in an `.npz` file for a later script (a
+transform as its numbers; a displacement field as its float16 residual over
+the linear placement it was made at) and `Registrations.load(path, job)` reads them back bound to the job,
+each with the digest it was computed from, so a write still refuses one whose
+section changed since (`STALE_INPUT`); `langslice.Registrations` is the class
+(`langslice.engines.Registrations` too). A registration that is not written is
+dropped with the script. An engine call over more than one candidate writes a
+line to standard error as each ends (flushed). A displacement field is held as
+the full map the method gave (float32); LangSlice builds the record it stores
+from it, with its inverse, when it is drawn or written.
 
 Before any fit, `register` estimates the call on this computer and writes the
 estimate to standard error: `[FireantsSyNRegistration] 40 fits: about 3 min (4
@@ -630,10 +619,10 @@ numbers as plain ones, and `gpu_turn` takes a `torch.device`.
 mask=None, smoothness_um=150, matches=5000, max_match_shift_um=None,
 initial_transform="current", atlas_window=(0.5, 99.5), device="auto", ...)`
 matches each section with its atlas plane (RoMa, one model load for all of
-them, one section matched while the CPU works on others) and proposes a
+them, one section matched while the CPU works on others) and gives a
 transform (`fit="transform"`, rigid with `rigid=True`) or a deformation
 (`fit="warp"`), which holds on the transform the section
-already has: propose the transform, write it, then propose the warp. The
+already has: fit the transform, write it, then fit the warp. The
 warp starts on the section's registration, its deformation included
 (`initial_transform="current"`), or on its linear placement alone
 (`"linear"`: the warp replaces the deformation, the way to fit a bad warp
@@ -657,7 +646,7 @@ to another one: `stalign`'s `landmarks=` takes the first two entries.
 `langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
 mixture="classic", artifact=False, match_sd=None, background_sd=None,
 artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,
-fit="warp", landmarks=False, landmark_sd_um=20, ...)` proposes STalign's LDDMM
+fit="warp", landmarks=False, landmark_sd_um=20, ...)` gives STalign's LDDMM
 deformation of each section at its written placement, as many sections at
 once as the GPU has slots (one at a time without a GPU; `mixture`, STalign's EM
 mixture weighting: `classic`, `em` or `none`; the spreads and brightnesses of its classes, None for
@@ -675,7 +664,7 @@ placed atlas outline, or given), `AreaAverage` (each image averaged to its own
 pixel size) and `SquaredDeviationChannel` (the atlas over its mean, and its
 squared deviation as a second channel); call `register` with your own fixed
 image, levels or steps to change one stage. `fit="both"` refits the affine with
-the warp (STalign's default) and proposes the whole map as the deformation; a
+the warp (STalign's default) and gives the whole map as the deformation; a
 section that holds a deformation is refused it. `landmarks=True` adds STalign's
 point term over the section's landmark pairs on its current plane (`sigmaP`
 `landmark_sd_um`, pulled through the deformation a section holds); a section
@@ -691,7 +680,7 @@ at STalign's 27 candidate planes about its written placement
 (`langslice.engines.planes_near`: tilts of -6, 0 and 6 degrees, shifts of
 -300, 0 and 300 um), each scored by `langslice.engines.matched_fraction` (the
 share of the section image's variance the atlas image explains under it), the
-best searched again on finer grids; it proposes the in-plane transform held
+best searched again on finer grids; it gives the in-plane transform held
 at the plane found (`at_position_mm`, `at_angles`). Any method and score make
 the same search: `register(sections, method,
 at=planes_near).best_per_section(score)` (`at` takes a callable of the
@@ -701,10 +690,10 @@ iterations=2000, ...)` runs STalign's `LDDMM_3D_to_slice` (the 3-D affine
 and warp, on `LDDMMRegistration` with the atlas volume as its moving image)
 from each section's written placement; search the plane first with
 `stalign_plane`.
-The fit carries the section to a curved surface in the atlas; the proposal
+The fit carries the section to a curved surface in the atlas; the registration
 keeps the plane through it at the stack's cutting angles (its position, held
 there) and the section's in-plane map on that plane as the deformation, and
-`proposal.meta` reports how far the surface bends off the plane (`off_plane_um`) and
+`registration.meta` reports how far the surface bends off the plane (`off_plane_um`) and
 the angles the surface's own plane would have (`own_angles`). STalign has no
 landmark term in 3-D. A section whose surface leaves the atlas is in `failed`.
 `langslice.engines.emlddmm(sections, slot_um, kernel_um=500,
@@ -712,24 +701,24 @@ warp_freedom=10000, iterations=100, fit="warp", out_of_plane=False,
 plane="held", match_sd=None, background_sd=None, artifact_sd=None,
 background_mean=None, artifact_mean=None, ...)` fits one 3-D warp to the
 placed sections together (at least two with transforms, `slot_um` apart along
-the slicing axis) and proposes each section's cut of it as its deformation; a
+the slicing axis) and gives each section's cut of it as its deformation; a
 section left out of the stack is in `failed`.
-`fit="transform"` fits each section's rigid motion alone and proposes it as
+`fit="transform"` fits each section's rigid motion alone and gives it as
 the section's transform (folded into the deformation of a section that holds
-one); `fit="both"` fits the motions and the warp together and proposes the
+one); `fit="both"` fits the motions and the warp together and gives the
 whole map as the deformation. `out_of_plane=True` lets the warp move points
 along the slicing axis too (emlddmm's `out_of_plane`); each section keeps the
 in-plane part and `meta` reports the largest bend off its plane
 (`off_plane_um`). `plane="free"` (with `fit="both"` only) fits the stack's
-3-D affine, each section's motion and the warp together and proposes each
+3-D affine, each section's motion and the warp together and gives each
 section's deformation held at the plane found, with its position: write them
 with that plane's angles (`job.write(made, angles=made[0].at_angles)`).
 `langslice.engines.emlddmm_plane(sections, slot_um, iterations=100)` runs
 emlddmm's joint fit of one 3-D affine and each section's rigid motion, with no
-warp, and proposes each section's position held at the stack's one plane.
+warp, and gives each section's position held at the stack's one plane.
 `langslice.engines.deepslice(sections, order=(), bad_sections=None, ensemble=True,
 long_edge=3072)` runs
-DeepSlice once over the sections (Allen mouse coronal jobs) and proposes, at
+DeepSlice once over the sections (Allen mouse coronal jobs) and gives, at
 DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each
 section's in-plane transform read there; keep a plane by writing
 `section.placed_at(position_mm)`.
@@ -769,7 +758,7 @@ for step in range(400):
     ).mean() + 20.0 * model.drift().mean()
     loss.backward()
     optimizer.step()
-job.write(model.proposals(), angles=model.angles)
+job.write(model.registrations(), angles=model.angles)
 ```
 
 - `job.atlas.sampler(images=, regions=, device=, um=)` reads the atlas at any
@@ -805,12 +794,12 @@ job.write(model.proposals(), angles=model.angles)
   job does (`plane_to_um` is `AtlasPlanes.pixel_to_um` with gradients);
   `drift()` measures how far each matrix moved from its start, the term that
   keeps a partial or damaged section from stretching over the atlas.
-  `proposals()` gives each section's position and its transform held at its
-  new plane; `job.write(model.proposals(), angles=model.angles)` writes them
+  `registrations()` gives each section's position and its transform held at its
+  new plane; `job.write(model.registrations(), angles=model.angles)` writes them
   as one write.
 - `WarpField(n, grid)` is a smooth warp per section on a coarse grid of
   native-pixel displacements (`native(model.native(fit_xy))`, `smoothness()`);
-  `warp_proposals(sections, images.rasters, native)` proposes each section's
+  `warp_registrations(sections, images.rasters, native)` gives each section's
   deformation once its placement is written.
 - `VelocityField` is LDDMM's transform: the flow of smooth, time-varying
   velocity fields over a few steps, a diffeomorphism that bends without
@@ -824,17 +813,17 @@ job.write(model.proposals(), angles=model.angles)
   in square micrometres (a shift of everything by `d` um costs `d * d`).
   `VelocityField.per_section(placement, kernel_um=)` holds one in-plane
   transform per section and is read as `WarpField` is
-  (`native(placement.native(fit_xy))`, then `warp_proposals`);
+  (`native(placement.native(fit_xy))`, then `warp_registrations`);
   `VelocityField.whole_stack(placement, kernel_um=)` holds one 3-D transform
   of the atlas volume for every section
   (`transform_points(placement.points(fit_xy))`, atlas micrometres for the
   sampler), and `placement.in_plane(points_um)` gives the native pixels of
-  the part of it on each section's plane, for `warp_proposals`, and how far
+  the part of it on each section's plane, for `warp_registrations`, and how far
   off the plane the rest lies. `steps`, `spacing_um`, `margin_um` and
   `power` are options of the class; a bend many kernel widths large needs
   more steps. `field.transform(index, frame=)` is one fitted field as a
   `VelocityTransform`, a `Transform` of fixed points to moving points
-  (`inverse()` flows back) that `section.proposal_from` takes.
+  (`inverse()` flows back) that `section.registration_from` takes.
 - `mixture_weights(residual, fixed, observed)` is the EM step of STalign and
   emlddmm on its own: each pixel's posterior probability of three classes,
   `matching` (the moving image as fitted predicts it), `background` (it has
@@ -868,7 +857,7 @@ job.write(model.proposals(), angles=model.angles)
       metric = stackfit.losses.mean_squares(matched, images.stain, weight * matching)
       (metric + 1e-8 * field.regularization()).sum().backward()
       optimizer.step()
-  proposals = stackfit.warp_proposals(sections, images.rasters, native.detach())
+  registrations = stackfit.warp_registrations(sections, images.rasters, native.detach())
   ```
 
   Without the `mixture_weights` lines it is plain LDDMM; with
@@ -920,7 +909,7 @@ job.write(model.proposals(), angles=model.angles)
   the first or last tried, the sizes go on further that way (`extend`). It
   returns `DepthSearch` (`scale`, `positions_mm`, `totals` per size, `fits`,
   where a candidate the coarse pass ruled out keeps an infinite loss,
-  `coarse_scales`, `coarse_totals`, `proposals()`). `spacing_mm` is one
+  `coarse_scales`, `coarse_totals`, `registrations()`). `spacing_mm` is one
   number or one per step (a gap between section numbers is a wider step).
   `DepthSearchSettings` holds the sizes, the weights and the two passes;
   `coarse_um=None` fits every candidate at the images' own pixel size.
@@ -973,7 +962,7 @@ job.write(model.proposals(), angles=model.angles)
   start. `hold` keeps any of `"pitch"`, `"yaw"`, `"depths"`, `"spacing"`,
   `"size"`, `"in_plane"` where they are. It returns `StackRefinement`
   (`angles_deg`, `positions_mm`, `scale`, `spacing_mm`, `affine` and `loss`
-  per seed, `totals`, `start_totals`, `best`, `angles`, `proposals(seed)`)
+  per seed, `totals`, `start_totals`, `best`, `angles`, `registrations(seed)`)
   with `angle_rise`: each moving angle held `RefineSettings.probe_deg` (2)
   either side and the rest refined again, how much the total rises there.
   Near 0 the loss barely tells that angle apart, and the pictures decide.
@@ -988,7 +977,7 @@ job.write(model.proposals(), angles=model.angles)
   at every candidate plane (a number, `(D,)` or `(n, D)` each) as one batched
   descent, starting from the tissue's centre on the brain's centre at each
   plane; it returns `CandidateFits` (`loss` `(n, D)`, `affine`, `best()`,
-  `proposals(choice)`, two per section: position, then transform);
+  `registrations(choice)`, two per section: position, then transform);
   `initial_transform=` (`(n, D, 2, 3)`, an earlier fit's `affine`) starts each pair
   from that map instead of the tissue's centre on the brain's.
   `SearchSettings` holds every part of the descent a script may change: the
@@ -1185,8 +1174,8 @@ transform maps fixed points to moving points (ITK's convention):
    too few of the points it samples in the section mask lie inside the atlas
    mask (two thin masks that part as the fit moves), it gives the count and
    names `RequiredRatioOfValidSamples` (0.25 unless `parameters` sets it).
-5. `section.proposal_from(result, plane=None, note="", record=None)`: the
-   result as a proposal, not written (`taper=` as in `register` below); a
+5. `section.registration_from(result, plane=None, note="", record=None)`: the
+   result as a registration, not written (`taper=` as in `register` below); a
    `Transform` of your own from the section's millimetres to atlas micrometres
    is taken as a result too (method `script`); an
    affine as the in-plane transform
@@ -1196,14 +1185,14 @@ transform maps fixed points to moving points (ITK's convention):
 `section.transform(plane=None, initial_transform=None, deformation=False)` is the initial
 transform: the section's placement from its millimetres to atlas
 micrometres, at its own plane or another, its written transform or `initial_transform`
-(a transform proposal or a 2x3 fixed image grid-to-native map), with
+(a registration holding a transform or a 2x3 fixed image grid-to-native map), with
 `deformation=True` its held deformation too.
 
 `langslice.register(sections, method, fixed="preprocessed", moving="nissl",
 preprocess=(), initial_transform=None, fixed_mask=None, moving_mask=None,
 metric=None, regularizer=None, weights=None, channels=(), at=None,
 at_once=None)` orders the stages over sections and candidate planes and
-returns `Proposals`. `method` is an object with `register(fixed, moving,
+returns `Registrations`. `method` is an object with `register(fixed, moving,
 ...)`, a dict of them by section id, or a callable `f(section, plane)`
 returning one; anything else (a name, the class in place of an instance) is
 refused before any fit runs (`BAD_ARGUMENT`). Each slot takes your own value (an `Image`, an array, a
@@ -1239,7 +1228,7 @@ one per channel, in order; a channel a step adds carries its own
 (`EdgeChannel`'s `weight`, the first pair's metric), so `weights=[2.0]`
 with `StainPreprocessing()` weighs the first pair 2 and the edges 1. A
 candidate whose inputs cannot be made is in `failed` with `BAD_ARGUMENT`;
-one whose step, method or proposal fails, with `FIT_FAILED`.
+one whose step or method fails, or whose result cannot be stored, with `FIT_FAILED`.
 
 `job.section(id).image_names` lists the section images a fit can read, and
 `job.section(id).image(name)` gives one of them on the fixed image grid, grey, placed in
@@ -1301,7 +1290,7 @@ layers=[name])` draws it, as outlines and marks, never fills.
 
 ### Already in reach
 
-A proposal's numbers without writing it: `section.deformation_from(xy).summary`
+A registration's numbers without writing it: `section.deformation_from(xy).summary`
 (displacement, fold fraction, flags), the same numbers a native fit's reply
 carries. Both `section.transform_from(M, from_grid=raster)` and
 `section.deformation_from(xy, from_grid=raster | "oriented")` accept results

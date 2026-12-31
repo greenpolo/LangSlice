@@ -15,7 +15,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.blocks import atlas_of, extra_tuple, point_pairs_refusal
 from langslice.engines.candidates import sections_of
 from langslice.job.masks import damage_zone
-from langslice.job.proposals import Failed, Proposals
+from langslice.job.registration import Failed, Registrations
 from langslice.job.section import Section
 
 FITS = ("warp", "both")
@@ -42,8 +42,8 @@ def stalign(
     fit: str = "warp",
     landmarks: Any = False,
     landmark_sd_um: float = 20.0,
-) -> Proposals:
-    """STalign's LDDMM on each section at its written placement, as deformation proposals not
+) -> Registrations:
+    """STalign's LDDMM on each section at its written placement, as deformation registrations not
     written.
 
     It is ``register(sections, method, fixed=section_image, moving=atlas_image, moving_mask=<the
@@ -147,9 +147,9 @@ def stalign(
             at_once=parallel_fits(AUTO),
         )
         if ready
-        else Proposals((), ())
+        else Registrations((), ())
     )
-    return Proposals(made.items, (*refused, *made.failed))
+    return Registrations(made, [*refused, *made.failed])
 
 
 def _refusal(section: Section, fit: str, landmarks: Any) -> RefusedError | None:
@@ -241,24 +241,25 @@ def stalign_plane(
     *,
     section_image: Any = "preprocessed",
     atlas_image: Any = "nissl",
-) -> Proposals:
-    """STalign's plane search for each section, as proposals not written.
+) -> Registrations:
+    """STalign's plane search for each section, as registrations not written.
 
     Each section is registered in plane (Elastix's affine from its written placement) at STalign's
     27 candidate planes about its own (pitch and yaw -6, 0, 6 degrees; shifts -300, 0, 300 um;
     ``planes_near``), scored by ``matched_fraction``, and the best searched again on grids three
-    and nine times finer. Each proposal holds at its plane (``at_position_mm``, ``at_angles``):
+    and nine times finer. Each registration holds at its plane (``at_position_mm``, ``at_angles``):
     writing it moves the section there with its in-plane transform
-    (``section.placed_at(proposal.at_position_mm)`` writes the position alone). A plane at the
+    (``section.placed_at(registration.at_position_mm)`` writes the position alone). A plane at the
     grid's edge may lie beyond it: search again from there. Another method or score is
-    ``register(sections, method, at=planes_near).best_per_section(score)``. *section_image* and
+    ``register(sections, method, at=planes_near)`` with the best of each section's candidates by
+    ``score``. *section_image* and
     *atlas_image* are names or images of your own as ``register`` takes them (an atlas image of
     your own is a volume on the atlas grid or a callable ``f(section, plane)``, since each
     candidate plane reads it again). A failed section is in ``.failed``.
     """
-    from langslice.engines.stalign_fit.plane import plane_proposals
+    from langslice.engines.stalign_fit.plane import plane_registrations
 
-    return plane_proposals(sections_of(sections), section_image, atlas_image)
+    return plane_registrations(sections_of(sections), section_image, atlas_image)
 
 
 @plain_numbers
@@ -270,12 +271,12 @@ def stalign_3d(
     kernel_um: float = 500.0,
     displacement_um: float = 94.0,
     iterations: int = 2000,
-) -> Proposals:
+) -> Registrations:
     """STalign's ``LDDMM_3D_to_slice`` on each section alone, from its written placement: the 3-D
     affine and 3-D warp of the atlas fitted together. Run :func:`stalign_plane` and write its
     plane first where the plane is unknown.
 
-    Each proposal is the fitted map read on the plane at the stack's angles through the tissue's
+    Each registration is the fitted map read on the plane at the stack's angles through the tissue's
     fitted centre, a deformation held there (``at_position_mm``, ``at_angles``) that moves the
     section to that position when written. ``meta["off_plane_um"]`` says how far the tissue lies
     off that plane (``median``, ``max``) and ``meta["own_angles"]`` the angles of the plane that
@@ -284,10 +285,10 @@ def stalign_3d(
     the GPU when there is one; a section that cannot be fitted is in ``.failed``.
     """
     from langslice.engines.devices import AUTO
-    from langslice.engines.stalign_fit.slice3d import slice_proposals
+    from langslice.engines.stalign_fit.slice3d import slice_registrations
 
     held = sections_of(sections)
-    made, failed = slice_proposals(
+    made, failed = slice_registrations(
         held[0].context(),
         AUTO,
         [section.id for section in held],
@@ -297,7 +298,7 @@ def stalign_3d(
         displacement_um=displacement_um,
         iterations=iterations,
     )
-    return Proposals(
+    return Registrations(
         tuple(made),
         tuple(Failed(name, None, None, refusal) for name, refusal in failed),
     )

@@ -74,8 +74,9 @@ Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scr
 Run a script with the job's own Python, `env/` here; `langslice job {layout.folder} env install
 PACKAGE` adds packages.
 Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
-warp field, a position) is a proposal the section makes (`.transform_from`, `.deformation_from`,
-`.placed_at`): `proposal.picture()` draws it, `job.write([proposal])` writes it (`help(job)`).
+displacement field, a position) is a registration the section makes (`.transform_from`,
+`.deformation_from`, `.placed_at`): `r.picture()` draws it, `job.write([r])` writes it, and a
+registration you do not write is dropped (`help(job)`).
 """
 
 

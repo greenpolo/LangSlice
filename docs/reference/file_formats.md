@@ -45,8 +45,6 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         library, the one LANGSLICE_LIBRARY or library_copy.json names: the unified
                         diff of its core, job, engines and verbs against the release),
                         library_copy.json (the copy of the agent last launched on the brain),
-                        partial/<engine>-<time>/ (each finished candidate of an engine call over
-                        several, readable while the call runs; removed at submit);
                         env.lock, held while env/ is made
   cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
   trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
@@ -283,11 +281,11 @@ script gave them (`engine.native_parameters`, `engine.version`), the
 `inverse_source` `fixed-point inversion of the supplied map`, and in its
 `provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
 `argv0`: the path of the running script); a deformation from
-`section.proposal_from` (`langslice.register`) gives the method's name,
+`section.registration_from` (`langslice.register`) gives the method's name,
 version and runtime with the call's settings under `meta` and the step's
 `settings` (`fixed`, `moving`, `channels`, `preprocess`, `metric`, `weights`,
 `masks`, `position_mm`, `angles`), and the method's own numbers. A transform a script wrote has the `kind` `script`
-(and its `note`; from `section.proposal_from`, under `fit` in `state.json`,
+(and its `note`; from `section.registration_from`, under `fit` in `state.json`,
 the method's name, version, runtime and parameters and the call's settings).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
@@ -447,10 +445,10 @@ A picture an earlier LangSlice saved with a `residual.tif` beside it
 (float32, `(2, rows, cols)`, `(d_row, d_col)` in picture pixels), which its
 frame's `residual` names, is read from that file. A picture a script saves (`pictures.show`) is tool
 `script` (`<number>_script_overlay`, `<number>_script_positioning`,
-`<number>_script_sheet`); one of a proposal not written has its caption
+`<number>_script_sheet`); one of a registration not written has its caption
 saying `NOT written`, its recipe a `transport_snapshot` (a zoom crops the
-saved picture); a linear proposal's overlay keeps its layers and frame, a
-deformation proposal's has none.
+saved picture); the overlay of a registration without a displacement field keeps its
+layers and frame, one with a displacement field has none.
 
 ## Events (`logs/events.jsonl`)
 

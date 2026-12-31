@@ -117,7 +117,7 @@ def test_a_written_fit_puts_the_sections_where_the_model_has_them() -> None:
         with torch.no_grad():
             model.offset_mm += torch.tensor([0.01, -0.02, 0.0])
             model.shift += torch.tensor([3.0, -2.0])
-        result = job.write(model.proposals(), angles=model.angles)
+        result = job.write(model.registrations(), angles=model.angles)
         assert result.ok and sorted(result.written) == sorted(POSITIONS)
         for section, position, linear in zip(
             job.sections,
@@ -176,7 +176,7 @@ def test_folds_cost_nothing_for_a_smooth_map_and_most_where_it_folds() -> None:
 
 
 @pytest.mark.slow
-def test_a_warp_field_starts_flat_and_its_proposal_is_the_map_it_bends() -> None:
+def test_a_warp_field_starts_flat_and_its_registration_is_the_map_it_bends() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
@@ -196,8 +196,8 @@ def test_a_warp_field_starts_flat_and_its_proposal_is_the_map_it_bends() -> None
             warp.grid[1, 1, 1, 1] += 2.0
         smooth = warp.smoothness().detach()
         assert float(smooth[1]) > 0.5 and float(smooth[2]) == 0.0
-        flat = stackfit.warp_proposals(sections, images.rasters, linear.detach())
-        made = stackfit.warp_proposals(sections, images.rasters, warp.native(linear).detach())
+        flat = stackfit.warp_registrations(sections, images.rasters, linear.detach())
+        made = stackfit.warp_registrations(sections, images.rasters, warp.native(linear).detach())
         assert len(made) == len(sections)
         shifts = [
             np.asarray(after.map) - np.asarray(before.map)

@@ -231,9 +231,9 @@ def test_stalign_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
     with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
         fit_affine(job, ["s1.png"])
         made_from_cells(job)
-        proposed = stalign([job.section("s1.png")], extra_images=["density"], iterations=20)
-        assert not proposed.failed, proposed.failed
-        written = job.write(proposed)
+        found = stalign([job.section("s1.png")], extra_images=["density"], iterations=20)
+        assert not found.failed, found.failed
+        written = job.write(found)
         assert written.ok, written
         section = opened_behind(job).job.state.by_id("s1.png")
         assert section is not None
@@ -249,14 +249,14 @@ def test_emlddmm_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
     with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
         fit_affine(job, list(POSITIONS))
         made_from_cells(job)
-        proposed = emlddmm(
+        found = emlddmm(
             [job.section(name) for name in POSITIONS],
             50.0,
             extra_images=["density"],
             iterations=4,
         )
-        assert not proposed.failed, proposed.failed
-        written = job.write(proposed)
+        assert not found.failed, found.failed
+        written = job.write(found)
         assert written.ok, written
         channels = opened_behind(job).job.workspace.settings.cell_channels
         for name in POSITIONS:

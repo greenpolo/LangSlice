@@ -1,7 +1,7 @@
 """The building blocks a script composes its own method from.
 
 A script reaches the atlas (``job.atlas``) and a section (``job.section``),
-puts the atlas on a section's grid at any candidate plane, reads a proposal
+puts the atlas on a section's grid at any candidate plane, reads a registration
 as a pixel map, and looks at candidates on one sheet. These tests hold that
 the pieces agree with each other and with the job's own tools, and that a
 script's pictures are saved as ``look`` saves its own.
@@ -120,7 +120,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
             assert unknown.value.code == RefusalCode.BAD_ARGUMENT
 
 
-def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> None:
+def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION])
         section = job.section(SECTION)
@@ -132,14 +132,14 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
         assert np.allclose(here[-1, -1], corner[:2])
         moved = stored[:2].copy()
         moved[0, 2] += 3.0
-        proposal = section.transform_from(moved, note="shifted", digest=section.digest)
-        assert np.allclose(proposal.matrix, moved, atol=1e-6)
-        assert np.allclose(section.native_xy(proposal.matrix), here + [3.0, 0.0], atol=1e-6)
-        assert np.allclose(proposal.map, here + [3.0, 0.0], atol=1e-6)
-        turned = proposal.transform
+        registration = section.transform_from(moved, note="shifted", digest=section.digest)
+        assert np.allclose(registration.matrix, moved, atol=1e-6)
+        assert np.allclose(section.native_xy(registration.matrix), here + [3.0, 0.0], atol=1e-6)
+        assert np.allclose(registration.map, here + [3.0, 0.0], atol=1e-6)
+        turned = registration.transform
         assert turned is not None and turned.params is not None and turned.note == "shifted"
         again = section.transform_from(params=turned.params, note="shifted")
-        assert np.allclose(again.matrix, proposal.matrix) and again.transform == turned
+        assert np.allclose(again.matrix, registration.matrix) and again.transform == turned
         on_section = section.plane.sample("annotation", xy=here)
         assert on_section.shape == (height, width)
         inside = section.plane.sample("annotation") > 0
@@ -194,7 +194,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
 
         both = pictures.show([alone.image, standing.image])
         assert len(both) == 2 and both[1].number == both[0].number + 1
-        of_saved = pictures.sheet([alone, standing], labels=["proposed", "as it stands"])
+        of_saved = pictures.sheet([alone, standing], labels=["found", "as it stands"])
         tiled = pictures.show(of_saved)[0]
         recipe = json.loads((tiled.path.parent / "view.json").read_text(encoding="utf-8"))["recipe"]
         assert [tile["picture"] for tile in recipe["tiles"]] == [alone.number, standing.number]
@@ -215,7 +215,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         ] == [SECTION]
         moved = pictures.show(
             pictures.positioning_picture(
-                list(POSITIONS), proposals=[job.section("s1").placed_at(0.17)]
+                list(POSITIONS), registrations=[job.section("s1").placed_at(0.17)]
             )
         )
         assert moved and all(NOT_WRITTEN in item.caption for item in moved)

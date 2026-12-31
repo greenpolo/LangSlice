@@ -27,7 +27,7 @@ class Call:
 
     The parts of a context that record the call's id or write share one :class:`Call`.
     ``depth`` counts the nested ``writing()`` blocks open. A script's call is numbered:
-    its id changes to ``script-<pid>-<n>`` when a write or a proposal begins and stays
+    its id changes to ``script-<pid>-<n>`` when a write or a registration begins and stays
     until the outermost write ends.
     """
 

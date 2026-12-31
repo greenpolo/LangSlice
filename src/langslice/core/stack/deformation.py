@@ -47,7 +47,7 @@ class DeformationRef(Part):
     Parameters
     ----------
     record
-        The saved fit's folder relative to the job folder; None for a proposal
+        The saved fit's folder relative to the job folder; None for a registration
         drawn before it is saved.
     key, linear_key
         The saved fit's key (its digest) and that of the linear placement it
@@ -57,7 +57,7 @@ class DeformationRef(Part):
         (``linear`` or ``current``) and its settings.
     summary, inverse_source
         Its displacement and fold numbers, and how its inverse was made; None
-        for a proposal.
+        for a registration.
     landmark
         What a landmark warp was built from, stored flat among the reference's
         keys; None for every other fit.

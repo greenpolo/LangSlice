@@ -33,12 +33,12 @@ def job() -> Iterator[Any]:
         yield made
 
 
-def errors(job: Any, proposals: Any = ()) -> list[dict[str, float]]:
+def errors(job: Any, registrations: Any = ()) -> list[dict[str, float]]:
     """Each cut's distance from the truth, as the job holds it or as its
-    proposal of *proposals* would leave it."""
-    assert not getattr(proposals, "failed", ()), proposals.failed
-    by_section = {proposal.id: proposal for proposal in proposals}
-    assert not proposals or sorted(by_section) == sorted(POSITIONS)
+    registration of *registrations* would leave it."""
+    assert not getattr(registrations, "failed", ()), registrations.failed
+    by_section = {registration.id: registration for registration in registrations}
+    assert not registrations or sorted(by_section) == sorted(POSITIONS)
     return [error_um(job, cut, by_section.get(cut.name)) for cut in CUTS]
 
 
@@ -72,17 +72,17 @@ def test_stalign_recovers_the_bend(job: Any) -> None:
 def test_stalign_plane_keeps_a_well_placed_section_on_its_plane(job: Any) -> None:
     made = engines.stalign_plane(list(job.sections), atlas_image=SAME_IMAGE)
     assert all(each["depth_um"] < 60.0 and each["median_um"] < 100.0 for each in errors(job, made))
-    for proposal in made:
-        assert proposal.at_position_mm == pytest.approx(POSITIONS[proposal.id], abs=0.05)
-        assert max(abs(angle) for angle in proposal.at_angles) < 1.5
+    for registration in made:
+        assert registration.at_position_mm == pytest.approx(POSITIONS[registration.id], abs=0.05)
+        assert max(abs(angle) for angle in registration.at_angles) < 1.5
 
 
 def test_stalign_3d_keeps_a_well_placed_section_on_its_plane(job: Any) -> None:
     made = engines.stalign_3d(list(job.sections), atlas_image=SAME_IMAGE, iterations=200)
     assert all(each["depth_um"] < 30.0 and each["median_um"] < 70.0 for each in errors(job, made))
-    for proposal in made:
-        assert proposal.at_position_mm == pytest.approx(POSITIONS[proposal.id], abs=0.03)
-        assert proposal.meta["off_plane_um"]["median"] < 60.0
+    for registration in made:
+        assert registration.at_position_mm == pytest.approx(POSITIONS[registration.id], abs=0.03)
+        assert registration.meta["off_plane_um"]["median"] < 60.0
 
 
 def test_emlddmm_stays_on_the_sections(job: Any) -> None:
@@ -93,8 +93,8 @@ def test_emlddmm_stays_on_the_sections(job: Any) -> None:
 def test_emlddmm_plane_finds_the_planes(job: Any) -> None:
     made = engines.emlddmm_plane(list(job.sections), 200.0, atlas_image=SAME_IMAGE)
     assert all(each["depth_um"] < 75.0 and each["median_um"] < 70.0 for each in errors(job, made))
-    for proposal in made:
-        assert max(abs(angle) for angle in proposal.at_angles) < 1.0
+    for registration in made:
+        assert max(abs(angle) for angle in registration.at_angles) < 1.0
 
 
 def test_spomialign_stays_on_the_sections(job: Any) -> None:

@@ -1,5 +1,5 @@
 """``section.transform_points`` carries points between every frame of a section and
-the atlas by one route, through the section's registration or a proposal."""
+the atlas by one route, through the section's registration or a registration."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
         assert stacked.shape == (1, 3, 3)
 
 
-def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
+def test_a_registration_carries_the_points_at_its_own_plane() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION])
         section = job.section(SECTION)
@@ -83,18 +83,24 @@ def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
         fit = _fit_points(width, height)
         moved = frame.fixed_to_moving.copy()
         moved[0, 2] += 3.0
-        proposal = section.transform_from(moved, digest=frame.digest)
-        shifted = section.transform_points(fit, src="fixed", dst="native", proposal=proposal)
+        registration = section.transform_from(moved, digest=frame.digest)
+        shifted = section.transform_points(
+            fit, src="fixed", dst="native", registration=registration
+        )
         assert np.allclose(
             shifted, section.transform_points(fit, src="fixed", dst="native") + [3, 0]
         )
-        elsewhere = proposal.at(position_mm=POSITIONS[SECTION] + 0.1)
-        here_um = section.transform_points(fit, src="fixed", dst="atlas_um", proposal=proposal)
-        there_um = section.transform_points(fit, src="fixed", dst="atlas_um", proposal=elsewhere)
+        elsewhere = registration.at(position_mm=POSITIONS[SECTION] + 0.1)
+        here_um = section.transform_points(
+            fit, src="fixed", dst="atlas_um", registration=registration
+        )
+        there_um = section.transform_points(
+            fit, src="fixed", dst="atlas_um", registration=elsewhere
+        )
         assert not np.allclose(here_um, there_um)
-        warp = section.deformation_from(proposal.map, digest=frame.digest)
+        warp = section.deformation_from(registration.map, digest=frame.digest)
         with pytest.raises(RefusedError) as refused:
-            section.transform_points(here_um, src="atlas_um", dst="fixed", proposal=warp)
+            section.transform_points(here_um, src="atlas_um", dst="fixed", registration=warp)
         assert refused.value.code == RefusalCode.PRECONDITION
 
 

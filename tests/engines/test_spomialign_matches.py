@@ -124,7 +124,7 @@ def test_a_section_without_its_own_matches_is_matched_and_a_bad_entry_refused(
             landmarks={FIRST: mine[:2], THIRD: (mine[0], mine[1][:, :2])},
             device="cpu",
         )
-        assert [proposal.id for proposal in made] == [FIRST, SECOND]
+        assert [registration.id for registration in made] == [FIRST, SECOND]
         assert "own matches" in made[0].note and "own matches" not in made[1].note
         assert [miss.section for miss in made.failed] == [THIRD]
         assert made.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT

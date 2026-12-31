@@ -1,5 +1,5 @@
 """A registration of one's own: a section's fixed image space with the atlas resampled into it,
-and the registration back as a proposal."""
+and the registration back as a registration."""
 
 from __future__ import annotations
 
@@ -49,11 +49,11 @@ def test_the_identity_fit_is_the_placement_the_section_has() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         space = section.fixed_space(size=96)
-        proposal = space.proposal(affine=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-        assert proposal.deformation is None
-        assert proposal.matrix is not None
+        registration = space.registration(affine=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        assert registration.deformation is None
+        assert registration.matrix is not None
         held = section.fixed_to_moving
-        assert np.allclose(np.asarray(proposal.matrix)[:2], np.asarray(held)[:2], atol=1e-6)
+        assert np.allclose(np.asarray(registration.matrix)[:2], np.asarray(held)[:2], atol=1e-6)
 
 
 def test_a_written_affine_shift_moves_the_resampled_atlas_by_that_shift() -> None:
@@ -63,7 +63,7 @@ def test_a_written_affine_shift_moves_the_resampled_atlas_by_that_shift() -> Non
         brain = before.labels > 0
         expected = _shifted(before.moving["nissl"], SHIFT_PX)
         affine = [[1.0, 0.0, SHIFT_PX], [0.0, 1.0, 0.0]]
-        written = job.write([before.proposal(affine=affine)])
+        written = job.write([before.registration(affine=affine)])
         assert written.ok, written
         after = job.section(SECTION).fixed_space(size=128)
         moved = after.moving["nissl"]
@@ -74,18 +74,18 @@ def test_a_written_affine_shift_moves_the_resampled_atlas_by_that_shift() -> Non
 
 def test_a_written_displacement_field_is_the_deformation_and_resamples_back() -> None:
     with slab_job(positions=POSITIONS) as job:
-        identity = job.section(SECTION).fixed_space(size=32).proposal(affine=np.eye(3))
+        identity = job.section(SECTION).fixed_space(size=32).registration(affine=np.eye(3))
         assert job.write([identity]).ok
         section = job.section(SECTION)
         before = section.fixed_space(size=128)
         brain = before.labels > 0
         field = np.zeros((*before.shape, 2))
         field[..., 0] = SHIFT_PX
-        proposal = before.proposal(
+        registration = before.registration(
             displacement_field=field, method="shift", settings={"px": SHIFT_PX}
         )
-        assert proposal.deformation is not None
-        written = job.write([proposal])
+        assert registration.deformation is not None
+        written = job.write([registration])
         assert written.ok, written
         after = job.section(SECTION).fixed_space(size=128, initial_transform="current")
         expected = _shifted(before.moving["nissl"], SHIFT_PX)
@@ -96,14 +96,16 @@ def test_a_written_displacement_field_is_the_deformation_and_resamples_back() ->
 
 def test_unfold_smooths_a_folding_displacement_field_until_it_folds_no_more() -> None:
     with slab_job(positions=POSITIONS) as job:
-        assert job.write([job.section(SECTION).fixed_space(size=32).proposal(affine=np.eye(3))]).ok
+        assert job.write(
+            [job.section(SECTION).fixed_space(size=32).registration(affine=np.eye(3))]
+        ).ok
         space = job.section(SECTION).fixed_space(size=64)
         field = np.zeros((*space.shape, 2))
         field[:, 30:34, 0] = -6.0
-        folded = space.proposal(displacement_field=field)
-        unfolded = space.proposal(displacement_field=field, unfold=True)
-        assert folded.stored.warp.record.diagnostics["fold_fraction"] > 0
-        assert unfolded.stored.warp.record.diagnostics["fold_fraction"] == 0
+        folded = space.registration(displacement_field=field)
+        unfolded = space.registration(displacement_field=field, unfold=True)
+        assert folded.warp.record.diagnostics["fold_fraction"] > 0
+        assert unfolded.warp.record.diagnostics["fold_fraction"] == 0
 
 
 def test_masks_of_either_kind_resample_into_the_space() -> None:
@@ -128,7 +130,7 @@ def test_a_registration_of_the_wrong_shape_is_refused() -> None:
         space = job.section(SECTION).fixed_space(size=32)
         for bad in ({}, {"displacement_field": np.zeros((5, 5, 2))}, {"affine": np.eye(4)}):
             with pytest.raises(RefusedError) as refused:
-                space.proposal(**bad)
+                space.registration(**bad)
             assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
@@ -161,18 +163,20 @@ def test_a_box_space_covers_its_box_and_its_pixels_reach_every_coordinate_space(
 
 def test_unfold_leaves_the_field_far_from_a_fold_as_it_was() -> None:
     with slab_job(positions=POSITIONS) as job:
-        assert job.write([job.section(SECTION).fixed_space(size=32).proposal(affine=np.eye(3))]).ok
+        assert job.write(
+            [job.section(SECTION).fixed_space(size=32).registration(affine=np.eye(3))]
+        ).ok
         space = job.section(SECTION).fixed_space(size=96)
         field = np.zeros((*space.shape, 2))
         field[:, 10:14, 0] = -6.0
         ys, xs = np.mgrid[0 : space.shape[0], 0 : space.shape[1]]
         bump = 2.0 * np.exp(-((xs - 75.0) ** 2 + (ys - 40.0) ** 2) / (2 * 6.0**2))
         field[..., 1] += bump
-        folded = space.proposal(displacement_field=field)
-        unfolded = space.proposal(displacement_field=field, unfold=True)
-        assert unfolded.stored.warp.record.diagnostics["fold_fraction"] == 0
-        before = np.asarray(folded.stored.warp.record.field_mm)
-        after = np.asarray(unfolded.stored.warp.record.field_mm)
+        folded = space.registration(displacement_field=field)
+        unfolded = space.registration(displacement_field=field, unfold=True)
+        assert unfolded.warp.record.diagnostics["fold_fraction"] == 0
+        before = np.asarray(folded.warp.record.field_mm)
+        after = np.asarray(unfolded.warp.record.field_mm)
         rows, cols = before.shape[:2]
         far = (slice(int(rows * 0.3), int(rows * 0.55)), slice(int(cols * 0.68), int(cols * 0.88)))
         assert np.abs(before[far]).max() > 0.02
@@ -181,7 +185,9 @@ def test_unfold_leaves_the_field_far_from_a_fold_as_it_was() -> None:
 
 def test_deformation_from_unfolds_a_map_of_ones_own_only_around_its_folds() -> None:
     with slab_job(positions=POSITIONS) as job:
-        assert job.write([job.section(SECTION).fixed_space(size=32).proposal(affine=np.eye(3))]).ok
+        assert job.write(
+            [job.section(SECTION).fixed_space(size=32).registration(affine=np.eye(3))]
+        ).ok
         section = job.section(SECTION)
         width, height = section.fixed_size
         xs, ys = np.meshgrid(np.arange(width, dtype=np.float64), np.arange(height))
@@ -192,10 +198,10 @@ def test_deformation_from_unfolds_a_map_of_ones_own_only_around_its_folds() -> N
         native[..., 1] += bump
         folded = section.deformation_from(native)
         unfolded = section.deformation_from(native, unfold=True)
-        assert folded.stored.warp.record.diagnostics["fold_fraction"] > 0
-        assert unfolded.stored.warp.record.diagnostics["fold_fraction"] == 0
-        before = np.asarray(folded.stored.warp.record.field_mm)
-        after = np.asarray(unfolded.stored.warp.record.field_mm)
+        assert folded.warp.record.diagnostics["fold_fraction"] > 0
+        assert unfolded.warp.record.diagnostics["fold_fraction"] == 0
+        before = np.asarray(folded.warp.record.field_mm)
+        after = np.asarray(unfolded.warp.record.field_mm)
         far = (
             slice(int(height * 0.4), int(height * 0.6)),
             slice(int(width * 0.7), int(width * 0.9)),

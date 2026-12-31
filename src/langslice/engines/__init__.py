@@ -3,7 +3,8 @@
 :func:`register` runs registration in five stages (:mod:`.registration`) over sections and
 candidate planes: the fixed image (``section.image(name)``), the moving image
 (``job.atlas.reslice(plane, image=...)``), optional preprocessing, the method's
-``register(fixed, moving, ...)``, and the proposal (``section.proposal_from(result, plane)``).
+``register(fixed, moving, ...)``, and the registration it gives the section
+(``section.registration_from(result, plane)``).
 Nothing is preprocessed unless asked: :class:`StainPreprocessing` and
 :class:`StalignPreprocessing` chain the single steps (:mod:`.stain`).
 
@@ -19,12 +20,12 @@ A method is any object with ``register``. LangSlice's own:
   stack of sections.
 
 :func:`planes_near` makes candidate planes about each section's own and
-:func:`matched_fraction` scores proposals at them: a plane search with any method.
+:func:`matched_fraction` scores registrations at them: a plane search with any method.
 :func:`estimate` says what a :func:`register` call would cost before it runs (a short trial of
 the method); :func:`register` says it before every call and refuses one estimated at more than
 an hour unless it runs inside :func:`allow_long_fits`.
 
-The other engines are one call each, proposals back, nothing written: :func:`spomialign`,
+The other engines are one call each, registrations back, nothing written: :func:`spomialign`,
 :func:`stalign`, :func:`stalign_3d`, :func:`stalign_plane`, :func:`emlddmm`,
 :func:`emlddmm_plane` and :func:`deepslice`; :func:`spomialign_matches` is SPOmiAlign's
 matching alone, matches back for any fit. :mod:`.stackfit` holds torch pieces for fitting a
@@ -66,8 +67,7 @@ from langslice.engines.stain import (
 )
 from langslice.engines.stalign_fit.api import stalign, stalign_3d, stalign_plane
 from langslice.engines.stalign_fit.mixture import StalignMixture
-from langslice.job.proposal import Proposal
-from langslice.job.proposals import Proposals
+from langslice.job.registration import Registration, Registrations
 
 __all__ = [
     "ElastixAffineRegistration",
@@ -77,8 +77,8 @@ __all__ = [
     "FireantsSyNRegistration",
     "FitEstimate",
     "LDDMMRegistration",
-    "Proposal",
-    "Proposals",
+    "Registration",
+    "Registrations",
     "RegistrationInputs",
     "RegistrationResult",
     "SlicePlane",

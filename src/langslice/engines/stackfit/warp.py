@@ -17,7 +17,7 @@ import torch
 import torch.nn.functional as F
 
 from langslice.core.geometry.image import Image
-from langslice.job.proposal import Proposal
+from langslice.job.registration import Registration
 from langslice.job.section import Section
 
 
@@ -53,20 +53,20 @@ class WarpField(torch.nn.Module):
         return across.square().mean(dim=(1, 2, 3)) + down.square().mean(dim=(1, 2, 3)) + bend
 
 
-def warp_proposals(
+def warp_registrations(
     sections: Sequence[Section],
     rasters: Sequence[Image],
     native: torch.Tensor,
     *,
     note: str = "stack warp",
-) -> list[Proposal]:
-    """Each section's deformation proposal: *native* ``(n, H, W, 2)`` (the
+) -> list[Registration]:
+    """Each section's deformation registration: *native* ``(n, H, W, 2)`` (the
     padded stack grid, native atlas pixels) cut to the section's raster and
-    proposed from that raster's pixels. The sections hold the placement the
+    made from that raster's pixels. The sections hold the placement the
     warp was fitted on (write the placement first).
     """
     held = native.detach().cpu().numpy().astype(np.float64)
-    made: list[Proposal] = []
+    made: list[Registration] = []
     for section, raster, values in zip(sections, rasters, held, strict=True):
         h, w = int(raster.array.shape[0]), int(raster.array.shape[1])
         made.append(section.deformation_from(values[:h, :w], from_grid=raster, note=note))
