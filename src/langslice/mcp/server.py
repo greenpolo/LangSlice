@@ -24,7 +24,6 @@ from typing import Annotated, Any, BinaryIO
 import anyio
 from anyio import to_thread
 from mcp.server.lowlevel.server import NotificationOptions, Server
-from mcp.server.models import InitializationOptions
 from mcp.server.stdio import stdio_server
 from mcp.types import ContentBlock, ImageContent, TextContent, Tool, ToolAnnotations
 from pydantic import BaseModel, BeforeValidator, ConfigDict, JsonValue, ValidationError
@@ -172,9 +171,6 @@ class Session:
     handle: JobHandle
     pages: list[list[ContentBlock]] = field(default_factory=list[list[ContentBlock]])
 
-    def close(self) -> None:
-        self.handle.close()
-
 
 def open_folder(path: str, atlas_loader: Callable[[str], Any] | None) -> Session:
     """The brain of the folder the host names, an image folder or its job folder, capped at
@@ -268,31 +264,27 @@ def _angles(angles: Angles) -> dict[str, JsonValue]:
 def agent_row(row: StatusRow) -> dict[str, JsonValue]:
     """A status row as the agent reads it: what is not a default, each transform and
     deformation by kind only (the overlay shows whether it sits right)."""
-    out: dict[str, JsonValue] = {"id": row["id"], "position_mm": row["position_mm"]}
-    if row["position_source"] != "written":
-        out["position_source"] = row["position_source"]
-    if row["delta_to_next_mm"] is not None:
-        out["delta_to_next_mm"] = row["delta_to_next_mm"]
-    if row["flip"]:
-        out["flip"] = True
-    if row["rotation_deg"]:
-        out["rotation_deg"] = row["rotation_deg"]
-    if row["cutting_angles_deg"] is not None:
-        out["cutting_angles_deg"] = _angles(row["cutting_angles_deg"])
-    if row["damaged_regions"]:
-        out["damaged_regions"] = list(row["damaged_regions"])
-    elif row["damaged"]:
-        out["damaged"] = True
-    if row["damage_by_user"]:
-        out["damage_by_user"] = True
-    transform, deformation = row["transform"], row["deformation"]
-    if transform is not None and transform.get("kind"):
-        out["transform"] = transform.get("kind")
-    if deformation is not None:
-        out["deformation"] = deformation["method"]
-    if row["landmarks"] is not None:
-        out["landmarks"] = {"total": row["landmarks"]["total"], "stale": row["landmarks"]["stale"]}
-    return out
+    angles, transform = row["cutting_angles_deg"], row["transform"]
+    deformation, landmarks = row["deformation"], row["landmarks"]
+    regions = list(row["damaged_regions"])
+    shown: dict[str, JsonValue] = {
+        "id": row["id"],
+        "position_mm": row["position_mm"],
+        "position_source": None if row["position_source"] == "written" else row["position_source"],
+        "delta_to_next_mm": row["delta_to_next_mm"],
+        "flip": row["flip"] or None,
+        "rotation_deg": row["rotation_deg"] or None,
+        "cutting_angles_deg": None if angles is None else _angles(angles),
+        "damaged_regions": regions or None,
+        "damaged": (row["damaged"] and not regions) or None,
+        "damage_by_user": row["damage_by_user"] or None,
+        "transform": None if transform is None else transform.get("kind") or None,
+        "deformation": None if deformation is None else deformation["method"],
+        "landmarks": None
+        if landmarks is None
+        else {"total": landmarks["total"], "stale": landmarks["stale"]},
+    }
+    return {key: value for key, value in shown.items() if value is not None}
 
 
 def status_body(handle: JobHandle, reply: StatusReply) -> dict[str, JsonValue]:
@@ -482,14 +474,11 @@ class Door:
         name = next(key for key, held in self.brains.held.items() if held is session)
         with tool_call(session.handle.job, "mcp", "start_job", [], {"image_folder": image_folder}):
             pages = len(await self._pages(session))
-        others = len(self.brains.held) - 1
+        open_count = len(self.brains.held)
         shown = "page 1" if pages == 1 else f"pages 1 to {pages}"
-        naming = f'brain="{name}", ' if others else ""
-        held = (
-            f' {others + 1} brains are open: pass brain="{name}" to every tool for this one.'
-            if others
-            else ""
-        )
+        naming = f'brain="{name}", ' if open_count > 1 else ""
+        held = f' {open_count} brains are open: pass brain="{name}" to every tool for this one.'
+        held = held if open_count > 1 else ""
         count = len(session.handle.job.state.slices)
         text = (
             f"Brain {name} opened: {session.handle.job.folder}. {count} sections. The opening is "
@@ -537,18 +526,7 @@ def serve(folder: str | None = None, harness: str = "") -> None:
     wire = os.fdopen(os.dup(sys.stdout.fileno()), "wb", buffering=0)
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     with redirect_stdout(sys.stderr), protocol_input() as host_input:
-        sessions: dict[str, Session] = {}
-        door = build_server(folder, sessions=sessions, harness=harness)
-        try:
-            anyio.run(_run_stdio, door.server, wire, host_input)
-        finally:
-            for session in sessions.values():
-                session.close()
-
-
-def initialization_options(server: Server[Any, Any]) -> InitializationOptions:
-    """What the server tells the host when it connects, with ``tools.listChanged`` advertised."""
-    return server.create_initialization_options(NotificationOptions(tools_changed=True))
+        anyio.run(_run_stdio, build_server(folder, harness=harness).server, wire, host_input)
 
 
 async def _run_stdio(server: Server[Any, Any], wire: FileIO, host_input: BinaryIO) -> None:
@@ -556,4 +534,5 @@ async def _run_stdio(server: Server[Any, Any], wire: FileIO, host_input: BinaryI
     out = anyio.wrap_file(text)
     source = anyio.wrap_file(TextIOWrapper(host_input, encoding="utf-8", errors="replace"))
     async with stdio_server(stdin=source, stdout=out) as (read_stream, write_stream):
-        await server.run(read_stream, write_stream, initialization_options(server))
+        options = server.create_initialization_options(NotificationOptions(tools_changed=True))
+        await server.run(read_stream, write_stream, options)

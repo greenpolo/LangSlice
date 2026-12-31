@@ -95,4 +95,4 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
             assert len(again.status().rows) == len(POSITIONS)
         assert state_json(folder)["submitted"] is True
     finally:
-        next(iter(sessions.values())).close()
+        next(iter(sessions.values())).handle.close()

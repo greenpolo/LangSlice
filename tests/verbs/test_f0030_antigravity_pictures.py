@@ -22,18 +22,14 @@ def pictures_of(client: str, images: Path, arguments: dict[str, Any]) -> tuple[l
     sessions: dict[str, Session] = {}
     server = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     server.client = client
-    try:
-        blocks = anyio.run(
-            server.call_tool, "look", {"mode": "section", "sections": list(POSITIONS), **arguments}
-        )
-        blocks = list(blocks[0] if isinstance(blocks, tuple) else blocks)
-        status = anyio.run(server.call_tool, "status", {})
-        status = list(status[0] if isinstance(status, tuple) else status)
-        texts = " ".join(b.text for b in blocks + status if isinstance(b, TextContent))
-        return [b for b in blocks if isinstance(b, ImageContent)], texts
-    finally:
-        for held in sessions.values():
-            held.close()
+    blocks = anyio.run(
+        server.call_tool, "look", {"mode": "section", "sections": list(POSITIONS), **arguments}
+    )
+    blocks = list(blocks[0] if isinstance(blocks, tuple) else blocks)
+    status = anyio.run(server.call_tool, "status", {})
+    status = list(status[0] if isinstance(status, tuple) else status)
+    texts = " ".join(b.text for b in blocks + status if isinstance(b, TextContent))
+    return [b for b in blocks if isinstance(b, ImageContent)], texts
 
 
 def edges(images: Path) -> list[int | None]:
