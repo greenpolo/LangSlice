@@ -13,7 +13,13 @@ from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusedError
 from langslice.core.sections import images as images_
 from langslice.core.sections.channels import channel_colors, colour_page, colour_words
-from langslice.core.sections.images import PREPROCESSED, SectionLook
+from langslice.core.sections.images import (
+    PREPROCESSED,
+    Channels,
+    FileColours,
+    OneImage,
+    SectionLook,
+)
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
 
@@ -145,16 +151,15 @@ class Look:
         return wanted, ""
 
     def section_look(self, ws: Workspace, record: SectionRecord) -> SectionLook:
-        """What of *record* is drawn: ``preprocessed`` (None), another image, raw channels, or
-        the file's own colours when those channels are a colour page's red, green and blue."""
+        """What of *record* is drawn: one section image (``preprocessed`` by default), raw
+        channels, or the file's own colours when those channels are a colour page's red, green
+        and blue."""
         names, image = self.shown_images(ws, record)
         if names and colour_page(ws, record.id, names):
-            return {"file": True}
+            return FileColours()
         if names:
-            return {"overlay": list(names)}
-        if image and image != PREPROCESSED:
-            return {"image": image}
-        return None
+            return Channels(tuple(names))
+        return OneImage(image or PREPROCESSED)
 
     def section_tag(self, ws: Workspace, record: SectionRecord) -> str:
         """Caption fragment naming what of the section is shown."""

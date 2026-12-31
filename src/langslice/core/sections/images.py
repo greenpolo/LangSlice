@@ -30,7 +30,29 @@ MADE: Literal["made"] = "made"
 ImageKind = Literal["raw", "made"]
 IMAGE_CACHE_BASE = 64
 
-SectionLook = dict[str, Any] | None
+
+@dataclass(frozen=True)
+class OneImage:
+    """One section image alone, in gray: a raw channel, ``preprocessed`` or an older folder's
+    made image."""
+
+    name: str = PREPROCESSED
+
+
+@dataclass(frozen=True)
+class Channels:
+    """Raw channels drawn together, each in its own colour."""
+
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FileColours:
+    """The file in its own colours: a colour file's red, green and blue, unstretched."""
+
+
+SectionLook = OneImage | Channels | FileColours
+PREPROCESSED_LOOK = OneImage()
 
 OPENING_SOURCE: dict[str, Any] = {"opening": "plain"}
 """The ``source`` of the computed ``preprocessed`` image."""
@@ -250,6 +272,10 @@ __all__ = [
     "RAW",
     "ImageKind",
     "ImageView",
+    "PREPROCESSED_LOOK",
+    "Channels",
+    "FileColours",
+    "OneImage",
     "SectionLook",
     "digest_of",
     "entry_of",

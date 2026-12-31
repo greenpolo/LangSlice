@@ -9,7 +9,13 @@ from PIL import Image
 
 from langslice.core.pictures.options import MAX_OVERLAY_CHANNELS
 from langslice.core.sections.channels import colour_page
-from langslice.core.sections.images import raw_names
+from langslice.core.sections.images import (
+    Channels,
+    FileColours,
+    OneImage,
+    SectionLook,
+    raw_names,
+)
 from langslice.core.sections.renders import render_slice
 
 if TYPE_CHECKING:
@@ -88,11 +94,11 @@ def render_channels(
 ) -> Image.Image:
     """The section alone, oriented, at *edge*: raw channels in their colours, one in grey, a
     colour file's red, green and blue as the file's own colours."""
-    look: dict[str, object] = {"overlay": list(channels)}
+    look: SectionLook = Channels(channels)
     if len(channels) == 1:
-        look = {"image": channels[0]}
+        look = OneImage(channels[0])
     elif colour_page(opened.workspace, section.id, channels):
-        look = {"file": True}
+        look = FileColours()
     return render_slice(opened.workspace, section, long_edge=edge, look=look)
 
 

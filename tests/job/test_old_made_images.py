@@ -11,7 +11,8 @@ from PIL import Image
 
 import langslice
 from langslice.core.sections import images
-from langslice.core.sections.renders import drawn_look, render_slice
+from langslice.core.sections.images import OneImage
+from langslice.core.sections.renders import look_token, render_slice
 from langslice.core.stack.images import ImageRef
 from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
@@ -62,10 +63,9 @@ def test_a_folder_holding_made_images_opens_and_reads_them_only_as_files() -> No
             assert "density" not in section.image_names
             with refused("density"):
                 section.image("density")
-            look = drawn_look(kept, {"image": "density"})
-            assert look == {"image": "density", "digest": entry.digest}
+            assert look_token(kept, OneImage("density")).endswith(entry.digest)
             drawn = render_slice(
-                opened.workspace, kept, long_edge=max(plane.shape), look={"image": "density"}
+                opened.workspace, kept, long_edge=max(plane.shape), look=OneImage("density")
             )
             gray = np.asarray(drawn.convert("L"), dtype=np.int16)
             assert abs(int(gray.mean()) - int(255 - plane.mean())) <= 2

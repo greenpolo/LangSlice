@@ -282,7 +282,7 @@ def _section_picture(
         )
     working = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     working_um, source = calibrate(state, ws, record, working)
-    base_um = framed_um_per_px(ws, record, working_um, long_edge=long_edge, look=look_)
+    base_um = framed_um_per_px(ws, record, working_um, long_edge=long_edge)
     if request.zoom and not enlarged and max(picture.size) < long_edge:
         factor = min(long_edge / max(picture.size), ATLAS_UPSAMPLE)
         if factor > 1.05:

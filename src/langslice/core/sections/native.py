@@ -18,6 +18,9 @@ from langslice.core.pictures.frame import Frame, Rendered, section_view
 from langslice.core.sections.images import (
     OPENING_SOURCE,
     PREPROCESSED,
+    Channels,
+    FileColours,
+    OneImage,
     SectionLook,
     colour_file,
     entry_of,
@@ -222,8 +225,8 @@ class ChannelLook:
 
 def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> ChannelLook | None:
     """*look* of *record* as a :class:`ChannelLook`: a raw channel, raw channels in their colours,
-    the file's own colours or the opening ``preprocessed`` image; None for a made image, which
-    exists at the working copy's size only."""
+    the file's own colours or the computed ``preprocessed`` image; None for an older folder's
+    made image, which exists at the working copy's size only."""
     from langslice.core.sections.channels import auto_limits, channel_colors
 
     names = [str(name) for name in ws.channel_names(record.id)]
@@ -232,33 +235,30 @@ def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> Cha
     high = np.full(count, 255.0, dtype=np.float32)
     colour = np.zeros((count, 3), dtype=np.float32)
     coloured = colour_file(ws, record.id)
-    if look is not None and look.get("file"):
-        if coloured:
-            colour[...] = np.eye(3) * 255.0
-        else:
-            colour[0] = 255.0
-        return ChannelLook(low, high, colour)
-    if look is not None and "overlay" in look:
-        shown = [str(name) for name in look["overlay"]]
-        planes = [raw_plane(ws, record.id, name).astype(np.float32) for name in shown]
-        for (name, _word, rgb), (lo, hi) in zip(
-            channel_colors(shown), auto_limits(planes), strict=True
-        ):
-            index = names.index(name)
-            low[index], high[index] = lo, hi if hi > lo else lo + 1.0
-            colour[index] += np.asarray(rgb, dtype=np.float32)
-        return ChannelLook(low, high, colour)
-    name = PREPROCESSED if look is None else str(look.get("image"))
-    if name in names:
-        colour[names.index(name)] = 255.0
-        return ChannelLook(low, high, colour)
-    entry = entry_of(record, name)
-    if name != PREPROCESSED or (entry is not None and dict(entry.source) != OPENING_SOURCE):
-        return None
-    if coloured:
-        colour[...] = np.asarray(LUMINANCE, dtype=np.float32)[:, None] * 255.0
-    else:
-        colour[0] = 255.0
+    match look:
+        case FileColours():
+            if coloured:
+                colour[...] = np.eye(3) * 255.0
+            else:
+                colour[0] = 255.0
+        case Channels(names=shown):
+            planes = [raw_plane(ws, record.id, name).astype(np.float32) for name in shown]
+            for (name, _word, rgb), (lo, hi) in zip(
+                channel_colors(shown), auto_limits(planes), strict=True
+            ):
+                index = names.index(name)
+                low[index], high[index] = lo, hi if hi > lo else lo + 1.0
+                colour[index] += np.asarray(rgb, dtype=np.float32)
+        case OneImage(name=name) if name in names:
+            colour[names.index(name)] = 255.0
+        case OneImage(name=name):
+            entry = entry_of(record, name)
+            if name != PREPROCESSED or (entry is not None and dict(entry.source) != OPENING_SOURCE):
+                return None
+            if coloured:
+                colour[...] = np.asarray(LUMINANCE, dtype=np.float32)[:, None] * 255.0
+            else:
+                colour[0] = 255.0
     return ChannelLook(low, high, colour)
 
 

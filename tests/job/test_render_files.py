@@ -25,7 +25,6 @@ def test_a_new_workspace_reads_the_kept_render_and_a_changed_image_is_drawn_agai
         kept = sorted((Path(job.folder) / KEPT_FILES.folder).glob("*.png"))
         assert kept
         workspace.render_cache.clear()
-        workspace.render_scale.clear()
         workspace.channel_cache.clear()
         workspace.image_cache.clear()
         with mock.patch.object(Workspace, "section_channels", side_effect=AssertionError):

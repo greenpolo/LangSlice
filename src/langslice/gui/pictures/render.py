@@ -543,8 +543,6 @@ def _trim(workspace: Workspace) -> None:
         del workspace.image_cache[plane]
     for render in _oldest(workspace.render_cache, KEPT_RENDERS):
         del workspace.render_cache[render]
-    for render in _oldest(workspace.render_scale, KEPT_RENDERS):
-        del workspace.render_scale[render]
 
 
 def _oldest(cache: Mapping[_K, object], keep: int) -> list[_K]:

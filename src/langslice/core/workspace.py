@@ -96,9 +96,6 @@ class Workspace:
     render_cache: dict[tuple[str, bool, int, int, str], Image.Image] = field(
         default_factory=dict, repr=False
     )
-    render_scale: dict[tuple[str, bool, int, int, str], float] = field(
-        default_factory=dict, repr=False
-    )
     channel_cache: OrderedDict[str, tuple[tuple[str, ...], list[Any]]] = field(
         default_factory=OrderedDict, repr=False
     )
