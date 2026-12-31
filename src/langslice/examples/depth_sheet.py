@@ -1,11 +1,8 @@
-"""One section's image beside the atlas at several depths, all at one scale, saved as a picture.
-
-``python -m langslice.examples.depth_sheet JOB SECTION [--depths 6.1 6.3] [--step-mm 0.2]
-[--count 3] [--image template] [--um 20]`` prints the picture's path. Without ``--depths`` the
-planes are the section's position and ``--count`` steps of ``--step-mm`` either side, all at
-the section's cutting angles (``--pitch`` and ``--yaw`` change them). Each atlas plane and the
-section are drawn at ``--um`` micrometres a pixel, so their sizes compare directly.
-"""
+"""One section's image beside the atlas at several depths, all at ``--um`` micrometres a pixel
+so sizes compare, saved as a picture: ``python -m langslice.examples.depth_sheet JOB SECTION
+[--depths 6.1 6.3] [--image template]`` prints its path. Without ``--depths`` the planes are the
+section's position and three 0.2 mm steps either side, at the section's cutting angles unless
+``--pitch`` or ``--yaw`` is given."""
 
 from __future__ import annotations
 
@@ -35,8 +32,7 @@ def grey(values: ArrayLike) -> np.ndarray:
 
 
 def at_scale(values: ArrayLike, um_per_px: float, um: float, label: str) -> Image.Image:
-    """*values* (one pixel *um_per_px* micrometres) as a picture at *um* micrometres a pixel,
-    *label* written in its corner."""
+    """*values* (*um_per_px* micrometres a pixel) drawn at *um* a pixel, *label* in a corner."""
     picture = Image.fromarray(grey(values))
     width = max(1, round(picture.width * um_per_px / um))
     height = max(1, round(picture.height * um_per_px / um))
@@ -54,8 +50,8 @@ def depth_sheet(
     image: str = "template",
     um: float = 20.0,
 ) -> Picture:
-    """Section *name* beside atlas image *image* at *depths_mm* (at *angles*, the section's
-    own when None), one row, saved; the saved picture is returned."""
+    """Section *name* beside atlas image *image* at *depths_mm* (at *angles*, the section's own
+    when None) in one row; the saved picture."""
     section = job.section(name)
     plane = section.slice_plane
     pitch, yaw = (plane.pitch_deg, plane.yaw_deg) if angles is None else angles
@@ -84,13 +80,11 @@ def depth_sheet(
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Parse the command line and print the saved picture's path."""
+    """Print the saved picture's path."""
     parser = argparse.ArgumentParser(description="A section beside the atlas at several depths.")
     parser.add_argument("job", help="the job folder")
     parser.add_argument("section", help="the section's filename")
     parser.add_argument("--depths", nargs="*", type=float, default=[])
-    parser.add_argument("--step-mm", type=float, default=0.2)
-    parser.add_argument("--count", type=int, default=3)
     parser.add_argument("--pitch", type=float, default=None)
     parser.add_argument("--yaw", type=float, default=None)
     parser.add_argument("--image", default="template")
@@ -98,16 +92,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     job = langslice.open_job(args.job)
     plane = job.section(args.section).slice_plane
-    depths = args.depths or [
-        plane.position_mm + step * args.step_mm for step in range(-args.count, args.count + 1)
-    ]
-    angles = None
-    if args.pitch is not None or args.yaw is not None:
-        angles = (
-            plane.pitch_deg if args.pitch is None else args.pitch,
-            plane.yaw_deg if args.yaw is None else args.yaw,
-        )
-    picture = depth_sheet(job, args.section, depths, angles=angles, image=args.image, um=args.um)
+    depths = args.depths or [plane.position_mm + step * 0.2 for step in range(-3, 4)]
+    pitch = plane.pitch_deg if args.pitch is None else args.pitch
+    yaw = plane.yaw_deg if args.yaw is None else args.yaw
+    picture = depth_sheet(
+        job, args.section, depths, angles=(pitch, yaw), image=args.image, um=args.um
+    )
     sys.stdout.write(f"{picture.path}\n")
 
 
