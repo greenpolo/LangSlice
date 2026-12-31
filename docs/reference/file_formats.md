@@ -356,7 +356,7 @@ reads. Opening a job deletes nothing. It holds:
 | `coordinateTransformations/inverse_field/s0` | `fields` `section_grid` only. The same for the inverse, on the placed-atlas grid: placed point `q` corresponds to section point `q + inverse_field(q)`; absent when the record has none. Past the grid's edge, where it does not reach, pictures find a placed point's section point by inverting the forward field, so tissue the warp moves beyond the linear placement is drawn |
 | `coordinateTransformations/step_field/s0`, `.../step_inverse_field/s0` | `fields` `engine_grid` only. float32 `(2, rows, cols)`: the engine's own forward and inverse fields of this step, `(dy, dx)` in mm on its working grid (`engine.working_grid`), as it produced them |
 | `warped_labels/s0` | uint32 `(rows, cols)`: the leaf atlas ids under the composed warp |
-| `footprint/s0` | bool `(rows, cols)`: the placed atlas footprint |
+| `footprint/s0` | bool `(rows, cols)`: the section pixels the composed warp carries into the annotated atlas, less those it carries into the section's marked damage; the record's displacement and fold numbers and its flags are measured over it |
 | `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own mixture weights left out; absent otherwise |
 | `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own mixture weights (P(match)) on the fixed image grid; absent when the engine estimated none |
 

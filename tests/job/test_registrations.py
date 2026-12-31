@@ -56,7 +56,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert result.ok and [row["status"] for row in result.rows] == ["ok"] * 3
         assert [row["id"] for row in result.rows] == [FIRST, SECOND, THIRD]
         assert set(result.written) == {FIRST, SECOND, THIRD}
-        assert result.rows[0]["displacement_mm"] == bent.summary["displacement_mm"]
+        assert "flagged" not in result.rows[0]
         assert result.rows[2]["position_mm"] == 0.23
         assert job.section(THIRD).position_mm == 0.23
         assert job.section(FIRST).deformation is not None

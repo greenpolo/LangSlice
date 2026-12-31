@@ -318,7 +318,7 @@ registration = section.deformation_from(native_xy, note="SimpleITK B-spline, MI"
 print(registration.summary)                              # displacement, fold fraction, flags
 print(job.pictures.show(registration.picture())[0].path) # look before writing
 done = job.write([registration])
-print(done.reply())                                                     # rows: ok with the warp's numbers, or why not
+print(done.reply())                                                     # rows: ok (flagged: its flags, if any), or why not
 job.look(mode="overlay", sections=[sid])                                # the written result, numbered
 ```
 
@@ -998,10 +998,12 @@ job.write(model.registrations(), angles=model.angles)
   begins and ends along the slicing axis at those angles (`"HF:left"` counts
   one side); `section.coverage(regions, tissue=)` how much of each region's
   footprint on the section lies on the tissue you give; `SectionMask.pieces(section)` the tissue's
-  separate pieces and `section.pieces_deformation([(piece, map), ...],
-  power=2, soften_px=1)` one deformation that carries each piece by its own
-  map (a 2x3 matrix or an `(H, W, 2)` map), blended between pieces by
-  inverse distance to that power.
+  separate pieces and `section.pieces_deformation([(piece, map), ...])` one
+  deformation that carries each piece by its own map (a 2x3 matrix or an
+  `(H, W, 2)` map) and the ground between by a log-Euclidean polyaffine flow
+  of the pieces' affines, which never folds and whose inverse is the flow run
+  backwards; DISPLACEMENT_OUTSIZED counts only what the maps add to the
+  pieces' affines.
 
 Run the loop inside `with langslice.gpu_turn(device):` to take a
 slot of the machine's GPU queue. A slot is one fit's 2 GB and the 1.5 GB a

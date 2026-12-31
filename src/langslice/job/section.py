@@ -828,18 +828,17 @@ class Section:
         self,
         moves: Sequence[tuple[Any, Any]],
         *,
-        power: float = 2.0,
-        soften_px: float = 1.0,
         note: str = "",
     ) -> Registration:
         """A deformation carrying each tissue piece by its own map, the ground
-        between blended (:func:`langslice.job.masks.pieces_deformation`):
+        between carried by a flow that never folds
+        (:func:`langslice.job.masks.pieces_deformation`):
         *moves* pairs each piece (``SectionMask.pieces(section, tissue)`` or a
         fixed image grid array) with its fixed image grid to native map (a 2x3 matrix or an
         ``(H, W, 2)`` map). A registration, not written."""
         from langslice.job.masks import pieces_deformation
 
-        return pieces_deformation(self, list(moves), power=power, soften_px=soften_px, note=note)
+        return pieces_deformation(self, list(moves), note=note)
 
     def region_at(
         self,

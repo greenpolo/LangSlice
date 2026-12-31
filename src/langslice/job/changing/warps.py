@@ -14,7 +14,7 @@ import numpy as np
 
 from langslice.core.geometry.linear_placement import digest
 from langslice.core.jsonable import JsonObject
-from langslice.core.maps.section_maps import section_frame
+from langslice.core.maps.section_maps import SectionFrame, section_frame
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack import record_store
 from langslice.job.refusal import PUT_BACK, named_section, unknown_sections
@@ -77,6 +77,8 @@ def warp_from_map(
     engine_version: str = "",
     position_mm: float | None = None,
     angles: tuple[float, float] | None = None,
+    inverse_xy: Any = None,
+    initial_xy: Any = None,
 ) -> MappedWarp:
     """The section's deformation from a full map made elsewhere, not written.
 
@@ -95,6 +97,14 @@ def warp_from_map(
     *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the map is on that candidate plane
     (:func:`trial_placement`, *start* ``linear`` only) and is written only once the section is
     at that plane.
+
+    *inverse_xy* is the map's inverse when the method that made it has one, an ``(H, W, 2)``
+    array of fixed image grid points: for each pixel centre, the point the map carries to the
+    native atlas pixel the linear placement puts at that centre; without it LangSlice inverts the
+    map itself. *initial_xy* (a map like *native_xy*) is what the map was built on: the record's
+    DISPLACEMENT_OUTSIZED counts only what *native_xy* adds to it; with *start* ``current`` and
+    no *initial_xy* it counts what the map adds to the section's deformation. The record's
+    flags leave out the section's marked damage (:func:`damage_on_plane`).
 
     Refused (nothing built): ``NOT_FOUND``; ``PRECONDITION`` (no position or usable transform,
     or ``current`` on a section that holds no deformation); ``BAD_ARGUMENT`` (a map not a finite
@@ -138,6 +148,15 @@ def warp_from_map(
     stored_weights = checked_weights(record.id, weights, frame.fixed_size)
     linear = record_store.linear_key(state, record)
     array = np.ascontiguousarray(array, dtype=np.float64)
+    inverse = None
+    if inverse_xy is not None:
+        inverse = checked_map(record.id, inverse_xy, frame.fixed_size, "the inverse")
+    base_field_mm = None
+    if initial_xy is not None:
+        initial = checked_map(record.id, initial_xy, frame.fixed_size, "the initial map")
+        base_field_mm = record_store.residual_mm(frame, initial)
+    elif previous is not None and previous.field_mm.shape == array.shape:
+        base_field_mm = np.asarray(previous.field_mm, dtype=np.float32)
     key = digest(
         {
             "method": method,
@@ -165,6 +184,9 @@ def warp_from_map(
         },
         native_parameters=dict(engine_settings or {}),
         engine_version=str(engine_version),
+        inverse_xy=inverse,
+        base_field_mm=base_field_mm,
+        damage=damage_on_plane(state, workspace, record, frame),
     )
     outcome.weights = stored_weights
     if previous is not None:
@@ -186,28 +208,56 @@ def warp_from_map(
     )
 
 
-def checked_map(section_id: str, native_xy: object, size: tuple[int, int]) -> np.ndarray:
+def checked_map(
+    section_id: str, native_xy: object, size: tuple[int, int], what: str = "the map"
+) -> np.ndarray:
     """The map as an array; ``BAD_ARGUMENT`` unless finite floats of the grid's ``(H, W, 2)``."""
     width, height = size
     array = np.asarray(native_xy)
     if not np.issubdtype(array.dtype, np.floating):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            message=f"{section_id}: the map is a float array, not {array.dtype}.",
+            message=f"{section_id}: {what} is a float array, not {array.dtype}.",
         )
     if array.shape != (height, width, 2):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            message=f"{section_id}: the map is (H, W, 2) = "
+            message=f"{section_id}: {what} is (H, W, 2) = "
             f"({height}, {width}, 2) on the fixed image grid; got {array.shape}.",
             expected_shape=[height, width, 2],
         )
     if not np.isfinite(array).all():
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            message=f"{section_id}: the map has values that are not finite.",
+            message=f"{section_id}: {what} has values that are not finite.",
         )
     return array
+
+
+def damage_on_plane(
+    state: Stack, workspace: Workspace, record: SectionRecord, frame: SectionFrame
+) -> np.ndarray | None:
+    """The section's marked damage (``mark_damage``: its regions, their sides applied as
+    :meth:`~langslice.job.masks.AtlasMask.damage` reads them) on the native atlas plane of
+    *frame*, bool; None while nothing is marked."""
+    from langslice.core.atlas.regions import RegionSet
+    from langslice.core.atlas.sampling import ANNOTATION
+    from langslice.core.geometry.affine import IDENTITY_PARAMS
+    from langslice.core.sections.damage import exclusions
+    from langslice.core.stack.affine import StoredAffine
+
+    _, marked = exclusions(record)
+    if not marked:
+        return None
+    lost = RegionSet.of(workspace.atlas, marked)
+    unturned = record.model_copy(
+        update={"transform": StoredAffine(params=IDENTITY_PARAMS), "deformation": None}
+    )
+    identity = section_frame(state, workspace, unturned)
+    planes = frame.placement.on(workspace.atlas)
+    labels = np.asarray(planes.sample(ANNOTATION, order=0)).reshape(planes.grid_shape)
+    to_fit = identity.placement.plane_to_pixels(identity.spacing_mm)
+    return np.asarray(lost.mask(labels, lost.sides_on(planes, to_fit)), dtype=bool)
 
 
 def checked_weights(section_id: str, weights: object, size: tuple[int, int]) -> np.ndarray | None:

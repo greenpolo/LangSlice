@@ -45,8 +45,11 @@ class FlagLimits:
     """Where a fit's report raises a flag, for the adult mouse brain (areas and lengths scale
     with the atlas's brain size): a region placed over less than *min_region_area_mm2* raises
     none; FOLDS above *fold_fraction* of the footprint folded; DISPLACEMENT_OUTSIZED when the
-    largest displacement passes *outsized_max_fraction* of the tissue's extent or the median
-    passes *outsized_median_mm*. Rough biological defaults, reported and never enforced."""
+    median displacement passes *outsized_median_mm*, or the largest passes
+    *outsized_max_fraction* of the tissue's extent, never less than the median's limit (on a
+    section under 6 mm across a tenth of it is below the median's limit, which an ordinary
+    warp's largest displacement passes). Rough biological defaults, reported and never
+    enforced."""
 
     min_region_area_mm2: float = 0.02
     fold_fraction: float = 0.001
@@ -142,8 +145,8 @@ def displacement_report(
     )
     largest = float(magnitude.max()) if magnitude.size else 0.0
     median = float(np.median(magnitude)) if magnitude.size else 0.0
-    max_limit = FLAG_LIMITS.outsized_max_fraction * extent_mm
     median_limit = FLAG_LIMITS.outsized_median_mm * brain_scale
+    max_limit = max(FLAG_LIMITS.outsized_max_fraction * extent_mm, median_limit)
     return {
         "max_mm": largest,
         "median_mm": median,
@@ -152,18 +155,6 @@ def displacement_report(
         "median_limit_mm": median_limit,
         "outsized": bool(magnitude.size) and (largest > max_limit or median > median_limit),
     }
-
-
-LANDMARK_ENGINE = "landmark_triangulation"
-
-
-def landmark_base_field(record: DeformableRecord | None) -> np.ndarray | None:
-    """The field of the latest landmark application in *record*'s chain (itself included)."""
-    while record is not None:
-        if record.engine.get("name") == LANDMARK_ENGINE:
-            return record.field_mm
-        record = record.parent
-    return None
 
 
 def diagnose(
@@ -182,10 +173,10 @@ def diagnose(
     """Per-region area ratios from the Jacobian, fold fraction, and flags.
 
     The millimetre limits are the adult mouse's times the atlas's *brain_scale*.
-    Folds and area ratios are measured on the whole *field_mm*. With
-    *base_field_mm* (the landmark warp) DISPLACEMENT_OUTSIZED measures only
+    Folds and area ratios are measured on the whole *field_mm*, over *footprint*. With
+    *base_field_mm* (what the warp builds on) DISPLACEMENT_OUTSIZED measures only
     what *field_mm* adds to it; without, the displacement from the linear
-    placement.
+    placement. A region in *excluded* (marked damage) raises no flag.
 
     For region R, the warped region is the section pixels whose atlas point
     lies in R; its placed area follows from the Jacobian J of the
@@ -260,7 +251,7 @@ def diagnose(
         footprint,
         brain_scale,
     )
-    displacement["beyond_landmark_warp"] = base_field_mm is not None
+    displacement["measured_from"] = "linear" if base_field_mm is None else "initial"
     if displacement["outsized"]:
         flags.append(
             {

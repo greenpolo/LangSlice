@@ -46,7 +46,9 @@ class FullMap:
     the method's array), and what its record keeps. LangSlice builds the record it stores (the
     residual over the linear placement and its inverse) only when the registration is drawn or
     written.
-    *linear_key* and *parent_key* are the linear placement and the deformation it was made on.
+    *linear_key* and *parent_key* are the linear placement and the deformation it was made on;
+    *inverse_xy* and *initial_xy* are the map's inverse and what it was built on, when the method
+    gave them (:func:`~langslice.job.changing.warps.warp_from_map`).
     """
 
     native_xy: np.ndarray
@@ -60,6 +62,8 @@ class FullMap:
     engine_version: str
     linear_key: str
     parent_key: str | None
+    inverse_xy: np.ndarray | None = None
+    initial_xy: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -268,6 +272,8 @@ def _built_warp(registration: Registration, given: FullMap) -> MappedWarp:
             engine_version=given.engine_version,
             position_mm=registration.at_position_mm,
             angles=registration.at_angles,
+            inverse_xy=given.inverse_xy,
+            initial_xy=given.initial_xy,
         )
     except RefusedError:
         raise
@@ -502,10 +508,13 @@ def map_registration(
     digest: str | None = None,
     position_mm: float | None = None,
     angles: tuple[float, float] | None = None,
+    inverse_xy: Any = None,
+    initial_xy: Any = None,
 ) -> Registration:
     """The full map *native_xy* as the section's displacement field, checked now and stored (the
     residual over the section's linear placement, moved to a candidate plane if given, with its
-    inverse) when it is drawn or written.
+    inverse) when it is drawn or written. *inverse_xy* and *initial_xy* are as
+    :func:`~langslice.job.changing.warps.warp_from_map` takes them.
     """
     from langslice.core.stack import record_store
     from langslice.job.changing import warps
@@ -543,6 +552,8 @@ def map_registration(
                 f"{record.id} holds no deformation to build on: start is 'linear'.",
             )
     array = warps.checked_map(record.id, native_xy, size)
+    inverse = None if inverse_xy is None else warps.checked_map(record.id, inverse_xy, size)
+    initial = None if initial_xy is None else warps.checked_map(record.id, initial_xy, size)
     text = str(note or "").strip()
     given = to_jsonable(dict(provenance or {}), strict=True)
     full_map = FullMap(
@@ -561,6 +572,8 @@ def map_registration(
         engine_version=str(engine_version or ""),
         linear_key=record_store.linear_key(state, held),
         parent_key=parent_key,
+        inverse_xy=None if inverse is None else np.array(inverse),
+        initial_xy=None if initial is None else np.array(initial),
     )
     return Registration(
         id=record.id,
@@ -675,6 +688,9 @@ def _kept(at: int, registration: Registration, arrays: dict[str, np.ndarray]) ->
     arrays[f"residual_{at}"] = (native - _affine_grid(linear, width, height)).astype(np.float16)
     if given.weights is not None:
         arrays[f"weights_{at}"] = given.weights
+    for name, grid in (("inverse", given.inverse_xy), ("initial", given.initial_xy)):
+        if grid is not None:
+            arrays[f"{name}_{at}"] = np.asarray(grid, dtype=np.float32)
     kept["full_map"] = {
         "index": at,
         "linear": linear.tolist(),
@@ -702,6 +718,7 @@ def _read_back(item: dict[str, Any], arrays: dict[str, np.ndarray], reach: Reach
         height, width = residual.shape[:2]
         linear = np.asarray(held["linear"], dtype=np.float64)
         weights = arrays.get(f"weights_{index}")
+        inverse, initial = arrays.get(f"inverse_{index}"), arrays.get(f"initial_{index}")
         full_map = FullMap(
             native_xy=_affine_grid(linear, width, height) + residual,
             method=str(held["method"]),
@@ -714,6 +731,8 @@ def _read_back(item: dict[str, Any], arrays: dict[str, np.ndarray], reach: Reach
             engine_version=str(held["engine_version"]),
             linear_key=str(held["linear_key"]),
             parent_key=held["parent_key"],
+            inverse_xy=None if inverse is None else np.asarray(inverse, dtype=np.float64),
+            initial_xy=None if initial is None else np.asarray(initial, dtype=np.float64),
         )
     return Registration(
         id=str(item["id"]),
