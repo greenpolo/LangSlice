@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.maps.section_maps import (
     section_frame,
     section_labels,
@@ -56,7 +56,6 @@ def test_labels_are_the_maps_labels_and_hemispheres(stand_in: type[AllenSlab]) -
         _bend(job, "s1.png")
         opened = opened_behind(job)
         export = placed(opened.job, opened.ctx)
-        hemispheres = AtlasPlanes.at(atlas, "coronal", 0.0)
         for name in POSITIONS:
             record = export.state.by_id(name)
             assert record is not None
@@ -71,5 +70,5 @@ def test_labels_are_the_maps_labels_and_hemispheres(stand_in: type[AllenSlab]) -
             inside = maps.labels > 0
             left = np.zeros(inside.shape, dtype=bool)
             voxels = maps.coords[inside].astype(np.float64) / np.asarray(atlas.resolution)
-            left[inside] = hemispheres.left_of_voxels(voxels.T)
+            left[inside] = left_of_voxels(atlas, voxels.T)
             assert inside.any() and np.array_equal(labelled.left, left)

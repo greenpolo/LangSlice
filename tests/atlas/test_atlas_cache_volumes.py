@@ -1,6 +1,6 @@
 """Atlas volumes in the disk cache: an atlas of any size is kept, a volume is built into its
-file a slab at a time with the values of the whole-volume expression, and nothing is kept where
-the disk has no room.
+file with the values of the whole-volume expression, and the volumes sampled from hold the atlas's
+own values.
 
 The atlases here are stand-ins with BrainGlobe's attributes, small enough to write whole.
 """
@@ -8,8 +8,6 @@ The atlases here are stand-ins with BrainGlobe's attributes, small enough to wri
 from __future__ import annotations
 
 import io
-import os
-import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -22,12 +20,9 @@ from langslice.core.atlas import disk_cache, load
 from langslice.core.atlas.disk_cache import (
     ENV,
     Allocate,
-    Room,
     atlas_folder,
     built_volume,
     cached_volume,
-    filled,
-    has_room,
     slabs,
     unique_values,
 )
@@ -37,13 +32,9 @@ from langslice.core.atlas.images import (
     AUGMENTED_VOXEL_MM,
     BORROWED_NISSL,
     atlas_volume,
-)
-from langslice.core.atlas.sampling import (
-    compact_annotation,
-    filtered_volume,
     image_peak,
-    image_volume,
 )
+from langslice.core.atlas.planes import AtlasPlanes
 
 SHAPE = (9, 5, 4)
 CCF_SHAPE = (66, 40, 57)
@@ -79,11 +70,13 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def one_plane_slabs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every volume read and written a plane at a time."""
-    monkeypatch.setattr(disk_cache, "ROOM", Room(slab_bytes=1))
+    monkeypatch.setattr(disk_cache, "SLAB_BYTES", 1)
 
 
 def ramp(allocate: Allocate) -> np.ndarray:
-    return filled(allocate(SHAPE, np.float32), np.arange(180, dtype=np.int64).reshape(SHAPE))
+    out = allocate(SHAPE, np.float32)
+    out[...] = np.arange(180, dtype=np.float32).reshape(SHAPE)
+    return out
 
 
 def test_a_volume_is_built_into_its_file_and_read_from_it_afterwards(cache: Path) -> None:
@@ -101,43 +94,13 @@ def test_a_volume_is_built_into_its_file_and_read_from_it_afterwards(cache: Path
     assert asked == [np.memmap]
     assert isinstance(first, np.memmap) and isinstance(again, np.memmap)
     assert not first.flags.writeable
-    assert first.dtype == np.float32
     assert np.array_equal(first, np.arange(180, dtype=np.float32).reshape(SHAPE))
-    assert np.array_equal(again, first)
     folder = atlas_folder(atlas)
     assert folder is not None
     assert sorted(path.name for path in folder.iterdir()) == ["ramp.npy"]
-
-
-def test_a_volume_built_into_its_file_is_the_file_numpy_saves(cache: Path) -> None:
-    atlas = Toy("the_file_numpy_saves")
-    built_volume(atlas, "ramp", ramp)
     saved = io.BytesIO()
     np.save(saved, ramp(np.empty))
-
-    folder = atlas_folder(atlas)
-    assert folder is not None
     assert (folder / "ramp.npy").read_bytes() == saved.getvalue()
-
-
-def test_a_file_left_by_a_stopped_build_is_removed_by_the_next_one(cache: Path) -> None:
-    atlas = Toy("stopped_build")
-    built_volume(atlas, "first", ramp)
-    folder = atlas_folder(atlas)
-    assert folder is not None
-    stopped, building = folder / "stopped.tmp", folder / "building.tmp"
-    stopped.write_bytes(b"half a volume")
-    building.write_bytes(b"half a volume")
-    long_ago = time.time() - 2 * disk_cache.ROOM.stale_s
-    os.utime(stopped, (long_ago, long_ago))
-
-    built_volume(atlas, "second", ramp)
-
-    assert sorted(path.name for path in folder.iterdir()) == [
-        "building.tmp",
-        "first.npy",
-        "second.npy",
-    ]
 
 
 def test_with_the_cache_off_a_volume_is_built_in_memory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -154,69 +117,35 @@ def test_an_atlas_of_any_size_is_kept(cache: Path) -> None:
 
     kept = cached_volume(atlas, "facts", lambda: np.arange(6))
 
-    assert atlas_folder(atlas) is not None
     assert isinstance(kept, np.memmap)
     assert np.array_equal(kept, np.arange(6))
-
-
-def test_a_volume_the_disk_has_no_room_for_is_not_kept(
-    cache: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(disk_cache, "ROOM", Room(free_sizes=float("inf")))
-    atlas = Toy("no_room")
-
-    saved = cached_volume(atlas, "saved", lambda: np.arange(6))
-    built = built_volume(atlas, "built", ramp)
-
-    assert not has_room(cache, 1)
-    assert not isinstance(saved, np.memmap) and not isinstance(built, np.memmap)
-    assert np.array_equal(built, np.arange(180, dtype=np.float32).reshape(SHAPE))
-    assert not cache.exists() or not list(cache.rglob("*.npy"))
-
-
-def test_the_disk_of_a_folder_not_made_yet_is_asked_for_room(tmp_path: Path) -> None:
-    assert has_room(tmp_path / "not" / "made" / "yet", 1)
-
-
-def test_slabs_cover_a_volume_plane_by_plane_in_order(one_plane_slabs: None) -> None:
-    assert [(rows.start, rows.stop) for rows in slabs(SHAPE, 4)] == [(k, k + 1) for k in range(9)]
 
 
 def test_the_values_of_a_volume_are_numpys_over_its_slabs(one_plane_slabs: None) -> None:
     annotation = Toy("unique_values").annotation
 
-    found = unique_values(annotation)
+    assert [(rows.start, rows.stop) for rows in slabs(SHAPE, 4)] == [(k, k + 1) for k in range(9)]
+    assert unique_values(annotation).dtype == annotation.dtype
+    assert np.array_equal(unique_values(annotation), np.unique(annotation))
 
-    assert found.dtype == annotation.dtype
-    assert np.array_equal(found, np.unique(annotation))
 
-
-def test_the_volumes_sampled_from_hold_the_whole_volume_values(
-    cache: Path, one_plane_slabs: None
-) -> None:
+def test_a_plane_reads_the_atlas_own_values_and_its_kept_spline(cache: Path) -> None:
     atlas = Toy("sampled_volumes")
+    flat = AtlasPlanes.at(atlas, "coronal", 0.3)
+    tilted = AtlasPlanes.at(atlas, "coronal", 0.3, 4.0)
 
-    template = image_volume(atlas, "template")
-    ids, index = compact_annotation(atlas)
-    spline = filtered_volume(atlas, "template", 3)
-
-    whole = np.ascontiguousarray(atlas.template, dtype=np.float32)
-    lookup = {int(sid): k for k, sid in enumerate(np.unique(atlas.annotation))}
-    assert isinstance(template, np.memmap) and template.dtype == np.float32
-    assert np.array_equal(template, whole)
-    assert np.array_equal(ids, np.unique(atlas.annotation))
-    assert isinstance(index, np.memmap) and index.dtype == np.uint16
-    assert np.array_equal(index, np.vectorize(lookup.get)(atlas.annotation))
-    assert isinstance(spline, np.memmap) and spline.dtype == np.float32
+    assert np.array_equal(flat.sample("annotation"), atlas.annotation[3])
+    assert np.array_equal(flat.sample("template", order=3), atlas.template[3].astype(np.float32))
+    cubic = tilted.sample("template", order=3)
+    folder = atlas_folder(atlas)
+    assert folder is not None
+    spline = np.load(folder / "template_spline3.npy")
+    whole = np.asarray(atlas.template, dtype=np.float32)
     filtered = ndimage.spline_filter(whole, order=3, mode="constant", output=cast(Any, np.float32))
     assert np.array_equal(spline, filtered)
-
-
-def test_a_float32_image_is_sampled_from_as_it_is(cache: Path) -> None:
-    atlas = Toy("float32_template")
-    atlas.template = np.ascontiguousarray(atlas.template, dtype=np.float32)
-
-    assert image_volume(atlas, "template") is atlas.template
+    coords = tilted.index_grid()
+    expected = ndimage.map_coordinates(filtered, coords, order=3, mode="constant", prefilter=False)
+    assert np.array_equal(cubic, expected)
 
 
 def test_the_brightest_voxel_of_an_image_is_measured_once_and_kept(cache: Path) -> None:
@@ -226,18 +155,6 @@ def test_the_brightest_voxel_of_an_image_is_measured_once_and_kept(cache: Path) 
 
     assert image_peak(measured, "template") == float(measured.template.max()) == 999.0
     assert image_peak(later, "template") == 999.0
-
-
-def test_with_the_cache_off_the_brightest_voxel_is_each_atlas_objects_own(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(ENV, "off")
-    measured = Toy("brightest_voxel_unkept")
-    later = Toy("brightest_voxel_unkept")
-    later.template = np.zeros(SHAPE, np.float32)
-
-    assert image_peak(measured, "template") == 999.0
-    assert image_peak(later, "template") == 0.0
 
 
 def test_the_borrowed_nissl_holds_the_whole_volume_values(

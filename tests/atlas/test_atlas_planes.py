@@ -16,10 +16,8 @@ import numpy as np
 import pytest
 from scipy.ndimage import map_coordinates
 
-from langslice.core.atlas.load import voxel_plane
-from langslice.core.atlas.planes import AtlasPlanes, SlicePlane, plane_axes
-from langslice.core.atlas.regions import RegionSet
-from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane, plane_axes
+from langslice.core.atlas.regions import PlaneSides, RegionSet
 from langslice.core.geometry.placement import Placement
 from langslice.core.space import PLANES, Plane, atlas_space_context
 from langslice.core.stack.deformable_record import placement_from_json, placement_json
@@ -70,16 +68,6 @@ def at_index(volume: np.ndarray, planes: AtlasPlanes, xy: np.ndarray, order: int
     return map_coordinates(volume, index, order=order, mode="constant", cval=0.0)
 
 
-class Halves:
-    """Two regions for a plane to count: every labelled voxel, and the same
-    in the left hemisphere only."""
-
-    sides = (None, "left")
-
-    def membership(self, ids: np.ndarray) -> np.ndarray:
-        return np.repeat((ids > 0)[:, None], 2, axis=1)
-
-
 @pytest.mark.parametrize("plane", PLANES)
 def test_a_batch_of_planes_reads_what_each_plane_reads_alone(plane: Plane) -> None:
     held = atlas()
@@ -97,7 +85,6 @@ def test_a_batch_of_planes_reads_what_each_plane_reads_alone(plane: Plane) -> No
                 assert one.batch_shape == ()
                 assert np.array_equal(whole[i, j], one.sample(what))
                 assert np.array_equal(points[i, j], one.sample(what, xy=xy))
-                assert np.array_equal(many[i, j].sample(what), one.sample(what))
     assert np.array_equal(
         many.pixel_to_index()[1, 0],
         AtlasPlanes.at(held, plane, positions[1, 0], pitches[0], -3.0).pixel_to_index(),
@@ -129,8 +116,11 @@ def test_a_flat_plane_on_the_grid_is_its_voxel_plane(plane: Plane) -> None:
     normal = plane_axes(held, plane)[0]
     position_mm = 3 * RESOLUTION_UM[normal] / 1000.0
     planes = AtlasPlanes.at(held, plane, position_mm)
-    assert np.array_equal(planes.sample("template"), voxel_plane(held.template, held, 3, plane))
-    assert np.array_equal(planes.sample(ANNOTATION), voxel_plane(held.annotation, held, 3, plane))
+    for volume, what in ((held.template, "template"), (held.annotation, ANNOTATION)):
+        voxels = np.take(volume, 3, axis=normal)
+        shown = voxels.T if plane == "sagittal" else voxels
+        assert np.array_equal(planes.sample(what), shown)
+        assert np.array_equal(planes.sample(what, order=0), shown)
     xy = grid_xy(planes)
     assert np.array_equal(planes.sample("template", xy=xy), planes.sample("template"))
     with pytest.raises(ValueError, match="out of range"):
@@ -139,17 +129,8 @@ def test_a_flat_plane_on_the_grid_is_its_voxel_plane(plane: Plane) -> None:
         AtlasPlanes.at(held, plane, float("nan"))
 
 
-def test_each_plane_may_have_points_of_its_own() -> None:
-    held = atlas()
-    planes = AtlasPlanes.at(held, "coronal", [0.12, 0.2, 0.3], 5.0)
-    shared = scattered(planes, 40)
-    own = np.stack([shared, shared + 0.5, shared - 1.25])
-    values = planes.sample("template", xy=own, xy_per_plane=True)
-    assert values.shape == (3, 40)
-    for k in range(3):
-        assert np.array_equal(values[k], planes[k].sample("template", xy=own[k]))
-    with pytest.raises(ValueError, match="xy_per_plane"):
-        planes.sample("template", xy=shared, xy_per_plane=True)
+def test_points_are_pairs_of_native_pixels() -> None:
+    planes = AtlasPlanes.at(atlas(), "coronal", [0.12, 0.2, 0.3], 5.0)
     with pytest.raises(ValueError, match="native pixels"):
         planes.sample("template", xy=np.zeros((4, 3)))
 
@@ -159,8 +140,6 @@ def test_pixels_map_to_micrometres_as_the_resolution_says() -> None:
     planes = AtlasPlanes.at(held, "horizontal", *TILTED)
     to_um, to_index = planes.pixel_to_um(), planes.pixel_to_index()
     assert np.allclose(to_um, np.diag(RESOLUTION_UM) @ to_index)
-    swapped = planes.pixel_to_index("row_col")
-    assert np.array_equal(swapped[:, [1, 0, 2]], to_index)
     xy = scattered(planes, 20)
     points = planes.points_um(xy)
     assert points.shape == (20, 3)
@@ -186,21 +165,6 @@ def test_the_left_hemisphere_follows_the_atlas_axes(orientation: str, left_is_hi
     assert left.any() and (~left).any()
     xy = grid_xy(planes)
     assert np.array_equal(planes.left_hemisphere(xy), left)
-
-
-def test_regions_cover_their_labelled_pixels_on_each_plane() -> None:
-    held = atlas()
-    planes = AtlasPlanes.at(held, "coronal", [0.12, 0.3], [0.0, 8.0])
-    covered = planes.sample(Halves(), order=0)
-    assert covered.shape == (2, 2, *planes.grid_shape)
-    for k in range(2):
-        labelled = planes[k].sample(ANNOTATION) > 0
-        left = planes[k].left_hemisphere()
-        assert np.array_equal(covered[k, 0] > 0, labelled)
-        assert np.array_equal(covered[k, 1] > 0, labelled & left)
-    soft = planes.sample(Halves(), xy=scattered(planes, 50))
-    assert soft.shape == (2, 2, 50) and soft.min() >= 0.0 and soft.max() <= 1.0 + 1e-6
-    assert (soft[:, 1] <= soft[:, 0] + 1e-6).all()
 
 
 def test_a_placement_is_stored_and_put_back_on_the_atlas() -> None:
@@ -236,30 +200,21 @@ def test_plane_masks_apply_sides() -> None:
     names = ["CTX:left", "STR:right", "CTX"]
     resolved = RegionSet.of(held, names)
 
-    per_region = planes.masks(names)
     union = planes.mask(names)
-    assert per_region.dtype == np.bool_ and union.dtype == np.bool_
-    assert per_region.shape == (3, 3, *planes.grid_shape)
-    assert union.shape == (3, *planes.grid_shape)
-    assert np.array_equal(per_region, planes.masks(resolved))
-    assert np.array_equal(union, per_region.any(axis=1))
-    left = planes.left_hemisphere()
-    assert not (per_region[:, 0] & ~left).any()
-    assert not (per_region[:, 1] & left).any()
-    assert np.array_equal(per_region[:, 0], per_region[:, 2] & left)
-
-    empty_masks = planes.masks([])
-    empty_union = planes.mask([])
-    assert empty_masks.shape == (3, 0, *planes.grid_shape) and empty_masks.dtype == np.bool_
-    assert empty_union.shape == (3, *planes.grid_shape) and not empty_union.any()
+    assert union.dtype == np.bool_ and union.shape == (3, *planes.grid_shape)
+    assert np.array_equal(union, planes.mask(resolved))
+    labels, left = planes.sample(ANNOTATION), planes.left_hemisphere()
+    for k in range(3):
+        per_region = resolved.masks(labels[k], PlaneSides(left[k]))
+        assert np.array_equal(union[k], per_region.any(axis=0))
+        assert not (per_region[0] & ~left[k]).any() and not (per_region[1] & left[k]).any()
+        assert np.array_equal(per_region[0], per_region[2] & left[k])
+    assert not planes.mask([]).any() and planes.mask([]).shape == (3, *planes.grid_shape)
 
     xy = scattered(planes, 80)
-    on_points = planes.masks(names, xy=xy)
-    assert on_points.shape == (3, 3, 80)
-    assert np.array_equal(planes.mask(names, xy=xy), on_points.any(axis=1))
-
+    assert planes.mask(names, xy=xy).shape == (3, 80)
     with pytest.raises(ValueError, match="picture"):
-        planes.masks(["CTX:shown_left"])
+        planes.mask(["CTX:shown_left"])
 
 
 def test_planes_take_section_objects_and_names() -> None:

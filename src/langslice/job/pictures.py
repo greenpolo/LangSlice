@@ -575,7 +575,7 @@ def _atlas_layer(atlas: Any, held: Picture) -> Any:
 def _picture_sides(atlas: Any, chosen: Any, held: Picture) -> Any:
     """The sides *chosen*'s one-sided entries need on *held*'s pixels, or None."""
 
-    from langslice.core.atlas.regions import PlaneSides, has_sides
+    from langslice.core.atlas.regions import Halves, PlaneSides, has_sides
 
     if not has_sides(chosen.names):
         return None
@@ -590,8 +590,9 @@ def _picture_sides(atlas: Any, chosen: Any, held: Picture) -> Any:
     if sides is None:
         return None
     size = held.image.size
-    first = None if sides.shown_first is None else frame.native_layer(sides.shown_first, size)
-    return PlaneSides(frame.native_layer(sides.left, size), first, sides.shown_names)
+    halves = sides.halves
+    shown = None if halves is None else Halves(halves.names, frame.native_layer(halves.first, size))
+    return PlaneSides(frame.native_layer(sides.left, size), shown)
 
 
 def region_labels(
@@ -608,12 +609,12 @@ def region_labels(
     """
     import numpy as np
 
-    from langslice.core.atlas.levels import OVERLAY_DEPTH
+    from langslice.core.atlas.ontology import OVERLAY_DEPTH, ontology_of
     from langslice.core.atlas.regions import RegionSet, restrict
 
     held = np.asarray(labels)
     if regions is None:
-        tree = RegionSet.of(atlas, ["root"]).ontology
+        tree = ontology_of(atlas)
         level = OVERLAY_DEPTH if depth is None else int(depth)
         found = np.unique(held)
         groups = np.zeros(found.shape, dtype=np.int64)
@@ -669,7 +670,7 @@ def section_overlay(
     """
     import numpy as np
 
-    from langslice.core.atlas.sampling import ANNOTATION
+    from langslice.core.atlas.planes import ANNOTATION
     from langslice.core.pictures.captions import caption
     from langslice.core.pictures.frame import Frame
     from langslice.core.pictures.layer import Acronyms
@@ -696,7 +697,7 @@ def section_overlay(
                 "the section unwarped has no picture halves: name a hemisphere (left or right)",
             )
         left = np.asarray(plane.left_hemisphere(native)).reshape(height, width)
-        return PlaneSides(left=left)
+        return PlaneSides(left)
 
     grouped, names = region_labels(atlas, labels, regions, depth, sides_of=hemispheres)
     drawn_image = Image.fromarray(raster.array).convert("RGB")

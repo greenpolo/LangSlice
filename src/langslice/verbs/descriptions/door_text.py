@@ -29,8 +29,7 @@ SCRIPT_LIBRARY = (
     "`{brain_card}` ends with worked examples. `{engines_doc}` says what each engine is "
     "built for, what its paper and LangSlice's tests found it does well and badly, and how long "
     "it takes. The engines are optional: a fit you write yourself, in torch or any other "
-    "package, is as much a route, and the atlas planes, the sampler and atlas images painted from "
-    "region values (`job.atlas.add_image`, `job.atlas.region_means`) are there for it."
+    "package, is as much a route, and the atlas planes and the sampler are there for it."
 )
 SCRIPT_OWN_LIBRARY = (
     "- The library in `{library}` was built and extended by agents doing this same task before "

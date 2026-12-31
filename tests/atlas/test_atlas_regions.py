@@ -12,11 +12,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
 from langslice.core.atlas.regions import (
     SHOWN_LEFT_RIGHT,
     SHOWN_TOP_BOTTOM,
     SIDES,
+    PlaneSides,
     RegionSet,
     plane_sides,
     restrict,
@@ -25,7 +26,6 @@ from langslice.core.atlas.regions import (
     structure_acronyms,
     ventricle_ids,
 )
-from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.refusal import RefusedError
 from tests.allen_slab import CTX, STR, VL, VS, AllenSlab, ids_of
 
@@ -47,35 +47,27 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     assert regions.entries[1].ids.tolist() == sorted(cortex) and regions.entries[1].root == CTX
     assert isinstance(regions.ids, np.ndarray) and regions.ids.dtype == np.int64
     assert regions.ids.tolist() == sorted(ventricles | cortex | striatum)
-    assert regions.roots == frozenset({VS, CTX, STR})
+    assert [region.root for region in regions] == [VS, CTX, STR]
     assert len(regions) == 3 and "ctx:Right" in repr(regions)
     assert list(regions) == list(regions.entries)
     assert regions[0] == regions.entries[0] and regions[0] != regions[1]
-    assert regions["VS"] == regions[0] and regions["ctx:right"] == regions[1]
-    assert regions["ctx"] == regions[1]
-    with pytest.raises(KeyError):
-        _ = regions["missing"]
     single = RegionSet.of(ATLAS, "CTX")
     assert len(single) == 1 and single.ids.tolist() == sorted(cortex)
     empty = RegionSet.of(ATLAS, [])
     assert len(empty) == 0 and empty.ids.size == 0 and empty.ids.dtype == np.int64
-    assert empty.membership(np.array([0, CTX])).shape == (2, 0)
+    assert empty.masks(np.array([0, CTX])).shape == (0, 2)
     assert structure_acronyms(ATLAS, [VL, 999]) == {VL: "VL", 999: "999"}
-    member = regions.membership(np.array([0, CTX, STR, VL]))
-    assert member.tolist() == [
-        [False] * 3,
-        [False, True, False],
-        [False, False, True],
-        [True, False, False],
-    ]
+    assert regions.member_of(np.array([0, CTX, STR, VL])).tolist() == [0, 2, 3, 1]
     with pytest.raises(RefusedError) as missing:
         RegionSet.of(ATLAS, ["CTX", "CTZ", "12345:left"])
     assert "Unknown atlas structures: CTZ, 12345" in str(missing.value)
     assert "Closest structures:" in str(missing.value) and "CTX" in str(missing.value)
     assert missing.value.facts["unknown"] == ["CTZ", "12345"]
     assert any("CTX" in item for item in missing.value.facts["suggestions"]["CTZ"])
-    with pytest.raises(ValueError, match="Unknown side"):
+    with pytest.raises(RefusedError, match="Unknown side"):
         RegionSet.of(ATLAS, ["CTX:port"])
+    with pytest.raises(ValueError, match="Unknown side"):
+        split_side("CTX:port")
     assert split_side(" CTX : Shown_Left ") == ("CTX", "shown_left")
     assert set(SIDES) == {"left", "right", *SHOWN_LEFT_RIGHT, *SHOWN_TOP_BOTTOM}
 
@@ -84,26 +76,21 @@ def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
     regions = RegionSet.of(ATLAS, ["CTX:left", "CTX:right", "CTX"])
     labels = TILTED.sample(ANNOTATION)
     sides = regions.sides_on(TILTED)
-    assert sides is not None and sides.shown_names is None
+    assert sides is not None and sides.halves is None
     left, right, both = regions.masks(labels, sides)
     assert left.any() and right.any()
     assert not (left & right).any() and np.array_equal(left | right, both)
     assert np.array_equal(left, both & TILTED.left_hemisphere())
     assert np.array_equal(regions.mask(labels, sides), both)
-    assert np.array_equal(
-        regions.masks(labels, left_hemisphere=TILTED.left_hemisphere()),
-        np.stack([left, right, both]),
-    )
-    assert np.array_equal(
-        RegionSet.of(ATLAS, ["CTX:left"]).mask(labels, left_hemisphere=TILTED.left_hemisphere()),
-        left,
-    )
+    hemispheres = PlaneSides(TILTED.left_hemisphere())
+    assert np.array_equal(regions.masks(labels, hemispheres), np.stack([left, right, both]))
+    assert np.array_equal(RegionSet.of(ATLAS, ["CTX:left"]).mask(labels, hemispheres), left)
     for placement in (UPRIGHT, MIRROR, QUARTER):
         placed = sides_for(regions.names, TILTED, placement)
         assert placed is not None
         assert np.array_equal(regions.masks(labels, placed)[0], left)
-    covered = TILTED.sample(regions, order=0)
-    assert np.array_equal(covered[0] > 0, left) and np.array_equal(covered[2] > 0, both)
+    assert np.array_equal(TILTED.mask(regions), both)
+    assert np.array_equal(TILTED.mask(["CTX:left"]), left)
 
 
 def test_a_pictures_halves_follow_the_placement() -> None:
@@ -112,8 +99,9 @@ def test_a_pictures_halves_follow_the_placement() -> None:
     upright = plane_sides(TILTED, UPRIGHT, shown=True)
     mirrored = plane_sides(TILTED, MIRROR, shown=True)
     turned = plane_sides(TILTED, QUARTER, shown=True)
-    assert upright.shown_names == mirrored.shown_names == SHOWN_LEFT_RIGHT
-    assert turned.shown_names == SHOWN_TOP_BOTTOM
+    assert upright.halves is not None and upright.halves.names == SHOWN_LEFT_RIGHT
+    assert mirrored.halves is not None and mirrored.halves.names == SHOWN_LEFT_RIGHT
+    assert turned.halves is not None and turned.halves.names == SHOWN_TOP_BOTTOM
     shown_left = restrict(brain, "shown_left", upright)
     assert np.array_equal(restrict(brain, "shown_right", mirrored), shown_left)
     shown_right = restrict(brain, "shown_right", upright)
@@ -126,7 +114,7 @@ def test_a_pictures_halves_follow_the_placement() -> None:
     with pytest.raises(ValueError, match="placement"):
         restrict(brain, "shown_left", plane_sides(TILTED))
     with pytest.raises(ValueError, match="picture"):
-        TILTED.sample(RegionSet.of(ATLAS, ["CTX:shown_left"]))
+        TILTED.mask(RegionSet.of(ATLAS, ["CTX:shown_left"]))
     with pytest.raises(RefusedError, match="sagittal"):
         sides_for(["CTX:left"], AtlasPlanes.at(ATLAS, "sagittal", 3.0))
     assert sides_for(["CTX"], TILTED) is None

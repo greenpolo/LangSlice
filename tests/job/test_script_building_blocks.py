@@ -44,7 +44,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert atlas.regions("striatum").acronyms == ("STR",)
         assert atlas.regions("Lateral Ventricle").acronyms == ("VL",)
         root = atlas.regions("root")
-        assert root.depths == (0,)
+        assert atlas.tree.depth[root.entries[0].root] == 0
         vs, vl = atlas.regions("VS").entries[0].root, atlas.regions("VL").entries[0].root
         assert vs in atlas.tree.children(root.entries[0].root)
         assert atlas.tree.ancestors(vl) == (vs, root.entries[0].root)
@@ -53,10 +53,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         with pytest.raises(RefusedError) as bad_structure:
             atlas.regions("ctz")
         assert "CTX" in str(bad_structure.value)
-        in_sec = atlas.find("ctx", section=SECTION)
-        assert in_sec.names == ("CTX", "CTXpl", "CTXsp")
-        assert atlas.find("ctx", section=section).names == in_sec.names
-        assert atlas.placement_of([1.0, 0.0, 0.0], [100.0, 0.0, 0.0])["position_mm"] == 0.1
+        assert found.names == ("CTX", "CTXpl", "CTXsp")
         assert section.image_names and section.raster().array.ndim == 3
         assert np.array_equal(
             section.plane.sample("annotation"),
@@ -77,16 +74,14 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         held = atlas.planes(sections=list(POSITIONS))
         assert held.batch_shape == (3,)
         assert np.allclose(held.position_mm, list(POSITIONS.values()))
-        assert np.array_equal(held[0].sample("annotation"), section.plane.sample("annotation"))
+        assert np.array_equal(held.sample("annotation")[0], section.plane.sample("annotation"))
         depths = np.array([0.0, 0.05, 0.1])
         table = atlas.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
         regions = atlas.regions(["CTX", "CTX:left", "STR"])
         assert isinstance(regions, RegionSet)
-        masks = table.masks(regions)
-        assert masks.shape == (3, 2, 3, *table.grid_shape)
-        assert (
-            masks[..., 1, :, :].sum(axis=(-1, -2)) < masks[..., 0, :, :].sum(axis=(-1, -2))
-        ).all()
+        both, left = table.mask(["CTX"]), table.mask(["CTX:left"])
+        assert both.shape == left.shape == (3, 2, *table.grid_shape)
+        assert (left.sum(axis=(-1, -2)) < both.sum(axis=(-1, -2))).all()
         for depth_mm in (0.5, 1.5):
             striatum = atlas.planes(depth_mm).mask(atlas.regions("STR"))
             assert np.array_equal(striatum, in_region(plane_labels(round(depth_mm / 0.05)), "STR"))

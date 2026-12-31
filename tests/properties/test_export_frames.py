@@ -152,7 +152,8 @@ def plane_map(
     """A file pixel ``[row, col, 1]`` to atlas micrometres for an image of
     *size* at *um* per pixel, centred on the stand-in's coronal plane at the
     position and cutting angles and turned by *turn* degrees in it."""
-    native = AtlasPlanes.at(ALLEN, "coronal", position_mm, cut[0], cut[1]).pixel_to_index("row_col")
+    planes = AtlasPlanes.at(ALLEN, "coronal", position_mm, cut[0], cut[1])
+    native = planes.pixel_to_index()[:, [1, 0, 2]]
     scale = um / ALLEN.resolution[0]
     cos, sin = scale * math.cos(math.radians(turn)), scale * math.sin(math.radians(turn))
     linear = np.array([[cos, -sin], [sin, cos]])

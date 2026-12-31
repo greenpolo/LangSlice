@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import PurePosixPath
 from typing import Any
 
-from langslice.core.atlas.tree import structure_table
+from langslice.core.atlas.ontology import structure_table
 
 COMMON_WORDS: dict[str, tuple[str, ...]] = {
     "hippocampus": ("HIP",),

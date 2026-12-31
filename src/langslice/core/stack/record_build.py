@@ -15,8 +15,8 @@ from typing import Any
 import numpy as np
 
 from langslice.core.atlas.brain_size import brain_scale
+from langslice.core.atlas.planes import ANNOTATION
 from langslice.core.atlas.regions import structure_acronyms, ventricle_ids
-from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.bands import joined
 from langslice.core.geometry.inversion import invert_px
 from langslice.core.geometry.placement import Placement

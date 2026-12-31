@@ -69,7 +69,7 @@ def region_mask(
         _grid_points(width, height), src="fixed", dst="native", registration=registration
     )
     planes = section.plane_of(registration)
-    covered = planes.mask(regions, xy=native, xy_per_plane=False)
+    covered = planes.mask(regions, xy=native)
     return np.asarray(covered, dtype=bool).reshape(height, width)
 
 
@@ -79,7 +79,7 @@ def damage_mask(section: Section, planes: AtlasPlanes | None = None) -> np.ndarr
     the picture read through the section's placement). ``~damage_mask(s)`` is the atlas a fit of
     your own compares, and :func:`damage_zone` the zone LangSlice's fits leave out. Empty while
     nothing is marked."""
-    from langslice.core.atlas.sampling import ANNOTATION
+    from langslice.core.atlas.planes import ANNOTATION
     from langslice.core.geometry.affine import IDENTITY_PARAMS
     from langslice.core.sections.damage import exclusions
     from langslice.job.section import linear_frame

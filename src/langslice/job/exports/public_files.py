@@ -383,7 +383,7 @@ def write_labels(
     """Write ``labels.tif``, ``labels_fiji.tif`` (uint16 dense index) and ``labels.csv``."""
     import tifffile
 
-    from langslice.core.atlas.tree import structure_table
+    from langslice.core.atlas.ontology import structure_table
 
     ids = np.unique(labels)
     ids = ids[ids != 0]
@@ -459,7 +459,7 @@ def write_cells(
     layout: JobLayout, section_id: str, placed: Sequence[PlacedCells], atlas: Any
 ) -> list[tuple[Path, str]]:
     """Write ``cells_ccf.csv`` of one section, or remove an earlier one when it has no cells now."""
-    from langslice.core.atlas.tree import structure_table
+    from langslice.core.atlas.ontology import structure_table
 
     folder = layout.section_dir(section_id)
     path = folder / CELLS_FILE

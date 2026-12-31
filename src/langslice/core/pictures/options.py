@@ -6,7 +6,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from langslice.core.atlas.images import atlas_images
-from langslice.core.atlas.levels import OVERLAY_DEPTH
+from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.sizes import picture_edge

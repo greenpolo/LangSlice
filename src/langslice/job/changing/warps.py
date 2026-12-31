@@ -233,8 +233,8 @@ def damage_on_plane(
     """The section's marked damage (``mark_damage``: its regions, their sides applied as
     :func:`~langslice.job.masks.damage_mask` reads them) on the native atlas plane of
     *frame*, bool; None while nothing is marked."""
+    from langslice.core.atlas.planes import ANNOTATION
     from langslice.core.atlas.regions import RegionSet
-    from langslice.core.atlas.sampling import ANNOTATION
     from langslice.core.geometry.affine import IDENTITY_PARAMS
     from langslice.core.sections.damage import exclusions
     from langslice.core.stack.affine import StoredAffine

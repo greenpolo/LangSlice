@@ -18,18 +18,17 @@ import pytest
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
-from langslice.core.atlas.load import (
-    VOXEL_PLANE_TOLERANCE,
-    get_position_range_mm,
-    plane_normal_index,
-    voxel_plane,
-    voxel_plane_index,
+from langslice.core.atlas.load import get_position_range_mm
+from langslice.core.atlas.planes import (
+    ANNOTATION,
+    SNAP_TOLERANCE_VOXELS,
+    AtlasPlanes,
+    SlicePlane,
+    plane_axes,
 )
-from langslice.core.atlas.planes import AtlasPlanes, SlicePlane, plane_axes
-from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.placement import Placement
 from langslice.core.pictures.atlas_plane import atlas_section, brain_mask, template_picture
-from langslice.core.space import PLANES, Plane
+from langslice.core.space import PLANES, Plane, shown_transposed
 from langslice.verbs.handle import opened_behind
 from tests.allen_slab import AllenSlab
 from tests.slab_job import POSITIONS, slab_job
@@ -38,7 +37,7 @@ ATLAS = AllenSlab()
 SECTIONS = list(POSITIONS)
 VANISHING_ANGLE_DEG = 1e-9
 LIMIT_TOLERANCE_VOXELS = 1e-6
-HAIR_VOXELS = 2 * VOXEL_PLANE_TOLERANCE
+HAIR_VOXELS = 2 * SNAP_TOLERANCE_VOXELS
 ONE_GREY_LEVEL = 1
 OFF_GRID_MM = (0.124, 0.126, 0.137)
 FEW = settings(max_examples=6, deadline=None, suppress_health_check=list(HealthCheck))
@@ -66,6 +65,21 @@ def resolution_mm(plane: Plane) -> float:
     return ATLAS.resolution[plane_axes(ATLAS, plane)[0]] / 1000.0
 
 
+def voxel_plane(volume: np.ndarray, index: int, plane: Plane) -> np.ndarray:
+    """Voxel plane *index* of *volume* along *plane*'s normal, laid out as a picture shows it."""
+    voxels = np.take(volume, index, axis=plane_axes(ATLAS, plane)[0])
+    return voxels.T if shown_transposed(plane) else voxels
+
+
+def normal_index(position_mm: float, plane: Plane, pitch_deg: float = 0.0) -> float:
+    """Where the plane at *position_mm* crosses the volume's centre along its normal."""
+    to_index = AtlasPlanes.at(ATLAS, plane, position_mm, pitch_deg).pixel_to_index()
+    rows, cols = AtlasPlanes.at(ATLAS, plane, position_mm).grid_shape
+    return float(
+        (to_index @ np.array([(cols - 1) / 2, (rows - 1) / 2, 1.0]))[plane_axes(ATLAS, plane)[0]]
+    )
+
+
 def grey(picture: Any) -> np.ndarray:
     return np.asarray(picture, dtype=np.int64)
 
@@ -84,10 +98,10 @@ def test_a_flat_planes_coordinates_are_the_limit_of_a_tilted_planes(
     slicing plane, and the plane sits at ``position_mm / resolution``."""
     position = position_at(plane, fraction)
     tilt = (pitch_sign * VANISHING_ANGLE_DEG, yaw_sign * VANISHING_ANGLE_DEG)
-    flat = AtlasPlanes.at(ATLAS, plane, position, 0.0, 0.0).pixel_to_index("row_col")
+    flat = AtlasPlanes.at(ATLAS, plane, position, 0.0, 0.0).pixel_to_index()
     assert np.allclose(
         flat,
-        AtlasPlanes.at(ATLAS, plane, position, tilt[0], tilt[1]).pixel_to_index("row_col"),
+        AtlasPlanes.at(ATLAS, plane, position, tilt[0], tilt[1]).pixel_to_index(),
         atol=LIMIT_TOLERANCE_VOXELS,
         rtol=0,
     )
@@ -100,9 +114,9 @@ def test_a_flat_planes_coordinates_are_the_limit_of_a_tilted_planes(
     )
     normal_axis = plane_axes(ATLAS, plane)[0]
     index = position / resolution_mm(plane)
-    assert np.allclose(grid[normal_axis], index, atol=1e-9, rtol=0)
-    assert flat[normal_axis, 2] == pytest.approx(index, abs=1e-9)
-    assert plane_normal_index(ATLAS, position, plane) == pytest.approx(index, abs=1e-12)
+    assert np.allclose(grid[normal_axis], index, atol=SNAP_TOLERANCE_VOXELS, rtol=0)
+    assert flat[normal_axis, 2] == pytest.approx(index, abs=SNAP_TOLERANCE_VOXELS)
+    assert normal_index(position, plane, 1.0) == pytest.approx(index, abs=1e-9)
 
 
 @given(planes, fractions, signs)
@@ -145,8 +159,8 @@ def test_a_position_a_hair_off_a_voxel_plane_reads_like_the_voxel_plane(
     inward = 1.0 if index == 0 else -1.0 if index == count - 1 else sign
     on = index * resolution_mm(plane)
     beside = (index + inward * HAIR_VOXELS) * resolution_mm(plane)
-    assert voxel_plane_index(ATLAS, on, plane) == index
-    assert voxel_plane_index(ATLAS, beside, plane) is None
+    assert normal_index(on, plane) == index
+    assert normal_index(beside, plane) != round(normal_index(beside, plane))
     assert (
         np.abs(
             grey(template_picture(AtlasPlanes.at(ATLAS, plane, on)))
@@ -158,7 +172,7 @@ def test_a_position_a_hair_off_a_voxel_plane_reads_like_the_voxel_plane(
         AtlasPlanes.at(ATLAS, plane, on).sample(ANNOTATION),
         AtlasPlanes.at(ATLAS, plane, beside).sample(ANNOTATION),
     )
-    exact = voxel_plane(np.asarray(ATLAS.template), ATLAS, index, plane)
+    exact = voxel_plane(np.asarray(ATLAS.template), index, plane)
     span = float(np.abs(exact).max() + 1.0)
     assert np.allclose(
         AtlasPlanes.at(ATLAS, plane, on).sample(order=1), exact, atol=1e-6 * span, rtol=0
@@ -182,14 +196,14 @@ def test_a_flat_plane_between_voxel_planes_lies_between_them(
     count = volume.shape[plane_axes(ATLAS, plane)[0]]
     index = step % (count - 1)
     position = (index + part) * resolution_mm(plane)
-    below = voxel_plane(volume, ATLAS, index, plane).astype(np.float64)
-    above = voxel_plane(volume, ATLAS, index + 1, plane).astype(np.float64)
+    below = voxel_plane(volume, index, plane).astype(np.float64)
+    above = voxel_plane(volume, index + 1, plane).astype(np.float64)
     mixed = (1.0 - part) * below + part * above
     sampled = AtlasPlanes.at(ATLAS, plane, position).sample(order=1)
     assert np.allclose(sampled, mixed, atol=1e-3 * float(mixed.max() + 1.0), rtol=0)
     assert np.array_equal(
         AtlasPlanes.at(ATLAS, plane, position).sample(ANNOTATION),
-        voxel_plane(np.asarray(ATLAS.annotation), ATLAS, index + (part > 0.5), plane),
+        voxel_plane(np.asarray(ATLAS.annotation), index + (part > 0.5), plane),
     )
 
 
@@ -204,7 +218,7 @@ def test_a_flat_plane_outside_the_volume_is_refused(
     index = -voxels_out if before else count - 1 + voxels_out
     position = index * resolution_mm(plane)
     for read in (
-        lambda: AtlasPlanes.at(ATLAS, plane, position).pixel_to_index("row_col"),
+        lambda: AtlasPlanes.at(ATLAS, plane, position).pixel_to_index(),
         lambda: AtlasPlanes.at(ATLAS, plane, position).index_grid(),
         lambda: AtlasPlanes.at(ATLAS, plane, position).sample(ANNOTATION),
         lambda: template_picture(AtlasPlanes.at(ATLAS, plane, position)),
@@ -212,7 +226,7 @@ def test_a_flat_plane_outside_the_volume_is_refused(
         with pytest.raises(ValueError, match="out of range"):
             read()
     edge = (-0.49 if before else count - 1 + 0.49) * resolution_mm(plane)
-    assert AtlasPlanes.at(ATLAS, plane, edge).pixel_to_index("row_col").shape == (3, 3)
+    assert AtlasPlanes.at(ATLAS, plane, edge).pixel_to_index().shape == (3, 3)
 
 
 def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
