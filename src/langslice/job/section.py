@@ -295,8 +295,8 @@ class Section:
         """The section's pixels as RGB ``uint8`` (never larger than the working copy), placed in
         its millimetres as :meth:`image` is: one section image *image*, raw channels *images*
         drawn in their colours, or ``preprocessed``. At most one size: *um_per_px* or
-        *long_edge* (default: the job's picture size)."""
-        from langslice.core.pictures.sizes import picture_edge
+        *long_edge* (default: the picture size, ``DEFAULT_EDGE_PX``)."""
+        from langslice.core.pictures.requests import DEFAULT_EDGE_PX
         from langslice.core.sections.images import Channels, OneImage, SectionLook, kind_of
         from langslice.core.sections.renders import render_slice
 
@@ -320,7 +320,7 @@ class Section:
                 raise RefusedError(f"long_edge must be a positive integer; got {long_edge!r}")
             edge = long_edge
         else:
-            edge = picture_edge()
+            edge = DEFAULT_EDGE_PX
         names = [str(image)] if image is not None else [str(name) for name in images or ()]
         known = self.image_names
         unknown = [name for name in names if name not in known]

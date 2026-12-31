@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -20,7 +20,6 @@ from langslice.core.atlas.regions import (
     sides_for,
     split_side,
 )
-from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.mask_shapes import Hatch, hatched
@@ -177,8 +176,6 @@ def damage_picture(
     *,
     store: RecordStore | None = None,
     long_edge: int | None = None,
-    border_color: str = AUTO_BORDER_COLOR,
-    border_thickness: float | None = None,
 ) -> Picture:
     """The section's marked regions, hatched, on the section and on the atlas.
 
@@ -186,7 +183,7 @@ def damage_picture(
     transform; the applied deformation from *store* when current) with faint
     atlas borders and strong outlines of the marked regions. Right: the atlas
     template at the section's position and angles, same canvas and lines. Each
-    panel is *long_edge* on its long side (512 when None), captioned with the
+    panel is *long_edge* on its long side (1024 when None), captioned with the
     regions and the note. Refused for a section without marked
     regions; the refusals of an unknown region and of the sides pass through.
     """
@@ -199,24 +196,18 @@ def damage_picture(
         transform_words,
     )
     from langslice.core.pictures.captions import caption
-    from langslice.core.pictures.options import DEFAULT_BORDER_THICKNESS, Look
-    from langslice.core.pictures.sizes import DEFAULT_EDGE_PX
+    from langslice.core.pictures.requests import OverlayRequest
     from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 
     entries = list(record.damaged_regions)
     if not entries:
         raise RefusedError("The section has no marked regions.")
-    look = Look(
-        mode="overlay",
-        sections=(record.id,),
-        atlas_layers=("borders",),
+    look = OverlayRequest(
+        section=record.id,
         atlas_opacity=0.0,
-        long_edge=DEFAULT_EDGE_PX if long_edge is None else int(long_edge),
+        long_edge=long_edge,
         highlight=tuple(entries),
-        border_color=border_color,
-        border_thickness=float(border_thickness or DEFAULT_BORDER_THICKNESS),
     )
-    position = float(record.position_mm)
     section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, _source = calibrate(state, ws, record, section)
     params, kind = stored_placement(record, section)
@@ -227,7 +218,6 @@ def damage_picture(
         record,
         section,
         um_per_px,
-        position,
         params,
         look,
         mode="overlay",
@@ -236,16 +226,16 @@ def damage_picture(
         matrix_label=transform_words(record, kind, warp=warp is not None),
     )
     resolved = shown.border_color
-    atlas_look = replace(look, atlas_layers=("template", "borders"))
-    if resolved is not None:
-        atlas_look = replace(atlas_look, border_color=resolved)
+    atlas_look = look.model_copy(
+        update={"atlas_layers": ("template", "borders")}
+        | ({} if resolved is None else {"border_color": resolved})
+    )
     atlas = canvas_layers(
         ws,
         state,
         record,
         section,
         um_per_px,
-        position,
         params,
         atlas_look,
         mode="template",

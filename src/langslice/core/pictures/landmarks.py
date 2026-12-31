@@ -11,10 +11,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from langslice.core.pictures.captions import caption
-from langslice.core.pictures.frame import Frame, frames_of
+from langslice.core.pictures.frame import Frame, FrameModel, Recipe, frames_of
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import AtlasRequest, SectionRequest
-from langslice.core.pictures.sizes import picture_edge
 from langslice.core.stack.landmarks import Pair, stale
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
@@ -183,11 +182,13 @@ def pair_picture(
     pair: Pair,
     *,
     store: RecordStore | None = None,
+    long_edge: int,
 ) -> Picture:
-    """One crop per endpoint, retaining at least half the full anatomical extent."""
+    """One crop per endpoint at *long_edge*, retaining at least half the full anatomical
+    extent."""
     from langslice.core.pictures import look
 
-    edge = picture_edge()
+    edge = long_edge
     requests: tuple[tuple[Role, AtlasRequest | SectionRequest], ...] = (
         (
             "atlas",
@@ -204,7 +205,7 @@ def pair_picture(
     for role, request in requests:
         whole = look.look(ws, state, request, store=store)
         point = _endpoint(frames_of(whole.recipe)[0], role, pair)
-        width, height = (whole.recipe or {})["shown"]
+        width, height = whole.recipe.shown if whole.recipe and whole.recipe.shown else (1, 1)
         centre = point / np.array([width, height])
         lower = np.clip(centre - 0.3, 0, 0.4)
         upper = lower + 0.6
@@ -229,12 +230,12 @@ def pair_picture(
         *(frame.shifted(offset, 0) for frame in frames_of(right.recipe)),
     ]
     text = f"{record.id} {pair.id}: atlas template (diamond), preprocessed section (circle)"
-    recipe = {
-        "renderer": "landmark_pair",
-        "frames": [frame.to_json() for frame in frames],
-        "registration_context": (left.recipe or {})["registration_context"],
-        "shown": list(image.size),
-    }
+    recipe = Recipe(
+        renderer="landmark_pair",
+        frames=tuple(FrameModel.of(frame) for frame in frames),
+        registration_context=left.recipe.registration_context if left.recipe else {},
+        shown=image.size,
+    )
     image = caption(image, text)
     return Picture(
         image=image,
@@ -242,7 +243,6 @@ def pair_picture(
         recipe=recipe,
         sections=(record.id,),
         mode="landmarks",
-        um_per_px=0,
     )
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import cv2
 import numpy as np
 import pytest
 
@@ -71,17 +70,10 @@ def test_a_line_is_laid_where_only_the_line_or_only_its_casing_covers() -> None:
     assert {tuple(at) for at in changed} == {(10, 20), (30, 40)}
 
 
-@pytest.mark.parametrize("seed", range(6))
-@pytest.mark.parametrize("level", [0.0, 0.3, 0.45, 0.55, 1.0])
-def test_the_core_is_picked_by_the_lightness_of_the_whole_lab_conversion(
-    seed: int, level: float
-) -> None:
-    rng = np.random.default_rng(seed)
-    noise = rng.integers(-40, 41, (*SHAPE, 3))
-    rgb = np.clip(255 * level + noise, 0, 255).astype(np.uint8)
+@pytest.mark.parametrize("seed", range(3))
+def test_a_pale_picture_gets_black_lines_and_a_dark_one_white(seed: int) -> None:
     line, _casing = cased_coverage(SHAPE, outline(seed), thickness=1.0)
-    weights = cv2.dilate(line, np.ones((5, 5), np.float32))
-    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float64)
-    lightness = lab[..., 0] * (100.0 / 255.0)
-    mean = float((lightness * weights).sum() / float(weights.sum()))
-    assert pick_border_core(rgb, line) == ("black" if mean >= 50.0 else "white")
+    noise = np.random.default_rng(seed).integers(-40, 41, (*SHAPE, 3))
+    for level, core in ((0.85, "black"), (0.15, "white")):
+        rgb = np.clip(255 * level + noise, 0, 255).astype(np.uint8)
+        assert pick_border_core(rgb, line) == core

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from PIL import Image
 
-from langslice.core.pictures.jpeg import encode_jpeg
+from langslice.core.pictures.picture import encode_jpeg
 
 REPLY_BYTES = 680_000
 TEXT_ROOM = 8_000

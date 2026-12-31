@@ -15,7 +15,7 @@ from PIL import Image
 from scipy.ndimage import binary_erosion
 
 from langslice.core.pictures.look import overlay_layers
-from langslice.core.pictures.options import Look
+from langslice.core.pictures.requests import OverlayRequest
 from langslice.core.sections.damage import marked_area
 from langslice.gui.pictures.drawing import PAGE, SLIDE, STAGE, BorderInk, Rgb, raw_channels
 
@@ -77,10 +77,10 @@ def placed_layers(
     highlight: tuple[str, ...] = (),
 ) -> PlacementLayers:
     """The section's layers under its current registration, as ``look``'s overlay draws them."""
-    request = Look(
-        mode="overlay",
-        sections=(section.id,),
+    request = OverlayRequest(
+        section=section.id,
         images=channels,
+        atlas_opacity=0.0,
         long_edge=edge,
         highlight=highlight,
     )

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
+from langslice.core.pictures.picture import TOOL_MEDIA_PARTS_KEY
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.job import Job

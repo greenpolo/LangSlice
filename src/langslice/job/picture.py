@@ -13,7 +13,6 @@ from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
-    from langslice.job.views import PictureRecord
 
 ARRAY_PERCENTILE = 99.5
 
@@ -21,9 +20,8 @@ Tileable: TypeAlias = "Picture | Image.Image | np.ndarray"
 
 
 def array_tile(array: np.ndarray) -> Image.Image:
-    """An array as a picture to tile: ``uint8`` as it is (gray or RGB), a
-    mask white on black, any other numbers stretched from 0 to their
-    :data:`ARRAY_PERCENTILE` percentile above zero."""
+    """An array as a picture to tile: ``uint8`` as it is (gray or RGB), a mask white on black,
+    any other numbers stretched from 0 to their :data:`ARRAY_PERCENTILE` percentile above 0."""
     values = np.asarray(array)
     if values.ndim not in (2, 3) or (values.ndim == 3 and values.shape[2] != 3):
         raise RefusedError("an array to tile is (H, W) or (H, W, 3) uint8")
@@ -42,53 +40,40 @@ def array_tile(array: np.ndarray) -> Image.Image:
 
 
 def as_picture(item: Tileable) -> Picture:
-    """*item* as a :class:`Picture`: one as it is, a PIL image or an array
-    (:func:`array_tile`) as a picture nothing more is known about."""
+    """*item* as a :class:`Picture`: a picture as it is, an image or array as a bare picture."""
     return picture_of(item) or Picture(array_tile(np.asarray(item)))
-
-
-def saved_image(job: Job, record: PictureRecord) -> Image.Image | None:
-    """A saved picture's image read from its file; None when the file is missing or unreadable."""
-    from langslice.job.views import PICTURE_FILE
-
-    path = job.layout.resolve(record.path) / PICTURE_FILE
-    try:
-        with Image.open(path) as opened:
-            return opened.convert("RGB")
-    except (OSError, ValueError):
-        return None
 
 
 def saved_picture(
     job: Job, number: int, *, image: Image.Image | None = None, caption: str | None = None
 ) -> Picture:
-    """The job's saved picture *number*: its image read (:func:`saved_image`) unless the *image*
-    is at hand, with the caption the index holds unless one is given.
-    ``RefusedError`` for a number the job has no picture of."""
+    """The job's saved picture *number*, its image read from its file unless *image* is given and
+    its caption the index's unless *caption* is. Refused for a number the job has not saved."""
     from langslice.job.views import PICTURE_FILE
 
     record = job.views.lookup(int(number))
     if record is None or not record.path:
         raise RefusedError(f"the job has no saved picture {number}")
+    path = job.layout.resolve(record.path) / PICTURE_FILE
     if image is None:
-        image = saved_image(job, record)
-        if image is None:
-            raise RefusedError(f"picture {number} has no file")
-    said = record.caption if caption is None else caption
+        try:
+            with Image.open(path) as opened:
+                image = opened.convert("RGB")
+        except (OSError, ValueError):
+            raise RefusedError(f"picture {number} has no file") from None
     return Picture(
         image,
-        caption=str(said or ""),
+        caption=(record.caption or "") if caption is None else caption,
         sections=record.sections,
         mode=record.mode,
         number=record.seq,
-        path=job.layout.resolve(record.path) / PICTURE_FILE,
+        path=path,
     )
 
 
 def reply_pictures(job: Job, entries: Sequence[object], media: Sequence[object]) -> list[Picture]:
-    """The pictures of a tool's reply: *media* are the pictures it carried,
-    *entries* its ``pictures`` list, which numbers them in the same order. A
-    picture the job did not save has no number or path."""
+    """The pictures a tool's reply carried (*media*), numbered by its ``pictures`` *entries* in
+    the same order; one the job did not save has no number or path."""
     listed = [entry for entry in entries if isinstance(entry, dict)]
     images = [held.image for held in map(picture_of, media) if held is not None]
     out: list[Picture] = []
@@ -103,12 +88,4 @@ def reply_pictures(job: Job, entries: Sequence[object], media: Sequence[object])
     return out
 
 
-__all__ = [
-    "Picture",
-    "Tileable",
-    "array_tile",
-    "as_picture",
-    "reply_pictures",
-    "saved_image",
-    "saved_picture",
-]
+__all__ = ["Picture", "Tileable", "array_tile", "as_picture", "reply_pictures", "saved_picture"]

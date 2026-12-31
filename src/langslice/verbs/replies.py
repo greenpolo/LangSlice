@@ -33,7 +33,7 @@ def library_reply(job: Job, reply: Any) -> Reply:
     text under ``media_texts``), the rest JSON values; a picture that could
     not be saved is a line under ``warnings``.
     """
-    from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
+    from langslice.core.pictures.picture import TOOL_MEDIA_PARTS_KEY
 
     body = dict(reply) if isinstance(reply, Mapping) else {"result": reply}
     media = body.pop(TOOL_MEDIA_PARTS_KEY, None)

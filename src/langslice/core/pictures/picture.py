@@ -1,45 +1,36 @@
-"""The one picture type: a drawn image and what it shows, saved or not."""
+"""The one picture type, its recipe, and the one JPEG encoding every door sends."""
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import numpy as np
 from PIL import Image
+from pydantic import JsonValue
 
 if TYPE_CHECKING:
-    from langslice.core.pictures.frame import Frame
+    from langslice.core.pictures.frame import Frame, Recipe
+
+JPEG_QUALITY = 85
+TOOL_MEDIA_PARTS_KEY = "images"
+"""The key a tool reply's pictures travel under."""
 
 
 @dataclass(frozen=True, eq=False)
 class Picture:
-    """One picture.
-
-    ``image`` is the picture with its caption bands, ``caption`` what it says in words.
-    ``sections``, ``mode``, ``recipe`` (what drew it, and its ``frames``), ``frame`` (where its
-    content's pixels are), ``parts`` (its drawn layers on the frame's grid), ``deformation`` and
-    ``um_per_px`` say what it shows. ``facts`` is what a reply tells of it, ``noted`` what the
-    job's picture index records besides. ``stale``: drawn from the stack as it was, which has
-    changed since; ``redrawn`` False: a zoom cropped from the saved picture. ``number`` and
-    ``path`` (its ``view.jpg``) are set once the job saved it: a door then sends it under that
-    number and does not save it again.
-    """
+    """One picture: ``image`` with its caption bands, ``caption`` in words, the ``sections`` and
+    ``mode`` it shows, the ``recipe`` it was drawn from, the ``frame`` of its pixels, what the
+    saved index records besides (``noted``), and ``number`` and ``path`` once the job saved it."""
 
     image: Image.Image
     caption: str = ""
     sections: tuple[str, ...] = ()
     mode: str | None = None
-    recipe: dict[str, Any] | None = None
+    recipe: Recipe | None = None
     frame: Frame | None = field(default=None, repr=False)
-    parts: dict[str, np.ndarray] = field(default_factory=dict, repr=False)
-    deformation: str | None = None
-    um_per_px: float = 0.0
-    facts: dict[str, Any] = field(default_factory=dict, repr=False)
-    noted: dict[str, Any] = field(default_factory=dict, repr=False)
-    stale: bool = False
-    redrawn: bool = True
+    noted: dict[str, JsonValue] = field(default_factory=dict[str, JsonValue], repr=False)
     number: int | None = None
     path: Path | None = None
 
@@ -53,3 +44,10 @@ def picture_of(item: object) -> Picture | None:
     if isinstance(item, Picture):
         return item
     return Picture(item) if isinstance(item, Image.Image) else None
+
+
+def encode_jpeg(img: Image.Image, *, quality: int = JPEG_QUALITY) -> bytes:
+    """One image as JPEG bytes (RGB), deterministic: the doors send these and the job saves them."""
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="JPEG", quality=quality)
+    return buf.getvalue()

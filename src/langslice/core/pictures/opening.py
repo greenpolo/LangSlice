@@ -8,9 +8,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageDraw
 
+from langslice.core.atlas.borders import atlas_um_per_px
+from langslice.core.geometry.calibration import calibrate
+from langslice.core.pictures.atlas_plane import atlas_section, resized
 from langslice.core.pictures.captions import angles_label, caption
-from langslice.core.pictures.scale import atlas_at, pair_scale, section_at
-from langslice.core.pictures.sizes import OPENING_EDGE_PX
+from langslice.core.pictures.panels import framed_um_per_px
+from langslice.core.pictures.requests import OPENING_EDGE_PX
+from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_scale, render_slice
 from langslice.core.stack.section import INITIAL, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -60,15 +64,33 @@ def tile_label(record: SectionRecord) -> str:
     return record.id + (f" [{', '.join(flags)}]" if flags else "")
 
 
+def _stored_scale(section: SectionRecord) -> float:
+    values = None if section.transform is None else section.transform.params
+    if values is None or len(values) != 6:
+        return 1.0
+    a, b, _tx, c, d, _ty = (float(v) for v in values)
+    det = abs(a * d - b * c)
+    return math.sqrt(det) if det > 0 and math.isfinite(det) else 1.0
+
+
 def pair_tiles(
     ctx: Workspace, state: Stack, record: SectionRecord, position_mm: float, tile: int
 ) -> tuple[Image.Image, Image.Image]:
-    """``(section, atlas)`` tiles drawn at ONE micrometres per pixel, the larger at most *tile*."""
-    shown, working = pair_scale(ctx, state, record, position_mm, tile)
-    return (
-        section_at(ctx, record, shown, working_um=working, long_edge=tile),
-        atlas_at(ctx, state, position_mm, shown, angles=record.angles),
+    """``(section, atlas)`` tiles drawn at one micrometres per pixel, the larger at most *tile*,
+    never finer than the section's working copy."""
+    working_copy = render_slice(ctx, record, long_edge=PREVIEW_LONG_EDGE)
+    working_um = calibrate(state, ctx, record, working_copy)[0] * _stored_scale(record)
+    preview_um = framed_um_per_px(ctx, record, working_um, long_edge=PREVIEW_LONG_EDGE)
+    atlas = atlas_section(ctx, state, position_mm, frame=True, angles=record.angles)
+    _size, file_px_per_px = ctx.working_size(record.id)
+    finest = (
+        float(working_um) * float(file_px_per_px) / render_scale(ctx, record.id, PREVIEW_LONG_EDGE)
     )
+    extents = (max(working_copy.size) * preview_um, max(atlas.size) * atlas_um_per_px(ctx.atlas))
+    shown = max(max(extents) / max(1, int(tile)), finest)
+    section = render_slice(ctx, record, long_edge=int(tile))
+    have = framed_um_per_px(ctx, record, working_um, long_edge=int(tile))
+    return resized(section, have / shown), resized(atlas, atlas_um_per_px(ctx.atlas) / shown)
 
 
 def _cell(image: Image.Image | None, label: str, width: int) -> Image.Image:
@@ -110,8 +132,8 @@ def compose_strip(columns: Sequence[Sequence[Image.Image]], tile: int) -> Image.
 
 
 def jpeg_bytes(image: Image.Image) -> int:
-    """The size of *image* in the doors' JPEG encoding (:mod:`.jpeg`)."""
-    from langslice.core.pictures.jpeg import encode_jpeg
+    """The size of *image* in the doors' JPEG encoding."""
+    from langslice.core.pictures.picture import encode_jpeg
 
     return len(encode_jpeg(image))
 

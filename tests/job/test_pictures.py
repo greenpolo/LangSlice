@@ -76,7 +76,7 @@ def test_sections_drawn_at_once_are_the_sections_drawn_one_at_a_time() -> None:
     or several, which draw the sections after the first on threads of the look's own."""
     from langslice.core.pictures import look as looks
 
-    compose = looks.compose_canvas
+    compose = looks.compose_view
     threads: list[str] = []
 
     def composed(*args: Any, **kwargs: Any) -> Any:
@@ -84,7 +84,7 @@ def test_sections_drawn_at_once_are_the_sections_drawn_one_at_a_time() -> None:
         return compose(*args, **kwargs)
 
     names = list(POSITIONS)
-    with slab_job(positions=POSITIONS) as job, mock.patch.object(looks, "compose_canvas", composed):
+    with slab_job(positions=POSITIONS) as job, mock.patch.object(looks, "compose_view", composed):
         with mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "1"}):
             in_turn = drawn(job.look(mode="overlay", sections=names))
             assert threads == [threading.current_thread().name] * len(names)

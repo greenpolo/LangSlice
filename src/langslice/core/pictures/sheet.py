@@ -1,19 +1,14 @@
-"""A sheet: several saved pictures tiled into one, each tile one picture."""
+"""Several pictures tiled into one sheet."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from PIL import Image, ImageDraw
 
-from langslice.core.pictures.captions import (
-    caption,
-    caption_font,
-    wrap_caption,
-)
+from langslice.core.pictures.captions import caption, caption_font, wrap_caption
 
 RENDERER = "sheet"
 MAX_TILES = 16
@@ -24,7 +19,7 @@ BACKGROUND = (24, 24, 24)
 
 @dataclass(frozen=True)
 class Tile:
-    """One picture to tile: image, picture number (None if unsaved) and short label."""
+    """One picture to tile: its image, its saved number (None if unsaved) and a short label."""
 
     image: Image.Image
     number: int | None
@@ -33,10 +28,9 @@ class Tile:
 
 @dataclass(frozen=True)
 class Sheet:
-    """A tiled sheet: the captioned image, and per tile its picture number, sheet box and size."""
+    """A tiled sheet: the captioned image and the scale each tile was shrunk by."""
 
     image: Image.Image
-    tiles: list[dict[str, Any]]
     scale: float
 
 
@@ -45,8 +39,7 @@ def grid(count: int, aspect: float) -> tuple[int, int]:
     best: tuple[float, int, int] | None = None
     for columns in range(1, count + 1):
         rows = math.ceil(count / columns)
-        ratio = (columns * aspect) / rows
-        score = abs(math.log(max(ratio, 1e-6)))
+        score = abs(math.log(max((columns * aspect) / rows, 1e-6)))
         if best is None or score < best[0]:
             best = (score, columns, rows)
     assert best is not None
@@ -54,7 +47,8 @@ def grid(count: int, aspect: float) -> tuple[int, int]:
 
 
 def tile(tiles: Sequence[Tile], long_edge: int, *, title: str, columns: int | None = None) -> Sheet:
-    """*tiles* in one picture of long edge at most *long_edge*, titled, in *columns* columns."""
+    """*tiles* in one picture of long edge at most *long_edge*, titled, in *columns* columns
+    (None: the sheet closest to square)."""
     if not tiles:
         raise ValueError("a sheet tiles at least one picture")
     cell_w = max(picture.image.width for picture in tiles)
@@ -75,7 +69,6 @@ def tile(tiles: Sequence[Tile], long_edge: int, *, title: str, columns: int | No
     sheet = Image.new("RGB", (width, height), BACKGROUND)
     draw = ImageDraw.Draw(sheet)
     face = caption_font()
-    boxes: list[dict[str, Any]] = []
     for index, picture in enumerate(tiles):
         column, row = index % columns, index // columns
         x0 = GAP_PX + column * (int(round(cell_w * scale)) + GAP_PX)
@@ -90,68 +83,5 @@ def tile(tiles: Sequence[Tile], long_edge: int, *, title: str, columns: int | No
             named = f"picture {picture.number}  {picture.label}"
         header = wrap_caption(named, face, int(round(cell_w * scale)) - 4).split("\n")[0]
         draw.text((x0 + 2, y0 + 3), header, fill=(255, 255, 255), font=face)
-        top = y0 + HEADER_PX
-        sheet.paste(shrunk, (x0, top))
-        boxes.append(
-            {
-                "picture": picture.number,
-                "box": [x0, top, x0 + size[0], top + size[1]],
-                "size": [picture.image.width, picture.image.height],
-            }
-        )
-    return Sheet(image=caption(sheet, title), tiles=boxes, scale=scale)
-
-
-def recipe(made: Sheet) -> dict[str, Any]:
-    """The sheet's recipe: its tiles, so a zoom reads the picture under a box."""
-    return {
-        "renderer": RENDERER,
-        "tiles": made.tiles,
-        "scale": round(made.scale, 4),
-        "shown": [made.image.width, made.image.height],
-    }
-
-
-def tile_under(recipe_: dict[str, Any], box: Sequence[float]) -> dict[str, Any] | None:
-    """The tile of a sheet's recipe that holds the larger part of *box* (sheet pixels), or None."""
-    best: tuple[float, dict[str, Any]] | None = None
-    for held in recipe_.get("tiles") or []:
-        x0, y0, x1, y1 = held["box"]
-        w = min(box[2], x1) - max(box[0], x0)
-        h = min(box[3], y1) - max(box[1], y0)
-        if w <= 0 or h <= 0:
-            continue
-        if best is None or w * h > best[0]:
-            best = (w * h, held)
-    return None if best is None else best[1]
-
-
-def to_tile(held: dict[str, Any], box: Sequence[float]) -> list[float]:
-    """*box* on the sheet as a box in the tile's own picture pixels, clipped."""
-    x0, y0, x1, y1 = held["box"]
-    width, height = held["size"]
-    sx = width / max(x1 - x0, 1)
-    sy = height / max(y1 - y0, 1)
-    out = [
-        (max(box[0], x0) - x0) * sx,
-        (max(box[1], y0) - y0) * sy,
-        (min(box[2], x1) - x0) * sx,
-        (min(box[3], y1) - y0) * sy,
-    ]
-    return [
-        round(min(max(v, 0.0), limit), 1)
-        for v, limit in zip(out, (width, height, width, height), strict=True)
-    ]
-
-
-__all__ = [
-    "MAX_TILES",
-    "RENDERER",
-    "Sheet",
-    "Tile",
-    "grid",
-    "recipe",
-    "tile",
-    "tile_under",
-    "to_tile",
-]
+        sheet.paste(shrunk, (x0, y0 + HEADER_PX))
+    return Sheet(image=caption(sheet, title), scale=scale)

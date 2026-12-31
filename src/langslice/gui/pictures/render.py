@@ -19,11 +19,11 @@ from typing import TypeVar
 import numpy as np
 from PIL import Image
 
-from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.look import (
     snapshot,
 )
-from langslice.core.pictures.options import Look
+from langslice.core.pictures.picture import encode_jpeg
+from langslice.core.pictures.requests import section_look
 from langslice.core.pictures.tiles import SectionTiles, TileBox
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.record_store import RecordStore
@@ -484,10 +484,9 @@ def _drawn_tiles(opened: _Opened, state: Stack, section: SectionRecord) -> Secti
         layers = placed_layers(opened, state, section, BASE_EDGE_PX, channels)
     except RefusedError as refusal:
         raise RenderError(str(refusal)) from refusal
-    look = Look(mode="overlay", sections=(section.id,), images=channels, long_edge=BASE_EDGE_PX)
     fill = slide_ground(np.asarray(layers.section.convert("RGB")))
     return SectionTiles(
-        opened.workspace, section, layers, look.section_look(opened.workspace, section), fill
+        opened.workspace, section, layers, section_look(opened.workspace, section, channels), fill
     )
 
 

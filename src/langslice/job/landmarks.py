@@ -118,7 +118,7 @@ def _panel(job: Job, record: SectionRecord, point: PicturePoint, role: Role, her
             + ". Use the picture number a look reply gave.",
             picture=seq,
         )
-    recipe = picture.recipe or {}
+    recipe = picture.recipe
     every = frames_of(recipe)
     panels = [held for held in every if held.shown(role) == record.id]
     if not panels:
@@ -142,7 +142,7 @@ def _panel(job: Job, record: SectionRecord, point: PicturePoint, role: Role, her
             f"{' or '.join(boxes)} in picture {seq}. Choose a point inside it.",
             picture=seq,
         )
-    drawn = (recipe.get("registration_context") or {}).get("plane") or {}
+    drawn = ({} if recipe is None else recipe.registration_context).get("plane") or {}
     now = PairPlane.of(job.state, record).to_json()
     if role == "atlas" and drawn != now:
         raise RefusedError(

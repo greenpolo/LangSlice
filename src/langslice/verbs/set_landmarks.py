@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.landmarks import pair_picture
+from langslice.core.pictures.requests import DEFAULT_EDGE_PX
 from langslice.core.refusal import RefusedError
 from langslice.job.landmarks import MAX_PAIR_PICTURES
 from langslice.job.landmarks import set_landmarks as edited_landmarks
@@ -70,7 +71,14 @@ def set_landmarks(
     saved = () if record.landmarks is None else record.landmarks.pairs
     try:
         pictures = [
-            pair_picture(workspace, job.state, record, pair, store=job.deformations)
+            pair_picture(
+                workspace,
+                job.state,
+                record,
+                pair,
+                store=job.deformations,
+                long_edge=resolution or DEFAULT_EDGE_PX,
+            )
             for pair in saved
             if pair.id in edited.changed
         ]

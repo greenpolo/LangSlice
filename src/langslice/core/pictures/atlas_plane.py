@@ -147,3 +147,14 @@ def atlas_sized(picture: Image.Image, long_edge: int) -> Image.Image:
     if max(picture.size) <= int(long_edge):
         return picture
     return resize_long_edge(picture, int(long_edge))
+
+
+def resized(picture: Image.Image, factor: float) -> Image.Image:
+    """*picture* scaled by *factor* on both axes (the same object at 1)."""
+    if abs(factor - 1.0) < 1e-6:
+        return picture
+    size = (max(1, round(picture.width * factor)), max(1, round(picture.height * factor)))
+    if size == picture.size:
+        return picture
+    resample = Image.Resampling.LANCZOS if factor < 1.0 else Image.Resampling.BILINEAR
+    return picture.resize(size, resample)

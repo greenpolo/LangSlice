@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -18,12 +18,21 @@ from langslice.core.geometry.calibration import calibrate
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures import sheet as sheets
 from langslice.core.pictures.atlas_plane import atlas_section
-from langslice.core.pictures.canvas import PlacementLayers, compose_canvas, placement_layers
+from langslice.core.pictures.canvas import (
+    OverlayFacts,
+    PlacementLayers,
+    compose_view,
+    placement_layers,
+)
 from langslice.core.pictures.captions import angles_label, caption, view_angles_label
-from langslice.core.pictures.frame import Frame, Rendered
+from langslice.core.pictures.frame import Frame, FrameModel, Recipe, Rendered
 from langslice.core.pictures.landmarks import Landmarks
-from langslice.core.pictures.options import Look
-from langslice.core.pictures.panels import atlas_caption, framed_atlas, framed_section
+from langslice.core.pictures.panels import (
+    atlas_caption,
+    framed_atlas,
+    framed_section,
+    framed_um_per_px,
+)
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import (
     AtlasRequest,
@@ -31,9 +40,13 @@ from langslice.core.pictures.requests import (
     PlanesRequest,
     SectionRequest,
     ZoomedRequest,
+    atlas_channels,
+    atlas_images_of,
+    drawn_edge,
+    highlighted,
+    section_look,
+    shown_images,
 )
-from langslice.core.pictures.scale import framed_um_per_px
-from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusedError
 from langslice.core.sections import images as images_
 from langslice.core.sections.channels import colour_words
@@ -73,18 +86,15 @@ SECTION_FIELDS: tuple[str, ...] = (
 logger = logging.getLogger(__name__)
 
 
-def snapshot(state: Stack, ids: Sequence[str], *, view_angles: bool = False) -> dict[str, Any]:
-    """The facts of *state* a picture of *ids* depends on, plus *view_angles* for atlas pictures."""
+def snapshot(state: Stack, ids: Sequence[str]) -> dict[str, Any]:
+    """The facts of *state* a picture of *ids* depends on (a render cache's key)."""
     sections: dict[str, Any] = {}
     for section_id in ids:
         section = state.by_id(section_id)
         if section is not None:
             row = section.to_json()
             sections[section_id] = {key: row[key] for key in SECTION_FIELDS}
-    data: dict[str, Any] = {"sections": sections}
-    if view_angles:
-        data["view_angles"] = list(state.view_angles)
-    return to_jsonable(data)
+    return to_jsonable({"sections": sections})
 
 
 def image_text(ws: Workspace, record: SectionRecord, name: str) -> str:
@@ -154,28 +164,26 @@ def _recipe(
     frame: Frame | None = None,
     record: SectionRecord | None = None,
     state: Stack | None = None,
-) -> dict[str, Any]:
+) -> Recipe:
     """The saved recipe: the request as ``args``, the content size, the frame and, for a picture
     of a section, the atlas plane it was drawn at."""
-    recipe: dict[str, Any] = {
-        "renderer": RENDERER,
-        "args": request.model_dump(mode="json"),
-        "shown": [int(shown[0]), int(shown[1])],
-    }
+    recipe = Recipe(
+        renderer=RENDERER, args=request.model_dump(mode="json"), shown=(shown[0], shown[1])
+    )
     if frame is not None:
-        recipe["frames"] = [frame.to_json()]
+        recipe = recipe.model_copy(update={"frames": (FrameModel.of(frame),)})
     if record is not None and state is not None:
-        recipe["registration_context"] = {"plane": PairPlane.of(state, record).to_json()}
+        context = {"plane": PairPlane.of(state, record).to_json()}
+        recipe = recipe.model_copy(update={"registration_context": context})
     return recipe
 
 
 def _section_picture(ws: Workspace, state: Stack, request: SectionRequest) -> tuple[Picture, float]:
     """The section picture and its micrometres per pixel."""
     record = _record(state, request.section)
-    style = request.style()
-    names, image = style.shown_images(ws, record)
-    seen = style.section_look(ws, record)
-    long_edge = style.edge()
+    names, image = shown_images(ws, record, request.images)
+    seen = section_look(ws, record, request.images)
+    long_edge = drawn_edge(request)
     window = request.zoom
     base = render_slice(ws, record, long_edge=long_edge, look=seen).size
     picture: Rendered | None = None
@@ -226,7 +234,6 @@ def _section_picture(ws: Workspace, state: Stack, request: SectionRequest) -> tu
         sections=(record.id,),
         mode="section",
         frame=picture.frame,
-        um_per_px=um,
     )
     return shown, um
 
@@ -235,30 +242,28 @@ def overlay_layers(
     ws: Workspace,
     state: Stack,
     record: SectionRecord,
-    style: Look,
+    request: OverlayRequest,
     *,
     store: RecordStore | None = None,
-    zoom_px: tuple[float, ...] = (),
 ) -> PlacementLayers:
-    """The layers of *record*'s ``overlay`` picture drawn in *style*, before anything is burned;
-    refused for an image, atlas layer or region the job does not have."""
-    style.shown_images(ws, record)
-    style.atlas_channels(ws)
-    style.regions(ws)
-    layers, _row = placement_layers(
-        ws, state, record, record.position_mm, style, zoom_px=zoom_px, store=store
-    )
-    return layers
+    """The layers of *record*'s overlay before anything is burned; refused for an image, atlas
+    layer or region the job does not have."""
+    shown_images(ws, record, request.images)
+    atlas_channels(ws, request.atlas_layers)
+    highlighted(ws, request.highlight)
+    return placement_layers(ws, state, record, request, store=store)[0]
 
 
-def _deformation_words(drawn: object, request: OverlayRequest, record: SectionRecord) -> str:
-    if drawn is True:
-        return "deformation drawn: the section is warped onto the atlas, which keeps its place"
-    if drawn is False:
-        return "deformation held but not drawable"
-    if request.warp == "none" and record.deformation:
-        return f"linear placement only: {LINEAR_MOVES}"
-    return f"no deformation: {LINEAR_MOVES}"
+def _deformation_words(facts: OverlayFacts, request: OverlayRequest, record: SectionRecord) -> str:
+    match facts.deformation:
+        case "drawn":
+            return "deformation drawn: the section is warped onto the atlas, which keeps its place"
+        case "not_drawable":
+            return "deformation held but not drawable"
+        case "none" if request.warp == "none" and record.deformation:
+            return f"linear placement only: {LINEAR_MOVES}"
+        case "none":
+            return f"no deformation: {LINEAR_MOVES}"
 
 
 def _overlay_picture(
@@ -269,44 +274,40 @@ def _overlay_picture(
     base: tuple[int, int] | None,
 ) -> Picture:
     record = _record(state, request.section)
-    style = request.style()
-    names, picked = style.shown_images(ws, record)
-    style.atlas_channels(ws)
-    regions = style.regions(ws)
+    names, picked = shown_images(ws, record, request.images)
+    channels = atlas_channels(ws, request.atlas_layers)
+    regions = highlighted(ws, request.highlight)
     window = request.zoom
     if window and base is None:
         base = content_size(ws, state, request, store=store)
-    canvas, row = placement_layers(
+    canvas, facts = placement_layers(
         ws,
         state,
         record,
-        record.position_mm,
-        style,
+        request,
         zoom_px=_zoom_pixels(window, base) if base is not None else (),
         store=store,
     )
-    placed = compose_canvas(canvas, "overlay", **row)
     frame = canvas.frame
     um = canvas.um_per_px
     _short, full = image_words(ws, record, names, picked)
-    atlas_words = " + ".join(style.atlas_channels(ws)) or "none"
-    if style.atlas_picture_layers(ws) and style.opacity(ws) > 0:
-        atlas_words += f" (images at {style.opacity(ws):g})"
+    atlas_words = " + ".join(channels) or "none"
+    if atlas_images_of(ws, channels) and request.atlas_opacity > 0:
+        atlas_words += f" (images at {request.atlas_opacity:g})"
     if canvas.border_word:
         atlas_words += f"; borders {canvas.border_word}"
     if regions:
         emphasis = "only" if request.highlight_only else "drawn thick, the other borders faint"
         atlas_words += f"; regions {', '.join(regions.names)} {emphasis}"
-    calibration = row.get("calibration") or {}
-    uncalibrated = UNCALIBRATED if calibration.get("source") == "uncalibrated" else ""
+    uncalibrated = UNCALIBRATED if facts.uncalibrated else ""
     text = (
         f"{record.id} overlay{_orientation(record)}, {_where(record)}; "
-        f"{row.get('transform_words') or 'identity transform'}, "
-        f"{_deformation_words(row.get('deformation_drawn'), request, record)}; "
+        f"{facts.transform_words or 'identity transform'}, "
+        f"{_deformation_words(facts, request, record)}; "
         f"{um:.1f} um/px{uncalibrated}; {full}; atlas {atlas_words}"
         + (f";{FROM_FILE}" if canvas.from_file is not None else "")
     )
-    image = placed.image
+    image = compose_view(canvas)
     Landmarks(state, record, canvas.warp).paint(image, frame)
     return Picture(
         image=image,
@@ -314,10 +315,7 @@ def _overlay_picture(
         recipe=_recipe(request, frame.size, frame, record, state),
         sections=(record.id,),
         mode="overlay",
-        um_per_px=um,
         frame=frame,
-        parts=placed.parts,
-        deformation=placed.deformation,
     )
 
 
@@ -334,7 +332,7 @@ def region_window(
     whole = request.model_copy(
         update={"zoom": None, "highlight": (region,), "highlight_only": True}
     )
-    layers = overlay_layers(ws, state, _record(state, request.section), whole.style(), store=store)
+    layers = overlay_layers(ws, state, _record(state, request.section), whole, store=store)
     if not layers.highlighted_lines:
         raise RefusedError(f"Region {region!r} is absent from this overlay. Nothing was drawn.")
     geometry = layers.geometry
@@ -358,13 +356,13 @@ def _atlas_angles(state: Stack, request: AtlasRequest) -> tuple[Angles, SectionR
     return state.view_angles, None
 
 
-def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> Picture:
+def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> tuple[Picture, float]:
+    """The atlas picture and its micrometres per pixel."""
     angles, section = _atlas_angles(state, request)
     position_mm = request.position_mm
-    style = request.style()
-    long_edge = style.edge()
+    long_edge = drawn_edge(request)
     voxel = atlas_um_per_px(ws.atlas)
-    whole = framed_atlas(ws, state, position_mm, style, long_edge=long_edge, angles=angles)
+    whole = framed_atlas(ws, state, position_mm, request, long_edge=long_edge, angles=angles)
     native = atlas_section(ws, state, position_mm, frame=True, angles=angles)
     base, base_um = whole.size, voxel * max(native.size) / max(whole.size)
     window = request.zoom
@@ -375,7 +373,7 @@ def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> Pictur
             ws,
             state,
             position_mm,
-            style,
+            request,
             long_edge=long_edge,
             zoom_px=_zoom_pixels(window, at_um),
             angles=angles,
@@ -387,12 +385,12 @@ def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> Pictur
         if request.long_edge is not None and wanted < voxel * 0.99:
             um = wanted
             picture = framed_atlas(
-                ws, state, position_mm, style, long_edge=long_edge, angles=angles, um_per_px=um
+                ws, state, position_mm, request, long_edge=long_edge, angles=angles, um_per_px=um
             )
             base = picture.size
     median = section is None and request.cutting_angles is None and state.drawn_at_median(angles)
     label = _zoom_tag(window, base, picture.size) + atlas_caption(
-        ws, state, position_mm, style, angles=angles, median=median
+        ws, state, position_mm, request, angles=angles, median=median
     )
     if section is not None:
         plane = f"{angles_label(angles)} ({section.id}'s cutting angles)"
@@ -402,7 +400,7 @@ def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> Pictur
         plane = f"{angles_label(angles)} (the cutting angles asked for, not written)"
     else:
         plane = f"{angles_label(angles)} (the stack's cutting angles)"
-    layers_words = " + ".join(style.atlas_channels(ws)) or "none"
+    layers_words = " + ".join(atlas_channels(ws, request.atlas_layers)) or "none"
     text = f"atlas at {position_mm:.2f} mm{plane}; {um:.1f} um/px; layers {layers_words}" + (
         f"; borders {picture.border_word}" if picture.border_word else ""
     )
@@ -412,16 +410,16 @@ def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> Pictur
         frame = frame.of_section(section.id)
         drawn = drawn.copy()
         Landmarks(state, section).paint(drawn, frame)
-    return Picture(
+    shown = Picture(
         image=caption(drawn, label),
         caption=text,
         recipe=_recipe(request, picture.size, frame if section else None, section, state),
         sections=(section.id,) if section else (),
         mode="atlas",
         frame=frame,
-        um_per_px=um,
         noted={"position_mm": float(position_mm)},
     )
+    return shown, um
 
 
 def section_size(record: SectionRecord) -> float:
@@ -449,7 +447,7 @@ def _planes_picture(ws: Workspace, state: Stack, request: PlanesRequest) -> Pict
         )
         for mm in request.positions_mm
     ]
-    um = min(picture.um_per_px for picture in planes)
+    um = min(plane_um for _plane, plane_um in planes)
     size = section_size(record)
 
     def scaled(image: Image.Image, image_um: float) -> Image.Image:
@@ -459,21 +457,20 @@ def _planes_picture(ws: Workspace, state: Stack, request: PlanesRequest) -> Pict
 
     tiles = [sheets.Tile(scaled(shown.image, shown_um * size), None, record.id)]
     tiles += [
-        sheets.Tile(scaled(picture.image, picture.um_per_px), None, f"atlas {mm:.2f} mm")
-        for picture, mm in zip(planes, request.positions_mm, strict=True)
+        sheets.Tile(scaled(picture.image, plane_um), None, f"atlas {mm:.2f} mm")
+        for (picture, plane_um), mm in zip(planes, request.positions_mm, strict=True)
     ]
     title = (
         f"{record.id} beside the atlas{angles_label(angles)}, one scale"
         f" (section at {size:.2f} of its physical size)"
     )
-    tiled = sheets.tile(tiles, request.long_edge or picture_edge(), title=title)
+    tiled = sheets.tile(tiles, drawn_edge(request), title=title)
     return Picture(
         image=tiled.image,
         caption=title + ": " + ", ".join(f"{mm:.2f} mm" for mm in request.positions_mm),
-        recipe={"renderer": RENDERER, "args": request.model_dump(mode="json")},
+        recipe=Recipe(renderer=RENDERER, args=request.model_dump(mode="json")),
         sections=(record.id,),
         mode="planes",
-        um_per_px=um / tiled.scale,
     )
 
 
@@ -485,16 +482,14 @@ def content_size(
     match whole:
         case SectionRequest():
             record = _record(state, whole.section)
-            style = whole.style()
-            return render_slice(
-                ws, record, long_edge=style.edge(), look=style.section_look(ws, record)
-            ).size
+            look = section_look(ws, record, whole.images)
+            return render_slice(ws, record, long_edge=drawn_edge(whole), look=look).size
         case OverlayRequest():
             record = _record(state, whole.section)
-            return overlay_layers(ws, state, record, whole.style(), store=store).frame.size
+            return overlay_layers(ws, state, record, whole, store=store).frame.size
         case AtlasRequest():
-            width, height = (_atlas_picture(ws, state, whole).recipe or {})["shown"]
-            return int(width), int(height)
+            frame = _atlas_picture(ws, state, whole)[0].frame
+            return (0, 0) if frame is None else frame.size
 
 
 def look(
@@ -513,22 +508,18 @@ def look(
         case OverlayRequest():
             return _overlay_picture(ws, state, request, store, base)
         case AtlasRequest():
-            return _atlas_picture(ws, state, request)
+            return _atlas_picture(ws, state, request)[0]
         case PlanesRequest():
             return _planes_picture(ws, state, request)
 
 
 @dataclass(frozen=True)
 class _Together:
-    """How many pictures of one look are drawn at once, on threads.
-
-    As many as the machine's threads for opening images, and as fit in *free_share* of the memory
-    free when the look starts: a picture in the making holds about *bytes_per_pixel* for each
-    pixel of a square of its long edge, most of it the borders' rasters at eight times the size.
-    A zoom's pictures are drawn in turn, since one is drawn from a render as much larger as the
-    zoom is deep. The first picture is drawn before the others, so what they all read (the atlas,
-    its lookups) is read once.
-    """
+    """How many pictures of one look are drawn at once on threads: as many as the machine's
+    image threads and as fit in *free_share* of the free memory, a picture holding about
+    *bytes_per_pixel* per pixel of a square of its long edge (most of it the borders' rasters
+    at eight times the size). A zoom's pictures are drawn in turn; the first picture is drawn
+    before the others so what they all read is read once."""
 
     bytes_per_pixel: int = 128
     free_share: float = 0.25
@@ -543,24 +534,11 @@ def _drawn_together(ws: Workspace, requests: Sequence[PictureRequest]) -> int:
     zoomed = any(not isinstance(item, PlanesRequest) and item.zoom for item in requests)
     if len(requests) < 2 or zoomed or free_gib is None:
         return 1
-    edge = max(item.long_edge or picture_edge() for item in requests)
+    edge = max(drawn_edge(item) for item in requests)
     each = TOGETHER.bytes_per_pixel * edge * edge
     return max(
         1, min(len(requests) - 1, io_threads(), int(free_gib * GIB * TOGETHER.free_share) // each)
     )
-
-
-def _each(
-    requests: Sequence[PictureRequest], draw: Callable[[PictureRequest], Picture], together: int
-) -> list[Picture]:
-    """*draw*'s picture of every request, in their order: in turn, or after the first *together*
-    at once on threads. The first failure in the requests' order is the one raised either way."""
-    if together < 2:
-        return [draw(request) for request in requests]
-    first = draw(requests[0])
-    with ThreadPoolExecutor(together, thread_name_prefix="look") as pool:
-        rest = [pool.submit(contextvars.copy_context().run, draw, item) for item in requests[1:]]
-    return [first, *(future.result() for future in rest)]
 
 
 def look_all(
@@ -570,22 +548,16 @@ def look_all(
     *,
     store: RecordStore | None = None,
 ) -> list[Picture]:
-    """The pictures of *requests*, in their order, several at once when they fit."""
-    return _each(
-        requests,
-        lambda request: look(ws, state, request, store=store),
-        _drawn_together(ws, requests),
-    )
+    """The pictures of *requests*, in their order, several at once when they fit; the first
+    failure in the requests' order is the one raised either way."""
 
+    def draw(request: PictureRequest) -> Picture:
+        return look(ws, state, request, store=store)
 
-__all__ = [
-    "RENDERER",
-    "content_size",
-    "image_words",
-    "look",
-    "look_all",
-    "overlay_layers",
-    "region_window",
-    "section_size",
-    "snapshot",
-]
+    together = _drawn_together(ws, requests)
+    if together < 2:
+        return [draw(request) for request in requests]
+    first = draw(requests[0])
+    with ThreadPoolExecutor(together, thread_name_prefix="look") as pool:
+        rest = [pool.submit(contextvars.copy_context().run, draw, item) for item in requests[1:]]
+    return [first, *(future.result() for future in rest)]
