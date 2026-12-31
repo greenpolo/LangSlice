@@ -71,6 +71,10 @@ re-checks each section before it applies (`STALE_INPUT`: run it again for that s
 The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
 its volumes) and a section is `job.section("<file>")`; `LIBRARY.md` lists both's members.
 Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scratch/`.
+`langslice.examples` holds sheets past agents built for every brain (all sections in stack
+order, a section beside atlas planes at chosen depths, candidate fits side by side):
+`python -m langslice.examples.contact_sheet --help`, likewise `depth_sheet` and
+`candidate_sheet`; copy one into `scripts/` to change it.
 Run a script with the job's own Python, `env/` here; `langslice job {layout.folder} env install
 PACKAGE` adds packages.
 Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
