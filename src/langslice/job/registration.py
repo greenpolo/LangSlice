@@ -18,7 +18,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from langslice.core.geometry.affine import IDENTITY_PARAMS, affine_grid
+from langslice.core.geometry.affine import affine_grid
 from langslice.core.jsonable import to_jsonable
 from langslice.core.refusal import RefusedError, refusal_from
 from langslice.core.stack.affine import Calibration, PhysicalAffine, StoredAffine
@@ -220,9 +220,8 @@ def _matrix(made: _Made) -> np.ndarray:
     held = _as_registration(made)
     record = held.reach.records.get(held.id)
     stored = held.transform if isinstance(held, AffineFit) else record.transform
-    params = IDENTITY_PARAMS if stored is None else stored.params
     return placement_matrix(
-        held.reach, record, params, position_mm=held.position_mm, angles=held.angles
+        held.reach, record, stored, position_mm=held.position_mm, angles=held.angles
     )
 
 
@@ -240,16 +239,16 @@ def is_current(held: Registration, state: Stack) -> bool:
 def placement_matrix(
     reach: Reach,
     record: SectionRecord,
-    params: Sequence[float],
+    transform: StoredAffine | None,
     *,
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
 ) -> np.ndarray:
-    """2x3: *record*'s fixed image grid pixels to native pixels for the stored numbers *params*,
-    at its plane or the candidate one."""
+    """2x3: *record*'s fixed image grid pixels to native pixels under *transform*, at its plane
+    or the candidate one."""
     from langslice.job.section import linear_frame
 
-    frame = linear_frame(reach, record, params, position_mm=position_mm, angles=angles)
+    frame = linear_frame(reach, record, transform, position_mm=position_mm, angles=angles)
     return frame.placement.pixels_to_plane(frame.spacing_mm)[:2]
 
 
@@ -280,21 +279,50 @@ def matrix_registration(
     angles: Sequence[float] | None = None,
 ) -> AffineFit:
     """The 2x3 map *matrix* (fixed image grid to native atlas pixels, at the candidate plane
-    when given) as the transform LangSlice stores."""
+    when given) as the transform LangSlice stores: its anchoring, with the affine parameters
+    about the section's pivot and their calibration."""
     from langslice.core.geometry.affine import pixel_center_map
-    from langslice.core.geometry.linear_placement import params_after_grid_step
+    from langslice.core.geometry.calibration import calibrate, physical_params
+    from langslice.core.geometry.linear_placement import anchoring_of
+    from langslice.core.pictures.canvas import canvas_geometry
+    from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
     from langslice.job.section import linear_frame
 
-    frame = linear_frame(reach, record, IDENTITY_PARAMS, position_mm=position_mm, angles=angles)
-    step = frame.placement.plane_to_pixels(frame.spacing_mm) @ checked_matrix(matrix)
-    params = params_after_grid_step(
-        IDENTITY_PARAMS,
-        frame.render_size,
-        pixel_center_map(frame.render_size, frame.fixed_size),
-        step,
+    to_plane = checked_matrix(matrix)
+    frame = linear_frame(reach, record, None, position_mm=position_mm, angles=angles)
+    workspace, state = reach.run.workspace, reach.run.state
+    planes = frame.placement.on(workspace.atlas)
+    rendered = render_slice(workspace, record, long_edge=PREVIEW_LONG_EDGE)
+    um_per_px, source = calibrate(state, workspace, record, rendered)
+    try:
+        geometry = canvas_geometry(rendered.size, um_per_px, planes)
+    except ValueError as exc:
+        raise RefusedError(f"{record.id}: {exc}") from exc
+    in_section = (
+        geometry.plane_to_section_frame()
+        @ to_plane
+        @ pixel_center_map(rendered.size, frame.fixed_size)
     )
-    made = params_registration(reach, record, params, note=note, digest=digest)
-    return made.at(position_mm=position_mm, angles=angles)
+    ox, oy = (float(v) for v in geometry.section_offset)
+    shift = np.array([[1.0, 0.0, ox], [0.0, 1.0, oy], [0.0, 0.0, 1.0]])
+    back = np.array([[1.0, 0.0, -ox], [0.0, 1.0, -oy], [0.0, 0.0, 1.0]])
+    canvas_w, canvas_h = geometry.size
+    held = None if record.transform is None else record.transform.physical
+    pivot = (float(held.pivot[0]), float(held.pivot[1])) if held and held.pivot else (0.5, 0.5)
+    parameters = physical_params(
+        (shift @ in_section @ back)[:2],
+        pivot=(canvas_w * pivot[0], canvas_h * pivot[1]),
+        um_per_px=um_per_px,
+    )
+    affine = StoredAffine(
+        kind=SCRIPT_KIND,
+        fraction_to_plane_mm=anchoring_of(to_plane, frame.fixed_size, planes),
+        physical=PhysicalAffine(**parameters, pivot=pivot),
+        calibration=Calibration(section_um_per_px=round(float(um_per_px), 4), source=source),
+        note=str(note or "").strip(),
+    )
+    made = digest or digest_now(reach, record)
+    return AffineFit(record.id, made, reach, affine).at(position_mm=position_mm, angles=angles)
 
 
 def params_registration(
@@ -304,47 +332,19 @@ def params_registration(
     *,
     note: str = "",
     digest: str | None = None,
+    position_mm: float | None = None,
+    angles: Sequence[float] | None = None,
 ) -> AffineFit:
-    """The six normalized numbers *params* as the transform LangSlice stores, with the affine
-    parameters about the section's pivot and its calibration."""
-    from langslice.core.atlas.planes import AtlasPlanes
-    from langslice.core.geometry.affine import denormalized_affine
-    from langslice.core.geometry.calibration import calibrate, physical_params
-    from langslice.core.pictures.canvas import canvas_geometry
-    from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
-
-    values = [float(v) for v in params]
+    """The six numbers *params* of a host or an import (on the canvas centred on the plane's
+    anatomy, at the candidate plane when given) as the transform LangSlice stores."""
+    values = tuple(float(v) for v in params)
     if len(values) != 6 or not np.isfinite(values).all():
         raise RefusedError("a transform is six finite numbers [a, b, tx, c, d, ty]")
-    workspace, state = reach.run.workspace, reach.run.state
-    rendered = render_slice(workspace, record, long_edge=PREVIEW_LONG_EDGE)
-    um_per_px, source = calibrate(state, workspace, record, rendered)
-    try:
-        planes = AtlasPlanes.at(
-            workspace.atlas, state.plane, record.position_mm, record.pitch_deg, record.yaw_deg
-        )
-        geometry = canvas_geometry(rendered.size, um_per_px, planes)
-    except ValueError as exc:
-        raise RefusedError(f"{record.id}: {exc}") from exc
-    ox, oy = (float(v) for v in geometry.section_offset)
-    shift = np.array([[1.0, 0.0, ox], [0.0, 1.0, oy], [0.0, 0.0, 1.0]])
-    back = np.array([[1.0, 0.0, -ox], [0.0, 1.0, -oy], [0.0, 0.0, 1.0]])
-    in_section = np.vstack([denormalized_affine(values, rendered.size), [0.0, 0.0, 1.0]])
-    on_canvas = (shift @ in_section @ back)[:2]
-    canvas_w, canvas_h = geometry.size
-    held = None if record.transform is None else record.transform.physical
-    pivot = (float(held.pivot[0]), float(held.pivot[1])) if held and held.pivot else (0.5, 0.5)
-    parameters = physical_params(
-        on_canvas, pivot=(canvas_w * pivot[0], canvas_h * pivot[1]), um_per_px=um_per_px
+    given = StoredAffine(params=values)
+    to_plane = placement_matrix(reach, record, given, position_mm=position_mm, angles=angles)
+    return matrix_registration(
+        reach, record, to_plane, note=note, digest=digest, position_mm=position_mm, angles=angles
     )
-    affine = StoredAffine(
-        kind=SCRIPT_KIND,
-        params=tuple(values),
-        physical=PhysicalAffine(**parameters, pivot=pivot),
-        calibration=Calibration(section_um_per_px=round(float(um_per_px), 4), source=source),
-        note=str(note or "").strip(),
-    )
-    return AffineFit(record.id, digest or digest_now(reach, record), reach, affine)
 
 
 def map_registration(

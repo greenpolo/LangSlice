@@ -123,7 +123,12 @@ def _registrations(
         for name, plane in planes.items():
             if name in params:
                 found = params_registration(
-                    reach, reach.records.get(name), params[name], note=TRANSFORM_NOTE
+                    reach,
+                    reach.records.get(name),
+                    params[name],
+                    note=TRANSFORM_NOTE,
+                    position_mm=plane.position_mm,
+                    angles=plane.angles,
                 )
             else:
                 found = reach.section(name).placed_at(plane.position_mm)

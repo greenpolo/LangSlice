@@ -37,7 +37,7 @@ def test_a_scripts_own_transform_makes_the_registration_its_result_would() -> No
         own = section.registration_from(placement)
         made = section.registration_from(RegistrationResult(placement, "script"))
         assert own.transform is not None and made.transform is not None
-        assert np.allclose(own.transform.params, made.transform.params)
+        assert np.allclose(own.transform.fraction_to_plane_mm, made.transform.fraction_to_plane_mm)
         assert own.transform.kind == "script"
         with pytest.raises(RefusedError, match="result is a RegistrationResult"):
             section.registration_from(np.eye(3))

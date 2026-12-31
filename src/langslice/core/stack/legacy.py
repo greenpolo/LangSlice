@@ -49,7 +49,7 @@ SECTION_KEYS = (
     "images",
     ANGLES_KEY,
 )
-AFFINE_KEYS = ("kind", "params", "physical", "calibration", "note")
+AFFINE_KEYS = ("kind", "fraction_to_plane_mm", "params", "physical", "calibration", "note")
 PHYSICAL_KEYS = (
     "rotation_deg",
     "scale_x",

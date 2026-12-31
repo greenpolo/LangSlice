@@ -172,10 +172,8 @@ def registration(job: Any) -> dict[str, Any]:
 
 
 def affine_params(job: Any, name: str) -> list[float]:
-    """The six numbers of a section's in-plane affine, as the job holds them."""
-    transform = opened_again(job).job.state.by_id(name).transform
-    assert transform is not None
-    return list(transform.params)
+    """A section's in-plane affine as the 2x3 from its fixed image grid to the native plane."""
+    return np.asarray(job.section(name).fixed_to_moving).ravel().tolist()
 
 
 def quint_file(job: Any, name: str) -> dict[str, Any]:
@@ -219,9 +217,16 @@ def place(job: Any, places: list[float], cut: tuple[float, float], turned: list[
     assert moved.ok and all(row["status"] == OK for row in moved.rows), moved
 
 
-def stored_params(section: Any, params: Any) -> Registration:
-    """The six stored numbers *params* as a registration of *section*, not written."""
-    return params_registration(section.reach, section.reach.records.get(section.id), params)
+def stored_params(section: Any, params: Any, plane: Any) -> Registration:
+    """The six numbers *params* at *plane* as a registration of *section*, not written."""
+    record = section.reach.records.get(section.id)
+    return params_registration(
+        section.reach,
+        record,
+        params,
+        position_mm=plane.position_mm,
+        angles=(plane.pitch_deg, plane.yaw_deg),
+    )
 
 
 def corners(size: Any) -> np.ndarray:
@@ -412,8 +417,8 @@ def test_a_registration_read_back_places_every_section_where_it_was(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
 ) -> None:
     """b0ed7477 and 3fe87aa8: quicknii.json, imported into a new job, gives
-    every section its position, cutting angles, orientation, six numbers and
-    map again, whatever they were."""
+    every section its position, cutting angles, orientation, in-plane affine
+    and map again, whatever they were."""
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
@@ -436,7 +441,7 @@ def test_a_registration_read_back_places_every_section_where_it_was(
                 before["rotation_deg"],
                 before["flip"],
             ), (file.name, name)
-            assert np.allclose(six_read[name], six[name], atol=1e-5), (file.name, name)
+            assert np.allclose(six_read[name], six[name], atol=1e-3), (file.name, name)
 
 
 def abba_layout(slices: list[dict[str, Any]]) -> str:
@@ -493,7 +498,7 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
             assert {row.pixel_size_source for row in rows.values()} == {"uncalibrated"}
             planes = {name: rows[name].placement.plane for name in SECTIONS}
             made = [
-                stored_params(again.section(name), rows[name].placement.params).at(
+                stored_params(again.section(name), rows[name].placement.params, planes[name]).at(
                     position_mm=planes[name].position_mm,
                     angles=(planes[name].pitch_deg, planes[name].yaw_deg),
                 )

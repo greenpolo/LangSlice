@@ -62,18 +62,14 @@ def marked_on_plane(
     """The damage marked on *record*, bool on the native plane *planes* (its sides read through
     the section's identity placement); None while nothing is marked."""
     from langslice.core.atlas.planes import ANNOTATION
-    from langslice.core.geometry.affine import IDENTITY_PARAMS
     from langslice.core.maps.section_maps import section_frame
     from langslice.core.sections.damage import marked_entries
-    from langslice.core.stack.affine import StoredAffine
 
     marked = marked_entries(record)
     if not marked:
         return None
     lost = RegionSet.of(workspace.atlas, marked)
-    unturned = record.model_copy(
-        update={"transform": StoredAffine(params=IDENTITY_PARAMS), "deformation": None}
-    )
+    unturned = record.model_copy(update={"transform": None, "deformation": None})
     identity = section_frame(state, workspace, unturned)
     to_fit = identity.placement.plane_to_pixels(identity.spacing_mm)
     labels = np.asarray(planes.sample(ANNOTATION, order=0)).reshape(planes.grid_shape)

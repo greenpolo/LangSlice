@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
-from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.geometry.affine import (
     IDENTITY_PARAMS,
     orientation_matrix,
@@ -17,7 +17,7 @@ from langslice.core.geometry.affine import (
     turned,
 )
 from langslice.core.geometry.image import Image, homogeneous, inside
-from langslice.core.geometry.linear_placement import linear_placement_matrix
+from langslice.core.geometry.linear_placement import grid_to_plane, linear_placement_matrix
 from langslice.core.geometry.placement import Placement, millimetres
 from langslice.core.geometry.transforms import (
     AffineTransform,
@@ -185,11 +185,12 @@ def _file_stamp(path: str) -> tuple[int, int] | None:
     return (info.st_size, info.st_mtime_ns)
 
 
-def stored_params(section: SectionRecord) -> tuple[float, ...]:
-    """The section's six stored numbers (the identity without a transform)."""
+def _stored_numbers(section: SectionRecord) -> tuple[float, ...]:
     transform = section.transform
-    params = IDENTITY_PARAMS if transform is None else transform.params
-    return tuple(float(v) for v in params)
+    if transform is not None and transform.fraction_to_plane_mm is not None:
+        return tuple(float(v) for row in transform.fraction_to_plane_mm for v in row)
+    params = IDENTITY_PARAMS if transform is None or transform.params is None else transform.params
+    return (-1.0, *(float(v) for v in params))
 
 
 def placement_problem(state: Stack, section: SectionRecord) -> str | None:
@@ -199,6 +200,9 @@ def placement_problem(state: Stack, section: SectionRecord) -> str | None:
     transform = section.transform
     if transform is None:
         return None
+    if transform.fraction_to_plane_mm is not None:
+        values = np.asarray(transform.fraction_to_plane_mm, dtype=np.float64)
+        return None if np.isfinite(values).all() else "the stored anchoring is not finite"
     values = np.asarray(transform.params, dtype=np.float64)
     if values.shape != (6,) or not np.isfinite(values).all():
         return "the stored transform has no six numbers"
@@ -222,7 +226,7 @@ def _frame_key(state: Stack, workspace: Workspace, record: SectionRecord) -> tup
         state.plane,
         record.pitch_deg,
         record.yaw_deg,
-        stored_params(record),
+        _stored_numbers(record),
         settings.stack_pixel_size_um,
         tuple(sorted(settings.file_pixel_sizes_um.items())),
     )
@@ -309,18 +313,31 @@ def _section_frame(state: Stack, workspace: Workspace, record: SectionRecord) ->
     position = record.position_mm
     atlas = workspace.atlas
     spacing_mm = float(render_um) * unturned_render[0] / unturned_fit[0] / 1000.0
-    plane_to_render, geometry = linear_placement_matrix(
-        render_size,
-        render_um,
-        atlas,
-        position,
-        plane,
-        record.pitch_deg,
-        record.yaw_deg,
-        stored_params(record),
-    )
-    facts = atlas_facts(atlas)
     on_plane = AtlasPlanes.at(atlas, plane, position, record.pitch_deg, record.yaw_deg)
+    held = record.transform
+    if held is not None and held.fraction_to_plane_mm is not None:
+        try:
+            plane_to_fixed = np.linalg.inv(
+                grid_to_plane(held.fraction_to_plane_mm, fixed_size, on_plane)
+            )
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("The written anchoring is singular") from exc
+        annotation = np.asarray(on_plane.sample(ANNOTATION))
+    else:
+        params = IDENTITY_PARAMS if held is None or held.params is None else held.params
+        plane_to_render, geometry = linear_placement_matrix(
+            render_size,
+            render_um,
+            atlas,
+            position,
+            plane,
+            record.pitch_deg,
+            record.yaw_deg,
+            [float(v) for v in params],
+        )
+        plane_to_fixed = pixel_center_map(render_size, fixed_size) @ plane_to_render
+        annotation = np.asarray(geometry.annotation)
+    facts = atlas_facts(atlas)
     return SectionFrame(
         section_id=record.id,
         file_size=file_size,
@@ -333,11 +350,11 @@ def _section_frame(state: Stack, workspace: Workspace, record: SectionRecord) ->
         placement=Placement.from_plane_to_pixels(
             plane,
             SlicePlane(position, record.pitch_deg, record.yaw_deg),
-            pixel_center_map(render_size, fixed_size) @ plane_to_render,
+            plane_to_fixed,
             spacing_mm,
         ),
         rotation_deg=rotation,
         flip=bool(record.flip),
-        plane=plane_image(on_plane.pixel_to_um(), np.asarray(geometry.annotation)),
+        plane=plane_image(on_plane.pixel_to_um(), annotation),
         atlas=facts,
     )

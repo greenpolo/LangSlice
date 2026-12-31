@@ -93,7 +93,7 @@ def test_a_candidate_plane_is_written_with_its_registration() -> None:
         there = here.at(position_mm=0.17, angles=(4.0, 0.0))
         assert here.position_mm is None and there.position_mm == 0.17
         assert isinstance(here, AffineFit) and isinstance(there, AffineFit)
-        assert there.transform == here.transform and not np.allclose(there.matrix, here.matrix)
+        assert there.transform == here.transform and np.allclose(there.matrix, here.matrix)
         saved = job.pictures.show(there.picture())[0]
         assert NOT_WRITTEN in saved.caption and "angles" in saved.caption
         assert job.write([there]).ok

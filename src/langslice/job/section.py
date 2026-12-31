@@ -11,7 +11,7 @@ import numpy as np
 import numpy.typing as npt
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
-from langslice.core.geometry.affine import IDENTITY_PARAMS, affine_grid
+from langslice.core.geometry.affine import affine_grid
 from langslice.core.geometry.image import Image, homogeneous, inside
 from langslice.core.geometry.transforms import (
     AffineTransform,
@@ -66,19 +66,18 @@ class Records:
 def linear_frame(
     reach: Reach,
     record: SectionRecord,
-    params: Sequence[float] | None = None,
+    transform: StoredAffine | None | Literal["held"] = "held",
     *,
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
 ) -> SectionFrame:
-    """*record*'s linear frame at its written transform (or the six numbers *params*), at its
-    own plane or the candidate one; refused when it cannot be placed there."""
+    """*record*'s linear frame under its written transform (or *transform*, None the identity),
+    at its own plane or the candidate one; refused when it cannot be placed there."""
     from langslice.core.maps.section_maps import section_frame
-    from langslice.core.stack.affine import StoredAffine
 
     update: dict[str, Any] = {"deformation": None}
-    if params is not None:
-        update["transform"] = StoredAffine(params=tuple(float(v) for v in params))
+    if not isinstance(transform, str):
+        update["transform"] = transform
     if position_mm is not None:
         update["position_mm"] = float(position_mm)
     if angles is not None:
@@ -252,7 +251,7 @@ class Section:
     @property
     def spacing_mm(self) -> float:
         """Millimetres of one fixed image grid pixel: the step of :meth:`image`."""
-        return float(linear_frame(self._at, self._record(), IDENTITY_PARAMS).spacing_mm)
+        return float(linear_frame(self._at, self._record(), None).spacing_mm)
 
     @property
     def fixed_to_moving(self) -> np.ndarray:
@@ -562,10 +561,8 @@ class Section:
             if not own or initial_transform is not None:
                 raise RefusedError("a deformation holds at the section's own plane and placement")
             return to_um @ self._placed()
-        if initial_transform is None:
-            held = record.transform
-            params = list(IDENTITY_PARAMS) if held is None else [float(v) for v in held.params]
-        else:
+        stored = record.transform
+        if initial_transform is not None:
             registration = (
                 initial_transform
                 if isinstance(initial_transform, REGISTRATIONS)
@@ -575,11 +572,11 @@ class Section:
                 raise RefusedError(
                     f"initial_transform is a registration of {self.id} holding a transform",
                 )
-            params = [float(v) for v in registration.transform.params]
+            stored = registration.transform
         matrix = placement_matrix(
             self._at,
             record,
-            params,
+            stored,
             position_mm=None if own else here.position_mm,
             angles=None if own else here.angles,
         )

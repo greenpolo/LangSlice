@@ -111,11 +111,11 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -
         assert np.allclose(section.native_xy(registration.matrix), here + [3.0, 0.0], atol=1e-6)
         assert np.allclose(registration.map, here + [3.0, 0.0], atol=1e-6)
         turned = registration.transform
-        assert turned is not None and turned.params is not None and turned.note == "shifted"
+        assert turned.fraction_to_plane_mm is not None and turned.note == "shifted"
         again = section.transform_from(registration.matrix, note="shifted")
-        assert again.transform is not None and again.transform.params is not None
+        assert again.transform.fraction_to_plane_mm is not None
         assert np.allclose(again.matrix, registration.matrix)
-        assert np.allclose(again.transform.params, turned.params)
+        assert np.allclose(again.transform.fraction_to_plane_mm, turned.fraction_to_plane_mm)
         on_section = section.plane.sample("annotation", xy=here)
         assert on_section.shape == (height, width)
         inside = section.plane.sample("annotation") > 0
