@@ -1,347 +1,302 @@
-"""What a fit gives for a section, not written yet: the :class:`Registration`, and the
-:class:`Registrations` an engine call over several sections returns.
+"""What a fit gives for a section, not written: a :data:`Registration` (a :class:`Move`, an
+:class:`AffineFit` or a :class:`FieldFit`), and the :class:`Registrations` an engine call returns.
 """
 
 from __future__ import annotations
 
-import copy
+import functools
+import hashlib
 import json
 import os
 import zipfile
-from collections.abc import Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.geometry.affine import IDENTITY_PARAMS
+from langslice.core.geometry.affine import IDENTITY_PARAMS, affine_grid
 from langslice.core.jsonable import to_jsonable
 from langslice.core.refusal import RefusedError, refusal_from
-from langslice.core.stack.affine import (
-    Calibration,
-    PhysicalAffine,
-    StoredAffine,
-)
-from langslice.core.stack.deformation import DeformationRef
-from langslice.job.caller import SCRIPT_CALLER, script_provenance
-from langslice.job.section import Section, linear_frame, section_of
-from langslice.job.stale import section_inputs, stale_refusal
-from langslice.runtime.machine import io_threads
+from langslice.core.stack.affine import Calibration, PhysicalAffine, StoredAffine
+from langslice.core.stack.record_store import linear_key
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
+    from langslice.core.stack.stack import Stack
     from langslice.job.changing.warps import MappedWarp
     from langslice.job.picture import Picture
-    from langslice.job.section import Reach
+    from langslice.job.section import Reach, Section
+
+Start = Literal["linear", "current"]
+"""What a displacement field was made on: the linear placement, or the section's deformation."""
+
+SCRIPT_KIND = "script"
+"""The kind of the stored transform a registration writes."""
+
+
+def inputs_digest(state: Stack, record: SectionRecord) -> str:
+    """A digest of what a fit of *record* reads: its placement and its marked damage."""
+    held = {"linear": linear_key(state, record), "damage": list(record.damaged_regions)}
+    return hashlib.sha256(json.dumps(held, sort_keys=True).encode()).hexdigest()
+
+
+def stale_refusal() -> RefusedError:
+    """The refusal of a registration whose section changed since it was made."""
+    return RefusedError(
+        "This section's placement, damage or deformation changed while the "
+        "fit ran; nothing was written for it. Run the fit again.",
+    )
 
 
 @dataclass(frozen=True)
-class FullMap:
-    """A displacement field as a method gave it: *native_xy*, the native atlas pixel ``[x, y]``
-    under each fixed image grid pixel centre (linear placement and deformation composed, a copy of
-    the method's array), and what its record keeps. LangSlice builds the record it stores (the
-    residual over the linear placement and its inverse) only when the registration is drawn or
-    written.
-    *linear_key* and *parent_key* are the linear placement and the deformation it was made on;
-    *inverse_xy* and *initial_xy* are the map's inverse and what it was built on, when the method
-    gave them (:func:`~langslice.job.changing.warps.warp_from_map`).
-    """
+class FitFacts:
+    """How a method made a displacement field, kept in its record: the *method*, its *version*,
+    *runtime_s* and *settings* (the method as ``repr`` gives it)."""
 
-    native_xy: np.ndarray
     method: str
-    step: dict[str, Any]
-    provenance: dict[str, Any]
-    weights: np.ndarray | None
-    start: str
-    settings: dict[str, Any]
-    engine_settings: dict[str, Any]
-    engine_version: str
-    linear_key: str
-    parent_key: str | None
-    inverse_xy: np.ndarray | None = None
-    initial_xy: np.ndarray | None = None
+    version: str = ""
+    runtime_s: float = 0.0
+    settings: str = ""
 
 
-@dataclass(frozen=True)
-class Registration:
-    """What a fit gives for one section: its transform and/or displacement field, and the
-    position it moves the section to, not written. ``job.write([registration])`` writes it;
-    :meth:`save` keeps it in a file; dropping it discards it.
-
-    A section makes one (``section.placed_at(position_mm)``, ``transform_from(matrix)``,
-    ``deformation_from(native_xy)``, ``registration_from(result)``), and so do the engines
-    (``langslice.register(section, method)``).
-
-    Attributes
-    ----------
-    id
-        The section's filename.
-    digest
-        The section's digest as the fit read it (``section.digest``; the section when the
-        registration was made by default). A write refuses the registration
-        once the section has changed since.
-    position_mm
-        The position it moves the section to, atlas millimetres along the slicing axis; None
-        when it moves nothing along the slicing axis.
-    transform
-        The in-plane transform, as ``section.affine`` gives a section's: ``params`` (the six
-        normalized numbers), ``physical`` (affine parameters), ``mirrored``, ``note`` and, from a
-        native fit, the ``fit`` it ran at; None without one.
-    at_position_mm, at_angles
-        The candidate plane it holds at (:meth:`at`), millimetres and ``(pitch_deg, yaw_deg)``;
-        None for the section's own. A write writes that plane too.
-    full_map
-        The displacement field as the method gave it; None without one (:attr:`map` reads it).
-    """
+@dataclass(frozen=True, eq=False)
+class Move:
+    """The section moved to *position_mm* along the slicing axis, with *angles* ``(pitch_deg,
+    yaw_deg)`` when given; not written. *id* names the section, *digest* is its inputs as
+    read, *reach* the job and *kind* the tag."""
 
     id: str
     digest: str
-    _at: Reach = field(repr=False, compare=False)
-    position_mm: float | None = None
-    transform: StoredAffine | None = field(default=None, repr=False)
-    at_position_mm: float | None = None
-    at_angles: tuple[float, float] | None = None
-    full_map: FullMap | None = field(default=None, repr=False, compare=False)
-    _built: dict[str, MappedWarp] = field(
-        default_factory=dict[str, "MappedWarp"], init=False, repr=False, compare=False
-    )
-
-    @property
-    def reach(self) -> Reach:
-        """How the registration reaches the job its section belongs to."""
-        return self._at
-
-    @property
-    def section(self) -> Section:
-        """The section the registration is for, as it stands now."""
-        return section_of(self._at, self._at.records.get(self.id))
-
-    @property
-    def warp(self) -> MappedWarp | None:
-        """The displacement field as the record LangSlice stores, built the first time it is
-        asked for (a picture or a write asks); None without one. Refused when the
-        section's placement, or the deformation it was made on, changed since.
-        """
-        if self.full_map is None:
-            return None
-        held = self._built.get("warp")
-        if held is None:
-            held = _built_warp(self, self.full_map)
-            self._built["warp"] = held
-        return held
-
-    @property
-    def deformation(self) -> DeformationRef | None:
-        """The deformation, as ``section.deformation`` will give it once written: its ``key`` and
-        its one step (``steps``); its numbers are :attr:`summary` and its pixel map :attr:`map`.
-        None without one.
-        """
-        warp = self.warp
-        return None if warp is None else drawn_reference(warp)
-
-    @property
-    def summary(self) -> dict[str, Any]:
-        """The deformation's numbers (``displacement_mm`` max and median over the placed atlas
-        footprint, ``fold_fraction``, ``flags``); empty without a deformation.
-        """
-        warp = self.warp
-        return {} if warp is None else warp.numbers.to_json()
-
-    @property
-    def meta(self) -> dict[str, Any]:
-        """The facts the engine or script that made the displacement field recorded with it (an
-        engine's own are named in its docstring, such as ``off_plane_um``); empty without one.
-        """
-        if self.full_map is None:
-            return {}
-        held = self.full_map.provenance.get("script") or {}
-        return copy.deepcopy(dict(held.get("meta") or {}))
+    reach: Reach = field(repr=False)
+    position_mm: float
+    angles: tuple[float, float] | None = None
+    kind: Literal["move"] = "move"
 
     @property
     def note(self) -> str:
-        """The note the transform or the displacement field carries."""
-        if self.full_map is not None:
-            return str(self.full_map.step.get("note") or "")
-        return "" if self.transform is None else str(self.transform.note or "")
-
-    def at(
-        self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
-    ) -> Registration:
-        """The registration at a candidate plane: *position_mm* and/or *angles* ``(pitch_deg,
-        yaw_deg)``, which :attr:`matrix`, :attr:`map` and :meth:`picture` then use in place of the
-        section's own. A write writes that position and those angles for the section too, so
-        what is written is what the picture showed.
-        """
-        if self.full_map is not None:
-            raise RefusedError(
-                "a displacement field holds on the plane it was made on: make it at a candidate "
-                "plane with section.deformation_from(..., position_mm=, angles=)",
-            )
-        return replace(
-            self,
-            at_position_mm=self.at_position_mm if position_mm is None else float(position_mm),
-            at_angles=self.at_angles if angles is None else (float(angles[0]), float(angles[1])),
-        )
+        """A move carries no note."""
+        return ""
 
     @property
-    def plane_mm(self) -> float | None:
-        """The position the registration is drawn at: its candidate plane's, else the one it
-        moves the section to; None for the section's own.
-        """
-        return self.position_mm if self.at_position_mm is None else self.at_position_mm
+    def section(self) -> Section:
+        """The section, as it stands now."""
+        return self.reach.section(self.id)
 
     @property
     def matrix(self) -> np.ndarray:
-        """The section's linear placement under the registration, as the 2x3 map from fixed
-        image grid pixels (``section.image()``) to native atlas pixels: the form
-        ``section.transform_from`` takes, and what ``section.native_xy(matrix)`` takes to put the
-        atlas on the section's grid. It holds at the candidate plane (:meth:`at`), else at the
-        position the registration gives, else at the section's own, with the registration's
-        transform (else the section's).
-        """
-        reach = self._at
-        record = reach.records.get(self.id)
-        held = self.transform or record.transform
-        params = list(IDENTITY_PARAMS) if held is None else [float(v) for v in held.params]
-        return placement_matrix(
-            reach, record, params, position_mm=self.plane_mm, angles=self.at_angles
-        )
+        """2x3: fixed image grid pixels to native atlas pixels at the position."""
+        return _matrix(self)
 
     @property
     def map(self) -> np.ndarray:
-        """``(H, W, 2)`` float: the native atlas pixel ``[x, y]`` under each fixed image grid pixel
-        centre with the registration applied. A displacement field's whole map (placement and
-        deformation composed, the array ``section.deformation_from`` took); otherwise
-        :attr:`matrix` over the fixed image grid.
-        """
-        if self.full_map is not None:
-            return np.asarray(self.full_map.native_xy, dtype=np.float64)
-        reach = self._at
-        width, height = linear_frame(reach, reach.records.get(self.id), IDENTITY_PARAMS).fixed_size
-        return _affine_grid(self.matrix, width, height)
+        """``(H, W, 2)``: :attr:`matrix` at every fixed image grid pixel."""
+        return affine_grid(self.matrix, self.section.fixed_size)
+
+    @property
+    def summary(self) -> dict[str, Any]:
+        """Empty: a move holds no deformation."""
+        return {}
+
+    def at(
+        self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
+    ) -> Move:
+        """The move at another position and/or *angles*."""
+        return replace(self, **_plane(self, position_mm, angles))
 
     def picture(self, *, resolution: int | None = None) -> Picture:
-        """The overlay ``look`` draws of the section with the registration applied
-        (``section.overlay(registration)``): nothing is saved or written."""
-        from langslice.job.pictures import overlay_picture
-
-        return overlay_picture(self._at, self.id, self, resolution)
+        """The overlay ``look`` draws with the registration applied, not written."""
+        return _picture(self, resolution)
 
     def save(self, path: str | os.PathLike[str]) -> Path:
         """Keep the registration in the file *path* (:meth:`Registrations.save`)."""
         return Registrations([self]).save(path)
 
 
-def _affine_grid(matrix: np.ndarray, width: int, height: int) -> np.ndarray:
-    """``(H, W, 2)``: the 2x3 *matrix* applied to every pixel centre of a ``(W, H)`` grid."""
-    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
-    return np.stack(
-        [
-            matrix[0, 0] * x + matrix[0, 1] * y + matrix[0, 2],
-            matrix[1, 0] * x + matrix[1, 1] * y + matrix[1, 2],
-        ],
-        axis=-1,
+@dataclass(frozen=True, eq=False)
+class AffineFit:
+    """The section's in-plane transform *transform*, held at the candidate *position_mm* and
+    *angles* when given (a write writes them too); not written. *id* names the section,
+    *digest* is its inputs as read, *reach* the job and *kind* the tag."""
+
+    id: str
+    digest: str
+    reach: Reach = field(repr=False)
+    transform: StoredAffine
+    position_mm: float | None = None
+    angles: tuple[float, float] | None = None
+    kind: Literal["affine"] = "affine"
+
+    @property
+    def note(self) -> str:
+        """The transform's note."""
+        return str(self.transform.note or "")
+
+    @property
+    def section(self) -> Section:
+        """The section, as it stands now."""
+        return self.reach.section(self.id)
+
+    @property
+    def matrix(self) -> np.ndarray:
+        """2x3: fixed image grid pixels to native atlas pixels under the transform, at the
+        candidate plane (else the section's own)."""
+        return _matrix(self)
+
+    @property
+    def map(self) -> np.ndarray:
+        """``(H, W, 2)``: :attr:`matrix` at every fixed image grid pixel."""
+        return affine_grid(self.matrix, self.section.fixed_size)
+
+    @property
+    def summary(self) -> dict[str, Any]:
+        """Empty: a transform holds no deformation."""
+        return {}
+
+    def at(
+        self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
+    ) -> AffineFit:
+        """The transform at a candidate plane, which :attr:`matrix`, :attr:`map` and
+        :meth:`picture` then use; a write writes that plane too."""
+        return replace(self, **_plane(self, position_mm, angles))
+
+    def picture(self, *, resolution: int | None = None) -> Picture:
+        """The overlay ``look`` draws with the registration applied, not written."""
+        return _picture(self, resolution)
+
+    def save(self, path: str | os.PathLike[str]) -> Path:
+        """Keep the registration in the file *path* (:meth:`Registrations.save`)."""
+        return Registrations([self]).save(path)
+
+
+@dataclass(frozen=True, eq=False)
+class FieldFit:
+    """The section's displacement field: *native_xy* ``(H, W, 2)``, the native atlas pixel under
+    each fixed image grid pixel centre (placement and deformation composed), made on *start*
+    (*parent* the deformation key it was made on); at the candidate *position_mm* and *angles*
+    when given; *inverse_xy* and *initial_xy* as :func:`~langslice.job.changing.warps.field_record`
+    takes them; *fit* how a method made it; *note* is kept with it. Not written. *id* names the
+    section, *digest* is its inputs as read, *reach* the job and *kind* the tag."""
+
+    id: str
+    digest: str
+    reach: Reach = field(repr=False)
+    native_xy: np.ndarray = field(repr=False)
+    note: str = ""
+    start: Start = "linear"
+    parent: str | None = None
+    position_mm: float | None = None
+    angles: tuple[float, float] | None = None
+    inverse_xy: np.ndarray | None = field(default=None, repr=False)
+    initial_xy: np.ndarray | None = field(default=None, repr=False)
+    fit: FitFacts | None = None
+    kind: Literal["field"] = "field"
+
+    @property
+    def section(self) -> Section:
+        """The section, as it stands now."""
+        return self.reach.section(self.id)
+
+    @property
+    def matrix(self) -> np.ndarray:
+        """2x3: the section's linear placement at the field's plane."""
+        return _matrix(self)
+
+    @property
+    def map(self) -> np.ndarray:
+        """``(H, W, 2)``: :attr:`native_xy`."""
+        return np.asarray(self.native_xy, dtype=np.float64)
+
+    @functools.cached_property
+    def warp(self) -> MappedWarp:
+        """The field as the record LangSlice stores, built the first time a picture, the summary
+        or a write asks; refused once the section changed since the field was made."""
+        from langslice.job.changing.warps import field_record
+
+        return field_record(self)
+
+    @property
+    def summary(self) -> dict[str, Any]:
+        """The deformation's numbers: ``displacement_mm`` max and median over the placed atlas
+        footprint, ``fold_fraction`` and ``flags``."""
+        return self.warp.numbers.to_json()
+
+    def at(
+        self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
+    ) -> FieldFit:
+        """Refused: a displacement field holds on the plane it was made on."""
+        raise RefusedError(
+            "a displacement field holds on the plane it was made on: make it at a candidate "
+            "plane with section.deformation_from(..., position_mm=, angles=)",
+        )
+
+    def picture(self, *, resolution: int | None = None) -> Picture:
+        """The overlay ``look`` draws with the field applied, not written."""
+        return _picture(self, resolution)
+
+    def save(self, path: str | os.PathLike[str]) -> Path:
+        """Keep the registration in the file *path* (:meth:`Registrations.save`)."""
+        return Registrations([self]).save(path)
+
+
+Registration = Move | AffineFit | FieldFit
+"""What a fit gives for one section, not written: ``job.write([registration])`` writes it."""
+
+REGISTRATIONS = (Move, AffineFit, FieldFit)
+
+
+def _plane(
+    held: Registration, position_mm: float | None, angles: Sequence[float] | None
+) -> dict[str, Any]:
+    return {
+        "position_mm": held.position_mm if position_mm is None else float(position_mm),
+        "angles": held.angles if angles is None else (float(angles[0]), float(angles[1])),
+    }
+
+
+def _picture(held: Registration, resolution: int | None) -> Picture:
+    from langslice.job.pictures import overlay_picture
+
+    return overlay_picture(held.reach, held.id, held, resolution)
+
+
+def _matrix(held: Registration) -> np.ndarray:
+    record = held.reach.records.get(held.id)
+    stored = held.transform if isinstance(held, AffineFit) else record.transform
+    params = IDENTITY_PARAMS if stored is None else stored.params
+    return placement_matrix(
+        held.reach, record, params, position_mm=held.position_mm, angles=held.angles
     )
 
 
-def _built_warp(registration: Registration, given: FullMap) -> MappedWarp:
-    """*given* as the record LangSlice stores, on the section as it stands now; refused
-    when that is not the placement (or the deformation) it was made on, refused when the
-    record cannot be built."""
-    from langslice.job.changing import warps
-
-    reach = registration.reach
-    try:
-        made = warps.warp_from_map(
-            reach.run.job,
-            reach.run.workspace,
-            registration.id,
-            given.native_xy,
-            method=given.method,
-            step=given.step,
-            provenance=given.provenance,
-            weights=given.weights,
-            start=given.start,
-            settings=given.settings,
-            engine_settings=given.engine_settings,
-            engine_version=given.engine_version,
-            position_mm=registration.at_position_mm,
-            angles=registration.at_angles,
-            inverse_xy=given.inverse_xy,
-            initial_xy=given.initial_xy,
-        )
-    except RefusedError:
-        raise
-    except ENGINE_FAILURES as exc:
-        raise RefusedError(
-            f"{registration.id}: the displacement field could not be stored "
-            f"({type(exc).__name__}: {exc})",
-        ) from exc
-    if made.linear_key != given.linear_key or made.parent_key != given.parent_key:
-        raise stale_refusal()
-    return made
-
-
-def built_warps(registrations: Sequence[Registration]) -> list[MappedWarp | RefusedError]:
-    """Each registration's :attr:`Registration.warp`, or why it has none, built on as many
-    threads as the machine opens images on."""
-
-    def one(registration: Registration) -> MappedWarp | RefusedError:
-        try:
-            warp = registration.warp
-        except RefusedError as refusal:
-            return refusal
-        assert warp is not None
-        return warp
-
-    at_once = min(len(registrations), io_threads())
-    if at_once <= 1:
-        return [one(registration) for registration in registrations]
-    with ThreadPoolExecutor(at_once, thread_name_prefix="build-warp") as pool:
-        return list(pool.map(one, registrations))
-
-
-def drawn_reference(warp: MappedWarp) -> DeformationRef:
-    """The deformation a section holds while a registration's *warp* is drawn, with no record
-    folder."""
-    return DeformationRef(key=warp.key, linear_key=warp.linear_key, steps=(warp.step,))
-
-
-DEGENERATE_DET = 1e-9
-
-
-def is_invertible(matrix: Any) -> bool:
-    """Whether the 2x2 or 3x3 *matrix* is finite with determinant >= ``DEGENERATE_DET``."""
-    m = np.asarray(matrix, dtype=np.float64)
-    return bool(np.isfinite(m).all() and abs(np.linalg.det(m[:2, :2])) >= DEGENERATE_DET)
+def is_current(held: Registration, state: Stack) -> bool:
+    """Whether *held*'s section is still what it was made from (its digest, and the
+    deformation a field made on it)."""
+    record = state.by_id(held.id)
+    if record is None or held.digest != inputs_digest(state, record):
+        return False
+    return not (
+        isinstance(held, FieldFit)
+        and held.start == "current"
+        and record.deformation_key != held.parent
+    )
 
 
 def digest_now(reach: Reach, record: SectionRecord) -> str:
-    """The digest of *record* as it stands (:func:`langslice.job.stale.section_inputs`)."""
-    return section_inputs(reach.run.state, record, deformation=True)
+    """The digest of *record* as it stands (:func:`inputs_digest`)."""
+    return inputs_digest(reach.run.state, record)
 
 
-def is_stale(reach: Reach, registration: Registration) -> bool:
-    """Whether *registration*'s section changed since its digest was taken."""
-    record = reach.run.state.by_id(registration.id)
-    if record is None:
-        return False
-    state = reach.run.state
-    now = {section_inputs(state, record, deformation=flag) for flag in (False, True)}
-    return registration.digest not in now
-
-
-def position_registration(reach: Reach, record: SectionRecord, position_mm: float) -> Registration:
-    """*record* placed at *position_mm*, as a registration."""
+def position_registration(
+    reach: Reach, record: SectionRecord, position_mm: float, *, digest: str | None = None
+) -> Move:
+    """*record* placed at *position_mm*."""
     value = float(position_mm)
     if not np.isfinite(value):
         raise RefusedError("position_mm must be finite")
-    return Registration(
-        id=record.id, digest=digest_now(reach, record), _at=reach, position_mm=value
-    )
+    return Move(record.id, digest or digest_now(reach, record), reach, value)
 
 
 def placement_matrix(
@@ -352,46 +307,48 @@ def placement_matrix(
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
 ) -> np.ndarray:
-    """The 2x3 map from *record*'s fixed image grid pixels to native pixels for the numbers
-    *params*."""
+    """2x3: *record*'s fixed image grid pixels to native pixels for the stored numbers *params*,
+    at its plane or the candidate one."""
+    from langslice.job.section import linear_frame
+
     frame = linear_frame(reach, record, params, position_mm=position_mm, angles=angles)
     return frame.placement.pixels_to_plane(frame.spacing_mm)[:2]
+
+
+def checked_matrix(matrix: object) -> np.ndarray:
+    """*matrix* (2x3, or 3x3 with last row ``[0, 0, 1]``) as a 3x3; refused when degenerate or
+    not finite."""
+    given = np.asarray(matrix, dtype=np.float64)
+    if given.shape == (3, 3) and not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
+        raise RefusedError("3x3 matrix must be affine with bottom row [0, 0, 1]")
+    if given.shape not in ((2, 3), (3, 3)):
+        raise RefusedError(
+            "matrix is the 2x3 or 3x3 map from fixed image grid pixels to native atlas pixels",
+        )
+    held = np.vstack([given[:2], [0.0, 0.0, 1.0]])
+    if not np.isfinite(held).all() or abs(np.linalg.det(held[:2, :2])) < 1e-9:
+        raise RefusedError("the map is degenerate or not finite")
+    return held
 
 
 def matrix_registration(
     reach: Reach,
     record: SectionRecord,
-    matrix: Any,
+    matrix: object,
     *,
     note: str = "",
     digest: str | None = None,
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
-) -> Registration:
-    """The 2x3 map *matrix* (fixed image grid to native atlas pixels) as the transform LangSlice
-    stores: a refinement of the section's current placement, held at the candidate plane when
-    *position_mm* and/or *angles* are given; refused for a degenerate map.
-    """
+) -> AffineFit:
+    """The 2x3 map *matrix* (fixed image grid to native atlas pixels, at the candidate plane
+    when given) as the transform LangSlice stores."""
     from langslice.core.geometry.affine import pixel_center_map
     from langslice.core.geometry.linear_placement import params_after_grid_step
+    from langslice.job.section import linear_frame
 
     frame = linear_frame(reach, record, IDENTITY_PARAMS, position_mm=position_mm, angles=angles)
-    given = np.asarray(matrix, dtype=np.float64)
-    if given.shape == (3, 3):
-        if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
-            raise RefusedError(
-                "3x3 matrix must be affine with bottom row [0, 0, 1]",
-            )
-        m = given
-    elif given.size == 6:
-        m = np.vstack([given.reshape(2, 3), [0.0, 0.0, 1.0]])
-    else:
-        raise RefusedError(
-            "matrix is the 2x3 or 3x3 map from fixed image grid pixels to native atlas pixels",
-        )
-    if not is_invertible(m):
-        raise RefusedError("the map is degenerate or not finite")
-    step = frame.placement.plane_to_pixels(frame.spacing_mm) @ m
+    step = frame.placement.plane_to_pixels(frame.spacing_mm) @ checked_matrix(matrix)
     params = params_after_grid_step(
         IDENTITY_PARAMS,
         frame.render_size,
@@ -399,8 +356,6 @@ def matrix_registration(
         step,
     )
     made = params_registration(reach, record, params, note=note, digest=digest)
-    if position_mm is None and angles is None:
-        return made
     return made.at(position_mm=position_mm, angles=angles)
 
 
@@ -411,10 +366,9 @@ def params_registration(
     *,
     note: str = "",
     digest: str | None = None,
-) -> Registration:
+) -> AffineFit:
     """The six normalized numbers *params* as the transform LangSlice stores, with the affine
-    parameters about the section's pivot and its calibration.
-    """
+    parameters about the section's pivot and its calibration."""
     from langslice.core.atlas.planes import AtlasPlanes
     from langslice.core.geometry.affine import denormalized_affine
     from langslice.core.geometry.calibration import calibrate, physical_params
@@ -434,139 +388,85 @@ def params_registration(
         geometry = canvas_geometry(rendered.size, um_per_px, planes)
     except ValueError as exc:
         raise RefusedError(f"{record.id}: {exc}") from exc
-    in_section = denormalized_affine(values, rendered.size)
     ox, oy = (float(v) for v in geometry.section_offset)
     shift = np.array([[1.0, 0.0, ox], [0.0, 1.0, oy], [0.0, 0.0, 1.0]])
     back = np.array([[1.0, 0.0, -ox], [0.0, 1.0, -oy], [0.0, 0.0, 1.0]])
-    on_canvas = (shift @ np.vstack([in_section, [0.0, 0.0, 1.0]]) @ back)[:2]
+    in_section = np.vstack([denormalized_affine(values, rendered.size), [0.0, 0.0, 1.0]])
+    on_canvas = (shift @ in_section @ back)[:2]
     canvas_w, canvas_h = geometry.size
-    parameters_now = None if record.transform is None else record.transform.physical
-    held_pivot = None if parameters_now is None else parameters_now.pivot
-    pivot = (float(held_pivot[0]), float(held_pivot[1])) if held_pivot else (0.5, 0.5)
+    held = None if record.transform is None else record.transform.physical
+    pivot = (float(held.pivot[0]), float(held.pivot[1])) if held and held.pivot else (0.5, 0.5)
     parameters = physical_params(
         on_canvas, pivot=(canvas_w * pivot[0], canvas_h * pivot[1]), um_per_px=um_per_px
     )
-    scale = round(float(um_per_px), 4)
     affine = StoredAffine(
-        kind=SCRIPT_CALLER,
+        kind=SCRIPT_KIND,
         params=tuple(values),
-        physical=PhysicalAffine(
-            rotation_deg=parameters["rotation_deg"],
-            scale_x=parameters["scale_x"],
-            scale_y=parameters["scale_y"],
-            translate_x_mm=parameters["translate_x_mm"],
-            translate_y_mm=parameters["translate_y_mm"],
-            shear=parameters["shear"],
-            pivot=pivot,
-        ),
-        calibration=Calibration(section_um_per_px=scale, source=source),
+        physical=PhysicalAffine(**parameters, pivot=pivot),
+        calibration=Calibration(section_um_per_px=round(float(um_per_px), 4), source=source),
         note=str(note or "").strip(),
     )
-    return Registration(
-        id=record.id,
-        digest=digest_now(reach, record) if digest is None else str(digest),
-        _at=reach,
-        transform=affine,
-    )
+    return AffineFit(record.id, digest or digest_now(reach, record), reach, affine)
 
 
 def map_registration(
     reach: Reach,
     record: SectionRecord,
-    native_xy: Any,
+    native_xy: object,
     *,
     note: str = "",
-    meta: Mapping[str, Any] | None = None,
-    weights: Any = None,
-    provenance: Mapping[str, Any] | None = None,
-    start: Literal["linear", "current"] = "linear",
-    settings: Mapping[str, Any] | None = None,
-    engine_settings: Mapping[str, Any] | None = None,
-    engine_version: str = "",
+    start: Start = "linear",
     digest: str | None = None,
     position_mm: float | None = None,
     angles: tuple[float, float] | None = None,
-    inverse_xy: Any = None,
-    initial_xy: Any = None,
-) -> Registration:
-    """The full map *native_xy* as the section's displacement field, checked now and stored (the
-    residual over the section's linear placement, moved to a candidate plane if given, with its
-    inverse) when it is drawn or written. *inverse_xy* and *initial_xy* are as
-    :func:`~langslice.job.changing.warps.warp_from_map` takes them.
-    """
-    from langslice.core.stack import record_store
-    from langslice.core.stack.deformation import FIT_STARTS
-    from langslice.job.changing import warps
+    inverse_xy: object = None,
+    initial_xy: object = None,
+    fit: FitFacts | None = None,
+) -> FieldFit:
+    """The full map *native_xy* as the section's displacement field, checked now; stored (the
+    residual over the linear placement, with its inverse) when it is drawn or written."""
+    from langslice.job.changing.warps import checked_map
+    from langslice.job.section import linear_frame
 
-    call = reach.call
-    call.begin()
-    try:
-        plain_meta = to_jsonable(dict(meta or {}), strict=True)
-        json.dumps(plain_meta)
-    except (TypeError, ValueError) as exc:
-        raise RefusedError(f"meta is JSON values: {exc}") from exc
-    if start not in FIT_STARTS:
+    if start not in ("linear", "current"):
         raise RefusedError("start is 'linear' or 'current'.")
-    on_plane = position_mm is not None or angles is not None
-    if on_plane and start != "linear":
+    if (position_mm is not None or angles is not None) and start != "linear":
         raise RefusedError(
             "a map on a candidate plane is built from the linear placement: start is 'linear'.",
         )
-    state, held = reach.run.state, record
-    if on_plane:
-        state, held = warps.trial_placement(state, record, position_mm, angles)
-    if held.transform is None:
-        raise RefusedError(
-            f"{record.id}: {reach.run.workspace.settings.missing_transform}",
-        )
+    if record.transform is None:
+        raise RefusedError(f"{record.id}: {reach.run.workspace.settings.missing_transform}")
+    if start == "current" and record.deformation_key is None:
+        raise RefusedError(f"{record.id} holds no deformation to build on: start is 'linear'.")
     size = linear_frame(reach, record, position_mm=position_mm, angles=angles).fixed_size
-    parent_key = None
-    if start == "current":
-        parent_key = record.deformation_key
-        if parent_key is None:
-            raise RefusedError(
-                f"{record.id} holds no deformation to build on: start is 'linear'.",
-            )
-    array = warps.checked_map(record.id, native_xy, size)
-    inverse = None if inverse_xy is None else warps.checked_map(record.id, inverse_xy, size)
-    initial = None if initial_xy is None else warps.checked_map(record.id, initial_xy, size)
-    text = str(note or "").strip()
-    given = to_jsonable(dict(provenance or {}), strict=True)
-    full_map = FullMap(
-        native_xy=np.array(array),
-        method=SCRIPT_CALLER,
-        step={"note": text} if text else {},
-        provenance={
-            **script_provenance(call.id, text, plain_meta),
-            "input": "full map: fit-grid pixel centres to native atlas pixels",
-            **given,
-        },
-        weights=warps.checked_weights(record.id, weights, size),
-        start=str(start),
-        settings=to_jsonable(dict(settings or {}), strict=True),
-        engine_settings=to_jsonable(dict(engine_settings or {}), strict=True),
-        engine_version=str(engine_version or ""),
-        linear_key=record_store.linear_key(state, held),
-        parent_key=parent_key,
-        inverse_xy=None if inverse is None else np.array(inverse),
-        initial_xy=None if initial is None else np.array(initial),
-    )
-    return Registration(
-        id=record.id,
-        digest=digest_now(reach, record) if digest is None else str(digest),
-        _at=reach,
+
+    def checked(given: object, what: str) -> np.ndarray | None:
+        if given is None:
+            return None
+        return np.array(checked_map(record.id, given, size, what), dtype=np.float64)
+
+    held = checked(native_xy, "the map")
+    assert held is not None
+    return FieldFit(
+        record.id,
+        digest or digest_now(reach, record),
+        reach,
+        held,
+        note=str(note or "").strip(),
+        start=start,
+        parent=record.deformation_key if start == "current" else None,
         position_mm=None if position_mm is None else float(position_mm),
-        at_position_mm=None if position_mm is None else float(position_mm),
-        at_angles=None if angles is None else (float(angles[0]), float(angles[1])),
-        full_map=full_map,
+        angles=None if angles is None else (float(angles[0]), float(angles[1])),
+        inverse_xy=checked(inverse_xy, "the inverse"),
+        initial_xy=checked(initial_xy, "the initial map"),
+        fit=fit,
     )
 
 
 @dataclass(frozen=True)
 class Failed:
     """A candidate that gave no registration: its section, the plane it was asked at (None for
-    the section's own) and the refusal.
-    """
+    the section's own) and the refusal."""
 
     section: str
     position_mm: float | None
@@ -574,15 +474,63 @@ class Failed:
     refusal: RefusedError
 
 
-SAVE_FORMAT = 3
+SAVE_FORMAT = 4
 """The layout :meth:`Registrations.save` writes; a file of another is refused."""
+
+
+class _Saved(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str
+    digest: str
+    angles: tuple[float, float] | None = None
+
+
+class _SavedMove(_Saved):
+    kind: Literal["move"]
+    position_mm: float
+
+
+class _SavedAffine(_Saved):
+    kind: Literal["affine"]
+    transform: StoredAffine
+    position_mm: float | None = None
+
+
+class _SavedField(_Saved):
+    kind: Literal["field"]
+    position_mm: float | None = None
+    index: int
+    linear: list[list[float]]
+    note: str
+    start: Start
+    parent: str | None
+    fit: FitFacts | None
+
+
+class _SavedFailure(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    section: str
+    position_mm: float | None
+    angles: tuple[float, float] | None
+    status: Literal["error", "refused"]
+    facts: dict[str, JsonValue]
+
+
+class _SavedFile(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    format: Literal[4]
+    job: str | None
+    items: list[Annotated[_SavedMove | _SavedAffine | _SavedField, Field(discriminator="kind")]]
+    failed: list[_SavedFailure]
 
 
 class Registrations(list[Registration]):
     """The registrations an engine call made, in order, not written; :attr:`failed` holds the
-    candidates that gave none, each with its refusal. A list: ``job.write(found)`` writes it,
-    :meth:`save` keeps it in a file and :meth:`load` reads it back.
-    """
+    candidates that gave none, each with its refusal. ``job.write(found)`` writes them,
+    :meth:`save` keeps them in a file and :meth:`load` reads them back."""
 
     def __init__(self, made: Iterable[Registration] = (), failed: Iterable[Failed] = ()) -> None:
         super().__init__(made)
@@ -593,151 +541,128 @@ class Registrations(list[Registration]):
         return f"Registrations({len(self)} over {sections} section(s), {len(self.failed)} failed)"
 
     def save(self, path: str | os.PathLike[str]) -> Path:
-        """Keep the registrations and the failures in the file *path* (a ``.npz``) for a later
-        script (:meth:`load`): each with the digest of the section it was computed from, so a
-        write after loading still refuses one whose section changed since. A
-        transform is kept as its numbers; a displacement field as its residual over the linear
-        placement it was made at, float16, with that placement. The file is written under
-        another name and renamed into place, so a reader never opens half of one.
-        """
+        """Keep the registrations and the failures in the ``.npz`` *path* for a later script
+        (:meth:`load`), each with its section's digest so a write after loading still refuses
+        a stale one; a field as its float16 residual over its linear placement. Written under
+        another name and renamed into place."""
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         jobs = {str(Path(r.reach.run.job.layout.folder).resolve()) for r in self}
         arrays: dict[str, np.ndarray] = {}
-        items = [_kept(at, registration, arrays) for at, registration in enumerate(self)]
-        header = {
-            "format": SAVE_FORMAT,
-            "job": next(iter(jobs)) if len(jobs) == 1 else None,
-            "items": items,
-            "failed": [_failure_kept(failure) for failure in self.failed],
-        }
-        packed: dict[str, Any] = {"header": np.array(json.dumps(header)), **arrays}
+        header = _SavedFile(
+            format=SAVE_FORMAT,
+            job=next(iter(jobs)) if len(jobs) == 1 else None,
+            items=[_kept(at, registration, arrays) for at, registration in enumerate(self)],
+            failed=[
+                _SavedFailure(
+                    section=failure.section,
+                    position_mm=failure.position_mm,
+                    angles=failure.angles,
+                    status="refused" if failure.refusal.status.value == "refused" else "error",
+                    facts=to_jsonable(failure.refusal.facts),
+                )
+                for failure in self.failed
+            ],
+        )
         partial = target.with_name(f".{target.name}.{os.getpid()}.part")
         with partial.open("wb") as handle:
-            np.savez_compressed(handle, **packed)
+            arrays["header"] = np.array(header.model_dump_json())
+            np.savez_compressed(handle, allow_pickle=False, **arrays)
         os.replace(partial, target)
         return target
 
     @classmethod
     def load(cls, path: str | os.PathLike[str], job: Any) -> Registrations:
         """The registrations :meth:`save` kept in *path*, bound to *job*
-        (``langslice.open_job(...)``) again, ready to draw and to ``job.write``. A file saved
-        from another job is refused.
-        """
-        not_saved = RefusedError(f"{path} is not saved registrations")
+        (``langslice.open_job(...)``) again; a file saved from another job is refused."""
         try:
             with np.load(Path(path), allow_pickle=False) as held:
-                header = json.loads(str(held["header"]))
+                header = _SavedFile.model_validate_json(str(held["header"]))
                 arrays = {name: np.asarray(held[name]) for name in held.files if name != "header"}
-        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as exc:
-            raise not_saved from exc
-        if not isinstance(header, dict) or header.get("format") != SAVE_FORMAT:
-            raise not_saved
-        saved_from = header.get("job")
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile, ValidationError):
+            raise RefusedError(f"{path} is not saved registrations") from None
         here = str(Path(job.folder).resolve())
-        if saved_from is not None and saved_from != here:
+        if header.job is not None and header.job != here:
             raise RefusedError(
-                f"{path} holds registrations of the job in {saved_from}, not of {here}",
+                f"{path} holds registrations of the job in {header.job}, not of {here}",
             )
-        made = [_read_back(item, arrays, job.section(item["id"]).reach) for item in header["items"]]
-        return cls(made, [_failure_read(item) for item in header["failed"]])
+        made = [_read_back(item, arrays, job.section(item.id).reach) for item in header.items]
+        failed = [
+            Failed(
+                item.section,
+                item.position_mm,
+                item.angles,
+                refusal_from(item.status, item.facts),
+            )
+            for item in header.failed
+        ]
+        return cls(made, failed)
 
 
-def _kept(at: int, registration: Registration, arrays: dict[str, np.ndarray]) -> dict[str, Any]:
-    """*registration* as :meth:`Registrations.save` keeps it, its arrays put in *arrays*."""
-    kept: dict[str, Any] = {
-        "id": registration.id,
-        "digest": registration.digest,
-        "position_mm": registration.position_mm,
-        "at_position_mm": registration.at_position_mm,
-        "at_angles": None if registration.at_angles is None else list(registration.at_angles),
-        "transform": None if registration.transform is None else registration.transform.to_json(),
-        "full_map": None,
-    }
-    given = registration.full_map
-    if given is None:
-        return kept
-    native = np.asarray(given.native_xy, dtype=np.float64)
-    height, width = native.shape[:2]
-    linear = registration.matrix
-    arrays[f"residual_{at}"] = (native - _affine_grid(linear, width, height)).astype(np.float16)
-    if given.weights is not None:
-        arrays[f"weights_{at}"] = given.weights
-    for name, grid in (("inverse", given.inverse_xy), ("initial", given.initial_xy)):
-        if grid is not None:
-            arrays[f"{name}_{at}"] = np.asarray(grid, dtype=np.float32)
-    kept["full_map"] = {
-        "index": at,
-        "linear": linear.tolist(),
-        "method": given.method,
-        "step": given.step,
-        "provenance": given.provenance,
-        "start": given.start,
-        "settings": given.settings,
-        "engine_settings": given.engine_settings,
-        "engine_version": given.engine_version,
-        "linear_key": given.linear_key,
-        "parent_key": given.parent_key,
-    }
-    return kept
+def _kept(
+    at: int, held: Registration, arrays: dict[str, np.ndarray]
+) -> _SavedMove | _SavedAffine | _SavedField:
+    """*held* as :meth:`Registrations.save` keeps it, its arrays put in *arrays*."""
+    base = {"id": held.id, "digest": held.digest, "angles": held.angles}
+    match held:
+        case Move():
+            return _SavedMove(kind="move", position_mm=held.position_mm, **base)
+        case AffineFit():
+            return _SavedAffine(
+                kind="affine", transform=held.transform, position_mm=held.position_mm, **base
+            )
+        case FieldFit():
+            linear = held.matrix
+            native = held.map
+            arrays[f"residual_{at}"] = (native - affine_grid(linear, native.shape[1::-1])).astype(
+                np.float16
+            )
+            for name, grid in (("inverse", held.inverse_xy), ("initial", held.initial_xy)):
+                if grid is not None:
+                    arrays[f"{name}_{at}"] = np.asarray(grid, dtype=np.float32)
+            return _SavedField(
+                kind="field",
+                index=at,
+                linear=linear.tolist(),
+                note=held.note,
+                start=held.start,
+                parent=held.parent,
+                fit=held.fit,
+                position_mm=held.position_mm,
+                **base,
+            )
 
 
-def _read_back(item: dict[str, Any], arrays: dict[str, np.ndarray], reach: Reach) -> Registration:
+def _read_back(
+    item: _SavedMove | _SavedAffine | _SavedField, arrays: dict[str, np.ndarray], reach: Reach
+) -> Registration:
     """One registration :func:`_kept` kept, bound to *reach*."""
-    angles = item["at_angles"]
-    held = item["full_map"]
-    full_map = None
-    if held is not None:
-        index = int(held["index"])
-        residual = np.asarray(arrays[f"residual_{index}"], dtype=np.float64)
-        height, width = residual.shape[:2]
-        linear = np.asarray(held["linear"], dtype=np.float64)
-        weights = arrays.get(f"weights_{index}")
-        inverse, initial = arrays.get(f"inverse_{index}"), arrays.get(f"initial_{index}")
-        full_map = FullMap(
-            native_xy=_affine_grid(linear, width, height) + residual,
-            method=str(held["method"]),
-            step=dict(held["step"]),
-            provenance=dict(held["provenance"]),
-            weights=weights,
-            start=str(held["start"]),
-            settings=dict(held["settings"]),
-            engine_settings=dict(held["engine_settings"]),
-            engine_version=str(held["engine_version"]),
-            linear_key=str(held["linear_key"]),
-            parent_key=held["parent_key"],
-            inverse_xy=None if inverse is None else np.asarray(inverse, dtype=np.float64),
-            initial_xy=None if initial is None else np.asarray(initial, dtype=np.float64),
-        )
-    return Registration(
-        id=str(item["id"]),
-        digest=str(item["digest"]),
-        _at=reach,
-        position_mm=item["position_mm"],
-        transform=None if item["transform"] is None else StoredAffine.from_json(item["transform"]),
-        at_position_mm=item["at_position_mm"],
-        at_angles=None if angles is None else (float(angles[0]), float(angles[1])),
-        full_map=full_map,
-    )
+    match item:
+        case _SavedMove():
+            return Move(item.id, item.digest, reach, item.position_mm, item.angles)
+        case _SavedAffine():
+            return AffineFit(
+                item.id, item.digest, reach, item.transform, item.position_mm, item.angles
+            )
+        case _SavedField():
+            residual = np.asarray(arrays[f"residual_{item.index}"], dtype=np.float64)
+            linear = np.asarray(item.linear, dtype=np.float64)
 
+            def grid(name: str) -> np.ndarray | None:
+                kept = arrays.get(f"{name}_{item.index}")
+                return None if kept is None else np.asarray(kept, dtype=np.float64)
 
-def _failure_kept(failure: Failed) -> dict[str, Any]:
-    refusal = failure.refusal
-    return {
-        "section": failure.section,
-        "position_mm": failure.position_mm,
-        "angles": None if failure.angles is None else list(failure.angles),
-        "status": refusal.status,
-        "facts": to_jsonable(refusal.facts),
-    }
-
-
-def _failure_read(item: dict[str, Any]) -> Failed:
-    angles = item["angles"]
-    refusal = refusal_from(item["status"], dict(item["facts"]))
-    return Failed(
-        str(item["section"]),
-        item["position_mm"],
-        None if angles is None else (float(angles[0]), float(angles[1])),
-        refusal,
-    )
+            return FieldFit(
+                item.id,
+                item.digest,
+                reach,
+                affine_grid(linear, residual.shape[1::-1]) + residual,
+                note=item.note,
+                start=item.start,
+                parent=item.parent,
+                position_mm=item.position_mm,
+                angles=item.angles,
+                inverse_xy=grid("inverse"),
+                initial_xy=grid("initial"),
+                fit=item.fit,
+            )

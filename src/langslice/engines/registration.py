@@ -29,7 +29,12 @@ from langslice.core.refusal import RefusedError
 from langslice.engines import estimates
 from langslice.engines.estimates import FitEstimate
 from langslice.job.activity import Work
-from langslice.job.given_images import fixed_image_from, moving_image_from
+from langslice.job.given_images import (
+    FixedGiven,
+    MovingGiven,
+    fixed_image_from,
+    moving_image_from,
+)
 from langslice.job.registration import Failed, Registration, Registrations, digest_now
 
 if TYPE_CHECKING:
@@ -53,14 +58,6 @@ is."""
 
 FAILURE_CHARS = 240
 """The most characters of an engine error's first line a refusal repeats."""
-
-FixedGiven = str | Sequence[str] | Image | np.ndarray
-"""A fixed image: a section image's name, names stacked as channels, an ``Image`` in the
-section's millimetres or an array on the fixed image grid (channels last)."""
-
-MovingGiven = str | Image | np.ndarray
-"""A moving image: an atlas image's name, ``annotation``, a volume on the atlas grid, an array on
-the plane's native pixels (channels last) or an ``Image`` in atlas micrometres."""
 
 InitialTransform = Transform | Registration | Literal["current"] | None
 """Where a fit starts: None (the section's placement), a ``Transform``, a registration of the
@@ -207,13 +204,15 @@ def _annotation(section: Section) -> Image:
 
 
 def _damage_left_out(given: Image | None, section: Section) -> Image | None:
-    """*given* times 0 on the section's marked damage widened by its margin (``damage_zone``),
+    """*given* times 0 on the section's marked damage widened by its margin (``damage_margin_um``),
     on *given*'s grid, or on the native plane without one; *given* while nothing is marked."""
-    from langslice.job.masks import damage_zone
+    from langslice.job.masks import damage_margin_um, damage_mask
 
     if not section.damaged_regions:
         return given
-    kept = _annotation(section).with_array((~damage_zone(section)).astype(np.float32))
+    kept = _annotation(section).with_array(
+        (~damage_mask(section, margin_um=damage_margin_um(section))).astype(np.float32)
+    )
     if given is None:
         return kept
     return given.with_array(np.asarray(given.array, np.float32) * _read_on(kept, given))
@@ -279,9 +278,7 @@ class _Arguments:
                 "transform maps the section's millimetres to the atlas's micrometres",
             )
         try:
-            return section.registration_from(
-                result, digest=digest, record={"settings": repr(method)}
-            )
+            return section.registration_from(result, digest=digest, settings=repr(method))
         except ValueError as exc:
             raise RefusedError(
                 f"{section.id}: the {label}'s result did not become a registration "

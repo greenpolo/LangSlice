@@ -158,6 +158,6 @@ def moved_placement(
     centre = np.asarray(section.fixed_size, dtype=np.float64) / 2
     step = np.eye(3)
     step[:2, :2] = linear
-    step[:2, 2] = centre - linear @ centre + np.asarray(shift_mm) * 1000 / section.spacing_um
+    step[:2, 2] = centre - linear @ centre + np.asarray(shift_mm) / section.spacing_mm
     placement = np.vstack([np.asarray(section.fixed_to_moving, dtype=np.float64)[:2], [0, 0, 1]])
     return placement @ step

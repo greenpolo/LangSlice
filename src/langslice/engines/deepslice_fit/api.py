@@ -8,9 +8,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import numpy as np
-from PIL import Image
-
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusedError
@@ -49,7 +46,7 @@ def deepslice(
     long_edge: int = 3072,
 ) -> Registrations:
     """DeepSlice's answer for *sections* in one run, as registrations not written. Each holds at
-    DeepSlice's plane (``at_position_mm``, the stack's voted ``at_angles``) and is the section's
+    DeepSlice's plane (``position_mm``, the stack's voted ``angles``) and is the section's
     in-plane transform read there; ``section.placed_at(position)`` keeps the position alone. A
     section DeepSlice placed nowhere is in ``.failed``.
 
@@ -193,8 +190,13 @@ def _bad_sections(reach: Reach, run: list[str], names: list[str] | None) -> list
 
 def _written(reach: Reach, section: str, path: Path, long_edge: int) -> Path:
     """Write a section as it is oriented, its delivered pixels, as the PNG *path*."""
-    array = reach.section(section).raster(long_edge=long_edge, raw=True).array
-    Image.fromarray(np.asarray(array, np.uint8)).save(path)
+    from langslice.core.sections.images import FileColours
+    from langslice.core.sections.renders import render_slice
+
+    record = reach.records.get(section)
+    render_slice(reach.run.workspace, record, long_edge=long_edge, look=FileColours()).convert(
+        "RGB"
+    ).save(path)
     return path
 
 

@@ -28,7 +28,7 @@ Where everything is:
   open a job, or make one from a folder of sections.
 - the types these give back (``langslice.Section``, ``langslice.Registration``,
   ``langslice.Picture`` ...), the helpers a script takes from the library
-  (``langslice.region_mask``, ``langslice.damage_mask``, ``langslice.gpu_turn``,
+  (``langslice.damage_mask``, ``langslice.pieces``, ``langslice.gpu_turn``,
   ``langslice.map_folds``, ``langslice.retried_on_oom`` ...) and the refusal a call raises
   (``langslice.RefusedError``).
 - The job folder's ``AGENTS.md``: its files (``stack.json`` and each
@@ -105,20 +105,17 @@ LIBRARY: dict[str, str] = {
     "Section": "langslice.job.section",
     "SlicePlane": "langslice.core.atlas.planes",
     "WriteResult": "langslice.job.writes",
+    "damage_margin_um": "langslice.job.masks",
     "damage_mask": "langslice.job.masks",
-    "damage_zone": "langslice.job.masks",
     "dilate": "langslice.job.masks",
     "flag_words": "langslice.core.stack.deformation",
     "gpu_turn": "langslice.runtime.slots",
     "map_folds": "langslice.core.stack.deformable_record",
-    "mask_on": "langslice.job.masks",
     "pieces": "langslice.job.masks",
     "pieces_deformation": "langslice.job.masks",
-    "region_mask": "langslice.job.masks",
     "register": "langslice.engines",
     "resample": "langslice.core.geometry.transforms",
     "retried_on_oom": "langslice.runtime.slots",
-    "taper": "langslice.job.masks",
 }
 """The names ``langslice.<name>`` loads on first use, each with its module."""
 

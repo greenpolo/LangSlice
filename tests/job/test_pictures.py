@@ -52,9 +52,9 @@ def test_raster_without_pixel_size_uses_the_fit_scale() -> None:
     with slab_job(positions=POSITIONS, pixel_size_um=None) as job:
         section = job.section("s0.png")
         width, height = section.fixed_size
-        raster = section.raster(um_per_px=section.spacing_um)
+        raster = section.raster(um_per_px=section.spacing_mm * 1000.0)
         assert raster.array.shape[:2] == (height, width)
-        coarser = section.raster(um_per_px=2 * section.spacing_um)
+        coarser = section.raster(um_per_px=2000.0 * section.spacing_mm)
         assert abs(max(coarser.array.shape[:2]) - max(width, height) / 2) <= 1
 
 

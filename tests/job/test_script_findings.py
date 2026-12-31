@@ -14,7 +14,7 @@ import langslice
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
 from langslice.job.picture import Picture
-from langslice.job.registration import Registration
+from langslice.job.registration import REGISTRATIONS
 from langslice.job.section import Section
 from tests.refusals import refused
 from tests.registration_calls import elastix
@@ -24,12 +24,18 @@ from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 def test_every_object_a_script_gets_back_documents_its_fields() -> None:
     missing = [
         f"{cls.__name__}.{field.name}"
-        for cls in (Section, AtlasPlanes, RegionSet, Region, PlaneSides, Picture, Registration)
+        for cls in (AtlasPlanes, RegionSet, Region, PlaneSides, Picture, *REGISTRATIONS)
         for field in dataclasses.fields(cls)
         if not field.name.startswith("_")
         and not re.search(rf"(?<!\w){re.escape(field.name)}(?!\w)", inspect.getdoc(cls) or "")
     ]
     assert not missing, "Say what each field holds in its class docstring:\n" + "\n".join(missing)
+    bare = [
+        name
+        for name, held in vars(Section).items()
+        if isinstance(held, property) and not name.startswith("_") and not held.__doc__
+    ]
+    assert not bare, f"Say what each Section property holds: {bare}"
 
 
 def test_writing_only_cutting_angles_says_so(images: Path) -> None:
@@ -78,5 +84,5 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         registration = elastix(job.section(section), at=at)[0]
         assert registration.picture().image.width > 0
         assert job.status()["rows"] == before
-    assert registration.transform is not None and registration.transform.fit is not None
-    assert registration.at_position_mm == at.position_mm
+    assert registration.kind == "affine" and registration.position_mm == at.position_mm
+    assert registration.transform.fit is not None

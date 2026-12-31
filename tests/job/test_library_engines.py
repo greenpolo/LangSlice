@@ -42,14 +42,14 @@ def test_elastix_at_another_plane_holds_it_and_writes_nothing() -> None:
         before = {name: job.section(name).affine for name in POSITIONS}
         held = [job.section(SECTION), job.section("s1.png")]
         own = elastix(held)
-        assert [registration.at_position_mm for registration in own] == [None, None]
+        assert [registration.position_mm for registration in own] == [None, None]
         there = SlicePlane(POSITIONS["s1.png"], 2.0, 0.0)
         moved = elastix(held, at={SECTION: there})
         assert isinstance(moved, Registrations) and len(moved) == 2
         by_id = {registration.id: registration for registration in moved}
-        assert by_id[SECTION].at_position_mm == pytest.approx(there.position_mm)
-        assert by_id[SECTION].at_angles == (2.0, 0.0)
-        assert by_id["s1.png"].at_position_mm is None
+        assert by_id[SECTION].position_mm == pytest.approx(there.position_mm)
+        assert by_id[SECTION].angles == (2.0, 0.0)
+        assert by_id["s1.png"].position_mm is None
         assert {name: job.section(name).affine for name in POSITIONS} == before
 
 
@@ -75,7 +75,7 @@ def test_fireants_gives_a_deformation_that_lands_nearer_the_true_placement() -> 
         linear = affine_error(job, SECTION, truth, inside)
         made = fireants(job.section(SECTION))
         assert len(made) == 1 and not made.failed
-        assert made[0].deformation is not None and made[0].map.ndim == 3
+        assert made[0].kind == "field" and made[0].map.ndim == 3
         deformed = mean_error_px(made[0].map, truth, inside[SECTION])
         assert deformed < 0.65 * linear and deformed < 0.5
 
@@ -93,7 +93,7 @@ def test_spomialign_gives_transforms_without_writing() -> None:
         made = engines.spomialign([job.section(SECTION), job.section("s1.png")])
         assert len(made) + len(made.failed) == 2
         assert job.section(SECTION).affine == before
-        assert all(registration.transform is not None for registration in made)
+        assert all(registration.kind == "affine" for registration in made)
         for registration in made:
             assert mean_error_px(registration.map, truth, inside[registration.id]) < 1.5
         assert all(miss.refusal.message for miss in made.failed)
@@ -129,7 +129,7 @@ def test_a_deformation_made_at_a_new_plane_moves_the_section_in_the_same_write()
         section = job.section(SECTION)
         moved_to = POSITIONS[SECTION] + 0.05
         bent = section.deformation_from(section.native_xy() + 0.5, position_mm=moved_to)
-        assert bent.at_position_mm == bent.position_mm == pytest.approx(moved_to)
+        assert bent.position_mm == pytest.approx(moved_to)
         written = job.write([bent])
         assert written.ok and written.rows[0]["status"] == "ok", written
         assert job.section(SECTION).position_mm == pytest.approx(moved_to)

@@ -12,6 +12,14 @@ from PIL import Image
 IDENTITY_PARAMS = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
 
 
+def affine_grid(matrix: np.ndarray, size: tuple[int, int], stride: int = 1) -> np.ndarray:
+    """``(H', W', 2)``: the 2x3 (or 3x3) *matrix* at every (*stride*-th) pixel centre of a grid
+    of *size* ``(W, H)``."""
+    m = np.asarray(matrix, dtype=np.float64)
+    y, x = np.mgrid[0 : int(size[1]) : stride, 0 : int(size[0]) : stride].astype(np.float64)
+    return np.stack([m[0, 0] * x + m[0, 1] * y + m[0, 2], m[1, 0] * x + m[1, 1] * y + m[1, 2]], -1)
+
+
 def pixel_center_map(
     source_size: tuple[float, float],
     target_size: tuple[float, float],

@@ -87,12 +87,10 @@ class JobHandle:
     def _held(self) -> tuple[Reach, Atlas, Writes, Pictures]:
         """The job's sections, atlas, writes and pictures as a script reaches them, made once."""
         if self._parts is None:
-            from langslice.job.caller import SCRIPT_CALLER, Call
-
             run = self._opened.tools().run
             assert run is not None
             records = Records(run)
-            reach = Reach(run, records, Call(f"{SCRIPT_CALLER}-0"))
+            reach = Reach(run, records)
             self._parts = (reach, Atlas(run, records), Writes(reach), Pictures(reach))
         return self._parts
 

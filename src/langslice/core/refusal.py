@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from enum import StrEnum
 from typing import Literal
 
@@ -68,7 +68,7 @@ class RefusedError(Exception):
         return reply if section_id is None else {"id": section_id, **reply}
 
 
-def refusal_from(status: Literal["error", "refused"], facts: dict[str, Json]) -> RefusedError:
+def refusal_from(status: Literal["error", "refused"], facts: Mapping[str, Json]) -> RefusedError:
     """Rebuild a refusal from its status and the ``facts`` it was stored with."""
     rest = dict(facts)
     return RefusedError(str(rest.pop("message", "")), status=status, **rest)

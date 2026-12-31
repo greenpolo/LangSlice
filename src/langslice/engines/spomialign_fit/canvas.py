@@ -13,7 +13,7 @@ from langslice.engines.spomialign_fit import engine
 from langslice.engines.spomialign_fit.matching import H as WORK_H
 from langslice.engines.spomialign_fit.matching import W as WORK_W
 from langslice.job.given_images import fixed_on_grid, moving_on_plane
-from langslice.job.masks import damage_mask, damage_zone
+from langslice.job.masks import damage_margin_um, damage_mask
 from langslice.job.section import Section
 
 CANVAS_EDGE = 1536
@@ -291,7 +291,7 @@ def pair_inputs(
     picture = _atlas_picture(plane_image, labels, settings.atlas_window)
     if section.damaged_regions:
         picture[damage_mask(section)] = 255
-        zone = damage_zone(section)
+        zone = damage_mask(section, margin_um=damage_margin_um(section))
     else:
         zone = np.zeros(labels.shape, bool)
     if applied is not None:

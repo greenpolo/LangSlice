@@ -11,86 +11,27 @@ from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
-from numpy.lib.mixins import NDArrayOperatorsMixin
 
 Order = Literal[0, 1]
 """How an image is read between its pixels: 0 the nearest pixel (labels kept exactly), 1 linear."""
 
 
-@dataclass(frozen=True)
-class InsideTest:
-    """How :meth:`Image.contains` avoids solving for every point's index.
-
-    The index of a point is estimated with the inverse of the linear part, whose error is a few
-    units of the last place times the linear part's condition number (at most *max_condition*,
-    else every point is solved for). A point whose estimate lies further than *slack* (times
-    the largest index the points can reach) from every edge of the grid is on the same side of
-    them as the solved index, which is the same number to within that error; the other points
-    are solved for, *solved_at_once* at a time, so that each solve stays a small one.
-    """
-
-    slack: float = 1e-9
-    max_condition: float = 1e3
-    solved_at_once: int = 8192
-
-
-INSIDE_TEST = InsideTest()
-
-
 @dataclass(frozen=True, eq=False)
-class Image(NDArrayOperatorsMixin):
+class Image:
     """``array`` (numpy order, trailing axes for a vector or colour per pixel) and
     ``affine``, ``(D + 1, d + 1)`` from a ``d``-axis index to a ``D``-axis
     physical point (``D >= d``); the array has ``d`` spatial axes first. The
     array is held as given, never copied.
 
-    It is used as its pixels wherever an array is: ``np.asarray(image)``, ``image[y, x]``,
-    ``image < 5``, ``image * 2`` and every numpy function give plain arrays, without the
-    affine (a result's pixels need not sit on this grid). ``with_array`` puts pixels back on
-    the grid. Against a string (an option name such as ``"fixed"``) it compares as an object,
-    never equal.
+    ``np.asarray(image)`` gives the pixels; ``with_array`` puts pixels back on the grid.
     """
 
     array: np.ndarray
     affine: np.ndarray
 
-    def __hash__(self) -> int:
-        return id(self)
-
-    def __eq__(self, other: object) -> Any:
-        if isinstance(other, str):
-            return False
-        return np.equal(self.array, _plain(other))
-
-    def __ne__(self, other: object) -> Any:
-        if isinstance(other, str):
-            return True
-        return np.not_equal(self.array, _plain(other))
-
     def __array__(self, dtype: Any = None, copy: bool | None = None) -> np.ndarray:
         held = np.asarray(self.array, dtype=dtype)
         return held.copy() if copy else held
-
-    def __array_ufunc__(self, ufunc: Any, method: str, *inputs: Any, **kwargs: Any) -> Any:
-        if "out" in kwargs:
-            kwargs["out"] = _plain(kwargs["out"])
-        return getattr(ufunc, method)(*_plain(inputs), **kwargs)
-
-    def __array_function__(self, func: Any, types: Any, args: Any, kwargs: Any) -> Any:
-        return func(*_plain(args), **_plain(kwargs))
-
-    def __getitem__(self, key: Any) -> Any:
-        return np.asarray(self.array)[key]
-
-    @property
-    def dtype(self) -> np.dtype:
-        """The pixels' numpy type."""
-        return np.asarray(self.array).dtype
-
-    @property
-    def ndim(self) -> int:
-        """The array's axes, spatial and per pixel."""
-        return int(np.ndim(self.array))
 
     def __post_init__(self) -> None:
         affine = np.asarray(self.affine, dtype=np.float64)
@@ -190,64 +131,10 @@ class Image(NDArrayOperatorsMixin):
             )
         return held @ np.linalg.pinv(linear).T
 
-    @functools.cached_property
-    def _estimating_inverse(self) -> np.ndarray | None:
-        """The inverse of the linear part when it is square and conditioned well enough for
-        :meth:`contains` to estimate an index with it (:class:`InsideTest`), else None."""
-        linear = self.affine[:-1, :-1]
-        if linear.shape[0] != linear.shape[1]:
-            return None
-        try:
-            if np.linalg.cond(linear) > INSIDE_TEST.max_condition:
-                return None
-            return np.linalg.inv(linear)
-        except np.linalg.LinAlgError:
-            return None
-
     def contains(self, points: npt.ArrayLike) -> np.ndarray:
-        """``(...)`` bool: each physical point's index lies within the grid's
-        pixels (``-0.5 <= i < n - 0.5`` on every axis), as :meth:`contains_index` of
-        :meth:`physical_to_index` says: a point whose index an estimate puts clear of every
-        edge is decided by the estimate, and only the others are solved for
-        (:class:`InsideTest`)."""
-        held = np.asarray(points, dtype=np.float64) - self.affine[:-1, -1]
-        inverse = self._estimating_inverse
-        flat = held.reshape(-1, held.shape[-1])
-        reach = 0.0
-        if inverse is not None and len(flat) > 1:
-            reach = float(np.abs(inverse).sum(axis=1).max()) * max(-flat.min(), flat.max())
-        if inverse is None or len(flat) < 2 or not np.isfinite(reach):
-            return self.contains_index(self._index_of(held))
-        slack = INSIDE_TEST.slack * (1.0 + reach + max(self.size))
-        spread: np.ndarray | None = None
-        for axis, extent in enumerate(self.size):
-            estimate = inverse[axis, 0] * flat[:, 0]
-            for column in range(1, flat.shape[1]):
-                estimate += inverse[axis, column] * flat[:, column]
-            estimate -= (extent - 1) / 2.0
-            np.abs(estimate, out=estimate)
-            estimate -= extent / 2.0
-            spread = estimate if spread is None else np.maximum(spread, estimate, out=spread)
-        assert spread is not None
-        inside = spread < -slack
-        unsure = ~(inside | (spread > slack))
-        if unsure.any():
-            chosen = flat[unsure]
-            chunk = INSIDE_TEST.solved_at_once
-            inside[unsure] = np.concatenate(
-                [
-                    self._solved_inside(chosen[start : start + chunk])
-                    for start in range(0, len(chosen), chunk)
-                ]
-            )
-        return inside.reshape(held.shape[:-1])
-
-    def _solved_inside(self, points: np.ndarray) -> np.ndarray:
-        """:meth:`contains` of *points* ``(n, D)`` from their solved index. A single point is
-        solved with another routine than several are and can come out a unit in the last
-        place apart, so it is solved with a copy of itself."""
-        held = np.concatenate([points, points]) if len(points) == 1 else points
-        return self.contains_index(self._index_of(held))[: len(points)]
+        """``(...)`` bool: each physical point's index lies within the grid's pixels
+        (``-0.5 <= i < n - 0.5`` on every axis)."""
+        return self.contains_index(self.physical_to_index(points))
 
     def contains_index(self, index: npt.ArrayLike) -> np.ndarray:
         """``(...)`` bool: :meth:`contains` for an index."""
@@ -392,14 +279,3 @@ def _repeated(kind: type[Image], shape: tuple[int, ...], value: np.ndarray, affi
     """An image of *kind* holding *value* at every pixel of *shape*, as a zero-strided array:
     how :meth:`Image.__reduce__` sends a grid."""
     return kind(np.broadcast_to(value, shape), affine)
-
-
-def _plain(value: Any) -> Any:
-    """*value* with every :class:`Image` in it, nested in lists, tuples and dicts, as its array."""
-    if isinstance(value, Image):
-        return value.array
-    if isinstance(value, list | tuple):
-        return type(value)(_plain(one) for one in value)
-    if isinstance(value, dict):
-        return {key: _plain(one) for key, one in value.items()}
-    return value
