@@ -21,7 +21,6 @@ from filelock import FileLock, Timeout
 
 JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
-STATE_FILE = "state.json"
 _BINARY = getattr(os, "O_BINARY", 0)
 SECTIONS_DIR = "sections"
 VIEWS_DIR = "views"
@@ -218,10 +217,6 @@ class JobLayout:
         return self.folder / JOB_FILE
 
     @property
-    def state_file(self) -> Path:
-        return self.folder / STATE_FILE
-
-    @property
     def sections_dir(self) -> Path:
         return self.folder / SECTIONS_DIR
 
@@ -322,8 +317,6 @@ class JobLayout:
     def relative(self, path: str | os.PathLike[str]) -> str:
         """*path* as job files store it: relative to the job folder (POSIX
         separators) when inside it; an outside path stays absolute."""
-        from langslice.job.state_file import relative_to
-
         return relative_to(self.folder)(os.path.abspath(os.fspath(path)))
 
     def resolve(self, ref: str | os.PathLike[str]) -> Path:
@@ -359,6 +352,26 @@ class JobLayout:
                     os.close(descriptor)
         except (OSError, Timeout):
             pass
+
+
+def relative_to(root: str | os.PathLike[str]) -> Callable[[str], str]:
+    """A path converter: paths inside *root* become relative (POSIX separators), others stay."""
+    bases = list(dict.fromkeys((os.path.abspath(root), os.path.realpath(root))))
+
+    def convert(value: str) -> str:
+        if not os.path.isabs(value):
+            return value
+        for base in bases:
+            for spelled in dict.fromkeys((os.path.abspath(value), os.path.realpath(value))):
+                try:
+                    inside = os.path.commonpath([spelled, base]) == base
+                except ValueError:
+                    continue
+                if inside:
+                    return os.path.relpath(spelled, base).replace(os.sep, "/")
+        return value
+
+    return convert
 
 
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:

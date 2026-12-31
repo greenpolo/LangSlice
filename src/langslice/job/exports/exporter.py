@@ -143,7 +143,7 @@ def sections_cost(section_bytes: int) -> executor.Cost:
 
 
 def placed(job: Job, workspace: Workspace, progress: Progress = quiet) -> Placed:
-    """The job's stack as it stands, copied under the lock (after a sync)."""
+    """The job's stack as it stands, copied in a write block (after a sync)."""
     with job.writing():
         state = copy.deepcopy(job.state)
     return Placed(job, workspace, state, progress)

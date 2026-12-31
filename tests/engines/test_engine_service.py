@@ -60,9 +60,9 @@ def test_a_kept_model_loads_once_and_goes_when_idle() -> None:
 
 
 def test_a_refusal_crosses_processes_whole() -> None:
-    refusal = RefusedError(RefusalCode.BUSY, "busy here", ids=["s0.png"], status="refused")
+    refusal = RefusedError(RefusalCode.FIT_FAILED, "failed here", ids=["s0.png"], status="refused")
     back = pickle.loads(pickle.dumps(refusal))
-    assert (back.code, back.message, back.status) == (refusal.code, "busy here", "refused")
+    assert (back.code, back.message, back.status) == (refusal.code, "failed here", "refused")
     assert back.facts == refusal.facts
 
 

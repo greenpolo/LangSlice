@@ -2,7 +2,7 @@
 
 The library lets a coding agent write its own registration workflow: open a
 job, call tools, inspect their pictures and choose the next step. It uses
-the same operations, checkpoints and outputs as the [agent interfaces](../agents/index.md).
+the same operations, state files and outputs as the [agent interfaces](../agents/index.md).
 Importing `langslice` loads no agent framework or model client.
 
 ## Open a job and call tools
@@ -41,14 +41,14 @@ own result. Pictures are saved before
 the method returns. `look(resolution=N)` is bounded by source pixels, with
 no model-viewer cap.
 
-Each write saves `state.json` once; the writes inside one `with job.writing():`
-block are saved once, as the block ends. A write that replaces a section's
+Each write saves the state files of what it changed once; the writes inside one
+`with job.writing():` block are saved once, as the block ends. A write that replaces a section's
 deformation deletes the replaced record's folder unless a review snapshot names
 it. `look(...,
 sheet=True)` tiles the pictures into sheets
 ([looking](../reference/tools.md#look)).
-The handle reloads other processes' saved changes before each call; a read
-never waits for another process's write lock.
+The handle rereads other processes' saved changes before each call; a read
+never waits for another process.
 Registration requirements still apply. See [tools](../reference/tools.md).
 
 Leaving the `with` block or calling `close()` waits for the picture writes.
@@ -1192,6 +1192,6 @@ says, per picture and layer, whether it was drawn (and why not). A zoom of such 
 picture draws the same layers again. `status` lists each section's layers
 (`name`, `kind`, `frame`, `tool`: `script`).
 
-A layer is part of the checkpoint; putting an earlier registration back does
+A layer is part of its section's state; putting an earlier registration back does
 not change it. Its files stay under `layers/`. `export_maps` copies
 the layers the sections show to `exports/layers/` with a manifest.

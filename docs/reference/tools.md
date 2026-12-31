@@ -121,13 +121,14 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   the result unless called with `view` false. A job with
   [`force_view`](settings.md#pictures) does not offer `view`, so the
   pictures always come.
-- **Saving.** Every write saves `state.json` once, as the call ends.
+- **Saving.** Every write saves the state files of what it changed once, as
+  the call ends: `stack.json` and each changed section's `section.json`.
 - **Calls side by side.** Calls the agent makes together run side by
-  side: reads run together, and a write runs alone under the job folder's
-  lock.
+  side: reads run together, and a write runs alone. Processes share no lock;
+  of two that save the same section, the later save stands.
 - **Conflicts.** The long tools (`make_image`, `export_maps`, and the engines'
   fits a script writes) compute outside the job's write
-  lock and check their inputs again before they apply: a section whose
+  block and check their inputs again before they apply: a section whose
   inputs changed meanwhile is `STALE_INPUT`, and the other sections'
   results still apply.
 

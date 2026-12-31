@@ -42,7 +42,7 @@ tool accepts. The full answer is saved in the job folder's `logs/replies/`.
 Calls the host makes together run together, side by side with each other and
 beside a script's writes, which take the job's lock.
 
-Opening an existing job keeps its saved settings and checkpoint. For a
+Opening an existing job keeps its saved settings and state. For a
 folder without a job, a new one takes the default settings. The MCP host controls the conversation, model budget
 and image history; LangSlice supplies the tools.
 

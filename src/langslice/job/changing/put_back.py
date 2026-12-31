@@ -11,7 +11,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.changing.positions import order_by_position
 from langslice.job.looking.compare import placement, read_snapshot
 from langslice.job.refusal import named_sections
-from langslice.job.state_file import stack_from_json
+from langslice.job.stack_files import stack_from_json
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord

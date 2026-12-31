@@ -2,7 +2,7 @@
 
 Every job keeps everything in one job folder: `langslice/` beside the
 section images. The job stores its settings in `job.json` and its working
-state in `state.json`. `registration.json`, the maps, the exports and the
+state in `stack.json` and one `section.json` per section. `registration.json`, the maps, the exports and the
 pictures are derived from the state and never read back, so editing one does
 not change the registration: change the job through its tools. A
 registration made elsewhere can be imported when the job is created
@@ -17,10 +17,15 @@ The files most readers use are the exports (`exports/quicknii.json`,
 ```text
 <images>/langslice/
   job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`
-  job.lock              the write lock, held while a writer saves
-  state.json            the checkpoint: the truth
+  stack.json            the truth for the whole stack: its image folder, atlas, plane,
+                        interval and thickness, the settings as run (`spec`), interval breaks,
+                        notes, `submitted`, `debrief`, and the section ids in discovered order
+                        (`sections`)
   registration.json     its public rendering, written at submit and by export_maps
-  sections/<name>/      per section (<name>: the filename's stem): its maps
+  sections/<name>/      per section (<name>: the filename's stem): section.json (the
+                        truth for the section: its order, flip and quarter turn, position,
+                        cutting angles, affine, deformation, damage, landmarks, layers and
+                        made images), its maps
                         (written by export_maps), landmarks.json (readable
                         corresponding pairs, written with registration.json),
                         deformation records (deformable/),
@@ -64,12 +69,21 @@ Windows.
 
 ### Old job folders
 
-LangSlice opens `state.json` at format 10 and `job.json` at format 7, the
-formats of 0.3.0. A job folder of an older format was made by a LangSlice
-older than 0.3.0 and is refused with a message that says to start a new job
-in another folder; one of a newer format says to update LangSlice. A key
-`state.json` does not declare, or a setting no LangSlice wrote, is refused,
+LangSlice writes `stack.json` and `section.json` at format 11 and reads
+`job.json` at format 7. A folder made by 0.3 holds its whole state in one
+`state.json` at format 10 instead: it is read as it stands, the job's first
+save writes `stack.json` and the section files beside it, and `state.json` is
+never deleted (once `stack.json` exists it is not read again). A setting in
+`job.json` that this LangSlice no longer has is left out. A job folder of an
+older format was made by a LangSlice older than 0.3.0 and is refused with a
+message that says to start a new job in another folder; one of a newer format
+says to update LangSlice. A key a state file does not declare is refused,
 naming it.
+
+Each state file is replaced whole (a temporary file and a rename), and a save
+writes only the files whose content changed: two processes that write
+different sections keep each other's writes, and of two that save the same
+section the later save stands.
 
 ## Projects (`langslice-project.json`)
 
@@ -283,7 +297,7 @@ script gave them (`engine.native_parameters`, `engine.version`), the
 version and runtime with the call's settings under `meta` and the step's
 `settings` (`fixed`, `moving`, `channels`, `preprocess`, `metric`, `weights`,
 `masks`, `position_mm`, `angles`), and the method's own numbers. A transform a script wrote has the `kind` `script`
-(and its `note`; from `section.registration_from`, under `fit` in `state.json`,
+(and its `note`; from `section.registration_from`, under `fit` in its `section.json`,
 the method's name, version, runtime and plain parameters (numbers, words and flat
 lists; not Elastix's parameter maps) and the call's settings).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
@@ -894,7 +908,7 @@ as a new job's deformation. VisuAlign markers produce a warning.
 
 ## Landmarks
 
-`state.json` stores each section's authoritative `landmarks` object:
+Each section's `section.json` stores its authoritative `landmarks` object:
 `next_id` and a list of `pairs`. Every pair has a stable `id`,
 `section_fraction_xy` (edge fractions of the original, unrotated, unflipped
 image) and `atlas_native_xy` (pixel centres in that section's native atlas
@@ -904,8 +918,8 @@ and `atlas` include `canonical_xy`, input `picture` number, input `pixel_xy`,
 its `registration_context` and the exact saved `geometry` used to resolve it.
 Appearance does not enter the correspondence's staleness test.
 
-`sections/<stem>/landmarks.json` is a readable derived copy, regenerated on
-every checkpoint. It has `format_version: 1`,
+`sections/<stem>/landmarks.json` is a readable derived copy, written with
+`registration.json`. It has `format_version: 1`,
 `section`, `next_id`, and `pairs`. Editing this file does not change the job.
 A landmark application records its revision in the section's deformation
 reference, with `landmark_pairs` (each applied pair id with a digest of its two
@@ -952,7 +966,7 @@ nothing else of the job is written by it.
 `tool` (`script`), `next` (the number of the next layer file) and `layers`, each with `id`
 (`script/<number>`), `section`, `name`, `kind`, `frame`, `file` (relative to the
 job folder), `tool`, `call` (the call that made it) and `created`. The layers a
-section shows now are its `layers` in `state.json` (the same fields, without
+section shows now are its `layers` in its `section.json` (the same fields, without
 `section`; the key is absent while a section has none).
 
 The files are `layers/<stem>_<NNNN>_<name>.<ext>` (NNNN the layer number, four digits):
@@ -980,7 +994,7 @@ script's `add_image`, and the opening `preprocessed`; see [`make_image`](tools.m
 the working copy's size, in the image file's orientation (the quarter turn and
 flip are applied where it is drawn). Files are never deleted: a name made again
 with other pixels gets a new file
-(`<name>.2.png`, ...). `state.json` holds the entry under the section's
+(`<name>.2.png`, ...). The section's `section.json` holds the entry under its
 `images`, absent while empty: `source` (`{"recipe": {...}}` with the recipe's
 `weights` (`"auto"` or `{image name: weight}`), `clahe_clip`, `clahe_tiles`,
 `n4`, `contrast` (`[low, high]` or null), `gamma` (or null),

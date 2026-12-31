@@ -113,7 +113,7 @@ def make_section_image(
     The recipe *given* (:func:`langslice.core.sections.images.validate_recipe`): *weights*
     ``{image name: weight}`` (empty: each raw channel by its tissue coverage), CLAHE, *n4*, then
     *contrast* (fractions 0 to 1), *gamma*, *invert*. Each section's image is computed from its
-    own images and saved as a file outside the job's write lock; the write then applies it to
+    own images and saved as a file outside the job's write block; the write then applies it to
     each section whose source images did not change meanwhile (the others are listed as
     ``stale``; ``STALE_INPUT`` when none is left). ``preprocessed`` made with every argument at
     its default is the opening image again. *delete* removes the entry from the sections

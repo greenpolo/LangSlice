@@ -28,15 +28,16 @@ One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
 Written by LangSlice {langslice.__version__} from its code; regenerated on open, so do not edit it.
 
 ## Files: settings, state and derived outputs
-- `state.json`: THE TRUTH. Order, positions, flips, transforms and the applied
-  deformation of every section. Change it through `job.write` and the verbs below; a
-  running agent picks up a script's writes.
+- `stack.json` and `sections/<name>/section.json`: THE TRUTH. The stack's settings and
+  sections, then per section its order, position, angles, flip, affine, damage and applied
+  deformation. Change them through `job.write` and the verbs below; a running agent picks up
+  a script's writes.
 - `registration.json`: the same registrations in public units (read only, written at
   submit and by `export_maps`): per section its parameters and
   `pixel_to_atlas_um` (image file pixel [row, col, 1] -> atlas um).
 - `job.json`: settings (tasks, atlas, plane).
-- `sections/<name>/`: per section `deformable/<key>/` (the applied deformation's record; a
-  replaced one is deleted) and `views/`.
+- `sections/<name>/`: per section `section.json`, `deformable/<key>/` (the applied
+  deformation's record; a replaced one is deleted) and `views/`.
 - `views/`, `views.jsonl` (pictures, their index); `logs/replies/` (each MCP tool's full answer).
 Pictures are derived, never read back: editing one changes no registration.
 
@@ -49,7 +50,7 @@ the atlas's own axis order (its orientation string; packaged atlases are `asr`: 
 posterior, 1 superior to inferior, 2 right to left), voxel i's centre at i * resolution. Pixels
 are (row, col) in arrays and in `registration.json`, centres at integers; the library's points
 (`transform_points`, landmarks, `to_atlas_um`) are [x, y], x the column. Section positions in
-`state.json` and the verbs are millimetres along the slicing axis.
+`section.json` and the verbs are millimetres along the slicing axis.
 
 ## Tools
 The MCP serves {served} and no other. Every verb below is also a method of `job` in a script
@@ -65,7 +66,8 @@ of the library. Each returns, once its pictures are
 on disk, a JSON-safe dict: the tool's reply in full (status rows with every field, null
 where unset); `reply.pictures` holds its pictures, each with `.path` (the file to open),
 `.number` (what `zoom` takes), `.caption` and `.image` (PIL).
-A script's writes and a registration agent's tools share the folder's lock; a long fit
+A save writes only the sections it changed, so scripts and a registration agent never
+overwrite each other's sections (of two saves of one section, the later stands); a long fit
 re-checks each section before it applies (`STALE_INPUT`: run it again for that section).
 The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
 its volumes) and a section is `job.section("<file>")`; `LIBRARY.md` lists both's members.

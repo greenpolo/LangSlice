@@ -17,7 +17,7 @@ import langslice
 from langslice.job.settings.spec import JobSpec
 from langslice.mcp.server import Session, build_server
 from tests.allen_slab import AllenSlab
-from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, state_json
 
 WRITES_THE_REGISTRATION = """
 import langslice
@@ -97,6 +97,6 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
         assert script(SUBMITS, folder) == "ok"
         with langslice.open_job(folder, atlas_loader=lambda _name: AllenSlab()) as again:
             assert again.status()["status"] == "ok"
-        assert '"submitted": true' in (Path(folder) / "state.json").read_text(encoding="utf-8")
+        assert state_json(folder)["submitted"] is True
     finally:
         next(iter(sessions.values())).close()

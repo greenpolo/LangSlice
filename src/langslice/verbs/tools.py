@@ -29,7 +29,6 @@ from langslice.core.pictures.sizes import (
     resolution_level,
 )
 from langslice.core.refusal import FAILED_STATUSES, RefusalCode, RefusedError
-from langslice.job.folder.lock import JobBusy
 from langslice.job.job import Job
 from langslice.job.run import Run
 from langslice.job.views import PICTURE_FILE, captured
@@ -58,8 +57,9 @@ FIXED_SIZE = "resolution was not used: this job's pictures are one size (image_r
 class Tool:
     """One tool: its body, and whether it writes the job.
 
-    A ``long`` tool computes outside the job's write lock and takes it only to apply, re-checking
-    each section's inputs (``langslice.job.stale``); every other tool runs whole under the lock.
+    A ``long`` tool computes outside the job's write block and enters it only to apply,
+    re-checking each section's inputs (``langslice.job.stale``); every other tool runs whole
+    inside a read or a write block.
     """
 
     body: Callable[..., object]
@@ -145,11 +145,6 @@ class Tools:
         try:
             with self._holding(tool):
                 return self._logged(tool, args, kwargs)
-        except JobBusy as busy:
-            refused = RefusedError(RefusalCode.BUSY, str(busy))
-            if not self.answers:
-                raise refused from None
-            return refused.payload()
         except RefusedError as refused:
             if not self.answers:
                 raise
@@ -162,7 +157,7 @@ class Tools:
 
     def _holding(self, tool: Tool) -> contextlib.AbstractContextManager[object]:
         """The job held as *tool* needs it: a long tool waits for writes in progress and then
-        holds nothing, since it takes the lock only when it applies."""
+        holds nothing, since it enters a write block only when it applies."""
         job = self.job
         if tool.long:
             with job.reading():

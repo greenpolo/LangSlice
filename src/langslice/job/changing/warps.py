@@ -327,7 +327,7 @@ def _saved_together(job: Job, warps: Sequence[MappedWarp]) -> dict[int, Future[P
 def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
     """Write each warp as its section's deformation: ONE write.
 
-    Per warp, under the job's write lock: one whose linear placement is no longer the one it
+    Per warp, in the job's write block: one whose linear placement is no longer the one it
     was built on, or (``parent_key``) whose parent deformation the section no longer holds, is
     ``STALE_INPUT``; otherwise the record is saved in the section's folder and the section's
     ``deformation`` names it, as an applied fit's does. A warp built on the linear placement

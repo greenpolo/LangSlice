@@ -27,7 +27,7 @@ its names listed in `langslice.LIBRARY`).
 `runtime`, `core`, `job` and `engines` import no MCP SDK.
 
 A call that cannot be done raises one exception, `RefusedError` (`core/refusal.py`),
-with a code from the nine of the `RefusalCode` enum (each with its
+with a code from the eight of the `RefusalCode` enum (each with its
 meaning), a message that says the specific reason and what to do next, and the
 facts behind it; nothing is written for
 it. The core, the job, the engines and the verbs raise it, and each interface turns it into
@@ -64,7 +64,7 @@ section dropped is read from its file again. The window keeps eight of each.
 
 `verbs/tools.py` lists the tools (`TOOLS`), what each writes, the ones MCP
 serves (`SERVED`: the three that read) and the one wrapper every call goes
-through (`Tools.call`: the job's lock, the `tool_start` and `tool_end` lines,
+through (`Tools.call`: the job's read or write block, the `tool_start` and `tool_end` lines,
 the pictures saved, stale deformations dropped). Each tool is a function of
 its module in `verbs/`, its docstring its description and its signature its
 arguments, as `help(job.TOOL)` and the MCP listing show them; a script's
@@ -94,22 +94,23 @@ engine with tools in the tool table; the others are calls a script makes and
 writes with `job.write` (see [the scripting library](library.md)). A script's context
 (`job/context.py`) writes through the same operations the tools use.
 
-`state.json` is the checkpoint, saved once as the outermost write block
-(`Job.writing`) ends; the derived `registration.json` is written at submit and
+The state is `stack.json` (the stack's settings, interval breaks, notes and section
+ids) and one `sections/<name>/section.json` per section (`job/stack_files.py`), saved
+once as the outermost write block (`Job.writing`) ends, each file only when its content
+changed; the derived `registration.json` is written at submit and
 by `export_maps`. A write that replaces a section's deformation deletes the
 replaced record unless a review snapshot names it (`job/folder/records.py`).
 Source images remain immutable. Processes
-share a file lock and reload changed state before calls; a read never waits
-for another process's writer and reads the state as that process last saved
-it; within one process a read waits only for a thread that is writing. Each agent CLI
-call is a process of its own. Within one process the calls an agent makes
-together run together: reads side by side, each write alone
-(`job/folder/lock.py`); long operations (the engines' fits,
-`make_image`, `export_maps`) compute outside the lock beside the
-other calls, then validate their inputs before applying; conflicting section
-results are refused as `STALE_INPUT`. A write that waits five minutes for
-another process's writer is answered `BUSY` on every interface, with nothing
-written.
+share no lock: each file is replaced whole, a write block first rereads the files
+another process saved since, and of two processes that save the same section the
+later save stands; a read never waits for another process. A folder made by 0.3
+holds its state in `state.json`: it is read as it stands, the first save writes the
+new files beside it, and it is never deleted. Each agent CLI call is a process of its
+own. Within one process the calls an agent makes together run together: reads side by
+side, each write alone (`job/gate.py`); long operations (the engines' fits,
+`make_image`, `export_maps`) compute outside the write block beside the other calls,
+then validate their inputs before applying; conflicting section results are refused as
+`STALE_INPUT`.
 
 `submit` ends the run and writes the QuickNII and VisuAlign exports; the per-section maps are written only by `export_maps` (CLI and
 Python), with or without submission. The [file contract](../reference/file_formats.md)

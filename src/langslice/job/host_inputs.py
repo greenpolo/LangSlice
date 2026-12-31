@@ -187,7 +187,7 @@ def check_damaged_regions(state: Stack, spec: JobSpec, workspace: Workspace) -> 
 
 
 class InputsChanged(ValueError):
-    """A job folder's checkpoint was made from other supplied inputs than the spec opening it."""
+    """A job folder's state was made from other supplied inputs than the spec opening it."""
 
 
 START_FRESH = (

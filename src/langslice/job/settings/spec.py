@@ -376,7 +376,7 @@ class JobSpec(Strict):
     job_dir: Annotated[
         str | None,
         Field(
-            description="Put the job folder (checkpoint, section histories, pictures, "
+            description="Put the job folder (state files, section histories, pictures, "
             "results) here instead of <image_folder>/langslice. A folder holding "
             "the job of another image folder is refused"
         ),
@@ -393,7 +393,7 @@ class JobSpec(Strict):
     ] = False
     resume: Annotated[
         bool,
-        Field(description="Ignore any existing checkpoint and start over"),
+        Field(description="Ignore any existing state and start over"),
     ] = True
 
     @field_validator("inputs", mode="before")

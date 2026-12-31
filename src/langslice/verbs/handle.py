@@ -198,7 +198,7 @@ class JobHandle:
         return self._held()[2].write(registrations, angles=angles)
 
     def writing(self) -> AbstractContextManager[Writes]:
-        """``with job.writing():`` holds the lock across the writes inside."""
+        """``with job.writing():`` makes the writes inside one save, as the block ends."""
         return self._held()[2].writing()
 
     def add_image(self, section: object, name: str, array: Any, note: str = "") -> dict[str, Any]:

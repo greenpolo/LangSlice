@@ -20,7 +20,7 @@ from hypothesis import strategies as st
 import langslice
 from langslice.job import review
 from langslice.job.folder.layout import JobLayout
-from tests.slab_job import POSITIONS, registered, slab_job
+from tests.slab_job import POSITIONS, registered, slab_job, state_json
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -157,7 +157,7 @@ def test_a_note_in_any_script_survives_the_job_folder(text: str) -> None:
         job.close()
         with langslice.open_job(folder) as again:
             assert again.status()["status"] == OK
-            state = json.loads(Path(folder, "state.json").read_text(encoding="utf-8"))
+            state = state_json(folder)
     row = next(row for row in state["slices"] if row["id"] == section)
     assert text.strip() in json.dumps(row, ensure_ascii=False)
 

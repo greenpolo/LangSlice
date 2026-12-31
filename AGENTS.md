@@ -65,13 +65,16 @@ installation.
   `job.sections` and `job.section(name)`, makes changes as `Registration`s
   (from a section) and writes job state only through `job.write`,
   `job.add_image` and `job.add_layer`.
-- A write sets the state's fields and saves `state.json` once, as the
-  outermost `Job.writing` block ends; there is no history or undo.
+- A write sets the state's fields and saves the files of what it changed
+  (`stack.json` and one `sections/<name>/section.json` per section,
+  `job/stack_files.py`) once, as the outermost `Job.writing` block ends; there
+  is no history, undo or folder lock. A folder made by 0.3 holds `state.json`,
+  read once and never deleted.
   `registration.json` (written at submit and by `export_maps`), pictures and
   maps are derived from it and never read back. A write that replaces a
   section's deformation deletes the replaced record unless a review snapshot
   names it; opening a job folder deletes nothing.
-- A refusal is `RefusedError(code, message, **facts)` with one of the nine
+- A refusal is `RefusedError(code, message, **facts)` with one of the eight
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
   says what to do next.
 - Positions are atlas millimetres from the anterior edge of the volume; axis

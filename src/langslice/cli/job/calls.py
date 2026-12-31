@@ -21,7 +21,6 @@ from langslice.cli.job.envelope import (
 )
 from langslice.core.refusal import RefusalCode
 from langslice.job import library_copy
-from langslice.job.folder.lock import JobBusy
 from langslice.verbs.jobs import Opened
 
 logger = logging.getLogger(__name__)
@@ -108,8 +107,6 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
         envelope = _execute(folder, name, rest, atlas_loader=atlas_loader)
     except Refusal as refusal:
         envelope = refusal.envelope
-    except JobBusy as exc:
-        envelope = Envelope.failure(RefusalCode.BUSY, str(exc))
     except Exception as exc:
         logger.exception("langslice job %s %s failed", folder, verb)
         envelope = Envelope.failure(

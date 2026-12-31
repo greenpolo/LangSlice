@@ -33,8 +33,6 @@ class RefusalCode(TextEnum):
     ``NOT_FOUND``
         A named thing does not exist: a section, picture, region, image, mask,
         registration, layer, path, job or run.
-    ``BUSY``
-        Something else holds what the call needs: a job lock that timed out.
     ``STALE_INPUT``
         What the call computed from changed underneath it, or a saved thing no
         longer matches the section.
@@ -55,7 +53,6 @@ class RefusalCode(TextEnum):
 
     BAD_ARGUMENT = "BAD_ARGUMENT"
     NOT_FOUND = "NOT_FOUND"
-    BUSY = "BUSY"
     STALE_INPUT = "STALE_INPUT"
     PRECONDITION = "PRECONDITION"
     ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE"

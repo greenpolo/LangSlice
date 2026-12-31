@@ -141,8 +141,8 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 (the folder `brains/<brain>/` in the project):
 
 - The job's `status()` (step 2's line of Python): the brain's sections, positions,
-  transforms and deformations. `BRAIN_FOLDER/state.json` has `"submitted": true` once it was submitted.
-- `BRAIN_FOLDER/registration.json` (derived from `state.json`, the truth, and
+  transforms and deformations. `BRAIN_FOLDER/stack.json` has `"submitted": true` once it was submitted.
+- `BRAIN_FOLDER/registration.json` (derived from `stack.json` and each section's `section.json`, the truth, and
   written at submit) and the exports under `BRAIN_FOLDER/exports/` (`quicknii.json`, `visualign.json`) hold
   the numbers, for when a picture raises a question or the user wants detail.
   Submit writes no per-section maps: the job's `export_maps()` writes them when

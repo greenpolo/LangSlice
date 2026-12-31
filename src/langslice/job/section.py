@@ -65,7 +65,7 @@ class Records:
     def fresh(self) -> None:
         """A script's read first picks up what another writer saved."""
         job = self._run.job
-        if job.lock.held_here():
+        if job.gate.held_here():
             job.sync()
             return
         with job.reading():
