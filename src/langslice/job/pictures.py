@@ -550,7 +550,7 @@ def _atlas_layer(atlas: Any, held: Picture) -> Any:
     """The atlas id under every pixel of *held*; refused if it shows no atlas plane."""
     import numpy as np
 
-    from langslice.core.atlas.sampling import ANNOTATION
+    from langslice.core.atlas.planes import ANNOTATION
 
     frame = held.frame
     if frame is not None and frame.atlas is not None:
