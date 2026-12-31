@@ -1,6 +1,6 @@
 """Keep the test jobs off the user's own LangSlice settings, caches and machine
-queues (the CPU queue's slots and the cache sharers live in a folder of the
-run, deleted when it ends), and make the job on the Allen slab they open
+queues (the CPU queue's slots live in a folder of the run, deleted when it
+ends), and make the job on the Allen slab they open
 (``images``).
 
 The settings are switched off before any test imports LangSlice, so the
@@ -35,7 +35,6 @@ os.environ.setdefault("LANGSLICE_ESTIMATES", "off")
 _MACHINE_FILES = Path(tempfile.mkdtemp(prefix="langslice-test-machine-"))
 atexit.register(shutil.rmtree, _MACHINE_FILES, ignore_errors=True)
 os.environ.setdefault("LANGSLICE_SLOTS_FOLDER", str(_MACHINE_FILES / "slots"))
-os.environ.setdefault("LANGSLICE_SHARERS_FOLDER", str(_MACHINE_FILES / "sharers"))
 
 settings.register_profile("repeatable", derandomize=True, deadline=None)
 settings.register_profile("explore", deadline=None)

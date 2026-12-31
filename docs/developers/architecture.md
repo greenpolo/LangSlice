@@ -56,9 +56,8 @@ decodes nothing.
 
 A workspace keeps in memory the working copies it read last and the channel
 planes it read last (`source_cache`, `channel_cache`), each within a sixteenth
-of this process's share of the machine's memory (`KeptImages`; the share is the
-memory divided among the LangSlice processes that keep caches, 16 GB when the
-system does not say how much it has). The one read last is always kept, and a
+of the memory free when one is added (`KeptImages`; 16 GB when the system does
+not say how much is free). The one read last is always kept, and a
 section dropped is read from its file again. The window keeps eight of each.
 
 `verbs/tools.py` lists the tools (`TOOLS`), what each writes, the ones MCP

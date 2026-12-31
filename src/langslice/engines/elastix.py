@@ -30,7 +30,7 @@ from langslice.core.geometry.transforms import AffineTransform, DisplacementFiel
 from langslice.engines.stain import FIT_THREADS, MUTUAL_INFORMATION_BINS, RANDOM_SEED
 from langslice.runtime import executor
 from langslice.runtime.files import scratch_folder
-from langslice.runtime.machine import cpu_cores, free_memory_gib, global_threads
+from langslice.runtime.machine import cpu_cores, free_memory_gib
 from langslice.runtime.slots import turn
 
 if TYPE_CHECKING:
@@ -106,12 +106,11 @@ WRAPPING = _Wrapping()
 @dataclass(frozen=True)
 class Itk:
     """What this engine uses of ITK (:func:`load_itk`): its *version*, ``image_from_array``,
-    the *threader* class that holds the global thread count, and Elastix's parameter object,
-    registration method and transformix filter classes for 2-D ``float32`` images."""
+    and Elastix's parameter object, registration method and transformix filter classes for
+    2-D ``float32`` images."""
 
     version: str
     image_from_array: Callable[..., Any]
-    threader: Any
     parameter_object: Any
     registration: Any
     transformix: Any
@@ -122,7 +121,8 @@ _itk_lock = threading.Lock()
 
 def load_itk() -> Itk:
     """Everything this engine uses of ITK, loaded (:class:`_Wrapping`), without PyTorch or
-    xarray where the process has not imported them. ``itk`` loads its modules lazily, so two
+    xarray where the process has not imported them, with ITK's global thread count at
+    :data:`FIT_THREADS`. ``itk`` loads its modules lazily, so two
     threads touching an attribute of it first can see a half-initialised module; the load runs
     under a lock.
     """
@@ -143,10 +143,10 @@ def load_itk() -> Itk:
         )
         for name in WRAPPING.attributes:
             getattr(itk, name)
+        itk.MultiThreaderBase.SetGlobalDefaultNumberOfThreads(FIT_THREADS)
         return Itk(
             version=str(itk.__version__),
             image_from_array=itk.image_from_array,
-            threader=itk.MultiThreaderBase,
             parameter_object=parameter_object,
             registration=registration,
             transformix=transformix,
@@ -502,9 +502,8 @@ def run_affine(
     for key, value in held.items():
         pm[key] = value
     parameter_object.AddParameterMap(pm)
-    with global_threads(itk.threader, FIT_THREADS):
-        elastix, _moving = _method(grid, parameter_object, _image_pairs(len(held["Metric"]), grid))
-        maps = _parameter_maps(registered(elastix, points))
+    elastix, _moving = _method(grid, parameter_object, _image_pairs(len(held["Metric"]), grid))
+    maps = _parameter_maps(registered(elastix, points))
     final = maps[-1]
     try:
         values = [float(v) for v in final["TransformParameters"]]
@@ -674,7 +673,7 @@ class ElastixBSplineRegistration:
             pm[key] = value
         parameter_object.AddParameterMap(pm)
         pairs = _image_pairs(len(held["Metric"]), grid)
-        with turn("cpu", FIT_THREADS), global_threads(itk.threader, FIT_THREADS):
+        with turn("cpu", FIT_THREADS):
             elastix, moving_itk = _method(grid, parameter_object, pairs)
             transform = registered(elastix, points)
             with scratch_folder("langslice-transformix-") as scratch:

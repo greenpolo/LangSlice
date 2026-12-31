@@ -54,8 +54,6 @@ def test_the_machine_is_named_with_its_cores_memory_and_its_gpu_or_its_lack(
     assert machine_words() == "16 CPU cores, 64 GB of memory and one GPU, the RTX Test, with 24 GB"
     monkeypatch.setattr(machine, "first_gpu", lambda: (None, 0.0))
     assert machine_words().endswith("no GPU that PyTorch can use, so GPU code runs on the CPU")
-    monkeypatch.setattr(machine, "memory_gib", lambda: None)
-    assert machine_words().startswith("16 CPU cores and no GPU")
 
 
 def test_launch_gives_the_one_agent_its_prompt() -> None:
