@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.refusal import FAILED_STATUSES, RefusedError
+from langslice.core.refusal import FAILED_STATUSES, RefusalCode, RefusedError
 from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
@@ -316,8 +316,9 @@ def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
         )
         job.views.flush()
         if isinstance(reply, Mapping) and reply.get("status") in FAILED_STATUSES:
+            code = str(reply.get("error") or RefusalCode.INTERNAL)
             facts = {key: value for key, value in reply.items() if key != "error"}
-            raise RefusedError(str(reply.get("error", "")), **facts)
+            raise RefusedError(code, **facts)
         return library_reply(job, reply)
 
     return method
