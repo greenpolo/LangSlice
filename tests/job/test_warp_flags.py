@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from langslice.core.stack.deformable_record import displacement_report
+from langslice.core.stack.deformable_record import outsized_flag
 from langslice.core.stack.deformation import (
     FitSummary,
     FoldsFlag,
@@ -44,18 +44,14 @@ def test_pieces_moved_on_purpose_are_not_outsized_where_the_same_map_alone_is() 
 
 
 def test_an_ordinary_warp_of_a_small_end_section_is_not_outsized() -> None:
-    mm_per_px = 0.02
     footprint = np.zeros((300, 300), dtype=bool)
     footprint[30:265, 30:265] = True
     y, x = np.mgrid[0:300, 0:300].astype(np.float64)
     field = np.zeros((300, 300, 2), dtype=np.float32)
     field[..., 0] = 0.5 * np.exp(-((x - 150) ** 2 + (y - 150) ** 2) / (2 * 60.0**2))
-    report = displacement_report(field, mm_per_px, footprint)
-    assert report.tissue_extent_mm < 5.0 and report.max_mm > 0.1 * 4.7
-    assert not report.outsized
-    assert report.max_limit_mm == report.median_limit_mm
-    field[..., 0] *= 1.4
-    assert displacement_report(field, mm_per_px, footprint).outsized
+    assert outsized_flag(field, 0.02, footprint) is None
+    flag = outsized_flag(field * 1.4, 0.02, footprint)
+    assert flag is not None and flag.max_limit_mm == flag.median_limit_mm
 
 
 def _folded_in(section: Any, inside: np.ndarray, radius_px: float) -> np.ndarray:
@@ -94,7 +90,7 @@ def test_a_fold_inside_marked_damage_is_not_flagged_and_one_outside_it_is() -> N
         assert marked.warp.record.footprint.sum() < unmarked.warp.record.footprint.sum()
 
 
-def test_flags_are_one_line_one_entry_per_code() -> None:
+def test_flags_are_one_union_read_by_their_code_and_said_in_one_line() -> None:
     spread = Spread(max=1.234, median=0.2)
     summary = FitSummary(
         displacement_mm=spread,
@@ -105,19 +101,8 @@ def test_flags_are_one_line_one_entry_per_code() -> None:
             RegionFlag(code="REGION_VANISHED", regions=("CA1", "DG", "CA3", "SUB", "VL")),
         ),
     )
+    assert FitSummary.from_json(summary.to_json()) == summary
     assert flag_words(summary) == (
         "FOLDS 0.4%; DISPLACEMENT_OUTSIZED max 1.23 mm; REGION_VANISHED CA1, DG, CA3 and 2 more"
     )
     assert flag_words(FitSummary(displacement_mm=spread, fold_fraction=0.0)) == ""
-
-
-def test_flags_are_one_union_read_by_their_code() -> None:
-    summary = FitSummary.from_json(
-        {
-            "displacement_mm": {"max": 0.5, "median": 0.1},
-            "fold_fraction": 0.0,
-            "flags": [{"code": "REGION_FOLDED", "regions": ["VL"]}],
-        }
-    )
-    assert summary.flags == (RegionFlag(code="REGION_FOLDED", regions=("VL",)),)
-    assert flag_words(summary) == "REGION_FOLDED VL"

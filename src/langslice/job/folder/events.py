@@ -1,9 +1,5 @@
-"""The lines of ``logs/events.jsonl``: one model per ``kind``, written by every door and engine
-call and read by the window's Run tab (``gui/watch/jobs.py``).
-
-Every field has a default, so a line an older version wrote reads the same way; a line of a
-kind not listed here fails :data:`EVENT` and is skipped by a reader.
-"""
+"""The lines of ``logs/events.jsonl``, one model per ``kind``, read by the window's Run tab;
+every field has a default, and a reader skips a line of an unknown kind."""
 
 from __future__ import annotations
 
@@ -86,16 +82,19 @@ class ScriptWrite(_Line):
     call: str = ""
 
 
-class WorkStart(_Line):
+class _Work(_Line):
+    call: str = ""
+    engine: str = "engine"
+    total: int | None = None
+
+
+class WorkStart(_Work):
     """An engine or search call began on its sections (``total`` candidates), with the
     estimate of its time and memory when one was made."""
 
     kind: Literal["work_start"] = "work_start"
-    call: str = ""
-    engine: str = "engine"
     work: str = ""
     sections: tuple[str, ...] = ()
-    total: int | None = None
     argv0: str = ""
     estimate_s: float | None = None
     estimate_fit_s: float | None = None
@@ -104,24 +103,18 @@ class WorkStart(_Line):
     estimate_gpu_gib: float | None = None
 
 
-class WorkStep(_Line):
+class WorkStep(_Work):
     kind: Literal["work_step"] = "work_step"
-    call: str = ""
-    engine: str = "engine"
     section: str = ""
     outcome: str = ""
     done: int | None = None
-    total: int | None = None
 
 
-class WorkEnd(_Line):
+class WorkEnd(_Work):
     """An engine call ended, *failed* of its candidates refused."""
 
     kind: Literal["work_end"] = "work_end"
-    call: str = ""
-    engine: str = "engine"
     done: int | None = None
-    total: int | None = None
     failed: int = 0
 
 

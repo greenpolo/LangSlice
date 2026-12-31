@@ -22,6 +22,7 @@ from langslice.core.maps.section_maps import render_sizes, section_frame
 from langslice.core.pictures.frame import Frame, frames_of
 from langslice.core.refusal import RefusedError
 from langslice.core.stack import record_store
+from langslice.core.stack.deformable_record import deformation_record
 from langslice.core.stack.deformation import DeformationRef, FitSummary, Folds, LandmarkWarp, Step
 from langslice.core.stack.landmarks import (
     AtlasEnd,
@@ -34,7 +35,6 @@ from langslice.core.stack.landmarks import (
     SectionEnd,
     stale,
 )
-from langslice.core.stack.record_build import deformation_record
 from langslice.core.stack.stack import named_section
 from langslice.job.changing.warps import damage_on_plane
 

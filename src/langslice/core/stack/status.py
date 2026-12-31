@@ -1,9 +1,5 @@
-"""The status table: one row per section, as data for the doors.
-
-Not a picture: the rows every write answers with, ``status`` returns whole, and
-the opening and the job statement print as text (:func:`status_text`). Every
-row has every key; a door that wants fewer drops the empty ones.
-"""
+"""The status table: one row per section, as data every write answers with and ``status``
+returns, and as text for the opening and the job statement (:func:`status_text`)."""
 
 from __future__ import annotations
 
@@ -17,6 +13,7 @@ from langslice.core.stack.section import INITIAL, PositionSource, SectionRecord
 from langslice.core.stack.stack import Stack
 
 PER_SECTION: Literal["per section"] = "per section"
+AFFINE_NUMBERS = ("rotation_deg", "scale_x", "scale_y", "shear", "translate_x_mm", "translate_y_mm")
 
 
 class Angles(TypedDict):
@@ -75,6 +72,10 @@ class StatusRow(TypedDict):
     landmarks: LandmarkCounts | None
 
 
+def _angles(section: SectionRecord) -> Angles:
+    return {"pitch": section.angles[0], "yaw": section.angles[1]}
+
+
 def stack_angles_entry(state: Stack) -> Angles | Literal["per section"]:
     """A status reply's ``cutting_angles_deg``: the stack's angles, or :data:`PER_SECTION`."""
     if state.mixed_angles:
@@ -87,16 +88,12 @@ def _transform(transform: StoredAffine | None) -> AffineRow | None:
     if transform is None:
         return None
     row = AffineRow(kind=transform.kind, mirrored=transform.mirrored)
-    if transform.physical is not None:
-        physical = transform.physical
-        for name in ("rotation_deg", "scale_x", "scale_y", "shear"):
+    physical = transform.physical
+    if physical is not None:
+        for name in AFFINE_NUMBERS:
             value = getattr(physical, name)
             if value is not None:
                 row[name] = float(value)
-        if physical.translate_x_mm is not None:
-            row["translate_x_mm"] = float(physical.translate_x_mm)
-        if physical.translate_y_mm is not None:
-            row["translate_y_mm"] = float(physical.translate_y_mm)
         if physical.pivot is not None:
             row["pivot"] = [float(v) for v in physical.pivot]
     return row
@@ -108,26 +105,15 @@ def _deformation(deformation: DeformationRef | None) -> DeformationRow | None:
     if not deformation.steps:
         return {"method": "unknown", "steps": [], "settings": {}}
     last = deformation.steps[-1]
-    return {
-        "method": last.method,
-        "steps": [step.method for step in deformation.steps],
-        "settings": dict(last.settings),
-    }
+    steps = [step.method for step in deformation.steps]
+    return {"method": last.method, "steps": steps, "settings": dict(last.settings)}
 
 
 def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> list[StatusRow]:
-    """One row per section in corrected order, as data only: no verdict.
-
-    ``position_source`` says who set ``position_mm``: ``initial`` (the job's
-    start and spacing), ``input`` (the host) or ``written`` (a tool or a
-    script). ``delta_to_next_mm`` is the signed distance to the next section in
-    corrected order, null for the last. ``damaged_regions`` are the marked
-    regions (``damaged``: it has some); a ``damage_note`` may stand alone, and
-    ``damage_by_user`` says the user gave the section one (*host_damaged*).
-    ``cutting_angles_deg`` is the section's own when the sections' angles
-    differ, else null. ``landmarks`` counts the section's pairs (null without
-    any).
-    """
+    """One row per section in corrected order, data only: ``position_source`` says who set
+    the position, ``delta_to_next_mm`` is the signed gap to the next (null for the last),
+    ``damage_by_user`` that the user gave the section damage (*host_damaged*), and
+    ``cutting_angles_deg`` its own angles when the sections' differ (else null)."""
     ordered = state.in_order()
     mixed = state.mixed_angles
     rows: list[StatusRow] = []
@@ -154,11 +140,6 @@ def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> lis
             }
         )
     return rows
-
-
-def _angles(section: SectionRecord) -> Angles:
-    pitch, yaw = section.angles
-    return {"pitch": pitch, "yaw": yaw}
 
 
 def status_text(state: Stack) -> str:

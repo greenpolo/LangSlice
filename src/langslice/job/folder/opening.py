@@ -20,8 +20,6 @@ from langslice.job.folder.layout import (
 from langslice.job.settings.spec import JobSpec
 from langslice.job.stack_files import holds_state
 
-SETTINGS = frozenset(JobSpec.model_fields)
-
 
 class NoJob(LookupError):
     """The folder holds no job (and is no image folder with one beside it)."""
@@ -48,9 +46,7 @@ def context(
 
 
 def find(path: str | os.PathLike[str]) -> Path:
-    """The job folder *path* names: itself when it holds ``job.json``, else ``<path>/langslice``;
-    ``NoJob`` otherwise.
-    """
+    """The job folder *path* names (itself, or ``<path>/langslice``); ``NoJob`` otherwise."""
     given = Path(os.path.abspath(os.path.expanduser(os.fspath(path))))
     for folder in (given, job_folder_for(given)):
         if (folder / JOB_FILE).is_file() and holds_state(folder):
@@ -63,12 +59,10 @@ def find(path: str | os.PathLike[str]) -> Path:
 
 
 def read_spec(job_folder: Path) -> JobSpec:
-    """The job's spec as its ``job.json`` holds it, opened as a resume, its image folder resolved
-    from the job folder; ``NoJob``, with how to reattach the job, when the images are gone.
-    A setting an older LangSlice wrote that this one no longer has is left out.
-    """
+    """The job's spec from its ``job.json``, as a resume, settings this LangSlice no longer has
+    left out; ``NoJob``, saying how to reattach the job, when its images are gone."""
     record = read_job_file(JobLayout(job_folder)) or {}
-    data = {key: value for key, value in dict(record.get("spec") or {}).items() if key in SETTINGS}
+    data = {k: v for k, v in dict(record.get("spec") or {}).items() if k in JobSpec.model_fields}
     if not data:
         raise NoJob(f"{job_folder / 'job.json'} holds no job settings")
     images = held_image_folder(job_folder, record)
@@ -80,9 +74,8 @@ def read_spec(job_folder: Path) -> JobSpec:
             "settings of its job.json (or move the job folder back beside them, as "
             "<images>/langslice)."
         )
-    data["image_folder"] = str(images)
     try:
-        spec = JobSpec.from_dict(data)
+        spec = JobSpec.from_dict({**data, "image_folder": str(images)})
     except ValueError as exc:
         raise ValueError(f"{job_folder / 'job.json'}: {exc}") from exc
     return spec.model_copy(update={"resume": True})

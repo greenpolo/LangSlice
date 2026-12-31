@@ -19,8 +19,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.requests import OverlayRequest
 from langslice.core.refusal import RefusedError
-from langslice.job.folder.records import SNAPSHOT, review_dir
-from langslice.job.stack_files import snapshot_json, snapshot_stack
+from langslice.job.stack_files import SNAPSHOT, review_dir, snapshot_json, snapshot_stack
 from langslice.runtime.files import write_json_atomic
 
 if TYPE_CHECKING:

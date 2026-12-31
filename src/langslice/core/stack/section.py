@@ -11,6 +11,7 @@ from pydantic import (
     Field,
     PlainSerializer,
     SerializerFunctionWrapHandler,
+    TypeAdapter,
     WrapSerializer,
 )
 
@@ -21,26 +22,22 @@ from langslice.core.stack.landmarks import Landmarks, Pair
 from langslice.core.stack.part import Flag, Number, Shape, Whole
 
 ROTATIONS = (0, 90, 180, 270)
-
 Angles = tuple[float, float]
-
 FLAT: Angles = (0.0, 0.0)
+PositionSource = Literal["initial", "input", "written"]
+INITIAL: PositionSource = "initial"
+INPUT: PositionSource = "input"
+WRITTEN: PositionSource = "written"
+_ANGLES: TypeAdapter[dict[str, int | float]] = TypeAdapter(dict[str, int | float])
 
 
 def _angles_in(value: object) -> object:
     if value is None:
         return FLAT
     if isinstance(value, Mapping):
-        return (value.get("pitch", 0.0), value.get("yaw", 0.0))
+        angles = _ANGLES.validate_python(value)
+        return (angles.get("pitch", 0.0), angles.get("yaw", 0.0))
     return value
-
-
-def _angles_out(angles: Angles) -> dict[str, float]:
-    return {"pitch": angles[0], "yaw": angles[1]}
-
-
-def _landmarks_in(value: object) -> object:
-    return value or None
 
 
 def _landmarks_out(value: Landmarks | None, handler: SerializerFunctionWrapHandler) -> Any:
@@ -48,68 +45,23 @@ def _landmarks_out(value: Landmarks | None, handler: SerializerFunctionWrapHandl
 
 
 CuttingAngles = Annotated[
-    tuple[Number, Number], BeforeValidator(_angles_in), PlainSerializer(_angles_out)
+    tuple[Number, Number],
+    BeforeValidator(_angles_in),
+    PlainSerializer(lambda angles: {"pitch": angles[0], "yaw": angles[1]}),
 ]
 SectionLandmarks = Annotated[
-    Landmarks | None, BeforeValidator(_landmarks_in), WrapSerializer(_landmarks_out)
+    Landmarks | None, BeforeValidator(lambda value: value or None), WrapSerializer(_landmarks_out)
 ]
 
 
 class MixedAngles(ValueError):
-    """Signal a stack whose sections have different cutting angles, so none is stack-wide."""
-
-
-PositionSource = Literal["initial", "input", "written"]
-
-INITIAL: PositionSource = "initial"
-INPUT: PositionSource = "input"
-WRITTEN: PositionSource = "written"
+    """The sections have different cutting angles, so none is stack-wide."""
 
 
 class SectionRecord(Shape):
-    """Hold everything the run knows or proposes about one section image.
-
-    Mutable inside the job's write block, which works on its own copy of the stack;
-    its parts are frozen values.
-
-    Parameters
-    ----------
-    id
-        The section's filename.
-    index_corrected
-        Its place as ordered (the stack lists its sections in discovered order).
-    flip
-        Mirror left-right, applied after ``rotation_deg``.
-    rotation_deg
-        Quarter turn applied before the flip; one of :data:`ROTATIONS`.
-    damaged_regions
-        The atlas regions whose tissue this section is missing, or has folded
-        over other anatomy: acronyms or ids, each optionally one side
-        (``"CTX:left"``).
-    damage_note
-        What is wrong with the tissue, in words: the host's note first, then
-        the agent's. A note alone does not make the section damaged.
-    position_mm
-        Its atlas position in millimetres: the job's initial spacing until the
-        host supplies one or a tool writes one.
-    position_source
-        Who set the position: ``initial`` (the job's start and spacing),
-        ``input`` (the host's ``inputs.positions``) or ``written`` (a tool
-        or a script).
-    transform
-        Its in-plane affine; None until it has one.
-    deformation
-        The deformation it holds, on top of the linear placement it was fitted
-        at; any change to position, orientation, cutting angles or affine
-        clears it.
-    landmarks, images
-        Its landmark pairs and its made images by name.
-    angles
-        Its own cutting angles ``(pitch_deg, yaw_deg)``: the atlas plane every
-        picture, fit and map of it is drawn at. Equal on every section of a
-        stack LangSlice angled itself; a registration supplied per section
-        keeps each its own.
-    """
+    """Everything the run knows of one section image (*id* its filename): a quarter turn
+    ``rotation_deg`` before the left-right ``flip``, ``angles`` ``(pitch_deg, yaw_deg)``, and a
+    deformation fitted on the linear placement, which a change of placement clears."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True, ser_json_inf_nan="constants")
 
@@ -129,7 +81,7 @@ class SectionRecord(Shape):
 
     @property
     def damaged(self) -> bool:
-        """Return whether the section has damaged regions."""
+        """Whether the section has damaged regions (a note alone is not damage)."""
         return bool(self.damaged_regions)
 
     @property
@@ -139,15 +91,15 @@ class SectionRecord(Shape):
 
     @property
     def deformation_key(self) -> str | None:
-        """Return the key of the deformation the section holds, if any."""
+        """The key of the deformation the section holds, if any."""
         return None if self.deformation is None else self.deformation.key
 
     @property
     def pitch_deg(self) -> float:
-        """Return the pitch of the section's plane, in degrees."""
+        """The pitch of the section's plane, degrees."""
         return self.angles[0]
 
     @property
     def yaw_deg(self) -> float:
-        """Return the yaw of the section's plane, in degrees."""
+        """The yaw of the section's plane, degrees."""
         return self.angles[1]

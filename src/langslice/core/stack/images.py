@@ -1,8 +1,5 @@
-"""A section's references to its made image files.
-
-Each names a file under the job folder by its path relative to it. The
-files are never deleted.
-"""
+"""A section's made images: each a file under the job folder (never deleted) and how it was
+made."""
 
 from __future__ import annotations
 
@@ -14,21 +11,21 @@ from langslice.core.stack.part import Part
 
 
 class RecipeSource(Part):
-    """An image made by a recipe (``look``'s image recipe), which it holds."""
+    """Made by ``look``'s image recipe, which it holds."""
 
     made_by: Literal["recipe"] = "recipe"
     recipe: dict[str, JsonValue]
 
 
 class ScriptSource(Part):
-    """An image a script made, with the script's note."""
+    """Made by a script, with its note."""
 
     made_by: Literal["script"] = "script"
     note: str = ""
 
 
 class OpeningSource(Part):
-    """An image made when the job opened, with how it was looked at."""
+    """Made when the job opened, with how it was looked at."""
 
     made_by: Literal["opening"] = "opening"
     look: JsonValue = None
@@ -38,8 +35,8 @@ ImageSource = Annotated[RecipeSource | ScriptSource | OpeningSource, Field(discr
 
 
 class ImageRef(Part):
-    """Hold a made section image: *source* is how it was made, *file* the image file, *digest*
-    the digest of its pixels, *made* when, as ISO 8601 text."""
+    """A made image: how (*source*), its *file* relative to the job folder, its pixels'
+    *digest* and when it was *made* (ISO 8601)."""
 
     source: ImageSource
     file: str
