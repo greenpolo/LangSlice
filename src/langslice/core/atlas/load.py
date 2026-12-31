@@ -39,7 +39,7 @@ ATLAS_LOCK_TIMEOUT_S = 3600.0
 
 
 @dataclass(frozen=True)
-class AtlasFacts:
+class BrainGlobeFacts:
     """What LangSlice reads of a BrainGlobe atlas besides its volumes: BrainGlobe's
     ``atlas_name``, ``orientation``, ``resolution``, ``shape`` and ``metadata`` as they are, each
     region's record of ``structures`` without its mesh, and the names of its
@@ -87,10 +87,10 @@ def _stat(path: str) -> tuple[str, int, int]:
     return path, int(held.st_mtime_ns), int(held.st_size)
 
 
-def facts_of(atlas: Any) -> AtlasFacts:
+def facts_of(atlas: Any) -> BrainGlobeFacts:
     """The facts of *atlas*, BrainGlobe's own object."""
     extra = getattr(atlas, "additional_references", None)
-    return AtlasFacts(
+    return BrainGlobeFacts(
         atlas_name=str(atlas.atlas_name),
         orientation=str(atlas.orientation),
         resolution=tuple(atlas.resolution),
@@ -111,7 +111,7 @@ def _facts_path(atlas_name: str) -> Path | None:
     return root / "facts" / (re.sub(r"[^A-Za-z0-9._-]", "_", atlas_name) + ".json")
 
 
-def remember(facts: AtlasFacts, source: Source) -> None:
+def remember(facts: BrainGlobeFacts, source: Source) -> None:
     """Keep *facts*, read from *source*, in the atlas cache.
 
     Nothing is kept where the cache is off, the folder cannot be written, or a fact does not read
@@ -131,7 +131,7 @@ def remember(facts: AtlasFacts, source: Source) -> None:
         logger.warning("atlas cache: could not save %s (%s)", path, exc)
 
 
-def remembered(atlas_name: str) -> AtlasFacts | None:
+def remembered(atlas_name: str) -> BrainGlobeFacts | None:
     """The facts kept of *atlas_name*; None when none are kept, or what they were read from
     changed since (:class:`Source`)."""
     path = _facts_path(atlas_name)
@@ -162,8 +162,8 @@ def _source(kept: dict[str, Any]) -> Source:
     )
 
 
-def _facts(kept: dict[str, Any]) -> AtlasFacts:
-    return AtlasFacts(
+def _facts(kept: dict[str, Any]) -> BrainGlobeFacts:
+    return BrainGlobeFacts(
         atlas_name=str(kept["atlas_name"]),
         orientation=str(kept["orientation"]),
         resolution=tuple(kept["resolution"]),
@@ -194,7 +194,7 @@ class _References(Mapping[str, Any]):
 
 
 class HeldAtlas:
-    """A BrainGlobe atlas from its :class:`AtlasFacts`: what LangSlice reads of
+    """A BrainGlobe atlas from its :class:`BrainGlobeFacts`: what LangSlice reads of
     ``brainglobe_atlasapi``'s ``BrainGlobeAtlas``, without making one.
 
     ``atlas_name``, ``orientation``, ``resolution``, ``shape`` and ``metadata`` are BrainGlobe's.
@@ -206,7 +206,9 @@ class HeldAtlas:
     volume it read in memory, so it is let go once a volume read from it is in the cache.
     """
 
-    def __init__(self, facts: AtlasFacts, brainglobe: Callable[[], Any], made: Any = None) -> None:
+    def __init__(
+        self, facts: BrainGlobeFacts, brainglobe: Callable[[], Any], made: Any = None
+    ) -> None:
         self.atlas_name = facts.atlas_name
         self.orientation = facts.orientation
         self.resolution = facts.resolution
