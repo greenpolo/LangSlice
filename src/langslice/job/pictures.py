@@ -16,7 +16,7 @@ from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusedError
 from langslice.job.caller import SCRIPT_CALLER
-from langslice.job.picture import as_picture, reply_pictures, saved, saved_picture
+from langslice.job.picture import as_picture, reply_pictures, saved_picture
 from langslice.job.registration import drawn_reference
 
 if TYPE_CHECKING:
@@ -501,15 +501,13 @@ class Pictures:
 
         A picture drawn by the job (``section.overlay``, :meth:`positioning_picture`,
         :meth:`sheet`, :meth:`caption`) is saved with what it shows, as ``look`` saves its
-        own: its sections, its layers and frame for a placement picture, and for a registration
-        no registration and a caption band saying it is NOT written. *caption* adds a
+        own: its sections and recipe, and for a registration a caption band saying it is NOT
+        written. *caption* adds a
         caption band to each first; *sections* (filenames) says which sections a picture of
         your own shows. A picture that is saved already comes back as it is.
 
         A script's pictures are saved as the tool ``script``.
         """
-        from langslice.job.views import captured
-
         given = [as_picture(item) for item in _several(pictures)]
         ready: list[Picture] = []
         for picture in given:
@@ -538,35 +536,27 @@ class Pictures:
         }
         if registrations:
             arguments["unwritten"] = registrations[0]
-        job, workspace = self._run.job, self._run.workspace
-        with captured() as queued:
-            with job.views.shown(SCRIPT_CALLER, atlas_of=lambda: workspace.atlas) as shown:
-                shown.show(fresh, arguments=to_jsonable(arguments), call_id=self._call.id)
-        job.views.flush()
-        captions = [*shown.captions, *([None] * len(fresh))]
-        folders = {item.name: item.folder for item in queued}
         landed = iter(
-            saved(picture, name, folders[name], captions[place])
-            for place, (picture, name) in enumerate(zip(fresh, shown.names, strict=False))
+            self._run.job.views.write(
+                tool=SCRIPT_CALLER,
+                pictures=fresh,
+                arguments=to_jsonable(arguments),
+                call_id=self._call.id,
+            )
         )
-        return [
-            picture if picture.number is not None else next(landed, picture) for picture in ready
-        ]
+        return [picture if picture.number is not None else next(landed) for picture in ready]
 
 
 def _atlas_layer(atlas: Any, held: Picture) -> Any:
     """The atlas id under every pixel of *held*; refused if it shows no atlas plane."""
     import numpy as np
-    import tifffile
 
-    from langslice.core.pictures.layers import labels_layer
-    from langslice.job.views import LABELS_FILE
+    from langslice.core.atlas.sampling import ANNOTATION
 
-    if held.frame is not None and held.frame.atlas is not None:
-        return labels_layer(atlas, held.frame, held.image.size)
-    saved_layer = None if held.path is None else held.path.parent / LABELS_FILE
-    if saved_layer is not None and saved_layer.is_file():
-        return np.asarray(tifffile.imread(saved_layer))
+    frame = held.frame
+    if frame is not None and frame.atlas is not None:
+        annotation = np.asarray(frame.atlas.on(atlas).sample(ANNOTATION)).astype(np.uint32)
+        return frame.native_layer(annotation, held.image.size)
     raise RefusedError(
         "the picture shows no atlas plane to name (a placement picture does)",
     )

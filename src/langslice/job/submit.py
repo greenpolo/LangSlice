@@ -84,7 +84,6 @@ def submit(
         state.notes.append(f"submit: {summary_text}")
     state.submitted = True
     job.commit()
-    job.views.flush()
     exported = None
     if workspace is not None and job.persist:
         from langslice.job.exports.export import export_stack

@@ -38,7 +38,7 @@ from langslice.job.host_inputs import (
 )
 from langslice.job.settings.spec import JobSpec
 from langslice.job.stack_files import StackFiles, stack_to_json
-from langslice.job.views import DiscardedViews, ViewStore
+from langslice.job.views import ViewStore
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -88,9 +88,9 @@ class Job:
 
     Build one with :meth:`open` (resume or ingest, then the first save) or :meth:`load`;
     *files* are the folder's state files as they were read (None: none were, and the first
-    save writes every file). *persist* False: the job writes nothing at all. *views* is the
-    store of the pictures the model was shown (None makes one), *workspace* what the job's
-    sections and atlas are read through.
+    save writes every file). *persist* False: the job writes nothing at all, the pictures the
+    model was shown (:attr:`views`) included. *workspace* is what the job's sections and atlas
+    are read through.
     """
 
     def __init__(
@@ -101,7 +101,6 @@ class Job:
         layout: JobLayout,
         files: StackFiles | None = None,
         persist: bool = True,
-        views: ViewStore | None = None,
         workspace: Workspace | None = None,
     ) -> None:
         self.state = state
@@ -113,7 +112,7 @@ class Job:
         self.picture_cap: int | None = None
         self.files = files if files is not None else StackFiles(layout)
         self.resumed = False
-        self.views: ViewStore = views if views is not None else ViewStore(layout)
+        self.views = ViewStore(layout, persist=persist)
         self.workspace: Workspace | None = None
         self._deformations: record_store.RecordStore | None = None
         self._open_writes = 0
@@ -215,7 +214,6 @@ class Job:
             layout=layout,
             files=files,
             persist=persist,
-            views=None if persist else DiscardedViews(layout),
             workspace=workspace,
         )
         if section_images.ensure_opening(workspace, layout, job.state):
@@ -362,10 +360,6 @@ class Job:
             if cleared:
                 self.commit()
         return cleared
-
-    def close(self) -> None:
-        """Finish the background writes (the pictures); the job stays usable."""
-        self.views.flush()
 
 
 def _mark_stale_landmarks(state: Stack) -> None:

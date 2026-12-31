@@ -448,7 +448,7 @@ def _gather(
 
 def write_quint(placed: Placed, out: Path) -> tuple[list[tuple[str, str]], list[str]]:
     """Write the stack's QUINT files and image copies in *out*; nothing if no section is placed."""
-    from langslice.core.pictures.layers import atlas_facts
+    from langslice.core.space import atlas_facts
 
     state, workspace = placed.state, placed.workspace
     facts = atlas_facts(workspace.atlas)

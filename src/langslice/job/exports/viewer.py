@@ -36,10 +36,10 @@ from langslice import __version__
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import SectionFrame, placement_problem, section_frame
-from langslice.core.pictures.layers import atlas_facts
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.channels import auto_limits, channel_colors
 from langslice.core.sections.reading import RGB_CHANNEL_NAMES
+from langslice.core.space import atlas_facts
 from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.section import SectionRecord
 from langslice.job.exports.exporter import ExportGroup, Placed, Written, sections_cost

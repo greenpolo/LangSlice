@@ -31,7 +31,7 @@ from langslice.core.pictures.sizes import (
 from langslice.core.refusal import FAILED_STATUSES, RefusedError
 from langslice.job.job import Job
 from langslice.job.run import Run
-from langslice.job.views import PICTURE_FILE, captured
+from langslice.job.views import PICTURE_FILE
 from langslice.verbs.arguments import argument_refusal
 from langslice.verbs.events import EventLog, plain, reply_status, target_ids
 from langslice.verbs.export_maps import export_maps
@@ -181,8 +181,7 @@ class Tools:
             fields.update(args={}, target_ids=[])
         self._notify({"kind": "tool_start", **fields})
         try:
-            with captured() as saved:
-                reply = self._drawn(tool, given)
+            reply = self._drawn(tool, given)
         except Exception as error:
             crash = RefusedError.from_exception(error).payload()
             self._notify({"kind": "tool_end", **fields, "failed": True, "response": crash})
@@ -194,25 +193,24 @@ class Tools:
                 **fields,
                 "failed": reply_status(response) in FAILED_STATUSES,
                 "response": response,
-                "views": [str(item.folder / PICTURE_FILE) for item in saved],
+                "views": _saved_paths(self.job, response),
             }
         )
         return reply
 
     def _drawn(self, tool: Tool, given: dict[str, object]) -> object:
         job = self.job
-        atlas_of = functools.partial(getattr, self.run.workspace, "atlas")
-        with job.views.shown(tool.name, atlas_of=atlas_of) as shown:
-            reply = self._answered(tool, given)
-            pictures = _new_pictures(reply)
-            if pictures:
-                shown.show(pictures, arguments=plain(given))
-        if shown.numbers and isinstance(reply, dict):
-            captions = shown.captions or [None] * len(shown.numbers)
-            fields = cast("dict[str, object]", reply)
-            fields["pictures"] = [
-                {"id": number, **({"caption": text} if text else {})}
-                for number, text in zip(shown.numbers, captions, strict=False)
+        reply = self._answered(tool, given)
+        pictures = _new_pictures(reply)
+        if pictures and isinstance(reply, dict):
+            try:
+                saved = job.views.write(tool=tool.name, pictures=pictures, arguments=plain(given))
+            except OSError:
+                logger.warning("Could not save the pictures of %s", tool.name, exc_info=True)
+                saved = []
+            cast("dict[str, object]", reply)["pictures"] = [
+                {"id": picture.number, **({"caption": picture.caption} if picture.caption else {})}
+                for picture in saved
             ]
         if tool.writes:
             cleared = job.clear_stale_deformations()
@@ -278,7 +276,28 @@ def _new_pictures(reply: object) -> list[Picture]:
     if "pictures" in fields or not isinstance(media, list):
         return []
     items = cast("list[object]", media)
-    return [held for held in map(picture_of, items) if held is not None]
+    return [held for held in map(picture_of, items) if held is not None and held.number is None]
+
+
+def _saved_paths(job: Job, response: object) -> list[str]:
+    """The ``view.jpg`` of every saved picture *response* lists (``pictures`` and ``tiled``)."""
+    if not isinstance(response, dict):
+        return []
+    fields = cast("dict[str, object]", response)
+    listed = [fields.get("pictures"), fields.get("tiled")]
+    numbers = [
+        entry.get("id")
+        for entries in listed
+        if isinstance(entries, list)
+        for entry in cast("list[object]", entries)
+        if isinstance(entry, dict)
+    ]
+    records = [job.views.lookup(number) for number in numbers if isinstance(number, int)]
+    return [
+        str(job.layout.resolve(record.path) / PICTURE_FILE)
+        for record in records
+        if record is not None and record.path
+    ]
 
 
 def tools_for(job: Job, *, max_view_edge: int, door: str, capped: bool) -> Tools:

@@ -354,7 +354,7 @@ def render_sizes(workspace: Workspace, section_id: str) -> RenderSizes:
 
 
 def _section_frame(state: Stack, workspace: Workspace, record: SectionRecord) -> SectionFrame:
-    from langslice.core.pictures.layers import atlas_facts
+    from langslice.core.space import atlas_facts
 
     sizes = render_sizes(workspace, record.id)
     file_size, working, factor = sizes.file_size, sizes.working_size, sizes.working_factor

@@ -407,27 +407,16 @@ the scene's. The metadata is written from `record.json` and never read back.
 
 Each picture a door showed is saved as a folder `<number>_<tool>[_<mode>]/`
 under `views/` (several sections) or `sections/<name>/views/` (one;
-`job/views.py`), holding `view.jpg` (the bytes the model got) and `view.json`
+`job/views.py`), holding `view.jpg` (the picture the model got) and `view.json`
 (tool, arguments, caption and the recipe `zoom` redraws it from), and listed in
-`views.jsonl`. A `look` sheet is a picture of mode `sheet` whose recipe
+`views.jsonl`; each is written before the call that saves it returns. A `look` sheet is a picture of mode `sheet` whose recipe
 (`renderer` `sheet`) lists each tile's `picture`, its `box` on the sheet and
-the picture's `size`. A
-placement picture carries
-`labels.tif` (the atlas id under every pixel below the caption, no tissue
-rule), `borders.png` and a frame record in `view.json`: `picture_size`,
-`content_box`, `um_per_px`, the picture's `frame` (as in a recipe's
-`frames`), the `deformation` record drawn (relative to the job folder) and
-`pixel_to_atlas_um`.
-In a script, a saved picture's `atlas_um()` (`job.pictures.saved(number).atlas_um()`) gives every pixel's atlas
-micrometres.
-A picture an earlier LangSlice saved with a `residual.tif` beside it
-(float32, `(2, rows, cols)`, `(d_row, d_col)` in picture pixels), which its
-frame's `residual` names, is read from that file. A picture a script saves (`pictures.show`) is tool
+the picture's `size`. A picture a script saves (`pictures.show`) is tool
 `script` (`<number>_script_overlay`, `<number>_script_positioning`,
 `<number>_script_sheet`); one of a registration not written has its caption
 saying `NOT written`, its recipe a `transport_snapshot` (a zoom crops the
-saved picture); the overlay of a registration without a displacement field keeps its
-layers and frame, one with a displacement field has none.
+saved picture). A folder an earlier LangSlice wrote may also hold `labels.tif`,
+`borders.png` or `residual.tif`; nothing reads them.
 
 ## Events (`logs/events.jsonl`)
 

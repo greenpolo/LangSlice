@@ -135,6 +135,11 @@ def test_brains_of_other_picture_sizes_share_one_tool_list_and_the_door_logs_its
         logged = [json.loads(line) for line in events.splitlines()]
         names = [line["name"] for line in logged if line["kind"] == "tool_end"]
         assert names[:2] == ["start_job", "look"]
+        folder = sessions[images.name].job.folder
+        looked = next(
+            line for line in logged if line["kind"] == "tool_end" and line["name"] == "look"
+        )
+        assert looked["views"] and all((folder / view).is_file() for view in looked["views"])
         assert "show_stack" in names
         assert all(line["door"] == "mcp" for line in logged if line["kind"].startswith("tool_"))
     finally:

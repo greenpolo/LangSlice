@@ -159,7 +159,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         alone = pictures.show(section.overlay(section.placed_at(0.12)))[0]
         assert NOT_WRITTEN in alone.caption
         folder = alone.path.parent
-        assert {"labels.tif", "borders.png", "view.json"} <= {p.name for p in folder.iterdir()}
+        assert {"view.jpg", "view.json"} <= {p.name for p in folder.iterdir()}
         standing = pictures.show(section.overlay())[0]
         assert NOT_WRITTEN not in standing.caption
         looked = job.look(mode="overlay", sections=[SECTION])
@@ -167,13 +167,8 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert looked.pictures[0].number == looked["pictures"][0]["id"]
         assert looked["pictures"][0]["path"] == str(looked.pictures[0].path)
         assert pictures.show(standing) == [standing]
-        where = standing.atlas_um()
-        assert where.shape == (standing.image.height, standing.image.width, 3)
-        assert np.allclose(where, looked.pictures[0].atlas_um(), equal_nan=True)
         again = pictures.saved(standing.number)
         assert again.path == standing.path and again.image.size == standing.image.size
-        with refused(match="not saved"):
-            section.overlay().atlas_um()
 
         both = pictures.show([alone.image, standing.image])
         assert len(both) == 2 and both[1].number == both[0].number + 1

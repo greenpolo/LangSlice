@@ -41,7 +41,7 @@ import numpy as np
 
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.maps.section_maps import placement_problem, section_frame
-from langslice.core.pictures.layers import atlas_facts
+from langslice.core.space import atlas_facts
 from langslice.job.converting import converted_from
 from langslice.job.exports.abba import world_landmarks
 from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed

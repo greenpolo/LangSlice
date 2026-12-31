@@ -212,8 +212,8 @@ def import_placements(
     numbers reproduce the map in the job as it stands.
     """
     from langslice.core.maps.section_maps import render_sizes
-    from langslice.core.pictures.layers import atlas_facts
     from langslice.core.sections.discovery import section_files
+    from langslice.core.space import atlas_facts
 
     if registered_on not in ("file", "oriented"):
         raise ValueError(f"registered_on is 'file' or 'oriented'; got {registered_on!r}")

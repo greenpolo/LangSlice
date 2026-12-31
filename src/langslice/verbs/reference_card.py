@@ -40,10 +40,8 @@ and ends with worked examples of scripts.
 Pictures are derived, never read back: editing one changes no registration.
 
 ## Pictures and coordinates
-Each picture folder holds `view.jpg` (what was shown), `view.json` (its frame) and, for a section
-on its atlas, `labels.tif` (uint32 atlas ids per pixel) and `borders.png` (the drawn borders).
-`job.pictures.saved(NUMBER).atlas_um()` in a script: every
-pixel's atlas position, (rows, cols, 3) float32. Coordinates are BrainGlobe atlas micrometres in
+Each picture folder holds `view.jpg` (what was shown) and `view.json` (what drew it, with its
+frames). Coordinates are BrainGlobe atlas micrometres in
 the atlas's own axis order (its orientation string; packaged atlases are `asr`: 0 anterior to
 posterior, 1 superior to inferior, 2 right to left), voxel i's centre at i * resolution. Pixels
 are (row, col) in arrays and in `registration.json`, centres at integers; the library's points

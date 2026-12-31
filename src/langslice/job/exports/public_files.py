@@ -279,7 +279,7 @@ def registration_document(
     atlas: dict[str, Any] | None = None
     if workspace is not None:
         try:
-            from langslice.core.pictures.layers import atlas_facts
+            from langslice.core.space import atlas_facts
 
             atlas = atlas_facts(workspace.atlas)
         except Exception:
@@ -731,7 +731,7 @@ class Maps:
         A section without a placement, or whose files cannot be read, is skipped with its reason;
         ``placed.progress`` hears of each section once its files are written or it is skipped.
         """
-        from langslice.core.pictures.layers import atlas_facts
+        from langslice.core.space import atlas_facts
 
         started = time.perf_counter()
         state = placed.state
