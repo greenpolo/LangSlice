@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -541,19 +541,6 @@ def _drawn_together(ws: Workspace, requests: Sequence[PictureRequest]) -> int:
     )
 
 
-def _each(
-    requests: Sequence[PictureRequest], draw: Callable[[PictureRequest], Picture], together: int
-) -> list[Picture]:
-    """*draw*'s picture of every request, in their order: in turn, or after the first *together*
-    at once on threads. The first failure in the requests' order is the one raised either way."""
-    if together < 2:
-        return [draw(request) for request in requests]
-    first = draw(requests[0])
-    with ThreadPoolExecutor(together, thread_name_prefix="look") as pool:
-        rest = [pool.submit(contextvars.copy_context().run, draw, item) for item in requests[1:]]
-    return [first, *(future.result() for future in rest)]
-
-
 def look_all(
     ws: Workspace,
     state: Stack,
@@ -561,22 +548,16 @@ def look_all(
     *,
     store: RecordStore | None = None,
 ) -> list[Picture]:
-    """The pictures of *requests*, in their order, several at once when they fit."""
-    return _each(
-        requests,
-        lambda request: look(ws, state, request, store=store),
-        _drawn_together(ws, requests),
-    )
+    """The pictures of *requests*, in their order, several at once when they fit; the first
+    failure in the requests' order is the one raised either way."""
 
+    def draw(request: PictureRequest) -> Picture:
+        return look(ws, state, request, store=store)
 
-__all__ = [
-    "RENDERER",
-    "content_size",
-    "image_words",
-    "look",
-    "look_all",
-    "overlay_layers",
-    "region_window",
-    "section_size",
-    "snapshot",
-]
+    together = _drawn_together(ws, requests)
+    if together < 2:
+        return [draw(request) for request in requests]
+    first = draw(requests[0])
+    with ThreadPoolExecutor(together, thread_name_prefix="look") as pool:
+        rest = [pool.submit(contextvars.copy_context().run, draw, item) for item in requests[1:]]
+    return [first, *(future.result() for future in rest)]

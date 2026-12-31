@@ -262,11 +262,3 @@ def atlas_caption(
     name = atlas_name(ws, look.atlas_layers)
     extra = "" if name == TEMPLATE else f" {name}"
     return f"atlas {position_mm:.2f} mm{shown}{extra}"
-
-
-__all__ = [
-    "atlas_caption",
-    "atlas_image_picture",
-    "framed_atlas",
-    "framed_section",
-]

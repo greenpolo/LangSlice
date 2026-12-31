@@ -37,8 +37,6 @@ if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
 
-__all__ = ["REACH", "Pyramid", "SectionTiles", "Tile", "TileBox", "TileReach"]
-
 
 @dataclass(frozen=True)
 class TileReach:

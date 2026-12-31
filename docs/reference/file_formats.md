@@ -372,9 +372,8 @@ picture's recipe is `renderer` `look`, `args` (its request: `kind` `section`,
 `overlay`, `atlas` or `planes` and that kind's fields; a zoom's `zoom` is the
 window it shows, `[x0, y0, x1, y1]` fractions of the unzoomed picture), `shown`
 (the content's size in pixels), `frames` and `registration_context`. A sheet a
-script tiles (`pictures.sheet`) is a picture of mode `sheet` whose recipe
-(`renderer` `sheet`) lists each tile's `picture`, its `box` on the sheet and
-the picture's `size`. A picture a script saves (`pictures.show`) is tool
+script tiles (`pictures.sheet`) is a picture of mode `sheet` with no recipe. A
+picture a script saves (`pictures.show`) is tool
 `script` (`<number>_script_overlay`, `<number>_script_planes`,
 `<number>_script_sheet`); one of a registration not written has its caption
 saying `NOT written`, its recipe a `transport_snapshot`. A folder an earlier
