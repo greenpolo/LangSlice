@@ -1,6 +1,10 @@
-"""A box of a picture drawn again (``zoom``)."""
+"""A box or a region of a ``look`` picture drawn again at more detail (``look(zoom=, region=)``)."""
 
 from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -20,31 +24,47 @@ def correlation(first: np.ndarray, second: np.ndarray) -> float:
     return float(a @ b / np.sqrt((a @ a) * (b @ b)))
 
 
-def test_a_zoom_draws_the_box_again_and_is_saved_and_numbered() -> None:
+def window(reply: Any) -> list[float]:
+    """The zoom window a reply's first picture saved in its ``view.json``."""
+    view = Path(reply.pictures[0].path).parent / "view.json"
+    return json.loads(view.read_text(encoding="utf-8"))["recipe"]["args"]["zoom"]
+
+
+def test_a_zoom_draws_the_box_of_the_unzoomed_picture_again_and_saves_its_window() -> None:
     with slab_job(positions=POSITIONS) as job:
-        picture = job.section(SECTION).overlay()
-        zoomed = job.pictures.zoom(picture, box=list(BOX))
-        assert zoomed.number is not None and zoomed.path is not None and zoomed.path.is_file()
-        shown = job.pictures.saved(zoomed.number)
-        assert shown.image.size == zoomed.image.size
-        width = zoomed.image.width
+        whole = job.look(mode="overlay", sections=[SECTION])
+        zoomed = job.look(mode="overlay", sections=[SECTION], zoom=list(BOX))
+        picture, shown = whole.pictures[0], zoomed.pictures[0]
+        assert shown.number is not None and shown.number > (picture.number or 0)
+        width = shown.image.width
         source = Image.fromarray(np.asarray(picture.image.convert("L")))
-        zoomed_grey = np.asarray(zoomed.image.convert("L").crop((0, 0, width, width)), float)
+        zoomed_grey = np.asarray(shown.image.convert("L").crop((0, 0, width, width)), float)
         for box, at_least, at_most in ((BOX, 0.6, 1.0), (OTHER_BOX, -1.0, 0.3)):
             crop = np.asarray(source.crop(box).resize((width, width)), float)
             assert at_least <= correlation(zoomed_grey, crop) <= at_most
-        elsewhere = job.pictures.zoom(picture, box=list(OTHER_BOX))
-        assert elsewhere.number is not None and elsewhere.number > zoomed.number
-        by_number = job.pictures.zoom(zoomed.number, box=[0, 0, 60, 60])
-        assert by_number.number is not None and by_number.number > elsewhere.number
-        with pytest.raises(RefusedError, match="give a box or a region"):
-            job.pictures.zoom(picture)
+        x0, y0, x1, y1 = window(zoomed)
+        assert 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1
+        with pytest.raises(RefusedError, match="one section"):
+            job.look(mode="overlay", zoom=list(BOX))
+        with pytest.raises(RefusedError, match="no area"):
+            job.look(mode="overlay", sections=[SECTION], zoom=[5000, 5000, 6000, 6000])
 
 
-def test_a_zoom_on_a_region_and_with_a_long_edge_is_drawn_to_size() -> None:
+def test_a_zoom_on_a_region_and_at_a_resolution_is_drawn_to_size() -> None:
     with slab_job(positions=POSITIONS) as job:
-        picture = job.section(SECTION).overlay()
-        whole = job.pictures.zoom(picture, region="CTX")
-        small = job.pictures.zoom(picture, region="CTX", long_edge=300)
-        assert whole.number is not None and small.number is not None
-        assert small.image.width == 300 and whole.image.width > 300
+        whole = job.look(mode="overlay", sections=[SECTION], region="CTX").pictures[0]
+        small = job.look(mode="overlay", sections=[SECTION], region="CTX", resolution=300)
+        assert whole.number is not None and small.pictures[0].number is not None
+        assert small.pictures[0].image.width == 300 and whole.image.width > 300
+        with pytest.raises(RefusedError, match="region zooms on one overlay"):
+            job.look(mode="section", sections=[SECTION], region="CTX")
+
+
+def test_a_section_and_an_atlas_position_zoom_too() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        for reply in (
+            job.look(mode="section", sections=[SECTION], zoom=list(BOX)),
+            job.look(mode="atlas", positions_mm=[0.15], zoom=list(BOX)),
+        ):
+            x0, y0, x1, y1 = window(reply)
+            assert 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1

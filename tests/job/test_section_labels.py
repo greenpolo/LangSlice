@@ -9,17 +9,12 @@ from typing import Any
 import numpy as np
 import pytest
 
-from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.maps.section_maps import (
-    section_frame,
-    section_labels,
-    section_maps,
-    tile_boxes,
-)
-from langslice.job.exports.exporter import placed
-from langslice.verbs.handle import opened_behind
+from langslice.core.atlas.planes import left_of_voxels
+from langslice.core.maps.section_maps import section_frame
+from langslice.job.exports import maps as maps_module
+from langslice.job.exports.placed import placed
 from tests.allen_slab import AllenSlab
-from tests.slab_job import POSITIONS, place_affine, slab_job
+from tests.slab_job import POSITIONS, opened_again, place_affine, slab_job
 
 ORIENTATION = {
     "s0.png": {"flip": True, "rotation_deg": 0},
@@ -49,27 +44,28 @@ def _bend(job: Any, name: str) -> None:
 
 
 @pytest.mark.parametrize("stand_in", [AllenSlab, AsymmetricSlab])
-def test_labels_are_the_maps_labels_and_hemispheres(stand_in: type[AllenSlab]) -> None:
+def test_labels_are_the_maps_labels_and_hemispheres(
+    stand_in: type[AllenSlab], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(maps_module, "MAP_TILES", maps_module.MapTiles(pixels=2048, columns=64))
     atlas = stand_in()
     with slab_job(atlas, positions=POSITIONS, orientation=ORIENTATION) as job:
         place_affine(job, list(POSITIONS))
         _bend(job, "s1.png")
-        opened = opened_behind(job)
-        export = placed(opened.job, opened.ctx)
-        hemispheres = AtlasPlanes.at(atlas, "coronal", 0.0)
+        opened = opened_again(job)
+        export = placed(opened.job, opened.workspace)
         for name in POSITIONS:
             record = export.state.by_id(name)
             assert record is not None
             frame = section_frame(export.state, export.workspace, record)
-            warp, _stored = export.warp(record)
+            warp = export.warp(record)
             assert (warp is not None) == (name == "s1.png")
-            size = (frame.working_size[0] * 6, frame.working_size[1] * 6)
-            assert len(tile_boxes(*size)) > 4
-            maps = section_maps(export.workspace, frame, warp, size=size, with_residual=False)
-            labelled = section_labels(export.workspace, frame, warp, size=size)
+            assert len(maps_module.tile_boxes(*frame.working_size)) > 4
+            maps = job.section_maps(name)
+            labelled = maps_module.section_labels(export.workspace, frame, warp)
             assert np.array_equal(labelled.labels, maps.labels)
             inside = maps.labels > 0
             left = np.zeros(inside.shape, dtype=bool)
             voxels = maps.coords[inside].astype(np.float64) / np.asarray(atlas.resolution)
-            left[inside] = hemispheres.left_of_voxels(voxels.T)
+            left[inside] = left_of_voxels(atlas, voxels.T)
             assert inside.any() and np.array_equal(labelled.left, left)

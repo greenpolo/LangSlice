@@ -17,7 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 AGENTS = ROOT / "connectors" / "claude-code" / "agents"
 MCP = "mcp__plugin_langslice_langslice__*"
-READING_TOOLS = ("start_job", "show_stack", "look", "zoom", "status")
+READING_TOOLS = ("start_job", "show_stack", "look", "status")
 ALLOWED = {
     "register.md": {MCP, "Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"},
     "review.md": {

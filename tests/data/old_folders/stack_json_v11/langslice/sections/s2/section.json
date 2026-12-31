@@ -1,0 +1,32 @@
+{
+  "format_version": 11,
+  "id": "s2.png",
+  "index_original": 2,
+  "index_corrected": 2,
+  "flip": true,
+  "rotation_deg": 90,
+  "damaged_regions": [
+    "CTX"
+  ],
+  "damage_note": "torn",
+  "position_mm": 1.35,
+  "position_source": "written",
+  "transform": null,
+  "deformation": null,
+  "landmarks": {},
+  "images": {
+    "preprocessed": {
+      "source": {
+        "opening": "plain"
+      },
+      "file": "sections/s2/images/preprocessed.png",
+      "digest": "e3eaac69",
+      "made": "2026-12-31T18:19:40.963930+00:00"
+    }
+  },
+  "caveats": [],
+  "cutting_angles_deg": {
+    "pitch": 2.0,
+    "yaw": -1.0
+  }
+}

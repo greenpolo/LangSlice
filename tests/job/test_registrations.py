@@ -10,23 +10,35 @@ answers one row per registration.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from langslice.core.refusal import RefusedError
 from langslice.job.pictures import NOT_WRITTEN
-from langslice.job.registration import Failed, Registrations, map_registration
-from tests.placing import from_params
+from langslice.job.registration import Failed, Registration, Registrations
+from langslice.job.writes import WriteResult
 from tests.refusals import refused
-from tests.slab_job import POSITIONS, counted_saves, fit_affine, place_affine, slab_job
+from tests.slab_job import (
+    POSITIONS,
+    counted_saves,
+    fit_affine,
+    moved_placement,
+    place_affine,
+    slab_job,
+)
 
 FIRST, SECOND, THIRD = POSITIONS
-TURNED = [1.0, 0.02, 0.01, -0.02, 1.0, 0.03]
+TURNED = {"rotate_deg": 1.0, "shift_mm": (0.01, 0.03)}
+
+
+def turned_of(section: Any, note: str = "") -> Registration:
+    return section.transform_from(moved_placement(section, **TURNED), note=note)
 
 
 def registered(job: object) -> object:
-    return job.status()["rows"]
+    return job.status().rows
 
 
 @pytest.mark.slow
@@ -38,16 +50,16 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         bent = job.section(FIRST).deformation_from(
             frame.native_xy(), note="as it stands", digest=frame.digest
         )
-        turned = from_params(job.section(SECOND), TURNED, note="by hand")
+        turned = turned_of(job.section(SECOND), note="by hand")
         moved = job.section(THIRD).placed_at(0.23)
         assert (bent.id, turned.id, moved.id) == (FIRST, SECOND, THIRD)
         assert bent.digest == frame.digest and bent.note == "as it stands"
         assert np.allclose(bent.map, frame.native_xy())
         assert bent.summary["displacement_mm"]["max"] < 0.01 and turned.summary == {}
-        assert turned.transform is not None and turned.transform.params == tuple(TURNED)
-        assert turned.transform.note == "by hand" and turned.deformation is None
-        assert bent.deformation is not None and bent.transform is None
-        assert bent.deformation.steps[0]["note"] == "as it stands"
+        assert turned.transform is not None and turned.kind == "affine"
+        assert np.allclose(turned.matrix, moved_placement(job.section(SECOND), **TURNED)[:2])
+        assert turned.transform.note == "by hand"
+        assert bent.kind == "field" and bent.warp.step.note == "as it stands"
         assert moved.position_mm == 0.23
         assert registered(job) == before
 
@@ -62,7 +74,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert job.section(THIRD).position_mm == 0.23
         assert job.section(FIRST).deformation is not None
         held = job.section(SECOND).affine
-        assert held is not None and held.kind == "script" and held.params == tuple(TURNED)
+        assert held is not None and held.kind == "script" and held.params == turned.transform.params
 
 
 def test_a_registration_whose_section_changed_is_that_rows_refusal() -> None:
@@ -76,7 +88,7 @@ def test_a_registration_whose_section_changed_is_that_rows_refusal() -> None:
         assert stale["id"] == SECOND and "changed while the fit ran" in stale["message"]
         assert landed["status"] == "ok" and result.written == [THIRD]
         assert job.section(SECOND).position_mm == 0.16
-        assert "changed while the fit ran" in result.refusal(SECOND).message
+        assert "changed while the fit ran" in _row(result, SECOND)["message"]
 
 
 def test_deformations_written_together_each_land_or_say_why_not() -> None:
@@ -86,11 +98,11 @@ def test_deformations_written_together_each_land_or_say_why_not() -> None:
             name: job.section(name).deformation_from(job.section(name).native_xy() + shift)
             for name, shift in ((FIRST, 0.5), (SECOND, 1.0), (THIRD, 1.5))
         }
-        turned = from_params(job.section(SECOND), TURNED)
+        turned = turned_of(job.section(SECOND))
         assert job.write([turned]).ok
         result = job.write([bent[FIRST], bent[SECOND], bent[THIRD]])
         assert [row["id"] for row in result.rows] == [FIRST, SECOND, THIRD]
-        assert "changed while the fit ran" in result.refusal(SECOND).message
+        assert "changed while the fit ran" in _row(result, SECOND)["message"]
         assert result.written == [FIRST, THIRD] and not job.section(SECOND).deformation
         for name in (FIRST, THIRD):
             assert np.allclose(job.section(name).native_xy(), bent[name].map, atol=0.05)
@@ -99,17 +111,18 @@ def test_deformations_written_together_each_land_or_say_why_not() -> None:
 def test_a_candidate_plane_is_written_with_its_registration() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         section = job.section(FIRST)
-        here = from_params(section, TURNED)
+        before = section.angles
+        here = turned_of(section)
         there = here.at(position_mm=0.17, angles=(4.0, 0.0))
-        assert there.position_mm is None and there.at_position_mm == 0.17
-        assert there.at_angles == (4.0, 0.0) and there.transform == here.transform
+        assert here.position_mm is None and there.position_mm == 0.17
+        assert there.angles == (4.0, 0.0) and there.transform == here.transform
         assert not np.allclose(there.matrix, here.matrix)
         saved = job.pictures.show(there.picture())[0]
         assert NOT_WRITTEN in saved.caption and "angles" in saved.caption
         assert job.write([there]).ok
         now = job.section(FIRST)
         assert now.position_mm == pytest.approx(0.17) and now.angles == (4.0, 0.0)
-        assert job.section(SECOND).angles == section.angles
+        assert job.section(SECOND).angles == before
         with refused(match="s0.png's"):
             job.section(SECOND).overlay(there)
 
@@ -126,7 +139,7 @@ def test_the_stacks_angles_are_written_with_some_or_all_positions() -> None:
         with counted_saves() as saves, job.writing():
             everywhere = [job.section(name).placed_at(mm + 0.01) for name, mm in POSITIONS.items()]
             assert job.write(everywhere, angles=(0.0, 0.0)).ok
-            assert job.write([from_params(job.section(FIRST), TURNED)]).ok
+            assert job.write([turned_of(job.section(FIRST))]).ok
             assert saves == []
         assert len(saves) == 1
 
@@ -148,7 +161,7 @@ def test_a_batch_whose_fits_failed_writes_a_row_for_each_section_left_without_on
             (FIRST, "ok"),
             (SECOND, "error"),
         ]
-        assert result.refusal(SECOND).message == "the fit diverged"
+        assert _row(result, SECOND)["message"] == "the fit diverged"
         nothing = job.write(Registrations([], [Failed(THIRD, None, None, failed)]))
         assert not nothing.ok and nothing.written == []
 
@@ -199,23 +212,11 @@ def test_a_saved_deformation_loads_and_writes_as_it_was(tmp_path: Path) -> None:
             Registrations.load(cut, job)
 
 
-def test_a_registration_gives_back_the_facts_recorded_with_its_deformation() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        place_affine(job, [FIRST])
-        section = job.section(FIRST)
-        flat = section.native_xy()
-        facts = {"off_plane_um": {"median": 12.5, "max": 40.0}, "own_angles": [1.0, -2.0]}
-        record = section.reach.records.get(section.id)
-        assert map_registration(section.reach, record, flat, meta=facts).meta == facts
-        assert section.deformation_from(flat).meta == {}
-        assert section.placed_at(0.12).meta == {}
-
-
 def test_fits_run_together_keep_their_order() -> None:
     import threading
     import time
 
-    from langslice.engines.candidates import fit_each
+    from langslice.engines.registration import fit_each
 
     with slab_job(positions=POSITIONS) as job:
         sections = job.sections
@@ -233,8 +234,8 @@ def test_fits_run_together_keep_their_order() -> None:
                 raise RefusedError("this one fails")
             return section.placed_at(0.1)
 
-        together = fit_each(sections, fit, at_once=4)
-        alone = fit_each(sections, fit)
+        together = fit_each(sections, fit, at_once=4, engine="test")
+        alone = fit_each(sections, fit, engine="test")
         assert most[0] > 1
         assert [(p.id, p.position_mm) for p in together] == [(p.id, p.position_mm) for p in alone]
         assert [f.section for f in together.failed] == [SECOND]
@@ -249,9 +250,13 @@ def test_cutting_angles_with_one_sections_position_leave_the_others_where_they_w
         reply = job.write(
             [job.section(names[0]).placed_at(before[names[0]] + 0.05)], angles=(2.0, 0.0)
         )
-        held = job.status()["cutting_angles_deg"]
+        held = job.status().cutting_angles_deg
         after = {n: job.section(n).position_mm for n in names}
     assert reply.ok, reply
     assert held == {"pitch": 2.0, "yaw": 0.0}
     assert after[names[0]] == pytest.approx(before[names[0]] + 0.05)
     assert after[names[1]] == pytest.approx(before[names[1]])
+
+
+def _row(result: WriteResult, name: str) -> dict[str, Any]:
+    return next(row for row in result.rows if row["id"] == name)

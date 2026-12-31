@@ -9,19 +9,18 @@ random, so a judge shown the two files cannot tell which is the change.
 
 from __future__ import annotations
 
-import json
 import random
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal
 
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
-from langslice.core.pictures.options import Look
+from langslice.core.pictures.requests import OverlayRequest
 from langslice.core.refusal import RefusedError
 from langslice.job.folder.records import SNAPSHOT, review_dir
-from langslice.job.stack_files import stack_from_json, stack_to_json
+from langslice.job.stack_files import snapshot_json, snapshot_stack
 from langslice.runtime.files import write_json_atomic
 
 if TYPE_CHECKING:
@@ -53,7 +52,7 @@ class Pair:
     section: str
     a: Path
     b: Path
-    now: str
+    now: Literal["A", "B"]
 
 
 @dataclass(frozen=True)
@@ -76,16 +75,15 @@ def save_snapshot(job: Job) -> Path:
     while path.exists():
         serial += 1
         path = folder / f"{SNAPSHOT}-{stamp}-{serial}.json"
-    write_json_atomic(path, stack_to_json(job.state))
+    write_json_atomic(path, snapshot_json(job.state))
     return path
 
 
-def read_snapshot(path: str | Path) -> Stack:
+def read_snapshot(path: str | Path, job_folder: Path) -> Stack:
     """The stack a snapshot file holds; refused when there is no such file or it holds none."""
     where = Path(path)
     try:
-        data = json.loads(where.read_text(encoding="utf-8"))
-        return stack_from_json(cast("JsonObject", data))
+        return snapshot_stack(where, job_folder)
     except FileNotFoundError:
         raise RefusedError(f"No snapshot file {where}.") from None
     except (OSError, ValueError, TypeError) as exc:
@@ -95,7 +93,8 @@ def read_snapshot(path: str | Path) -> Stack:
 def placement(record: SectionRecord) -> JsonObject:
     """What the comparison and the put-back cover of a section: its position, cutting angles,
     orientation, transform and deformation."""
-    return record.fields_json(PLACEMENT_KEYS)
+    row = record.to_json()
+    return {key: row[key] for key in PLACEMENT_KEYS}
 
 
 def changed_sections(job: Job, snapshot: Stack) -> tuple[list[str], list[str]]:
@@ -122,7 +121,7 @@ def blind_pairs(
     the snapshot held it, saved beside the snapshot as ``<section>-A.png`` and ``-B.png`` in a
     folder of its own (``pairs-<stamp>``), the order of each pair drawn from *order*. Nothing is
     written to the job's state or its pictures."""
-    snapshot = read_snapshot(snapshot_path)
+    snapshot = read_snapshot(snapshot_path, job.layout.folder)
     changed, same = changed_sections(job, snapshot)
     order = order or random.SystemRandom()
     folder = _pairs_folder(Path(snapshot_path))
@@ -166,10 +165,8 @@ def _pairs_folder(snapshot: Path) -> Path:
 
 def _drawn(job: Job, workspace: Workspace, state: Stack, section: str) -> Image.Image:
     """The ``look`` overlay of *section* under *state*, its caption cut off."""
-    request = Look(mode="overlay", sections=(section,))
-    picture = looks.look(workspace, state, request, store=job.deformations)[0]
-    shown = (picture.recipe or {}).get("shown")
-    if isinstance(shown, list | tuple) and len(shown) == 2:
-        width, height = (int(v) for v in cast("list[int]", shown))
-        return picture.image.crop((0, 0, width, height))
-    return picture.image
+    request = OverlayRequest(section=section)
+    picture = looks.look(workspace, state, request, store=job.deformations)
+    if picture.frame is None:
+        return picture.image
+    return picture.image.crop((0, 0, *picture.frame.size))

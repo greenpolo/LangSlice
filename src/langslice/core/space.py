@@ -2,8 +2,9 @@
 
 import contextlib
 import weakref
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol, cast
 
 from brainglobe_space import AnatomicalSpace
 
@@ -26,9 +27,8 @@ def shown_transposed(plane: Plane) -> bool:
 
 def as_plane(text: str) -> Plane:
     """Return *text* as a cutting plane; ``ValueError`` names the three when it is none."""
-    for plane in PLANES:
-        if text == plane:
-            return plane
+    if text in PLANES:
+        return cast("Plane", text)
     raise ValueError(f"Unsupported plane {text!r}; expected one of {PLANES}")
 
 
@@ -47,30 +47,39 @@ class AtlasSpaceContext:
     ml_axis_index: int
 
 
-def _shape3d(volume: object) -> tuple[int, int, int]:
-    shape = getattr(volume, "shape", None)
-    if not isinstance(shape, tuple) or len(shape) != 3:
-        raise ValueError(f"Expected a 3D atlas volume, got shape={shape}")
-    return int(shape[0]), int(shape[1]), int(shape[2])
+class Volume(Protocol):
+    """An atlas volume, as far as its shape."""
+
+    @property
+    def shape(self) -> tuple[int, ...]: ...
 
 
-def _resolution3d_um(resolution: object) -> tuple[float, float, float]:
-    if not isinstance(resolution, (tuple, list)) or len(resolution) != 3:
-        raise ValueError(f"Expected 3-axis atlas resolution, got {resolution!r}")
-    return float(resolution[0]), float(resolution[1]), float(resolution[2])
+class SpacedAtlas(Protocol):
+    """What :func:`atlas_space_context` reads of an atlas (a ``BrainGlobeAtlas``)."""
+
+    @property
+    def atlas_name(self) -> str: ...
+    @property
+    def orientation(self) -> str: ...
+    @property
+    def template(self) -> Volume: ...
+    @property
+    def resolution(self) -> Sequence[float]: ...
 
 
-_context_cache: weakref.WeakKeyDictionary[object, AtlasSpaceContext] = weakref.WeakKeyDictionary()
+_context_cache: weakref.WeakKeyDictionary[SpacedAtlas, AtlasSpaceContext] = (
+    weakref.WeakKeyDictionary()
+)
 
 
-def atlas_space_context(atlas: object) -> AtlasSpaceContext:
+def atlas_space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
     """The axes, shape and resolution of *atlas*, worked out once for an atlas object.
 
     The shape is the template's, and a BrainGlobe atlas's template is a file opened at each
     read, while one picture asks for the context some thirty times. The context is kept while
     the atlas object lives; an object that cannot be a weak key is asked every time.
-    ``ValueError`` for an atlas whose anterior-posterior axis does not run anterior to
-    posterior.
+    ``ValueError`` for an atlas that is not 3-D or whose anterior-posterior axis does not run
+    anterior to posterior.
     """
     try:
         return _context_cache[atlas]
@@ -81,16 +90,39 @@ def atlas_space_context(atlas: object) -> AtlasSpaceContext:
     return context
 
 
-def _space_context(atlas: object) -> AtlasSpaceContext:
-    atlas_name = str(getattr(atlas, "atlas_name", "unknown"))
-    orientation = str(getattr(atlas, "orientation", ""))
-    shape = _shape3d(getattr(atlas, "template", None))
-    resolution_um = _resolution3d_um(getattr(atlas, "resolution", None))
-    space = AnatomicalSpace(
-        origin=orientation,
-        shape=shape,
-        resolution=resolution_um,
+@dataclass(frozen=True)
+class AtlasFacts:
+    """An atlas's name, version, orientation, shape and resolution, as the exports name it."""
+
+    name: str
+    version: str | None
+    orientation: str
+    shape: tuple[int, int, int]
+    resolution_um: tuple[float, float, float]
+
+
+def atlas_facts(atlas: SpacedAtlas) -> AtlasFacts:
+    """*atlas*'s :class:`AtlasFacts`."""
+    context = atlas_space_context(atlas)
+    metadata = getattr(atlas, "metadata", None)
+    version = metadata.get("version") if isinstance(metadata, dict) else None
+    return AtlasFacts(
+        name=context.atlas_name,
+        version=None if version is None else str(version),
+        orientation=context.orientation,
+        shape=context.shape,
+        resolution_um=context.resolution_um,
     )
+
+
+def _space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
+    atlas_name = str(atlas.atlas_name)
+    shape, resolution = tuple(atlas.template.shape), tuple(atlas.resolution)
+    if len(shape) != 3 or len(resolution) != 3:
+        raise ValueError(f"Expected a 3D atlas, got shape={shape}, resolution={resolution}")
+    shape = (int(shape[0]), int(shape[1]), int(shape[2]))
+    resolution_um = (float(resolution[0]), float(resolution[1]), float(resolution[2]))
+    space = AnatomicalSpace(origin=str(atlas.orientation), shape=shape, resolution=resolution_um)
     ap_axis_index = space.get_axis_idx("sagittal")
     dv_axis_index = space.get_axis_idx("vertical")
     ml_axis_index = space.get_axis_idx("frontal")
@@ -114,13 +146,13 @@ def _space_context(atlas: object) -> AtlasSpaceContext:
 
 def slice_axis_index(context: AtlasSpaceContext, plane: Plane) -> int:
     """Return the axis index normal to the given slicing plane."""
-    if plane == "coronal":
-        return context.ap_axis_index
-    if plane == "sagittal":
-        return context.ml_axis_index
-    if plane == "horizontal":
-        return context.dv_axis_index
-    raise ValueError(f"Unknown plane: {plane!r}")
+    match plane:
+        case "coronal":
+            return context.ap_axis_index
+        case "sagittal":
+            return context.ml_axis_index
+        case "horizontal":
+            return context.dv_axis_index
 
 
 AXIS_ENDS: dict[str, tuple[str, str]] = {

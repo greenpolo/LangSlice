@@ -8,7 +8,7 @@ import pytest
 
 import langslice
 from langslice.cli.job.calls import execute
-from langslice.cli.job.envelope import EXIT_ARGUMENTS
+from langslice.cli.job.envelope import EXIT_ARGUMENTS, Failed
 from langslice.cli.job.environment import python
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
@@ -22,9 +22,8 @@ def test_a_tool_is_not_a_command(images: Path) -> None:
     folder = _job(images)
     for name in ("status", "look", "ops"):
         refused = execute(folder, name, [])
-        assert refused.error is not None and refused.exit == EXIT_ARGUMENTS
-        assert "open_job" in refused.error["message"]
-        assert "snapshot" in refused.error["message"]
+        assert isinstance(refused, Failed) and refused.exit == EXIT_ARGUMENTS
+        assert "open_job" in refused.message and "snapshot" in refused.message
 
 
 def test_python_takes_no_interpreter_option_but_c(

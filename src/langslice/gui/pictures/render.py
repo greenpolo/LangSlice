@@ -19,11 +19,11 @@ from typing import TypeVar
 import numpy as np
 from PIL import Image
 
-from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.look import (
     snapshot,
 )
-from langslice.core.pictures.options import Look
+from langslice.core.pictures.picture import encode_jpeg
+from langslice.core.pictures.requests import section_look
 from langslice.core.pictures.tiles import SectionTiles, TileBox
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.record_store import RecordStore
@@ -48,7 +48,7 @@ from langslice.gui.pictures.tiles import (
 )
 from langslice.job.folder.layout import JOB_FILE
 from langslice.job.folder.opening import NoJob
-from langslice.verbs.jobs import open_folder
+from langslice.verbs.handle import open_folder
 
 logger = logging.getLogger(__name__)
 
@@ -468,7 +468,7 @@ def _open_job(
         raise RenderError(str(exc)) from exc
     spec, layout, workspace = job.spec, job.layout, job.workspace
     assert workspace is not None
-    store = RecordStore(root=layout.sections_dir, folder_of=layout.deformable_dir)
+    store = RecordStore(layout.deformable_dir)
     try:
         _ = workspace.position_range, workspace.axis_ends, workspace.brain_scale
     except Exception as exc:
@@ -484,10 +484,9 @@ def _drawn_tiles(opened: _Opened, state: Stack, section: SectionRecord) -> Secti
         layers = placed_layers(opened, state, section, BASE_EDGE_PX, channels)
     except RefusedError as refusal:
         raise RenderError(str(refusal)) from refusal
-    look = Look(mode="overlay", sections=(section.id,), images=channels, long_edge=BASE_EDGE_PX)
     fill = slide_ground(np.asarray(layers.section.convert("RGB")))
     return SectionTiles(
-        opened.workspace, section, layers, look.section_look(opened.workspace, section), fill
+        opened.workspace, section, layers, section_look(opened.workspace, section, channels), fill
     )
 
 
@@ -537,16 +536,12 @@ def _stamp(path: Path) -> tuple[int, int] | None:
 
 def _trim(workspace: Workspace) -> None:
     """Keep the workspace's per-section caches short, oldest out."""
-    for name in _oldest(workspace.source_cache, KEPT_SOURCES):
-        del workspace.source_cache[name]
     for name in _oldest(workspace.channel_cache, KEPT_SOURCES):
         del workspace.channel_cache[name]
     for plane in _oldest(workspace.image_cache, KEPT_PLANES):
         del workspace.image_cache[plane]
     for render in _oldest(workspace.render_cache, KEPT_RENDERS):
         del workspace.render_cache[render]
-    for render in _oldest(workspace.render_scale, KEPT_RENDERS):
-        del workspace.render_scale[render]
 
 
 def _oldest(cache: Mapping[_K, object], keep: int) -> list[_K]:

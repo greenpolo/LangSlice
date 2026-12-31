@@ -7,9 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import langslice
-from langslice.job.changing.put_back import put_back
-from langslice.job.looking.compare import save_snapshot
-from langslice.verbs.handle import opened_behind
+from langslice.cli.job.calls import execute
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
@@ -20,9 +18,14 @@ def bend(job: Any, shift: float) -> Path:
     section = job.section(SECTION)
     written = job.write([section.deformation_from(section.native_xy(warp="linear") + shift)])
     assert written.ok, written
+    return record_folder(job)
+
+
+def record_folder(job: Any) -> Path:
+    """The folder of SECTION's applied deformation record."""
     held = job.section(SECTION).deformation
-    assert held is not None and held.record
-    return Path(job.folder, held.record)
+    assert held is not None
+    return next(path for path in Path(job.folder).rglob(held.key[:24]) if path.is_dir())
 
 
 def files(folder: Path) -> dict[str, bytes]:
@@ -37,15 +40,13 @@ def test_a_replaced_deformation_is_deleted_unless_a_review_snapshot_names_it() -
     with slab_job(positions=POSITIONS, tasks=["transform", "nonlinear"]) as job:
         place_affine(job, [SECTION])
         first = bend(job, 0.5)
-        snapshot = save_snapshot(opened_behind(job).job)
+        snapshot = execute(str(job.folder), "snapshot", []).result["snapshot"]
         second = bend(job, 1.0)
         assert first.is_dir() and second.is_dir()
         third = bend(job, 1.5)
         assert first.is_dir() and not second.exists() and third.is_dir()
-        rows = put_back(opened_behind(job).job, snapshot, [SECTION])
-        assert rows == [{"id": SECTION, "status": "ok"}]
-        held = job.section(SECTION).deformation
-        assert held is not None and Path(job.folder, held.record) == first
+        assert execute(str(job.folder), "put-back", [snapshot, SECTION]).ok
+        assert record_folder(job) == first
         assert not third.exists()
         moved = job.write([job.section(SECTION).placed_at(POSITIONS[SECTION] + 0.05)])
         assert moved.ok and job.section(SECTION).deformation is None

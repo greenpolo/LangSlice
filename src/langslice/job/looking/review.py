@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.frame import Frame
-from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
+from langslice.core.pictures.requests import OverlayRequest
 from langslice.core.pictures.review_boxes import Box, ReviewBoxes
 from langslice.job.looking.look import (
     Looked,
@@ -24,8 +24,7 @@ if TYPE_CHECKING:
     from langslice.job.job import Job
 
 REVIEW_TOOL = "review_comments"
-OPEN = "open"
-REVISED = "revised"
+CommentState = Literal["open", "revised"]
 
 
 @dataclass(frozen=True)
@@ -36,7 +35,7 @@ class ReviewRow:
     section: str
     comment: str
     box: list[float]
-    state: str
+    state: CommentState
     picture: int | None = None
     box_px: list[int] | None = None
 
@@ -57,13 +56,13 @@ class _Picture:
     boxes: dict[str, list[int]]
 
 
-def review_pictures(job: Job, workspace: Workspace, *, long_edge: int | None = None) -> Reviewed:
+def review_pictures(job: Job, workspace: Workspace) -> Reviewed:
     """Read the job's review comments and draw the open ones.
 
-    Returns each comment with its state (:data:`OPEN`: the section is as it was when the person
-    commented; :data:`REVISED`: it has changed since) and, per section with open comments, the
-    ``look`` overlay with its boxes outlined, numbered by comment. *long_edge*: None is the
-    run's size. At most ``Job.picture_cap`` pictures; the rest ``not_shown``.
+    Returns each comment with its state (``open``: the section is as it was when the person
+    commented; ``revised``: it has changed since) and, per section with open comments, the
+    ``look`` overlay with its boxes outlined, numbered by comment, at the run's size. At most
+    ``Job.picture_cap`` pictures; the rest ``not_shown``.
     """
     state = job.state
     comments = read_comments(job.layout)
@@ -75,7 +74,7 @@ def review_pictures(job: Job, workspace: Workspace, *, long_edge: int | None = N
     if not open_by_section:
         return Reviewed(rows=rows)
     pictures = [
-        _outlined(job, workspace, state, section, marked, long_edge)
+        _outlined(job, workspace, state, section, marked)
         for section, marked in open_by_section.items()
     ]
     return _saved(job, workspace, rows, pictures)
@@ -87,15 +86,14 @@ def _outlined(
     state: Stack,
     section: str,
     marked: list[Comment],
-    long_edge: int | None,
 ) -> _Picture:
     record = state.by_id(section)
     assert record is not None
-    request = Look(mode="overlay", sections=(section,), long_edge=long_edge)
-    picture = looks.look(workspace, state, request, store=job.deformations)[0]
-    width, height = cast("list[int]", (picture.recipe or {})["shown"])
+    request = OverlayRequest(section=section)
+    picture = looks.look(workspace, state, request, store=job.deformations)
     boxes = [(f"#{c.id}", _corners(c.box)) for c in marked]
-    pixels = ReviewBoxes(tuple(boxes)).paint(picture.image, Frame((width, height)))
+    frame = picture.frame or Frame(picture.image.size)
+    pixels = ReviewBoxes(tuple(boxes)).paint(picture.image, Frame(frame.size))
     ids = [c.id for c in marked]
     return _Picture(picture, dict(zip(ids, pixels, strict=True)))
 
@@ -106,13 +104,13 @@ def _saved(
     rows: list[ReviewRow],
     pictures: list[_Picture],
 ) -> Reviewed:
-    kept, rest = cast("tuple[list[_Picture], list[_Picture]]", split_shown(job, pictures))
+    kept, rest = split_shown(job, pictures)
     looks_kept = [p.picture for p in kept]
-    entries = save_pictures(job, workspace, REVIEW_TOOL, looks_kept, {})
+    entries = save_pictures(job, REVIEW_TOOL, looks_kept, {})
     numbers: dict[str, tuple[int, list[int]]] = {}
     for item, entry in zip(kept, entries, strict=True):
         for comment_id, pixels in item.boxes.items():
-            numbers[comment_id] = (cast("int", entry["id"]), pixels)
+            numbers[comment_id] = (entry.number, pixels)
     numbered_rows = [_numbered(row, numbers.get(row.id)) for row in rows]
     looked = Looked(
         pictures=[p.image for p in looks_kept],
@@ -129,13 +127,12 @@ def _numbered(row: ReviewRow, number: tuple[int, list[int]] | None) -> ReviewRow
 
 
 def _row(comment: Comment, is_open: bool) -> ReviewRow:
-    state = OPEN if is_open else REVISED
     return ReviewRow(
         id=comment.id,
         section=comment.section,
         comment=comment.text,
         box=comment.box,
-        state=state,
+        state="open" if is_open else "revised",
     )
 
 

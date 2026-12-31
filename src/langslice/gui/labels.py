@@ -4,9 +4,7 @@ from __future__ import annotations
 
 TOOL_LABELS: dict[str, str] = {
     "look": "Compare sections with the atlas",
-    "zoom": "Zoom in on a section",
     "status": "Check registration progress",
-    "machine": "Check system resources",
     "review_comments": "Read review comments",
     "mark_damage": "Mark damaged or missing tissue",
     "set_landmarks": "Match landmarks to the atlas",
@@ -17,6 +15,8 @@ TOOL_LABELS: dict[str, str] = {
 
 OLD_TOOL_LABELS: dict[str, str] = {
     "make_image": "Adjust contrast or mix image channels",
+    "machine": "Check system resources",
+    "zoom": "Zoom in on a section",
 }
 """Names of tools a run no longer has, for the calls of older runs' logs."""
 

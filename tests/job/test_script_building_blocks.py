@@ -22,9 +22,8 @@ from langslice.core.refusal import RefusedError
 from langslice.job.picture import Picture, array_tile
 from langslice.job.pictures import NOT_WRITTEN
 from tests.allen_slab import in_region, plane_labels
-from tests.placing import adjusted, from_params
 from tests.refusals import refused
-from tests.slab_job import POSITIONS, place_affine, slab_job
+from tests.slab_job import POSITIONS, moved_placement, place_affine, slab_job
 
 SECTION = "s0.png"
 
@@ -44,19 +43,13 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert atlas.regions("striatum").acronyms == ("STR",)
         assert atlas.regions("Lateral Ventricle").acronyms == ("VL",)
         root = atlas.regions("root")
-        assert root.depths == (0,)
+        assert atlas.tree.depth[root.entries[0].root] == 0
         vs, vl = atlas.regions("VS").entries[0].root, atlas.regions("VL").entries[0].root
         assert vs in atlas.tree.children(root.entries[0].root)
         assert atlas.tree.ancestors(vl) == (vs, root.entries[0].root)
-        labels = np.array([[0, int(vl)]])
-        assert atlas.regions(["VS", "VL"]).member_of(labels).tolist() == [[0, 2]]
-        with pytest.raises(RefusedError) as bad_structure:
+        with pytest.raises(RefusedError, match="CTX"):
             atlas.regions("ctz")
-        assert "CTX" in str(bad_structure.value)
-        in_sec = atlas.find("ctx", section=SECTION)
-        assert in_sec.names == ("CTX", "CTXpl", "CTXsp")
-        assert atlas.find("ctx", section=section).names == in_sec.names
-        assert atlas.placement_of([1.0, 0.0, 0.0], [100.0, 0.0, 0.0])["position_mm"] == 0.1
+        assert found.names == ("CTX", "CTXpl", "CTXsp")
         assert section.image_names and section.raster().array.ndim == 3
         assert np.array_equal(
             section.plane.sample("annotation"),
@@ -77,16 +70,14 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         held = atlas.planes(sections=list(POSITIONS))
         assert held.batch_shape == (3,)
         assert np.allclose(held.position_mm, list(POSITIONS.values()))
-        assert np.array_equal(held[0].sample("annotation"), section.plane.sample("annotation"))
+        assert np.array_equal(held.sample("annotation")[0], section.plane.sample("annotation"))
         depths = np.array([0.0, 0.05, 0.1])
         table = atlas.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
         regions = atlas.regions(["CTX", "CTX:left", "STR"])
         assert isinstance(regions, RegionSet)
-        masks = table.masks(regions)
-        assert masks.shape == (3, 2, 3, *table.grid_shape)
-        assert (
-            masks[..., 1, :, :].sum(axis=(-1, -2)) < masks[..., 0, :, :].sum(axis=(-1, -2))
-        ).all()
+        both, left = table.mask(["CTX"]), table.mask(["CTX:left"])
+        assert both.shape == left.shape == (3, 2, *table.grid_shape)
+        assert (left.sum(axis=(-1, -2)) < both.sum(axis=(-1, -2))).all()
         for depth_mm in (0.5, 1.5):
             striatum = atlas.planes(depth_mm).mask(atlas.regions("STR"))
             assert np.array_equal(striatum, in_region(plane_labels(round(depth_mm / 0.05)), "STR"))
@@ -121,8 +112,10 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -
         assert np.allclose(registration.map, here + [3.0, 0.0], atol=1e-6)
         turned = registration.transform
         assert turned is not None and turned.params is not None and turned.note == "shifted"
-        again = from_params(section, turned.params, note="shifted")
-        assert np.allclose(again.matrix, registration.matrix) and again.transform == turned
+        again = section.transform_from(registration.matrix, note="shifted")
+        assert again.transform is not None and again.transform.params is not None
+        assert np.allclose(again.matrix, registration.matrix)
+        assert np.allclose(again.transform.params, turned.params)
         on_section = section.plane.sample("annotation", xy=here)
         assert on_section.shape == (height, width)
         inside = section.plane.sample("annotation") > 0
@@ -140,7 +133,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION])
         pictures = job.pictures
-        before = job.status()["rows"]
+        before = job.status().rows
         candidates = [POSITIONS[SECTION] + step for step in (0.0, 0.05)]
         section = job.section(SECTION)
         tiles = [section.placed_at(mm).picture() for mm in candidates]
@@ -153,35 +146,24 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         view = json.loads((saved[0].path.parent / "view.json").read_text(encoding="utf-8"))
         assert view["tool"] == "script" and view["sections"] == [SECTION]
         assert view["extra"] == {"registrations": {}}
-        cropped = job.zoom(picture=saved[0].number, box=[10, 10, 120, 120])
-        assert cropped["status"] == "ok", cropped
 
         alone = pictures.show(section.overlay(section.placed_at(0.12)))[0]
         assert NOT_WRITTEN in alone.caption
         folder = alone.path.parent
-        assert {"labels.tif", "borders.png", "view.json"} <= {p.name for p in folder.iterdir()}
+        assert {"view.jpg", "view.json"} <= {p.name for p in folder.iterdir()}
         standing = pictures.show(section.overlay())[0]
         assert NOT_WRITTEN not in standing.caption
         looked = job.look(mode="overlay", sections=[SECTION])
         assert standing.image.size == looked.pictures[0].image.size
-        assert looked.pictures[0].number == looked["pictures"][0]["id"]
-        assert looked["pictures"][0]["path"] == str(looked.pictures[0].path)
         assert pictures.show(standing) == [standing]
-        where = standing.atlas_um()
-        assert where.shape == (standing.image.height, standing.image.width, 3)
-        assert np.allclose(where, looked.pictures[0].atlas_um(), equal_nan=True)
         again = pictures.saved(standing.number)
         assert again.path == standing.path and again.image.size == standing.image.size
-        with refused(match="not saved"):
-            section.overlay().atlas_um()
 
         both = pictures.show([alone.image, standing.image])
         assert len(both) == 2 and both[1].number == both[0].number + 1
         of_saved = pictures.sheet([alone, standing], labels=["found", "as it stands"])
         tiled = pictures.show(of_saved)[0]
-        recipe = json.loads((tiled.path.parent / "view.json").read_text(encoding="utf-8"))["recipe"]
-        assert [tile["picture"] for tile in recipe["tiles"]] == [alone.number, standing.number]
-        assert job.zoom(picture=tiled.number, box=[10, 30, 100, 120])["status"] == "ok"
+        assert tiled.number is not None and tiled.number > standing.number
 
         own = np.zeros((40, 60), dtype=np.float32)
         own[10:30, 20:40] = 7.0
@@ -196,12 +178,6 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert json.loads((named.path.parent / "view.json").read_text(encoding="utf-8"))[
             "sections"
         ] == [SECTION]
-        moved = pictures.show(
-            pictures.positioning_picture(
-                list(POSITIONS), registrations=[job.section("s1").placed_at(0.17)]
-            )
-        )
-        assert moved and all(NOT_WRITTEN in item.caption for item in moved)
         pages = pictures.sheets([own] * (MAX_TILES + 1))
         assert [page.caption.split(":")[0] for page in pages] == [
             f"{MAX_TILES + 1} pictures, page 1 of 2",
@@ -211,19 +187,20 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
             pictures.sheet([])
         with refused(match="uint8"):
             pictures.sheet([np.zeros((2, 2, 2))])
-        assert job.status()["rows"] == before
+        assert job.status().rows == before
 
 
 def test_raster_frames_and_fit_frame_maps() -> None:
     with slab_job(
         positions=POSITIONS, orientation={SECTION: {"rotation_deg": 90, "flip": True}}
     ) as job:
-        turned = adjusted(job.section(SECTION), rotate_deg=5.0, scale=(1.05, 1.0))
+        start = job.section(SECTION)
+        turned = start.transform_from(moved_placement(start, rotate_deg=5.0, scale=(1.05, 1.0)))
         assert job.write([turned]).ok
         section = job.section(SECTION)
         frame = section
-        assert section.spacing_um == pytest.approx(section.spacing_mm * 1000.0)
-        assert section.spacing_um > 0.0
+        spacing_um = section.spacing_mm * 1000.0
+        assert spacing_um > 0.0
         assert section.affine is not None
 
         strided = frame.native_xy(stride=2)
@@ -234,15 +211,13 @@ def test_raster_frames_and_fit_frame_maps() -> None:
             frame.native_xy(stride=0)
 
         r_small = section.raster(long_edge=40)
-        r_um = section.raster(um_per_px=frame.spacing_um * 2.0)
-        r_raw = section.raster(raw=True, oriented=False)
-        r_chan = section.raster(section.channels[0], oriented=False)
+        r_um = section.raster(um_per_px=spacing_um * 2.0)
+        r_chan = section.raster(section.channels[0], long_edge=max(section.file_size))
         assert max(r_small.array.shape[:2]) == 40
-        assert r_um.spacing[0] * 1000.0 == pytest.approx(frame.spacing_um * 2.0, rel=0.02)
-        assert r_raw.array.shape[:2] == (section.file_size[1], section.file_size[0])
-        assert r_chan.array.shape[:2] == r_raw.array.shape[:2]
+        assert r_um.spacing[0] * 1000.0 == pytest.approx(spacing_um * 2.0, rel=0.02)
+        assert sorted(r_chan.array.shape[:2]) == sorted(section.file_size)
         corners = np.array([[0.0, 0.0], [10.0, 5.0], [3.0, 30.0]])
-        for held in (r_small, r_um, r_raw, r_chan):
+        for held in (r_small, r_um, r_chan):
             there = section.transform_points(corners, src=held, dst="fixed")
             assert np.allclose(
                 section.transform_points(there, src="fixed", dst=held), corners, atol=1e-9
@@ -250,7 +225,7 @@ def test_raster_frames_and_fit_frame_maps() -> None:
         assert np.allclose(
             section.transform_points(corners, src="fixed", dst="file"),
             section.transform_points(
-                section.transform_points(corners, src="fixed", dst=r_raw), src=r_raw, dst="file"
+                section.transform_points(corners, src="fixed", dst=r_chan), src=r_chan, dst="file"
             ),
             atol=1e-9,
         )

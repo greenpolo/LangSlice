@@ -20,6 +20,8 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
+from langslice.job.folder.events import Event
+
 JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
 _BINARY = getattr(os, "O_BINARY", 0)
@@ -35,10 +37,7 @@ EVENTS_FILE = "events.jsonl"
 LAUNCHES_DIR = "launches"
 TRACE_DIR = "trace"
 ENV_DIR = "env"
-LAYERS_DIR = "layers"
-SPEND_FILE = "spend.json"
 DEFORMABLE_DIR = "deformable"
-IMAGES_DIR = "images"
 SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
@@ -247,10 +246,6 @@ class JobLayout:
         return self.logs_dir / LAUNCHES_DIR
 
     @property
-    def spend_file(self) -> Path:
-        return self.exports_dir / SPEND_FILE
-
-    @property
     def trace_dir(self) -> Path:
         return self.folder / TRACE_DIR
 
@@ -258,11 +253,6 @@ class JobLayout:
     def review_file(self) -> Path:
         """Return the review comments' file, ``review.json`` in the job folder."""
         return self.folder / REVIEW_FILE
-
-    @property
-    def layers_dir(self) -> Path:
-        """The folder of the layers a script leaves (:mod:`langslice.job.layer_store`)."""
-        return self.folder / LAYERS_DIR
 
     def _listed(self) -> list[str]:
         """The section names ``job.json`` lists (a project's brain), empty when it lists none."""
@@ -298,10 +288,6 @@ class JobLayout:
         """Where a section's applied deformation records live (one per key)."""
         return self.section_dir(section_id) / DEFORMABLE_DIR
 
-    def images_dir(self, section_id: str) -> Path:
-        """Where a section's made images live (``<name>.png``; never deleted)."""
-        return self.section_dir(section_id) / IMAGES_DIR
-
     def section_views_dir(self, section_id: str) -> Path:
         return self.section_dir(section_id) / SECTION_VIEWS_DIR
 
@@ -328,12 +314,13 @@ class JobLayout:
         ):
             folder.mkdir(parents=True, exist_ok=True)
 
-    def log_event(self, kind: str, **fields: Any) -> None:
-        """Append one line to ``logs/events.jsonl``; a failure is not fatal."""
+    def log(self, event: Event) -> None:
+        """Append *event*, stamped with the time now, as one line of ``logs/events.jsonl``; a
+        failure is not fatal."""
+        at = datetime.now(UTC).isoformat(timespec="seconds")
+        line = (event.model_copy(update={"at": at}).model_dump_json() + "\n").encode("utf-8")
         try:
             self.logs_dir.mkdir(parents=True, exist_ok=True)
-            record = {"kind": kind, **fields, "at": datetime.now(UTC).isoformat(timespec="seconds")}
-            line = (json.dumps(record, default=str) + "\n").encode("utf-8")
             events = self.logs_dir / EVENTS_FILE
             with FileLock(str(events) + ".lock", timeout=30):
                 descriptor = os.open(events, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _BINARY)

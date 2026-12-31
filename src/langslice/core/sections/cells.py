@@ -6,15 +6,25 @@ import csv
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Literal, cast
 
 import numpy as np
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    field_validator,
+)
 
 from langslice.core.geometry.image import Image
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from langslice.core.workspace import Workspace
 
 Units = Literal["px", "um"]
@@ -27,19 +37,6 @@ COORDINATE_COLUMNS: tuple[tuple[str, str, Units], ...] = (
     ("x_centroid", "y_centroid", "um"),
     ("center_x", "center_y", "um"),
     ("px_x", "px_y", "px"),
-)
-ENTRY_KEYS = (
-    "channel",
-    "marker",
-    "files",
-    "folder",
-    "table",
-    "section_column",
-    "sections",
-    "columns",
-    "units",
-    "pixel_size_um",
-    "transform",
 )
 NAME_SEPARATORS = re.compile(r"[_\-. ]+")
 
@@ -64,39 +61,104 @@ class CellDensity:
 DENSITY = CellDensity()
 
 
-@dataclass(frozen=True)
-class CellChannel:
-    """One channel of cells, as ``inputs.cells`` names it.
+Matrix = tuple[tuple[float, float, float], ...]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
-    ``name`` is how an image made from cells names the channel; ``marker``
-    what it marks, in the host's words. The cells come from one of ``files``
-    (section filename -> its file), ``folder`` (files matched to sections by
-    name) or ``table`` (one table of every section's cells), whose
-    ``section_column`` names each row's section and ``sections`` maps a
-    section filename to its value there (a section missing is matched by its
-    filename's stem). ``columns`` are the coordinate columns ``(x, y)`` (None:
-    the first pair of :data:`COORDINATE_COLUMNS` the table has), in ``units``
-    ``px`` or ``um`` (None: the columns' own), measured on an image of
-    ``pixel_size_um`` micrometres per pixel (None: the section file's own
-    pixels). ``transform`` is a 3x3 affine (rows of ``[x, y, 1]``) or a file
-    holding one.
+
+def _rows(value: object, where: str) -> Matrix:
+    try:
+        rows = np.asarray(value, dtype=np.float64)
+    except (TypeError, ValueError):
+        raise ValueError(f"{where} is a 2x3 or 3x3 matrix, or a file holding one") from None
+    if rows.shape == (2, 3):
+        rows = np.vstack([rows, [0.0, 0.0, 1.0]])
+    if rows.shape != (3, 3) or not np.all(np.isfinite(rows)):
+        raise ValueError(f"{where} is a 2x3 or 3x3 matrix, or a file holding one")
+    return tuple((float(row[0]), float(row[1]), float(row[2])) for row in rows)
+
+
+class _Cells(BaseModel):
+    """What every cell channel says, as ``inputs.cells`` names it.
+
+    ``name`` (``channel`` in the entry) is how an image made from cells names the channel;
+    ``marker`` what it marks, in the host's words. ``columns`` are the coordinate columns
+    ``(x, y)`` (None: the first pair of :data:`COORDINATE_COLUMNS` the table has), in ``units``
+    ``px`` or ``um`` (None: the columns' own), measured on an image of ``pixel_size_um``
+    micrometres per pixel (None: the section file's own pixels). ``transform`` is a 3x3 affine
+    (rows of ``[x, y, 1]``) or a file holding one.
     """
 
-    name: str
-    marker: str | None = None
-    files: Mapping[str, str] = field(default_factory=dict[str, str])
-    folder: str | None = None
-    table: str | None = None
-    section_column: str | None = None
-    sections: Mapping[str, str] = field(default_factory=dict[str, str])
-    columns: tuple[str, str] | None = None
+    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
+
+    name: Text = Field(alias="channel")
+    marker: Text | None = None
+    columns: tuple[Text, Text] | None = None
     units: Units | None = None
-    pixel_size_um: float | None = None
-    transform: Matrix | str | None = None
+    pixel_size_um: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
+    transform: Matrix | Text | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _named(cls, name: str) -> str:
+        if not CHANNEL_PATTERN.match(name):
+            raise ValueError("is 1-26 letters, digits, '_' or '-', starting with a letter or digit")
+        return name
+
+    @field_validator("transform", mode="before")
+    @classmethod
+    def _matrix(cls, value: object) -> object:
+        return value if value is None or isinstance(value, str) else _rows(value, "transform")
 
     def words(self) -> str:
         """The channel as a reply names it: its name and marker."""
         return f"{self.name} ({self.marker})" if self.marker else self.name
+
+
+class FilesCells(_Cells):
+    """Cells from one file per section: ``files`` maps a section filename to its file."""
+
+    files: dict[str, Text]
+
+
+class FolderCells(_Cells):
+    """Cells from the files of ``folder``, matched to sections by name."""
+
+    folder: Text
+
+
+class TableCells(_Cells):
+    """Cells from one table of every section's cells: ``section_column`` names each row's
+    section and ``sections`` maps a section filename to its value there (a section missing is
+    matched by its filename's stem); without ``section_column`` the table is every section's."""
+
+    table: Text
+    section_column: Text | None = None
+    sections: dict[str, Text] = Field(default_factory=dict[str, Text])
+
+
+CellChannel = FilesCells | FolderCells | TableCells
+SOURCES: dict[str, type[FilesCells] | type[FolderCells] | type[TableCells]] = {
+    "files": FilesCells,
+    "folder": FolderCells,
+    "table": TableCells,
+}
+
+
+def _channel(value: object, index: int) -> CellChannel:
+    where = f"inputs.cells[{index}]"
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{where} is an object with at least channel and its files")
+    entry = {str(key): held for key, held in cast("Mapping[object, object]", value).items()}
+    given = [key for key in SOURCES if entry.get(key)]
+    if len(given) != 1:
+        raise ValueError(f"{where} names its cells by one of files, folder or table")
+    entry = {key: held for key, held in entry.items() if held is not None and held != {}}
+    try:
+        return SOURCES[given[0]].model_validate(entry)
+    except ValidationError as exc:
+        problem = exc.errors()[0]
+        place = ".".join(str(part) for part in problem["loc"])
+        raise ValueError(f"{where}.{place}: {problem['msg']}") from None
 
 
 @dataclass(frozen=True)
@@ -117,101 +179,6 @@ class SectionCells:
     def count(self) -> int:
         """How many cells the section holds."""
         return len(self.xy_px)
-
-
-def _text(value: object, where: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{where} is a non-empty string")
-    return value.strip()
-
-
-def _mapping(value: object, where: str) -> dict[str, str]:
-    if value is None:
-        return {}
-    if not isinstance(value, Mapping):
-        raise ValueError(f"{where} maps section filenames to strings")
-    held = cast("Mapping[object, object]", value)
-    return {str(key): _text(item, f"{where}[{key!r}]") for key, item in held.items()}
-
-
-Matrix = tuple[tuple[float, float, float], ...]
-
-
-def _matrix(value: object, where: str) -> Matrix | str | None:
-    if value is None or isinstance(value, str):
-        return value
-    return _rows(value, where)
-
-
-def _rows(value: object, where: str) -> Matrix:
-    try:
-        rows = np.asarray(value, dtype=np.float64)
-    except (TypeError, ValueError):
-        raise ValueError(f"{where} is a 2x3 or 3x3 matrix, or a file holding one") from None
-    if rows.shape == (2, 3):
-        rows = np.vstack([rows, [0.0, 0.0, 1.0]])
-    if rows.shape != (3, 3) or not np.all(np.isfinite(rows)):
-        raise ValueError(f"{where} is a 2x3 or 3x3 matrix, or a file holding one")
-    return tuple((float(row[0]), float(row[1]), float(row[2])) for row in rows)
-
-
-def _channel(value: object, index: int) -> CellChannel:
-    where = f"inputs.cells[{index}]"
-    if not isinstance(value, Mapping):
-        raise ValueError(f"{where} is an object with at least channel and its files")
-    entry = cast("Mapping[str, object]", value)
-    strange = sorted(str(key) for key in entry if key not in ENTRY_KEYS)
-    if strange:
-        raise ValueError(f"{where} has unknown key(s) {strange}; its keys: {list(ENTRY_KEYS)}")
-    name = _text(entry.get("channel"), f"{where}.channel")
-    if not CHANNEL_PATTERN.match(name):
-        raise ValueError(
-            f"{where}.channel {name!r} is 1-26 letters, digits, '_' or '-', starting with a "
-            "letter or digit"
-        )
-    files = _mapping(entry.get("files"), f"{where}.files")
-    folder = entry.get("folder")
-    table = entry.get("table")
-    given = [key for key, held in (("files", files), ("folder", folder), ("table", table)) if held]
-    if len(given) != 1:
-        raise ValueError(f"{where} names its cells by one of files, folder or table")
-    section_column = entry.get("section_column")
-    if section_column is not None and table is None:
-        raise ValueError(f"{where}.section_column applies to a table")
-    columns = entry.get("columns")
-    pair: tuple[str, str] | None = None
-    if columns is not None:
-        listed = cast("Sequence[object]", columns) if isinstance(columns, list | tuple) else ()
-        if len(listed) != 2:
-            raise ValueError(f"{where}.columns is [x column, y column]")
-        pair = (_text(listed[0], f"{where}.columns"), _text(listed[1], f"{where}.columns"))
-    units = entry.get("units")
-    if units not in (None, "px", "um"):
-        raise ValueError(f'{where}.units is "px" or "um"')
-    pixel = entry.get("pixel_size_um")
-    pixel_um: float | None = None
-    if pixel is not None:
-        if isinstance(pixel, bool) or not isinstance(pixel, int | float):
-            raise ValueError(f"{where}.pixel_size_um is a number of micrometres")
-        pixel_um = float(pixel)
-        if not math.isfinite(pixel_um) or pixel_um <= 0:
-            raise ValueError(f"{where}.pixel_size_um is above 0")
-    marker = entry.get("marker")
-    return CellChannel(
-        name=name,
-        marker=None if marker is None else _text(marker, f"{where}.marker"),
-        files=files,
-        folder=None if folder is None else _text(folder, f"{where}.folder"),
-        table=None if table is None else _text(table, f"{where}.table"),
-        section_column=None
-        if section_column is None
-        else _text(section_column, f"{where}.section_column"),
-        sections=_mapping(entry.get("sections"), f"{where}.sections"),
-        columns=pair,
-        units=cast("Units | None", units),
-        pixel_size_um=pixel_um,
-        transform=_matrix(entry.get("transform"), f"{where}.transform"),
-    )
 
 
 def cell_channels(value: object) -> tuple[CellChannel, ...]:
@@ -273,7 +240,7 @@ def _resolve(folder: str, path: str) -> Path:
     return given if given.is_absolute() else Path(folder) / given
 
 
-def _read_table(path: Path) -> Any:
+def _read_table(path: Path) -> pd.DataFrame:
     import pandas as pd
 
     name = path.name.lower()
@@ -283,7 +250,7 @@ def _read_table(path: Path) -> Any:
     return pd.read_csv(path, sep=separator)
 
 
-def _table(ws: Workspace, path: Path) -> Any:
+def _table(ws: Workspace, path: Path) -> pd.DataFrame:
     stamp = path.stat()
     key = (str(path), stamp.st_mtime_ns, stamp.st_size)
     held = ws.cell_cache.get(key)
@@ -390,12 +357,13 @@ def channel_files(
 ) -> dict[str, Path]:
     """Each section's file of *channel* (a table for the stack maps every section to it)."""
     folder = ws.image_folder
-    if channel.files:
-        return {sid: _resolve(folder, path) for sid, path in channel.files.items()}
-    if channel.table is not None:
-        path = _resolve(folder, channel.table)
-        return {sid: path for sid in section_ids}
-    where = _resolve(folder, channel.folder or ".")
+    match channel:
+        case FilesCells(files=files):
+            return {sid: _resolve(folder, path) for sid, path in files.items()}
+        case TableCells(table=table):
+            return dict.fromkeys(section_ids, _resolve(folder, table))
+        case FolderCells(folder=named):
+            where = _resolve(folder, named)
     names = sorted(
         entry.name
         for entry in where.iterdir()
@@ -404,21 +372,21 @@ def channel_files(
     return {sid: where / name for sid, name in match_files(names, section_ids).items()}
 
 
-def _section_rows(channel: CellChannel, table: Any, section_id: str) -> Any:
-    column = channel.section_column
-    if channel.table is None or column is None:
+def _section_rows(channel: CellChannel, table: pd.DataFrame, section_id: str) -> pd.DataFrame:
+    if not isinstance(channel, TableCells) or channel.section_column is None:
         return table
+    column = channel.section_column
     if column not in table.columns:
         raise ValueError(f"the table has no column {column!r}")
     wanted = channel.sections.get(section_id)
     values = table[column].astype(str)
     if wanted is not None:
-        return table[values == wanted]
+        return table.loc[values == wanted]
     stems = sorted(set(values))
     matched = match_files(stems, [section_id])
     if section_id not in matched:
         return table.iloc[0:0]
-    return table[values == matched[section_id]]
+    return table.loc[values == matched[section_id]]
 
 
 def section_cells(
@@ -542,6 +510,9 @@ __all__ = [
     "cell_density",
     "CellChannel",
     "CellDensity",
+    "FilesCells",
+    "FolderCells",
+    "TableCells",
     "SectionCells",
     "cell_channels",
     "cell_plane",

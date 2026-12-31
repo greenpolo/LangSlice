@@ -6,13 +6,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.geometry.coordinate_space import CoordinateSpace
 from langslice.core.refusal import RefusedError
 from tests.allen_slab import AllenSlab
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
-SECTION_FRAMES = ("file", "working", "oriented", "fixed")
+SECTION_FRAMES = ("file", "fixed")
 
 
 def _fit_points(width: int, height: int) -> np.ndarray:
@@ -26,11 +25,9 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
         fit = _fit_points(width, height)
         for frame in SECTION_FRAMES:
             there = section.transform_points(fit, src="fixed", dst=frame)
-            back = section.transform_points(
-                there, src=CoordinateSpace(frame), dst=CoordinateSpace.FIXED
-            )
+            back = section.transform_points(there, src=frame, dst="fixed")
             assert np.allclose(back, fit, atol=1e-9), frame
-        raster = section.raster(long_edge=64, oriented=False)
+        raster = section.raster(long_edge=64)
         on_raster = section.transform_points(fit, src="fixed", dst=raster)
         to_px = 1.0 / section.spacing_mm
         from_fit = np.linalg.inv(np.diag([to_px, to_px, 1.0]) @ raster.affine)
@@ -129,12 +126,8 @@ def test_flipped_and_turned_sections_carry_points_between_their_frames_by_hand()
         fit = np.array([[0.0, 0.0], [10.0, 0.0], [0.0, 20.0]])
         flipped = job.section("s0.png")
         width, height = flipped.fixed_size
-        for frame in ("file", "working"):
-            carried = flipped.transform_points(fit, src="fixed", dst=frame)
-            assert np.allclose(
-                carried, [[width - 1.0, 0.0], [width - 11.0, 0.0], [width - 1.0, 20.0]]
-            )
-        assert np.allclose(flipped.transform_points(fit, src="fixed", dst="oriented"), fit)
+        carried = flipped.transform_points(fit, src="fixed", dst="file")
+        assert np.allclose(carried, [[width - 1.0, 0.0], [width - 11.0, 0.0], [width - 1.0, 20.0]])
         turned = job.section("s1.png")
         turned_width, turned_height = turned.fixed_size
         assert (turned_width, turned_height) == (height, width)

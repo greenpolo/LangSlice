@@ -20,16 +20,15 @@ Where everything is:
   registrations it makes: a transform, a deformation or a position of your own,
   not written), ``job.write`` (registrations written as one write) and
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
-  tools, grouped, each a method with the agent tool's
-  name and arguments (``help(job.look)``). The handle's own methods:
-  ``add_layer`` (marks of your own on the pictures), ``close``,
-  ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign, DMC-BrainMap, the
+  tools, each a method with the agent tool's name and arguments
+  (``help(job.look)``), answering a typed reply. The handle's own methods:
+  ``close``, ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign, DMC-BrainMap, the
   maps, ``registration.json``).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
   open a job, or make one from a folder of sections.
 - the types these give back (``langslice.Section``, ``langslice.Registration``,
-  ``langslice.Layer`` ...), the helpers a script takes from the library
-  (``langslice.region_mask``, ``langslice.damage_mask``, ``langslice.gpu_turn``,
+  ``langslice.Picture`` ...), the helpers a script takes from the library
+  (``langslice.damage_mask``, ``langslice.pieces``, ``langslice.gpu_turn``,
   ``langslice.map_folds``, ``langslice.retried_on_oom`` ...) and the refusal a call raises
   (``langslice.RefusedError``).
 - The job folder's ``AGENTS.md``: its files (``stack.json`` and each
@@ -94,37 +93,29 @@ LIBRARY: dict[str, str] = {
     "CompositeTransform": "langslice.core.geometry.transforms",
     "DisplacementField": "langslice.core.geometry.transforms",
     "ENGINE_FAILURES": "langslice.core.failures",
-    "EdgeChannel": "langslice.engines.stain",
     "ElastixAffineRegistration": "langslice.engines",
     "ElastixBSplineRegistration": "langslice.engines",
     "FireantsSyNRegistration": "langslice.engines",
     "Image": "langslice.core.geometry.image",
-    "Layer": "langslice.core.pictures.section_layers",
     "Picture": "langslice.job.picture",
     "Registration": "langslice.job.registration",
     "RefusedError": "langslice.core.refusal",
     "RegionSet": "langslice.core.atlas.regions",
-    "RegistrationInputs": "langslice.core.geometry.registration",
     "RegistrationResult": "langslice.core.geometry.registration",
-    "ResampleToSpacing": "langslice.engines.stain",
     "Section": "langslice.job.section",
     "SlicePlane": "langslice.core.atlas.planes",
     "WriteResult": "langslice.job.writes",
+    "damage_margin_um": "langslice.job.masks",
     "damage_mask": "langslice.job.masks",
-    "damage_zone": "langslice.job.masks",
     "dilate": "langslice.job.masks",
-    "flag_words": "langslice.core.stack.record_store",
+    "flag_words": "langslice.core.stack.deformation",
     "gpu_turn": "langslice.runtime.slots",
     "map_folds": "langslice.core.stack.deformable_record",
-    "mask_on": "langslice.job.masks",
     "pieces": "langslice.job.masks",
     "pieces_deformation": "langslice.job.masks",
-    "region_mask": "langslice.job.masks",
     "register": "langslice.engines",
-    "matched_fraction": "langslice.engines",
     "resample": "langslice.core.geometry.transforms",
     "retried_on_oom": "langslice.runtime.slots",
-    "taper": "langslice.job.masks",
 }
 """The names ``langslice.<name>`` loads on first use, each with its module."""
 

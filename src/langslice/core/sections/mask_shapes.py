@@ -1,4 +1,4 @@
-"""Masks drawn from shapes: polygons, brush strokes, growing and shrinking, and hatching.
+"""Masks grown or shrunk by a disk, and hatched onto a picture.
 
 Everything here is on one pixel grid and knows nothing of sections or atlases:
 the caller carries points onto the grid first and turns micrometres into pixels.

@@ -1,364 +1,225 @@
-"""The ``look`` tool, and the pictures change tools show of what they wrote."""
+"""The ``look`` tool, and the overlays change tools show of what they wrote."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from PIL import Image
+from pydantic import TypeAdapter, ValidationError
 
 from langslice.core.failures import IMAGE_FAILURES
+from langslice.core.jsonable import JsonValue
 from langslice.core.pictures import look as looks
-from langslice.core.pictures import sheet as sheets
-from langslice.core.pictures.options import Look, available_atlas_channels
 from langslice.core.pictures.picture import Picture
-from langslice.core.pictures.section_layers import known_names
-from langslice.core.pictures.sizes import AUTO_RESOLUTION, MIN_RESOLUTION, clamp_resolution
+from langslice.core.pictures.requests import (
+    OverlayRequest,
+    PictureRequest,
+    PlanesRequest,
+    box_window,
+    refused,
+)
 from langslice.core.refusal import RefusedError
-from langslice.job.refusal import named_sections
-from langslice.job.views import view_number
+from langslice.core.stack.stack import named_sections
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
-    from langslice.job.run import Run
 
 LOOK_TOOL = "look"
-SHEET_MODE = "sheet"
-UNDER_MODES = ("section", "overlay")
+Shown = TypeVar("Shown")
+LookMode = Literal["section", "atlas", "overlay", "planes"]
+REQUESTS: TypeAdapter[PictureRequest] = TypeAdapter(PictureRequest)
+MODE_FIELDS: dict[str, frozenset[str]] = {
+    "section": frozenset({"images", "zoom"}),
+    "overlay": frozenset(
+        {"images", "atlas_layers", "atlas_opacity", "warp", "depth", "zoom", "region"}
+    ),
+    "atlas": frozenset({"positions_mm", "atlas_layers", "depth", "cutting_angles", "zoom"}),
+    "planes": frozenset({"positions_mm", "cutting_angles"}),
+}
+"""The arguments each mode takes besides ``sections`` and ``resolution``."""
+
+
+@dataclass(frozen=True)
+class ShownPicture:
+    """A saved picture a reply lists: its number and caption."""
+
+    number: int
+    caption: str
+
+
+@dataclass(frozen=True)
+class NotShown:
+    """A picture left out of a reply: what it shows and how to get it."""
+
+    mode: str
+    sections: tuple[str, ...]
+    position_mm: float | None
+    caption: str
+    how: str
 
 
 @dataclass(frozen=True)
 class Looked:
     """What a call showed: the pictures, their entries, the rest and the failures."""
 
-    pictures: list[Image.Image] = field(default_factory=list)
-    entries: list[dict[str, Any]] = field(default_factory=list)
-    not_shown: list[dict[str, Any]] = field(default_factory=list)
-    failed: list[dict[str, Any]] = field(default_factory=list)
-    layers: list[dict[str, Any]] = field(default_factory=list)
-    sheets: list[dict[str, Any]] = field(default_factory=list)
+    pictures: list[Image.Image] = field(default_factory=list[Image.Image])
+    entries: list[ShownPicture] = field(default_factory=list[ShownPicture])
+    not_shown: list[NotShown] = field(default_factory=list[NotShown])
+    failed: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
 
 
 def save_pictures(
-    job: Job,
-    workspace: Workspace,
-    tool: str,
-    drawn: Sequence[Picture],
-    arguments: dict[str, Any],
-    *,
-    tiles: bool = False,
-) -> list[dict[str, Any]]:
-    """Save *drawn* through the job's picture store; ``[{"id", "caption"}]``."""
-    if not drawn:
-        return []
-    placed = any(picture.placed for picture in drawn)
-    names = job.views.save(
-        tool=tool,
-        pictures=list(drawn),
-        arguments=arguments,
-        atlas=workspace.atlas if placed else None,
-        tiles=tiles,
-    )
-    return [
-        {"id": view_number(name), "caption": picture.caption}
-        for name, picture in zip(names, drawn, strict=True)
-    ]
+    job: Job, tool: str, drawn: Sequence[Picture], arguments: Mapping[str, JsonValue]
+) -> list[ShownPicture]:
+    """Save *drawn* through the job's picture store, in order."""
+    saved = job.views.write(tool=tool, pictures=list(drawn), arguments=dict(arguments))
+    return [ShownPicture(picture.number or 0, picture.caption) for picture in saved]
 
 
-def split_shown(job: Job, drawn: Sequence[Any]) -> tuple[list[Any], list[Any]]:
+def split_shown(job: Job, drawn: Sequence[Shown]) -> tuple[list[Shown], list[Shown]]:
     """The pictures a reply shows and the rest: all, or the first ``Job.picture_cap``."""
-    cap = job.picture_cap
-    if cap is None:
-        return list(drawn), []
+    cap = len(drawn) if job.picture_cap is None else job.picture_cap
     return list(drawn[:cap]), list(drawn[cap:])
 
 
-def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list[dict[str, Any]]:
+def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list[NotShown]:
     """The pictures left out of a reply, each with the arguments that get it."""
-    out: list[dict[str, Any]] = []
+    out: list[NotShown] = []
     for picture in pictures:
-        args = (picture.recipe or {}).get("args") or {}
-        sections = list(picture.sections) or list(args.get("sections") or [])
-        positions = [float(v) for v in args.get("positions_mm") or []]
-        ask = {
-            "mode": mode,
-            **({"sections": sections} if sections else {}),
-            **({"positions_mm": positions} if positions else {}),
-        }
-        words = ", ".join(f"{key}={value!r}" for key, value in ask.items())
-        out.append(
-            {
-                "mode": mode,
-                "sections": sections,
-                "positions_mm": positions,
-                "caption": picture.caption,
-                "how": f"{verb} with {words}"
-                if verb
-                else f"call again with {words} (the other arguments as before)",
-            }
+        held = picture.noted.get("position_mm")
+        position = float(held) if isinstance(held, (int, float)) else None
+        ask = f"mode={mode!r}"
+        if picture.sections:
+            ask += f", sections={list(picture.sections)!r}"
+        elif position is not None:
+            ask += f", positions_mm=[{position}]"
+        how = (
+            f"{verb} with {ask}"
+            if verb
+            else f"call again with {ask} (the other arguments as before)"
         )
+        out.append(NotShown(mode, picture.sections, position, picture.caption, how))
     return out
 
 
-def requested_edge(run: Run, resolution: float | None) -> tuple[int | None, str]:
-    """``(edge, note)``: the long edge a tool's ``resolution`` asks for, clamped to what the model
-    takes (None: the run's default), and the note when clamped; refused if not a number."""
-    if not resolution or run.level != AUTO_RESOLUTION:
-        return None, ""
+def look_requests(
+    job: Job, mode: LookMode, sections: Sequence[str], fields: Mapping[str, Any]
+) -> list[PictureRequest]:
+    """One request per picture of a ``look`` call: per section (``section``, ``overlay``, an
+    ``atlas`` of named sections), per position (``atlas`` without sections), or one (``planes``).
+    *fields* are the call's other arguments given; one *mode* does not take is refused."""
+    stray = sorted(set(fields) - MODE_FIELDS[mode] - {"zoom", "region", "long_edge"})
+    if stray:
+        raise RefusedError(
+            f"mode {mode!r} takes {', '.join(sorted(MODE_FIELDS[mode]))}; not "
+            f"{', '.join(stray)}. Nothing was drawn."
+        )
+    state = job.state
+    records = named_sections(state, sections, unique=False)
+    drawn = {key: value for key, value in fields.items() if key not in ("zoom", "region")}
+    rows: list[dict[str, Any]]
+    if mode == "atlas" and records:
+        if "positions_mm" in drawn or "cutting_angles" in drawn:
+            raise RefusedError(
+                "Name sections or give positions_mm and cutting_angles, not both: a section's "
+                "atlas picture is at its own plane. Nothing was drawn."
+            )
+        rows = [{**drawn, "section": r.id, "position_mm": r.position_mm} for r in records]
+    elif mode == "atlas":
+        positions = drawn.pop("positions_mm", ())
+        if not positions:
+            raise RefusedError("atlas mode needs positions_mm or sections; nothing was drawn.")
+        rows = [{**drawn, "position_mm": mm} for mm in positions]
+    elif mode == "planes":
+        if len(records) != 1:
+            raise RefusedError("planes mode draws one section; name one.")
+        rows = [{**drawn, "section": records[0].id}]
+    else:
+        rows = [{**drawn, "section": record.id} for record in records or state.slices]
     try:
-        return clamp_resolution(resolution, run.max_view_edge)
-    except (TypeError, ValueError):
-        raise RefusedError("resolution is a whole number of pixels.") from None
+        return [REQUESTS.validate_python({**row, "kind": mode}) for row in rows]
+    except ValidationError as error:
+        raise refused(error) from None
+
+
+def _zoomed(
+    job: Job,
+    workspace: Workspace,
+    requests: Sequence[PictureRequest],
+    zoom: Sequence[float],
+    region: str,
+) -> Picture:
+    """The one picture of *requests* zoomed to *zoom* (pixels of its unzoomed picture) or to
+    *region*'s extent on an overlay."""
+    if len(requests) != 1 or isinstance(requests[0], PlanesRequest):
+        raise RefusedError(
+            "zoom and region draw part of one section's or one position's picture: name one "
+            "section (one position for atlas mode). Nothing was drawn."
+        )
+    request = requests[0]
+    state, store = job.state, job.deformations
+    if region:
+        if zoom or not isinstance(request, OverlayRequest):
+            raise RefusedError("region zooms on one overlay; give it without zoom.")
+        zoomed, base = looks.region_window(workspace, state, request, region, store=store)
+        return looks.look(workspace, state, zoomed, store=store, base=base)
+    base = looks.content_size(workspace, state, request, store=store)
+    window = box_window([float(value) for value in zoom], base)
+    try:
+        zoomed = REQUESTS.validate_python({**request.model_dump(), "zoom": window})
+    except ValidationError as error:
+        raise refused(error) from None
+    return looks.look(workspace, state, zoomed, store=store, base=base)
 
 
 def look_pictures(
     job: Job,
     workspace: Workspace,
-    request: Look,
+    requests: Sequence[PictureRequest],
+    arguments: Mapping[str, JsonValue],
     *,
-    sheet_edge: int | None = None,
+    zoom: Sequence[float] = (),
+    region: str = "",
 ) -> Looked:
-    """Check *request* (sections by any name the stack knows) and draw, save and list its pictures.
-
-    ``layers`` (``"all"``: every one) draws the layers scripts left on the sections, in mode
-    ``section`` or ``overlay``. *sheet_edge* shows the pictures tiled into sheets of at most
-    that long edge, every picture saved and numbered as usual. Refused: a bad argument, no such
-    section, picture or layer, a stale picture, a section that cannot be drawn.
-    """
-    state = job.state
-    refs = _strings(request.sections, "sections")
-    ids = [record.id for record in named_sections(state, refs, unique=False)]
-    try:
-        positions = tuple(float(v) for v in _strings(request.positions_mm, "positions_mm"))
-    except (TypeError, ValueError):
-        raise RefusedError(message="positions_mm must be numbers.") from None
-    atlas_layers = request.atlas_layers
-    if atlas_layers is not None:
-        atlas_layers = tuple(str(v) for v in _strings(atlas_layers, "atlas_layers"))
-    opacity = request.atlas_opacity
-    if opacity is not None and not 0.0 <= float(opacity) <= 1.0:
-        raise RefusedError(message="atlas_opacity is between 0 and 1.")
-    named = tuple(str(v) for v in _strings(request.layers, "layers"))
-    if named:
-        _check_layers(job, workspace, request.mode, ids, named)
-    depth = request.depth
-    if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
-        raise RefusedError(message="depth is a whole number, 0 or more.")
-    request = replace(
-        request,
-        mode=str(request.mode),
-        sections=tuple(ids),
-        positions_mm=positions,
-        images=tuple(str(c) for c in _strings(request.images, "images")),
-        atlas_layers=atlas_layers,
-        atlas_opacity=None if opacity is None else float(opacity),
-        warp=str(request.warp or "applied"),
-        long_edge=max(int(request.long_edge), MIN_RESOLUTION) if request.long_edge else None,
-        layers=named,
-    )
-    drawn = looks.look(workspace, state, request, store=job.deformations)
-    arguments = request.args()
-    if sheet_edge:
-        return _sheet_reply(job, workspace, drawn, request.mode, arguments, int(sheet_edge))
+    """Draw, save and list the pictures of *requests* (one zoomed to *zoom* or *region*); at
+    most ``Job.picture_cap`` are shown, the rest ``not_shown``."""
+    if zoom or region:
+        drawn = [_zoomed(job, workspace, requests, zoom, region)]
+    else:
+        drawn = looks.look_all(workspace, job.state, requests, store=job.deformations)
     shown, rest = split_shown(job, drawn)
-    entries = save_pictures(job, workspace, LOOK_TOOL, shown, arguments)
     return Looked(
         pictures=[picture.image for picture in shown],
-        entries=entries,
-        not_shown=not_shown(rest, request.mode),
-        layers=_layer_notes(shown, entries),
-    )
-
-
-def _strings(value: Any, name: str) -> list[Any]:
-    if value is None:
-        return []
-    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
-        raise RefusedError(message=f"{name} must be a list.")
-    return list(value)
-
-
-def _check_layers(
-    job: Job, workspace: Workspace, mode: str, ids: Sequence[str], names: Sequence[str]
-) -> None:
-    if mode not in UNDER_MODES:
-        raise RefusedError(
-            message="layers are drawn on pictures of mode section or overlay.",
-        )
-    held = known_names(job.state, ids)
-    unknown = [name for name in names if name != "all" and name not in held]
-    if unknown:
-        atlas_names = available_atlas_channels(workspace)
-        meant = [name for name in unknown if name in atlas_names]
-        hint = (
-            f" {', '.join(meant)} is an atlas layer: draw it with "
-            f"atlas_layers=[{', '.join(repr(name) for name in meant)}]."
-            if meant
-            else ""
-        )
-        raise RefusedError(
-            unknown=unknown,
-            layers=held,
-            message=f"No drawn section has a layer named {', '.join(unknown)}; "
-            f"the layers: {', '.join(held) or 'none'}.{hint}",
-        )
-
-
-def _layer_notes(
-    shown: Sequence[Picture], entries: Sequence[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """The layers each shown picture drew or could not draw, with its number."""
-    return [
-        {"picture": entry["id"], "section": picture.sections[0] if picture.sections else "", **item}
-        for picture, entry in zip(shown, entries, strict=False)
-        for item in picture.facts.get("layers") or []
-    ]
-
-
-def _tile_label(picture: Picture) -> str:
-    what = ", ".join(picture.sections)
-    if not what and picture.facts.get("position_mm") is not None:
-        what = f"atlas at {float(picture.facts['position_mm']):.2f} mm"
-    return f"{what} ({picture.mode})" if what else str(picture.mode)
-
-
-def _sheet_reply(
-    job: Job,
-    workspace: Workspace,
-    drawn: list[Picture],
-    mode: str,
-    arguments: dict[str, Any],
-    long_edge: int,
-) -> Looked:
-    """Show the saved pictures tiled into sheets, each saved as a ``sheet`` picture."""
-    entries = save_pictures(job, workspace, LOOK_TOOL, drawn, arguments, tiles=True)
-    made: list[Picture] = []
-    parts: list[list[dict[str, Any]]] = []
-    for start in range(0, len(drawn), sheets.MAX_TILES):
-        part = list(
-            zip(
-                drawn[start : start + sheets.MAX_TILES],
-                entries[start : start + sheets.MAX_TILES],
-                strict=True,
-            )
-        )
-        numbers = ", ".join(str(entry["id"]) for _picture, entry in part)
-        sheet = sheets.tile(
-            [
-                sheets.Tile(picture.image, entry["id"], _tile_label(picture))
-                for picture, entry in part
-            ],
-            long_edge,
-            title=f"sheet of pictures {numbers}: each tile one picture, scaled down; "
-            "zoom a box on a tile to draw that picture's box",
-        )
-        caption = (
-            f"sheet of {len(part)} {mode} pictures, each scaled to "
-            f"{sheet.scale:.2f} of its size: "
-            + "; ".join(f"picture {entry['id']}: {picture.caption}" for picture, entry in part)
-        )
-        sections = tuple(dict.fromkeys(name for picture, _ in part for name in picture.sections))
-        made.append(
-            Picture(
-                sheet.image,
-                caption=caption,
-                sections=sections,
-                mode=SHEET_MODE,
-                recipe=sheets.recipe(sheet),
-            )
-        )
-        parts.append([entry for _picture, entry in part])
-    names = job.views.save(tool=LOOK_TOOL, pictures=made, arguments={**arguments, "sheet": True})
-    listed: list[dict[str, Any]] = []
-    for name, picture, tiled in zip(names, made, parts, strict=True):
-        number = view_number(name)
-        for entry in tiled:
-            entry["sheet"] = number
-        tiles = (picture.recipe or {}).get("tiles") or []
-        boxes = [{"picture": tile["picture"], "box": tile["box"]} for tile in tiles]
-        listed.append({"id": number, "caption": picture.caption, "tiles": boxes})
-    return Looked(
-        pictures=[picture.image for picture in made],
-        entries=entries,
-        layers=_layer_notes(drawn, entries),
-        sheets=listed,
+        entries=save_pictures(job, LOOK_TOOL, shown, arguments),
+        not_shown=not_shown(rest, str(arguments.get("mode") or "")),
     )
 
 
 def show_result(
-    job: Job,
-    workspace: Workspace,
-    tool: str,
-    mode: str,
-    sections: Sequence[str],
-    *,
-    positions_mm: Sequence[float] = (),
-    zooms: Mapping[str, Sequence[float]] | None = None,
-    highlight: Sequence[str] = (),
-    resolution: int | None = None,
-    images: Sequence[str] = (),
+    job: Job, workspace: Workspace, tool: str, sections: Sequence[str], *, resolution: int | None
 ) -> Looked:
-    """The pictures a change tool shows of what it wrote, drawn as ``look`` draws *mode*.
-
-    ``overlay`` (or ``section``): one per section, zoomed to its *zooms* window (fractions of
-    the unzoomed picture), the *highlight* regions' borders thick; ``positioning``: *sections*
-    and the atlas at *positions_mm*. *resolution* is each picture's long edge (None: the job's
-    level), *images* the section image drawn. At most ``Job.picture_cap`` are shown, the rest
-    ``not_shown``; a failure is ``failed``.
-    """
-    edge = max(int(resolution), MIN_RESOLUTION) if resolution else None
-    positions = tuple(float(v) for v in positions_mm)
-    requests = (
-        [("", Look(mode=mode, sections=tuple(sections), positions_mm=positions))]
-        if mode == "positioning"
-        else [
-            (
-                section,
-                Look(
-                    mode=mode,
-                    sections=(section,),
-                    zoom=tuple(float(v) for v in (zooms or {}).get(section) or ()),
-                    highlight=tuple(str(v) for v in highlight),
-                    long_edge=edge,
-                    images=tuple(str(v) for v in images),
-                ),
-            )
-            for section in sections
-        ]
-    )
+    """The overlays a change tool shows of the *sections* it wrote, at *resolution* (None: the
+    default size); at most ``Job.picture_cap`` shown, the rest ``not_shown``, failures
+    ``failed``."""
     drawn: list[Picture] = []
-    failed: list[dict[str, Any]] = []
-    for section, request in requests:
-        named = {"id": section} if section else {}
+    failed: list[dict[str, str]] = []
+    for section in sections:
+        request = OverlayRequest(section=section, long_edge=resolution)
         try:
-            drawn += looks.look(workspace, job.state, request, store=job.deformations)
+            drawn.append(looks.look(workspace, job.state, request, store=job.deformations))
         except RefusedError as refusal:
-            failed.append({**named, "message": str(refusal)})
+            failed.append({"id": section, "message": str(refusal)})
         except IMAGE_FAILURES as exc:
             message = f"{exc}; check the section file opens, then try again."
-            failed.append({**named, "message": message})
+            failed.append({"id": section, "message": message})
     shown, rest = split_shown(job, drawn)
-    arguments = {
-        "mode": mode,
-        "sections": list(sections),
-        **({"positions_mm": list(positions)} if positions else {}),
-    }
+    arguments: dict[str, JsonValue] = {"mode": "overlay", "sections": list(sections)}
     return Looked(
         pictures=[picture.image for picture in shown],
-        entries=save_pictures(job, workspace, tool, shown, arguments),
-        not_shown=not_shown(rest, mode, verb=LOOK_TOOL),
+        entries=save_pictures(job, tool, shown, arguments),
+        not_shown=not_shown(rest, "overlay", verb=LOOK_TOOL),
         failed=failed,
     )
-
-
-__all__ = [
-    "LOOK_TOOL",
-    "SHEET_MODE",
-    "Looked",
-    "look_pictures",
-    "not_shown",
-    "save_pictures",
-    "show_result",
-]

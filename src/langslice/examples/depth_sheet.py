@@ -12,24 +12,29 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
+from numpy.typing import ArrayLike
 from PIL import Image, ImageDraw
 
 import langslice
 
+if TYPE_CHECKING:
+    from langslice.job.picture import Picture
+    from langslice.verbs.handle import JobHandle
+
 GAP_PX = 6
 
 
-def grey(values: Any) -> np.ndarray:
+def grey(values: ArrayLike) -> np.ndarray:
     """*values* stretched between their 1st and 99.7th percentiles to 0..255."""
     array = np.nan_to_num(np.asarray(values, dtype=np.float64))
     low, high = np.percentile(array, [1.0, 99.7])
     return (np.clip((array - low) / max(high - low, 1e-9), 0.0, 1.0) * 255).astype(np.uint8)
 
 
-def at_scale(values: Any, um_per_px: float, um: float, label: str) -> Image.Image:
+def at_scale(values: ArrayLike, um_per_px: float, um: float, label: str) -> Image.Image:
     """*values* (one pixel *um_per_px* micrometres) as a picture at *um* micrometres a pixel,
     *label* written in its corner."""
     picture = Image.fromarray(grey(values))
@@ -41,14 +46,14 @@ def at_scale(values: Any, um_per_px: float, um: float, label: str) -> Image.Imag
 
 
 def depth_sheet(
-    job: Any,
+    job: JobHandle,
     name: str,
     depths_mm: Sequence[float],
     *,
     angles: tuple[float, float] | None = None,
     image: str = "template",
     um: float = 20.0,
-) -> Any:
+) -> Picture:
     """Section *name* beside atlas image *image* at *depths_mm* (at *angles*, the section's
     own when None), one row, saved; the saved picture is returned."""
     section = job.section(name)

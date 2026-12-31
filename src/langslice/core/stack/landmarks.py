@@ -1,56 +1,118 @@
-"""A section's landmark pairs: points on the section matched to the atlas."""
+"""A section's landmark pairs as the stack stores them."""
 
 from __future__ import annotations
 
-from langslice.core.stack.part import Flag, Object, Part, Point, Whole
+import math
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Annotated
+
+from pydantic import AfterValidator, Discriminator, Tag
+
+from langslice.core.space import Plane
+from langslice.core.stack.part import Number, Part, Point, Whole, omitted
+
+if TYPE_CHECKING:
+    from langslice.core.stack.section import SectionRecord
+    from langslice.core.stack.stack import Stack
+    from langslice.core.stack.status import LandmarkCounts
 
 
-class Endpoint(Part):
-    """Hold one end of a landmark pair as it was placed.
+def _finite(value: float) -> float:
+    if not math.isfinite(value):
+        raise ValueError("a coordinate is a finite number")
+    return value
 
-    *canonical_xy* is the point in native atlas-plane pixels for the atlas end,
-    fractions of the oriented section for the section end. *picture* is the
-    number of the picture it was placed on, *pixel_xy* where on it in picture
-    pixels, *registration_context* the placement (atlas plane) that picture was
-    drawn under, and *geometry* the panel the point was read on.
-    """
 
-    canonical_xy: Point
+Finite = Annotated[Number, AfterValidator(_finite)]
+
+
+class PicturePoint(Part):
+    """Pixel *x*, *y* of saved picture *picture*, from its whole image's top-left."""
+
     picture: Whole
-    pixel_xy: Point
-    registration_context: Object
-    geometry: Object
+    x: Finite
+    y: Finite
+
+
+class FilePoint(Part):
+    """A section endpoint in the pixels of the section's image file."""
+
+    file_px: tuple[Finite, Finite]
+
+
+class AtlasPoint(Part):
+    """An atlas endpoint in atlas micrometres (the atlas's axis order); *off_plane_um* is how
+    far it lay off the section's plane when it was written."""
+
+    atlas_um: tuple[Finite, Finite, Finite]
+    off_plane_um: Number | None = omitted()
+
+
+def _kind(value: object) -> str | None:
+    """The key that names an endpoint's kind: ``picture``, ``file_px`` or ``atlas_um``."""
+    keys = type(value).model_fields if isinstance(value, Part) else value
+    if not isinstance(keys, Mapping):
+        return None
+    return next((key for key in ("picture", "file_px", "atlas_um") if key in keys), None)
+
+
+AtlasEnd = Annotated[
+    Annotated[PicturePoint, Tag("picture")] | Annotated[AtlasPoint, Tag("atlas_um")],
+    Discriminator(_kind),
+]
+SectionEnd = Annotated[
+    Annotated[PicturePoint, Tag("picture")] | Annotated[FilePoint, Tag("file_px")],
+    Discriminator(_kind),
+]
+
+
+class PairPlane(Part):
+    """The atlas plane a pair's atlas endpoint was placed on."""
+
+    atlas: str
+    plane: Plane
+    position_mm: Number
+    angles: tuple[Number, Number]
+
+    @classmethod
+    def of(cls, state: Stack, section: SectionRecord) -> PairPlane:
+        """*section*'s atlas plane now."""
+        return cls(
+            atlas=state.atlas,
+            plane=state.plane,
+            position_mm=section.position_mm,
+            angles=section.angles,
+        )
 
 
 class Pair(Part):
-    """Hold one landmark pair.
-
-    Parameters
-    ----------
-    id
-        The pair's id (``L1``, ``L2``, ...).
-    atlas, section
-        The endpoints as placed; ``atlas_native_xy`` and ``section_fraction_xy``
-        hold them in native atlas-plane pixels and as fractions of the oriented
-        section.
-    plane
-        The atlas plane the pair was placed against (atlas, plane, position,
-        angles).
-    stale
-        Whether that plane is not the section's now.
-    """
+    """One landmark pair: its endpoints as given, where they land (*atlas_native_xy* in the
+    plane's native pixels, *section_fraction_xy* in fractions of the unrotated image file)
+    and the *plane* it was placed against."""
 
     id: str
-    atlas: Endpoint
+    atlas: AtlasEnd
     atlas_native_xy: Point
-    section: Endpoint
+    section: SectionEnd
     section_fraction_xy: Point
-    plane: Object
-    stale: Flag
+    plane: PairPlane
 
 
 class Landmarks(Part):
-    """Hold a section's landmark pairs, in the order made, and the number the next pair takes."""
+    """A section's landmark pairs, in list order, and the number the next pair takes."""
 
     next_id: Whole = 1
     pairs: tuple[Pair, ...] = ()
+
+
+def stale(state: Stack, section: SectionRecord, pair: Pair) -> bool:
+    """Whether *pair* was placed against another atlas plane than *section*'s now."""
+    return pair.plane != PairPlane.of(state, section)
+
+
+def landmark_counts(state: Stack, section: SectionRecord) -> LandmarkCounts | None:
+    """``{"total", "stale"}`` of the section's pairs; None when it has none."""
+    pairs = section.pairs
+    if not pairs:
+        return None
+    return {"total": len(pairs), "stale": sum(stale(state, section, pair) for pair in pairs)}

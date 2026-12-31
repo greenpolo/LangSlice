@@ -1,5 +1,7 @@
-"""Slides are converted when images are added: each scene becomes a pyramidal OME-TIFF at full
-resolution with its pixel size, beside the project or job, and the original is never touched.
+"""Slides are converted when images are added: each scene becomes a pyramidal OME-TIFF with its
+pixel size, beside the project or job, and the original is never touched. A format read a window
+at a time keeps a working copy and reads its full resolution from the slide; the others keep a
+full copy.
 
 The slides here are written by the test (multi-scene OME-TIFF, an Aperio SVS); the readers of
 the other formats are checked on real files by ``tests/real/test_slide_files.py``.
@@ -16,7 +18,9 @@ import pytest
 import tifffile
 from PIL import Image
 
-from langslice.core.sections.reading import read_pixel_size_um
+from langslice.core.refusal import RefusedError
+from langslice.core.sections.native import read_original
+from langslice.core.sections.reading import read_pixel_size_um, read_working_pages
 from langslice.core.sections.slides import (
     Pyramid,
     is_slide,
@@ -24,14 +28,18 @@ from langslice.core.sections.slides import (
     open_slide,
     section_scenes,
     slide_scenes,
+    working_level,
     write_scene,
 )
 from langslice.job.converting import (
     CONVERTED_DIR,
     RECORD_FILE,
+    WORKING_DIR,
     converted_from,
     folder_images,
+    full_copy,
     has_slides,
+    original_scene,
     read_record,
     section_images,
 )
@@ -184,7 +192,7 @@ def test_label_and_overview_scenes_are_not_sections() -> None:
     from langslice.core.sections.slides import Scene
 
     def scene(index: int, name: str) -> Scene:
-        return Scene(index, name, (10, 10), ("",), False, "uint8", None)
+        return Scene(index, name, (10, 10), ("",), "uint8", None)
 
     scenes = [scene(0, "label"), scene(1, "overview"), scene(2, "10x_01"), scene(3, "macro image")]
     assert [item.name for item in section_scenes(scenes)] == ["10x_01"]
@@ -232,7 +240,7 @@ def test_a_folder_of_slides_and_images_gives_every_section(tmp_path: Path) -> No
         assert Path(images[name]).is_relative_to(job_converted)
     record_files = list(job_converted.glob(f"*/{RECORD_FILE}"))
     assert len(record_files) == 1
-    assert json.loads(record_files[0].read_text(encoding="utf-8"))["format"] == 1
+    assert json.loads(record_files[0].read_text(encoding="utf-8"))["format"] == 2
     groups = propose_brains([images["slideA_s01.ome.tif"], images["slideA_s02.ome.tif"]])
     assert list(groups) == ["slideA"]
 
@@ -252,8 +260,8 @@ def test_a_slide_that_cannot_be_read_is_left_out_with_its_reason(tmp_path: Path)
     write_ome_slide(good, [(60, 70), (60, 70)], ["x", "y"])
     found = section_images([str(broken), str(good)], tmp_path / "out")
     assert len(found.images) == 2
-    assert [item["name"] for item in found.skipped] == [str(broken)]
-    assert found.skipped[0]["reason"]
+    assert [item.name for item in found.skipped] == [str(broken)]
+    assert found.skipped[0].reason
 
 
 def test_every_door_s_job_of_a_slide_folder_lists_the_converted_sections(tmp_path: Path) -> None:
@@ -270,3 +278,113 @@ def test_every_door_s_job_of_a_slide_folder_lists_the_converted_sections(tmp_pat
         Path(path).is_relative_to(tmp_path / "elsewhere" / CONVERTED_DIR)
         for path in spec.images.values()
     )
+
+
+LARGE_SVS = (2400, 3200)
+
+
+def full_pyramid_working_pages(svs: Path, out: Path) -> list[np.ndarray]:
+    """The working pages a full conversion of *svs* gives."""
+    reader = open_slide(svs)
+    try:
+        write_scene(reader, reader.scenes[0], out)
+    finally:
+        reader.close()
+    return read_working_pages(out)[0]
+
+
+def test_a_large_svs_keeps_a_working_copy_and_reads_full_resolution_from_the_slide(
+    tmp_path: Path,
+) -> None:
+    """A scene longer than twice the working size keeps only its working level down, with the
+    pixels a full conversion's working copy has; its full-resolution pixels are the slide's,
+    and its full copy, written when a program needs the file, is a full conversion."""
+    svs = tmp_path / "slides" / "big.svs"
+    svs.parent.mkdir()
+    rgb = write_svs(svs, *LARGE_SVS)
+    (path,) = section_images([str(svs)], tmp_path / CONVERTED_DIR).images
+    assert Path(path).parent.name == WORKING_DIR
+    with tifffile.TiffFile(path) as tif:
+        width = tif.series[0].shape[1]
+    assert width == level_sizes((3200, 2400))[working_level(level_sizes((3200, 2400)))][0]
+    expected = full_pyramid_working_pages(svs, tmp_path / "full.ome.tif")
+    assert all(
+        np.array_equal(a, b) for a, b in zip(read_working_pages(path)[0], expected, strict=True)
+    )
+    original = original_scene(path)
+    assert original is not None and original.size == (3200, 2400)
+    assert original.pixel_size_um == pytest.approx(0.499)
+    window = read_original(original, (100, 50, 900, 700))
+    assert np.array_equal(window.pages[0], rgb[50:700, 100:900])
+    assert window.origin == (100, 50) and window.stride == 1 and window.downsample == 1.0
+    halved = read_original(original, (0, 0, 3200, 2400), 2)
+    assert halved.downsample == 2.0 and halved.pages[0].shape == (1200, 1600, 3)
+    copy = full_copy(path)
+    assert copy == Path(path).parent.parent / Path(path).name
+    with tifffile.TiffFile(copy) as tif:
+        assert tif.series[0].shape == rgb.shape
+    held = converted_from(path)
+    assert held is not None and held.resolution == "working" and converted_from(copy) is not None
+
+
+def test_a_job_of_a_slide_reads_its_sections_at_the_slide_s_resolution(tmp_path: Path) -> None:
+    """A job's section from a working copy has the slide scene's size and pixel size and reads
+    its file pixels from the slide; with the slide gone, work on the working copy goes on and a
+    full-resolution read is refused, naming the slide."""
+    import langslice
+    from tests.allen_slab import AllenSlab
+    from tests.slab_job import jobs_on
+
+    folder = tmp_path / "brain"
+    folder.mkdir()
+    rgb = write_svs(folder / "big.svs", *LARGE_SVS)
+    with jobs_on(AllenSlab(), tmp_path), langslice.create_job(folder) as job:
+        (section,) = job.sections
+        assert section.file_size == (3200, 2400)
+        assert section.pixel_size_um == pytest.approx(0.499)
+        region = section.read_region((10, 20, 500, 400))
+        assert np.array_equal(region.pages[0], rgb[20:400, 10:500])
+        with pytest.raises(RefusedError, match="3200 x 2400"):
+            section.read_region((0, 0, 4000, 10))
+    (folder / "big.svs").rename(tmp_path / "moved.svs")
+    with jobs_on(AllenSlab(), tmp_path), langslice.open_job(folder) as job:
+        (section,) = job.sections
+        assert section.file_size == (3200, 2400)
+        assert section.image().array.size
+        with pytest.raises(RefusedError, match="big.svs"):
+            section.read_region((0, 0, 100, 100))
+
+
+def test_a_folder_converted_by_an_older_langslice_still_reads_its_full_copies(
+    tmp_path: Path,
+) -> None:
+    """A record of format 1 lists full-resolution files: they are read as they are, and no slide
+    is opened for them."""
+    svs = tmp_path / "old.svs"
+    write_svs(svs, *LARGE_SVS)
+    folder = tmp_path / "converted" / "old"
+    out = folder / "old_s01.ome.tif"
+    reader = open_slide(svs)
+    try:
+        write_scene(reader, reader.scenes[0], out)
+    finally:
+        reader.close()
+    info = svs.stat()
+    record = {
+        "format": 1,
+        "files": {
+            out.name: {
+                "source": str(svs),
+                "scene": 0,
+                "scene_name": "old",
+                "source_size": info.st_size,
+                "source_mtime_ns": info.st_mtime_ns,
+            }
+        },
+        "sources": {},
+    }
+    (folder / RECORD_FILE).write_text(json.dumps(record), encoding="utf-8")
+    held = converted_from(out)
+    assert held is not None and held.resolution == "full"
+    assert original_scene(out) is None
+    assert full_copy(out) == out

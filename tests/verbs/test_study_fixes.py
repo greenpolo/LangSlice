@@ -5,7 +5,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
-from PIL import Image
 
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.deformable_record import map_folds
@@ -37,9 +36,9 @@ def test_a_unique_start_of_a_filename_names_its_section() -> None:
 def test_a_region_is_found_by_its_full_name_in_any_case() -> None:
     with slab_job(positions=POSITIONS) as job:
         by_acronym = job.atlas.regions("STR")
-        assert by_acronym.roots == frozenset({STR})
+        assert [region.root for region in by_acronym] == [STR]
         for spelled in ("Striatum", "striatum", "STRIATUM", "sTrIaTuM"):
-            assert job.atlas.regions(spelled).roots == frozenset({STR}), spelled
+            assert [region.root for region in job.atlas.regions(spelled)] == [STR], spelled
         with pytest.raises(RefusedError, match="Unknown atlas structures: Striatumm"):
             job.atlas.regions("Striatumm")
 
@@ -77,42 +76,3 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
         assert len(made) == 1 and not made.failed
         assert job.section(SECTION).deformation == warp
         assert job.section(SECTION).affine == linear
-
-
-@pytest.mark.slow
-def test_a_gridded_picture_is_a_new_picture_whose_file_has_the_grid() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        saved = job.pictures.show(job.section(SECTION).overlay())[0]
-        gridded = saved.gridded(50)
-        assert gridded.number is None and gridded.path is None
-        assert gridded.image.size == saved.image.size
-        again = job.pictures.show(gridded)[0]
-        assert again.number is not None and again.number != saved.number
-        assert again.path != saved.path
-        on_disk = np.asarray(Image.open(again.path).convert("RGB")).astype(int)
-        plain = np.asarray(Image.open(saved.path).convert("RGB")).astype(int)
-        assert np.abs(on_disk - plain).sum() > 0
-        assert np.abs(on_disk - np.asarray(gridded.image.convert("RGB")).astype(int)).mean() < 8
-
-
-@pytest.mark.slow
-def test_a_point_read_off_a_picture_lands_on_the_section_it_was_drawn_from() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        section = job.section(SECTION)
-        saved = job.pictures.show(section.overlay())[0]
-        shown = job.pictures.show(saved.gridded(50))[0]
-        atlas = shown.atlas_um()
-        sought = np.array([[120.0, 90.0], [200.0, 150.0]])
-        wanted = section.transform_points(sought, src="fixed", dst="atlas_um")
-        pixels = []
-        for target in wanted:
-            gap = np.linalg.norm(atlas - target.reshape(1, 1, 3), axis=2)
-            gap[~np.isfinite(atlas).all(axis=2)] = np.inf
-            row, column = np.unravel_index(np.argmin(gap), gap.shape)
-            pixels.append([column, row])
-        found = shown.to_section(pixels, section)
-        assert np.abs(found - sought).max() < 2.0
-        caption_band = shown.to_section([[0, atlas.shape[0] - 1]], section)
-        assert np.isfinite(caption_band).all() == bool(np.isfinite(atlas[-1, 0]).all())

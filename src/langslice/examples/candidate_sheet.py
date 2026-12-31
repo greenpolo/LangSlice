@@ -13,30 +13,38 @@ import argparse
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import langslice
 from langslice import Registrations
 
 from .contact_sheet import chosen
 
+if TYPE_CHECKING:
+    from langslice.job.picture import Picture
+    from langslice.job.registration import Registration
+    from langslice.job.writes import WriteResult
+    from langslice.verbs.handle import JobHandle
+
 
 def candidate_sheets(
-    job: Any,
-    candidates: dict[str, Any],
+    job: JobHandle,
+    candidates: dict[str, Registrations],
     parts: Sequence[str] = (),
     *,
     rows_per_sheet: int = 4,
     resolution: int = 500,
-) -> list[Any]:
+) -> list[Picture]:
     """Sheets of each section *parts* names (every section a candidate holds when none) drawn
     by every candidate in *candidates* (a name to registrations), one row per section and one
     column per candidate, an empty tile where a candidate has none; saved and returned."""
     columns = list(candidates)
-    tiles: list[Any] = []
+    tiles: list[Picture] = []
     labels: list[str] = []
     for section in chosen(job, parts):
-        held = {name: {item.id: item for item in made} for name, made in candidates.items()}
+        held: dict[str, dict[str, Registration]] = {
+            name: {item.id: item for item in made} for name, made in candidates.items()
+        }
         if not any(section.name in by_id for by_id in held.values()):
             continue
         for name in columns:
@@ -57,7 +65,7 @@ def candidate_sheets(
     )
 
 
-def write_chosen(job: Any, candidates: Any, parts: Sequence[str]) -> Any:
+def write_chosen(job: JobHandle, candidates: Registrations, parts: Sequence[str]) -> WriteResult:
     """Write the registrations in *candidates* of the sections *parts* names (all of them
     when none); the write's result."""
     names = {section.name for section in chosen(job, parts)}

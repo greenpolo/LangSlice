@@ -10,9 +10,11 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, cast
+from typing import Any
 
-from langslice.core.jsonable import JsonObject, to_jsonable
+from pydantic import ValidationError
+
+from langslice.core.jsonable import to_jsonable
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import status_rows
 from langslice.gui.labels import label as tool_title
@@ -29,6 +31,20 @@ from langslice.gui.watch.focus import (
 )
 from langslice.gui.watch.seen import Seen
 from langslice.gui.watch.transcripts import TranscriptWords, projects_root
+from langslice.job.folder.events import (
+    EVENT,
+    CliCall,
+    Event,
+    JobOpen,
+    ScriptEnd,
+    ScriptStart,
+    ScriptWrite,
+    ToolEnd,
+    ToolStart,
+    WorkEnd,
+    WorkStart,
+    WorkStep,
+)
 from langslice.job.folder.layout import (
     EVENTS_FILE,
     JOB_DIRNAME,
@@ -38,7 +54,7 @@ from langslice.job.folder.layout import (
     VIEWS_INDEX,
     held_image_folder,
 )
-from langslice.job.stack_files import StackReader, stack_from_json
+from langslice.job.stack_files import StackReader
 from langslice.runtime.processes import process_alive
 
 POLL_S = 0.25
@@ -133,26 +149,41 @@ class _Whole:
         return False
 
 
-def _when(record: dict[str, Any]) -> float | None:
+def _when(at: object) -> float | None:
     """A record's ``at`` in seconds (an event's is UTC, a transcript's local time)."""
     try:
-        moment = datetime.fromisoformat(str(record.get("at")))
+        moment = datetime.fromisoformat(str(at))
     except ValueError:
         return None
     return (moment if moment.tzinfo else moment.astimezone()).timestamp()
 
 
+def _events(records: list[dict[str, Any]]) -> list[Event]:
+    """The event lines LangSlice writes; a line of another kind is skipped."""
+    events: list[Event] = []
+    for record in records:
+        try:
+            events.append(EVENT.validate_python(record))
+        except ValidationError:
+            continue
+    return events
+
+
 def _in_time_order(
-    said: list[dict[str, Any]], events: list[dict[str, Any]]
-) -> list[tuple[float, int, str, dict[str, Any]]]:
+    said: list[dict[str, Any]], events: list[Event]
+) -> list[tuple[float, int, dict[str, Any] | Event]]:
     """A transcript's records and the events in one order: by time, a model turn first."""
-    out: list[tuple[float, int, str, dict[str, Any]]] = []
-    for rank, (source, records) in enumerate((("said", said), ("event", events))):
-        last = float("-inf")
-        for record in records:
-            when = _when(record)
-            last = last if when is None else when
-            out.append((last, rank, source, record))
+    out: list[tuple[float, int, dict[str, Any] | Event]] = []
+    last = float("-inf")
+    for record in said:
+        when = _when(record.get("at"))
+        last = last if when is None else when
+        out.append((last, 0, record))
+    last = float("-inf")
+    for event in events:
+        when = _when(event.at)
+        last = last if when is None else when
+        out.append((last, 1, event))
     out.sort(key=lambda entry: (entry[0], entry[1]))
     return out
 
@@ -228,13 +259,6 @@ def _duration(seconds: float) -> str:
     return f"{int(hours / 24)} days"
 
 
-def _number(value: object) -> float | None:
-    """*value* when it is a number (not a boolean), else None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 @dataclass
 class JobWatcher:
     """One job folder, watched."""
@@ -291,8 +315,11 @@ class JobWatcher:
             self._poll()
             return
         said = self._said()
-        for _, _, source, record in _in_time_order(said, events):
-            (self._add_said if source == "said" else self._add_event)(record)
+        for _, _, record in _in_time_order(said, _events(events)):
+            if isinstance(record, dict):
+                self._add_said(record)
+            else:
+                self._add_event(record)
         for record in views:
             self._add_view(record)
         ended = self._gone_scripts()
@@ -333,11 +360,11 @@ class JobWatcher:
             self._end_script(key, failed=False, at=datetime.now().astimezone().isoformat())
         return bool(gone)
 
-    def _start_script(self, record: dict[str, Any]) -> None:
+    def _start_script(self, event: ScriptStart) -> None:
         """A script's run, from its ``script_start``: a call of the viewer's with its code."""
-        pid = record.get("pid")
+        pid = event.pid
         key = f"{SCRIPT_KEY}{pid}"
-        name = PurePosixPath(str(record.get("script") or "").replace("\\", "/")).name or "a script"
+        name = PurePosixPath(event.script.replace("\\", "/")).name or "a script"
         item = {
             "kind": "tool",
             "phase": "start",
@@ -349,9 +376,9 @@ class JobWatcher:
             "sections": [],
             "failed": False,
             "door": "library",
-            "at": record.get("at"),
+            "at": event.at,
             "file": name,
-            "code": _short(str(record.get("source") or "")),
+            "code": _short(event.source),
             "pid": pid,
             "done": 0,
             "views": [],
@@ -361,20 +388,20 @@ class JobWatcher:
         self.open_tools[key] = item
         self._append(item)
 
-    def _script_wrote(self, record: dict[str, Any]) -> None:
+    def _script_wrote(self, event: ScriptWrite) -> None:
         """A script's write: the sections it has written so far, as its progress."""
-        call = str(record.get("call") or "")
+        call = event.call
         pid = call.split("-")[1] if call.startswith("script-") and call.count("-") >= 2 else ""
         item = self.scripts.get(f"{SCRIPT_KEY}{pid}")
         if item is None:
             return
-        written = set(item.get("written") or ()) | {str(s) for s in _list(record.get("sections"))}
+        written = set(item.get("written") or ()) | set(event.sections)
         item["written"] = sorted(written)
         item["done"] = len(written)
         item["sections"] = item["written"]
         self._append(
             {"kind": "progress", "key": item["key"], "done": item["done"], "total": None}
-            | {"at": record.get("at")}
+            | {"at": event.at}
         )
 
     def _end_script(self, key: str, *, failed: bool, at: object) -> None:
@@ -389,102 +416,105 @@ class JobWatcher:
         item["seq"] = len(self.items) + 1
         self.items.append(item)
 
-    def _add_event(self, record: dict[str, Any]) -> None:
-        kind = record.get("kind")
-        at = record.get("at")
-        if record.get("door"):
-            self.door = str(record["door"])
-        if kind in ("tool_start", "tool_end"):
-            if kind == "tool_end":
-                self.calls_ended += 1
-            key = str(record.get("execution_id") or record.get("id") or len(self.items))
-            item = {
-                "kind": "tool",
-                "phase": "start" if kind == "tool_start" else "end",
-                "key": key,
-                "name": str(record.get("name") or "tool"),
-                "label": str(record.get("name") or "tool"),
-                "title": tool_title(str(record.get("name") or "tool")),
-                "sections": [str(s) for s in record.get("target_ids") or []],
-                "failed": bool(record.get("failed")),
-                "status": record.get("status"),
-                "step": self.calls_ended if kind == "tool_end" else None,
-                "door": record.get("door"),
-                "at": at,
-                "views": [_view_folder(str(v)) for v in record.get("views") or []],
-                "args": _capped_args(record.get("args")),
-            }
-            if kind == "tool_start":
-                self.open_tools[key] = item
-                self._follow(started_focus(record), _when(record))
-            else:
-                started = self.open_tools.pop(key, None)
-                self._follow(self._shown_focus(record), _when(started or record))
-                if item["name"] in FOLLOWED_READS:
-                    self.read_ended = _when(record)
-            self._append(item)
-        elif kind == "open":
-            self._append(
-                {
-                    "kind": "note",
-                    "text": "Job reopened" if record.get("resumed") else "Job opened",
-                    "at": at,
-                }
-            )
-        elif kind == "script_write":
-            self._script_wrote(record)
-            self._follow_write(record)
-            what = ", ".join(str(p) for p in _list(record.get("property")))
-            words = _sections_words([str(s) for s in _list(record.get("sections"))])
-            self._append(
-                {
-                    "kind": "note",
-                    "at": at,
-                    "text": "A script changed "
-                    + (what or "the registration")
-                    + (f" ({words})" if words else ""),
-                }
-            )
-        elif kind == "call":
-            self._add_script_call(record)
-        elif kind == "script_start":
-            self._start_script(record)
-        elif kind == "script_end":
-            key = f"{SCRIPT_KEY}{record.get('pid')}"
-            self._end_script(key, failed=bool(record.get("failed")), at=at)
-        elif kind in ("work_start", "work_end"):
-            self._add_work(record)
-            if kind == "work_start":
-                self._follow_write(record)
-        elif kind == "work_step":
-            key = str(record.get("call") or "")
-            if key in self.open_tools:
-                self.open_tools[key]["done"] = record.get("done")
-            self._append(
-                {
-                    "kind": "progress",
-                    "key": key,
-                    "section": str(record.get("section") or ""),
-                    "outcome": str(record.get("outcome") or ""),
-                    "done": record.get("done"),
-                    "total": record.get("total"),
-                    "at": at,
-                }
-            )
+    def _add_event(self, event: Event) -> None:
+        at = event.at
+        door = event.door if isinstance(event, (ToolStart, ToolEnd, CliCall)) else None
+        if door:
+            self.door = door
+        match event:
+            case ToolStart() | ToolEnd():
+                self._add_tool(event)
+            case JobOpen(resumed=resumed):
+                self._append(
+                    {"kind": "note", "text": "Job reopened" if resumed else "Job opened", "at": at}
+                )
+            case ScriptWrite():
+                self._script_wrote(event)
+                self._follow_write(event)
+                what = ", ".join(event.property)
+                words = _sections_words(list(event.sections))
+                self._append(
+                    {
+                        "kind": "note",
+                        "at": at,
+                        "text": "A script changed "
+                        + (what or "the registration")
+                        + (f" ({words})" if words else ""),
+                    }
+                )
+            case CliCall():
+                self._add_script_call(event)
+            case ScriptStart():
+                self._start_script(event)
+            case ScriptEnd():
+                self._end_script(f"{SCRIPT_KEY}{event.pid}", failed=event.failed, at=at)
+            case WorkStart() | WorkEnd():
+                self._add_work(event)
+                if isinstance(event, WorkStart):
+                    self._follow_write(event)
+            case WorkStep():
+                key = event.call
+                if key in self.open_tools:
+                    self.open_tools[key]["done"] = event.done
+                self._append(
+                    {
+                        "kind": "progress",
+                        "key": key,
+                        "section": event.section,
+                        "outcome": event.outcome,
+                        "done": event.done,
+                        "total": event.total,
+                        "at": at,
+                    }
+                )
 
-    def _add_script_call(self, record: dict[str, Any]) -> None:
+    def _add_tool(self, event: ToolStart | ToolEnd) -> None:
+        """A tool call's start or end, as a call of the viewer's."""
+        ending = isinstance(event, ToolEnd)
+        if ending:
+            self.calls_ended += 1
+        key = event.execution_id or str(len(self.items))
+        name = event.name or "tool"
+        item = {
+            "kind": "tool",
+            "phase": "end" if ending else "start",
+            "key": key,
+            "name": name,
+            "label": name,
+            "title": tool_title(name),
+            "sections": list(event.target_ids),
+            "failed": event.failed if isinstance(event, ToolEnd) else False,
+            "status": event.status if isinstance(event, ToolEnd) else None,
+            "step": self.calls_ended if ending else None,
+            "door": event.door,
+            "at": event.at,
+            "views": [_view_folder(view) for view in event.views]
+            if isinstance(event, ToolEnd)
+            else [],
+            "args": _capped_args(event.args),
+        }
+        if isinstance(event, ToolEnd):
+            started = self.open_tools.pop(key, None)
+            self._follow(self._shown_focus(event), _when((started or {}).get("at", event.at)))
+            if name in FOLLOWED_READS:
+                self.read_ended = _when(event.at)
+        else:
+            self.open_tools[key] = item
+            self._follow(started_focus(event), _when(event.at))
+        self._append(item)
+
+    def _add_script_call(self, event: CliCall) -> None:
         """A script run an agent made, as a note with its exit code and duration."""
-        if record.get("tool") != "python" and record.get("door") != "agent":
+        if event.tool != "python" and event.door != "agent":
             return
-        outcome = _dict(record.get("outcome"))
-        code = outcome.get("exit")
+        code = event.outcome.get("exit")
         failed = code not in (0, None)
-        seconds = outcome.get("seconds")
+        seconds = event.outcome.get("seconds")
         took = f", {float(seconds):.1f} s" if isinstance(seconds, (int, float)) else ""
         self._append(
             {
                 "kind": "note",
-                "at": record.get("at"),
+                "at": event.at,
                 "error": failed,
                 "text": f"A script failed (exit {code}{took})"
                 if failed
@@ -492,11 +522,11 @@ class JobWatcher:
             }
         )
 
-    def _add_work(self, record: dict[str, Any]) -> None:
+    def _add_work(self, event: WorkStart | WorkEnd) -> None:
         """An engine or search call's start or end, as a call of the viewer's."""
-        key = str(record.get("call") or "")
-        starting = record.get("kind") == "work_start"
-        engine = str(record.get("engine") or "engine")
+        key = event.call
+        starting = isinstance(event, WorkStart)
+        engine = event.engine or "engine"
         doing = engine_doing(engine)
         started = self.open_tools.get(key)
         item = {
@@ -507,24 +537,24 @@ class JobWatcher:
             "label": engine,
             "title": doing.title,
             "activity": doing.activity,
-            "sections": [str(s) for s in record.get("sections") or []]
-            if starting
+            "sections": list(event.sections)
+            if isinstance(event, WorkStart)
             else list((started or {}).get("sections") or []),
-            "failed": bool(record.get("failed")) and record.get("failed") == record.get("total"),
+            "failed": isinstance(event, WorkEnd)
+            and bool(event.failed)
+            and event.failed == event.total,
             "door": "library",
-            "at": record.get("at"),
-            "total": record.get("total"),
-            "done": record.get("done"),
-            "script": str(record.get("argv0") or ""),
+            "at": event.at,
+            "total": event.total,
+            "done": None if isinstance(event, WorkStart) else event.done,
+            "script": event.argv0 if isinstance(event, WorkStart) else "",
             "views": [],
             "args": {},
         }
-        if starting:
+        if isinstance(event, WorkStart):
             self.open_tools[key] = item
             if item["sections"]:
-                self._follow(
-                    Focus(tuple(item["sections"]), engine, key, record.get("at")), _when(record)
-                )
+                self._follow(Focus(tuple(event.sections), engine, key, event.at), _when(event.at))
         else:
             self.open_tools.pop(key, None)
         self._append(item)
@@ -565,7 +595,9 @@ class JobWatcher:
         self.open_tools[key] = item
         self._append(item)
         if sections:
-            self._follow(Focus(tuple(sections), "look", key, record.get("at")), _when(record))
+            self._follow(
+                Focus(tuple(sections), "look", key, record.get("at")), _when(record.get("at"))
+            )
 
     def _end_agent_call(self, record: dict[str, Any]) -> None:
         """The end of one of the agent's own calls."""
@@ -683,21 +715,21 @@ class JobWatcher:
         gap = None if started is None or self.read_ended is None else started - self.read_ended
         self.followed = joined(self.followed, focus, gap)
 
-    def _follow_write(self, record: dict[str, Any]) -> None:
+    def _follow_write(self, event: ScriptWrite | WorkStart) -> None:
         """Take the sections a script wrote or an engine starts on as the agent's focus."""
-        at = _when(record)
+        at = _when(event.at)
         gap = None if at is None or self.wrote_at is None else at - self.wrote_at
-        focus = written_focus(record, self.followed, gap)
+        focus = written_focus(event, self.followed, gap)
         if focus is None:
             return
         self.followed = focus
         self.wrote_at = at
 
-    def _shown_focus(self, record: dict[str, Any]) -> Focus | None:
+    def _shown_focus(self, event: ToolEnd) -> Focus | None:
         """The focus a followed read that named no section sets when it ends."""
         if self.stack is None:
             return None
-        return shown_focus(record, [section.id for section in self.stack.in_order()])
+        return shown_focus(event, [section.id for section in self.stack.in_order()])
 
     def _add_view(self, record: dict[str, Any]) -> None:
         number, path = record.get("seq"), record.get("path")
@@ -734,54 +766,27 @@ class JobWatcher:
 
     def _rows(self) -> None:
         """The sections table from the job's state files."""
-        data = self.state.value
+        state = self.state.value
         self.rows, self.stack = [], None
-        if not isinstance(data, dict):
+        if state is None:
             return
         try:
-            fields = cast("dict[str, Any]", data)
-            state = stack_from_json(fields)
-            ids = {r.id for r in state.slices}
             for row in status_rows(state):
-                key = render_key(state, row["id"]) if row["id"] in ids else None
+                transform, deformation = row["transform"], row["deformation"]
                 self.rows.append(
                     {
                         "id": row["id"],
-                        "position_mm": row.get("position_mm"),
-                        "position_source": row.get("position_source"),
-                        "transform": (row.get("transform") or {}).get("kind"),
-                        "deformation": (row.get("deformation") or {}).get("method"),
-                        "damaged": bool(row.get("damaged")),
-                        "render_key": key,
+                        "position_mm": row["position_mm"],
+                        "position_source": row["position_source"],
+                        "transform": None if transform is None else transform.get("kind"),
+                        "deformation": None if deformation is None else deformation["method"],
+                        "damaged": row["damaged"],
+                        "render_key": render_key(state, row["id"]),
                     }
                 )
             self.stack = state
         except (AttributeError, LookupError, OSError, TypeError, ValueError):
             self.rows, self.stack = [], None
-            slices = _list(data.get("slices"))
-            ordered = sorted(
-                (s for s in slices if isinstance(s, dict)),
-                key=lambda s: (s.get("index_corrected") is None, s.get("index_corrected") or 0),
-            )
-            for s in ordered:
-                position = cast("JsonObject", s).get("position_mm")
-                transform = _dict(s.get("transform"))
-                deformation = _dict(s.get("deformation"))
-                steps = _list(deformation.get("steps"))
-                method = None
-                if deformation:
-                    last = steps[-1] if steps and isinstance(steps[-1], dict) else {}
-                    method = last.get("method") or "deformation"
-                self.rows.append(
-                    {
-                        "id": s.get("id"),
-                        "position_mm": _number(position),
-                        "transform": transform.get("kind"),
-                        "deformation": method,
-                        "damaged": bool(s.get("damaged_regions") or s.get("damaged")),
-                        "render_key": None,
-                    }
-                )
 
     def peek(self) -> None:
         """Read only ``job.json`` and the state files, without tailing the logs."""
@@ -894,10 +899,10 @@ class JobWatcher:
         }
 
     def status(self) -> dict[str, str]:
-        state = _dict(self.state.value)
+        state = self.state.value
         latest = self.last_change()
         quiet_s = self.clock() - latest
-        if state.get("submitted"):
+        if state is not None and state.submitted:
             word = "Submitted"
         elif self.open_tools or quiet_s < RECENT_S:
             word = "Running"

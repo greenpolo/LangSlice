@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -14,11 +14,10 @@ from pydantic import (
     WrapSerializer,
 )
 
-from langslice.core.jsonable import JsonValue
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.images import ImageRef, LayerRef
-from langslice.core.stack.landmarks import Landmarks
+from langslice.core.stack.images import ImageRef
+from langslice.core.stack.landmarks import Landmarks, Pair
 from langslice.core.stack.part import Flag, Number, Shape, Whole
 
 ROTATIONS = (0, 90, 180, 270)
@@ -70,16 +69,15 @@ WRITTEN: PositionSource = "written"
 class SectionRecord(Shape):
     """Hold everything the run knows or proposes about one section image.
 
-    Mutable: the job's live state, written in the job's write block and
-    replaced by a new record when another process saved it; its parts are frozen
-    values.
+    Mutable inside the job's write block, which works on its own copy of the stack;
+    its parts are frozen values.
 
     Parameters
     ----------
     id
         The section's filename.
-    index_original
-        Its place in the discovered stack; ``index_corrected`` its place as ordered.
+    index_corrected
+        Its place as ordered (the stack lists its sections in discovered order).
     flip
         Mirror left-right, applied after ``rotation_deg``.
     rotation_deg
@@ -104,9 +102,8 @@ class SectionRecord(Shape):
         The deformation it holds, on top of the linear placement it was fitted
         at; any change to position, orientation, cutting angles or affine
         clears it.
-    landmarks, layers, images, caveats
-        Its landmark pairs, the layers a script left on it, its made images by
-        name, and notes the status lists.
+    landmarks, images
+        Its landmark pairs and its made images by name.
     angles
         Its own cutting angles ``(pitch_deg, yaw_deg)``: the atlas plane every
         picture, fit and map of it is drawn at. Equal on every section of a
@@ -114,10 +111,9 @@ class SectionRecord(Shape):
         keeps each its own.
     """
 
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, ser_json_inf_nan="constants")
 
     id: str
-    index_original: Whole
     index_corrected: Whole
     flip: Flag = False
     rotation_deg: Whole = 0
@@ -128,33 +124,18 @@ class SectionRecord(Shape):
     transform: StoredAffine | None = None
     deformation: DeformationRef | None = None
     landmarks: SectionLandmarks = None
-    layers: list[LayerRef] = Field(default_factory=list[LayerRef])
     images: dict[str, ImageRef] = Field(default_factory=dict[str, ImageRef])
-    caveats: list[str] = Field(default_factory=list[str])
     angles: CuttingAngles = Field(default=FLAT, alias="cutting_angles_deg")
-
-    def fields_json(self, keys: Sequence[str]) -> dict[str, JsonValue]:
-        """Return the section's row fields named by *keys*, as the row holds them.
-
-        Keys are those of ``tuple(SectionRecord.model_fields)``, the cutting angles
-        as ``cutting_angles_deg``.
-        """
-        row = self.to_json()
-        return {key: row[key] for key in keys}
-
-    def with_fields(self, fields: Mapping[str, Any]) -> SectionRecord:
-        """Return a copy with the row *fields* put back and the rest kept."""
-        return SectionRecord.from_json({**self.to_json(), **fields})
-
-    def set_position(self, position_mm: float, *, source: PositionSource = WRITTEN) -> None:
-        """Set the atlas position in millimetres and who set it."""
-        self.position_mm = float(position_mm)
-        self.position_source = source
 
     @property
     def damaged(self) -> bool:
         """Return whether the section has damaged regions."""
         return bool(self.damaged_regions)
+
+    @property
+    def pairs(self) -> tuple[Pair, ...]:
+        """The section's landmark pairs, in list order."""
+        return () if self.landmarks is None else self.landmarks.pairs
 
     @property
     def deformation_key(self) -> str | None:

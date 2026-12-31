@@ -38,36 +38,24 @@ def numbered_by_definition(
     )
 
 
-@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("seed", range(7))
 def test_the_label_values_number_each_region_and_side_present_in_the_order_of_the_ids(
     seed: int,
 ) -> None:
-    """A pixel's value is the place of its (atlas id, side) among those present, the ids
-    ascending and left before right, 0 outside the atlas, whichever ids are present."""
+    """A pixel's value is the place of its (atlas id, side) among those present, ids ascending
+    and left before right, 0 outside the atlas, in 16 bits until the places pass them."""
     generator = np.random.default_rng(seed)
-    shape = (40, 55)
-    regions = generator.choice(SIDE_ID_CHOICES[: 3 + seed], size=shape).astype(np.uint32)
-    left = generator.random(shape) < 0.5
-    numbered = region_values(regions, left)
-    values, ids, on_left = numbered_by_definition(regions, left)
-    assert np.array_equal(numbered.values, values)
-    assert numbered.ids.tolist() == ids
-    assert numbered.left.tolist() == on_left
-    assert numbered.values.dtype == np.uint16
-
-
-def test_more_than_65535_places_are_numbered_in_32_bits() -> None:
-    """The values widen to ``uint32`` once the (id, side) places pass what 16 bits hold, whether
-    or not the last place is present."""
-    generator = np.random.default_rng(0)
-    regions = generator.permutation(np.arange(1, 70_001, dtype=np.uint32)).reshape(350, 200)
+    if seed < 6:
+        regions = generator.choice(SIDE_ID_CHOICES[: 3 + seed], size=(40, 55)).astype(np.uint32)
+    else:
+        regions = generator.permutation(np.arange(1, 70_001, dtype=np.uint32)).reshape(350, 200)
     left = generator.random(regions.shape) < 0.5
     numbered = region_values(regions, left)
     values, ids, on_left = numbered_by_definition(regions, left)
-    assert numbered.values.dtype == np.uint32
     assert np.array_equal(numbered.values, values)
     assert numbered.ids.tolist() == ids
     assert numbered.left.tolist() == on_left
+    assert numbered.values.dtype == (np.uint16 if seed < 6 else np.uint32)
 
 
 @pytest.mark.parametrize("name", ["uint8", "uint16", "int16", "int8", "int32", "float32"])

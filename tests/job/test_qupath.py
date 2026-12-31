@@ -22,6 +22,7 @@ from langslice.core.atlas.ontology import ontology_of
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.job.converting import converted_from, section_images
+from langslice.job.exports.placed import QuPathFacts, Written
 from langslice.job.exports.qupath import (
     atlas_name,
     ontology_file,
@@ -325,6 +326,12 @@ def check_ontology(project: Path, atlas: str) -> None:
     assert sorted(seen) == sorted(ontology.parent)
 
 
+def qupath_facts(written: Written) -> QuPathFacts:
+    """A QuPath export's facts."""
+    assert isinstance(written.facts, QuPathFacts)
+    return written.facts
+
+
 def test_the_regions_go_back_into_the_qupath_project_on_its_image_pixels(
     tmp_path: Path,
 ) -> None:
@@ -334,7 +341,8 @@ def test_the_regions_go_back_into_the_qupath_project_on_its_image_pixels(
         written = job.export("qupath")
         assert sorted(written.sections) == sorted(entries)
         atlas = atlas_name(AllenSlab())
-        assert written.facts["atlas"] == atlas and not written.facts["no_transform"]
+        facts = qupath_facts(written)
+        assert facts.atlas == atlas and not facts.no_transform
         check_ontology(project, atlas)
         for section, entry_id in entries.items():
             check_entry(job, section, project.parent / "data" / str(entry_id), atlas)
@@ -358,8 +366,8 @@ def test_a_warped_section_s_transform_follows_its_warp() -> None:
         )
         assert section in stored.written, stored
         written = job.export("qupath")
-        atlas = written.facts["atlas"]
-        assert set(written.facts["warp_error_um"]) == {section}
+        atlas = qupath_facts(written).atlas
+        assert set(qupath_facts(written).warp_error_um) == {section}
         listed = json.loads(Path(written.path).read_text(encoding="utf-8"))
         (entry_id,) = [
             image["entryID"] for image in listed["images"] if image["imageName"] == section
@@ -383,7 +391,7 @@ def test_sections_from_no_qupath_project_get_one_of_their_own() -> None:
             source = uri_path(image["serverBuilder"]["uri"])
             assert source is not None and source.is_file()
             folder = project.parent / "data" / str(image["entryID"])
-            assert (folder / roi_set_file(first.facts["atlas"])).is_file()
+            assert (folder / roi_set_file(qupath_facts(first).atlas)).is_file()
         job.export("qupath")
         again = json.loads(project.read_text(encoding="utf-8"))
         assert [image["entryID"] for image in again["images"]] == [

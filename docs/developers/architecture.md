@@ -18,11 +18,11 @@ its names listed in `langslice.LIBRARY`).
 | `cli` | The `langslice` command: `mcp`, `gui`, `window`, `session-end`, and the `job` and `project` groups for coding agents (`cli/job/`, `cli/project.py`) |
 | `mcp` | The MCP server a coding agent's host runs |
 | `gui` | The LangSlice window (`langslice gui`) |
-| `verbs` | Every agent tool, one module each (a function of a `Run`, its docstring its description); the tools and the wrapper every call goes through (`tools.py`), opening a job (`jobs.py`), the job statement (`descriptions/`), lean replies, the call log and the job folder's reference card; the script door (`handle.py`: `langslice.open_job`, `create_job` and the job's tool methods; `library_reference.py`: the worked examples and the job folder's `ENGINES.md`) |
-| `engines` | Every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`deepslice_fit/`, `spomialign_fit/`); what they share beside them, one module each (`stain.py`, `blocks.py`, `pixels.py`, ...) |
+| `verbs` | The script door (`handle.py`: `langslice.open_job`, `create_job` and `JobHandle`, whose methods are the tools, each answering a typed reply); the tool names and the one context manager every call goes through (`events.py`); the launch prompt and job statement (`prompt.py`); the job folder's reference card, its worked examples and its `ENGINES.md` (`reference_card.py`) |
+| `engines` | Every registration engine: one module where it is small (`elastix.py`, `fireants.py`), a folder where it is big (`deepslice_fit/`, `spomialign_fit/`); what they share beside them (`registration.py`, `devices.py`, `estimates.py`) |
 | `job` | The `Job` and its folder: checkpoint, inputs, submit and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, QuPath, `registration.json`), imports (`imports/`: registrations made elsewhere, QuPath projects) and the slides converted when images are added (`converting.py`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
 | `core` | The science and the stack's shapes: the stack and section state and the stored deformation records (`stack/`), geometry with the transform and field arithmetic (`geometry/`), atlas access (`atlas/`), the section files and images (`sections/`, the slide readers and the OME-TIFF writer in `slides.py`), pictures, maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
-| `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts, a sample of what the machine is doing and file writes; imports nothing of LangSlice's |
+| `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts and file writes; imports nothing of LangSlice's |
 
 `runtime`, `core`, `job` and `engines` import no MCP SDK.
 
@@ -46,36 +46,37 @@ file's clashes refused) or opens saved settings, then calls operations on a
 name, type, default, checks and description. The `job.json` reader is the
 model's validation. The job hands the core only the settings it reads, as
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
-host's pixel sizes and channel names, the picture level).
+host's pixel sizes and channel names).
 
-The workspace reads a section's working copy (`Workspace.working_source`) to
-make the section's opening `preprocessed` image. Whatever else needs the
-working copy's size, or the file pixels one of its pixels spans, asks
+The workspace reads a section's working copy as its raw channel planes
+(`Workspace.section_channels`); `preprocessed` is computed from them. Whatever
+needs the working copy's size, or the file pixels one of its pixels spans, asks
 `Workspace.working_size`, which reads them from the image file's header and
 decodes nothing.
 
-A workspace keeps in memory the working copies it read last and the channel
-planes it read last (`source_cache`, `channel_cache`), each within a sixteenth
-of this process's share of the machine's memory (`KeptImages`; the share is the
-memory divided among the LangSlice processes that keep caches, 16 GB when the
-system does not say how much it has). The one read last is always kept, and a
-section dropped is read from its file again. The window keeps eight of each.
+A workspace keeps in memory the channel planes it read last
+(`channel_cache`), within a sixteenth of the memory free when one is added
+(`KeptImages`; 16 GB when the system does not say how much is free). The one
+read last is always kept, and a section dropped is read from its file again.
+The window keeps eight.
 
-`verbs/tools.py` lists the tools (`TOOLS`), what each writes, the ones MCP
-serves (`SERVED`: the three that read) and the one wrapper every call goes
-through (`Tools.call`: the job's read or write block, the `tool_start` and `tool_end` lines,
-the pictures saved, stale deformations dropped). Each tool is a function of
-its module in `verbs/`, its docstring its description and its signature its
-arguments, as `help(job.TOOL)` and the MCP listing show them; a script's
-call raises a refusal and an MCP call answers with it. Every run has every tool: the tasks say what is
+`verbs/events.py` names the tools (`ToolName`), the ones that write
+(`WRITING_TOOLS`), the ones MCP serves (`SERVED`: the two that read, `look` and `status`) and the one
+context manager every call goes through (`tool_call`: the job's read or write
+block and the `tool_start` and `tool_end` lines). Each tool is a method of
+`JobHandle` (`verbs/handle.py`), its docstring its description and its
+signature its arguments, as `help(job.TOOL)` and the MCP listing show them; it
+answers a typed reply (a frozen dataclass with its saved `pictures`). A script's
+call raises a refusal and an MCP call answers with it: the MCP door checks its
+arguments once, against a pydantic model per tool (`mcp/server.py`). The lines
+of `logs/events.jsonl` are one pydantic union on `kind`
+(`job/folder/events.py`), written by every door and read by the window. Every run has every tool: the tasks say what is
 asked, and what the person wants left alone reaches the agent as an
 instruction in the job statement, never as a tool taken away or a write
 refused. See [tools and options](../reference/tools.md).
 
-Registration is five public stages: the fixed image (`section.image`), the
-moving image (`job.atlas.reslice`), the caller's preprocessing (none by
-default; LangSlice's steps `ResampleToSpacing` and `EdgeChannel` are in
-`engines/stain.py`), `method.register(...)` (a
+Registration is four public stages: the fixed image (`section.image`), the
+moving image (`job.atlas.reslice`), `method.register(...)` (a
 `RegistrationResult`, `core/geometry/registration.py`) and
 `section.registration_from(result, plane)`; `engines/registration.py`
 (`langslice.register`) only orders them. Elastix and FireANTs are methods
@@ -84,12 +85,16 @@ other engines are one package of `engines/` each, the engine call and the
 call a script makes (`langslice.engines.spomialign`,
 `deepslice`). A deformation as LangSlice stores it is `core/stack/`
 (`deformable_record.py`, `record_store.py`), how a field or a map
-becomes one `record_build.py`, and a record's stored fields `record_fields.py`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
-engine with tools in the tool table; the others are calls a script makes and
-writes with `job.write` (see `help(langslice)`). A script's context
+becomes one `record_build.py`, the arithmetic of stored fields
+`core/geometry/warp_fields.py`, and what older versions saved is read once by
+`core/stack/legacy.py`. The landmark pairs (`job/landmarks.py`, stored in
+`core/stack/landmarks.py`, drawn by `core/pictures/landmarks.py`) are the one
+deformation with tools in the tool table (`set_landmarks`,
+`landmark_triangulation`); the engines are calls a script makes and writes with
+`job.write` (see `help(langslice)`). A script's context
 (`job/context.py`) writes through the same operations the tools use.
 
-The state is `stack.json` (the stack's settings, interval breaks, notes and section
+The state is `stack.json` (the stack's atlas, plane, interval breaks, notes and section
 ids) and one `sections/<name>/section.json` per section (`job/stack_files.py`), saved
 once as the outermost write block (`Job.writing`) ends, each file only when its content
 changed; the derived `registration.json` is written at submit and
@@ -101,8 +106,10 @@ another process saved since, and of two processes that save the same section the
 later save stands; a read never waits for another process. A folder made by 0.3
 holds its state in `state.json`: it is read as it stands, the first save writes the
 new files beside it, and it is never deleted. Each agent CLI call is a process of its
-own. Within one process the calls an agent makes together run together: reads side by
-side, each write alone (`job/gate.py`); long operations (the engines' fits,
+own. Within one process the calls an agent makes together run together: the job's
+state is never changed in place, so reads run side by side on the state last
+published, and each write holds the job's one lock, works on its own copy and
+publishes it when its block ends (`job/job.py`); long operations (the engines' fits,
 `export_maps`) compute outside the write block beside the other calls,
 then validate their inputs before applying; conflicting section results are refused as
 stale.
@@ -114,37 +121,32 @@ is independent of which interface produced the registration.
 ## Atlas cache
 
 BrainGlobe keeps the atlases it downloads in `~/.brainglobe`. LangSlice keeps
-two volumes it derives from an atlas in `~/.langslice/atlas-cache/`, one
-folder per atlas name and version: the template's cubic spline coefficients,
-from which every tilted template plane is sampled, and the annotation as
-indices into its sorted region ids, from which every tilted label plane is
-sampled. The first run on an atlas builds them (about 1.6 GB for
-`whs_sd_rat_39um`, 0.4 GB for `allen_mouse_25um`); later processes open them
-memory-mapped, which takes about 5 s off the start of a run on an angled rat
-stack and off every `langslice job` call that draws a tilted plane. Planes
-sampled from the cache are identical to planes sampled without it.
-
-The cache also keeps the atlas brain's volume (from which `brain_scale` is
-read), so opening a job does not read the whole annotation. BrainGlobe never
-checks for a newer version: a process opens its local copy without asking the
-network. With
-those and the bytecode below, `open_job` on a mouse job takes about 2 s
-instead of 5 s on the lab PC.
+the atlas's whole volumes and what it derives from them in
+`~/.langslice/atlas-cache/`, one folder per atlas name and version, each a
+`.npy` file read memory-mapped (`core/atlas/disk_cache.py`): the template,
+annotation, hemispheres and additional reference images as BrainGlobe reads
+them, the template's (and any image's) cubic spline coefficients, from which
+every tilted picture of it is sampled (`core/atlas/planes.py`), the borrowed
+Nissl, each image's brightest voxel and the atlas brain's volume (from which
+`brain_scale` is read). The first process that needs one builds it; later
+processes open it, so a look at a tilted plane or `open_job` reads only the
+planes it needs. Planes sampled from the cache are identical to planes sampled
+without it. BrainGlobe never checks for a newer version: a process opens its
+local copy without asking the network.
 
 The cache keeps each atlas's facts as well (`facts/<atlas>.json`: its name,
 orientation, resolution, shape and metadata, its region table without the
 meshes, and the names of its additional reference images), written by the
 process that loads the atlas through BrainGlobe. While the atlas's source
 files are unchanged a process opens the atlas from those facts and the
-cached volumes (`core/atlas/held.py`, `HeldAtlas`) without importing
+cached volumes (`core/atlas/load.py`, `HeldAtlas`) without importing
 `brainglobe_atlasapi`, which takes about 1.5 s and 100 MB off every process
 that opens an atlas. The facts are read only while BrainGlobe's configuration
 file, the atlas's manifest and terminology files and the list of its
 installed versions are as they were when the facts were written; after any
 change BrainGlobe loads the atlas again. BrainGlobe's own object is made, and
-`brainglobe_atlasapi` imported, when something else is asked of the atlas:
-`job.atlas.brainglobe`, a volume that is not in the cache yet, or a volume the
-cache's disk has no room for.
+`brainglobe_atlasapi` imported, only to read a volume that is not in the cache
+yet; it is let go once the volume is.
 
 A coding agent's shell often sets `PYTHONDONTWRITEBYTECODE`, so every script
 compiled LangSlice, torch and BrainGlobe from source again. The first
@@ -154,37 +156,17 @@ compiled LangSlice, torch and BrainGlobe from source again. The first
 bytecode without writing any. `LANGSLICE_COMPILE=off` skips it.
 
 `LANGSLICE_ATLAS_CACHE` names another folder, `off` turns the cache off, and `on` is the default folder.
-An atlas of any size is cached, so a process holds none of an atlas's whole
-volumes in memory: it reads the planes it needs from the memory-mapped files.
-A volume is kept only where the cache's disk has twice its size free
-(`core/atlas/disk_cache.py`, `Room`); one that is not kept is computed in
-memory by every process that needs it. `allen_mouse_10um` (1.2 billion
-voxels) takes about 20 GB for a job that draws its template and fits against
-its Nissl: 4.8 GB each for the annotation, the float32 template and the
-float32 Nissl, 2.4 GB each for the template, the Nissl and the annotation
-indices, and 4.8 GB more for each image whose tilted planes are sampled (its
-spline coefficients), 33 GB with both images' and the hemispheres. Building
-all of it takes about two minutes. With them a look or an Elastix fit on that
-atlas holds 1 to 2.5 GB; a process that computes them in memory instead (the
-cache off, or no room on its disk) holds 11 GB for a look and more than 17 GB
-for a fit.
-
-The volumes LangSlice derives (the float32 copies, the annotation indices, the
-borrowed Nissl, the spline coefficients) are built into their files
-(`built_volume`), 64 MB at a time where they are copied, and are never held
-whole. A whole volume read from BrainGlobe is held twice while BrainGlobe
-reads it (9 GB for the 10 um annotation), once for each atlas version, and
-BrainGlobe's object, which keeps every volume it read, is let go as soon as
-the volume is in the cache. The cache keeps each image's brightest voxel too
-(drawing an atlas plane asks for it), so one process reads the whole image
-for it and the others read one number.
+A volume LangSlice derives is built into its file (`built_volume`), 64 MB at a
+time where it is copied, and is never held whole; a volume that cannot be
+saved (the cache off, or a write that fails) is computed in memory by every
+process that needs it. A whole volume read from BrainGlobe is held twice while
+BrainGlobe reads it (9 GB for the 10 um annotation).
 
 A cache folder that cannot be written, or a damaged file, is never an
 error: the volume is computed in memory, and a damaged file is rewritten. A
-file a stopped process was building stays under a temporary name and is
-removed, six hours after it was last written, by the next process that
-builds a volume of that atlas. A new BrainGlobe version of an atlas gets a
-new folder; old folders can be deleted at any time.
+file a killed process was building stays as a `.tmp` file beside the others
+and is never read. A new BrainGlobe version of an atlas gets a new folder;
+old folders and `.tmp` files can be deleted at any time.
 
 ## Verification and diagnostics
 

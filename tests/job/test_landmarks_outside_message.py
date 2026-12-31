@@ -10,7 +10,7 @@ def test_f0009_refusal_names_where_the_point_lands_and_the_bound_it_breaks() -> 
     section = next(iter(POSITIONS))
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [section])
-        picture = job.look(mode="overlay", sections=[section])["pictures"][0]["id"]
+        picture = job.look(mode="overlay", sections=[section]).pictures[0].number
         with refused() as refusal:
             job.set_landmarks(
                 section=section,

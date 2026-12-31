@@ -41,7 +41,7 @@ class GpuMemory:
     an allocation past the card's memory: it moves the overflow into system memory, and the GPU
     then waits on the PCIe bus while it shows full use. So a batch is sized to what the card has
     free when it starts, less *spare_gib* left to the desktop and other programs
-    (:func:`fit_bytes`), and a GPU turn taken while another process holds one waits until a slot's
+    (:func:`gpu_room`), and a GPU turn taken while another process holds one waits until a slot's
     memory is free, looking every *poll_s*, for at most *wait_s*.
     """
 
@@ -74,11 +74,6 @@ def gpu_slots() -> int:
     if given.isdigit() and int(given) > 0:
         return int(given)
     return max(1, int(gpu_memory_gib() // (GPU_MEMORY.fit_gib + GPU_MEMORY.process_gib)))
-
-
-def slot_count(resource: Resource) -> int:
-    """The slots *resource* has: the cores, or :func:`gpu_slots`."""
-    return cpu_cores() if resource == "cpu" else gpu_slots()
 
 
 @dataclass
@@ -127,31 +122,12 @@ def turn(resource: Resource, n: int = 1) -> Generator[Turn, None, None]:
     turn (:class:`GpuMemory`). A turn taken inside another of the same resource is the turn it is
     in.
     """
-    taken_turn = Turn()
     if resource in _HELD.get() or n <= 0:
-        yield taken_turn
+        yield Turn()
         return
-    total = slot_count(resource)
-    wanted = max(1, min(n, total))
-    folder().mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
-    taken: dict[int, FileLock] = {}
-    with FileLock(str(folder() / f"{resource}.line.lock"), thread_local=False):
-        while len(taken) < wanted:
-            for slot in range(total):
-                if len(taken) == wanted:
-                    break
-                if slot in taken:
-                    continue
-                lock = _take(resource, slot)
-                if lock is not None:
-                    taken[slot] = lock
-            if len(taken) < wanted:
-                time.sleep(SLOT_POLL_S)
-        if resource == "gpu":
-            _wait_for_memory(total, taken, wanted)
-    taken_turn.slots = wanted
-    taken_turn.waited_s = time.perf_counter() - started
+    taken = _take_all(resource, n)
+    taken_turn = Turn(slots=len(taken), waited_s=time.perf_counter() - started)
     token = _HELD.set(_HELD.get() | frozenset((resource,)))
     try:
         yield taken_turn
@@ -161,6 +137,28 @@ def turn(resource: Resource, n: int = 1) -> Generator[Turn, None, None]:
             release_cached_gpu_memory()
         for lock in taken.values():
             lock.release()
+
+
+def _take_all(resource: Resource, n: int) -> dict[int, FileLock]:
+    """Take *n* slots of *resource* (at most all it has), holding its line until they are taken
+    and, for the GPU, their memory is free."""
+    total = cpu_cores() if resource == "cpu" else gpu_slots()
+    wanted = max(1, min(n, total))
+    folder().mkdir(parents=True, exist_ok=True)
+    taken: dict[int, FileLock] = {}
+    with FileLock(str(folder() / f"{resource}.line.lock"), thread_local=False):
+        while True:
+            for slot in range(total):
+                if len(taken) == wanted:
+                    break
+                if slot not in taken and (lock := _take(resource, slot)) is not None:
+                    taken[slot] = lock
+            if len(taken) == wanted:
+                break
+            time.sleep(SLOT_POLL_S)
+        if resource == "gpu":
+            _wait_for_memory(total, taken, wanted)
+    return taken
 
 
 def _others_hold_gpu(total: int, taken: dict[int, FileLock]) -> bool:
@@ -209,14 +207,6 @@ def gpu_room(device: object = GPU_DEVICE) -> int | None:
     except (AttributeError, AssertionError, RuntimeError, TypeError):
         return None
     return max(0, int(free + cached - GPU_MEMORY.spare_gib * GIB))
-
-
-def fit_bytes(device: object = GPU_DEVICE) -> int:
-    """The bytes one fit's batch may take on *device*: :data:`GIB_PER_GPU_FIT`, or less when
-    the card has less free (:func:`gpu_room`)."""
-    budget = int(GPU_MEMORY.fit_gib * GIB)
-    room = gpu_room(device)
-    return budget if room is None else min(budget, room)
 
 
 _GRAPH_CAPTURE = threading.Lock()
@@ -299,7 +289,7 @@ def out_of_memory(exc: BaseException) -> bool:
     return any(failure in text for failure in GPU_ALLOCATION_FAILURES)
 
 
-def retried_on_oom(gpu: bool, call: Callable[[], Result]) -> tuple[Result, int]:
+def retried_on_oom(call: Callable[[], Result], *, gpu: bool) -> tuple[Result, int]:
     """Run *call*, again while the GPU is out of memory; returns its value and the reruns.
 
     A process outside the queue can fill the GPU while a fit holds its slot; the fit then runs

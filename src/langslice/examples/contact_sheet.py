@@ -10,12 +10,17 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING
 
 import langslice
 
+if TYPE_CHECKING:
+    from langslice.job.picture import Picture
+    from langslice.job.section import Section
+    from langslice.verbs.handle import JobHandle
 
-def chosen(job: Any, parts: Sequence[str]) -> list[Any]:
+
+def chosen(job: JobHandle, parts: Sequence[str]) -> list[Section]:
     """The job's sections whose filename holds any of *parts* (every section when none), in
     order of position."""
     sections = sorted(job.sections, key=lambda section: section.position_mm)
@@ -23,8 +28,8 @@ def chosen(job: Any, parts: Sequence[str]) -> list[Any]:
 
 
 def contact_sheets(
-    job: Any, parts: Sequence[str] = (), *, per_sheet: int = 12, resolution: int = 600
-) -> list[Any]:
+    job: JobHandle, parts: Sequence[str] = (), *, per_sheet: int = 12, resolution: int = 600
+) -> list[Picture]:
     """The overlays of the sections *parts* names, *per_sheet* to a sheet, each drawn at
     *resolution* pixels on its long edge; the sheets saved and returned."""
     sections = chosen(job, parts)

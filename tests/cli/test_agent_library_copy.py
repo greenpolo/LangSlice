@@ -96,21 +96,8 @@ def test_an_edit_in_one_agents_copy_reaches_no_other_and_a_relaunch_restores_the
         stray.write_text("VALUE = 1\n", encoding="utf-8")
         assert probe(first)["edited"]
         assert not probe(second)["edited"]
-        assert library_copy.copy_hash(library_copy.library_folder(first)) != (
-            library_copy.copy_hash(library_copy.library_folder(second))
-        )
 
         launch_agent(job.folder, first)
         assert edited.read_text(encoding="utf-8") == released
         assert not stray.exists()
         assert not probe(first)["edited"]
-
-
-def test_a_jobs_provenance_records_its_agents_copy_hash() -> None:
-    with slab_job() as job:
-        assert launch(str(job.folder), [], atlas_loader=slab).ok
-        job.export("registration")
-        held = json.loads(Path(job.folder, "registration.json").read_text(encoding="utf-8"))
-        parent = library_copy.library_folder(job.folder)
-        assert held["source"]["library_copy_hash"] == library_copy.copy_hash(parent)
-        assert Path(held["source"]["library_copy"]) == (parent / "langslice").resolve()

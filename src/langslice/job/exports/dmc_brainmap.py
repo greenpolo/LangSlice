@@ -5,12 +5,11 @@ from __future__ import annotations
 import logging
 import math
 import re
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 import tifffile
@@ -18,10 +17,10 @@ from PIL import Image
 
 from langslice.core.maps.section_maps import placement_problem, section_frame
 from langslice.core.refusal import RefusedError
-from langslice.core.sections.images import image_plane
+from langslice.core.sections.images import PREPROCESSED, image_plane
 from langslice.core.space import atlas_space_context
 from langslice.core.stack.record_store import applied
-from langslice.job.exports.exporter import ExportGroup, Placed, Written
+from langslice.job.exports.placed import DmcFacts, Placed, Skipped, Written
 from langslice.job.folder.layout import section_dirname
 from langslice.runtime import executor
 from langslice.runtime.files import write_json_atomic
@@ -33,7 +32,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-DMC_CHANNELS = ("dapi", "green", "n3", "cy3", "cy5")
+DMC_CHANNEL = "dapi"
 DMC_BREGMA: dict[str, tuple[int, int, int]] = {
     "allen_mouse_10um": (540, 0, 570),
     "whs_sd_rat_39um": (371, 72, 266),
@@ -156,10 +155,10 @@ def dmc_placement(
     voxels = _voxel_map(pixel_to_atlas_um, frame)
 
     in_plane = voxels[:2, :2]
-    if abs(cast("float", np.linalg.det(in_plane))) < 1e-9:
+    if abs(float(np.linalg.det(in_plane))) < 1e-9:
         raise ValueError("the section's plane contains the atlas plane's normal")
-    slopes = cast("np.ndarray", voxels[2, :2] @ np.linalg.inv(in_plane))
-    slope_x, slope_y = cast("list[float]", slopes.tolist())
+    slopes = voxels[2, :2] @ np.linalg.inv(in_plane)
+    slope_x, slope_y = float(slopes[0]), float(slopes[1])
     x_shift = int(round(slope_x * (size_x / 2 - 1)))
     y_shift = int(round(slope_y * size_y / 2))
     x_angle = _shift_angle(x_shift, size_x)
@@ -187,18 +186,15 @@ def dmc_placement(
 def _voxel_map(pixel_to_atlas_um: np.ndarray, frame: DmcFrame) -> np.ndarray:
     """Map file pixels ``[col, row, 1]`` to DMC's voxels (3x3)."""
     matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
-    atlas_rows = cast("list[list[float]]", matrix.tolist())
-    rows: list[list[float]] = []
-    for axis in (frame.x, frame.y, frame.z):
-        per_um = [value / axis.resolution_um for value in atlas_rows[axis.index]]
-        rows.append([per_um[1], per_um[0], per_um[2]])
-    return np.asarray(rows, dtype=np.float64)
+    return np.stack(
+        [matrix[axis.index, [1, 0, 2]] / axis.resolution_um for axis in (frame.x, frame.y, frame.z)]
+    )
 
 
 def _project(voxels: np.ndarray, cols: np.ndarray, rows: np.ndarray) -> list[np.ndarray]:
     """Map file pixels to DMC's continuous voxel x, y and depth."""
     points = np.stack([cols, rows, np.ones(cols.size)])
-    return cast("list[np.ndarray]", list(voxels @ points))
+    return list(voxels @ points)
 
 
 def _shift_angle(shift: int, size: int) -> float:
@@ -313,7 +309,7 @@ def _pairs(
 def _spread(cols: np.ndarray, rows: np.ndarray) -> bool:
     """Check that points span an area (not all on one line)."""
     points = np.stack([cols, rows, np.ones(cols.size)], axis=1)
-    return cast("int", np.linalg.matrix_rank(points)) == 3
+    return int(np.linalg.matrix_rank(points)) == 3
 
 
 def _z_mm(z_voxel: int, frame: DmcFrame) -> float:
@@ -360,7 +356,7 @@ class _Row:
     filename: str
     image: np.ndarray | None
     placement: DmcPlacement | None
-    reason: str | None
+    reason: str
 
 
 def _warped(state: Stack) -> list[str]:
@@ -370,7 +366,7 @@ def _warped(state: Stack) -> list[str]:
 
 def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
     """Give DMC's frame of the job's atlas and plane."""
-    context = atlas_space_context(cast("object", workspace.atlas))
+    context = atlas_space_context(workspace.atlas)
     try:
         return dmc_frame(
             context.atlas_name,
@@ -387,14 +383,13 @@ def _row(
     state: Stack,
     workspace: Workspace,
     frame: DmcFrame,
-    section_image: str,
     section: SectionRecord,
 ) -> _Row:
     """Read a section's resized image and registration, or why it has none."""
     siblings = [other.id for other in state.slices]
     filename = section_dirname(section.id, siblings) + IMAGE_SUFFIX
     try:
-        plane = image_plane(workspace, section, section_image)
+        plane = image_plane(workspace, section, PREPROCESSED)
     except (OSError, ValueError) as error:
         reason = f"image not written: {error}"
         return _Row(section.id, filename, None, None, reason)
@@ -409,14 +404,7 @@ def _row(
         placement = dmc_placement(linear.pixel_to_atlas_um(), linear.file_size, frame)
     except (OSError, ValueError) as error:
         return _Row(section.id, filename, image, None, str(error))
-    return _Row(section.id, filename, image, placement, None)
-
-
-def _remove_stale_images(channel_folder: Path, names: set[str]) -> None:
-    """Remove the images an earlier export left that this one does not write."""
-    for path in channel_folder.glob("*.tif"):
-        if path.name not in names:
-            path.unlink()
+    return _Row(section.id, filename, image, placement, "")
 
 
 def _write_registration(path: Path, rows: list[_Row], names: list[str]) -> None:
@@ -444,14 +432,14 @@ def _write_registration(path: Path, rows: list[_Row], names: list[str]) -> None:
     write_json_atomic(str(path), document, indent=None)
 
 
-def _write_params(path: Path, frame: DmcFrame, animal: str, channel: str) -> None:
+def _write_params(path: Path, frame: DmcFrame, animal: str) -> None:
     """Write DMC's ``params.json``: the animal, channel and atlas frame."""
     xyz = {
         key: [axis.name, axis.size, axis.resolution_um]
         for key, axis in (("x", frame.x), ("y", frame.y), ("z", frame.z))
     }
     document = {
-        "general": {"animal_id": animal, "chans_imaged": [channel]},
+        "general": {"animal_id": animal, "chans_imaged": [DMC_CHANNEL]},
         "atlas_info": {
             "atlas": frame.atlas,
             "orientation": frame.plane,
@@ -462,81 +450,38 @@ def _write_params(path: Path, frame: DmcFrame, animal: str, channel: str) -> Non
     write_json_atomic(str(path), document)
 
 
-@dataclass(frozen=True)
-class DmcBrainmap:
-    """The DMC-BrainMap animal folder.
-
-    Attributes
-    ----------
-    channel : {"dapi", "green", "n3", "cy3", "cy5"}
-        The channel folder DMC-BrainMap reads the registration from
-        (``sharpy_track/<channel>/``).
-    section_image
-        The section image written for each section: ``preprocessed`` (the
-        image LangSlice registered on), a raw channel's name or a made
-        image's.
-    """
-
-    name: str = "dmc_brainmap"
-    label: str = "DMC-BrainMap (folder)"
-    about: str = (
-        "Opens in DMC-BrainMap (napari) to count cells per region, with each section's "
-        "placement but not its warp."
-    )
-    group: ExportGroup | None = ExportGroup.ANALYSE
-    slow: str = ""
-    channel: str = "dapi"
-    section_image: str = "preprocessed"
-
-    def write(self, placed: Placed, out: Path) -> Written:
-        """Write the animal folder under *out*.
-
-        Refused for a channel DMC-BrainMap does not offer, or an atlas whose axes it
-        cannot read.
-        """
-        if self.channel not in DMC_CHANNELS:
-            raise RefusedError(
-                f"channel {self.channel!r} is not a DMC-BrainMap channel; "
-                f"use one of {', '.join(DMC_CHANNELS)}",
-            )
-        started = time.perf_counter()
-        state, workspace = placed.state, placed.workspace
-        frame = _frame(state, workspace)
-        animal = Path(state.image_folder).name or "animal"
-        folder = out / DMC_FOLDER / animal
-        channel_folder = folder / "sharpy_track" / self.channel
-        logger.info("Writing %d sections for DMC-BrainMap", len(state.slices))
-        rows = executor.map(
-            partial(_row, state, workspace, frame, self.section_image),
-            state.in_order(),
-            cost=SECTION_COST,
-        )
-        names = sorted([row.filename for row in rows if row.image is not None], key=natural_key)
-        files = [
+def write_dmc_brainmap(stack: Placed) -> Written:
+    """Write the DMC-BrainMap animal folder ``exports/dmc_brainmap/<animal>/``: each section's
+    registered image resized to DMC's atlas plane in ``sharpy_track/dapi/``, its linear
+    registration in that folder's ``registration.json``. Refused for an atlas whose axes DMC
+    cannot read."""
+    state, workspace = stack.state, stack.workspace
+    frame = _frame(state, workspace)
+    animal = Path(workspace.image_folder).name or "animal"
+    folder = stack.out / DMC_FOLDER / animal
+    channel_folder = folder / "sharpy_track" / DMC_CHANNEL
+    logger.info("Writing %d sections for DMC-BrainMap", len(state.slices))
+    rows = executor.map(partial(_row, state, workspace, frame), state.in_order(), cost=SECTION_COST)
+    names = sorted([row.filename for row in rows if row.image is not None], key=natural_key)
+    channel_folder.mkdir(parents=True, exist_ok=True)
+    for path in channel_folder.glob("*.tif"):
+        if path.name not in names:
+            path.unlink()
+    for row in rows:
+        if row.image is not None:
+            tifffile.imwrite(channel_folder / row.filename, row.image)
+    _write_registration(channel_folder / "registration.json", rows, names)
+    _write_params(folder / "params.json", frame, folder.name)
+    registered = [row.section for row in rows if row.placement is not None]
+    return Written(
+        path=folder,
+        message=f"{len(registered)} sections",
+        files=[
             folder / "params.json",
             *(channel_folder / name for name in names),
             channel_folder / "registration.json",
-        ]
-        registered = [row.section for row in rows if row.placement is not None]
-        skipped = [{"id": row.section, "reason": row.reason} for row in rows if row.reason]
-        facts = {
-            "warps_left_out": _warped(state),
-            "channel": self.channel,
-            "section_image": self.section_image,
-        }
-        channel_folder.mkdir(parents=True, exist_ok=True)
-        _remove_stale_images(channel_folder, set(names))
-        for row in rows:
-            if row.image is not None:
-                tifffile.imwrite(channel_folder / row.filename, row.image)
-        _write_registration(channel_folder / "registration.json", rows, names)
-        _write_params(folder / "params.json", frame, folder.name, self.channel)
-        return Written(
-            path=str(folder),
-            message=f"{len(registered)} sections",
-            files=[(str(path), "dmc_brainmap") for path in files],
-            sections=registered,
-            skipped=skipped,
-            seconds=time.perf_counter() - started,
-            facts=facts,
-        )
+        ],
+        sections=registered,
+        skipped=[Skipped(row.section, row.reason) for row in rows if row.reason],
+        facts=DmcFacts(warps_left_out=_warped(state)),
+    )

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.placement import Placement
 from langslice.core.geometry.transforms import AffineTransform
-from tests.placing import adjusted
 from tests.registration_calls import elastix_bspline
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, fit_affine, moved_placement, slab_job
 
 SECTION = "s0.png"
 
@@ -45,7 +45,7 @@ def test_f0031_landmarks_compose_onto_a_script_written_bspline() -> None:
         written = job.write(elastix_bspline([job.section(SECTION)]))
         assert written.ok, written
         assert job.section(SECTION).deformation is not None
-        picture = job.look(mode="overlay", sections=[SECTION])["pictures"][0]["id"]
+        picture = job.look(mode="overlay", sections=[SECTION]).pictures[0].number
         pairs = [
             {
                 "atlas": {"picture": picture, "x": atlas[0], "y": atlas[1]},
@@ -53,9 +53,9 @@ def test_f0031_landmarks_compose_onto_a_script_written_bspline() -> None:
             }
             for atlas, section in ends
         ]
-        assert job.set_landmarks(section=SECTION, pairs=pairs, view=False)["status"] == "ok"
+        assert job.set_landmarks(section=SECTION, pairs=pairs, view=False).result.written
         reply = job.landmark_triangulation(section=SECTION)
-        assert reply["status"] == "ok", reply
+        assert reply.result.written, reply
 
 
 def test_a_section_write_refuses_a_non_finite_number_and_writes_nothing() -> None:
@@ -78,11 +78,13 @@ def test_a_section_write_refuses_a_non_finite_number_and_writes_nothing() -> Non
 
 def test_a_section_s_stored_records_are_its_own_copies() -> None:
     with slab_job(positions=POSITIONS) as job:
-        assert job.write([adjusted(job.section("s0.png"), rotate_deg=1.0)]).ok
+        start = job.section("s0.png")
+        assert job.write([start.transform_from(moved_placement(start, rotate_deg=1.0))]).ok
         placed = job.section("s0.png")
         assert job.write([placed.deformation_from(placed.native_xy(), digest=placed.digest)]).ok
         seen = job.section("s0.png").deformation
-        assert seen is not None and isinstance(seen.steps[-1], dict)
-        seen.steps[-1]["method"] = "changed by a script"
+        assert seen is not None
+        with pytest.raises(ValidationError, match="frozen"):
+            seen.steps[-1].method = "changed by a script"
         again = job.section("s0.png").deformation
-        assert again is not None and again.steps[-1].get("method") != "changed by a script"
+        assert again is not None and again.steps[-1].method == "script"

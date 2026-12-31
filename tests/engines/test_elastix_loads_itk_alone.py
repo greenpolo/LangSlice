@@ -1,5 +1,6 @@
-"""Loading ITK for Elastix imports PyTorch and xarray only where the process already has,
-and ITK converts the arrays of a package only where it did."""
+"""Loading ITK for Elastix imports PyTorch and xarray only where the process already has, ITK
+converts the arrays of a package only where it did, and threads loading it at once all find
+its Elastix classes."""
 
 import subprocess
 import sys
@@ -42,3 +43,33 @@ def test_itk_still_converts_the_arrays_of_a_package_imported_before() -> None:
     loaded, returned = _loaded_and_returned("import xarray")
     assert loaded == "xarray"
     assert returned == "DataArray"
+
+
+THREADS = """
+import sys, threading
+from langslice.engines.elastix import load_itk
+
+barrier, failures = threading.Barrier(8), []
+
+def work():
+    barrier.wait()
+    try:
+        itk = load_itk()
+        itk.parameter_object.New()
+        itk.registration.New()
+    except Exception as exc:
+        failures.append(repr(exc))
+
+pool = [threading.Thread(target=work) for _ in range(8)]
+[thread.start() for thread in pool]
+[thread.join() for thread in pool]
+print("\\n".join(failures))
+sys.exit(1 if failures else 0)
+"""
+
+
+def test_threads_loading_itk_at_once_share_one_load() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", THREADS], capture_output=True, text=True, timeout=300
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

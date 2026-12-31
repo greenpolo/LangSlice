@@ -1,7 +1,7 @@
 """The laws of the export and import frames that past fixes restored.
 
 A registration leaves LangSlice as QuickNII and VisuAlign anchorings, an ABBA
-project, a DMC-BrainMap folder or an ITK transform, and comes back as an
+project or a DMC-BrainMap folder, and comes back as an
 anchoring. Each test states what must hold between two of those frames for
 every placement and names the fix whose bug it would have caught. The jobs
 stand on :class:`AllenGrid`, which has the Allen atlas's name and grid and
@@ -12,23 +12,22 @@ from __future__ import annotations
 
 import json
 import math
-import tempfile
 import zipfile
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
-import SimpleITK as sitk
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.maps import itk
 from langslice.core.maps.section_maps import section_frame
+from langslice.core.space import AtlasFacts
 from langslice.job.exports.abba import abba_placement, atlas_um_to_world, rotations
 from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
+from langslice.job.exports.placed import AbbaFacts
 from langslice.job.exports.quint import (
     anchoring_from_pixel_map,
     atlas_um_to_quicknii_points,
@@ -38,10 +37,10 @@ from langslice.job.exports.quint import (
     quicknii_points_to_atlas_um,
     to_target_grid,
 )
+from langslice.job.exports.tps_landmarks import MAX_POINTS, world_landmarks
 from langslice.job.imports.placements import import_placements
-from langslice.verbs.handle import opened_behind
-from tests.placing import adjusted, from_params
-from tests.slab_job import POSITIONS, slab_job
+from langslice.job.registration import Registration, params_registration
+from tests.slab_job import POSITIONS, moved_placement, opened_again, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -88,12 +87,7 @@ class AllenGrid:
 
 
 ALLEN = AllenGrid()
-ALLEN_RECORD = {
-    "name": ALLEN.atlas_name,
-    "orientation": ALLEN.orientation,
-    "shape": list(ALLEN.shape),
-    "resolution_um": list(ALLEN.resolution),
-}
+ALLEN_RECORD = AtlasFacts(ALLEN.atlas_name, None, ALLEN.orientation, ALLEN.shape, ALLEN.resolution)
 
 coordinates = st.floats(min_value=-500.0, max_value=500.0)
 triples = st.lists(st.tuples(coordinates, coordinates, coordinates), min_size=1, max_size=6)
@@ -156,7 +150,8 @@ def plane_map(
     """A file pixel ``[row, col, 1]`` to atlas micrometres for an image of
     *size* at *um* per pixel, centred on the stand-in's coronal plane at the
     position and cutting angles and turned by *turn* degrees in it."""
-    native = AtlasPlanes.at(ALLEN, "coronal", position_mm, cut[0], cut[1]).pixel_to_index("row_col")
+    planes = AtlasPlanes.at(ALLEN, "coronal", position_mm, cut[0], cut[1])
+    native = planes.pixel_to_index()[:, [1, 0, 2]]
     scale = um / ALLEN.resolution[0]
     cos, sin = scale * math.cos(math.radians(turn)), scale * math.sin(math.radians(turn))
     linear = np.array([[cos, -sin], [sin, cos]])
@@ -174,6 +169,13 @@ def registration(job: Any) -> dict[str, Any]:
     job.export("registration")
     held = json.loads(Path(job.folder, "registration.json").read_text(encoding="utf-8"))
     return {entry["id"]: entry for entry in held["sections"]}
+
+
+def affine_params(job: Any, name: str) -> list[float]:
+    """The six numbers of a section's in-plane affine, as the job holds them."""
+    transform = opened_again(job).job.state.by_id(name).transform
+    assert transform is not None
+    return list(transform.params)
 
 
 def quint_file(job: Any, name: str) -> dict[str, Any]:
@@ -202,18 +204,24 @@ def place(job: Any, places: list[float], cut: tuple[float, float], turned: list[
     assert positioned.ok, positioned
     moved = job.write(
         [
-            adjusted(
-                job.section(name),
-                shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),
-                rotate_deg=turn.get("rotation_deg", 0.0),
-                scale=(turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
-                shear=turn.get("shear", 0.0),
-                initial_transform="identity",
+            job.section(name).transform_from(
+                moved_placement(
+                    job.section(name),
+                    shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),
+                    rotate_deg=turn.get("rotation_deg", 0.0),
+                    scale=(turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
+                    shear=turn.get("shear", 0.0),
+                )
             )
             for name, turn in zip(SECTIONS, turned, strict=True)
         ]
     )
     assert moved.ok and all(row["status"] == OK for row in moved.rows), moved
+
+
+def stored_params(section: Any, params: Any) -> Registration:
+    """The six stored numbers *params* as a registration of *section*, not written."""
+    return params_registration(section.reach, section.reach.records.get(section.id), params)
 
 
 def corners(size: Any) -> np.ndarray:
@@ -239,12 +247,7 @@ def test_quicknii_voxels_run_from_the_left_back_bottom_corner(
 ) -> None:
     """b0ed7477: atlas micrometres become QuickNII voxels by QuickNII's own
     definition whatever the atlas's axes, and the way back is the inverse."""
-    atlas = {
-        "name": "any",
-        "orientation": orientation,
-        "shape": list(shape),
-        "resolution_um": list(voxel_um),
-    }
+    atlas = AtlasFacts("any", None, orientation, shape, voxel_um)
     given_um = np.asarray(points) * 20.0
     voxels = atlas_um_to_quicknii_points(given_um, atlas)
     assert np.allclose(voxels, quicknii_voxels(given_um, orientation, shape, voxel_um), atol=1e-6)
@@ -259,18 +262,13 @@ def test_the_augmented_atlas_is_the_allen_grid_fourteen_planes_on(
     fourteen planes nearer the front are one QuickNII voxel, both ways."""
     from langslice.core.atlas.images import AUGMENTED_ATLAS
 
-    allen = {
-        "name": "allen_mouse_25um",
-        "orientation": "asr",
-        "shape": [528, 320, 456],
-        "resolution_um": [25.0, 25.0, 25.0],
-    }
-    augmented = {**allen, "name": AUGMENTED_ATLAS, "shape": [542, 320, 456]}
+    allen = AtlasFacts("allen_mouse_25um", None, "asr", (528, 320, 456), (25.0, 25.0, 25.0))
+    augmented = replace(allen, name=AUGMENTED_ATLAS, shape=(542, 320, 456))
     on_allen = np.asarray(points) * 20.0
     on_augmented = on_allen + [FRONT_EXTENSION_PLANES * 25.0, 0.0, 0.0]
     voxels = atlas_um_to_quicknii_points(on_augmented, augmented)
     assert np.allclose(voxels, atlas_um_to_quicknii_points(on_allen, allen), atol=1e-6)
-    assert np.allclose(voxels, quicknii_voxels(on_allen, "asr", allen["shape"], 25.0), atol=1e-6)
+    assert np.allclose(voxels, quicknii_voxels(on_allen, "asr", allen.shape, 25.0), atol=1e-6)
     assert np.allclose(quicknii_points_to_atlas_um(voxels, augmented), on_augmented, atol=1e-6)
 
 
@@ -284,12 +282,11 @@ def test_an_anchoring_changes_grid_by_the_ratio_of_the_voxels(
 ) -> None:
     """b0ed7477: an Allen atlas of any voxel size is written on QuickNII's
     25 um grid and read back from it; another atlas keeps its own grid."""
-    name = f"{family}_{voxel_um:g}um"
-    sizes = [voxel_um] * 3
-    written = to_target_grid(list(numbers), name, sizes)
+    atlas = AtlasFacts(f"{family}_{voxel_um:g}um", None, "asr", (8, 8, 8), (voxel_um,) * 3)
+    written = to_target_grid(list(numbers), atlas)
     factor = voxel_um / QUICKNII_TARGET_UM if family == "allen_mouse" else 1.0
     assert np.allclose(written, np.asarray(numbers) * factor, atol=1e-6)
-    assert np.allclose(from_target_grid(written, name, sizes), numbers, atol=1e-5)
+    assert np.allclose(from_target_grid(written, atlas), numbers, atol=1e-5)
 
 
 @given(
@@ -307,7 +304,7 @@ def test_an_anchoring_names_the_atlas_point_of_every_pixel(
     """a4c0b3ce and fec77a33: QuickNII measures an image from its top-left
     corner in fractions of its size and LangSlice from pixel centres; the
     anchoring of a pixel map gives every pixel the atlas point the map gives."""
-    atlas = {**ALLEN_RECORD, "orientation": orientation}
+    atlas = replace(ALLEN_RECORD, orientation=orientation)
     matrix = np.asarray(numbers).reshape(3, 3) * [0.05, 0.05, 20.0]
     width, height = size
     anchoring = anchoring_from_pixel_map(matrix, width, height, atlas)
@@ -420,26 +417,26 @@ def test_a_registration_read_back_places_every_section_where_it_was(
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
+        six = {name: affine_params(job, name) for name in SECTIONS}
         file = Path(job.folder, "exports", "quicknii.json")
         with placed_job(registration=file, tasks=["nonlinear"]) as again:
             read = registration(again)
+            six_read = {name: affine_params(again, name) for name in SECTIONS}
         for name in SECTIONS:
             before, after = written[name], read[name]
-            pixels = corners(before["image"]["size"]).T
+            pixels = corners(before["size"]).T
             there = np.asarray(before["pixel_to_atlas_um"]) @ pixels
             assert np.allclose(np.asarray(after["pixel_to_atlas_um"]) @ pixels, there, atol=0.01)
-            plane, plane_again = before["parameters"]["plane"], after["parameters"]["plane"]
+            plane, plane_again = before["plane"], after["plane"]
             moved = abs(plane_again["position_mm"] - plane["position_mm"])
             assert moved <= 1e-5, (file.name, name)
             assert abs(plane_again["pitch_deg"] - plane["pitch_deg"]) < 1e-4
             assert abs(plane_again["yaw_deg"] - plane["yaw_deg"]) < 1e-4
-            turn, turn_again = (held["parameters"]["orientation"] for held in (before, after))
-            assert (turn_again["rotation_deg"], turn_again["flip"]) == (
-                turn["rotation_deg"],
-                turn["flip"],
+            assert (after["rotation_deg"], after["flip"]) == (
+                before["rotation_deg"],
+                before["flip"],
             ), (file.name, name)
-            six, six_again = (held["parameters"]["affine"]["params"] for held in (before, after))
-            assert np.allclose(six_again, six, atol=1e-5), (file.name, name)
+            assert np.allclose(six_read[name], six[name], atol=1e-5), (file.name, name)
 
 
 def abba_layout(slices: list[dict[str, Any]]) -> str:
@@ -470,7 +467,7 @@ def test_a_quicknii_dataset_in_abbas_layout_places_every_section() -> None:
         with placed_job(registration=file, tasks=["nonlinear"]) as again:
             read = registration(again)
         for name in SECTIONS:
-            pixels = corners(written[name]["image"]["size"]).T
+            pixels = corners(written[name]["size"]).T
             there = np.asarray(written[name]["pixel_to_atlas_um"]) @ pixels
             assert np.allclose(
                 np.asarray(read[name]["pixel_to_atlas_um"]) @ pixels, there, atol=0.01
@@ -491,12 +488,12 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
         written = registration(job)
         file = Path(job.folder, "exports", "quicknii.json")
         with placed_job(tasks=["position", "transform"], pixel_size_um=None) as again:
-            read = import_placements(file, opened_behind(again).ctx, width_mapped=True)
+            read = import_placements(file, opened_again(again).workspace, width_mapped=True)
             rows = {row.section_id: row for row in read.placements}
             assert {row.pixel_size_source for row in rows.values()} == {"uncalibrated"}
             planes = {name: rows[name].placement.plane for name in SECTIONS}
             made = [
-                from_params(again.section(name), tuple(rows[name].placement.params)).at(
+                stored_params(again.section(name), rows[name].placement.params).at(
                     position_mm=planes[name].position_mm,
                     angles=(planes[name].pitch_deg, planes[name].yaw_deg),
                 )
@@ -507,7 +504,7 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
             assert stored.ok, stored
             read_back = registration(again)
     for name in SECTIONS:
-        pixels = corners(written[name]["image"]["size"]).T
+        pixels = corners(written[name]["size"]).T
         there = np.asarray(written[name]["pixel_to_atlas_um"]) @ pixels
         here = np.asarray(read_back[name]["pixel_to_atlas_um"]) @ pixels
         assert np.allclose(here, there, atol=ONE_PIXEL_LEVER_UM), name
@@ -528,7 +525,7 @@ def test_the_exported_anchorings_name_the_atlas_points_of_the_maps(
         written = registration(job)
         linear, marked = quint_file(job, "quicknii.json"), quint_file(job, "visualign.json")
         for name in SECTIONS:
-            size = written[name]["image"]["size"]
+            size = written[name]["size"]
             matrix = np.asarray(written[name]["pixel_to_atlas_um"])
             pixels = corners(size)
             mapped = (matrix @ pixels.T).T
@@ -585,10 +582,10 @@ def test_a_placed_section_has_the_axes_of_the_plane_cut_at_its_angles(
         written = registration(job)
         for name, position_mm in zip(SECTIONS, places, strict=True):
             held = np.asarray(written[name]["pixel_to_atlas_um"])
-            pixel_um = written[name]["image"]["pixel_size_um"]
+            pixel_um = written[name]["pixel_size_um"]
             wanted = pixel_um * turn[:, 1:]
             assert np.allclose(held[:, :2], wanted, atol=1e-3)
-            width, height = written[name]["image"]["size"]
+            width, height = written[name]["size"]
             middle = held @ [(height - 1) / 2.0, (width - 1) / 2.0, 1.0]
             assert abs(middle[0] - position_mm * 1000.0) < ONE_PIXEL_LEVER_UM
 
@@ -660,15 +657,15 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
-        order = [row["id"] for row in job.status()["rows"]]
-        exported = job.export("abba", warps=False)
+        order = [row["id"] for row in job.status().rows]
+        exported = job.export("abba")
         assert exported.sections == order and not exported.skipped
         angles, slices = abba_slices(exported.path)
         assert np.allclose(angles, [-math.radians(cut[0]), -math.radians(cut[1])])
         to_world = atlas_um_to_world(*angles)
         for name, (location, affine) in zip(order, slices, strict=True):
-            width, height = written[name]["image"]["size"]
-            voxel_mm = written[name]["image"]["pixel_size_um"] / 1000.0
+            width, height = written[name]["size"]
+            voxel_mm = written[name]["pixel_size_um"] / 1000.0
             pixels = corners((width, height))
             atlas_um = (np.asarray(written[name]["pixel_to_atlas_um"]) @ pixels.T).T
             world = atlas_um @ to_world[:, :3].T + to_world[:, 3]
@@ -685,11 +682,8 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             apart_in_atlas = np.linalg.norm(atlas_um[:, None] - atlas_um[None], axis=-1) / 1000.0
             apart_in_abba = np.linalg.norm(world[:, None, :2] - world[None, :, :2], axis=-1)
             assert np.allclose(apart_in_abba, apart_in_atlas, atol=1e-6)
-            frame = section_frame(
-                opened_behind(job).job.state,
-                opened_behind(job).ctx,
-                opened_behind(job).job.state.by_id(name),
-            )
+            again = opened_again(job)
+            frame = section_frame(again.job.state, again.workspace, again.job.state.by_id(name))
             held = abba_placement(frame, *rotations(*cut))
             assert np.allclose(held.native_to_world @ frame.file_to_native(), held.file_to_world)
             assert np.allclose(held.affine_mm[:2, :2], affine[:2, :2])
@@ -711,27 +705,11 @@ def test_the_export_menu_writes_every_format_it_offers() -> None:
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
         for name in sorted(MENU):
             heard: list[tuple[int, int]] = []
-            written = run_export(Path(job.folder), name, 100, heard_by(heard))
+            written = run_export(Path(job.folder), name, heard_by(heard))
             assert Path(written.path).exists(), name
             assert written.sections == SECTIONS and not written.skipped, name
             if name in {"qupath", "fiji", "napari", "maps"}:
                 assert heard == [(n, 3) for n in range(4)], name
-
-
-def test_one_format_written_alone_refreshes_the_registration_files_exports() -> None:
-    """``registration.json`` lists the QUINT files, so writing them alone
-    (the menu's QuickNII, ``job.export("visualign")``) lists them there."""
-    from langslice.gui.forms.export import run_export
-
-    with placed_job(tasks=["position", "transform"]) as job:
-        place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
-        registration = Path(job.folder) / "registration.json"
-        job.export("registration")
-        assert json.loads(registration.read_text(encoding="utf-8"))["exports"] == {}
-        written = run_export(Path(job.folder), "quicknii", 100, lambda _done, _total: None)
-        assert str(registration) in {path for path, _kind in written.files}
-        exports = json.loads(registration.read_text(encoding="utf-8"))["exports"]
-        assert set(exports) == {"quicknii", "visualign"}
 
 
 @FEW
@@ -746,10 +724,10 @@ def test_a_mirrored_section_exports_as_mirrored(
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         registration(job)
-        order = [row["id"] for row in job.status()["rows"]]
+        order = [row["id"] for row in job.status().rows]
         flipped = {name: bool(turn["flip"]) for name, turn in zip(SECTIONS, turned, strict=True)}
         anchorings = quint_file(job, "quicknii.json")
-        _angles, slices = abba_slices(job.export("abba", warps=False).path)
+        _angles, slices = abba_slices(job.export("abba").path)
         for name, (_location, affine) in zip(order, slices, strict=True):
             values = np.asarray(anchorings[name]["anchoring"])
             to_the_front = float(np.cross(values[3:6], values[6:])[1])
@@ -761,19 +739,17 @@ def test_a_mirrored_section_exports_as_mirrored(
 @given(
     affine_parameters,
     cuts,
-    st.sampled_from((64, 150, 300)),
     st.floats(min_value=-2.5, max_value=2.5),
     st.floats(min_value=0.3, max_value=0.7),
 )
 def test_abba_landmark_pairs_lie_on_the_deformation(
-    turn: dict[str, Any], cut: tuple[float, float], most: int, push_px: float, where: float
+    turn: dict[str, Any], cut: tuple[float, float], push_px: float, where: float
 ) -> None:
     """0312e9d8 and 5628da1f: every landmark pair of an ABBA warp is a
     section point and the point the deformation takes it to, there are no
     more pairs than asked for, and the spline through them stays near the
     deformation."""
     from langslice.core.geometry.transforms import AffineTransform
-    from langslice.job.exports.abba import world_landmarks
 
     assume(abs(push_px) >= 0.5)
     section = SECTIONS[1]
@@ -790,25 +766,24 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
             [job.section(section).deformation_from(native.astype(np.float32), note="bump")]
         )
         assert section in stored.written, stored
-        record = opened_behind(job).job.state.by_id(section)
-        frame = section_frame(opened_behind(job).job.state, opened_behind(job).ctx, record)
-        behind = opened_behind(job).job
+        again = opened_again(job)
+        behind = again.job
+        record = behind.state.by_id(section)
+        frame = section_frame(behind.state, again.workspace, record)
         warp = behind.deformations.applied_record(behind.state, record)
         placed = abba_placement(frame, *rotations(*cut))
-        marks = world_landmarks(
-            frame, warp, placed.file_to_world, placed.native_to_world, max_points=most
-        )
+        marks = world_landmarks(frame, warp, placed.file_to_world, placed.native_to_world)
         ones = np.ones(len(marks.source_mm))
         on_file = np.column_stack([marks.source_mm, ones]) @ np.linalg.inv(placed.file_to_world).T
         to_native = frame.to_native(warp) @ AffineTransform(frame.grid().affine)
         native = to_native.transform_points(on_file[:, :2])
         taken = np.column_stack([native, ones]) @ placed.native_to_world.T
-    assert 4 <= len(marks.source_mm) <= most
+    assert 4 <= len(marks.source_mm) <= MAX_POINTS
     assert np.allclose(taken[:, :2], marks.target_mm, atol=1e-6)
     moved_mm = np.abs(marks.target_mm - marks.source_mm).max()
     assert moved_mm <= abs(push_px) * ALLEN.resolution[0] / 1000.0 + 0.01
     assert moved_mm >= 0.2 * abs(push_px) * ALLEN.resolution[0] / 1000.0
-    assert marks.accuracy.atlas.median_mm <= 0.01
+    assert marks.error.median_mm <= 0.01
 
 
 @SOME
@@ -862,86 +837,8 @@ def test_a_dmc_brainmap_placement_reads_back_as_the_map(
     assert np.abs(cut_by_dmc - voxels[:, 0]).max() <= 3.0
 
 
-entries = st.floats(min_value=-0.3, max_value=0.3)
-grids = st.tuples(st.integers(8, 64), st.integers(8, 64))
-spacings = st.floats(min_value=0.2, max_value=40.0)
-
-
-@SOME
-@given(
-    st.lists(entries, min_size=4, max_size=4),
-    st.tuples(coordinates, coordinates),
-    grids,
-    spacings,
-    st.tuples(coordinates, coordinates),
-)
-def test_an_itk_affine_reads_back_as_the_pixel_matrix_it_stands_for(
-    skew: list[float],
-    shift_px: tuple[float, float],
-    size: tuple[int, int],
-    spacing: float,
-    origin: tuple[float, float],
-) -> None:
-    """c38b63fe: a transform an outside engine wrote in physical units,
-    for a grid with any spacing and origin, is one matrix on the grid's
-    pixels, from the object and from its file, and moves every pixel there."""
-    matrix = np.eye(3)
-    matrix[:2, :2] += np.asarray(skew).reshape(2, 2)
-    matrix[:2, 2] = np.asarray(shift_px) / 10.0
-    start = np.asarray(origin)
-    linear = matrix[:2, :2]
-    transform = sitk.AffineTransform(2)
-    transform.SetMatrix(linear.ravel().tolist())
-    transform.SetTranslation((start - linear @ start + spacing * matrix[:2, 2]).tolist())
-    with tempfile.TemporaryDirectory() as root:
-        file = Path(root, "affine.tfm")
-        sitk.WriteTransform(transform, str(file))
-        for source in (transform, file):
-            read = itk.linear_matrix(source, size, spacing=spacing, origin=origin)
-            assert np.allclose(read, matrix, atol=1e-6)
-        moved = itk.mapped_points(file, size, spacing=spacing, origin=origin)
-    cols, rows = np.meshgrid(np.arange(size[0], dtype=float), np.arange(size[1], dtype=float))
-    there = np.stack([cols, rows, np.ones_like(cols)], axis=-1) @ matrix.T
-    assert np.allclose(moved, there[..., :2], atol=1e-6)
-
-
-@SOME
-@given(
-    grids,
-    spacings,
-    st.tuples(st.floats(-2.0, 2.0), st.floats(-2.0, 2.0)),
-    st.tuples(st.floats(0.3, 0.7), st.floats(0.3, 0.7)),
-)
-def test_an_itk_displacement_field_and_its_inverse_undo_each_other(
-    size: tuple[int, int],
-    spacing: float,
-    push_px: tuple[float, float],
-    where: tuple[float, float],
-) -> None:
-    """c38b63fe: a displacement field image in physical units moves every
-    pixel as the same field in pixels does, and the inverse of a smooth
-    field sends each pixel to the point that the field sends back to it."""
-    width, height = size
-    cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
-    away = (cols - where[0] * width) ** 2 + (rows - where[1] * height) ** 2
-    bump = np.exp(-away / (2.0 * (min(size) / 4.0) ** 2))
-    field = np.stack([push_px[0] * bump, push_px[1] * bump], axis=-1)
-    grid = np.stack([cols, rows], axis=-1)
-    moved = itk.mapped_points(field, size)
-    assert np.allclose(moved, grid + field)
-    with tempfile.TemporaryDirectory() as root:
-        file = itk.write_image(Path(root, "field.mha"), field * spacing, spacing=spacing)
-        assert np.allclose(itk.mapped_points(file, size, spacing=spacing), moved, atol=1e-6)
-    back = itk.inverted(moved).astype(np.float32)
-    returned = cv2.remap(
-        moved.astype(np.float32), back[..., 0], back[..., 1], cv2.INTER_LINEAR, borderValue=np.nan
-    )
-    inner = (slice(3, height - 3), slice(3, width - 3))
-    assert np.nanmax(np.abs(returned - grid)[inner]) < 0.1
-
-
 def test_an_abba_project_without_warps_writes_no_warp() -> None:
     with placed_job(tasks=["position", "transform"]) as job:
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
-        written = job.export("abba", warps=False)
-        assert written.facts["warped"] == []
+        written = job.export("abba")
+        assert isinstance(written.facts, AbbaFacts) and written.facts.warped == []

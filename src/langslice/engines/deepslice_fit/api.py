@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import fnmatch
 import statistics
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING
 
-import numpy as np
-from PIL import Image
-
+from langslice.core.atlas.planes import SlicePlane
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusedError
-from langslice.engines.candidates import sections_of
 from langslice.engines.deepslice_fit import engine
 from langslice.engines.deepslice_fit.engine import Anchored
+from langslice.engines.registration import sections_of
 from langslice.job.imports.readers import RegistrationEntry, RegistrationFile
 from langslice.job.registration import (
     Failed,
@@ -27,6 +25,10 @@ from langslice.job.section import Reach
 from langslice.runtime import executor
 from langslice.runtime.files import scratch_folder
 
+if TYPE_CHECKING:
+    from langslice.job.imports.placements import ImportResult
+    from langslice.job.section import Section
+
 ATLASES = ("allen_mouse_*um", "ccfv3augmented_mouse_25um")
 """The atlases DeepSlice's networks were trained on (name patterns)."""
 PLANE = "coronal"
@@ -36,7 +38,7 @@ TRANSFORM_NOTE = "DeepSlice in-plane fit"
 
 @plain_numbers
 def deepslice(
-    sections: Any,
+    sections: Section | Sequence[Section],
     *,
     order: Sequence[str] = (),
     bad_sections: Sequence[str] | None = None,
@@ -44,7 +46,7 @@ def deepslice(
     long_edge: int = 3072,
 ) -> Registrations:
     """DeepSlice's answer for *sections* in one run, as registrations not written. Each holds at
-    DeepSlice's plane (``at_position_mm``, the stack's voted ``at_angles``) and is the section's
+    DeepSlice's plane (``position_mm``, the stack's voted ``angles``) and is the section's
     in-plane transform read there; ``section.placed_at(position)`` keeps the position alone. A
     section DeepSlice placed nowhere is in ``.failed``.
 
@@ -109,31 +111,24 @@ def _registrations(
         ],
     )
     read = _placements(reach, registration, [answer.id for answer in answers])
-    placed = {str(row["id"]): row for row in read["placements"]}
-    refused = cast("dict[str, str]", read["refused"])
-    rows = sorted(placed.values(), key=lambda row: (row["position_mm"], row["id"]))
+    placed = {one.section_id: one.placement.plane for one in read.placements}
+    rows = sorted(placed.items(), key=lambda row: (round(row[1].position_mm, 4), row[0]))
     made: list[Registration] = []
     if rows:
-        stack = (
-            statistics.median(row["pitch_deg"] for row in rows),
-            statistics.median(row["yaw_deg"] for row in rows),
-        )
-        names = [str(row["id"]) for row in rows]
-        planes: dict[object, dict[str, Any]] = {
-            str(row["id"]): {"position_mm": row["position_mm"], "angles": stack} for row in rows
-        }
-        at = _placements(reach, registration, names, planes)
-        params = {str(row["id"]): row["params"] for row in at["placements"]}
-        for name in names:
-            plane = planes[name]
-            here = reach.section(name)
-            if params.get(name) is None:
-                found = here.placed_at(plane["position_mm"])
-            else:
+        pitch = statistics.median(round(plane.pitch_deg, 3) for _, plane in rows)
+        yaw = statistics.median(round(plane.yaw_deg, 3) for _, plane in rows)
+        planes = {name: SlicePlane(round(plane.position_mm, 4), pitch, yaw) for name, plane in rows}
+        at = _placements(reach, registration, list(planes), planes)
+        params = {one.section_id: one.placement.params for one in at.placements}
+        for name, plane in planes.items():
+            if name in params:
                 found = params_registration(
-                    reach, reach.records.get(name), tuple(params[name]), note=TRANSFORM_NOTE
+                    reach, reach.records.get(name), params[name], note=TRANSFORM_NOTE
                 )
-            made.append(found.at(position_mm=plane["position_mm"], angles=stack))
+            else:
+                found = reach.section(name).placed_at(plane.position_mm)
+            made.append(found.at(position_mm=plane.position_mm, angles=plane.angles))
+    refused = read.refused
     failed = [
         Failed(
             answer.id,
@@ -195,8 +190,13 @@ def _bad_sections(reach: Reach, run: list[str], names: list[str] | None) -> list
 
 def _written(reach: Reach, section: str, path: Path, long_edge: int) -> Path:
     """Write a section as it is oriented, its delivered pixels, as the PNG *path*."""
-    array = reach.section(section).raster(long_edge=long_edge, raw=True).array
-    Image.fromarray(np.asarray(array, np.uint8)).save(path)
+    from langslice.core.sections.images import FileColours
+    from langslice.core.sections.renders import render_slice
+
+    record = reach.records.get(section)
+    render_slice(reach.run.workspace, record, long_edge=long_edge, look=FileColours()).convert(
+        "RGB"
+    ).save(path)
     return path
 
 
@@ -204,37 +204,22 @@ def _placements(
     reach: Reach,
     registration: RegistrationFile,
     names: list[str],
-    planes: dict[object, dict[str, Any]] | None = None,
-) -> dict[str, Any]:
+    planes: Mapping[str, SlicePlane] | None = None,
+) -> ImportResult:
     """DeepSlice's anchorings read as placements of the sections *names*, each read on the section
-    as its orientation turns it, at the file's own plane or at *planes* ``{section:
-    {"position_mm", "angles"}}``: ``{"placements": [{"id", "position_mm", "pitch_deg",
-    "yaw_deg", "params"}], "refused": {id: reason}}``. Nothing is written."""
+    as its orientation turns it, at the file's own plane or at *planes*. Nothing is written."""
     from langslice.job.imports.placements import import_placements
 
     reach.records.fresh()
-    state = reach.run.state
-    at: dict[str, tuple[float, float, float]] = {}
-    for name, plane in (planes or {}).items():
-        angles = plane["angles"]
-        at[str(name)] = (float(plane["position_mm"]), float(angles[0]), float(angles[1]))
-    result = import_placements(
+    return import_placements(
         registration,
         reach.run.workspace,
         section_ids=names,
-        orientations={r.id: (r.rotation_deg, r.flip) for r in state.slices},
-        planes=at,
+        orientations={r.id: (r.rotation_deg, r.flip) for r in reach.run.state.slices},
+        planes={
+            name: (plane.position_mm, plane.pitch_deg, plane.yaw_deg)
+            for name, plane in (planes or {}).items()
+        },
         registered_on="oriented",
         width_mapped=True,
     )
-    rows = [
-        {
-            "id": p.section_id,
-            "position_mm": round(float(p.placement.plane.position_mm), 4),
-            "pitch_deg": round(float(p.placement.plane.pitch_deg), 3),
-            "yaw_deg": round(float(p.placement.plane.yaw_deg), 3),
-            "params": [float(v) for v in p.placement.params],
-        }
-        for p in result.placements
-    ]
-    return {"placements": rows, "refused": dict(result.refused)}

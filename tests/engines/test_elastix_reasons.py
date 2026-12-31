@@ -1,18 +1,12 @@
-"""A failed Elastix run says Elastix's own reason.
-
-Three of the four Kondo agents fitted a cortex-only piece to the atlas
-cortex, and the fit failed at some planes with ITK's "Internal elastix
-error: See elastix log", a log nothing kept. Elastix had stopped because
-too few of the points it sampled in the section mask lay inside the atlas
-mask; the refusal now says that, with the parameter that decides it.
-"""
+"""A failed Elastix run says Elastix's own reason (not ITK's "See elastix log"), with the
+parameter that decides it, and an affine that came back turned or scaled far says so."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from langslice.engines.elastix import stopped_message
+from langslice.engines.elastix import moved_warning, stopped_message
 from tests.registration_calls import elastix
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
@@ -43,9 +37,6 @@ def test_too_few_points_inside_the_atlas_mask_is_said_with_its_parameter() -> No
     assert "parameters=" in said and "initial_transform=" in said
     assert "0000022039D1D0A0" not in said and "Internal elastix error" not in said
     assert len(said) < 230
-
-
-def test_the_share_a_caller_asked_for_is_the_one_named() -> None:
     log = OUTSIDE_LOG.replace(
         "(RequiredRatioOfValidSamples 0.25)", "(RequiredRatioOfValidSamples 0.1)"
     )
@@ -62,6 +53,27 @@ def test_any_other_stop_is_told_in_elastixs_words_and_no_log_in_itks() -> None:
         "Probably the mask is too small"
     )
     assert stopped_message("", ITK_SAID) == ITK_SAID
+
+
+@pytest.mark.parametrize(
+    ("degrees", "scale", "said"),
+    [
+        (-86.0, 1.0, "rotated -86 degrees"),
+        (45.0, 1.0, "rotated 45 degrees"),
+        (0.0, 1.55, "scaled 1.55x"),
+        (0.0, 0.6, "scaled 0.60x"),
+        (29.0, 1.0, ""),
+        (-10.0, 1.45, ""),
+        (5.0, 0.7, ""),
+    ],
+)
+def test_an_affine_moved_far_from_its_start_says_by_how_much(
+    degrees: float, scale: float, said: str
+) -> None:
+    angle = np.radians(degrees)
+    turn = scale * np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    warned = moved_warning(turn)
+    assert (said in warned and "overlay" in warned) if said else warned == ""
 
 
 @pytest.mark.slow

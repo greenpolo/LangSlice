@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import functools
-import json
 import logging
 import os
 import pickle
+import queue
 import secrets
 import subprocess
 import sys
@@ -20,14 +19,16 @@ import threading
 import time
 import traceback
 from collections import OrderedDict, deque
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Hashable, Iterable, Mapping
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from multiprocessing.connection import Client, Listener
 from multiprocessing.reduction import ForkingPickler
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar
+from typing import Any, Generic, Protocol, TypeVar
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from langslice.runtime import slots
 from langslice.runtime.files import replace_file
@@ -60,10 +61,21 @@ THREAD_VARIABLES = (
 _T = TypeVar("_T")
 _R = TypeVar("_R")
 
-Outcome = tuple[bool, Any]
+Payload = bytes | memoryview
 
 
-class Cost(NamedTuple):
+class Wire(Protocol):
+    """One end of a connection between LangSlice processes (``multiprocessing.connection``)."""
+
+    def send(self, obj: Any, /) -> None: ...
+    def recv(self) -> Any: ...
+    def send_bytes(self, buf: Payload, /) -> None: ...
+    def recv_bytes(self) -> bytes: ...
+    def close(self) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Cost:
     """The slots a task takes while it runs: *cpu* cores it keeps busy and *gpu* slots.
 
     Zero of a resource takes no slot of it: a fit that picks its device inside takes its own
@@ -74,6 +86,32 @@ class Cost(NamedTuple):
 
 
 ONE_CORE = Cost()
+
+
+@dataclass(frozen=True)
+class Done:
+    """A task that returned *value*."""
+
+    value: Any
+
+
+@dataclass(frozen=True)
+class Raised:
+    """A task that raised *error*."""
+
+    error: BaseException
+
+
+Outcome = Done | Raised
+
+
+@dataclass(frozen=True)
+class Turns:
+    """The slots a task takes (*cost*) and the resources its caller already holds (*held*)."""
+
+    cost: Cost
+    held: frozenset[slots.Resource]
+
 
 _MEASURING: contextvars.ContextVar[list[Peak] | None] = contextvars.ContextVar(
     "langslice_measuring", default=None
@@ -112,12 +150,12 @@ def workers_for(items: int, cost: Cost) -> int:
 def _outcome(
     function: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any]
 ) -> Outcome:
-    """Run a task here: ``(True, its value)``, or ``(False, the error it raised)``."""
+    """Run a task here: what it returned or raised."""
     try:
-        return True, function(*args, **kwargs)
+        return Done(function(*args, **kwargs))
     except Exception as error:
         logger.exception("a task failed in LangSlice process %s", os.getpid())
-        return False, error
+        return Raised(error)
 
 
 def gpu_context_lost(error: BaseException) -> bool:
@@ -131,107 +169,114 @@ def gpu_context_lost(error: BaseException) -> bool:
 
 
 def _lost_gpu(result: Outcome) -> bool:
-    ok, value = result
-    return not ok and isinstance(value, BaseException) and gpu_context_lost(value)
+    return isinstance(result, Raised) and gpu_context_lost(result.error)
 
 
-def _send_outcome(connection: Any, result: Outcome) -> None:
+def _send_outcome(connection: Wire, result: Outcome) -> None:
     """Send a task's *result* back."""
     try:
         connection.send(result)
     except (pickle.PicklingError, TypeError, AttributeError) as unsent:
-        ok, value = result
-        text = (
-            f"the answer could not be sent back: {type(unsent).__name__}: {unsent}"
-            if ok
-            else f"{type(value).__name__}: {value}"
-        )
-        connection.send((False, RuntimeError(text)))
+        match result:
+            case Done():
+                text = f"the answer could not be sent back: {type(unsent).__name__}: {unsent}"
+            case Raised(error):
+                text = f"{type(error).__name__}: {error}"
+        connection.send(Raised(RuntimeError(text)))
 
 
 def _returned(result: Outcome) -> Any:
-    ok, value = result
-    if ok:
-        return value
-    raise value
+    match result:
+        case Done(value):
+            return value
+        case Raised(error):
+            raise error
+
+
+def _spawn(
+    count: int, extra: Mapping[str, str]
+) -> tuple[list[subprocess.Popen[bytes]], list[Wire]]:
+    """Start *count* worker processes with *extra* in their environment, each connected back."""
+    key = secrets.token_bytes(32)
+    listener = Listener(authkey=key)
+    command = module_command("langslice.runtime.executor", "worker", str(listener.address))
+    processes = [
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            env=child_environment({KEY_VARIABLE: key.hex(), **extra}),
+        )
+        for _ in range(count)
+    ]
+    connections: list[Wire] = []
+    accepting = threading.Thread(target=_accept, args=(listener, count, connections), daemon=True)
+    accepting.start()
+    accepting.join(WORKER_START_TIMEOUT_S)
+    listener.close()
+    if len(connections) < count:
+        for connection in connections:
+            connection.close()
+        _kill(processes)
+        raise OSError("LangSlice's worker processes did not start")
+    return processes, connections
+
+
+def _kill(processes: Iterable[subprocess.Popen[bytes]]) -> None:
+    for process in processes:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
 
 
 @dataclass(frozen=True)
 class _PoolTask:
     future: Future[Any]
-    function: Callable[..., Any]
-    args: tuple[Any, ...]
-    kwargs: dict[str, Any]
+    payload: Payload
     held: frozenset[slots.Resource]
-
-
-@dataclass
-class _Waiting:
-    """A worker's dispatcher waiting for the task it is handed (None: stop)."""
-
-    ready: threading.Event = field(default_factory=threading.Event)
-    task: _PoolTask | None = None
 
 
 class WorkerPool(Executor):
     """*workers* LangSlice worker processes that run the tasks they are sent, one at a time each.
 
-    A task goes to the idle worker that finished last, so tasks sent one after another stay in
-    one worker, which has already loaded the slow library they use, and the others are started
-    on it only when tasks overlap. A worker that dies breaks the pool (``BrokenProcessPool``).
+    Each worker takes the next queued task when it is free. A worker that dies breaks the pool
+    (``BrokenProcessPool``).
     """
 
     def __init__(self, workers: int, cost: Cost = ONE_CORE) -> None:
         self._cost = cost
-        self._handing = threading.Lock()
-        self._backlog: deque[_PoolTask | None] = deque()
-        self._waiting: list[_Waiting] = []
+        self._tasks: queue.SimpleQueue[_PoolTask | None] = queue.SimpleQueue()
         self._broken = threading.Event()
         self._closed = False
         self._lock = threading.Lock()
-        key = secrets.token_bytes(32)
-        listener = Listener(authkey=key)
-        extra = {KEY_VARIABLE: key.hex(), **dict.fromkeys(THREAD_VARIABLES, str(max(1, cost.cpu)))}
-        command = module_command("langslice.runtime.executor", "worker", str(listener.address))
-        self._processes = [
-            subprocess.Popen(
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                env=child_environment(extra),
-            )
-            for _ in range(max(1, workers))
-        ]
-        connections: list[Any] = []
-        accepting = threading.Thread(
-            target=_accept, args=(listener, len(self._processes), connections), daemon=True
+        threads = str(max(1, cost.cpu))
+        self._processes, connections = _spawn(
+            max(1, workers), dict.fromkeys(THREAD_VARIABLES, threads)
         )
-        accepting.start()
-        accepting.join(WORKER_START_TIMEOUT_S)
-        listener.close()
-        if len(connections) < len(self._processes):
-            for connection in connections:
-                connection.close()
-            self._kill()
-            raise OSError("LangSlice's worker processes did not start")
-        self._threads = []
-        for connection in connections:
-            thread = threading.Thread(
-                target=self._serve, args=(connection,), daemon=True, name="langslice-worker"
-            )
+        self._threads = [
+            threading.Thread(target=self._serve, args=(c,), daemon=True, name="langslice-worker")
+            for c in connections
+        ]
+        for thread in self._threads:
             thread.start()
-            self._threads.append(thread)
 
     def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
         """Run ``fn(*args, **kwargs)`` in a worker, in the turns this context holds."""
+        future: Future[Any] = Future()
         with self._lock:
             if self._broken.is_set():
                 raise BrokenProcessPool("a LangSlice worker process died")
             if self._closed:
                 raise RuntimeError("cannot submit to a pool that was shut down")
-            future: Future[Any] = Future()
-            self._give(_PoolTask(future, fn, args, kwargs, slots.held()))
-            return future
+            try:
+                payload = ForkingPickler.dumps((fn, args, kwargs))
+            except (pickle.PicklingError, TypeError, AttributeError) as error:
+                future.set_exception(
+                    TypeError(f"the task could not be sent to a worker process: {error}")
+                )
+                return future
+            self._tasks.put(_PoolTask(future, payload, slots.held()))
+        return future
 
     def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
         """Stop the workers once the queued tasks are done (*cancel_futures*: drop them)."""
@@ -242,73 +287,54 @@ class WorkerPool(Executor):
         if cancel_futures:
             self._drain(None)
         for _ in self._threads:
-            self._give(None)
+            self._tasks.put(None)
         if wait:
             for thread in self._threads:
                 thread.join()
-        self._kill()
+        _kill(self._processes)
 
-    def _give(self, task: _PoolTask | None) -> None:
-        """Hand *task* to the dispatcher that began waiting last, or queue it when none waits."""
-        with self._handing:
-            if self._waiting:
-                waiting = self._waiting.pop()
-                waiting.task = task
-                waiting.ready.set()
-            else:
-                self._backlog.append(task)
+    def _serve(self, connection: Wire) -> None:
+        """One worker's dispatcher (:meth:`_dispatch`); it closes the connection at the end."""
+        try:
+            self._dispatch(connection)
+        finally:
+            connection.close()
 
-    def _next(self) -> _PoolTask | None:
-        """The oldest queued task, or the one handed to this dispatcher once it waits."""
-        with self._handing:
-            if self._backlog:
-                return self._backlog.popleft()
-            waiting = _Waiting()
-            self._waiting.append(waiting)
-        waiting.ready.wait()
-        return waiting.task
-
-    def _serve(self, connection: Any) -> None:
-        """One worker's dispatcher: hand it the queued tasks, one at a time."""
-        while True:
-            task = self._next()
-            if task is None:
-                connection.close()
-                return
+    def _dispatch(self, connection: Wire) -> None:
+        """Hand the worker on *connection* the queued tasks, one at a time, until a stop mark."""
+        while (task := self._tasks.get()) is not None:
             if not task.future.set_running_or_notify_cancel():
                 continue
             try:
                 with slots.inside(task.held), turns(self._cost):
-                    connection.send((task.function, task.args, task.kwargs, slots.held()))
-                    ok, value = connection.recv()
-            except (pickle.PicklingError, TypeError, AttributeError) as error:
-                task.future.set_exception(
-                    TypeError(f"the task could not be sent to a worker process: {error}")
-                )
-                continue
+                    connection.send(Turns(self._cost, slots.held()))
+                    connection.send_bytes(task.payload)
+                    reply: Outcome = connection.recv()
             except (OSError, EOFError):
-                broken = BrokenProcessPool("a LangSlice worker process died")
-                self._broken.set()
-                task.future.set_exception(broken)
-                self._drain(broken)
+                self._break(task, BrokenProcessPool("a LangSlice worker process died"))
                 return
             except (ValueError, LookupError, ImportError, pickle.UnpicklingError) as error:
-                self._broken.set()
-                task.future.set_exception(error)
-                self._drain(error)
+                self._break(task, error)
                 return
-            if ok:
-                task.future.set_result(value)
-            else:
-                task.future.set_exception(value)
+            match reply:
+                case Done(value):
+                    task.future.set_result(value)
+                case Raised(error):
+                    task.future.set_exception(error)
+
+    def _break(self, task: _PoolTask, error: BaseException) -> None:
+        self._broken.set()
+        task.future.set_exception(error)
+        self._drain(error)
 
     def _drain(self, error: BaseException | None) -> None:
         """Fail or cancel the queued tasks; the stop marks of :meth:`shutdown` stay queued."""
         stops = 0
-        with self._handing:
-            queued = list(self._backlog)
-            self._backlog.clear()
-        for task in queued:
+        while True:
+            try:
+                task = self._tasks.get_nowait()
+            except queue.Empty:
+                break
             if task is None:
                 stops += 1
             elif error is None:
@@ -316,16 +342,10 @@ class WorkerPool(Executor):
             elif task.future.set_running_or_notify_cancel():
                 task.future.set_exception(error)
         for _ in range(stops):
-            self._give(None)
-
-    def _kill(self) -> None:
-        for process in self._processes:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+            self._tasks.put(None)
 
 
-def _accept(listener: Listener, count: int, connections: list[Any]) -> None:
+def _accept(listener: Listener, count: int, connections: list[Wire]) -> None:
     while len(connections) < count:
         try:
             connections.append(listener.accept())
@@ -333,29 +353,36 @@ def _accept(listener: Listener, count: int, connections: list[Any]) -> None:
             return
 
 
+def _run_payload(payload: Payload, turns_held: Turns, copy: Path | None) -> Outcome:
+    """Load a task and run it in its turns; a task that does not load is its error (naming the
+    copy's file that failed, in a library copy)."""
+    try:
+        function, args, kwargs = pickle.loads(payload)
+    except Exception as error:
+        logger.exception("a task could not be loaded in LangSlice process %s", os.getpid())
+        return Raised(error if copy is None else _unloadable(error, copy))
+    with slots.inside(turns_held.held), turns(turns_held.cost):
+        return _outcome(function, args, kwargs)
+
+
 def _serve_worker(address: str) -> None:
-    """A worker's life: connect, then run each task until the pipe closes."""
-    key = bytes.fromhex(os.environ.pop(KEY_VARIABLE))
-    connection = Client(address, authkey=key)
+    """A worker's life: connect, then load and run each task until the pipe closes, or until a
+    task loses the GPU context. A worker started with ``LANGSLICE_LIBRARY`` runs that copy."""
+    copy = _use_library_copy()
+    connection = Client(address, authkey=bytes.fromhex(os.environ.pop(KEY_VARIABLE)))
     while True:
         try:
-            function, args, kwargs, held = connection.recv()
-        except EOFError:
+            turns_held: Turns = connection.recv()
+            payload = connection.recv_bytes()
+        except (EOFError, OSError):
             return
-        with slots.inside(held):
-            reply = _outcome(function, args, kwargs)
-        _send_outcome(connection, reply)
+        reply = _run_payload(payload, turns_held, copy)
         if _lost_gpu(reply):
+            _send_outcome(connection, reply)
             logger.error("worker %s lost its GPU context; it ends", os.getpid())
             return
-
-
-def _started(workers: int, cost: Cost) -> WorkerPool | None:
-    try:
-        return WorkerPool(workers, cost)
-    except OSError as exc:
-        logger.warning("no worker processes (%s): working here", exc)
-        return None
+        slots.release_cached_gpu_memory()
+        _send_outcome(connection, reply)
 
 
 _KEPT_POOLS: dict[str, WorkerPool] = {}
@@ -372,9 +399,10 @@ def _kept_pool(name: str, cost: Cost) -> WorkerPool | None:
             return None
         pool = _KEPT_POOLS.get(name)
         if pool is None:
-            pool = _started(workers, cost)
-            if pool is not None:
-                _KEPT_POOLS[name] = pool
+            try:
+                pool = _KEPT_POOLS[name] = WorkerPool(workers, cost)
+            except OSError as error:
+                logger.warning("no worker processes (%s): working here", error)
         return pool
 
 
@@ -435,6 +463,7 @@ def run(
         with turns(cost):
             return function(*args, **kwargs)
     copy = library_copy()
+    library = Release() if copy is None else Copy(copy)
     try:
         payload = ForkingPickler.dumps((function, args, kwargs))
     except (pickle.PicklingError, TypeError, AttributeError) as error:
@@ -455,18 +484,16 @@ def run(
             return function(*args, **kwargs)
     _FAILED_AT.clear()
     try:
-        with connection:
-            connection.send(
-                (os.getpid(), None if copy is None else str(copy), tuple(cost), slots.held())
-            )
+        with contextlib.closing(connection):
+            connection.send(TaskHeader(os.getpid(), library, Turns(cost, slots.held())))
             connection.send_bytes(payload)
-            reply = connection.recv()
+            reply: Outcome = connection.recv()
     except (OSError, EOFError) as error:
         logger.warning("the engine service stopped during a task (%s); running here", error)
         with turns(cost):
             return function(*args, **kwargs)
-    if not reply[0] and isinstance(reply[1], UnreadableTaskError):
-        logger.info("the engine service cannot read the task (%s); running here", reply[1])
+    if isinstance(reply, Raised) and isinstance(reply.error, UnreadableTaskError):
+        logger.info("the engine service cannot read the task (%s); running here", reply.error)
         with turns(cost):
             return function(*args, **kwargs)
     return _returned(reply)
@@ -477,38 +504,15 @@ def map(
     items: Iterable[_T],
     *,
     cost: Cost = ONE_CORE,
-    processes: bool = False,
-    keep: str | None = None,
 ) -> list[_R]:
-    """Run *function* on each item, as many at once as the cores hold for *cost*; results in order.
-
-    On threads, each in a copy of the caller's context. With *processes*, in worker processes
-    started for this call (a function of a library that holds Python's lock), or here when they
-    cannot start; with *keep*, in this process's kept worker processes of that name
-    (:func:`run`). The first exception an item raised is raised once every item has finished; a
-    worker that died raises ``BrokenProcessPool``.
+    """Run *function* on each item on threads, each in a copy of the caller's context, as many at
+    once as the cores hold for *cost*; results in order. The first exception an item raised is
+    raised once every item has finished.
     """
     held = list(items)
-    if keep is not None:
-        if len(held) <= 1:
-            return [_in_kept(keep, cost, function, item) for item in held]
-        pool = _kept_pool(keep, cost)
-        if pool is None:
-            return [_in_kept(keep, cost, function, item) for item in held]
-        try:
-            return list(pool.map(function, held))
-        except BrokenProcessPool:
-            _drop(keep, pool)
-            raise
     workers = workers_for(len(held), cost)
     if workers <= 1:
         return [_in_turns(cost, function, item) for item in held]
-    if processes:
-        pool = _started(workers, cost)
-        if pool is None:
-            return [_in_turns(cost, function, item) for item in held]
-        with pool:
-            return list(pool.map(function, held))
     with ThreadPoolExecutor(workers, thread_name_prefix="section") as threads:
         futures = [
             threads.submit(contextvars.copy_context().run, _in_turns, cost, function, item)
@@ -581,43 +585,54 @@ def _address_file() -> Path:
     return folder() / f"address-{build()}.json"
 
 
-def _read_address() -> tuple[tuple[str, int], bytes] | None:
-    try:
-        found = json.loads(_address_file().read_text(encoding="utf-8"))
-        return (str(found["host"]), int(found["port"])), bytes.fromhex(found["key"])
-    except (OSError, ValueError, KeyError):
-        return None
-
-
-def _write_address(found: dict[str, Any]) -> None:
-    """Write the service's address file whole, over the one there."""
-    written = _address_file().with_suffix(".tmp")
-    written.write_text(json.dumps(found), encoding="utf-8")
-    with contextlib.suppress(OSError):
-        written.chmod(0o600)
-    replace_file(written, _address_file())
-
-
-class ServiceGpu(NamedTuple):
+class ServiceGpu(BaseModel):
     """What the engine service fits on: whether torch *sees* a GPU there, and how many fits run
     on it at once (:func:`langslice.runtime.slots.gpu_slots`)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     seen: bool
     slots: int
 
 
+class ServiceAddress(BaseModel):
+    """The service's address file: where it listens, its key in hex, its process and, once it
+    has looked, its GPU."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    host: str
+    port: int
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    pid: int
+    gpu: ServiceGpu | None = None
+
+
+def _read_address() -> ServiceAddress | None:
+    try:
+        return ServiceAddress.model_validate_json(_address_file().read_bytes())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_address(address: ServiceAddress) -> None:
+    """Write the service's address file whole, over the one there."""
+    written = _address_file().with_suffix(".tmp")
+    written.write_text(address.model_dump_json(), encoding="utf-8")
+    with contextlib.suppress(OSError):
+        written.chmod(0o600)
+    replace_file(written, _address_file())
+
+
 def _gpu_here() -> ServiceGpu:
     import torch
 
-    return ServiceGpu(bool(torch.cuda.is_available()), slots.gpu_slots())
+    return ServiceGpu(seen=bool(torch.cuda.is_available()), slots=slots.gpu_slots())
 
 
 def _read_gpu() -> ServiceGpu | None:
-    try:
-        seen, count = json.loads(_address_file().read_text(encoding="utf-8"))["gpu"]
-        return ServiceGpu(bool(seen), int(count))
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+    found = _read_address()
+    return None if found is None else found.gpu
 
 
 def _ready() -> None:
@@ -638,20 +653,19 @@ def service_gpu() -> ServiceGpu | None:
     return found
 
 
-def _connect(found: tuple[tuple[str, int], bytes] | None) -> Any:
+def _connect(found: ServiceAddress | None) -> Wire | None:
     if found is None:
         return None
-    address, key = found
     for attempt in range(SERVICE.connect_tries):
         try:
-            return Client(address, authkey=key)
+            return Client((found.host, found.port), authkey=bytes.fromhex(found.key))
         except (OSError, EOFError):
             if attempt + 1 < SERVICE.connect_tries:
                 time.sleep(SERVICE.connect_pause_s * (attempt + 1))
     return None
 
 
-def _connected() -> Any:
+def _connected() -> Wire:
     """A connection to the running service, starting one when there is none."""
     connection = _connect(_read_address())
     if connection is not None:
@@ -691,29 +705,77 @@ def _start() -> subprocess.Popen[bytes]:
     )
 
 
+@dataclass(frozen=True)
+class Release:
+    """The library LangSlice runs from."""
+
+
+@dataclass(frozen=True)
+class Copy:
+    """An agent's own copy of the library, in the folder *path*."""
+
+    path: Path
+
+
+Library = Release | Copy
+
+
+@dataclass(frozen=True)
+class TaskHeader:
+    """What a caller sends the service before its task's bytes: its process, the library the task
+    is of and its turns."""
+
+    caller: int
+    library: Library
+    turns: Turns
+
+
+@dataclass(frozen=True)
+class RunHere:
+    """A task of the release, read, for the service to run itself."""
+
+    connection: Wire
+    function: Callable[..., Any]
+    args: tuple[Any, ...]
+    kwargs: dict[str, Any]
+    turns: Turns
+
+
+@dataclass(frozen=True)
+class RunInCopy:
+    """A task of a library copy, left as bytes for a worker of the copy to read."""
+
+    connection: Wire
+    copy: Path
+    payload: bytes
+    turns: Turns
+
+
+ServiceTask = RunHere | RunInCopy
+
+
+@dataclass(frozen=True)
+class RawReply:
+    """A copy worker's reply as the bytes it sent, which the service does not read (its classes
+    may be the copy's own)."""
+
+    data: bytes
+
+
 @dataclass
-class _ServiceTask:
-    """A caller's *connection* and how to *answer* it: an outcome, or a copy worker's reply as
-    the bytes it sent, which the service does not read (its classes may be the copy's own)."""
-
-    connection: Any
-    answer: Callable[[], Outcome | bytes]
-
-
-@dataclass
-class FairQueue:
+class FairQueue(Generic[_T]):
     """Tasks in one line per caller, taken from each line in turn."""
 
-    lines: OrderedDict[int, deque[Any]] = field(default_factory=OrderedDict)
+    lines: OrderedDict[int, deque[_T]] = field(default_factory=OrderedDict)
     ready: threading.Condition = field(default_factory=threading.Condition)
 
-    def put(self, caller: int, task: Any) -> None:
+    def put(self, caller: int, task: _T) -> None:
         """Add *task* to the end of *caller*'s line."""
         with self.ready:
             self.lines.setdefault(caller, deque()).append(task)
             self.ready.notify()
 
-    def take(self, timeout: float | None = None) -> Any | None:
+    def take(self, timeout: float | None = None) -> _T | None:
         """The first task of the next caller's line, or None when *timeout* passes with none."""
         with self.ready:
             if not self.ready.wait_for(lambda: bool(self.lines), timeout):
@@ -736,11 +798,11 @@ class _Kept:
     used: float
 
 
-_KEPT: dict[Any, _Kept] = {}
+_KEPT: dict[Hashable, _Kept] = {}
 _KEPT_LOCK = threading.Lock()
 
 
-def kept(key: Any, load: Callable[[], _R]) -> _R:
+def kept(key: Hashable, load: Callable[[], _R]) -> _R:
     """The object *load* makes, kept under *key* for later calls until unused for :data:`SERVICE`
     ``keep_s``.
 
@@ -770,7 +832,15 @@ def let_go_idle(now: float | None = None) -> int:
     return len(idle)
 
 
-def _work(tasks: FairQueue, busy: list[int], lock: threading.Lock) -> None:
+def _answer(task: ServiceTask) -> Outcome | RawReply:
+    match task:
+        case RunHere(function=function, args=args, kwargs=kwargs, turns=held):
+            return _release_outcome(function, args, kwargs, held)
+        case RunInCopy(copy=copy, payload=payload, turns=held):
+            return _COPIES.run(copy, payload, held)
+
+
+def _work(tasks: FairQueue[ServiceTask], busy: list[int], lock: threading.Lock) -> None:
     """One of the service's threads: run the queue's tasks, one at a time."""
     while True:
         task = tasks.take()
@@ -779,17 +849,15 @@ def _work(tasks: FairQueue, busy: list[int], lock: threading.Lock) -> None:
         with lock:
             busy[0] += 1
         try:
-            reply = task.answer()
-            try:
-                if isinstance(reply, bytes):
-                    task.connection.send_bytes(reply)
-                else:
-                    _send_outcome(task.connection, reply)
-            except (OSError, EOFError):
-                logger.info("a caller left before its engine-service task finished")
-            finally:
-                task.connection.close()
+            reply = _answer(task)
+            if isinstance(reply, RawReply):
+                task.connection.send_bytes(reply.data)
+            else:
+                _send_outcome(task.connection, reply)
+        except (OSError, EOFError):
+            logger.info("a caller left before its engine-service task finished")
         finally:
+            task.connection.close()
             with lock:
                 busy[0] -= 1
 
@@ -810,13 +878,9 @@ UNREADABLE = (
 
 
 def _release_outcome(
-    function: Callable[..., Any],
-    args: tuple[Any, ...],
-    kwargs: dict[str, Any],
-    cost: Cost,
-    held: frozenset[slots.Resource],
+    function: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any], held: Turns
 ) -> Outcome:
-    with slots.inside(held), turns(cost):
+    with slots.inside(held.held), turns(held.cost):
         result = _outcome(function, args, kwargs)
     if _lost_gpu(result):
         _GPU_LOST.set()
@@ -826,28 +890,29 @@ def _release_outcome(
 _GPU_LOST = threading.Event()
 
 
-def _receive(connection: Any, tasks: FairQueue) -> None:
+def _receive(connection: Wire, tasks: FairQueue[ServiceTask]) -> None:
     """Read one caller's task and put it in its line.
 
     A task of the release is read here; a task of a library copy stays bytes for the copy's
     worker to read."""
     try:
-        caller, copy, cost, held = connection.recv()
+        header: TaskHeader = connection.recv()
         payload = connection.recv_bytes()
-        if copy is None:
-            function, args, kwargs = pickle.loads(payload)
-            answer = functools.partial(
-                _release_outcome, function, tuple(args), dict(kwargs), Cost(*cost), held
-            )
-        else:
-            answer = functools.partial(_COPIES.run, str(copy), payload, Cost(*cost), held)
+        match header.library:
+            case Release():
+                function, args, kwargs = pickle.loads(payload)
+                task: ServiceTask = RunHere(
+                    connection, function, tuple(args), dict(kwargs), header.turns
+                )
+            case Copy(path):
+                task = RunInCopy(connection, path, payload, header.turns)
     except UNREADABLE as error:
         logger.warning("an engine-service task could not be read: %s", error)
         with contextlib.suppress(OSError):
-            connection.send((False, UnreadableTaskError(f"the task could not be read: {error}")))
+            connection.send(Raised(UnreadableTaskError(f"the task could not be read: {error}")))
         connection.close()
         return
-    tasks.put(int(caller), _ServiceTask(connection, answer))
+    tasks.put(header.caller, task)
 
 
 class LibraryCopyError(RuntimeError):
@@ -874,28 +939,11 @@ COPY_WORKERS = _CopyLimits()
 class _CopyWorker:
     """One worker process of the library copy *copy* as it hashed to *digest*."""
 
-    def __init__(self, copy: str, digest: str) -> None:
+    def __init__(self, copy: Path, digest: str) -> None:
         self.copy = copy
         self.digest = digest
         self.used = time.monotonic()
-        key = secrets.token_bytes(32)
-        listener = Listener(authkey=key)
-        self.process = subprocess.Popen(
-            module_command("langslice.runtime.executor", "copy-worker", str(listener.address)),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            env=child_environment({KEY_VARIABLE: key.hex(), LIBRARY_VARIABLE: copy}),
-        )
-        connections: list[Any] = []
-        accepting = threading.Thread(target=_accept, args=(listener, 1, connections), daemon=True)
-        accepting.start()
-        accepting.join(WORKER_START_TIMEOUT_S)
-        listener.close()
-        if not connections:
-            self.process.kill()
-            self.process.wait()
-            raise OSError(f"the worker process of the library copy {copy} did not start")
-        self.connection = connections[0]
+        (self.process,), (self.connection,) = _spawn(1, {LIBRARY_VARIABLE: str(copy)})
         logger.info(
             "library copy worker started: copy=%s hash=%s pid=%d",
             copy,
@@ -903,9 +951,9 @@ class _CopyWorker:
             self.process.pid,
         )
 
-    def ask(self, payload: bytes, cost: Cost, held: frozenset[slots.Resource]) -> bytes:
+    def ask(self, payload: bytes, held: Turns) -> bytes:
         """Run a task in the worker; its reply as the bytes it sent."""
-        self.connection.send((tuple(cost), held))
+        self.connection.send(held)
         self.connection.send_bytes(payload)
         return self.connection.recv_bytes()
 
@@ -935,25 +983,23 @@ class _CopyPool:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._idle: list[_CopyWorker] = []
-        self._latest: dict[str, str] = {}
+        self._latest: dict[Path, str] = {}
 
-    def run(
-        self, copy: str, payload: bytes, cost: Cost, held: frozenset[slots.Resource]
-    ) -> Outcome | bytes:
+    def run(self, copy: Path, payload: bytes, held: Turns) -> Outcome | RawReply:
         """Run a task of *copy* in one of its workers, which takes the task's turns itself."""
         try:
-            worker = self._take(copy, library_hash(Path(copy)))
+            worker = self._take(copy, library_hash(copy))
         except OSError as error:
-            return False, LibraryCopyError(f"the library copy {copy} could not be run: {error}")
+            return Raised(LibraryCopyError(f"the library copy {copy} could not be run: {error}"))
         try:
-            reply = worker.ask(payload, cost, held)
+            reply = worker.ask(payload, held)
         except (OSError, EOFError):
             worker.stop()
-            return False, BrokenProcessPool(f"the worker process of the library copy {copy} died")
+            return Raised(BrokenProcessPool(f"the worker process of the library copy {copy} died"))
         self._give_back(worker)
-        return reply
+        return RawReply(reply)
 
-    def _take(self, copy: str, digest: str) -> _CopyWorker:
+    def _take(self, copy: Path, digest: str) -> _CopyWorker:
         with self._lock:
             self._latest[copy] = digest
             retired = self._stale()
@@ -1028,35 +1074,6 @@ def _unloadable(error: BaseException, copy: Path) -> LibraryCopyError:
     )
 
 
-def _serve_copy_worker(address: str) -> None:
-    """A copy worker's life: connect, then load and run each task in its turns until the pipe
-    closes."""
-    copy = _use_library_copy()
-    key = bytes.fromhex(os.environ.pop(KEY_VARIABLE))
-    connection = Client(address, authkey=key)
-    while True:
-        try:
-            cost, held = connection.recv()
-            payload = connection.recv_bytes()
-        except (EOFError, OSError):
-            return
-        try:
-            function, args, kwargs = pickle.loads(payload)
-        except Exception as error:
-            if copy is None:
-                raise
-            connection.send((False, _unloadable(error, copy)))
-            continue
-        with slots.inside(held), turns(Cost(*cost)):
-            reply = _outcome(function, args, kwargs)
-        if _lost_gpu(reply):
-            _send_outcome(connection, reply)
-            logger.error("library copy worker %s lost its GPU context; it ends", os.getpid())
-            return
-        slots.release_cached_gpu_memory()
-        _send_outcome(connection, reply)
-
-
 def serve() -> None:
     """The service's life: listen, run tasks fairly, end when idle."""
     os.environ[_IN_SERVICE_VARIABLE] = "1"
@@ -1064,13 +1081,13 @@ def serve() -> None:
     listener = Listener(("127.0.0.1", 0), backlog=SERVICE.backlog, authkey=key)
     host, port = listener.address
     folder().mkdir(parents=True, exist_ok=True)
-    address = {"host": host, "port": port, "key": key.hex(), "pid": os.getpid()}
+    address = ServiceAddress(host=str(host), port=int(port), key=key.hex(), pid=os.getpid())
     _write_address(address)
-    tasks = FairQueue()
+    tasks: FairQueue[ServiceTask] = FairQueue()
     busy, lock = [0], threading.Lock()
     gpu = _gpu_here()
     with contextlib.suppress(OSError):
-        _write_address({**address, "gpu": list(gpu)})
+        _write_address(address.model_copy(update={"gpu": gpu}))
     for _ in range(max(1, gpu.slots)):
         threading.Thread(target=_work, args=(tasks, busy, lock), daemon=True).start()
     last_task = [time.monotonic()]
@@ -1104,9 +1121,9 @@ def serve() -> None:
 
 def _withdraw_address() -> None:
     """Remove the service's address file when it is this process's, so no caller connects."""
-    with contextlib.suppress(OSError):
-        found = json.loads(_address_file().read_text(encoding="utf-8"))
-        if found.get("pid") == os.getpid():
+    found = _read_address()
+    if found is not None and found.pid == os.getpid():
+        with contextlib.suppress(OSError):
             _address_file().unlink()
 
 
@@ -1125,15 +1142,15 @@ def _end_after_lost_gpu(busy: list[int], lock: threading.Lock) -> None:
 
 
 def main(arguments: list[str]) -> None:
-    """``service`` serves the machine's engines; ``worker ADDRESS`` is one worker process and
-    ``copy-worker ADDRESS`` one worker of the library copy ``LANGSLICE_LIBRARY`` names."""
-    if arguments[:1] == ["service"]:
-        serve()
-    elif arguments[:1] == ["copy-worker"]:
-        _serve_copy_worker(arguments[1])
-    else:
-        _use_library_copy()
-        _serve_worker(arguments[1])
+    """``service`` serves the machine's engines; ``worker ADDRESS`` is one worker process (of the
+    library copy ``LANGSLICE_LIBRARY`` names, where it is set)."""
+    match arguments:
+        case ["service"]:
+            serve()
+        case ["worker", address]:
+            _serve_worker(address)
+        case _:
+            raise SystemExit("usage: python -m langslice.runtime.executor service | worker ADDRESS")
 
 
 if __name__ == "__main__":

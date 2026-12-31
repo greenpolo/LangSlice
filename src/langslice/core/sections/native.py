@@ -6,7 +6,6 @@ import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import cv2
 import numpy as np
@@ -19,16 +18,21 @@ from langslice.core.pictures.frame import Frame, Rendered, section_view
 from langslice.core.sections.images import (
     OPENING_SOURCE,
     PREPROCESSED,
+    Channels,
+    FileColours,
+    OneImage,
     SectionLook,
+    colour_file,
     entry_of,
     raw_plane,
 )
 from langslice.core.sections.reading import (
-    RGB_CHANNEL_NAMES,
     IntensityRange,
-    page_count,
+    TiffSeries,
     read_pages,
+    section_file,
 )
+from langslice.core.sections.slides import OriginalScene, as_stored, held_slide
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
 
@@ -118,70 +122,85 @@ def _stride(pixels: int, step: int) -> int:
     return stride
 
 
-def _paged(handle: Any) -> bool | None:
-    """How :func:`read_region` cuts an open TIFF's first series: True for one plane per page,
-    False for one page (grey or colour), None when it cannot cut it and decodes it whole."""
-    if not handle.series:
-        return None
-    series = handle.series[0]
-    axes = series.axes
-    count = len(handle.pages)
-    if axes in ("YX", "YXS"):
-        return False
-    if len(axes) == 3 and axes.endswith("YX") and count > 1 and series.shape[0] == count:
-        return True
-    return None
+def read_original(original: OriginalScene, box: tuple[int, int, int, int], step: int = 1) -> Region:
+    """:func:`read_region` of a working copy's slide: the full-resolution pixels in *box*, area
+    averaged by the largest power of two at most *step* (as a pyramid level would be), one
+    strip of rows at a time."""
+    step = max(1, int(step))
+    down = 1 << (step.bit_length() - 1)
+    x0, y0, x1, y1 = _clamped(box, original.size)
+    x0, y0 = x0 // down * down, y0 // down * down
+    cols, rows = math.ceil((x1 - x0) / down), math.ceil((y1 - y0) / down)
+    with held_slide(original) as (reader, scene):
+        planes = 1 if scene.rgb else max(1, len(scene.channels))
+        stride = _stride(cols * rows * planes, max(1, step // down))
+        strip = max(down, MAX_READ_PIXELS // max(1, x1 - x0) // down * down)
+        pages = []
+        for plane in range(planes):
+            parts = []
+            for top in range(y0, y1, strip):
+                bottom = min(y1, top + strip)
+                part = as_stored(reader.window(scene, plane, (x0, top, x1, bottom)))
+                if down > 1:
+                    size = (math.ceil((x1 - x0) / down), math.ceil((bottom - top) / down))
+                    part = np.asarray(cv2.resize(part, size, interpolation=cv2.INTER_AREA))
+                parts.append(part)
+            pages.append(np.concatenate(parts)[::stride, ::stride])
+    return Region(
+        pages=pages,
+        file_size=original.size,
+        origin=(x0 // down, y0 // down),
+        stride=stride,
+        downsample=float(down),
+    )
+
+
+def section_region(
+    ws: Workspace, slice_id: str, box: tuple[int, int, int, int], step: int = 1
+) -> Region:
+    """:func:`read_region` of a section: from its slide when its file is a working copy."""
+    original = ws.originals.get(slice_id)
+    if original is not None:
+        return read_original(original, box, step)
+    return read_region(ws.image_path(slice_id), box, step)
 
 
 def windowed(path: str | Path) -> bool:
     """Whether :func:`read_region` reads *path* a window at a time (a TIFF whose first series
     it can cut, strips or tiles, at any pyramid level) rather than decoding it whole."""
-    if Path(path).suffix.lower() not in (".tif", ".tiff"):
-        return False
-    import tifffile
-
     try:
-        with tifffile.TiffFile(path) as handle:
-            return _paged(handle) is not None
+        return isinstance(section_file(path), TiffSeries)
     except IMAGE_FAILURES:
         return False
 
 
-def _read_tiff_region(
-    path: str | Path,
-    box: tuple[int, int, int, int],
-    step: int,
-) -> Region | None:
+def _read_tiff_region(path: str | Path, box: tuple[int, int, int, int], step: int) -> Region | None:
     import tifffile
     import zarr
 
+    found = section_file(path)
+    if not isinstance(found, TiffSeries):
+        return None
+    full = found.size
+    chosen, downsample = 0, 1.0
+    for index in range(len(found.shapes)):
+        ratio = full[0] / float(found.level_size(index)[0])
+        if ratio <= step + 1e-6 and ratio >= downsample:
+            chosen, downsample = index, ratio
+    x0, y0, x1, y1 = _clamped(box, full)
+    lx0, ly0 = int(math.floor(x0 / downsample)), int(math.floor(y0 / downsample))
+    lx1, ly1 = int(math.ceil(x1 / downsample)), int(math.ceil(y1 / downsample))
+    rest = max(1, int(step / downsample))
+    many = found.axes == "CYX"
+    stride = _stride((lx1 - lx0) * (ly1 - ly0) * (found.pages if many else 1), rest)
+    rows, cols = slice(ly0, ly1, stride), slice(lx0, lx1, stride)
     with tifffile.TiffFile(path) as handle:
-        many = _paged(handle)
-        if many is None:
-            return None
-        series = handle.series[0]
-        axes = series.axes
-        count = len(handle.pages)
-        levels = list(series.levels)
-        full = (int(series.shape[axes.index("X")]), int(series.shape[axes.index("Y")]))
-        chosen, downsample = 0, 1.0
-        for index, level in enumerate(levels):
-            ratio = full[0] / float(level.shape[axes.index("X")])
-            if ratio <= step + 1e-6 and ratio >= downsample:
-                chosen, downsample = index, ratio
-        x0, y0, x1, y1 = _clamped(box, full)
-        lx0, ly0 = int(math.floor(x0 / downsample)), int(math.floor(y0 / downsample))
-        lx1, ly1 = int(math.ceil(x1 / downsample)), int(math.ceil(y1 / downsample))
-        rest = max(1, int(step / downsample))
-        stride = _stride((lx1 - lx0) * (ly1 - ly0) * (count if many else 1), rest)
-        store = series.aszarr(level=chosen)
+        store = handle.series[0].aszarr(level=chosen)
         try:
-            array: Any = zarr.open(store, mode="r")
-            rows, cols = slice(ly0, ly1, stride), slice(lx0, lx1, stride)
+            array = zarr.open_array(store, mode="r")
             if many:
-                data = np.asarray(array[:, rows, cols])
-                pages = [np.asarray(plane) for plane in data]
-            elif axes == "YXS":
+                pages = [np.asarray(plane) for plane in np.asarray(array[:, rows, cols])]
+            elif found.axes == "YXS":
                 pages = [np.asarray(array[rows, cols, :])]
             else:
                 pages = [np.asarray(array[rows, cols])]
@@ -249,8 +268,8 @@ class ChannelLook:
 
 def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> ChannelLook | None:
     """*look* of *record* as a :class:`ChannelLook`: a raw channel, raw channels in their colours,
-    the file's own colours or the opening ``preprocessed`` image; None for a made image, which
-    exists at the working copy's size only."""
+    the file's own colours or the computed ``preprocessed`` image; None for an older folder's
+    made image, which exists at the working copy's size only."""
     from langslice.core.sections.channels import auto_limits, channel_colors
 
     names = [str(name) for name in ws.channel_names(record.id)]
@@ -258,34 +277,31 @@ def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> Cha
     low = np.zeros(count, dtype=np.float32)
     high = np.full(count, 255.0, dtype=np.float32)
     colour = np.zeros((count, 3), dtype=np.float32)
-    coloured = tuple(names) == RGB_CHANNEL_NAMES and page_count(ws.image_path(record.id)) == 1
-    if look is not None and look.get("file"):
-        if coloured:
-            colour[...] = np.eye(3) * 255.0
-        else:
-            colour[0] = 255.0
-        return ChannelLook(low, high, colour)
-    if look is not None and "overlay" in look:
-        shown = [str(name) for name in look["overlay"]]
-        planes = [raw_plane(ws, record.id, name).astype(np.float32) for name in shown]
-        for (name, _word, rgb), (lo, hi) in zip(
-            channel_colors(shown), auto_limits(planes), strict=True
-        ):
-            index = names.index(name)
-            low[index], high[index] = lo, hi if hi > lo else lo + 1.0
-            colour[index] += np.asarray(rgb, dtype=np.float32)
-        return ChannelLook(low, high, colour)
-    name = PREPROCESSED if look is None else str(look.get("image"))
-    if name in names:
-        colour[names.index(name)] = 255.0
-        return ChannelLook(low, high, colour)
-    entry = entry_of(record, name)
-    if name != PREPROCESSED or (entry is not None and dict(entry.source) != OPENING_SOURCE):
-        return None
-    if coloured:
-        colour[...] = np.asarray(LUMINANCE, dtype=np.float32)[:, None] * 255.0
-    else:
-        colour[0] = 255.0
+    coloured = colour_file(ws, record.id)
+    match look:
+        case FileColours():
+            if coloured:
+                colour[...] = np.eye(3) * 255.0
+            else:
+                colour[0] = 255.0
+        case Channels(names=shown):
+            planes = [raw_plane(ws, record.id, name).astype(np.float32) for name in shown]
+            for (name, _word, rgb), (lo, hi) in zip(
+                channel_colors(shown), auto_limits(planes), strict=True
+            ):
+                index = names.index(name)
+                low[index], high[index] = lo, hi if hi > lo else lo + 1.0
+                colour[index] += np.asarray(rgb, dtype=np.float32)
+        case OneImage(name=name) if name in names:
+            colour[names.index(name)] = 255.0
+        case OneImage(name=name):
+            entry = entry_of(record, name)
+            if name != PREPROCESSED or (entry is not None and dict(entry.source) != OPENING_SOURCE):
+                return None
+            if coloured:
+                colour[...] = np.asarray(LUMINANCE, dtype=np.float32)[:, None] * 255.0
+            else:
+                colour[0] = 255.0
     return ChannelLook(low, high, colour)
 
 
@@ -333,8 +349,7 @@ def section_pixels(
     inside = (x >= -0.5) & (x <= width - 0.5) & (y >= -0.5) & (y <= height - 0.5)
     if not inside.any():
         return NativePixels(np.zeros((*x.shape, 3), dtype=np.uint8), inside, 1.0)
-    path = ws.image_path(record.id)
-    file_w, file_h = file_size(path)
+    file_w, file_h = ws.file_size(record.id)
     fx, fy = file_w / float(width), file_h / float(height)
     px, py = (x + 0.5) * fx - 0.5, (y + 0.5) * fy - 0.5
     spacing = _spacing(px, py, inside)
@@ -363,7 +378,7 @@ def section_pixels(
         int(math.ceil(bx1 * fx)) + 2,
         int(math.ceil(by1 * fy)) + 2,
     )
-    region = read_region(path, box, max(1, int(math.floor(spacing))))
+    region = section_region(ws, record.id, box, max(1, int(math.floor(spacing))))
     names = tuple(ws.channel_names(record.id))
     raw = window_planes(region.pages, names, intensity_ranges(ws, record.id))
     rx, ry = region.to_read(px, py)
@@ -410,7 +425,7 @@ def framed_window(
     )
     corners = to_file.transform_points([[x0, y0], [x1, y1]])
     corners_x, corners_y = corners[:, 0], corners[:, 1]
-    file_w, file_h = file_size(ws.image_path(record.id))
+    file_w, file_h = ws.file_size(record.id)
     native_w = abs(corners_x[1] - corners_x[0]) * file_w
     native_h = abs(corners_y[1] - corners_y[0]) * file_h
     if int(record.rotation_deg) % 180:
@@ -439,22 +454,6 @@ def framed_window(
     return image, found.enlarged
 
 
-def file_size(path: str) -> tuple[int, int]:
-    """The image file's full-resolution ``(width, height)``, from its header."""
-    if Path(path).suffix.lower() in (".tif", ".tiff"):
-        import tifffile
-
-        with tifffile.TiffFile(path) as handle:
-            if handle.series:
-                series = handle.series[0]
-                return (
-                    int(series.shape[series.axes.index("X")]),
-                    int(series.shape[series.axes.index("Y")]),
-                )
-    with Image.open(path) as handle:
-        return int(handle.size[0]), int(handle.size[1])
-
-
 def _spacing(px: np.ndarray, py: np.ndarray, inside: np.ndarray) -> float:
     """File pixels between neighbouring picture pixels (the median, along both picture axes)."""
     steps: list[np.ndarray] = []
@@ -473,10 +472,11 @@ __all__ = [
     "NativePixels",
     "Region",
     "channel_look",
-    "file_size",
     "framed_window",
+    "read_original",
     "read_region",
     "section_pixels",
+    "section_region",
     "unorient",
     "window_planes",
     "windowed",

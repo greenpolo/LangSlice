@@ -19,25 +19,27 @@ from langslice.job.project import (
     add_unsorted,
     assign,
     brain_spec,
+    edited,
     move_images,
     new_project,
-    order_images,
     problems,
     propose_brains,
     read_project,
-    remove_agent,
-    remove_images,
-    rename_brain,
     section_ids,
-    set_agent,
-    set_brain,
-    set_project,
-    unassign,
     unassigned,
     unknown_pixel_sizes,
-    unsort_images,
     write_project,
 )
+
+
+def set_brain(project: Project, brain: str, **facts: object) -> Project:
+    """*project* with brain *brain*'s facts changed, as ``set --brain`` changes them."""
+    return edited(project, {"op": "facts", "brain": brain, "facts": facts})
+
+
+def set_project(project: Project, **settings: object) -> Project:
+    """*project* with its settings changed, as ``set`` changes them."""
+    return edited(project, {"op": "settings", "settings": settings})
 
 
 def _touch(folder: Path, *names: str) -> list[str]:
@@ -133,12 +135,12 @@ def test_moving_every_image_out_of_a_brain_drops_it_and_its_agent_entry(tmp_path
 def test_order_rename_and_assign(tmp_path: Path) -> None:
     files = _touch(tmp_path, "A_s001.tif", "A_s002.tif")
     project = add_images(Project(name="p"), files)
-    project = order_images(project, "A", list(reversed(files)))
+    project = edited(project, {"op": "order", "brain": "A", "images": files[::-1]})
     assert project.brains["A"].images == list(reversed(files))
     with pytest.raises(ValueError, match="exactly"):
-        order_images(project, "A", files[:1])
+        edited(project, {"op": "order", "brain": "A", "images": files[:1]})
     project = assign(project, "A", "agent-1")
-    project = rename_brain(project, "A", "F38")
+    project = edited(project, {"op": "rename", "brain": "A", "to": "F38"})
     assert list(project.brains) == ["F38"] and project.agents["agent-1"].brains == ["F38"]
     project = assign(project, "F38", "agent-2")
     assert project.agents["agent-1"].brains == [] and project.agents["agent-2"].brains == ["F38"]
@@ -188,7 +190,7 @@ def test_a_brain_takes_the_project_defaults_it_does_not_set(tmp_path: Path) -> N
     spec = brain_spec(tmp_path / "p", project, "F38")
     assert spec.images == {"F38_s001.png": files[0]}
     assert spec.position.thickness_um == 50 and spec.position.interval_um == 250
-    assert spec.inputs == {"pixel_size_um": 1.5}
+    assert spec.inputs.to_json() == {"pixel_size_um": 1.5}
     assert spec.atlas == "whs_sd_rat_39um" and spec.tasks == ["position"]
     assert spec.job_dir == spec.image_folder == str((tmp_path / "p" / "brains" / "F38").resolve())
 
@@ -202,18 +204,23 @@ def test_settings_facts_and_agents_change_through_their_functions(tmp_path: Path
     assert project.brains["B"].notes == "cut slightly with blade"
     project = set_brain(project, "B", atlas="whs_sd_rat_39um")
     assert set_brain(project, "B", atlas=None).brains["B"].atlas is None
-    project = set_agent(project, "agent-2", model="opus", effort="high")
+    project = edited(
+        project,
+        {"op": "agent", "agent": "agent-2", "settings": {"model": "opus", "effort": "high"}},
+    )
     assert project.agents["agent-2"].model == "opus" and project.agents["agent-2"].brains == []
-    with pytest.raises(ValueError, match="no setting"):
+    with pytest.raises(ValueError, match="settings.brains"):
         set_project(project, brains={})
-    with pytest.raises(ValueError, match="no fact"):
+    with pytest.raises(ValueError, match="facts.images"):
         set_brain(project, "A", images=[])
     with pytest.raises(ValueError):
         set_project(project, thickness_um="thick")
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="no brain C"):
         set_brain(project, "C", notes="x")
-    assert unassign(project, "A").agents["agent-1"].brains == []
-    assert "agent-1" not in remove_agent(project, "agent-1").agents
+    with pytest.raises(ValueError, match="does not match any of the expected tags"):
+        edited(project, {"op": "launch"})
+    assert edited(project, {"op": "unassign", "brain": "A"}).agents["agent-1"].brains == []
+    assert "agent-1" not in edited(project, {"op": "remove_agent", "agent": "agent-1"}).agents
 
 
 def test_unsorted_images_wait_in_no_brain_until_moved(tmp_path: Path) -> None:
@@ -226,18 +233,18 @@ def test_unsorted_images_wait_in_no_brain_until_moved(tmp_path: Path) -> None:
     assert add_unsorted(project, files[:1]) == project
     project = assign(add_images(project, files), "B", "agent-1")
     assert project.brains["B"].images == files[2:] and project.unsorted == []
-    project = unsort_images(project, files[2:])
+    project = edited(project, {"op": "unsort", "images": files[2:]})
     assert "B" not in project.brains and project.unsorted == files[2:]
     assert project.agents["agent-1"].brains == [] and problems(project) == []
-    assert remove_images(project, files[2:]).unsorted == []
+    assert edited(project, {"op": "remove", "images": files[2:]}).unsorted == []
 
 
 def test_removing_images_drops_an_emptied_brain_from_its_agent(tmp_path: Path) -> None:
     files = _touch(tmp_path, "A_s001.tif", "A_s002.tif", "B_s001.tif")
     project = assign(add_images(Project(name="p"), files), "A", "agent-1")
-    project = remove_images(project, [files[0]])
+    project = edited(project, {"op": "remove", "images": [files[0]]})
     assert project.brains["A"].images == [files[1]]
-    project = remove_images(project, [files[1]])
+    project = edited(project, {"op": "remove", "images": [files[1]]})
     assert "A" not in project.brains and project.agents["agent-1"].brains == []
     assert all(Path(path).is_file() for path in files)
 
@@ -257,7 +264,7 @@ def test_a_brains_cell_maps_become_its_jobs_cells(tmp_path: Path) -> None:
     project = set_brain(project, "A", cells=[th])
     project = set_project(project, exports=["quint", "abba"])
     spec = brain_spec(tmp_path / "p", project, "A")
-    assert spec.inputs["cells"] == [
+    assert spec.inputs.cells == [
         {"channel": "TH", "units": "px", "marker": "dopamine", "table": table}
     ]
     assert problems(project) == []
@@ -276,7 +283,7 @@ def test_a_brain_whose_files_differ_gives_each_its_pixel_size(tmp_path: Path) ->
     project = Project(name="p", pixel_size_um=9.0, brains={"F38": ProjectBrain(images=files)})
     project = set_brain(project, "F38", pixel_size_um={"F38_s001.png": 3.3, "F38_s007.png": 4.0})
     spec = brain_spec(tmp_path / "p", project, "F38")
-    assert spec.inputs == {"pixel_size_um": {"F38_s001.png": 3.3, "F38_s007.png": 4.0}}
+    assert spec.inputs.pixel_size_um == {"F38_s001.png": 3.3, "F38_s007.png": 4.0}
 
 
 def test_pixel_sizes_naming_a_file_the_brain_lacks_are_a_problem(tmp_path: Path) -> None:

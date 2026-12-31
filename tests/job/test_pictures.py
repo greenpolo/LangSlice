@@ -19,19 +19,17 @@ FIRST, SECOND, THIRD = POSITIONS
 
 def test_a_replys_pictures_are_saved_pictures_a_sheet_takes() -> None:
     with slab_job(positions=POSITIONS) as job:
-        looked = job.look(mode="overlay", sections=[FIRST, SECOND], sheet=False)
+        looked = job.look(mode="overlay", sections=[FIRST, SECOND])
         assert len(looked.pictures) == 2
         assert all(
             picture.path is not None and picture.path.is_file() for picture in looked.pictures
         )
-        assert [picture.number for picture in looked.pictures] == [
-            entry["id"] for entry in looked["pictures"]
-        ]
+        numbers = [picture.number for picture in looked.pictures]
+        assert numbers == sorted(numbers) and None not in numbers
         sheet = job.pictures.show(job.pictures.sheet(looked.pictures, labels=["a", "b"]))[0]
         assert sheet.number == looked.pictures[1].number + 1
-        assert job.zoom(picture=sheet.number, box=[10, 30, 100, 120])["status"] == "ok"
         idle = job.status()
-        assert idle.pictures == [] and "pictures" not in idle
+        assert idle.pictures == ()
 
 
 def test_a_mirrored_transform_keeps_its_size_in_the_planes_picture() -> None:
@@ -53,16 +51,15 @@ def test_raster_without_pixel_size_uses_the_fit_scale() -> None:
     with slab_job(positions=POSITIONS, pixel_size_um=None) as job:
         section = job.section("s0.png")
         width, height = section.fixed_size
-        raster = section.raster(um_per_px=section.spacing_um)
+        raster = section.raster(um_per_px=section.spacing_mm * 1000.0)
         assert raster.array.shape[:2] == (height, width)
-        coarser = section.raster(um_per_px=2 * section.spacing_um)
+        coarser = section.raster(um_per_px=2000.0 * section.spacing_mm)
         assert abs(max(coarser.array.shape[:2]) - max(width, height) / 2) <= 1
 
 
-def test_look_names_atlas_layers_when_borders_is_asked_as_a_layer() -> None:
-    """Pairs round 2: asking ``layers=["borders"]`` is refused, naming ``atlas_layers``."""
-    with slab_job(positions=POSITIONS) as job, refused("atlas_layers"):
-        job.look(mode="section", sections=[FIRST], layers=["borders"])
+def test_look_refuses_an_argument_its_mode_does_not_take() -> None:
+    with slab_job(positions=POSITIONS) as job, refused("takes"):
+        job.look(mode="section", sections=[FIRST], atlas_layers=["borders"])
 
 
 def drawn(looked: Any) -> list[tuple[str, tuple[int, int], bytes]]:
@@ -78,7 +75,7 @@ def test_sections_drawn_at_once_are_the_sections_drawn_one_at_a_time() -> None:
     or several, which draw the sections after the first on threads of the look's own."""
     from langslice.core.pictures import look as looks
 
-    compose = looks.compose_canvas
+    compose = looks.compose_view
     threads: list[str] = []
 
     def composed(*args: Any, **kwargs: Any) -> Any:
@@ -86,7 +83,7 @@ def test_sections_drawn_at_once_are_the_sections_drawn_one_at_a_time() -> None:
         return compose(*args, **kwargs)
 
     names = list(POSITIONS)
-    with slab_job(positions=POSITIONS) as job, mock.patch.object(looks, "compose_canvas", composed):
+    with slab_job(positions=POSITIONS) as job, mock.patch.object(looks, "compose_view", composed):
         with mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "1"}):
             in_turn = drawn(job.look(mode="overlay", sections=names))
             assert threads == [threading.current_thread().name] * len(names)

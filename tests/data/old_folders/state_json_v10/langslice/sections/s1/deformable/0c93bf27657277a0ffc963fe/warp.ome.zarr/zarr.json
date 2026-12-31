@@ -1,0 +1,176 @@
+{
+  "attributes": {
+    "ome": {
+      "version": "0.6",
+      "scene": {
+        "coordinateSystems": [
+          {
+            "name": "section",
+            "axes": [
+              {
+                "name": "y",
+                "type": "space",
+                "unit": "millimeter"
+              },
+              {
+                "name": "x",
+                "type": "space",
+                "unit": "millimeter"
+              }
+            ]
+          },
+          {
+            "name": "placed_atlas",
+            "axes": [
+              {
+                "name": "y",
+                "type": "space",
+                "unit": "millimeter"
+              },
+              {
+                "name": "x",
+                "type": "space",
+                "unit": "millimeter"
+              }
+            ]
+          },
+          {
+            "name": "atlas",
+            "axes": [
+              {
+                "name": "axis0",
+                "type": "space",
+                "unit": "micrometer",
+                "longName": "atlas volume axis 0, anterior to posterior"
+              },
+              {
+                "name": "axis1",
+                "type": "space",
+                "unit": "micrometer",
+                "longName": "atlas volume axis 1, superior to inferior"
+              },
+              {
+                "name": "axis2",
+                "type": "space",
+                "unit": "micrometer",
+                "longName": "atlas volume axis 2, right to left"
+              }
+            ]
+          }
+        ],
+        "coordinateTransformations": [
+          {
+            "type": "bijection",
+            "forward": {
+              "type": "displacements",
+              "path": "coordinateTransformations/field",
+              "interpolation": "linear",
+              "name": "section to placed atlas"
+            },
+            "inverse": {
+              "type": "displacements",
+              "path": "coordinateTransformations/inverse_field",
+              "interpolation": "linear",
+              "name": "placed atlas to section"
+            },
+            "name": "the deformation",
+            "input": {
+              "name": "section"
+            },
+            "output": {
+              "name": "placed_atlas"
+            }
+          },
+          {
+            "type": "sequence",
+            "name": "the linear placement",
+            "input": {
+              "name": "placed_atlas"
+            },
+            "output": {
+              "name": "atlas"
+            },
+            "transformations": [
+              {
+                "type": "scale",
+                "scale": [
+                  23.999999999999996,
+                  23.999999999999996
+                ],
+                "name": "millimetres to placed-atlas pixels"
+              },
+              {
+                "type": "affine",
+                "affine": [
+                  [
+                    0.8301622484097877,
+                    0.07262978562304845,
+                    0.33333333333332615
+                  ],
+                  [
+                    -0.07262978562304843,
+                    0.8301622484097877,
+                    1.9999999999999853
+                  ]
+                ],
+                "name": "placed-atlas pixels to native atlas-plane pixels"
+              },
+              {
+                "type": "affine",
+                "affine": [
+                  [
+                    -0.03489418134011368,
+                    -0.01745240643728351,
+                    24.754935547170714
+                  ],
+                  [
+                    0.9993908270190958,
+                    0.0,
+                    0.04842925198188652
+                  ],
+                  [
+                    -0.0006090802009086826,
+                    0.9998476951563913,
+                    0.06570847572183425
+                  ]
+                ],
+                "name": "native atlas-plane pixels to atlas volume indices"
+              },
+              {
+                "type": "scale",
+                "scale": [
+                  50.0,
+                  50.0,
+                  50.0
+                ],
+                "name": "volume indices to micrometres"
+              }
+            ]
+          },
+          {
+            "type": "identity",
+            "input": {
+              "name": "section",
+              "path": "warped_labels"
+            },
+            "output": {
+              "name": "section"
+            }
+          },
+          {
+            "type": "identity",
+            "input": {
+              "name": "section",
+              "path": "footprint"
+            },
+            "output": {
+              "name": "section"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "zarr_format": 3,
+  "node_type": "group"
+}

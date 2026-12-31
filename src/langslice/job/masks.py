@@ -9,21 +9,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from PIL import Image
 
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.geometry.inversion import invert_px
 from langslice.core.refusal import RefusedError
-from langslice.core.sections.mask_shapes import disk, grown, hatched
-from langslice.job.picture import Picture
+from langslice.core.sections.mask_shapes import disk, grown
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import AtlasPlanes
-    from langslice.core.geometry.image import Image as Grid
     from langslice.job.registration import Registration
     from langslice.job.section import Section
 
-PICTURE_MODE = "masks"
 DAMAGE_MARGIN_MM = 0.1
 """The margin around marked damage the damage-aware fits leave out, mm at mouse size."""
 
@@ -58,55 +54,33 @@ def mask_weights(mask: Any, section: Section) -> np.ndarray:
     return np.clip(np.nan_to_num(values), 0.0, 1.0)
 
 
-def region_mask(
-    section: Section, regions: RegionSet, *, registration: Registration | None = None
+def damage_mask(
+    section: Section, planes: AtlasPlanes | None = None, *, margin_um: float = 0.0
 ) -> np.ndarray:
-    """Bool ``(rows, cols)`` on *section*'s fixed image grid: the pixels the atlas *regions* fall
-    on, through the section's registration or *registration*, hemisphere sides applied. On the
-    atlas side the same regions are ``planes.mask(regions)``."""
-    height, width = _shape(section)
-    native = section.transform_points(
-        _grid_points(width, height), src="fixed", dst="native", registration=registration
-    )
-    planes = section.plane_of(registration)
-    covered = planes.mask(regions, xy=native, xy_per_plane=False)
-    return np.asarray(covered, dtype=bool).reshape(height, width)
-
-
-def damage_mask(section: Section, planes: AtlasPlanes | None = None) -> np.ndarray:
     """Bool ``(rows, cols)`` on the native atlas plane *planes* (the section's own by default):
     the damage marked on *section* (``mark_damage``: its regions, their sides applied, a side of
-    the picture read through the section's placement). ``~damage_mask(s)`` is the atlas a fit of
-    your own compares, and :func:`damage_zone` the zone LangSlice's fits leave out. Empty while
-    nothing is marked."""
-    from langslice.core.atlas.sampling import ANNOTATION
+    the picture read through the section's placement), widened by *margin_um*. LangSlice's fits
+    leave out ``damage_mask(s, margin_um=damage_margin_um(s))``. Empty while nothing is marked."""
+    from langslice.core.atlas.planes import ANNOTATION
     from langslice.core.geometry.affine import IDENTITY_PARAMS
-    from langslice.core.sections.damage import exclusions
+    from langslice.core.sections.damage import marked_entries
     from langslice.job.section import linear_frame
 
     held = section.plane if planes is None else planes
     rows, cols = held.grid_shape
     shape = (int(rows), int(cols))
     record = section.reach.records.get(section.id)
-    _, marked = exclusions(record)
+    marked = marked_entries(record)
     if not marked:
         return np.zeros(shape, dtype=bool)
     lost = RegionSet.of(section.reach.run.workspace.atlas, marked)
     identity = linear_frame(section.reach, record, IDENTITY_PARAMS)
     to_fit = identity.placement.plane_to_pixels(identity.spacing_mm)
     labels = np.asarray(held.sample(ANNOTATION, order=0)).reshape(shape)
-    return np.asarray(lost.mask(labels, lost.sides_on(held, to_fit)), dtype=bool)
-
-
-def damage_zone(section: Section, planes: AtlasPlanes | None = None) -> np.ndarray:
-    """:func:`damage_mask` widened by :func:`damage_margin_um`, bool on the native atlas plane
-    *planes* (the section's own by default): what LangSlice's fits leave out of the moving side.
-    Empty while nothing is marked."""
-    held = section.plane if planes is None else planes
-    marked = damage_mask(section, held)
-    if not marked.any():
-        return marked
-    return dilate(marked, damage_margin_um(section), um_per_px=float(min(held.px_um)))
+    marked_px = np.asarray(lost.mask(labels, lost.sides_on(held, to_fit)), dtype=bool)
+    if margin_um <= 0 or not marked_px.any():
+        return marked_px
+    return dilate(marked_px, margin_um, um_per_px=float(min(held.px_um)))
 
 
 def damage_margin_um(section: Section) -> float:
@@ -121,52 +95,11 @@ def damage_margin_um(section: Section) -> float:
 
 def dilate(mask: Any, um: float, *, um_per_px: float) -> np.ndarray:
     """*mask* (a ``(rows, cols)`` array) widened by *um* micrometres, *um_per_px* its pixel size
-    (``section.spacing_um`` on the fixed image grid, ``min(planes.px_um)`` on a native atlas
+    (``section.spacing_mm * 1000`` on the fixed image grid, ``min(planes.px_um)`` on a native atlas
     plane); negative *um* erodes. A bool mask comes back bool, weights as float32 weights."""
     held = np.asarray(mask)
     widened = grown(held, float(um) / float(um_per_px))
     return widened >= 0.5 if held.dtype == bool else widened
-
-
-def taper(mask: Any, um: float, *, um_per_px: float) -> np.ndarray:
-    """Float32 weights: 1 in *mask* (its pixels at least half in), a raised cosine to 0 across
-    *um* micrometres beyond it, *um_per_px* its pixel size. What a restricted fit's deformation
-    is weighed by (``taper=`` of ``langslice.register`` and ``section.registration_from``):
-    ``taper(dilate(region_mask(s, r), 300, um_per_px=s.spacing_um), 300,
-    um_per_px=s.spacing_um)``."""
-    from scipy import ndimage
-
-    span = float(um) / float(um_per_px)
-    if span <= 0:
-        raise RefusedError("taper takes a width above 0 um")
-    inside = np.asarray(mask, dtype=np.float32) >= 0.5
-    distance = np.asarray(ndimage.distance_transform_edt(~inside), dtype=np.float64)
-    step = np.clip(distance / span, 0.0, 1.0)
-    return np.clip(0.5 * (1.0 + np.cos(np.pi * step)), 0.0, 1.0).astype(np.float32)
-
-
-def mask_on(mask: Any, section: Section, grid: Grid) -> np.ndarray:
-    """*mask* (a section mask on *section*'s fixed image grid) resampled onto *grid*, an image of
-    the section's (``section.raster(...)``, a fixed image space's ``reference``, any size or
-    orientation), float32 0 to 1."""
-    import cv2
-
-    weights = mask_weights(mask, section)
-    height, width = int(grid.shape[0]), int(grid.shape[1])
-    xy1 = np.concatenate([_grid_points(width, height), np.ones((height, width, 1))], axis=-1)
-    to_px = 1000.0 / section.spacing_um
-    fit = xy1 @ (np.diag([to_px, to_px, 1.0]) @ grid.affine).T
-    return np.asarray(
-        cv2.remap(
-            weights,
-            fit[..., 0].astype(np.float32),
-            fit[..., 1].astype(np.float32),
-            cv2.INTER_LINEAR,
-            borderMode=cv2.BORDER_CONSTANT,
-            borderValue=0.0,
-        ),
-        dtype=np.float32,
-    )
 
 
 def pieces(
@@ -187,9 +120,11 @@ def pieces(
     import cv2
 
     inside = mask_weights(tissue, section) >= 0.5
-    px_mm2 = (section.spacing_um / 1000.0) ** 2
+    px_mm2 = (section.spacing_mm) ** 2
     if split_um > 0:
-        labels, count = _split_pieces(inside, split_um / section.spacing_um, min_area_mm2 / px_mm2)
+        labels, count = _split_pieces(
+            inside, split_um / (section.spacing_mm * 1000.0), min_area_mm2 / px_mm2
+        )
     else:
         found, labels = cv2.connectedComponents(inside.astype(np.uint8), connectivity=8)
         count = int(found) - 1
@@ -335,50 +270,4 @@ def _read_at(field: np.ndarray, points: np.ndarray) -> np.ndarray:
             borderMode=cv2.BORDER_REPLICATE,
         ),
         dtype=np.float64,
-    )
-
-
-def masks_picture(
-    section: Section,
-    mask: Any = None,
-    atlas_mask: Any = None,
-    *,
-    planes: AtlasPlanes | None = None,
-) -> Picture:
-    """The section beside its native atlas plane (*planes*, the section's own by default), each
-    hatched where a fit with *mask* (a section mask on the fixed image grid) and *atlas_mask* (a
-    bool array on that plane) leaves it out; not saved.
-    """
-    from langslice.core.sections.damage import beside
-
-    raster = section.raster(long_edge=max(section.fixed_size))
-    left = Image.fromarray(raster.array)
-    if mask is not None:
-        outside = mask_weights(mask, section) < 0.5
-        shown = np.asarray(
-            Image.fromarray((outside * 255).astype(np.uint8)).resize(
-                left.size, Image.Resampling.NEAREST
-            )
-        )
-        left = hatched(left, shown > 0)
-    plane = section.plane if planes is None else planes
-    template = np.asarray(plane.sample("template"), dtype=np.float32).reshape(plane.grid_shape)
-    top = float(np.percentile(template, 99.5)) or 1.0
-    right = Image.fromarray((np.clip(template / top, 0, 1) * 255).astype(np.uint8)).convert("RGB")
-    if atlas_mask is not None:
-        held = np.asarray(atlas_mask, dtype=bool)
-        if held.shape != template.shape:
-            raise RefusedError(
-                f"an atlas mask is {template.shape} on the native plane; got {held.shape}",
-            )
-        right = hatched(right, ~held)
-    scale = left.height / max(1, right.height)
-    right = right.resize(
-        (max(1, round(right.width * scale)), left.height), Image.Resampling.BILINEAR
-    )
-    return Picture(
-        beside(left, right),
-        sections=(section.id,),
-        mode=PICTURE_MODE,
-        caption=f"{section.id}: masks",
     )

@@ -285,15 +285,15 @@ export writes the brain as it stands: after a correction, export again.
   and run it with `langslice job BRAIN_FOLDER python scripts/export_qupath.py
   BRAIN_FOLDER`. Sections that came from a QuPath project go back into that
   project; the others into `exports/qupath/project.qpproj` in the brain
-  folder (`path` and `facts["projects"]` name them). Tell the user to
+  folder (`path` and `facts.projects` name them). Tell the user to
   install QuPath's ABBA extension (BIOP catalog), open the project and an
   image, and choose **Extensions ‣ ABBA ‣ Load Atlas Annotations into Open
-  Image** with **Split Left and Right Regions**, the atlas `facts["atlas"]`
+  Image** with **Split Left and Right Regions**, the atlas `facts.atlas`
   and `acronym`; BraiAn then counts cells in those regions.
 
 - **Fiji and napari.** The same script with `export("fiji")` writes each
   section's atlas regions as an ImageJ ROI set, `exports/fiji/<name>.zip`
-  (`facts["images"]` gives each set's image file): tell the user to open the
+  (`facts.images` gives each set's image file): tell the user to open the
   image in Fiji and drag the `.zip` onto Fiji. With `export("napari")` it
   writes `exports/napari/<name>.ome.zarr`, each section's image with its
   atlas regions as a label image: tell the user to install the

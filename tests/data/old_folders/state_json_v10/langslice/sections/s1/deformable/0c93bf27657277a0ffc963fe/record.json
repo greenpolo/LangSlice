@@ -1,0 +1,1710 @@
+{
+  "version": 3,
+  "step": 0,
+  "parent": null,
+  "placement": {
+    "position_mm": 1.0,
+    "plane": "coronal",
+    "pitch_deg": 2.0,
+    "yaw_deg": -1.0,
+    "atlas_to_section": [
+      [
+        1.1954336377100951,
+        0.1045868912971898,
+        -2.425729572519235
+      ],
+      [
+        -0.10458689129718982,
+        1.195433637710095,
+        -0.1893040966423116
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "section_mm_per_px": 0.04166666666666667
+  },
+  "section_size": [
+    264,
+    190
+  ],
+  "settings": null,
+  "field_convention": "field_mm[y, x] = [dx, dy] mm: section pixel (x, y) at (x, y)*mm_per_px corresponds to placed-atlas point (x, y)*mm_per_px + field; native = inv(placement.atlas_to_section) @ (pixel + field/mm_per_px); stored in warp.ome.zarr as `fields` says",
+  "fields": "section_grid",
+  "inverse_source": "fixed-point inversion of the supplied map",
+  "labels": "leaf atlas ids under the composed warp",
+  "excluded_ids": [],
+  "engine": {
+    "name": "script",
+    "version": "",
+    "runtime_s": 0.0,
+    "native_parameters": {},
+    "working_grid": {
+      "size": [
+        264,
+        190
+      ],
+      "spacing_mm": [
+        0.04166666666666667,
+        0.04166666666666667
+      ],
+      "origin_mm": [
+        0.0,
+        0.0
+      ]
+    },
+    "step_details": {}
+  },
+  "diagnostics": {
+    "fold_fraction": 0.0,
+    "jacobian_in_tissue": {
+      "min": 0.9785809335298766,
+      "p01": 0.9786786623299122,
+      "p99": 1.0202321484684944,
+      "max": 1.0206836983561516
+    },
+    "max_displacement_mm": 0.07499866187572479,
+    "displacement": {
+      "max_mm": 0.07499866187572479,
+      "median_mm": 0.06072888895869255,
+      "tissue_extent_mm": 10.083333333333334,
+      "max_limit_mm": 1.0083333333333335,
+      "median_limit_mm": 0.36,
+      "outsized": false,
+      "beyond_landmark_warp": false
+    },
+    "regions": [
+      {
+        "id": 6,
+        "acronym": "int",
+        "placed_area_mm2": 0.6701388888888891,
+        "warped_area_mm2": 0.6788194444444445,
+        "area_ratio": 1.0009402913533978,
+        "raster_area_ratio": 1.0129533678756477,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 15,
+        "acronym": "PT",
+        "placed_area_mm2": 0.36979166666666674,
+        "warped_area_mm2": 0.38715277777777785,
+        "area_ratio": 1.0027230339798738,
+        "raster_area_ratio": 1.0469483568075117,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 19,
+        "acronym": "IG",
+        "placed_area_mm2": 0.020833333333333336,
+        "warped_area_mm2": 0.022569444444444448,
+        "area_ratio": 1.0012504187440998,
+        "raster_area_ratio": 1.0833333333333333,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 23,
+        "acronym": "AAA",
+        "placed_area_mm2": 0.5399305555555557,
+        "warped_area_mm2": 0.5312500000000001,
+        "area_ratio": 1.0046555440660097,
+        "raster_area_ratio": 0.9839228295819936,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 30,
+        "acronym": "PVa",
+        "placed_area_mm2": 0.11805555555555558,
+        "warped_area_mm2": 0.11458333333333336,
+        "area_ratio": 1.0034118128714753,
+        "raster_area_ratio": 0.9705882352941176,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 38,
+        "acronym": "PVH",
+        "placed_area_mm2": 0.26215277777777785,
+        "warped_area_mm2": 0.2586805555555556,
+        "area_ratio": 1.0031122234554912,
+        "raster_area_ratio": 0.9867549668874173,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 64,
+        "acronym": "AD",
+        "placed_area_mm2": 0.3645833333333334,
+        "warped_area_mm2": 0.35763888888888895,
+        "area_ratio": 1.001419464438513,
+        "raster_area_ratio": 0.9809523809523809,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 81,
+        "acronym": "VL",
+        "placed_area_mm2": 0.8159722222222224,
+        "warped_area_mm2": 0.7934027777777779,
+        "area_ratio": 1.0015928510577001,
+        "raster_area_ratio": 0.9723404255319149,
+        "ventricle": true,
+        "excluded": false
+      },
+      {
+        "id": 88,
+        "acronym": "AHN",
+        "placed_area_mm2": 0.9861111111111113,
+        "warped_area_mm2": 0.9913194444444446,
+        "area_ratio": 1.0032456534005585,
+        "raster_area_ratio": 1.005281690140845,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 98,
+        "acronym": "SEZ",
+        "placed_area_mm2": 0.027777777777777783,
+        "warped_area_mm2": 0.03645833333333334,
+        "area_ratio": 1.0004830947526497,
+        "raster_area_ratio": 1.3125,
+        "ventricle": true,
+        "excluded": false
+      },
+      {
+        "id": 102,
+        "acronym": "nst",
+        "placed_area_mm2": 0.005208333333333334,
+        "warped_area_mm2": 0.005208333333333334,
+        "area_ratio": 0.993536940938729,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 108,
+        "acronym": "chpl",
+        "placed_area_mm2": 0.49479166666666674,
+        "warped_area_mm2": 0.5000000000000001,
+        "area_ratio": 1.0012381020000534,
+        "raster_area_ratio": 1.0105263157894737,
+        "ventricle": true,
+        "excluded": false
+      },
+      {
+        "id": 113,
+        "acronym": "SSp-ll2/3",
+        "placed_area_mm2": 0.7013888888888891,
+        "warped_area_mm2": 0.6875000000000001,
+        "area_ratio": 1.0011258223681303,
+        "raster_area_ratio": 0.9801980198019802,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 117,
+        "acronym": "och",
+        "placed_area_mm2": 0.19965277777777782,
+        "warped_area_mm2": 0.20659722222222227,
+        "area_ratio": 1.0039913324196128,
+        "raster_area_ratio": 1.0347826086956522,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 120,
+        "acronym": "AIp1",
+        "placed_area_mm2": 0.19444444444444448,
+        "warped_area_mm2": 0.19618055555555558,
+        "area_ratio": 0.9999451656293795,
+        "raster_area_ratio": 1.0089285714285714,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 125,
+        "acronym": "opt",
+        "placed_area_mm2": 0.29166666666666674,
+        "warped_area_mm2": 0.2881944444444445,
+        "area_ratio": 1.003558035086569,
+        "raster_area_ratio": 0.9880952380952381,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 129,
+        "acronym": "V3",
+        "placed_area_mm2": 0.7239583333333335,
+        "warped_area_mm2": 0.7187500000000001,
+        "area_ratio": 1.0020564986978455,
+        "raster_area_ratio": 0.9928057553956835,
+        "ventricle": true,
+        "excluded": false
+      },
+      {
+        "id": 149,
+        "acronym": "PVT",
+        "placed_area_mm2": 0.30381944444444453,
+        "warped_area_mm2": 0.28993055555555564,
+        "area_ratio": 1.0022553150563798,
+        "raster_area_ratio": 0.9542857142857143,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 155,
+        "acronym": "LD",
+        "placed_area_mm2": 0.029513888888888895,
+        "warped_area_mm2": 0.027777777777777783,
+        "area_ratio": 0.9942883567495897,
+        "raster_area_ratio": 0.9411764705882353,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 163,
+        "acronym": "AIp2/3",
+        "placed_area_mm2": 0.35069444444444453,
+        "warped_area_mm2": 0.34375000000000006,
+        "area_ratio": 1.0013938459986036,
+        "raster_area_ratio": 0.9801980198019802,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 173,
+        "acronym": "RCH",
+        "placed_area_mm2": 0.05729166666666668,
+        "warped_area_mm2": 0.05208333333333334,
+        "area_ratio": 1.0040359427193528,
+        "raster_area_ratio": 0.9090909090909091,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 181,
+        "acronym": "RE",
+        "placed_area_mm2": 0.44965277777777785,
+        "warped_area_mm2": 0.4583333333333334,
+        "area_ratio": 1.0027629717938815,
+        "raster_area_ratio": 1.0193050193050193,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 194,
+        "acronym": "LHA",
+        "placed_area_mm2": 1.3055555555555558,
+        "warped_area_mm2": 1.3125000000000002,
+        "area_ratio": 1.0031437567773096,
+        "raster_area_ratio": 1.0053191489361701,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 201,
+        "acronym": "SSp-bfd2/3",
+        "placed_area_mm2": 0.8628472222222224,
+        "warped_area_mm2": 0.8611111111111113,
+        "area_ratio": 0.9981551879851336,
+        "raster_area_ratio": 0.9979879275653923,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 255,
+        "acronym": "AV",
+        "placed_area_mm2": 0.8506944444444446,
+        "warped_area_mm2": 0.8767361111111113,
+        "area_ratio": 1.0020389615392356,
+        "raster_area_ratio": 1.030612244897959,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 260,
+        "acronym": "NLOT1",
+        "placed_area_mm2": 0.19097222222222227,
+        "warped_area_mm2": 0.1979166666666667,
+        "area_ratio": 1.0013096942422208,
+        "raster_area_ratio": 1.0363636363636364,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 262,
+        "acronym": "RT",
+        "placed_area_mm2": 1.4288194444444446,
+        "warped_area_mm2": 1.4288194444444446,
+        "area_ratio": 1.0015744960629758,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 268,
+        "acronym": "NLOT2",
+        "placed_area_mm2": 0.2413194444444445,
+        "warped_area_mm2": 0.25173611111111116,
+        "area_ratio": 0.9997521966368618,
+        "raster_area_ratio": 1.0431654676258992,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 286,
+        "acronym": "SCH",
+        "placed_area_mm2": 0.17881944444444448,
+        "warped_area_mm2": 0.17534722222222227,
+        "area_ratio": 1.00371976881129,
+        "raster_area_ratio": 0.9805825242718447,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 296,
+        "acronym": "ACAv2/3",
+        "placed_area_mm2": 0.03472222222222223,
+        "warped_area_mm2": 0.029513888888888895,
+        "area_ratio": 1.0012107195964113,
+        "raster_area_ratio": 0.85,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 301,
+        "acronym": "st",
+        "placed_area_mm2": 0.11979166666666669,
+        "warped_area_mm2": 0.11631944444444446,
+        "area_ratio": 1.0018551623003904,
+        "raster_area_ratio": 0.9710144927536232,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 303,
+        "acronym": "BLAa",
+        "placed_area_mm2": 0.0017361111111111114,
+        "warped_area_mm2": 0.003472222222222223,
+        "area_ratio": 0.9866000944129498,
+        "raster_area_ratio": 2.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 314,
+        "acronym": "AIp6a",
+        "placed_area_mm2": 0.1979166666666667,
+        "warped_area_mm2": 0.18923611111111116,
+        "area_ratio": 1.0018127744844527,
+        "raster_area_ratio": 0.956140350877193,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 327,
+        "acronym": "BMAa",
+        "placed_area_mm2": 0.30729166666666674,
+        "warped_area_mm2": 0.31597222222222227,
+        "area_ratio": 1.0010240876412124,
+        "raster_area_ratio": 1.0282485875706215,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 338,
+        "acronym": "SFO",
+        "placed_area_mm2": 0.02604166666666667,
+        "warped_area_mm2": 0.02604166666666667,
+        "area_ratio": 1.0022092883778433,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 342,
+        "acronym": "SI",
+        "placed_area_mm2": 0.6215277777777779,
+        "warped_area_mm2": 0.6197916666666667,
+        "area_ratio": 1.0036735070428708,
+        "raster_area_ratio": 0.9972067039106145,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 344,
+        "acronym": "AIp5",
+        "placed_area_mm2": 0.33506944444444453,
+        "warped_area_mm2": 0.3489583333333334,
+        "area_ratio": 1.001851196555302,
+        "raster_area_ratio": 1.0414507772020725,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 347,
+        "acronym": "SBPV",
+        "placed_area_mm2": 0.21701388888888892,
+        "warped_area_mm2": 0.23263888888888892,
+        "area_ratio": 1.0035806248761616,
+        "raster_area_ratio": 1.072,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 355,
+        "acronym": "AIp6b",
+        "placed_area_mm2": 0.005208333333333334,
+        "warped_area_mm2": 0.005208333333333334,
+        "area_ratio": 0.9951672032655264,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 362,
+        "acronym": "MD",
+        "placed_area_mm2": 0.20312500000000003,
+        "warped_area_mm2": 0.2135416666666667,
+        "area_ratio": 1.0021593614302373,
+        "raster_area_ratio": 1.0512820512820513,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 390,
+        "acronym": "SO",
+        "placed_area_mm2": 0.12847222222222224,
+        "warped_area_mm2": 0.12847222222222224,
+        "area_ratio": 1.0027213121824965,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 403,
+        "acronym": "MEA",
+        "placed_area_mm2": 0.31597222222222227,
+        "warped_area_mm2": 0.31423611111111116,
+        "area_ratio": 1.0027540541370494,
+        "raster_area_ratio": 0.9945054945054945,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 430,
+        "acronym": "RSPv2/3",
+        "placed_area_mm2": 0.2135416666666667,
+        "warped_area_mm2": 0.2135416666666667,
+        "area_ratio": 1.0009298705721068,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 434,
+        "acronym": "RSPd2/3",
+        "placed_area_mm2": 0.17534722222222227,
+        "warped_area_mm2": 0.18402777777777782,
+        "area_ratio": 1.0004818463096055,
+        "raster_area_ratio": 1.0495049504950495,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 436,
+        "acronym": "fx",
+        "placed_area_mm2": 0.13368055555555558,
+        "warped_area_mm2": 0.13194444444444448,
+        "area_ratio": 1.0033273365013884,
+        "raster_area_ratio": 0.987012987012987,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 442,
+        "acronym": "RSPd1",
+        "placed_area_mm2": 0.2135416666666667,
+        "warped_area_mm2": 0.21875000000000006,
+        "area_ratio": 1.0005456864972575,
+        "raster_area_ratio": 1.024390243902439,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 449,
+        "acronym": "vhc",
+        "placed_area_mm2": 0.003472222222222223,
+        "warped_area_mm2": 0.0017361111111111114,
+        "area_ratio": 1.0047169948323644,
+        "raster_area_ratio": 0.5,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 450,
+        "acronym": "SSp-ul1",
+        "placed_area_mm2": 0.10763888888888891,
+        "warped_area_mm2": 0.11458333333333336,
+        "area_ratio": 1.0010073453569361,
+        "raster_area_ratio": 1.064516129032258,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 466,
+        "acronym": "alv",
+        "placed_area_mm2": 0.27430555555555564,
+        "warped_area_mm2": 0.27083333333333337,
+        "area_ratio": 1.0003590451130981,
+        "raster_area_ratio": 0.9873417721518988,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 477,
+        "acronym": "STR",
+        "placed_area_mm2": 0.5659722222222223,
+        "warped_area_mm2": 0.5555555555555557,
+        "area_ratio": 0.9999489104400976,
+        "raster_area_ratio": 0.9815950920245399,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 478,
+        "acronym": "SSp-ll6a",
+        "placed_area_mm2": 0.6128472222222223,
+        "warped_area_mm2": 0.6111111111111113,
+        "area_ratio": 1.0008431494822292,
+        "raster_area_ratio": 0.9971671388101983,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 486,
+        "acronym": "CA3so",
+        "placed_area_mm2": 0.32118055555555564,
+        "warped_area_mm2": 0.32291666666666674,
+        "area_ratio": 1.00053693519915,
+        "raster_area_ratio": 1.0054054054054054,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 510,
+        "acronym": "SSp-ll6b",
+        "placed_area_mm2": 0.04861111111111112,
+        "warped_area_mm2": 0.05034722222222223,
+        "area_ratio": 1.0012327272167327,
+        "raster_area_ratio": 1.0357142857142858,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 515,
+        "acronym": "MPN",
+        "placed_area_mm2": 0.020833333333333336,
+        "warped_area_mm2": 0.019097222222222227,
+        "area_ratio": 1.0055380104637712,
+        "raster_area_ratio": 0.9166666666666666,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 530,
+        "acronym": "df",
+        "placed_area_mm2": 0.053819444444444454,
+        "warped_area_mm2": 0.05208333333333334,
+        "area_ratio": 1.0015408469044416,
+        "raster_area_ratio": 0.967741935483871,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 542,
+        "acronym": "RSPv1",
+        "placed_area_mm2": 0.20138888888888892,
+        "warped_area_mm2": 0.20312500000000003,
+        "area_ratio": 1.0010249112097571,
+        "raster_area_ratio": 1.0086206896551724,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 549,
+        "acronym": "TH",
+        "placed_area_mm2": 0.24652777777777782,
+        "warped_area_mm2": 0.26388888888888895,
+        "area_ratio": 1.0023214925635549,
+        "raster_area_ratio": 1.0704225352112675,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 558,
+        "acronym": "SSp-n1",
+        "placed_area_mm2": 0.07638888888888891,
+        "warped_area_mm2": 0.07812500000000001,
+        "area_ratio": 1.0210942212031082,
+        "raster_area_ratio": 1.0227272727272727,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 559,
+        "acronym": "CEAm",
+        "placed_area_mm2": 0.20659722222222227,
+        "warped_area_mm2": 0.20659722222222227,
+        "area_ratio": 0.9985349575009346,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 577,
+        "acronym": "SSp-ul4",
+        "placed_area_mm2": 0.13368055555555558,
+        "warped_area_mm2": 0.13541666666666669,
+        "area_ratio": 1.0025579433180298,
+        "raster_area_ratio": 1.0129870129870129,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 579,
+        "acronym": "ec",
+        "placed_area_mm2": 0.17013888888888892,
+        "warped_area_mm2": 0.17708333333333337,
+        "area_ratio": 1.001418730394287,
+        "raster_area_ratio": 1.0408163265306123,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 583,
+        "acronym": "CLA",
+        "placed_area_mm2": 0.09027777777777779,
+        "warped_area_mm2": 0.08333333333333334,
+        "area_ratio": 0.9991058667164862,
+        "raster_area_ratio": 0.9230769230769231,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 588,
+        "acronym": "ACAv1",
+        "placed_area_mm2": 0.01215277777777778,
+        "warped_area_mm2": 0.010416666666666668,
+        "area_ratio": 1.0010235493620288,
+        "raster_area_ratio": 0.8571428571428571,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 590,
+        "acronym": "RSPv6a",
+        "placed_area_mm2": 0.0017361111111111114,
+        "warped_area_mm2": 0.003472222222222223,
+        "area_ratio": 0.9984685723460974,
+        "raster_area_ratio": 2.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 599,
+        "acronym": "CM",
+        "placed_area_mm2": 0.09548611111111113,
+        "warped_area_mm2": 0.10243055555555558,
+        "area_ratio": 1.0024782671510266,
+        "raster_area_ratio": 1.0727272727272728,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 603,
+        "acronym": "fi",
+        "placed_area_mm2": 1.2777777777777781,
+        "warped_area_mm2": 1.2968750000000002,
+        "area_ratio": 1.001535725255838,
+        "raster_area_ratio": 1.014945652173913,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 610,
+        "acronym": "RSPd5",
+        "placed_area_mm2": 0.053819444444444454,
+        "warped_area_mm2": 0.06250000000000001,
+        "area_ratio": 1.0006582074600876,
+        "raster_area_ratio": 1.1612903225806452,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 625,
+        "acronym": "SSp-ul5",
+        "placed_area_mm2": 0.26909722222222227,
+        "warped_area_mm2": 0.26562500000000006,
+        "area_ratio": 1.0009270440871045,
+        "raster_area_ratio": 0.9870967741935484,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 629,
+        "acronym": "VAL",
+        "placed_area_mm2": 0.02604166666666667,
+        "warped_area_mm2": 0.02430555555555556,
+        "area_ratio": 0.9955042865548291,
+        "raster_area_ratio": 0.9333333333333333,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 638,
+        "acronym": "GU6a",
+        "placed_area_mm2": 0.005208333333333334,
+        "warped_area_mm2": 0.003472222222222223,
+        "area_ratio": 1.0205609559358315,
+        "raster_area_ratio": 0.6666666666666666,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 639,
+        "acronym": "COAa",
+        "placed_area_mm2": 0.3802083333333334,
+        "warped_area_mm2": 0.37326388888888895,
+        "area_ratio": 1.0032175726628179,
+        "raster_area_ratio": 0.9817351598173516,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 648,
+        "acronym": "MOp5",
+        "placed_area_mm2": 0.31250000000000006,
+        "warped_area_mm2": 0.30555555555555564,
+        "area_ratio": 1.0010153147774008,
+        "raster_area_ratio": 0.9777777777777777,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 654,
+        "acronym": "SSp-n4",
+        "placed_area_mm2": 0.30729166666666674,
+        "warped_area_mm2": 0.31076388888888895,
+        "area_ratio": 1.0076030678638637,
+        "raster_area_ratio": 1.0112994350282485,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 662,
+        "acronym": "GU6b",
+        "placed_area_mm2": 0.003472222222222223,
+        "warped_area_mm2": 0.0017361111111111114,
+        "area_ratio": 1.0204689836119578,
+        "raster_area_ratio": 0.5,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 665,
+        "acronym": "lot",
+        "placed_area_mm2": 0.02604166666666667,
+        "warped_area_mm2": 0.02430555555555556,
+        "area_ratio": 1.009154128317126,
+        "raster_area_ratio": 0.9333333333333333,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 670,
+        "acronym": "SSp-tr2/3",
+        "placed_area_mm2": 0.07986111111111113,
+        "warped_area_mm2": 0.08680555555555557,
+        "area_ratio": 0.9980586934561929,
+        "raster_area_ratio": 1.0869565217391304,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 671,
+        "acronym": "RSPagl1",
+        "placed_area_mm2": 0.09201388888888891,
+        "warped_area_mm2": 0.09722222222222224,
+        "area_ratio": 0.9970316603040371,
+        "raster_area_ratio": 1.0566037735849056,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 672,
+        "acronym": "CP",
+        "placed_area_mm2": 7.737847222222224,
+        "warped_area_mm2": 7.784722222222224,
+        "area_ratio": 1.002254312127286,
+        "raster_area_ratio": 1.0060578864707201,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 687,
+        "acronym": "RSPv5",
+        "placed_area_mm2": 0.17708333333333337,
+        "warped_area_mm2": 0.16493055555555558,
+        "area_ratio": 1.0003431364724686,
+        "raster_area_ratio": 0.9313725490196079,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 698,
+        "acronym": "OLF",
+        "placed_area_mm2": 0.21875000000000006,
+        "warped_area_mm2": 0.22222222222222227,
+        "area_ratio": 1.0039328075759284,
+        "raster_area_ratio": 1.0158730158730158,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 702,
+        "acronym": "SSp-n5",
+        "placed_area_mm2": 0.47916666666666674,
+        "warped_area_mm2": 0.47916666666666674,
+        "area_ratio": 1.0040759121795035,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 703,
+        "acronym": "CTXsp",
+        "placed_area_mm2": 0.14062500000000003,
+        "warped_area_mm2": 0.14062500000000003,
+        "area_ratio": 1.0040882567361162,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 767,
+        "acronym": "MOs5",
+        "placed_area_mm2": 0.33506944444444453,
+        "warped_area_mm2": 0.34201388888888895,
+        "area_ratio": 1.000681621936623,
+        "raster_area_ratio": 1.0207253886010363,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 772,
+        "acronym": "ACAv5",
+        "placed_area_mm2": 0.16319444444444448,
+        "warped_area_mm2": 0.16493055555555558,
+        "area_ratio": 1.0020554813256268,
+        "raster_area_ratio": 1.0106382978723405,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 788,
+        "acronym": "PAA",
+        "placed_area_mm2": 0.43229166666666674,
+        "warped_area_mm2": 0.42187500000000006,
+        "area_ratio": 1.0025281317711328,
+        "raster_area_ratio": 0.9759036144578314,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 797,
+        "acronym": "ZI",
+        "placed_area_mm2": 0.17881944444444448,
+        "warped_area_mm2": 0.1822916666666667,
+        "area_ratio": 1.0028628381338975,
+        "raster_area_ratio": 1.0194174757281553,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 802,
+        "acronym": "sm",
+        "placed_area_mm2": 0.2569444444444445,
+        "warped_area_mm2": 0.26041666666666674,
+        "area_ratio": 1.0025223375094523,
+        "raster_area_ratio": 1.0135135135135136,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 803,
+        "acronym": "PAL",
+        "placed_area_mm2": 0.9756944444444446,
+        "warped_area_mm2": 0.9618055555555557,
+        "area_ratio": 1.0028893876093354,
+        "raster_area_ratio": 0.9857651245551602,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 806,
+        "acronym": "SSs2/3",
+        "placed_area_mm2": 0.8281250000000001,
+        "warped_area_mm2": 0.8402777777777779,
+        "area_ratio": 1.0002593093984173,
+        "raster_area_ratio": 1.0146750524109014,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 810,
+        "acronym": "ACAv6a",
+        "placed_area_mm2": 0.09375000000000001,
+        "warped_area_mm2": 0.09375000000000001,
+        "area_ratio": 1.0008409101653728,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 819,
+        "acronym": "ACAv6b",
+        "placed_area_mm2": 0.022569444444444448,
+        "warped_area_mm2": 0.02430555555555556,
+        "area_ratio": 1.0022100452848222,
+        "raster_area_ratio": 1.0769230769230769,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 838,
+        "acronym": "SSp-n2/3",
+        "placed_area_mm2": 0.19965277777777782,
+        "warped_area_mm2": 0.1979166666666667,
+        "area_ratio": 1.012471187529278,
+        "raster_area_ratio": 0.991304347826087,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 844,
+        "acronym": "MOp6a",
+        "placed_area_mm2": 0.31423611111111116,
+        "warped_area_mm2": 0.31770833333333337,
+        "area_ratio": 1.001495936163123,
+        "raster_area_ratio": 1.011049723756906,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 849,
+        "acronym": "VISC6b",
+        "placed_area_mm2": 0.019097222222222227,
+        "warped_area_mm2": 0.020833333333333336,
+        "area_ratio": 0.9949456929904142,
+        "raster_area_ratio": 1.0909090909090908,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 854,
+        "acronym": "SSp-ul2/3",
+        "placed_area_mm2": 0.28993055555555564,
+        "warped_area_mm2": 0.28298611111111116,
+        "area_ratio": 1.0013313917185263,
+        "raster_area_ratio": 0.9760479041916168,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 857,
+        "acronym": "VISC6a",
+        "placed_area_mm2": 0.27777777777777785,
+        "warped_area_mm2": 0.28125000000000006,
+        "area_ratio": 1.0013730381071633,
+        "raster_area_ratio": 1.0125,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 862,
+        "acronym": "SSs6a",
+        "placed_area_mm2": 0.9531250000000002,
+        "warped_area_mm2": 0.9444444444444446,
+        "area_ratio": 1.0013684436565808,
+        "raster_area_ratio": 0.9908925318761385,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 873,
+        "acronym": "SSs1",
+        "placed_area_mm2": 0.5086805555555557,
+        "warped_area_mm2": 0.5017361111111112,
+        "area_ratio": 1.000556974182872,
+        "raster_area_ratio": 0.9863481228668942,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 882,
+        "acronym": "MOp6b",
+        "placed_area_mm2": 0.03472222222222223,
+        "warped_area_mm2": 0.022569444444444448,
+        "area_ratio": 0.9995847189859393,
+        "raster_area_ratio": 0.65,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 889,
+        "acronym": "SSp-n6a",
+        "placed_area_mm2": 0.8906250000000002,
+        "warped_area_mm2": 0.8958333333333335,
+        "area_ratio": 1.0031105432469072,
+        "raster_area_ratio": 1.0058479532163742,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 893,
+        "acronym": "SSs6b",
+        "placed_area_mm2": 0.07638888888888891,
+        "warped_area_mm2": 0.07465277777777779,
+        "area_ratio": 0.9998728280064801,
+        "raster_area_ratio": 0.9772727272727273,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 897,
+        "acronym": "VISC1",
+        "placed_area_mm2": 0.16493055555555558,
+        "warped_area_mm2": 0.16666666666666669,
+        "area_ratio": 0.9992386477401953,
+        "raster_area_ratio": 1.0105263157894737,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 908,
+        "acronym": "act",
+        "placed_area_mm2": 0.03125000000000001,
+        "warped_area_mm2": 0.029513888888888895,
+        "area_ratio": 1.0122366574783004,
+        "raster_area_ratio": 0.9444444444444444,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 919,
+        "acronym": "ACAd6a",
+        "placed_area_mm2": 0.16666666666666669,
+        "warped_area_mm2": 0.17708333333333337,
+        "area_ratio": 1.0010150471594412,
+        "raster_area_ratio": 1.0625,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 927,
+        "acronym": "ACAd6b",
+        "placed_area_mm2": 0.017361111111111115,
+        "warped_area_mm2": 0.010416666666666668,
+        "area_ratio": 1.0026532587649082,
+        "raster_area_ratio": 0.6,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 929,
+        "acronym": "SSp-n6b",
+        "placed_area_mm2": 0.06944444444444446,
+        "warped_area_mm2": 0.07465277777777779,
+        "area_ratio": 1.0007624446762062,
+        "raster_area_ratio": 1.075,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 940,
+        "acronym": "cing",
+        "placed_area_mm2": 0.25520833333333337,
+        "warped_area_mm2": 0.2569444444444445,
+        "area_ratio": 1.0005329754546841,
+        "raster_area_ratio": 1.0068027210884354,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 943,
+        "acronym": "MOp2/3",
+        "placed_area_mm2": 0.09027777777777779,
+        "warped_area_mm2": 0.08854166666666669,
+        "area_ratio": 1.0043675988371468,
+        "raster_area_ratio": 0.9807692307692307,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 945,
+        "acronym": "SSp-ul6a",
+        "placed_area_mm2": 0.41666666666666674,
+        "warped_area_mm2": 0.4114583333333334,
+        "area_ratio": 1.0027076668965014,
+        "raster_area_ratio": 0.9875,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 952,
+        "acronym": "EPd",
+        "placed_area_mm2": 0.37673611111111116,
+        "warped_area_mm2": 0.35937500000000006,
+        "area_ratio": 1.0005977792322063,
+        "raster_area_ratio": 0.9539170506912442,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 961,
+        "acronym": "PIR",
+        "placed_area_mm2": 2.7031250000000004,
+        "warped_area_mm2": 2.756944444444445,
+        "area_ratio": 1.0023447914917583,
+        "raster_area_ratio": 1.0199100834938986,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 962,
+        "acronym": "MOs2/3",
+        "placed_area_mm2": 0.14583333333333337,
+        "warped_area_mm2": 0.14236111111111113,
+        "area_ratio": 1.0012611210666784,
+        "raster_area_ratio": 0.9761904761904762,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 964,
+        "acronym": "ee",
+        "placed_area_mm2": 0.020833333333333336,
+        "warped_area_mm2": 0.022569444444444448,
+        "area_ratio": 1.0001482191718343,
+        "raster_area_ratio": 1.0833333333333333,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 965,
+        "acronym": "RSPagl2/3",
+        "placed_area_mm2": 0.11111111111111113,
+        "warped_area_mm2": 0.11111111111111113,
+        "area_ratio": 0.997212655403762,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 966,
+        "acronym": "EPv",
+        "placed_area_mm2": 0.40625000000000006,
+        "warped_area_mm2": 0.39756944444444453,
+        "area_ratio": 1.0016210901706002,
+        "raster_area_ratio": 0.9786324786324786,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 981,
+        "acronym": "SSp-bfd1",
+        "placed_area_mm2": 0.5034722222222223,
+        "warped_area_mm2": 0.49479166666666674,
+        "area_ratio": 0.9982101066212754,
+        "raster_area_ratio": 0.9827586206896551,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 997,
+        "acronym": "root",
+        "placed_area_mm2": 0.560763888888889,
+        "warped_area_mm2": 0.5677083333333335,
+        "area_ratio": 1.0016870398591173,
+        "raster_area_ratio": 1.0123839009287925,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 998,
+        "acronym": "FS",
+        "placed_area_mm2": 0.19097222222222227,
+        "warped_area_mm2": 0.19444444444444448,
+        "area_ratio": 1.0101441409891743,
+        "raster_area_ratio": 1.018181818181818,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1006,
+        "acronym": "SSp-tr1",
+        "placed_area_mm2": 0.045138888888888895,
+        "warped_area_mm2": 0.04340277777777778,
+        "area_ratio": 0.9931965638505282,
+        "raster_area_ratio": 0.9615384615384616,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1009,
+        "acronym": "fiber tracts",
+        "placed_area_mm2": 0.28472222222222227,
+        "warped_area_mm2": 0.2881944444444445,
+        "area_ratio": 1.0034753389009587,
+        "raster_area_ratio": 1.0121951219512195,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1010,
+        "acronym": "VISC4",
+        "placed_area_mm2": 0.1059027777777778,
+        "warped_area_mm2": 0.11458333333333336,
+        "area_ratio": 1.0032310952428793,
+        "raster_area_ratio": 1.0819672131147542,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1015,
+        "acronym": "ACAd5",
+        "placed_area_mm2": 0.13541666666666669,
+        "warped_area_mm2": 0.12673611111111113,
+        "area_ratio": 1.0009590357720815,
+        "raster_area_ratio": 0.9358974358974359,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1021,
+        "acronym": "MOs6a",
+        "placed_area_mm2": 0.2274305555555556,
+        "warped_area_mm2": 0.22569444444444448,
+        "area_ratio": 1.0011996331186592,
+        "raster_area_ratio": 0.9923664122137404,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1022,
+        "acronym": "GPe",
+        "placed_area_mm2": 1.7395833333333337,
+        "warped_area_mm2": 1.7274305555555558,
+        "area_ratio": 1.0022356287619687,
+        "raster_area_ratio": 0.9930139720558883,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1026,
+        "acronym": "SSp-ul6b",
+        "placed_area_mm2": 0.039930555555555566,
+        "warped_area_mm2": 0.03645833333333334,
+        "area_ratio": 1.000473813097594,
+        "raster_area_ratio": 0.9130434782608695,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1030,
+        "acronym": "SSp-ll1",
+        "placed_area_mm2": 0.1822916666666667,
+        "warped_area_mm2": 0.18750000000000003,
+        "area_ratio": 0.9981569423013626,
+        "raster_area_ratio": 1.0285714285714285,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1035,
+        "acronym": "SSs4",
+        "placed_area_mm2": 0.5000000000000001,
+        "warped_area_mm2": 0.482638888888889,
+        "area_ratio": 1.0020056854403312,
+        "raster_area_ratio": 0.9652777777777778,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1038,
+        "acronym": "SSp-bfd6a",
+        "placed_area_mm2": 0.19618055555555558,
+        "warped_area_mm2": 0.19444444444444448,
+        "area_ratio": 0.9916332198433031,
+        "raster_area_ratio": 0.9911504424778761,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1047,
+        "acronym": "SSp-bfd4",
+        "placed_area_mm2": 0.5850694444444445,
+        "warped_area_mm2": 0.592013888888889,
+        "area_ratio": 0.9970174189636557,
+        "raster_area_ratio": 1.0118694362017804,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1058,
+        "acronym": "VISC5",
+        "placed_area_mm2": 0.35069444444444453,
+        "warped_area_mm2": 0.34722222222222227,
+        "area_ratio": 1.0001080923566577,
+        "raster_area_ratio": 0.9900990099009901,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1062,
+        "acronym": "SSp-bfd6b",
+        "placed_area_mm2": 0.006944444444444446,
+        "warped_area_mm2": 0.003472222222222223,
+        "area_ratio": 0.9865042870665232,
+        "raster_area_ratio": 0.5,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1070,
+        "acronym": "SSp-bfd5",
+        "placed_area_mm2": 0.39756944444444453,
+        "warped_area_mm2": 0.39236111111111116,
+        "area_ratio": 0.9962901020380185,
+        "raster_area_ratio": 0.9868995633187773,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1085,
+        "acronym": "MOs6b",
+        "placed_area_mm2": 0.005208333333333334,
+        "warped_area_mm2": 0.005208333333333334,
+        "area_ratio": 1.00281084673874,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1086,
+        "acronym": "SSp-tr4",
+        "placed_area_mm2": 0.003472222222222223,
+        "warped_area_mm2": 0.005208333333333334,
+        "area_ratio": 0.9936174066120043,
+        "raster_area_ratio": 1.5,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1090,
+        "acronym": "SSs5",
+        "placed_area_mm2": 0.8888888888888891,
+        "warped_area_mm2": 0.9027777777777779,
+        "area_ratio": 1.0003077397072044,
+        "raster_area_ratio": 1.015625,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1094,
+        "acronym": "SSp-ll4",
+        "placed_area_mm2": 0.31770833333333337,
+        "warped_area_mm2": 0.32465277777777785,
+        "area_ratio": 1.0012788439123859,
+        "raster_area_ratio": 1.0218579234972678,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1096,
+        "acronym": "AMd",
+        "placed_area_mm2": 0.4687500000000001,
+        "warped_area_mm2": 0.48090277777777785,
+        "area_ratio": 1.0026059020378837,
+        "raster_area_ratio": 1.025925925925926,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1097,
+        "acronym": "HY",
+        "placed_area_mm2": 1.3559027777777781,
+        "warped_area_mm2": 1.3645833333333337,
+        "area_ratio": 1.0033150785068599,
+        "raster_area_ratio": 1.0064020486555698,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1104,
+        "acronym": "AMv",
+        "placed_area_mm2": 0.34201388888888895,
+        "warped_area_mm2": 0.33159722222222227,
+        "area_ratio": 1.0019259176517554,
+        "raster_area_ratio": 0.9695431472081218,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1105,
+        "acronym": "IA",
+        "placed_area_mm2": 0.02430555555555556,
+        "warped_area_mm2": 0.02604166666666667,
+        "area_ratio": 1.0054237469138243,
+        "raster_area_ratio": 1.0714285714285714,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1106,
+        "acronym": "VISC2/3",
+        "placed_area_mm2": 0.28298611111111116,
+        "warped_area_mm2": 0.27951388888888895,
+        "area_ratio": 1.0000290157281466,
+        "raster_area_ratio": 0.9877300613496932,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1111,
+        "acronym": "SSp-tr5",
+        "placed_area_mm2": 0.0017361111111111114,
+        "warped_area_mm2": 0.003472222222222223,
+        "area_ratio": 0.993737835260592,
+        "raster_area_ratio": 2.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1113,
+        "acronym": "IAD",
+        "placed_area_mm2": 0.15972222222222227,
+        "warped_area_mm2": 0.13888888888888892,
+        "area_ratio": 1.0022799342135686,
+        "raster_area_ratio": 0.8695652173913043,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1128,
+        "acronym": "SSp-ll5",
+        "placed_area_mm2": 0.7482638888888891,
+        "warped_area_mm2": 0.7569444444444446,
+        "area_ratio": 1.0003690322544785,
+        "raster_area_ratio": 1.011600928074246,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 1139,
+        "acronym": "NLOT3",
+        "placed_area_mm2": 0.12326388888888891,
+        "warped_area_mm2": 0.12326388888888891,
+        "area_ratio": 1.0017892408705034,
+        "raster_area_ratio": 1.0,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 182305693,
+        "acronym": "SSp-un1",
+        "placed_area_mm2": 0.06597222222222224,
+        "warped_area_mm2": 0.06944444444444446,
+        "area_ratio": 0.9991296381688692,
+        "raster_area_ratio": 1.0526315789473684,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 182305697,
+        "acronym": "SSp-un2/3",
+        "placed_area_mm2": 0.15972222222222227,
+        "warped_area_mm2": 0.16145833333333337,
+        "area_ratio": 1.002587449621364,
+        "raster_area_ratio": 1.0108695652173914,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 182305701,
+        "acronym": "SSp-un4",
+        "placed_area_mm2": 0.09201388888888891,
+        "warped_area_mm2": 0.08333333333333334,
+        "area_ratio": 1.001477682128192,
+        "raster_area_ratio": 0.9056603773584906,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 182305705,
+        "acronym": "SSp-un5",
+        "placed_area_mm2": 0.16493055555555558,
+        "warped_area_mm2": 0.16319444444444448,
+        "area_ratio": 1.0031826496134455,
+        "raster_area_ratio": 0.9894736842105263,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 182305709,
+        "acronym": "SSp-un6a",
+        "placed_area_mm2": 0.26388888888888895,
+        "warped_area_mm2": 0.2725694444444445,
+        "area_ratio": 1.003527879287223,
+        "raster_area_ratio": 1.0328947368421053,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 182305713,
+        "acronym": "SSp-un6b",
+        "placed_area_mm2": 0.01215277777777778,
+        "warped_area_mm2": 0.019097222222222227,
+        "area_ratio": 1.0025792027990998,
+        "raster_area_ratio": 1.5714285714285714,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 484682512,
+        "acronym": "scwm",
+        "placed_area_mm2": 0.40625000000000006,
+        "warped_area_mm2": 0.4097222222222223,
+        "area_ratio": 1.0017893323916076,
+        "raster_area_ratio": 1.0085470085470085,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 484682516,
+        "acronym": "ccb",
+        "placed_area_mm2": 1.420138888888889,
+        "warped_area_mm2": 1.4184027777777781,
+        "area_ratio": 1.0005937029521845,
+        "raster_area_ratio": 0.9987775061124694,
+        "ventricle": false,
+        "excluded": false
+      },
+      {
+        "id": 560581559,
+        "acronym": "Xi",
+        "placed_area_mm2": 0.02430555555555556,
+        "warped_area_mm2": 0.020833333333333336,
+        "area_ratio": 1.002814008593982,
+        "raster_area_ratio": 0.8571428571428571,
+        "ventricle": false,
+        "excluded": false
+      }
+    ],
+    "flags": [],
+    "thresholds": {
+      "min_flag_area_mm2": 0.0072,
+      "fold_fraction": 0.001,
+      "outsized_max_fraction": 0.1,
+      "outsized_median_mm": 0.36
+    },
+    "note": "Reported, never enforced; thresholds are rough biological defaults.",
+    "inverse_consistency_mm": {
+      "p99": 5.5270329539780505e-06,
+      "max": 5.530784619622864e-06
+    }
+  },
+  "atlas": {
+    "atlas_name": "allen_mouse_50um_slab",
+    "orientation": "asr",
+    "resolution_um": [
+      50.0,
+      50.0,
+      50.0
+    ],
+    "native_size": [
+      228,
+      160
+    ],
+    "native_to_volume_index": [
+      [
+        -0.01745240643728351,
+        -0.03489418134011368,
+        24.754935547170714
+      ],
+      [
+        0.0,
+        0.9993908270190958,
+        0.04842925198188652
+      ],
+      [
+        0.9998476951563913,
+        -0.0006090802009086826,
+        0.06570847572183425
+      ]
+    ],
+    "native_to_volume_note": "rows = atlas volume axes in the atlas's own order; volume_index = M[:, 0] * native_x + M[:, 1] * native_y + M[:, 2]"
+  },
+  "provenance": {
+    "tool": "script",
+    "linear_key": "a14c380069487e71a54d80f414d6cdc046ca6fc57c699c3372b8eb10b16367d2",
+    "start": "linear",
+    "script": {
+      "call": "script-21267-4",
+      "note": "script warp",
+      "meta": {},
+      "argv0": "/tmp/oracle-scratch/build/make_old.py"
+    },
+    "input": "full map: fit-grid pixel centres to native atlas pixels",
+    "section_id": "s1.png",
+    "linear_frame": {
+      "file_size": [
+        264,
+        190
+      ],
+      "fit_size": [
+        264,
+        190
+      ],
+      "fit_mm_per_px": 0.04166666666666667,
+      "file_um_per_px": 41.66666666666667,
+      "calibration_source": "host",
+      "rotation_deg": 0,
+      "flip": false,
+      "section_to_plane": [
+        [
+          19.923893961834903,
+          -1.743114854953162,
+          1.9999999999999853
+        ],
+        [
+          1.7431148549531625,
+          19.923893961834903,
+          0.33333333333332615
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "frame": "the oriented fit grid; not acquisition pixels"
+    }
+  }
+}

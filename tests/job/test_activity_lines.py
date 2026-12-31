@@ -5,23 +5,21 @@ event log, without changing what the call returns."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
-import pytest
-
-from tests.registration_calls import elastix
+from langslice import engines
 from tests.slab_job import POSITIONS, slab_job
+from tests.test_agent_contract import ShiftRight
 
 
-@pytest.mark.slow
 def test_an_engine_call_logs_its_start_each_section_and_its_end() -> None:
     with slab_job(positions=POSITIONS) as job:
-        sections = [job.section(name) for name in POSITIONS]
-        made = elastix(sections)
-        log = job.section(next(iter(POSITIONS))).reach.run.job.layout.logs_dir / "events.jsonl"
+        made = engines.register([job.section(name) for name in POSITIONS], ShiftRight())
+        log = Path(job.folder) / "logs" / "events.jsonl"
         lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     work = [line for line in lines if str(line.get("kind", "")).startswith("work_")]
     starts = [line for line in work if line["kind"] == "work_start"]
-    assert len(starts) == 1 and starts[0]["engine"] == "ElastixAffineRegistration"
+    assert len(starts) == 1 and starts[0]["engine"] == "ShiftRight"
     assert starts[0]["sections"] == list(POSITIONS) and starts[0]["total"] == len(POSITIONS)
     call = starts[0]["call"]
     steps = [line for line in work if line["kind"] == "work_step" and line["call"] == call]

@@ -6,14 +6,11 @@ import argparse
 import json
 import logging
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
-
 from langslice.cli.converting import ConvertingLines
-from langslice.cli.job.envelope import Envelope, emit, stdout_to_stderr
+from langslice.cli.job.envelope import Envelope, Ok, emit, failure, invalid, stdout_to_stderr
 from langslice.cli.window import shown
 from langslice.job import project as projects
 from langslice.job.converting import CONVERTED_DIR, describe_skipped, section_images
@@ -152,9 +149,33 @@ def setting_value(key: str, text: str) -> object:
         return text
 
 
-def _set(project: Project, args: argparse.Namespace) -> Project:
-    """*project* with the ``KEY=VALUE`` settings ``set`` names: the project's, or with
-    ``--brain`` that brain's; each checked as the project file checks it."""
+def edit_request(command: str, args: argparse.Namespace) -> dict[str, object]:
+    """The project edit (:data:`~langslice.job.project.ProjectEdit`) a command's *args* ask
+    for; ``set`` takes ``KEY=VALUE`` settings, the project's or with ``--brain`` that brain's."""
+    match command:
+        case "add":
+            return {"op": "add", "paths": args.paths, "brain": args.brain}
+        case "move":
+            return {"op": "move", "images": args.images, "to": args.to}
+        case "order":
+            return {"op": "order", "brain": args.brain, "images": args.images}
+        case "rename":
+            return {"op": "rename", "brain": args.old, "to": args.new}
+        case "assign":
+            return {
+                "op": "assign",
+                "brain": args.brain,
+                "agent": args.agent,
+                "model": args.model or None,
+                "effort": args.effort or None,
+            }
+        case "set":
+            return _set_request(args)
+        case _:
+            raise ValueError(f"{command} edits nothing")
+
+
+def _set_request(args: argparse.Namespace) -> dict[str, object]:
     settings: dict[str, object] = {}
     for given in args.settings:
         key, equals, text = given.partition("=")
@@ -162,22 +183,11 @@ def _set(project: Project, args: argparse.Namespace) -> Project:
             raise ValueError(f"set takes KEY=VALUE settings; got {given!r}")
         settings[key] = setting_value(key, text)
     if args.brain:
-        return projects.set_brain(project, args.brain, **settings)
+        return {"op": "facts", "brain": args.brain, "facts": settings}
     brain_only = sorted(set(settings) & set(projects.BRAIN_FACTS) - set(projects.PROJECT_SETTINGS))
     if brain_only:
         raise ValueError(f"{', '.join(brain_only)}: a brain's setting; add --brain NAME")
-    return projects.set_project(project, **settings)
-
-
-def _assign(project: Project, args: argparse.Namespace) -> Project:
-    if args.brain not in project.brains:
-        raise KeyError(args.brain)
-    project = projects.assign(project, args.brain, args.agent)
-    extra = {key: getattr(args, key) for key in ("model", "effort") if getattr(args, key)}
-    if extra:
-        agent = project.agents[args.agent].model_copy(update=extra)
-        project = project.model_copy(update={"agents": {**project.agents, args.agent: agent}})
-    return project
+    return {"op": "settings", "settings": settings}
 
 
 def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict[str, Any]:
@@ -187,7 +197,7 @@ def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict
     ``prepare``) is remade from the project's when its job holds no registration yet;
     with one, the refusal stands, since remaking it would set the work aside."""
     from langslice.job.host_inputs import InputsChanged
-    from langslice.verbs.jobs import create, with_registration
+    from langslice.verbs.handle import create, with_registration
 
     made: dict[str, Any] = {}
     failed: dict[str, str] = {}
@@ -260,12 +270,12 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
 
     found = projects.problems(project)
     if found:
-        return Envelope.invalid("; ".join(found), result=described(folder, project))
+        return invalid("; ".join(found), result=described(folder, project))
     chosen = [agent] if agent else [name for name, held in project.agents.items() if held.brains]
     if agent and (agent not in project.agents or not project.agents[agent].brains):
-        return Envelope.invalid(f"The project has no agent {agent} with brains.")
+        return invalid(f"The project has no agent {agent} with brains.")
     if not chosen:
-        return Envelope.invalid(
+        return invalid(
             "No agent has a brain yet: give each agent its brains "
             f"(`langslice project {folder} assign BRAIN --agent NAME`, or in the window).",
         )
@@ -276,7 +286,7 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
     made = prepare(folder, project, atlas_loader=atlas_loader)
     if made["failed"]:
         failed = "; ".join(f"brain {name}: {why}" for name, why in made["failed"].items())
-        return Envelope.invalid(failed, result=made)
+        return invalid(failed, result=made)
     agents: dict[str, Any] = {}
     for name in chosen:
         prompt = agent_prompt(folder, project, name, atlas_loader=atlas_loader)
@@ -295,15 +305,13 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
     result = {**described(folder, project), "agents": agents}
     if project.review is not None:
         result["review"] = review_launch(folder, project)
-    envelope = Envelope(result=result)
-    envelope.warnings = pixel_size_warnings(project)
-    return envelope
+    return Ok(result=result, warnings=tuple(pixel_size_warnings(project)))
 
 
 def review_launch(folder: Path, project: Project) -> dict[str, Any]:
     """The fresh-eyes review as ``launch`` prints it: the reviewers' ``model``, ``effort`` and
     ``role``, the most ``rounds`` a brain gets, and each brain's ``critique`` prompt."""
-    from langslice.verbs.descriptions.review import critique_prompt
+    from langslice.verbs.prompt import critique_prompt
 
     review = project.review
     assert review is not None
@@ -325,38 +333,39 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     try:
         args = _parser(command).parse_args(rest)
     except (argparse.ArgumentError, SystemExit) as exc:
-        return Envelope.invalid(f"{command}: {exc}")
+        return invalid(f"{command}: {exc}")
     if command == "new":
         try:
             project = projects.new_project(where, args.name)
         except FileExistsError as exc:
-            return Envelope.invalid(str(exc))
-        return Envelope(result=described(where, project))
+            return invalid(str(exc))
+        return Ok(result=described(where, project))
     try:
         project = projects.read_project(where)
     except FileNotFoundError:
-        return Envelope.invalid(
+        return invalid(
             f"No LangSlice project in {where}: make it with `langslice project {where} new`.",
         )
     except ValueError as exc:
-        return Envelope.invalid(str(exc))
+        return invalid(str(exc))
     if command == "show":
-        return Envelope(result={**described(where, project), "window": shown()})
+        return Ok(result={**described(where, project), "window": shown()})
     if command == "launch":
         with stdout_to_stderr():
             return launch(where, project, args.agent, atlas_loader=atlas_loader)
     if command == "prepare":
         found = projects.problems(project)
         if found:
-            return Envelope.invalid("; ".join(found), result=described(where, project))
+            return invalid("; ".join(found), result=described(where, project))
         with stdout_to_stderr():
             made = prepare(where, project, atlas_loader=atlas_loader)
-        envelope = Envelope(result={**described(where, project), **made})
-        envelope.warnings = [
-            *(f"brain {name}: {why}" for name, why in made["failed"].items()),
-            *pixel_size_warnings(project),
-        ]
-        return envelope
+        return Ok(
+            result={**described(where, project), **made},
+            warnings=(
+                *(f"brain {name}: {why}" for name, why in made["failed"].items()),
+                *pixel_size_warnings(project),
+            ),
+        )
     warnings: list[str] = []
     if command == "add":
         with stdout_to_stderr():
@@ -364,27 +373,16 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
         args.paths = found.images
         if found.skipped:
             warnings.append(f"Left out: {describe_skipped(found.skipped)}")
-    edits: dict[str, Callable[[], Project]] = {
-        "add": lambda: projects.add_images(project, args.paths, args.brain),
-        "move": lambda: projects.move_images(project, args.images, args.to),
-        "order": lambda: projects.order_images(project, args.brain, args.images),
-        "rename": lambda: projects.rename_brain(project, args.old, args.new),
-        "set": lambda: _set(project, args),
-        "assign": lambda: _assign(project, args),
-    }
     try:
-        changed = Project.model_validate_json(edits[command]().model_dump_json())
-    except KeyError as exc:
-        return Envelope.invalid(f"The project has no brain {exc}.")
-    except (ValueError, ValidationError) as exc:
-        return Envelope.invalid(str(exc))
+        changed = projects.edited(project, edit_request(command, args))
+        changed = Project.model_validate_json(changed.model_dump_json())
+    except ValueError as exc:
+        return invalid(str(exc))
     try:
         written = projects.write_project(where, changed)
     except projects.StaleProject as exc:
-        return Envelope.failure(str(exc))
-    envelope = Envelope(result=described(where, written))
-    envelope.warnings = warnings
-    return envelope
+        return failure(str(exc))
+    return Ok(result=described(where, written), warnings=tuple(warnings))
 
 
 def run(args: argparse.Namespace) -> int:

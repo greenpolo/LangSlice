@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -27,17 +28,16 @@ atlas plane at half scale three pixels across."""
 
 def state_json(folder: str | Path) -> dict[str, Any]:
     """The job folder's state as its files hold it, in one stack's JSON form."""
-    from langslice.job.stack_files import stack_to_json, stored_stack
+    from langslice.job.stack_files import stored_stack
 
     state = stored_stack(Path(folder))
     assert state is not None, f"no state in {folder}"
-    return json.loads(json.dumps(stack_to_json(state)))
+    return json.loads(json.dumps(state.to_json()))
 
 
 def registered(job: Any) -> Any:
-    """What a registration is: every section's record and the cutting angles."""
-    state = state_json(job.folder)
-    return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
+    """What a registration is: every section's record, its cutting angles among them."""
+    return {"sections": state_json(job.folder)["slices"]}
 
 
 @contextmanager
@@ -73,11 +73,19 @@ def write_sections(folder: Path) -> None:
         Image.fromarray(np.stack([small] * 3, axis=-1)).save(folder / name)
 
 
+def opened_again(job: Any) -> Any:
+    """*job*'s folder opened again read-only, as it stands on disk: the job and its context, for
+    a test of what the job holds inside."""
+    from langslice.verbs.handle import open_folder
+
+    return open_folder(job.folder, persist=False)
+
+
 @contextmanager
 def jobs_on(atlas: Any, home: Path | str) -> Iterator[None]:
     """Every job opened inside opens *atlas* for its atlas name, with *home* as the
     user's home folder, so no test reads the user's own atlases or settings."""
-    import langslice.verbs.jobs as jobs
+    import langslice.verbs.handle as jobs
 
     make_context = jobs.context
 
@@ -129,3 +137,27 @@ def place_affine(job: Any, names: Iterable[str]) -> Any:
     written = job.write([job.section(name).transform_from(TRUE_PLACEMENT) for name in names])
     assert written.ok and all(row["status"] == "ok" for row in written.rows), written
     return written
+
+
+def moved_placement(
+    section: Any,
+    *,
+    shift_mm: Sequence[float] = (0.0, 0.0),
+    rotate_deg: float = 0.0,
+    scale: float | Sequence[float] = 1.0,
+    shear: float = 0.0,
+) -> np.ndarray:
+    """*section*'s linear placement moved in its fixed image by *shift_mm* right and down,
+    *rotate_deg*, *scale* and *shear* about the image centre: the matrix ``transform_from``
+    takes."""
+    sx, sy = (scale, scale) if isinstance(scale, (int, float)) else scale
+    cos, sin = math.cos(math.radians(rotate_deg)), math.sin(math.radians(rotate_deg))
+    linear = np.array(
+        [[cos * sx, sin * sy + cos * shear * sx], [-sin * sx, cos * sy - sin * shear * sx]]
+    )
+    centre = np.asarray(section.fixed_size, dtype=np.float64) / 2
+    step = np.eye(3)
+    step[:2, :2] = linear
+    step[:2, 2] = centre - linear @ centre + np.asarray(shift_mm) / section.spacing_mm
+    placement = np.vstack([np.asarray(section.fixed_to_moving, dtype=np.float64)[:2], [0, 0, 1]])
+    return placement @ step

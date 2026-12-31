@@ -21,7 +21,6 @@ from langslice.core.sections.cells import (
     match_files,
     section_cells,
 )
-from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 from tests.vendored import recorded
@@ -65,12 +64,14 @@ def test_the_shape_of_inputs_cells_is_checked_where_it_enters() -> None:
         cell_channels([{"channel": "TH"}])
     with pytest.raises(ValueError, match="twice"):
         cell_channels([{"channel": "a", "folder": "x"}, {"channel": "a", "folder": "y"}])
-    with pytest.raises(ValueError, match="unknown key"):
+    with pytest.raises(ValueError, match="colour: Extra inputs are not permitted"):
         cell_channels([{"channel": "a", "folder": "x", "colour": "red"}])
     with pytest.raises(ValueError, match="letters, digits"):
         cell_channels([{"channel": "a b", "folder": "x"}])
     with pytest.raises(ValueError, match="matrix"):
         cell_channels([{"channel": "a", "folder": "x", "transform": [[1, 2]]}])
+    with pytest.raises(ValueError, match="section_column: Extra inputs"):
+        cell_channels([{"channel": "a", "folder": "x", "section_column": "slide"}])
 
 
 def test_cell_files_are_matched_to_sections_by_their_leading_words() -> None:
@@ -97,10 +98,10 @@ def test_a_label_mask_gives_one_cell_per_label_at_its_centroid() -> None:
 
 
 def test_a_density_image_is_brightest_where_the_cells_are() -> None:
-    from langslice.core.sections.cells import CellChannel, SectionCells
+    from langslice.core.sections.cells import FolderCells, SectionCells
 
     xy = np.array([[50.0, 40.0]] * 5 + [[150.0, 120.0]])
-    cells = SectionCells(CellChannel("n", folder="x"), "s", (), xy, np.arange(6))
+    cells = SectionCells(FolderCells(channel="n", folder="x"), "s", (), xy, np.arange(6))
     plane = density_plane(cells, (100, 80), 2.0, 1.0, kernel_um=20.0)
     assert plane.shape == (80, 100)
     assert plane[20, 25] == plane.max()
@@ -168,7 +169,7 @@ def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
         tasks=["transform"],
         inputs={"cells": entries},
     ) as job:
-        ws = opened_behind(job).job.workspace
+        ws = job.job.workspace
         ids = list(POSITIONS)
         channels = {channel.name: channel for channel in ws.settings.cell_channels}
         xenium = section_cells(ws, channels["xenium"], name, ids)
@@ -223,9 +224,8 @@ def test_a_fit_takes_a_cell_density_and_the_export_places_every_cell(images: Pat
         density = job.section("s1.png").cell_density("nuclei", kernel_um=30.0)
         fit_affine(job, ["s1.png"], fixed=density)
         exported = job.export_maps(sections=["s0.png", "s1.png"])
-        assert exported["status"] == "ok", exported
         folder = Path(job.folder)
-    assert "circular" not in exported
+    assert exported.written == ("s0.png", "s1.png"), exported
     for name in ("s0", "s1"):
         rows = list(csv.DictReader((folder / "sections" / name / "cells_ccf.csv").open()))
         assert len(rows) == CELLS_PER_SECTION

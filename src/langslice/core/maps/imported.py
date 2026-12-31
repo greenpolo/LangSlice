@@ -110,13 +110,6 @@ class RecoveredPlacement:
     in_plane_error_px: float
     render_size: tuple[int, int]
 
-    def in_plane(self) -> dict[str, Any]:
-        """The six numbers read as rotation, scales, shear and whether they
-        mirror, on the render's pixel frame
-        (:func:`langslice.core.geometry.affine.decompose_affine`).
-        """
-        return decompose_affine(list(self.params), self.render_size)
-
     def physical(self) -> dict[str, Any]:
         """The six numbers as the affine parameters every stored transform carries
         (:func:`langslice.core.geometry.calibration.physical_params`, rounded
@@ -182,7 +175,7 @@ def placement_from_pixel_map(
     position = (
         plane_position_mm(matrix[:, 2], exact_normal, atlas, plane) if at is None else float(at[0])
     )
-    native_to_um = AtlasPlanes.at(atlas, plane, position, pitch, yaw).pixel_to_um("row_col")
+    native_to_um = AtlasPlanes.at(atlas, plane, position, pitch, yaw).pixel_to_um()[:, [1, 0, 2]]
 
     basis = native_to_um[:, :2]
     pinv = np.linalg.pinv(basis)
@@ -213,9 +206,8 @@ def placement_from_pixel_map(
     def candidate(rotation: int, flip: bool) -> tuple[np.ndarray, tuple[int, int], Any]:
         render_size = (unturned[1], unturned[0]) if rotation % 180 == 90 else unturned
         if render_size not in geometries:
-            geometries[render_size] = canvas_geometry(
-                render_size, render_um, atlas, position, plane, pitch, yaw
-            )
+            planes = AtlasPlanes.at(atlas, plane, position, pitch, yaw)
+            geometries[render_size] = canvas_geometry(render_size, render_um, planes)
         geometry = geometries[render_size]
         plane_to_frame = geometry.plane_to_section_frame()
         file_to_render = orientation_matrix(unturned, rotation, flip) @ file_to_unturned
@@ -233,9 +225,7 @@ def placement_from_pixel_map(
             for rotation in ROTATIONS:
                 placed, render_size, _geometry = candidate(rotation, flip)
                 parts = decompose_affine(normalized_affine(placed[:2], render_size), render_size)
-                scored.append(
-                    (bool(parts["mirrored"]), abs(float(parts["rotation_deg"])), rotation, flip)
-                )
+                scored.append((parts.mirrored, abs(parts.rotation_deg), rotation, flip))
         _mirrored, _turn, rotation, flip = min(scored)
         chosen = (rotation, flip)
     placed, render_size, _geometry = candidate(*chosen)

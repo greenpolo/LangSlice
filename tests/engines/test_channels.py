@@ -18,8 +18,8 @@ from langslice.core.geometry.registration import (
     on_fixed_grid,
 )
 from langslice.core.geometry.transforms import AffineTransform
-from tests.registration_calls import elastix, stain
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.registration_calls import elastix, registered
+from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job
 
 SECTION = "s0.png"
 BUMP = (90, 96)
@@ -27,6 +27,8 @@ BUMP = (90, 96)
 
 class Still:
     """A method of the test's own that records what it is handed and moves nothing."""
+
+    parallel_fits = 1
 
     def __init__(self) -> None:
         self.seen: list[tuple[FixedGrid, Any, Any]] = []
@@ -40,7 +42,6 @@ class Still:
         fixed_mask: Any = None,
         moving_mask: Any = None,
         metric: Any = None,
-        regularizer: Any = None,
         weights: Any = None,
     ) -> RegistrationResult:
         grid = on_fixed_grid(
@@ -69,7 +70,7 @@ def _flat_first(job: Any, section: Any) -> tuple[np.ndarray, np.ndarray]:
 
 def test_a_method_sees_each_channel_with_its_weight_and_metric() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fixed_size
         painted = np.zeros((height, width), np.float32)
@@ -103,17 +104,17 @@ def test_elastix_and_fireants_fit_a_channel_where_the_first_is_flat() -> None:
         flat: dict[str, Any] = {"fixed": fixed[..., 0], "moving": moving[..., 0]}
         paired: dict[str, Any] = {"fixed": fixed, "moving": moving}
         bspline = engines.ElastixBSplineRegistration(parameters={"MaximumNumberOfIterations": 20})
-        coarse = stain(section, edges=False, spacing_um=40.0)
+        coarse: dict[str, Any] = {"edges": False, "spacing_um": 40.0}
 
-        alone = engines.register(section, bspline, preprocess=coarse, **flat)
-        both = engines.register(section, bspline, preprocess=coarse, **paired)
+        alone = registered(section, bspline, **coarse, **flat)
+        both = registered(section, bspline, **coarse, **paired)
         assert not alone.failed and not both.failed, (alone.failed, both.failed)
         assert np.allclose((alone[0].map - native)[BUMP], 0.0, atol=0.05)
         assert (both[0].map - native)[BUMP] == pytest.approx([1.8, 0.6], abs=0.5)
 
         syn = engines.FireantsSyNRegistration(iterations=(80, 50, 25))
-        alone = engines.register(section, syn, preprocess=coarse, **flat)
-        both = engines.register(section, syn, preprocess=coarse, **paired)
+        alone = registered(section, syn, **coarse, **flat)
+        both = registered(section, syn, **coarse, **paired)
         assert not alone.failed and not both.failed, (alone.failed, both.failed)
         assert np.allclose((alone[0].map - native)[BUMP], 0.0, atol=0.05)
         assert (both[0].map - native)[BUMP][0] > 0.3
@@ -127,7 +128,7 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_is_
         fixed, moving = _flat_first(job, section)
         moved = section.fixed_to_moving.copy()
         moved[:, 2] += [3.0, 0.0]
-        start: dict[str, Any] = {"edges": False, "initial_transform": moved}
+        start: dict[str, Any] = {"edges": False, "initial_transform": section.transform_from(moved)}
 
         def shift(**options: Any) -> np.ndarray:
             made = elastix(section, **start, **options)
@@ -147,8 +148,4 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_is_
             moving=moving,
             metric=["mutual_information", "mean_squares"],
         )
-        transform = squares[0].transform
-        assert transform is not None
-        fit = transform.fit
-        assert fit is not None
-        assert fit["parameters"]["metrics"][1] == "AdvancedMeanSquares"
+        assert len(squares) == 1 and not squares.failed, squares.failed

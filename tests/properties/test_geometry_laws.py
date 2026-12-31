@@ -26,9 +26,9 @@ from langslice.core.geometry.affine import (
 )
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.geometry.triangulation import PiecewiseAffine
+from langslice.core.geometry.warp_fields import compose_forward, compose_inverse
 from langslice.core.jsonable import to_jsonable
 from langslice.core.space import PLANES
-from langslice.core.stack.record_fields import compose_forward, compose_inverse
 from tests.allen_slab import AllenSlab
 
 ATLAS = AllenSlab()
@@ -110,11 +110,11 @@ def test_the_affine_parameters_read_back_from_the_matrix_they_built(
         matrix[:, 2], centre - linear @ centre + np.array([shift_x, shift_y]) * size, atol=1e-6
     )
     read = decompose_affine(matrix)
-    assert read["mirrored"] is mirrored
-    assert math.isclose(read["scale_x"], scale_x, abs_tol=1e-3)
-    assert math.isclose(read["scale_y"], signed_y, abs_tol=1e-3)
-    assert math.isclose(read["shear"], shear, abs_tol=1e-3)
-    turned = (read["rotation_deg"] - rotation + 180.0) % 360.0 - 180.0
+    assert read.mirrored is mirrored
+    assert math.isclose(read.scale_x, scale_x, abs_tol=1e-3)
+    assert math.isclose(read.scale_y, signed_y, abs_tol=1e-3)
+    assert math.isclose(read.shear, shear, abs_tol=1e-3)
+    turned = (read.rotation_deg - rotation + 180.0) % 360.0 - 180.0
     assert abs(turned) < 2e-3
 
 
@@ -290,7 +290,7 @@ def test_the_plane_matrix_names_the_voxels_the_plane_grid_samples(
     low, high = get_position_range_mm(ATLAS, plane=cut)
     position = low + along * (high - low)
     grid = AtlasPlanes.at(ATLAS, cut, position, pitch, yaw).index_grid()
-    matrix = AtlasPlanes.at(ATLAS, cut, position, pitch, yaw).pixel_to_index("row_col")
+    matrix = AtlasPlanes.at(ATLAS, cut, position, pitch, yaw).pixel_to_index()[..., [1, 0, 2]]
     rows, cols = np.indices(grid.shape[1:], dtype=float)
     pixels = np.stack([rows, cols, np.ones_like(rows)], axis=0)
     named = np.einsum("ij,jhw->ihw", matrix, pixels)

@@ -1,36 +1,31 @@
-"""A job's atlas regions as ImageJ ROI sets, one per section, for Fiji's ROI Manager.
-
-``exports/fiji/<name>.zip`` (``<name>`` as for ``sections/<name>/``) holds the section's
-regions traced per hemisphere (:mod:`langslice.job.exports.region_outlines`), on the pixels
-of its image file at full resolution. Each region of each hemisphere is one ROI
-named ``Left: <acronym>`` or ``Right: <acronym>``, outlined in the atlas colour, listed after
-the region above it (``root`` first) so a region and its subregions are both there to measure.
-A region in one piece without holes is a polygon ROI; any other is a composite ROI of its
-pieces and holes. Each ROI carries the properties ``id``, ``parent_id``, ``acronym``, ``name``
-and ``hemisphere``.
-
-In Fiji, open the section's image file, then drag the .zip onto Fiji (or ROI Manager > More >
-Open).
-"""
+"""A job's atlas regions as one ImageJ ROI set per section, ``exports/fiji/<name>.zip``, for
+Fiji's ROI Manager (``docs/reference/file_formats.md``)."""
 
 from __future__ import annotations
 
-import time
 import zipfile
-from dataclasses import dataclass
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 from roifile import ROI_OPTIONS, ROI_TYPE, ImagejRoi
 
-from langslice.core.maps.section_maps import placement_problem
-from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
-from langslice.job.exports.region_outlines import (
+from langslice.core.atlas.detail import SIDE_NAMES
+from langslice.job.converting import full_copy
+from langslice.job.exports.outlines import (
     Polygon,
     RegionOutline,
-    SectionOutlines,
-    outline_sections,
+    outline_cost,
+    section_outlines,
+)
+from langslice.job.exports.placed import (
+    FijiFacts,
+    Placed,
+    Written,
+    each_section,
+    placed_records,
+    split,
 )
 from langslice.runtime.files import atomic_file
 
@@ -79,8 +74,7 @@ def outline_roi(polygons: list[Polygon], name: str, colour: tuple[int, int, int]
 
 
 def region_roi(region: RegionOutline) -> ImagejRoi:
-    """One region of one hemisphere as an ImageJ ROI in its file's pixels (see the module
-    text)."""
+    """One region of one hemisphere as an ImageJ ROI with its properties."""
     roi = outline_roi(region.polygons, region.label, region.colour)
     roi.props = "".join(
         f"{key}: {value}\n"
@@ -89,16 +83,15 @@ def region_roi(region: RegionOutline) -> ImagejRoi:
             ("parent_id", region.parent_id),
             ("acronym", region.acronym),
             ("name", region.name),
-            ("hemisphere", region.side),
+            ("hemisphere", region.side and SIDE_NAMES[region.side]),
         )
     )
     return roi
 
 
 def write_roi_set(path: Path, rois: list[ImagejRoi]) -> int:
-    """Write *rois* as one ImageJ ROI set; how many ROIs it holds. Each entry is named
-    ``<name>.roi``: the ROI Manager lists a ROI by its entry's name (an acronym's ``/``, as
-    in ``ACAd2/3``, stays: ImageJ reads the entry name whole)."""
+    """Write *rois* as one ROI set of ``<name>.roi`` entries (ImageJ reads an acronym's ``/``
+    whole); how many it holds."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with (
         atomic_file(path, "wb") as handle,
@@ -109,70 +102,31 @@ def write_roi_set(path: Path, rois: list[ImagejRoi]) -> int:
     return len(rois)
 
 
-@dataclass(frozen=True)
-class Fiji:
-    """Each placed section's atlas regions as an ImageJ ROI set (see the module text).
+def write_fiji(stack: Placed, sections: Sequence[str]) -> Written:
+    """Write the ROI sets of the placed sections among *sections* (every one when empty);
+    refused when none is placed."""
+    records, skipped = placed_records(stack, sections)
+    folder = stack.out / FIJI_FOLDER
+    layout = stack.job.layout
 
-    Attributes
-    ----------
-    sections
-        The ids of the sections written (every placed section when empty).
-    """
+    def write_set(record: SectionRecord) -> tuple[Path, int, Path]:
+        image = full_copy(stack.workspace.image_path(record.id))
+        outlines = section_outlines(stack, record, split=True)
+        path = folder / f"{layout.section_name(record.id)}.zip"
+        rois = [region_roi(region) for region in outlines.walk()]
+        return path, write_roi_set(path, rois), image
 
-    name: str = "fiji"
-    label: str = "Fiji ROI sets (.zip)"
-    about: str = (
-        "Opens in Fiji: open a section's image, then drag its .zip onto Fiji for its atlas "
-        "regions as ROIs."
+    done, failed = split(
+        records, each_section(stack, records, write_set, outline_cost(stack, records))
     )
-    group: ExportGroup | None = ExportGroup.ANALYSE
-    slow: str = ""
-    sections: tuple[str, ...] = ()
-
-    def write(self, placed: Placed, out: Path) -> Written:
-        """Write the ROI sets (refused when no section is placed)."""
-        started = time.perf_counter()
-        folder = out / FIJI_FOLDER
-        chosen = set(self.sections)
-        skipped: list[dict[str, str]] = []
-        records: list[SectionRecord] = []
-        for record in placed.state.in_order():
-            if chosen and record.id not in chosen:
-                continue
-            problem = placement_problem(placed.state, record)
-            if problem is not None:
-                skipped.append({"id": record.id, "reason": problem})
-                continue
-            records.append(record)
-        if not records:
-            raise nothing_placed(skipped)
-        layout = placed.job.layout
-        files: list[tuple[str, str]] = []
-        written: list[str] = []
-        images: dict[str, str] = {}
-        regions = 0
-
-        def write_set(record: SectionRecord, outlines: SectionOutlines) -> tuple[Path, int]:
-            path = folder / f"{layout.section_name(record.id)}.zip"
-            return path, write_roi_set(path, [region_roi(region) for region in outlines.walk()])
-
-        for record, outcome in zip(
-            records, outline_sections(placed, records, write_set, split=True), strict=True
-        ):
-            if outcome.value is None:
-                skipped.append({"id": record.id, "reason": outcome.reason})
-                continue
-            path, count = outcome.value
-            regions += count
-            files.append((str(path), "fiji_rois"))
-            images[str(path)] = str(Path(placed.workspace.image_path(record.id)))
-            written.append(record.id)
-        return Written(
-            path=str(folder),
-            message=f"{len(written)} sections, {regions} regions",
-            files=files,
-            sections=written,
-            skipped=skipped,
-            seconds=time.perf_counter() - started,
-            facts={"images": images},
-        )
+    paths = [path for _record, (path, _count, _image) in done]
+    images = {path: image for _record, (path, _count, image) in done}
+    regions = sum(count for _record, (_path, count, _image) in done)
+    return Written(
+        path=folder,
+        message=f"{len(done)} sections, {regions} regions",
+        files=paths,
+        sections=[record.id for record, _outcome in done],
+        skipped=[*skipped, *failed],
+        facts=FijiFacts(images=images),
+    )

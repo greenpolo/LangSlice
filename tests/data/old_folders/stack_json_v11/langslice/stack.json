@@ -1,0 +1,58 @@
+{
+  "format_version": 11,
+  "image_folder": "/tmp/oracle-scratch/build/out/stack_json_v11",
+  "atlas": "allen_mouse_25um",
+  "plane": "coronal",
+  "interval_mm": null,
+  "thickness_mm": null,
+  "spec": {
+    "image_folder": "/tmp/oracle-scratch/build/out/stack_json_v11",
+    "images": {},
+    "tasks": [
+      "position",
+      "transform",
+      "nonlinear"
+    ],
+    "atlas": "allen_mouse_25um",
+    "plane": "coronal",
+    "image_resolution": "auto",
+    "facts": [],
+    "inputs": {
+      "positions": {
+        "s0.png": 0.6,
+        "s1.png": 1.0,
+        "s2.png": 1.4
+      },
+      "orientation": {
+        "s2.png": {
+          "flip": true,
+          "rotation_deg": 90
+        }
+      },
+      "pixel_size_um": 41.66666666666667
+    },
+    "position": {
+      "thickness_um": null,
+      "interval_um": null,
+      "start_mm": null
+    },
+    "transform": {
+      "hemisphere_cue": "",
+      "angles": false
+    },
+    "resume": true
+  },
+  "interval_breaks": [],
+  "notes": [
+    "ingest: 3 sections, atlas allen_mouse_25um (coronal) spans 0.00-1.95 mm; initial positions 0.33 to 1.62 mm",
+    "inputs: 3 position(s) set by the host",
+    "inputs: 1 orientation(s) set by the host"
+  ],
+  "submitted": false,
+  "debrief": "",
+  "sections": [
+    "s0.png",
+    "s1.png",
+    "s2.png"
+  ]
+}

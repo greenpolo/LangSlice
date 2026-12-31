@@ -31,7 +31,7 @@ the job folder's files, its coordinates and worked examples of scripts) and
 
 Every tool is a method of the job a script opens
 (`langslice.open_job(FOLDER).status()`, `.review_comments()`,
-`.export_maps()`, `.machine()`), and a registration agent has most of them as MCP
+`.export_maps()`), and a registration agent has most of them as MCP
 tools; any other command is refused, its message saying so. Every command runs
 in the foreground until it answers.
 
@@ -91,7 +91,7 @@ main session passes it unchanged as the registration subagent's whole prompt.
 It is one line naming the job folder and `start_job`, then the job statement
 worded for MCP, with a paragraph on scripts after the opening's: the interpreter of
 the job's own Python environment (`launch` makes `env/` when it is missing),
-the command that installs a package into it, how a script opens the job
+how a script opens the job
 (`langslice.open_job`: every tool as a method), that `help(langslice)` says
 where to find every class and function a script uses and that the job folder's
 `AGENTS.md` ends with worked examples, that its `ENGINES.md` says what each engine is for and what its paper and LangSlice's tests
@@ -114,7 +114,7 @@ fresh eyes**), `langslice project FOLDER launch` prints `result.review`: the
 reviewers' `model`, `effort` and `role` (`review`), the most `rounds` a brain
 gets, and `critique`, each brain's prompt for a reviewer that did not register
 it. That reviewer opens the brain with `start_job`, looks with `show_stack`,
-`look`, `zoom` and `status`, changes nothing, and answers with the problems,
+`look` and `status`, changes nothing, and answers with the problems,
 worst first. After the brain's agent fixes the worst one, a second reviewer
 judges each changed section from a blind pair, and only what the fix wins
 stays:
@@ -143,12 +143,14 @@ where it has one.
 Stdout contains one JSON envelope; diagnostics go to stderr:
 
 ```json
-{"ok":true,"result":{"status":"ok"},"artifacts":[],"warnings":[],"next":[]}
+{"ok":true,"result":{"snapshot":"..."},"artifacts":[],"warnings":[]}
 ```
 
-`result` contains the reply. `artifacts` lists absolute file paths and kinds.
-A failed call has an `error` with a `message` that says what to do
-next (an unknown argument's message ends with the command's usage).
+`result` contains the reply. `artifacts` lists absolute file paths and kinds
+(`launch`, `picture`). A failed call has `"ok": false` and an `error` with a
+`message` that says what to do next (an unknown argument's message ends with
+the command's usage). `--help` after a command answers its `usage` and what it
+does (`about`).
 
 | Exit code | Meaning |
 |---|---|
@@ -168,14 +170,11 @@ call.)
 ## The job's own Python environment
 
 `langslice job FOLDER env` makes `env/` in the job folder when it is missing
-and answers with its `python`: a virtual environment that also imports every
-package of the environment LangSlice runs in (LangSlice included), with its
-own packages first. `env install PACKAGE [PACKAGE ...]` installs pip
-packages into it (uv when it is on the PATH, which links each package from
-its cache, so a package used by many jobs is stored once; else pip), and lists
-the environment's packages, pinned, in `scripts/requirements.txt`.
-`env remove` deletes `env/` and keeps that list; the next `env` rebuilds the
-environment from it. LangSlice's own environment is never changed.
+(with uv when it is on the PATH, else venv) and answers with its `python`: a
+virtual environment that also imports every package of the environment
+LangSlice runs in (LangSlice included), with its own packages first. A
+package of its own goes in with that python's pip. LangSlice's own environment
+is never changed.
 
 `langslice job FOLDER python SCRIPT [ARGS ...]` runs a script with that
 python (making `env/` first when it is missing), and `python -c CODE` runs a
@@ -196,22 +195,8 @@ ends. It reads the hook's JSON on stdin, finds the job folders the transcript
 names (its `langslice job FOLDER ...` commands, `open_job(...)` calls and MCP
 `start_job` calls, by `image_folder`) and
 copies the transcript into each one's `trace/<harness>_<session id>.jsonl`,
-inline image data replaced by its size.
-When the transcript submitted the job (a `submit` command, call or MCP tool
-call), or the job's own `stack.json` says it is submitted (a submit the
-transcript does not show: one made in a script, or through a shell variable),
-the job's `env/` is removed (its package list kept).
-
-Beside each copy it writes `trace/<harness>_<session id>.launch.json`: the
-agent's first user message compared with the job's saved launch prompts
-(`logs/launches/`). `verbatim` is true when it equals one (trailing whitespace
-aside); `launch` names that file, or the closest; `similarity` is difflib's
-ratio over the words; `first_difference` is the character index where they
-part (null when verbatim); `expected_chars` and `got_chars` are the lengths.
-It is `{"checked": false, "reason": ...}` when the job has no saved launch
-prompt or the transcript has no first user message that can be read (Claude
-Code's user records and Antigravity's `USER_INPUT` steps are read). It never
-fails the session and prints `{}`.
+inline image data replaced by its size. It never fails the session and prints
+`{}`.
 
 ## Ready-made setups
 

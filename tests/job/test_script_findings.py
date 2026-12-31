@@ -1,14 +1,8 @@
-"""What an agent scripting a real brain stumbled on stays fixed.
-
-Each test holds one thing a Fable agent registering a Carey brain with
-scripts on reported: a stored shape copied as a dataclass, objects whose fields
-were undocumented, files it was told to keep in folders that did not exist,
-a reply that hid the cutting angles it wrote, and wording that misled it.
-"""
+"""What an agent scripting a real brain needed: objects that document their fields, a write of
+cutting angles alone that says so, and pictures and fits at other planes that write nothing."""
 
 from __future__ import annotations
 
-import ast
 import dataclasses
 import inspect
 import re
@@ -19,137 +13,48 @@ import pytest
 import langslice
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
-from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
-from langslice.job.registration import Registration
+from langslice.job.registration import REGISTRATIONS
 from langslice.job.section import Section
-from langslice.verbs.descriptions.door_text import opening_line
 from tests.refusals import refused
 from tests.registration_calls import elastix
-from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job
-
-SOURCE = Path(__file__).resolve().parents[2] / "src" / "langslice"
-RETURNED_TO_SCRIPTS = (Section,)
-COPY_CALLS = {"replace", "dataclasses.replace"}
-
-
-def shape_names() -> set[str]:
-    found: set[str] = set()
-    pending: list[type] = [Shape]
-    while pending:
-        cls = pending.pop()
-        for sub in cls.__subclasses__():
-            found.add(sub.__name__)
-            pending.append(sub)
-    return found
-
-
-def call_name(node: ast.Call) -> str:
-    return ast.unparse(node.func)
-
-
-def shape_copies(path: Path, shapes: set[str], root: Path = SOURCE) -> list[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    found: list[str] = []
-    for function in ast.walk(tree):
-        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-            continue
-        typed = {
-            arg.arg: ast.unparse(arg.annotation)
-            for arg in [*function.args.args, *function.args.kwonlyargs]
-            if arg.annotation is not None
-        }
-        for node in ast.walk(function):
-            if (
-                isinstance(node, ast.Call)
-                and call_name(node) in COPY_CALLS
-                and node.args
-                and isinstance(node.args[0], ast.Name)
-                and typed.get(node.args[0].id, "").strip("'\"") in shapes
-            ):
-                found.append(f"{path.relative_to(root).as_posix()}:{node.lineno}")
-    return found
-
-
-def test_no_stored_shape_is_copied_as_a_dataclass() -> None:
-    shapes = shape_names()
-    assert {"Stack", "StoredAffine", "Calibration"} <= shapes, shapes
-    found = [where for path in sorted(SOURCE.rglob("*.py")) for where in shape_copies(path, shapes)]
-    assert not found, (
-        "A stored shape is a Pydantic model: copy it with model_copy(update=...), "
-        "not dataclasses.replace:\n" + "\n".join(found)
-    )
-
-
-def test_the_shape_lint_finds_a_dataclass_copy_of_a_stored_shape(tmp_path: Path) -> None:
-    shapes = shape_names()
-    name = sorted(shapes)[0]
-    bad = tmp_path / "bad.py"
-    bad.write_text(
-        f"import dataclasses\n\n\ndef copy(held: {name}):\n"
-        "    return dataclasses.replace(held, note='x')\n\n\n"
-        "def fine(held: int):\n    return dataclasses.replace(held, note='x')\n",
-        encoding="utf-8",
-    )
-    assert shape_copies(bad, shapes, tmp_path) == ["bad.py:5"]
-
-
-def undocumented_fields(classes: tuple[type, ...]) -> list[str]:
-    return [
-        f"{cls.__name__}.{field.name}"
-        for cls in classes
-        for field in dataclasses.fields(cls)
-        if not field.name.startswith("_")
-        and not re.search(
-            rf"(?<![A-Za-z0-9_]){re.escape(field.name)}(?![A-Za-z0-9_])", inspect.getdoc(cls) or ""
-        )
-    ]
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 
 def test_every_object_a_script_gets_back_documents_its_fields() -> None:
-    missing = undocumented_fields(
-        (*RETURNED_TO_SCRIPTS, AtlasPlanes, RegionSet, Region, PlaneSides, Picture, Registration)
-    )
+    missing = [
+        f"{cls.__name__}.{field.name}"
+        for cls in (AtlasPlanes, RegionSet, Region, PlaneSides, Picture, *REGISTRATIONS)
+        for field in dataclasses.fields(cls)
+        if not field.name.startswith("_")
+        and not re.search(rf"(?<!\w){re.escape(field.name)}(?!\w)", inspect.getdoc(cls) or "")
+    ]
     assert not missing, "Say what each field holds in its class docstring:\n" + "\n".join(missing)
-
-
-def test_a_field_named_only_inside_another_word_is_not_documented() -> None:
-    @dataclasses.dataclass
-    class Held:
-        """Holds an identity and a box."""
-
-        id: int = 0
-        box: int = 0
-        side: int = 0
-
-    assert undocumented_fields((Held,)) == ["Held.id", "Held.side"]
-
-
-def test_the_opening_line_leaves_the_page_count_to_start_job() -> None:
-    line = opening_line("F38")
-    assert 'show_stack(brain="F38", page=1)' in line and "start_job" in line
+    bare = [
+        name
+        for name, held in vars(Section).items()
+        if isinstance(held, property) and not name.startswith("_") and not held.__doc__
+    ]
+    assert not bare, f"Say what each Section property holds: {bare}"
 
 
 def test_writing_only_cutting_angles_says_so(images: Path) -> None:
     with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, tasks=["position"]) as job:
         reply = job.write([], angles=(1.0, 0.0))
-        held = job.status()["cutting_angles_deg"]
-    assert reply.ok, reply
-    assert reply.details["angles"] == [1.0, 0.0], reply
+        held = job.status().cutting_angles_deg
+    assert reply.ok and reply.details["angles"] == [1.0, 0.0], reply
     assert held == {"pitch": 1.0, "yaw": 0.0}
 
 
 def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None:
     with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
-        before = job.status()["cutting_angles_deg"]
+        before = job.status().cutting_angles_deg
         tilted = {"pitch_deg": 4.0, "yaw_deg": -3.0}
         looked = job.look(mode="atlas", positions_mm=[0.15], cutting_angles=tilted)
-        with refused():
+        with refused("cutting_angles"):
             job.look(mode="overlay", cutting_angles=tilted)
-        after = job.status()["cutting_angles_deg"]
-    assert looked["status"] == "ok", looked
-    assert "yaw -3" in looked["pictures"][0]["caption"], looked["pictures"][0]["caption"]
-    assert before == after
+        assert job.status().cutting_angles_deg == before
+    assert "yaw -3" in looked.pictures[0].caption, looked.pictures[0].caption
 
 
 def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path) -> None:
@@ -162,65 +67,22 @@ def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path
         with refused():
             job.look(mode="planes", sections=[], positions_mm=[0.05])
         drawn = job.pictures.planes(name, positions_mm=[0.05, 0.1], angles=[(0, 0), (3, 0)])
-    assert looked["status"] == "ok", looked
-    caption = looked["pictures"][0]["caption"]
+    caption = looked.pictures[0].caption
     assert "one scale" in caption and "0.15 mm" in caption, caption
     assert len(drawn) == 2
-
-
-def test_the_registering_agent_is_told_it_may_use_any_method() -> None:
-    from langslice.mcp.server import INSTRUCTIONS
-    from langslice.verbs.descriptions.door_text import scripting
-
-    connectors = Path(__file__).resolve().parents[2] / "connectors"
-    agents = [
-        connectors / "claude-code" / "agents" / "register.md",
-        connectors / "antigravity" / "agents" / "register.md",
-        connectors / "codex" / "agents" / "register.toml",
-    ]
-    assert all("not limited to LangSlice's tools" in scripting(several=n) for n in (False, True))
-    assert re.search(r"\bonly\b", INSTRUCTIONS) is None
-    assert all("any software you judge best" in path.read_text(encoding="utf-8") for path in agents)
 
 
 @pytest.mark.slow
 def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None:
     with langslice.create_job(
-        images,
-        positions=POSITIONS,
-        pixel_size_um=PIXEL_SIZE_UM,
-        tasks=["transform"],
+        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, tasks=["transform"]
     ) as job:
         section = next(iter(POSITIONS))
-        before = job.status()["rows"]
-        candidate = POSITIONS[section] + 0.05
+        before = job.status().rows
         own = job.section(section).slice_plane
-        at = SlicePlane(candidate, own.pitch_deg, own.yaw_deg)
+        at = SlicePlane(POSITIONS[section] + 0.05, own.pitch_deg, own.yaw_deg)
         registration = elastix(job.section(section), at=at)[0]
-        picture = registration.picture()
-        after = job.status()["rows"]
-    assert registration.transform is not None and registration.at_position_mm == candidate
+        assert registration.picture().image.width > 0
+        assert job.status().rows == before
+    assert registration.kind == "affine" and registration.position_mm == at.position_mm
     assert registration.transform.fit is not None
-    assert picture.image.width > 0
-    assert before == after
-
-
-def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
-    from langslice.verbs.tools import TOOLS
-
-    assert "pictures are numbered" in TOOLS["look"].doc
-    assert "take effect on the next fit" in TOOLS["mark_damage"].doc
-
-
-def test_a_position_past_the_atlas_is_clamped_and_the_reply_says_from_where() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        past = job.write([job.section("s0.png").placed_at(5.0)])
-        before = job.write([job.section("s1.png").placed_at(-1.0)])
-        held = {section.id: section.position_mm for section in job.sections}
-    assert past.rows == [
-        {"id": "s0.png", "status": "ok", "position_mm": 1.95, "clamped_from_mm": 5.0}
-    ]
-    assert before.rows == [
-        {"id": "s1.png", "status": "ok", "position_mm": 0.0, "clamped_from_mm": -1.0}
-    ]
-    assert held == pytest.approx({"s1.png": 0.0, "s2.png": 1.4, "s0.png": 1.95})

@@ -1,6 +1,6 @@
 [build-system]
 # setuptools 77 reads the SPDX license expression below (PEP 639).
-requires = ["setuptools>=77.0", "wheel"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -71,10 +71,11 @@ dependencies = [
     "torch>=2.3",
     "SimpleITK>=2.2.1",
     "fireants==1.5.0",
-    # The job folder's cross-process write lock (langslice.job.folder.lock).
+    # Cross-process locks: the CPU and GPU slots (langslice.runtime.slots), the
+    # project file, the call log, slide conversion and the atlas cache.
     "filelock>=3.12",
-    # The machine monitor (langslice.runtime.monitor): processors, memory,
-    # disks and processes.
+    # The machine's memory and each fit's peak memory (langslice.runtime.machine,
+    # langslice.runtime.peaks).
     "psutil>=6",
     # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",
@@ -180,6 +181,13 @@ source_modules = [
 forbidden_modules = ["mcp"]
 
 [[tool.importlinter.contracts]]
+id = "engines-save-through-the-job"
+name = "engines save nothing themselves: a fit's result is written by the job"
+type = "forbidden"
+source_modules = ["langslice.engines"]
+forbidden_modules = ["langslice.job.job", "langslice.job.stack_files"]
+
+[[tool.importlinter.contracts]]
 id = "labels-are-the-windows"
 name = "the window's tool labels are read by the window alone"
 type = "forbidden"
@@ -202,10 +210,19 @@ line-length = 100
 include = ["src/langslice/**/*.py", "tests/**/*.py"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "BLE001", "ERA001", "SLF001", "T201", "PLW0603", "RUF100"]
+select = [
+    "E", "F", "I", "B", "UP", "BLE001", "ERA001", "SLF001", "T201", "PLW0603", "RUF100", "PT011",
+    "D101", "D102", "D103",
+]
+
+[tool.ruff.lint.flake8-pytest-style]
+raises-require-match-for = ["langslice.core.refusal.RefusedError"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/langslice/cli/**/*.py" = ["T201"]
+"!src/langslice/{__init__.py,verbs/handle.py,job/{atlas,picture,pictures,registration,section,writes}.py}" = [
+    "D1",
+]
 
 [tool.basedpyright]
 include = ["src/langslice"]

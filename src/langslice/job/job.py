@@ -7,6 +7,7 @@ import logging
 import math
 import numbers
 import os
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -14,21 +15,21 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.refusal import RefusedError
-from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
 from langslice.core.stack import record_store
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack, initial_positions
 from langslice.job.folder import recent
+from langslice.job.folder.events import JobOpen
 from langslice.job.folder.layout import (
     JobLayout,
     check_owner,
     locate_job_folder,
+    read_job_file,
     write_job_file,
 )
 from langslice.job.folder.records import delete_replaced, held_records
-from langslice.job.gate import StateGate
 from langslice.job.host_inputs import (
     apply_host_inputs,
     changed_inputs,
@@ -37,8 +38,8 @@ from langslice.job.host_inputs import (
     inputs_changed,
 )
 from langslice.job.settings.spec import JobSpec
-from langslice.job.stack_files import StackFiles, stack_to_json
-from langslice.job.views import DiscardedViews, ViewStore
+from langslice.job.stack_files import StackFiles
+from langslice.job.views import ViewStore
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -58,16 +59,11 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
     pos_lo, pos_hi = workspace.position_range
     places = initial_positions(len(names), (pos_lo, pos_hi), spec.start_mm, spec.interval_mm)
     state = Stack(
-        image_folder=workspace.image_folder,
         atlas=spec.atlas,
         plane=as_plane(spec.plane),
-        interval_mm=spec.interval_mm,
-        thickness_mm=spec.thickness_mm,
-        spec=spec.to_dict(),
         slices=[
             SectionRecord(
                 id=name,
-                index_original=index,
                 index_corrected=index,
                 position_mm=round(places[index], 4),
             )
@@ -88,9 +84,14 @@ class Job:
 
     Build one with :meth:`open` (resume or ingest, then the first save) or :meth:`load`;
     *files* are the folder's state files as they were read (None: none were, and the first
-    save writes every file). *persist* False: the job writes nothing at all. *views* is the
-    store of the pictures the model was shown (None makes one), *workspace* what the job's
-    sections and atlas are read through.
+    save writes every file). *persist* False: the job writes nothing at all, the pictures the
+    model was shown (:attr:`views`) included. *workspace* is what the job's sections and atlas
+    are read through.
+
+    The job publishes one stack (:attr:`state`) and never changes it in place. A write block
+    (:meth:`writing`, one thread at a time) works on its own copy and publishes it as it ends;
+    a read block (:meth:`reading`) keeps the stack it began with for its thread, so reads run
+    side by side with each other and with a write.
     """
 
     def __init__(
@@ -101,28 +102,33 @@ class Job:
         layout: JobLayout,
         files: StackFiles | None = None,
         persist: bool = True,
-        views: ViewStore | None = None,
         workspace: Workspace | None = None,
     ) -> None:
-        self.state = state
+        self._published = state
         self.spec = spec
         self.layout = layout
         self.persist = persist
-        self.gate = StateGate()
         self.host_damaged = frozenset(host_damaged_ids(spec))
         self.picture_cap: int | None = None
         self.files = files if files is not None else StackFiles(layout)
-        self.resumed = False
-        self.views: ViewStore = views if views is not None else ViewStore(layout)
-        self.workspace: Workspace | None = None
-        self._deformations: record_store.RecordStore | None = None
+        self.views = ViewStore(layout, persist=persist)
+        self.workspace = workspace
+        self.deformations = record_store.RecordStore(layout.deformable_dir)
+        self._lock = threading.RLock()
+        self._here = threading.local()
         self._open_writes = 0
         self._save_due = False
-        self._saved_records = held_records(layout, state)
-        if workspace is not None:
-            self.workspace = workspace
-            if workspace.job_folder is None:
-                workspace.job_folder = str(layout.folder)
+        self._saved_records = held_records(state)
+
+    @property
+    def state(self) -> Stack:
+        """The stack as this thread sees it: its write block's copy, else the one its read
+        block began with, else the one published now."""
+        draft: Stack | None = getattr(self._here, "draft", None)
+        if draft is not None:
+            return draft
+        pinned: Stack | None = getattr(self._here, "pinned", None)
+        return self._published if pinned is None else pinned
 
     @classmethod
     def open(
@@ -141,10 +147,9 @@ class Job:
         a job folder or state of another format. ``job.json`` gets this spec, then the
         state is resumed (``spec.resume``) or the folder ingested, and the state saved; the
         open is a line of ``logs/events.jsonl`` and of the recent jobs list. Opening deletes
-        nothing in the folder. A resume whose spec supplies other ``inputs`` than the state
-        was made from is refused
-        (:class:`InputsChanged`, naming the keys and how to start fresh) before anything is
-        written.
+        nothing in the folder. A resume whose spec supplies other ``inputs`` than the job was
+        made from is refused (:class:`InputsChanged`, naming the keys and how to start fresh)
+        before anything is written.
         """
         if folder is None:
             folder = locate_job_folder(
@@ -158,28 +163,24 @@ class Job:
             workspace.job_folder = str(layout.folder)
         files = StackFiles(layout)
         state = None
-        resumed = False
         if spec.resume:
             state = files.load()
-            changed = [] if state is None else changed_inputs(state.spec, spec)
+            held = read_job_file(layout) or {}
+            changed = [] if state is None else changed_inputs(held.get("spec"), spec)
             if changed:
                 raise inputs_changed(layout.folder, changed)
         write_job_file(layout, spec=spec.to_dict())
+        resumed = state is not None
         if state is not None:
-            resumed = True
             workspace.progress(f"[ingest] resuming from {layout.folder}")
-            state.spec = spec.to_dict()
-            state.image_folder = str(images)
             state.submitted = False
         else:
             state = ingest(spec, workspace)
             apply_host_inputs(state, spec)
             check_damaged_regions(state, spec, workspace)
-        section_images.ensure_opening(workspace, layout, state)
         job = cls(state, spec, layout=layout, files=files, workspace=workspace)
-        job.resumed = resumed
         job.commit()
-        layout.log_event("open", resumed=resumed)
+        layout.log(JobOpen(resumed=resumed))
         recent.remember(layout.folder, images, spec.atlas)
         return job
 
@@ -209,103 +210,98 @@ class Job:
         state = files.load()
         if state is None:
             raise FileNotFoundError(f"No job state in {layout.folder}")
-        job = cls(
+        return cls(
             state,
             spec,
             layout=layout,
             files=files,
             persist=persist,
-            views=None if persist else DiscardedViews(layout),
             workspace=workspace,
         )
-        if section_images.ensure_opening(workspace, layout, job.state):
-            if persist and os.access(layout.folder, os.W_OK):
-                job._write_opening_if_writable()
-        return job
-
-    def _write_opening_if_writable(self) -> None:
-        """:meth:`_write_opening`, kept in memory where the folder refuses it."""
-        try:
-            self._write_opening()
-        except PermissionError as exc:
-            logger.warning(
-                "%s cannot be written (%s); the opening images are kept in memory",
-                self.layout.folder,
-                exc.strerror,
-            )
-
-    def _write_opening(self) -> None:
-        """Save the state with the opening images made, as it now stands; nothing if none."""
-        workspace = self.workspace
-        assert workspace is not None
-        with self.writing():
-            if section_images.ensure_opening(workspace, self.layout, self.state):
-                self.commit()
 
     @property
     def folder(self) -> Path:
         """The job folder."""
         return self.layout.folder
 
-    @property
-    def deformations(self) -> record_store.RecordStore:
-        """Fitted records, saved in each section's folder (``sections/<name>/deformable/<key>``)."""
-        if self._deformations is None:
-            self._deformations = record_store.RecordStore(
-                root=self.layout.sections_dir, folder_of=self.layout.deformable_dir
-            )
-        return self._deformations
-
     @contextlib.contextmanager
     def writing(self) -> Iterator[None]:
         """Be this process's one writer of the state, brought up to date first.
 
-         The outermost block rereads what other processes saved since (:meth:`sync`), and as
-         it ends saves the files of what the writes inside changed (also when it raises after
-         a commit): reentrant in this thread. A long operation computes outside it, from the
-         state it read, and enters it only to apply: after the sync it checks that each
-         section's inputs are unchanged and refuses a section whose inputs moved
-        . A section reread is a new record object: resolve records by id
-         inside the block. Processes take no lock: of two that save the same section, the
-         later save stands.
+        The outermost block rereads what other processes saved since (:meth:`sync`), works
+        on a copy of the stack and, as it ends, publishes the copy and saves the files of what
+        the writes inside changed. A block that raises before a commit publishes nothing.
+        Reentrant in this thread. A long operation computes outside it, from the state it read,
+        and enters it only to apply: after the sync it checks that each section's inputs are
+        unchanged and refuses a section whose inputs moved. Resolve records by id inside the
+        block. Processes take no lock: of two that save the same section, the later save
+        stands.
         """
-        with self.gate.held():
-            self.sync()
+        with self._lock:
+            outer = self._open_writes == 0
+            if outer:
+                self.sync()
+                self._here.draft = self._published.model_copy(deep=True)
             self._open_writes += 1
             try:
                 yield
+            except BaseException:
+                if outer and not self._save_due:
+                    self._here.draft = None
+                raise
             finally:
                 self._open_writes -= 1
-                if self._open_writes == 0:
-                    self._save()
+                if outer:
+                    self._publish()
+
+    def _publish(self) -> None:
+        """End the outermost write block: publish its copy and save what a commit changed."""
+        draft: Stack | None = getattr(self._here, "draft", None)
+        self._here.draft = None
+        if draft is None:
+            return
+        self._published = draft
+        if getattr(self._here, "pinned", None) is not None:
+            self._here.pinned = draft
+        self._save()
 
     @contextlib.contextmanager
     def reading(self) -> Iterator[None]:
-        """For a read: the state brought up to date when no other thread of this process
-        holds it (one that does holds its latest already), then read beside this process's
-        other reads; only a thread that writes is kept out."""
-        with self.gate.alone_if_free() as alone:
-            if alone:
+        """For a read: the state brought up to date when no thread of this process writes it
+        (one that does holds its latest already), then kept as it is for this thread until the
+        block ends."""
+        if self._lock.acquire(blocking=False):
+            try:
                 self.sync()
-        with self.gate.shared():
+            finally:
+                self._lock.release()
+        held: Stack | None = getattr(self._here, "pinned", None)
+        if held is None:
+            self._here.pinned = self.state
+        try:
             yield
+        finally:
+            if held is None:
+                self._here.pinned = None
 
     def sync(self) -> bool:
         """Reread the state files another process saved since this job last read or wrote
-        them; whether the state changed. Inside a write block nothing is reread, so the
-        block's own changes stand."""
-        if self._open_writes:
-            return False
-        if not self.files.refresh(self.state):
-            return False
-        self._saved_records = held_records(self.layout, self.state)
+        them, and publish what changed; whether the state changed. Inside a write block
+        nothing is reread, so the block's own changes stand."""
+        with self._lock:
+            if self._open_writes:
+                return False
+            fresh = self.files.refreshed(self._published)
+            if fresh is None:
+                return False
+            self._published = fresh
+            self._saved_records = held_records(fresh)
         logger.info("Reread %s: another process saved it", self.layout.folder)
         return True
 
-    def snapshot(self) -> dict[str, Any]:
-        """The state as it stands, in its JSON form: what a write that fails part way puts
-        back."""
-        return stack_to_json(self.state)
+    def snapshot(self) -> Stack:
+        """A copy of the state as it stands."""
+        return self.state.model_copy(deep=True)
 
     def set_section(self, section_id: str, **fields: Any) -> bool:
         """The one door library code writes a section through: under :meth:`writing`, set
@@ -331,23 +327,22 @@ class Job:
     def commit(self) -> None:
         """The state was changed: save it. Inside :meth:`writing` the save waits for the
         outermost block to end; outside one it is made now."""
-        with self.gate.held():
+        with self._lock:
             self._save_due = True
             if self._open_writes == 0:
                 self._save()
 
     def _save(self) -> None:
-        """Save the state files a commit changed, each landmark pair's ``stale`` mark brought
-        up to date first, then delete the deformation records the writes replaced that
-        nothing still names (:mod:`langslice.job.folder.records`)."""
+        """Save the state files a commit changed, then delete the deformation records the
+        writes replaced that nothing still names (:mod:`langslice.job.folder.records`)."""
         if not self._save_due:
             return
         self._save_due = False
-        _mark_stale_landmarks(self.state)
         if not self.persist:
             return
-        self.files.save(self.state)
-        held = held_records(self.layout, self.state)
+        state = self._published
+        self.files.save(state)
+        held = held_records(state)
         delete_replaced(self.layout, self._saved_records, held)
         self._saved_records = held
 
@@ -362,23 +357,6 @@ class Job:
             if cleared:
                 self.commit()
         return cleared
-
-    def close(self) -> None:
-        """Finish the background writes (the pictures); the job stays usable."""
-        self.views.flush()
-
-
-def _mark_stale_landmarks(state: Stack) -> None:
-    """Bring each landmark pair's ``stale`` mark up to date with its section's placement."""
-    from langslice.core.geometry.landmarks import stale
-
-    for section in state.slices:
-        if section.landmarks is not None:
-            pairs = tuple(
-                pair.model_copy(update={"stale": stale(state, section, pair)})
-                for pair in section.landmarks.pairs
-            )
-            section.landmarks = section.landmarks.model_copy(update={"pairs": pairs})
 
 
 def _finite(value: Any) -> bool:

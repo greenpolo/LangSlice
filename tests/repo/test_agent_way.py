@@ -54,8 +54,6 @@ def test_the_machine_is_named_with_its_cores_memory_and_its_gpu_or_its_lack(
     assert machine_words() == "16 CPU cores, 64 GB of memory and one GPU, the RTX Test, with 24 GB"
     monkeypatch.setattr(machine, "first_gpu", lambda: (None, 0.0))
     assert machine_words().endswith("no GPU that PyTorch can use, so GPU code runs on the CPU")
-    monkeypatch.setattr(machine, "memory_gib", lambda: None)
-    assert machine_words().startswith("16 CPU cores and no GPU")
 
 
 def test_launch_gives_the_one_agent_its_prompt() -> None:
@@ -71,7 +69,7 @@ def test_launch_gives_the_one_agent_its_prompt() -> None:
         assert "start_job" in prompt
         assert str(job.folder) in prompt or Path(job.folder).name in prompt
         assert machine_words() in prompt
-        assert "Your MCP tools are start_job, show_stack, look, zoom" in prompt
+        assert "Your MCP tools are start_job, show_stack, look and status" in prompt
         assert "`job.TOOL(...)`" in prompt
         assert "`help(langslice)` says where to find every class and function" in prompt
         assert f"{Path(job.folder) / 'AGENTS.md'}` ends with worked examples" in prompt

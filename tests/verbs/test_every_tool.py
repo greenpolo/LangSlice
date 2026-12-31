@@ -1,7 +1,7 @@
 """Every tool of a job runs once on the job on the Allen slab.
 
 One job with every task on is taken through the tools in the order a
-registration uses them. Each call must answer ``ok`` and have its one effect on
+registration uses them. Each call must answer (a refusal raises) and have its one effect on
 the job (the damage a section carries, the landmark pairs it holds, the image
 made, the picture saved, the files written). The placements and fits between
 the tools are a script's writes. It pins no pixel and no wording: it is the net
@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 import langslice
+from langslice.verbs.events import TOOL_NAMES
 from tests.registration_calls import fireants
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 
@@ -25,31 +26,31 @@ pytestmark = pytest.mark.slow
 
 SECTIONS = list(POSITIONS)
 FIRST = SECTIONS[0]
-Effect = Callable[[Any, dict[str, Any]], None]
+Effect = Callable[[Any, Any], None]
 Call = tuple[str, dict[str, Any], Effect]
 
 
 def row(job: Any, name: str) -> dict[str, Any]:
-    return next(entry for entry in job.status()["rows"] if entry["id"] == name)
+    return next(entry for entry in job.status().rows if entry["id"] == name)
 
 
-def nothing(job: Any, reply: dict[str, Any]) -> None:
+def nothing(job: Any, reply: Any) -> None:
     return None
 
 
-def sections_listed(job: Any, reply: dict[str, Any]) -> None:
-    assert [entry["id"] for entry in reply["rows"]] == SECTIONS
-    assert [entry["position_mm"] for entry in reply["rows"]] == list(POSITIONS.values())
+def sections_listed(job: Any, reply: Any) -> None:
+    assert [entry["id"] for entry in reply.rows] == SECTIONS
+    assert [entry["position_mm"] for entry in reply.rows] == list(POSITIONS.values())
 
 
-def pictures_saved(job: Any, reply: dict[str, Any]) -> None:
-    assert reply["pictures"]
-    for shown in reply["pictures"]:
-        assert job.pictures.saved(shown["id"]).path.is_file()
+def pictures_saved(job: Any, reply: Any) -> None:
+    assert reply.pictures
+    for shown in reply.pictures:
+        assert Path(shown.path).is_file()
 
 
 def damage_is(regions: tuple[str, ...]) -> Effect:
-    def check(job: Any, reply: dict[str, Any]) -> None:
+    def check(job: Any, reply: Any) -> None:
         assert tuple(job.section(FIRST).damaged_regions) == regions
         assert row(job, FIRST)["damaged"] is bool(regions)
         assert all(not job.section(name).damaged_regions for name in SECTIONS[1:])
@@ -58,14 +59,14 @@ def damage_is(regions: tuple[str, ...]) -> Effect:
 
 
 def landmarks_are(*ids: str) -> Effect:
-    def check(job: Any, reply: dict[str, Any]) -> None:
-        assert [pair["id"] for pair in reply["landmarks"]] == list(ids)
+    def check(job: Any, reply: Any) -> None:
+        assert [pair.id for pair in reply.result.pairs] == list(ids)
         assert row(job, FIRST)["landmarks"]["total"] == len(ids)
 
     return check
 
 
-def triangulated(job: Any, reply: dict[str, Any]) -> None:
+def triangulated(job: Any, reply: Any) -> None:
     assert row(job, FIRST)["deformation"]["method"] == "landmark_triangulation"
     assert row(job, FIRST)["landmarks"] == {"total": 3, "stale": 0}
 
@@ -88,7 +89,6 @@ def pairs(picture: int) -> list[dict[str, Any]]:
 def looking() -> list[Call]:
     return [
         ("status", {}, sections_listed),
-        ("machine", {}, nothing),
         ("look", {"mode": "section", "sections": SECTIONS}, pictures_saved),
         ("look", {"mode": "atlas", "positions_mm": [0.1, 0.15, 0.2]}, pictures_saved),
         (
@@ -96,11 +96,14 @@ def looking() -> list[Call]:
             {"mode": "atlas", "positions_mm": [0.15], "atlas_layers": ["borders"]},
             pictures_saved,
         ),
-        ("look", {"mode": "positioning", "sections": SECTIONS}, pictures_saved),
-        ("look", {"mode": "overlay", "sections": SECTIONS, "sheet": True}, pictures_saved),
-        ("look", {"mode": "overlay", "sections": [FIRST]}, pictures_saved),
-        ("zoom", {"box": [30.0, 30.0, 110.0, 90.0]}, pictures_saved),
-        ("zoom", {"region": "root"}, pictures_saved),
+        ("look", {"mode": "planes", "sections": [FIRST], "positions_mm": [0.1]}, pictures_saved),
+        ("look", {"mode": "overlay", "sections": SECTIONS}, pictures_saved),
+        (
+            "look",
+            {"mode": "overlay", "sections": [FIRST], "zoom": [30.0, 30.0, 110.0, 90.0]},
+            pictures_saved,
+        ),
+        ("look", {"mode": "overlay", "sections": [FIRST], "region": "root"}, pictures_saved),
         (
             "mark_damage",
             {"section": FIRST, "regions": ["root"], "note": "tear"},
@@ -110,20 +113,20 @@ def looking() -> list[Call]:
     ]
 
 
-def files_written(job: Any, reply: dict[str, Any]) -> None:
-    assert reply["written"] == [FIRST]
+def files_written(job: Any, reply: Any) -> None:
+    assert reply.written == (FIRST,)
     folder = Path(job.folder) / "sections" / FIRST.removesuffix(".png")
-    assert (folder / "maps.json").is_file()
-    assert all(Path(entry["path"]).is_file() for entry in reply["files"])
+    assert (folder / "coords.tif").is_file()
+    assert all(Path(path).is_file() for path in reply.files)
 
 
-def overlay_without_warp(job: Any, reply: dict[str, Any]) -> None:
-    assert "deformation drawn" not in reply["pictures"][0]["caption"]
-    assert job.pictures.saved(reply["pictures"][0]["id"]).path.is_file()
+def overlay_without_warp(job: Any, reply: Any) -> None:
+    assert "deformation drawn" not in reply.pictures[0].caption
+    assert Path(reply.pictures[0].path).is_file()
 
 
-def no_comments(job: Any, reply: dict[str, Any]) -> None:
-    assert reply["comments"] == [] and reply["open"] == 0
+def no_comments(job: Any, reply: Any) -> None:
+    assert reply.comments == () and reply.open == 0
 
 
 def after_fits() -> list[Call]:
@@ -143,7 +146,6 @@ def after_fits() -> list[Call]:
 def run(job: Any, calls: list[Call], called: set[str]) -> None:
     for tool, arguments, effect in calls:
         reply = getattr(job, tool)(**arguments)
-        assert reply["status"] == "ok", (tool, arguments, reply)
         effect(job, reply)
         called.add(tool)
 
@@ -161,7 +163,7 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
         )
         assert placed.ok, placed
         assert [job.section(name).position_mm for name in SECTIONS] == list(POSITIONS.values())
-        assert job.status()["cutting_angles_deg"] == {"pitch": 1.0, "yaw": -0.5}
+        assert job.status().cutting_angles_deg == {"pitch": 1.0, "yaw": -0.5}
         run(job, looking(), called)
         fit_affine(job, SECTIONS)
         assert all(job.section(name).affine is not None for name in SECTIONS)
@@ -172,7 +174,7 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
         warped = job.write(fireants([job.section(name) for name in SECTIONS]))
         assert warped.ok, warped
         assert all(job.section(name).deformation is not None for name in SECTIONS)
-        picture = job.look(mode="overlay", sections=[FIRST])["pictures"][0]["id"]
+        picture = job.look(mode="overlay", sections=[FIRST]).pictures[0].number
         landmarks: list[Call] = [
             (
                 "set_landmarks",
@@ -188,9 +190,8 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
         ]
         run(job, landmarks, called)
         run(job, after_fits(), called)
-        offered = set(job.verbs)
         folder = Path(job.folder)
-    assert offered == called, sorted(offered ^ called)
+    assert set(TOOL_NAMES) == called, sorted(set(TOOL_NAMES) ^ called)
     registration = json.loads((folder / "registration.json").read_text(encoding="utf-8"))
     assert len(registration["sections"]) == len(POSITIONS)
-    assert list((folder / "sections").glob("*/maps.json"))
+    assert list((folder / "sections").glob("*/coords.tif"))
