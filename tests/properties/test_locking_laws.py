@@ -24,6 +24,7 @@ from hypothesis import strategies as st
 
 import langslice
 import langslice.job.job as job_module
+from langslice.core.refusal import RefusedError
 from langslice.job.folder.lock import FolderLock, JobBusy
 from langslice.runtime import slots
 from langslice.verbs.handle import opened_behind
@@ -277,8 +278,8 @@ def answer(write: Callable[[], Any]) -> dict[str, Any]:
         result = write()
     except JobBusy:
         return {"status": "error", "error": BUSY}
-    if not result.ok:
-        return {"status": "error", "error": str(result.error)}
+    except RefusedError as refusal:
+        return refusal.payload()
     refused = next((str(row["error"]) for row in result.rows if "error" in row), None)
     return {"status": OK} if refused is None else {"status": "error", "error": refused}
 
@@ -298,7 +299,10 @@ def write(job: Any, step: tuple[Any, ...]) -> dict[str, Any]:
         return answer(lambda: job.write([job.section(section).placed_at(value)]))
     if tool == "turn":
         return turn_to(job, section, value)
-    return job.mark_damage(section=section, regions=["root"] if value else [], note="")
+    try:
+        return job.mark_damage(section=section, regions=["root"] if value else [], note="")
+    except RefusedError as refusal:
+        return refusal.payload()
 
 
 @contextmanager

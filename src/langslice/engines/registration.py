@@ -160,6 +160,38 @@ def _moving_mask(value: Any, section: Section, plane: SlicePlane) -> Any:
     return value.on(section, plane.on(run.workspace.atlas, run.state.plane))
 
 
+def _damage_left_out(
+    given: Any, section: Section, plane: SlicePlane, moving: Image
+) -> tuple[Any, dict[str, Any] | None]:
+    """*given* (the moving mask as :func:`_moving_mask` made it) times 0 on the section's marked
+    damage widened by its margin (as ``damage_zone``, worked out at *plane*), on *moving*'s grid
+    or *given*'s own, and what was left out (the regions and the margin); *given* and None while
+    nothing is marked."""
+    from langslice.job.masks import AtlasMask, damage_margin_um
+
+    if not section.damaged_regions:
+        return given, None
+    run = section.reach.run
+    margin_um = damage_margin_um(section)
+    planes = plane.on(run.workspace.atlas, run.state.plane)
+    zone = AtlasMask.damage(section).dilate(margin_um).on(section, planes)
+    kept = atlas_of(section).reslice(plane, "annotation").with_array((~zone).astype(np.float32))
+    left_out = {"regions": list(section.damaged_regions), "margin_mm": margin_um / 1000.0}
+    if isinstance(given, Image):
+        weights = np.asarray(given.array, np.float32) * _read_on(kept, given)
+        return given.with_array(weights), left_out
+    on_moving = _read_on(kept, moving)
+    return (on_moving if given is None else np.asarray(given, np.float32) * on_moving), left_out
+
+
+def _read_on(mask: Image, grid: Image) -> np.ndarray:
+    """*mask*'s values at *grid*'s pixels (nearest, 1 off the mask), ``(rows, cols)``."""
+    if mask.shape == grid.shape and np.allclose(mask.affine, grid.affine):
+        return np.asarray(mask.array, np.float32)
+    points = grid.index_to_physical(grid.index_grid())
+    return np.asarray(mask.values_at(points, order=0, fill=1.0), np.float32)
+
+
 Candidates = list[tuple[float | None, tuple[float, float] | None]]
 
 
@@ -194,7 +226,7 @@ def plane_of(registration: Registration) -> SlicePlane:
 
 
 def matched_fraction(
-    *, fixed: Any = "preprocessed", moving: Any = "nissl"
+    *, fixed: Any = "preprocessed", moving: Any = "nissl", damage: bool = True
 ) -> Callable[[Registration], float]:
     """A score of registrations, to rank a section's candidates (``max(found, key=score)``):
     the share of the section image *fixed*'s variance that the atlas image *moving*,
@@ -203,7 +235,8 @@ def matched_fraction(
     over every fixed image grid pixel: 1 is a perfect match, 0 none. *fixed*
     and *moving* are what :func:`register` takes for them (a name, an image or
     an array of your own, a dict by section id or a callable); a moving
-    ``Image`` is resampled onto the plane's native pixels."""
+    ``Image`` is resampled onto the plane's native pixels. *damage* leaves out the pixels the
+    registration lays on the section's marked damage and its margin, as :func:`register` does."""
 
     def score(registration: Registration) -> float:
         section = registration.section
@@ -216,6 +249,10 @@ def matched_fraction(
         points = np.stack([cols * step, rows * step], -1)
         image = fixed_image_from(picked(fixed, section, plane), section)
         seen = image.values_at(points).reshape(height * width, -1)
+        if damage and section.damaged_regions:
+            kept, _ = _damage_left_out(None, section, plane, native)
+            compared = native.with_array(kept).values(registration.map, order=0, fill=1.0) >= 0.5
+            seen, under = seen[compared.reshape(-1)], under[compared.reshape(-1)]
         return explained_variance(seen, under)
 
     return score
@@ -266,6 +303,7 @@ def register(
     taper: Any = None,
     at: Any = None,
     at_once: int | None = None,
+    damage: bool = True,
 ) -> Registrations:
     """Register each section (a ``Section`` or a list of them) with *method* at each
     candidate plane, as registrations not written.
@@ -293,6 +331,11 @@ def register(
       (placement and deformation, which ``ResampleToSpacing`` reads exactly).
     - *fixed_mask*: a ``SectionMask``, a fixed image grid array or an ``Image``; *moving_mask*:
       an ``AtlasMask``, a native-plane array or an ``Image``. No mask by default.
+    - *damage*: the section's marked damage (``mark_damage``), widened by
+      ``damage_margin_um(section)`` and worked out at each candidate plane, is left out of the
+      moving side: the method's moving mask is *moving_mask* (every pixel without one) times 0
+      there. The registration's record says what was left out (``damage_left_out``). False
+      compares the marked regions too.
     - *metric*, *regularizer*, *weights*: as the method takes them. *weights*, and a *metric*
       given as a sequence, hold one entry for the first pair and one per channel
       (``BAD_ARGUMENT`` otherwise); a channel a preprocessing step adds carries its own.
@@ -322,6 +365,7 @@ def register(
         weights=weights,
         channels=channels_of(channels),
         taper=taper,
+        damage=damage,
     )
     planes = _planes(at)
     together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
@@ -361,6 +405,7 @@ def estimate(
     at: Any = None,
     at_once: int | None = None,
     fresh: bool = False,
+    damage: bool = True,
 ) -> FitEstimate | None:
     """What :func:`register` with these arguments would cost on this computer, before it runs:
     the time of one fit and of the call, and the RAM and GPU memory a fit adds.
@@ -387,6 +432,7 @@ def estimate(
         weights=weights,
         channels=channels_of(channels),
         taper=taper,
+        damage=damage,
     )
     together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
     ahead = _ahead(call, sections, _planes(at), together, fresh=fresh)
@@ -471,6 +517,7 @@ class _Call:
     weights: Sequence[float] | None
     channels: tuple[Channel, ...]
     taper: Any
+    damage: bool
 
     @property
     def name(self) -> str:
@@ -514,6 +561,10 @@ class _Call:
                 fixed_image, moving_image = _with_channels(
                     fixed_image, moving_image, self.channels, section, plane
                 )
+            moving_mask = _moving_mask(picked(self.moving_mask, section, plane), section, plane)
+            left_out = None
+            if self.damage:
+                moving_mask, left_out = _damage_left_out(moving_mask, section, plane, moving_image)
             given_weights = for_section(self.weights, section)
             given_metric = for_section(self.metric, section)
             single = given_metric if _single(given_metric) else None
@@ -524,7 +575,7 @@ class _Call:
                     picked(self.initial_transform, section, plane), section, plane
                 ),
                 fixed_mask=_fixed_mask(picked(self.fixed_mask, section, plane), section),
-                moving_mask=_moving_mask(picked(self.moving_mask, section, plane), section, plane),
+                moving_mask=moving_mask,
                 labels=atlas_of(section).reslice(plane, "annotation") if self.preprocess else None,
                 weights=_pair_weights(given_weights, self.channels),
                 metric=_pair_metrics(given_metric, self.channels),
@@ -579,6 +630,7 @@ class _Call:
                     "metric": named(given_metric),
                     "weights": None if inputs.weights is None else list(inputs.weights),
                     "masks": [self.fixed_mask is not None, self.moving_mask is not None],
+                    "damage_left_out": left_out,
                     "position_mm": plane.position_mm,
                     "angles": list(plane.angles),
                 },

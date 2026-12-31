@@ -6,7 +6,7 @@ candidate planes: the fixed image (``section.image(name)``), the moving image
 ``register(fixed, moving, ...)``, and the registration it gives the section
 (``section.registration_from(result, plane)``).
 Nothing is preprocessed unless asked: :class:`StainPreprocessing` chains the single steps
-(:mod:`.stain`).
+(:mod:`.stain`, each importable from there).
 
 A method is any object with ``register``. LangSlice's own:
 
@@ -26,18 +26,18 @@ The other engines are one call each, registrations back, nothing written: :func:
 :func:`deepslice`; :func:`spomialign_matches` is SPOmiAlign's
 matching alone, matches back for any fit. :mod:`.stackfit` holds torch pieces for fitting a
 whole stack at once. :func:`deepslice` runs the ``deepslice`` package (DeepSlice 1.3.1).
+``help(langslice.engines.<name>)`` gives one call's arguments.
 """
 
 from __future__ import annotations
 
-from langslice.core.atlas.planes import SlicePlane
-from langslice.core.geometry.registration import RegistrationInputs, RegistrationResult
+from langslice.core.geometry.registration import RegistrationResult
 from langslice.engines.deepslice_fit.api import deepslice
 from langslice.engines.elastix import (
     ElastixAffineRegistration,
     ElastixBSplineRegistration,
 )
-from langslice.engines.estimates import FitEstimate, allow_long_fits
+from langslice.engines.estimates import allow_long_fits
 from langslice.engines.fireants import (
     FireantsAffineRegistration,
     FireantsGreedyRegistration,
@@ -45,19 +45,9 @@ from langslice.engines.fireants import (
 )
 from langslice.engines.registration import estimate, matched_fraction, planes_near, register
 from langslice.engines.spomialign_fit.api import spomialign, spomialign_matches
-from langslice.engines.stain import (
-    AreaAverage,
-    EdgeChannel,
-    FootprintMasks,
-    MaskMovingImage,
-    ResampleToSpacing,
-    RescaleMovingIntensity,
-    SlideTissueLevels,
-    SquaredDeviationChannel,
-    StainPreprocessing,
-    WindowFixedIntensity,
-)
-from langslice.job.registration import Registration, Registrations
+from langslice.engines.stain import StainPreprocessing
+from langslice.job.registration import Registration as Registration
+from langslice.job.registration import Registrations as Registrations
 
 __all__ = [
     "ElastixAffineRegistration",
@@ -65,22 +55,8 @@ __all__ = [
     "FireantsAffineRegistration",
     "FireantsGreedyRegistration",
     "FireantsSyNRegistration",
-    "FitEstimate",
-    "Registration",
-    "Registrations",
-    "RegistrationInputs",
     "RegistrationResult",
-    "SlicePlane",
-    "EdgeChannel",
-    "FootprintMasks",
-    "MaskMovingImage",
-    "ResampleToSpacing",
-    "RescaleMovingIntensity",
-    "WindowFixedIntensity",
     "StainPreprocessing",
-    "AreaAverage",
-    "SlideTissueLevels",
-    "SquaredDeviationChannel",
     "allow_long_fits",
     "deepslice",
     "estimate",

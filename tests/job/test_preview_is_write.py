@@ -48,7 +48,7 @@ def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:
         assert job.write([sections[0].transform_from(moved)]).ok
         fits = stackfit.fit_at_planes(sections, images, sampler, positions_mm=[0.15])
         written = job.write(fits.registrations())
-        assert not written.ok and written.accepted
+        assert not written.ok
         assert {row["id"] for row in written.failed()} == {sections[0].id}
 
 

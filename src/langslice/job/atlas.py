@@ -412,7 +412,7 @@ class Atlas:
         exclude: RegionSet | str | Iterable[str] = (),
     ) -> Any:
         """The atlas as a differentiable function of 3-D points
-        (:class:`langslice.engines.stackfit.AtlasSampler`): *images* read in
+        (:class:`langslice.core.atlas.sampler.AtlasSampler`): *images* read in
         ``[0, 1]``-ish, ``inside`` the brain, the distance in millimetres to
         each region of *regions*, and with *classes* (a region set, one class
         per entry, such as :meth:`partition`) each point's share of each class,

@@ -15,6 +15,7 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode
+from langslice.engines.stain import EdgeChannel
 from tests.registration_calls import stain
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -44,7 +45,7 @@ def test_weights_name_the_callers_pairs_and_the_edge_channel_carries_its_own() -
         assert len(made) == 1 and not made.failed, made.failed
         assert tuple(still.seen[0]["weights"]) == (2.0, 1.0)
         assert np.asarray(still.seen[0]["fixed"].array).shape[-1] == 2
-        lighter = engines.EdgeChannel(sigma_um=30.0, weight=0.25)
+        lighter = EdgeChannel(sigma_um=30.0, weight=0.25)
         steps = (*stain(section, edges=False).steps, lighter)
         still = Still()
         engines.register(section, still, preprocess=steps, weights=[2.0])
@@ -121,3 +122,36 @@ def test_a_held_warp_is_refined_through_the_stain_preparation() -> None:
         assert len(made) == 1 and not made.failed, made.failed
         assert isinstance(still.seen[0]["initial_transform"], AffineTransform)
         assert np.allclose(made[0].map, held, atol=0.05)
+
+
+def test_marked_damage_is_left_out_of_every_fit_unless_asked_in() -> None:
+    """A section's marked damage, widened by its margin, is 0 in the moving mask the method gets,
+    multiplied with a moving mask the caller gives; ``damage=False`` compares it."""
+    from langslice.job.masks import AtlasMask, damage_zone
+
+    with slab_job(positions=POSITIONS) as job:
+        name = SECTIONS[0]
+        place_affine(job, [name])
+        still = Still()
+        engines.register(job.section(name), still)
+        assert still.seen[0]["moving_mask"] is None
+        job.mark_damage(job.section(name), ["CTX:left"])
+        section = job.section(name)
+        zone = damage_zone(section)
+        assert zone is not None and zone.any()
+        still = Still()
+        made = engines.register(section, still)
+        assert len(made) == 1 and not made.failed, made.failed
+        given = np.asarray(still.seen[0]["moving_mask"])
+        assert np.array_equal(given < 0.5, zone)
+        still = Still()
+        engines.register(section, still, damage=False)
+        assert still.seen[0]["moving_mask"] is None
+        rows, cols = section.plane.grid_shape
+        painted = AtlasMask.from_brush(section, [[cols / 4, rows / 2]], radius_um=400.0)
+        own = (~painted).on(section)
+        assert (~own & ~zone).any() and (own & zone).any()
+        still = Still()
+        engines.register(section, still, moving_mask=~painted)
+        both = np.asarray(still.seen[0]["moving_mask"])
+        assert np.array_equal(both >= 0.5, own & ~zone)

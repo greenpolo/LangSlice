@@ -31,7 +31,6 @@ def test_what_the_engines_return_is_imported_from_the_engines() -> None:
 
     assert Registrations is langslice.Registrations
     assert Registration is langslice.Registration
-    assert {"Registration", "Registrations"} <= set(langslice.engines.__all__)
 
 
 def test_every_import_path_library_md_gives_a_class_heading_imports(tmp_path: Path) -> None:

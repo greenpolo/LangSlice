@@ -21,7 +21,7 @@ from langslice.job.registration import Registration
 from langslice.job.section import Section
 from langslice.job.settings.tool_table import TOOLS
 from langslice.job.writes import Writes
-from langslice.verbs.handle import JobHandle, first_sentence, noun_index
+from langslice.verbs.handle import JobHandle
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 SCRIPT_CLASSES = (
@@ -93,48 +93,15 @@ def test_help_of_a_job_lists_every_tool_with_its_arguments(images: Path) -> None
     assert not undocumented, f"these tools have no docstring: {undocumented}"
 
 
-def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path) -> None:
+def test_help_of_a_job_points_to_library_md_for_its_things(images: Path) -> None:
+    """``help(job)`` names the job's things and leaves their members to ``LIBRARY.md``, so it
+    stays short; a section and the atlas print as a line of facts."""
     with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
         text = pydoc.render_doc(job, renderer=pydoc.plaintext)
         section = job.section(next(iter(POSITIONS)))
         shown = repr(section), repr(job.atlas)
-    members = {
-        Atlas: (
-            "planes",
-            "regions",
-            "find",
-            "partition",
-            "volume",
-            "placement_of",
-            "name",
-            "images",
-        ),
-        Section: (
-            "native_xy",
-            "raster",
-            "image",
-            "fixed_size",
-            "spacing_um",
-            "to_atlas_um",
-            "plane",
-            "image_names",
-            "overlay",
-        ),
-        Registration: ("at", "matrix", "map", "picture", "summary"),
-        Pictures: ("positioning_picture", "sheet", "show", "saved"),
-        Picture: ("atlas_um",),
-    }
-    listed = noun_index()
-    for owner, names in members.items():
-        for name in names:
-            assert f"- .{name}" in listed, f"the index leaves out {name}"
-            opening = " ".join((inspect.getdoc(getattr(owner, name)) or "").split()[:5])
-            assert opening in " ".join(listed.split()), f"the index's line for {name} drifted"
-    assert "- facts: id, index, file_size" in listed and "self" not in listed
-    assert "- .volume(kind='template', *, um=None)" in listed
-    assert "- .name: The BrainGlobe atlas name, such as ``allen_mouse_25um``." in listed
-    assert first_sentence(Atlas.species) == "The atlas's species."
-    assert all(line.strip() in text for line in listed.splitlines()[:6])
+    assert "LIBRARY.md" in text
+    assert "- .placement_of" not in text and "- .native_xy" not in text
     assert "mm pitch" in shown[0] and "um/px" in shown[0]
     assert "shape" in shown[1] and "template" in shown[1]
 

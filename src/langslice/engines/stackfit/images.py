@@ -39,7 +39,10 @@ class StackImages:
     loss compares, soft: the caller's tissue, or with none every observed pixel
     (no tissue is cut unless the caller cuts it; ``masked`` says whether one was
     given); ``background`` the background the caller's tissue leaves in view
-    (zero with none); ``valid`` 1 on the section's own pixels, 0 on the padding.
+    (zero with none); ``valid`` 1 on the section's own pixels, 0 on the padding. With
+    ``damage`` (the default) a section's marked damage and its margin (``damage_zone``), where
+    the section's placement lays them, weigh 0 in ``tissue`` and ``background``, so no loss
+    compares them.
     A pixel within ``edge_px`` of the image's border is unobserved, not
     background: a crop edge says nothing about where the brain ends, so an
     outline loss counts neither there. ``digests`` holds each section as read,
@@ -61,6 +64,7 @@ class StackImages:
     edge_px: int = READING.edge_px
     given_tissue: Any = None
     masked: bool = False
+    damage: bool = True
     digests: dict[str, str] = field(default_factory=dict[str, str])
 
     @classmethod
@@ -73,6 +77,7 @@ class StackImages:
         edge_px: int = READING.edge_px,
         device: Any = "cpu",
         tissue: Any = None,
+        damage: bool = True,
     ) -> StackImages:
         """Read *sections* at *um_per_px*, their image *image*, onto *device*.
 
@@ -82,6 +87,7 @@ class StackImages:
         function ``(section, raster) -> (H, W)`` weights on the raster, or None: no
         mask, every observed pixel compared, and the default loss then reads
         the whole section (:func:`~langslice.engines.stackfit.search.default_metric`).
+        *damage* False compares a section's marked damage too.
         A stack read some other way is built directly with a tensor per field.
         """
         if isinstance(tissue, list | tuple) and len(tissue) != len(sections):
@@ -104,12 +110,13 @@ class StackImages:
             y, x = np.mgrid[0:h, 0:w]
             seen = (x >= edge_px) & (x < w - edge_px) & (y >= edge_px) & (y < h - edge_px)
             soft = _tissue(section, raster, tissue, i)
+            kept = _undamaged(section, raster) if damage else 1.0
             stain[i, 0, :h, :w] = gray
             if soft is None:
-                tissues[i, 0, :h, :w] = seen
+                tissues[i, 0, :h, :w] = seen * kept
             else:
-                tissues[i, 0, :h, :w] = soft
-                background[i, 0, :h, :w] = (soft < 0.5) & seen
+                tissues[i, 0, :h, :w] = soft * kept
+                background[i, 0, :h, :w] = ((soft < 0.5) & seen) * kept
             valid[i, 0, :h, :w] = 1.0
             xy1 = np.stack([x, y, np.ones_like(x)], axis=-1).astype(np.float64)
             to_px = 1.0 / section.spacing_mm
@@ -128,6 +135,7 @@ class StackImages:
             edge_px=edge_px,
             given_tissue=tissue,
             masked=tissue is not None,
+            damage=damage,
             digests={
                 section.id: digest_now(section.reach, section.reach.records.get(section.id))
                 for section in sections
@@ -143,7 +151,19 @@ class StackImages:
             edge_px=self.edge_px,
             device=self.stain.device,
             tissue=self.given_tissue,
+            damage=self.damage,
         )
+
+
+def _undamaged(section: Section, raster: Image) -> np.ndarray | float:
+    """``(H, W)`` weights on *raster*: 0 on the section's marked damage and its margin where its
+    placement lays them; 1.0 while nothing is marked."""
+    from langslice.job.masks import SectionMask, damage_zone
+
+    zone = damage_zone(section)
+    if zone is None:
+        return 1.0
+    return 1.0 - SectionMask.from_array(section, zone, grid="native").on(raster)
 
 
 def _tissue(section: Section, raster: Image, given: Any, at: int) -> np.ndarray | None:

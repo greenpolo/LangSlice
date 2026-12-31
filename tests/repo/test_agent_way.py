@@ -27,7 +27,7 @@ PAST_RUN_LESSONS = (
     "Zoom in on those structures and align them",
     "Rohlfing 2012",
     "Registration matches images, so the atlas a fit compares should look like the section",
-    "leave them out only through `moving_mask=~AtlasMask.damage(section)`",
+    "every fit made after marking leaves them out",
     "joined back with `section.pieces_deformation`",
     "take many times longer without a GPU",
 )

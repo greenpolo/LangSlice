@@ -35,8 +35,9 @@ a JSON key: the reply's pictures as `Picture` objects, each saved (`image`,
 the PIL image; `number`, what `zoom` takes; `path`, its `view.jpg`, beside
 which the folder holds its `view.json` and atlas layers; `caption`;
 `atlas_um()`). A sheet's tiles are numbered under `reply["tiled"]`, and
-`job.pictures.saved(number)` gives any saved picture. Refusals are replies too: check `status` and `error` and,
-for batch calls, the individual section results. Pictures are saved before
+`job.pictures.saved(number)` gives any saved picture. A refused call raises
+`RefusedError` (`code`, `message`); a batch call's reply holds each section's
+own result. Pictures are saved before
 the method returns. `look(resolution=N)` is bounded by source pixels, with
 no model-viewer cap.
 
@@ -124,8 +125,8 @@ a `Registration` the section makes (`placed_at`, `transform_from`,
 `deformation_from`, `fit`), which `registration.picture()` draws and
 `job.write([registration, ...])` writes; `job.pictures` tiles and saves pictures
 (`sheet`, `show`); `job.add_image` and `job.add_layer` leave an image or marks
-of your own on a section. `help(job)` indexes all of them with their
-arguments. Every write goes through the
+of your own on a section. The job folder's `LIBRARY.md` lists their members,
+one line each. Every write goes through the
 operations the native tools use. A section is as it stood when it was asked
 for: ask `job.section(name)` again after a write. For a script:
 
@@ -176,8 +177,8 @@ candidate plane: its picture, `matrix` and `map` hold there, and a write
 writes that position and those angles for its section too, so what is written
 is what the picture showed (a write that sets `angles=` for every section
 refuses the row of a registration made at other angles). `job.write` answers a `WriteResult`: `ok` only
-when every row was written, `failed()` the rows that were not, `accepted`
-False when the call was refused whole.
+when every row was written, `failed()` the rows that were not; a write refused
+whole raises `RefusedError`, nothing written.
 `c.pictures.positioning_picture(ids, registrations=[...], angles=None)` draws the
 positioning picture the same way. `job.pictures.planes(section,
 positions_mm=[...], angles=None)` draws the section beside the atlas plane at
@@ -489,7 +490,7 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
   out for the section a fit asks it for: `AtlasMask.full()`, `empty()`,
   `from_regions(regions)` (the regions on every plane, sides applied),
   `damage(section)` (what `mark_damage` marked on it, on every plane: the same
-  pixels LangSlice's damage-aware fits leave out, before their margin
+  pixels LangSlice's fits leave out, before their margin
   `damage_margin_um(section)`),
   `from_array(section, array)`, `from_brush(section, strokes, radius_um=,
   grid="native")`, `from_polygon(...)`, with `|`, `&`, `-`, `~`, `dilate(um)`,
@@ -660,10 +661,12 @@ job.write(model.registrations(), angles=model.angles)
   now: each region's mean of the section image and its pixel count, by
   region id.
 - `StackImages.read(sections, um_per_px=, image=, edge_px=, device=,
-  tissue=None)` gives the sections on one padded grid: `stain` (tissue bright;
+  tissue=None, damage=True)` gives the sections on one padded grid: `stain` (tissue bright;
   a white slide's image is inverted), `tissue` (yours: a dict of masks or
   fixed image grid arrays by section id, or a function `(section, raster) -> weights`;
-  with none, every observed pixel, and no tissue is cut), `masked` (whether
+  with none, every observed pixel, and no tissue is cut; with `damage`, 0 on a
+  section's marked damage and its margin where its placement lays them, and so in
+  `background` too), `masked` (whether
   you gave one), `background` (background your tissue leaves in view, zero
   without one: the `edge_px` band along the image border is unobserved,
   neither tissue nor background), `valid`, `fit_xy` (each pixel's fixed image grid
@@ -674,7 +677,9 @@ job.write(model.registrations(), angles=model.angles)
   contrast inside it.
 - `StackPlacement(sections)` starts from the job's placement: `start_mm` and
   `spacing_mm` (a depth line through the positions), `offset_mm` per section,
-  `angles_deg`, and per section `matrix` (2x2) and `shift` (native pixels).
+  `angles_deg`, and per section `matrix` (2x2) and `shift` (native pixels);
+  `parameters()` lists them for an optimizer, as `WarpField`'s and
+  `VelocityField`'s do.
   `points(fit_xy)` maps section pixels to atlas micrometres exactly as the
   job does (`plane_to_um` is `AtlasPlanes.pixel_to_um` with gradients);
   `drift()` measures how far each matrix moved from its start, the term that
@@ -910,7 +915,7 @@ micrometres, at its own plane or another, its written transform or `initial_tran
 `langslice.register(sections, method, fixed="preprocessed", moving="nissl",
 preprocess=(), initial_transform=None, fixed_mask=None, moving_mask=None,
 metric=None, regularizer=None, weights=None, channels=(), at=None,
-at_once=None)` orders the stages over sections and candidate planes and
+at_once=None, damage=True)` orders the stages over sections and candidate planes and
 returns `Registrations`. `method` is an object with `register(fixed, moving,
 ...)`, a dict of them by section id, or a callable `f(section, plane)`
 returning one; anything else (a name, the class in place of an instance) is
@@ -940,6 +945,9 @@ neighbourhood only is `fixed_mask=SectionMask.from_regions(section,
 regions).dilate(300)`, `moving_mask=AtlasMask.from_regions(regions).dilate(300)`
 and `taper=SectionMask.from_regions(section, regions).dilate(300).taper(300)`
 (`mask.taper(um)`: 1 in the mask, a raised cosine to 0 across `um` beyond).
+With `damage` the section's marked damage, widened by `damage_margin_um(section)`
+and worked out at each candidate plane, is 0 in the moving mask the method gets
+(your `moving_mask` times it); the registration's record keeps `damage_left_out`.
 With `preprocess=(StainPreprocessing(),)` a
 call fits on the inputs LangSlice's fits read before they were opened.
 `weights=` (and a `metric=` sequence) hold one entry for the first pair and

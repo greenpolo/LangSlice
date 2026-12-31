@@ -9,13 +9,10 @@ results are registrations for ``job.write``.
 
 from __future__ import annotations
 
-from langslice.core.atlas.sampler import AtlasSample, AtlasSampler
 from langslice.engines.stackfit import losses
-from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.engines.stackfit.model import StackPlacement
 from langslice.engines.stackfit.refine import (
-    HOLDABLE,
     REFINE,
     RefineSettings,
     StackRefinement,
@@ -32,16 +29,12 @@ from langslice.engines.stackfit.search import (
 from langslice.engines.stackfit.warp import WarpField, warp_registrations
 
 __all__ = [
-    "AtlasSample",
-    "AtlasSampler",
     "CandidateFits",
-    "HOLDABLE",
     "REFINE",
     "RefineSettings",
     "SEARCH",
     "SearchSettings",
     "PairImages",
-    "PlaneFrame",
     "StackImages",
     "StackPlacement",
     "StackRefinement",
@@ -49,7 +42,6 @@ __all__ = [
     "default_metric",
     "fit_at_planes",
     "losses",
-    "plane_to_um",
     "refine_stack",
     "warp_registrations",
 ]

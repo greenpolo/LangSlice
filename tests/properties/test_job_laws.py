@@ -33,9 +33,7 @@ places = st.floats(min_value=0.02, max_value=0.23).map(lambda value: round(value
 
 
 def outcome(result: Any) -> str:
-    """``ok``, or the refusal code of a write or of its first refused row."""
-    if not result.accepted:
-        return str(result.error)
+    """``ok``, or the refusal code of a write's first refused row."""
     return next((str(row["error"]) for row in result.rows if "error" in row), OK)
 
 
@@ -204,7 +202,7 @@ def attempts(job: Any, section: str) -> dict[str, Callable[[], str]]:
         "orientation": lambda: outcome(turned(job, section, {"flip": True})),
         "affine": lambda: outcome(turned(job, section, {"rotation_deg": 7.0})),
         "damage": lambda: str(
-            job.mark_damage(section=section, regions=["root"], note="").get("error") or OK
+            job.mark_damage(section=section, regions=["root"], note="")["status"]
         ),
     }
 

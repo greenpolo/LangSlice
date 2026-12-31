@@ -401,8 +401,10 @@ comments on ...`), so an agent launched on the job starts with them.
 
 Records the atlas regions a section has lost: regions whose tissue is missing
 from the section, or lies folded over other anatomy, including one
-hemisphere. `spomialign` leaves those regions out, so intact tissue inside a
-mark goes unfitted; `register` leaves them out only when given a mask. Small tears, bubbles, stains,
+hemisphere. Every fit made after marking leaves those regions out, so intact
+tissue inside a mark goes unfitted (`deepslice` leaves the section out of its
+vote); `register` and `stackfit.StackImages.read` take `damage=False` to
+compare them. Small tears, bubbles, stains,
 low contrast and folds within an intact outline are not marked. A section is
 damaged exactly when it has marked regions. A note supplied in the job's
 [`inputs.damaged`](settings.md#inputs) is information for the agent; only
