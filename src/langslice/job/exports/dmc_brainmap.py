@@ -502,7 +502,7 @@ class DmcBrainmap:
         started = time.perf_counter()
         state, workspace = placed.state, placed.workspace
         frame = _frame(state, workspace)
-        animal = Path(state.image_folder).name or "animal"
+        animal = Path(workspace.image_folder).name or "animal"
         folder = out / DMC_FOLDER / animal
         channel_folder = folder / "sharpy_track" / self.channel
         logger.info("Writing %d sections for DMC-BrainMap", len(state.slices))

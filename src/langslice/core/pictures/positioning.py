@@ -631,7 +631,8 @@ def positioning_pictures(
     detail of the sections in it thumbnails are enlarged, at most :data:`ATLAS_UPSAMPLE` times, and
     the caption says so.
     """
-    ordered = sorted(records, key=lambda record: record.index_original)
+    found = {section.id: at for at, section in enumerate(state.slices)}
+    ordered = sorted(records, key=lambda record: found.get(record.id, len(found)))
     by_id = {record.id: record for record in ordered}
     entries: dict[str, SectionEntry] = {}
     working: dict[str, float] = {}

@@ -8,7 +8,6 @@ import pytest
 from langslice.core.geometry.polyaffine import Polyaffine
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.deformable_record import jacobian_determinant
-from langslice.core.stack.flags import FitFlag
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = "s1.png"
@@ -84,10 +83,10 @@ def test_a_section_s_pieces_turned_apart_are_one_warp_with_no_fold_and_no_flag()
         registration = section.pieces_deformation(moves)
         record = registration.warp.record
         assert jacobian_determinant(record.field_mm, record.mm_per_px).min() > 0
-        assert record.diagnostics["fold_fraction"] == 0
-        assert record.diagnostics["inverse_consistency_mm"]["max"] < record.mm_per_px
-        codes = {flag["code"] for flag in record.diagnostics["flags"]}
-        assert not codes & {FitFlag.FOLDS, FitFlag.DISPLACEMENT_OUTSIZED}
+        assert record.report.fold_fraction == 0
+        assert record.report.inverse_consistency_mm.max < record.mm_per_px
+        codes = {flag.code for flag in record.report.flags}
+        assert not codes & {"FOLDS", "DISPLACEMENT_OUTSIZED"}
         made = np.asarray(registration.map)
         grid = np.concatenate([_grid(height, width), np.ones((height, width, 1))], axis=-1)
         for inside, (_, matrix) in zip((left, right), moves, strict=True):
@@ -113,7 +112,7 @@ def test_a_piece_carried_by_a_map_of_its_own_keeps_that_map_and_bad_moves_are_re
         inner = np.asarray(ndimage.binary_erosion(left, iterations=3), dtype=bool)
         assert np.abs(made - bent)[inner].max() < 0.05
         assert np.abs(made - grid @ turned.T)[right].max() < 0.05
-        assert registration.warp.record.diagnostics["fold_fraction"] == 0
+        assert registration.warp.record.report.fold_fraction == 0
         whole = np.ones((height, width), dtype=bool)
         mirrored = np.array([[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
         for moves, why in (

@@ -20,9 +20,14 @@ def bend(job: Any, shift: float) -> Path:
     section = job.section(SECTION)
     written = job.write([section.deformation_from(section.native_xy(warp="linear") + shift)])
     assert written.ok, written
+    return record_folder(job)
+
+
+def record_folder(job: Any) -> Path:
+    """The folder of SECTION's applied deformation record."""
     held = job.section(SECTION).deformation
-    assert held is not None and held.record
-    return Path(job.folder, held.record)
+    assert held is not None
+    return opened_behind(job).job.deformations.directory(SECTION, held.key)
 
 
 def files(folder: Path) -> dict[str, bytes]:
@@ -44,8 +49,7 @@ def test_a_replaced_deformation_is_deleted_unless_a_review_snapshot_names_it() -
         assert first.is_dir() and not second.exists() and third.is_dir()
         rows = put_back(opened_behind(job).job, snapshot, [SECTION])
         assert rows == [{"id": SECTION, "status": "ok"}]
-        held = job.section(SECTION).deformation
-        assert held is not None and Path(job.folder, held.record) == first
+        assert record_folder(job) == first
         assert not third.exists()
         moved = job.write([job.section(SECTION).placed_at(POSITIONS[SECTION] + 0.05)])
         assert moved.ok and job.section(SECTION).deformation is None

@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import os
 import statistics
-from typing import Any
+from collections.abc import Iterable
 
 from pydantic import ConfigDict, Field
 
+from langslice.core.refusal import RefusedError
 from langslice.core.space import Plane
-from langslice.core.stack.part import Flag, Number, Object, Shape, Whole
+from langslice.core.stack.part import Flag, Shape, Whole
 from langslice.core.stack.section import (
     FLAT,
     Angles,
@@ -52,47 +53,36 @@ def initial_positions(
 
 
 class Stack(Shape):
-    """Hold the whole stack: its inputs, its sections and run bookkeeping.
+    """Hold the whole stack: what a position means, its sections and run bookkeeping.
 
-    Mutable: the job's live state, written in the job's write block; the tools of a run
-    share one stack object, so another process's saves are read into it in place.
+    The job publishes one stack and never changes it in place: its write block works on a
+    copy and publishes that, so a reader that took the stack once reads one consistent state.
 
     Parameters
     ----------
-    image_folder
-        The folder the section images were discovered in.
     atlas
         The BrainGlobe atlas name.
     plane
         The cutting plane: ``coronal``, ``sagittal`` or ``horizontal``.
-    interval_mm, thickness_mm
-        The nominal distance between sections and their thickness; None when
-        not supplied.
-    spec
-        The job's settings as run (the job spec's JSON form).
     interval_breaks
         Corrected indices of the sections after a gap the agent concluded is
         real.
+    notes
+        What the job noted of its own making (its ingest, the host's inputs).
     slices
         The sections, in discovered order.
-    debrief
-        The agent's post-submit debrief (what it reached for that was not
-        there), verbatim.
+    submitted
+        Whether the agent submitted the stack.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", ser_json_inf_nan="constants")
 
-    image_folder: str = ""
     atlas: str = ""
     plane: Plane = "coronal"
-    interval_mm: Number | None = None
-    thickness_mm: Number | None = None
-    spec: Object = Field(default_factory=dict[str, Any])
     interval_breaks: list[Whole] = Field(default_factory=list[int])
     notes: list[str] = Field(default_factory=list[str])
     slices: list[SectionRecord] = Field(default_factory=list[SectionRecord])
     submitted: Flag = False
-    debrief: str = ""
 
     def in_order(self) -> list[SectionRecord]:
         """Return the sections sorted by their corrected order."""
@@ -192,14 +182,6 @@ class Stack(Shape):
         for section in self.slices:
             section.angles = (pitch, yaw)
 
-    def replace_with(self, new_state: Stack) -> None:
-        """Overwrite this stack's contents with *new_state*'s (not copied), in place.
-
-        The tools close over one stack object, so a reload refills it.
-        """
-        for name in type(self).model_fields:
-            setattr(self, name, getattr(new_state, name))
-
 
 def normalize_to_atlas_order(state: Stack) -> bool:
     """Make the corrected order run the atlas way (positions increasing); True when reversed.
@@ -236,14 +218,10 @@ def break_ids(state: Stack) -> list[str]:
     return [by_index[index] for index in state.interval_breaks if index in by_index]
 
 
-def unknown_sections(state: Stack, refs: object) -> dict[str, Any]:
-    """The facts of a refusal for *refs* that name no section.
-
-    ``unknown`` is the refs as text, ``filenames`` the first
-    :data:`NAMES_LISTED` valid names, and ``message`` says that sections are
-    named by filename (a number names none; a stem two files share needs the
-    whole filename).
-    """
+def unknown_sections(state: Stack, refs: object) -> RefusedError:
+    """The refusal for *refs* that name no section: its ``unknown`` refs as text, the first
+    :data:`NAMES_LISTED` valid ``filenames``, and a message that says sections are named by
+    filename (a number names none; a stem two files share needs the whole filename)."""
     unknown = [str(ref) for ref in (refs if isinstance(refs, (list, tuple)) else [refs])]
     names = sorted(section.id for section in state.slices)
     listed = names[:NAMES_LISTED]
@@ -263,13 +241,35 @@ def unknown_sections(state: Stack, refs: object) -> dict[str, Any]:
             f"{', '.join(repr(ref) for ref in shared)}: more than one file has "
             "this name without its extension; give the whole filename."
         )
+    more = len(names) - len(listed)
     words.append(
         "Section ids (status, look and submit use these): "
         + ", ".join(listed)
-        + (
-            f" and {len(names) - len(listed)} more (status lists every id)."
-            if len(names) > len(listed)
-            else "."
-        )
+        + (f" and {more} more (status lists every id)." if more > 0 else ".")
     )
-    return {"unknown": unknown, "filenames": listed, "message": " ".join(words)}
+    return RefusedError(" ".join(words), unknown=unknown, filenames=listed)
+
+
+def named_section(state: Stack, ref: object) -> SectionRecord:
+    """The section *ref* names, else refused (:func:`unknown_sections`)."""
+    record = state.resolve(ref)
+    if record is None:
+        raise unknown_sections(state, [str(ref)])
+    return record
+
+
+def named_sections(
+    state: Stack, refs: Iterable[object], *, unique: bool = True
+) -> list[SectionRecord]:
+    """The sections *refs* name, in order; refused naming every unknown ref."""
+    found: list[SectionRecord] = []
+    unknown: list[str] = []
+    for ref in refs:
+        record = state.resolve(ref)
+        if record is None:
+            unknown.append(str(ref))
+        elif not unique or all(held.id != record.id for held in found):
+            found.append(record)
+    if unknown:
+        raise unknown_sections(state, unknown)
+    return found

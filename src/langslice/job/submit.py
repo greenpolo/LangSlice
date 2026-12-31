@@ -9,9 +9,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.refusal import RefusedError
-from langslice.core.stack.stack import break_ids, normalize_to_atlas_order
+from langslice.core.stack.stack import break_ids, named_sections, normalize_to_atlas_order
 from langslice.job.library_copy import write_library_patch
-from langslice.job.refusal import named_sections
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace

@@ -10,11 +10,9 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    SerializerFunctionWrapHandler,
     StrictBool,
     StrictFloat,
     StrictInt,
-    model_serializer,
 )
 
 from langslice.core.jsonable import JsonValue, to_jsonable
@@ -38,9 +36,9 @@ def omitted() -> Any:
 
 
 class Shape(BaseModel):
-    """Hold a stored shape that reads and writes its JSON form."""
+    """Hold a stored shape that reads and writes its JSON form; an undeclared key is refused."""
 
-    model_config = ConfigDict(ser_json_inf_nan="constants")
+    model_config = ConfigDict(ser_json_inf_nan="constants", extra="forbid")
 
     def to_json(self) -> dict[str, JsonValue]:
         """Return the shape in its JSON form: JSON values only, fields in declared order."""
@@ -53,18 +51,6 @@ class Shape(BaseModel):
 
 
 class Part(Shape):
-    """Hold a frozen part of a section, with the keys it does not declare."""
+    """Hold a frozen part of a section."""
 
-    model_config = ConfigDict(frozen=True, extra="allow")
-
-    def arranged(self, data: dict[str, Any]) -> dict[str, Any]:
-        """Return the written fields (declared, then others) in the order a variant is stored in.
-
-        A part whose variants store keys in another order overrides this.
-        """
-        return data
-
-    @model_serializer(mode="wrap")
-    def written(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Write the fields, then the other keys, in :meth:`arranged` order."""
-        return self.arranged(handler(self))
+    model_config = ConfigDict(frozen=True)

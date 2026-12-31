@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from langslice.core.stack.stack import named_section, named_sections
 from langslice.job.exports import public_files
 from langslice.job.exports.exporter import NothingPlaced, Progress, Written, placed, quiet
 from langslice.job.exports.formats import LISTED_IN_REGISTRATION, STACK_FORMATS, exporter
-from langslice.job.refusal import named_section, named_sections
 from langslice.job.run import as_list
 
 if TYPE_CHECKING:

@@ -16,7 +16,7 @@ from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.section_layers import known_names
 from langslice.core.pictures.sizes import AUTO_RESOLUTION, MIN_RESOLUTION, clamp_resolution
 from langslice.core.refusal import RefusedError
-from langslice.job.refusal import named_sections
+from langslice.core.stack.stack import named_sections
 from langslice.job.views import view_number
 
 if TYPE_CHECKING:

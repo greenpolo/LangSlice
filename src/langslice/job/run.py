@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.stack.stack import Stack
-from langslice.core.stack.status import compact_rows
 from langslice.core.workspace import Workspace
 from langslice.job.job import Job
 from langslice.job.looking.status import stack_status
@@ -41,7 +40,7 @@ class Run:
         """The whole status table, the cutting angles and the interval breaks."""
         table = stack_status(self.job)
         return {
-            "rows": compact_rows(table.rows),
+            "rows": table.rows,
             "cutting_angles_deg": table.cutting_angles_deg,
             "interval_breaks": table.interval_breaks,
         }
@@ -52,7 +51,7 @@ class Run:
         wanted = set(touched)
         table = stack_status(self.job)
         return {
-            "changed": compact_rows([row for row in table.rows if row["id"] in wanted]),
+            "changed": [row for row in table.rows if row["id"] in wanted],
             "n_sections": len(self.state.slices),
             "cutting_angles_deg": table.cutting_angles_deg,
             "interval_breaks": table.interval_breaks,

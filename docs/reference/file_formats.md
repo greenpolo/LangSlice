@@ -17,9 +17,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
 ```text
 <images>/langslice/
   job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`
-  stack.json            the truth for the whole stack: its image folder, atlas, plane,
-                        interval and thickness, the settings as run (`spec`), interval breaks,
-                        notes, `submitted`, `debrief`, and the section ids in discovered order
+  stack.json            the truth for the whole stack: its atlas, plane, interval breaks,
+                        notes, `submitted`, and the section ids in discovered order
                         (`sections`)
   registration.json     its public rendering, written at submit and by export_maps
   sections/<name>/      per section (<name>: the filename's stem): section.json (the
@@ -67,11 +66,16 @@ Windows.
 
 ### Old job folders
 
-LangSlice writes `stack.json` and `section.json` at format 11 and reads
-`job.json` at format 7. A folder made by 0.3 holds its whole state in one
-`state.json` at format 10 instead: it is read as it stands, the job's first
-save writes `stack.json` and the section files beside it, and `state.json` is
-never deleted (once `stack.json` exists it is not read again). A setting in
+LangSlice writes `stack.json` and `section.json` at format 12 and reads
+`job.json` at format 7. It also reads, once, what older versions saved
+(`core/stack/legacy.py`): a folder made by 0.3 holds its whole state in one
+`state.json` at format 10 (the shared cutting angles written once, on the
+stack), and a folder made since holds `stack.json` and `section.json` at
+format 11 (with the settings, image folder, interval and thickness in
+`stack.json`, and in each section its original index, caveats and its
+transform's `mirrored` and `stale`). Those keys are dropped as they are read;
+the job's first save writes every state file at format 12, and `state.json`
+is never deleted (once `stack.json` exists it is not read again). A setting in
 `job.json` that this LangSlice no longer has is left out. A job folder of an
 older format was made by a LangSlice older than 0.3.0 and is refused with a
 message that says to start a new job in another folder; one of a newer format
@@ -284,18 +288,17 @@ saved before these were recorded lacks them) and regions; a landmark
 application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.write`
 (`help(langslice)`), `{"method": "script", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
-the section held, whose steps come first and whose record is its record's
-`parent`; `settings`: the call's), whose record has the
-engine name `script`, the engine's own numbers and version where the
-script gave them (`engine.native_parameters`, `engine.version`), the
-`inverse_source` `fixed-point inversion of the supplied map`, and in its
-`provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
-`argv0`: the path of the running script); a deformation from
+the section held, whose steps come first and whose records follow its own
+in `records`; `settings`: the call's), whose record has the
+method `script`, the `inverse_source` `fixed-point inversion of the supplied
+map`, and in its `facts` `start`, `settings`, the engine's own settings and
+version where the script gave them (`engine_settings`, `engine_version`) and
+the `script` (`call`, `note`, `meta`, `argv0`: the path of the running
+script); a deformation from
 `section.registration_from` (`langslice.register`) gives the method's name,
-version, runtime and settings under `meta` and as the step's `settings`. A transform
-a script wrote has the `kind` `script` (and its `note`; from
-`section.registration_from`, under `fit` in its `section.json`, the method's name,
-version, runtime and settings).
+version, runtime and settings (the method as `repr` writes it) under `meta` and
+as the step's `settings`. A transform a script wrote has the `kind` `script`
+(and its `note`).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 
@@ -331,76 +334,42 @@ tens of MB; at full resolution of a whole-slide scan, hundreds.
 
 The deformation a section holds (a fit, a landmark application or a script's
 warp; `<key>` the first 24 hex digits of the record's input digest) is a
-folder, saved when the write applies it. A write that replaces the section's
-deformation (with another, or with none: a placement write clears it) deletes
-the replaced folder and the parents it named, except those the section's
-deformation now names, directly or through its `parent` chain, and those a
-review snapshot in `scratch/review/` names for that section, which `put-back`
+folder, saved when the write applies it. Each record is the whole
+deformation, composed onto every step it was made on. The section's
+deformation names its record and those it was composed on (`records`, its
+own first). A write that replaces the section's deformation (with another,
+or with none: a placement write clears it) deletes the folders the old one
+named, except those the section's deformation now names and those a review
+snapshot in `scratch/review/` names for that section, which `put-back`
 reads. Opening a job deletes nothing. It holds:
 
+- `fields.npz` (NumPy, compressed), written first: `field`, float16
+  `(rows, cols, 2)` `(dx, dy)` in mm on the fixed image grid (a section
+  point `p = (col, row) * section_mm_per_px` corresponds to the placed atlas
+  point `p + field[row, col]`); `inverse`, the same on the placed-atlas grid
+  (placed point `q` corresponds to section point `q + inverse(q)`; past the
+  grid's edge, pictures find a placed point's section point by inverting
+  the forward field); and `footprint`, bool `(rows, cols)`: the section
+  pixels the warp carries into the annotated atlas, less those it carries
+  into the section's marked damage, over which the record's numbers and
+  flags are measured. Float16 rounds under 0.25 µm on displacements below
+  0.5 mm; LangSlice reads the fields as float32.
 - `record.json`, written last (a folder without it is incomplete):
-  `version` 3, `step` (0 for a deformation on the linear placement),
-  `parent` (the folder name of the record this step was fitted on, a sibling
-  in the same `deformable/` folder, or null), `placement` (position,
-  plane, angles, `atlas_to_section`: native atlas-plane pixel centres to
-  fixed image grid pixel centres, `section_mm_per_px`; LangSlice reads these keys
-  only, an older record's `atlas_name` and `source` are not read), `section_size` (the fit
-  grid, `[width, height]`: the oriented section render the fit ran on, not
-  the image file), `settings`, `field_convention`, `fields` (how the
-  fields are stored, below), `inverse_source`,
-  `labels`, `excluded_ids`, `engine`, `diagnostics`, `atlas` (name,
-  orientation, `resolution_um`, `native_size`, `native_to_volume_index`),
-  `provenance` and, for `fields` `engine_grid` and `landmark_mesh`,
-  `fields_sha256`: the SHA-256 of the forward then the inverse field as
-  made, float16 `(rows, cols, 2)` `(dx, dy)` in C order. Loading rebuilds
-  the fields and logs a warning when their digest differs (another
-  OpenCV, SciPy or CPU can round a few values the other way); the record
-  is still read.
-- `warp.ome.zarr`: the arrays, a Zarr v3 store in the OME-Zarr 0.6 layout,
-  every array one chunk compressed with Blosc zstd and byte shuffle (bit
-  shuffle for one-byte arrays):
+  `version` 4, `placement` (position, plane, angles, `atlas_to_section`:
+  native atlas-plane pixel centres to fixed image grid pixel centres,
+  `section_mm_per_px`), `method`, `inverse_source`, `report`
+  (`fold_fraction`, `flags` and `inverse_consistency_mm` `p99` and `max`)
+  and `facts`, what the record's maker recorded (a landmark application's
+  `pairs` and `mesh`; a script's `start`, `settings`, `engine_settings`,
+  `engine_version` and its `script`).
 
-| Path | Content |
-|---|---|
-| `coordinateTransformations/field/s0` | `fields` `section_grid` only. float16 `(2, rows, cols)`: `(dy, dx)` in mm on the fixed image grid. A section point `p = (row, col) * section_mm_per_px` corresponds to the placed atlas point `p + field[:, row, col]`. Stored as float16 (rounding under 0.25 µm on displacements below 0.5 mm; LangSlice reads it as float32) |
-| `coordinateTransformations/inverse_field/s0` | `fields` `section_grid` only. The same for the inverse, on the placed-atlas grid: placed point `q` corresponds to section point `q + inverse_field(q)`; absent when the record has none. Past the grid's edge, where it does not reach, pictures find a placed point's section point by inverting the forward field, so tissue the warp moves beyond the linear placement is drawn |
-| `coordinateTransformations/step_field/s0`, `.../step_inverse_field/s0` | `fields` `engine_grid` only. float32 `(2, rows, cols)`: the engine's own forward and inverse fields of this step, `(dy, dx)` in mm on its working grid (`engine.working_grid`), as it produced them |
-| `warped_labels/s0` | uint32 `(rows, cols)`: the leaf atlas ids under the composed warp |
-| `footprint/s0` | bool `(rows, cols)`: the section pixels the composed warp carries into the annotated atlas, less those it carries into the section's marked damage; the record's displacement and fold numbers and its flags are measured over it |
-| `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own mixture weights left out; absent otherwise |
-| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own mixture weights (P(match)) on the fixed image grid; absent when the engine estimated none |
-
-The record's fields (forward and inverse, `(rows, cols)` on the fixed image grid)
-are what `fields` says:
-
-| `fields` | Stored | The fields are |
-|---|---|---|
-| `engine_grid` | the engine's step on its working grid, float32 | that step resized bilinearly onto the fixed image grid (OpenCV `INTER_LINEAR`, pixel centres on pixel centres) and, with a `parent`, composed with the parent's fields (forward: `u(p) = w(p) + u_parent(p + w(p))`; inverse: `v(q) = v_parent(q) + v_w(q + v_parent(q))`, both sampled bilinearly), then rounded to float16 precision |
-| `landmark_mesh` | nothing: the mesh is `engine.native_parameters` (`source_xy`, `target_xy` in fixed image grid pixels, the four fixed corners first, and `simplices`) | the mesh's piecewise-affine map and its inverse on the same triangles at every fixed image grid pixel, composed with the parent's as above, then rounded to float16 precision |
-| `section_grid` | the fields themselves, float16 on the fixed image grid | read as stored: a map made elsewhere (a script's, whose fields are the whole map even with a `parent`), a restricted fit (`settings.structures`: its tapered step's inverse takes seconds to compute), and a fit whose working grid is the fixed image grid |
-
-LangSlice reads format 3 only; a record of another format is refused,
-naming its `record.json`.
-
-Each group is an OME-Zarr multiscale image of one level whose `s0` scale is
-the grid's millimetres per pixel (1 on the displacement axis, `type`
-`displacement`); a working-grid group's is a `sequence` of that `scale`
-and a `translation` to its first pixel's centre. The root group's
-`ome.scene` states the mapping with the OME-NGFF 0.6 coordinate
-transformations, so another program can read it without LangSlice:
-coordinate systems `section` and `placed_atlas` (`y`, `x` in millimetres)
-and `atlas` (`axis0`..`axis2` in micrometres, the atlas's own axis order,
-voxel `i`'s centre at `i * resolution`); when the stored fields are the
-whole deformation (`section_grid`, or `engine_grid` without a `parent`), a
-`bijection` `section` -> `placed_atlas` whose forward and inverse are the
-`displacements` of the two fields (the forward `displacements` alone when
-there is no inverse; a step to compose with its parent and a landmark
-mesh are not stated); a `sequence` `placed_atlas` -> `atlas` of a `scale`
-(mm to placed pixels), an `affine` (placed pixels to native atlas-plane
-pixels: the inverse of the record's `atlas_to_section`), an `affine` from the 2-D plane
-into the 3-D volume (`native_to_volume_index`) and a `scale` by the
-resolution; and an `identity` from each image group's `section` system to
-the scene's. The metadata is written from `record.json` and never read back.
+A record of format 3, saved by 0.3 (`warp.ome.zarr`, a Zarr v3 store with
+`coordinateTransformations/field/s0` and `inverse_field/s0` as `(2, rows,
+cols)` `(dy, dx)`, and `footprint/s0`), is read too: its fields as stored
+(`fields` `section_grid`), or its landmark mesh (`landmark_mesh`, the mesh in
+`engine.native_parameters`) rebuilt on the fixed image grid and composed with
+its `parent`'s. A record of any other format is refused, naming its
+`record.json`.
 
 ## Pictures
 
@@ -415,7 +384,7 @@ placement picture carries
 `labels.tif` (the atlas id under every pixel below the caption, no tissue
 rule), `borders.png` and a frame record in `view.json`: `picture_size`,
 `content_box`, `um_per_px`, the picture's `frame` (as in a recipe's
-`frames`), the `deformation` record drawn (relative to the job folder) and
+`frames`), the `deformation` drawn (its key, null for none) and
 `pixel_to_atlas_um`.
 In a script, a saved picture's `atlas_um()` (`job.pictures.saved(number).atlas_um()`) gives every pixel's atlas
 micrometres.
@@ -911,8 +880,8 @@ the last (a job saved by an earlier version may hold other ids; they are read
 as they are). Every pair has an `id`,
 `section_fraction_xy` (edge fractions of the original, unrotated, unflipped
 image) and `atlas_native_xy` (pixel centres in that section's native atlas
-plane). `plane` records atlas, plane, position and cutting angles; `stale`
-compares it with the section's current plane. The endpoint records `section`
+plane). `plane` records atlas, plane, position and cutting angles; a pair is
+stale when it differs from the section's current plane. The endpoint records `section`
 and `atlas` include `canonical_xy`, input `picture` number, input `pixel_xy`,
 its `registration_context` and the exact saved `geometry` used to resolve it.
 Appearance does not enter the correspondence's staleness test.
@@ -920,18 +889,17 @@ Appearance does not enter the correspondence's staleness test.
 `sections/<stem>/landmarks.json` is a readable derived copy, written with
 `registration.json`. It has `format_version: 1`,
 `section`, `next_id`, and `pairs`. Editing this file does not change the job.
-A landmark application records its revision in the section's deformation
-reference, with `landmark_pairs` (each applied pair id with a digest of its two
-endpoints) and `landmark_folds`
-(`area_fraction` and the pair ids of each folded triangle, empty when none); the saved `DeformableRecord` includes its source/target vertices
-and mesh connectivity in `engine.native_parameters`, and its full pair set
-in `provenance`; the mesh vertices of `native_parameters` are the four fixed
-corners, then the pairs (`pair_count`). A reference or record saved by an
-earlier version may also carry automatic holds (`landmark_holds`,
-`hold_count`, `automatic_holds_xy`, fold vertices named `~K`); they are read
-and ignored. `landmark_baseline_key` and `landmark_baseline_steps` in the
-section's deformation reference identify the registration before the current
-landmark method; its record's `parent` holds that baseline. Consecutive landmark
+A landmark application records, under its deformation's `landmark`, the
+pairs' `revision`, `pairs` (each applied pair id with a digest of its two
+endpoints) and `folds` (`area_fraction` and the pair ids of each folded
+triangle, empty when none); its record's `facts` hold the full pair set
+(`pairs`) and the `mesh` (`source_xy`, `target_xy` and `simplices`; the
+vertices are the four fixed corners, then the pairs). A 0.3 reference keeps
+these as `landmark_`-prefixed keys and may carry automatic holds
+(`landmark_holds`, `hold_count`, `automatic_holds_xy`, fold vertices named
+`~K`); they are read and the holds dropped. `baseline_key` and
+`baseline_steps` identify the registration before the current landmark
+method, whose record follows the landmark record in `records`. Consecutive landmark
 applications replace the landmark method on that baseline. Maps and exports
 consume the composed residual field through
 the same path as other applied deformations.
@@ -992,16 +960,12 @@ Nothing writes a section image file: `preprocessed` is computed from the
 working copy (see [section images](tools.md#section-images)). A folder made by
 an older version may hold one 8-bit gray PNG per section image, at the working
 copy's size in the image file's orientation, with its entry under the
-section's `images` in `section.json`: `source` (`{"opening": "plain"}`,
-`{"opening": "adaptive"}`, `{"recipe": {...}}` or `{"script": note}`), `file`,
-`digest` (8 hex digits of the pixels and their shape) and `made` (ISO time).
-Such an entry is read from its file wherever the section's image of that name
-is read, and kept as it is. A section's stored transform records the section
-images its fit read under `fit_images` when they were other than
-`preprocessed` alone (an engine's `section_image` and `extra_images`); a
-`langslice.register` fit records its method, version, runtime and settings
-(`settings`, the method as `repr` writes it) under its `fit` (a deformation: its
-step's `settings`).
+section's `images` in `section.json`: `source` (`{"made_by": "opening",
+"look": "plain"}` or `"adaptive"`, `{"made_by": "recipe", "recipe": {...}}` or
+`{"made_by": "script", "note": ...}`; 0.3 wrote `{"opening": ...}`,
+`{"recipe": {...}}` and `{"script": note}`), `file`, `digest` (8 hex digits of
+the pixels and their shape) and `made` (ISO time). Such an entry is read from
+its file wherever the section's image of that name is read, and kept as it is.
 
-A deformation record's `provenance` holds the `inputs` and
+A deformation record's `facts` hold the `inputs` and
 `estimated` blocks of the fit that made it.

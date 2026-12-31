@@ -15,11 +15,11 @@ import numpy as np
 
 from langslice.core.pictures.section_layers import Layer
 from langslice.core.refusal import FAILED_STATUSES, RefusedError
-from langslice.core.stack import record_store
+from langslice.core.stack.deformation import flag_words
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.part import Written
+from langslice.core.stack.stack import unknown_sections
 from langslice.job.caller import SCRIPT_CALLER
-from langslice.job.refusal import refused_row, unknown_sections
 from langslice.job.registration import Registration, Registrations, built_warps, is_stale
 from langslice.job.section import Reach, unorient_raster
 from langslice.job.stale import stale_refusal
@@ -320,7 +320,7 @@ class Writes:
             built = built_warps([registrations[at] for at in bent])
             for at, made in zip(bent, built, strict=True):
                 if isinstance(made, RefusedError):
-                    rows[at] = refused_row(registrations[at].id, made)
+                    rows[at] = _refused_row(registrations[at].id, made)
             ready = [
                 (at, made)
                 for at, made in zip(bent, built, strict=True)
@@ -374,6 +374,13 @@ class Writes:
         return next(held_ref for held_ref in record.layers if held_ref.id == ref["id"])
 
 
+def _refused_row(section_id: str, refusal: RefusedError) -> Written:
+    """A refused section's row: ``id``, ``status``, ``message`` and the facts."""
+    if "id" in refusal.facts:
+        return cast("Written", refusal.payload())
+    return cast("Written", refusal.payload(section_id=section_id))
+
+
 def _refused(row: Mapping[str, object]) -> bool:
     """Whether a reply row says its section was refused."""
     return row.get("status") in FAILED_STATUSES
@@ -381,9 +388,9 @@ def _refused(row: Mapping[str, object]) -> bool:
 
 def _warp_row(applied: WarpApplied) -> Written:
     if applied.refusal is not None:
-        return refused_row(applied.id, applied.refusal)
+        return _refused_row(applied.id, applied.refusal)
     row: Written = {"id": applied.id, "status": "ok"}
-    flagged = record_store.flag_words(applied.numbers or {})
+    flagged = "" if applied.numbers is None else flag_words(applied.numbers)
     if flagged:
         row["flagged"] = flagged
     return row

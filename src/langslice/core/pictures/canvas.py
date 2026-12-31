@@ -266,7 +266,7 @@ class PlacementLayers:
     *frame* is where the content's pixels are, *geometry* the canvas it was cut from, *lines* and
     *highlighted_lines* the atlas outlines drawn. *from_file* is how many content pixels one file
     pixel spans (a zoom read from the image file); *warp* the deformation drawn and *deformation*
-    its folder. *scale_bar* is where the bar is drawn (None when it does not fit); *caption* the
+    its key. *scale_bar* is where the bar is drawn (None when it does not fit); *caption* the
     words under the picture, at least *caption_width* wide.
     """
 
@@ -508,7 +508,7 @@ def canvas_layers(
     fill = _background_color(shown)
     pasted, padding = shown, (0, 0)
     if warp_record is not None:
-        from langslice.core.stack.record_fields import warp_padding, warp_section_image
+        from langslice.core.geometry.warp_fields import warp_padding, warp_section_image
 
         margin = warp_padding(warp_record, shown.size)
         pasted = warp_section_image(shown, warp_record, margin, fill)
@@ -744,7 +744,7 @@ def canvas_layers(
         layers,
         frame=replace(layers.frame, section=replace(view, warp_key=record.deformation.key or "")),
         warp=warp_record,
-        deformation=record.deformation.record,
+        deformation=record.deformation.key,
     )
 
 
@@ -776,7 +776,7 @@ def _file_detail(
     def detail(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
         try:
             if warp_record is not None:
-                from langslice.core.stack.record_fields import warp_source_points
+                from langslice.core.geometry.warp_fields import warp_source_points
 
                 x, y = warp_source_points(warp_record, size, x, y)
             turn = orientation_matrix(

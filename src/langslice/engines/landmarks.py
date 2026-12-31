@@ -6,7 +6,6 @@ import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -20,15 +19,15 @@ from langslice.core.geometry.triangulation import (
     PiecewiseAffine,
     visualign_mesh,
 )
-from langslice.core.jsonable import JsonObject, to_jsonable
+from langslice.core.geometry.warp_fields import mesh_fields, sample_field
+from langslice.core.jsonable import JsonObject, JsonValue, to_jsonable
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.refusal import RefusedError
 from langslice.core.stack import record_store
 from langslice.core.stack.deformable_record import DeformableRecord
-from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
+from langslice.core.stack.deformation import DeformationRef, FitSummary, LandmarkWarp, Step
 from langslice.core.stack.landmarks import Pair
-from langslice.core.stack.record_build import Fields, deformation_record
-from langslice.core.stack.record_fields import MeshStep, mesh_fields, sample_field
+from langslice.core.stack.record_build import deformation_record
 from langslice.job.changing.warps import damage_on_plane
 from langslice.job.landmarks import landmark_section
 
@@ -174,28 +173,25 @@ def _mesh(
 def _landmark_reference(
     job: Job,
     section: SectionRecord,
-    folder: Path,
     key: str,
     result: DeformableRecord,
-    numbers: dict[str, Any],
+    numbers: FitSummary,
     revision: str,
     pairs: Sequence[Pair],
-    folds: dict[str, Any],
-    baseline_key: str | None,
-    baseline_steps: tuple[JsonObject, ...],
-    composed: bool,
+    folds: dict[str, JsonValue],
+    baseline: tuple[str | None, tuple[Step, ...], tuple[str, ...]],
 ) -> DeformationRef:
-    """The deformation reference the section holds for a landmark application."""
-    step: JsonObject = {
-        "method": "landmark_triangulation",
-        "start": "current" if composed else "linear",
-        "landmark_revision": revision,
-        "landmark_count": len(pairs),
-    }
-    keys = {p.id: geometry.pair_key(p) for p in pairs}
+    """The deformation reference the section holds for a landmark application built on
+    *baseline* (the deformation's key, steps and records; None key on the linear placement)."""
+    baseline_key, baseline_steps, baseline_records = baseline
+    step = Step(
+        method="landmark_triangulation",
+        start="linear" if baseline_key is None else "current",
+        settings={"landmark_revision": revision, "landmark_count": len(pairs)},
+    )
     warp = LandmarkWarp(
         revision=revision,
-        pairs=keys,
+        pairs={p.id: geometry.pair_key(p) for p in pairs},
         folds=folds,
         baseline_key=baseline_key,
         baseline_steps=baseline_steps,
@@ -204,7 +200,7 @@ def _landmark_reference(
         key=key,
         linear_key=record_store.linear_key(job.state, section),
         steps=(*baseline_steps, step),
-        record=job.layout.relative(folder),
+        records=(record_store.folder_name(key), *baseline_records),
         summary=numbers,
         inverse_source=result.inverse_source,
         landmark=warp,
@@ -216,16 +212,37 @@ def _unchanged(record: SectionRecord, pairs: Sequence[Pair]) -> LandmarksApplied
     applied = record.deformation
     summary: JsonObject = {}
     if applied is not None and applied.summary is not None:
-        summary = applied.summary
+        summary = applied.summary.to_json()
     warp = geometry.landmark_warp(record)
-    folds = None if warp is None else to_jsonable(warp.folds)
     return LandmarksApplied(
         section=record.id,
         written=False,
         built_from=tuple(p.id for p in pairs),
         numbers=summary,
-        folds=folds,
+        folds=None if warp is None else warp.folds,
     )
+
+
+def _baseline(
+    job: Job, record: SectionRecord, current: DeformableRecord | None
+) -> tuple[DeformableRecord | None, tuple[str | None, tuple[Step, ...], tuple[str, ...]], bool]:
+    """``(the record a new landmark warp builds on, that one's key, steps and records,
+    whether the warp replaces a landmark warp)``: the section's deformation, or, when that is a
+    landmark warp itself, the deformation it was built on."""
+    held = record.deformation
+    if held is None or current is None:
+        return None, (None, (), ()), False
+    applied_warp = geometry.landmark_warp(record)
+    if applied_warp is None:
+        return current, (held.key, held.steps, held.records), False
+    key = applied_warp.baseline_key
+    below = None if key is None else job.deformations.get(record.id, key)
+    if key is not None and below is None:
+        raise RefusedError(
+            message=f"{record.id}: the deformation its landmark warp was built on is not saved; "
+            "write the section a new deformation first.",
+        )
+    return below, (key, applied_warp.baseline_steps, held.records[1:]), True
 
 
 def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> LandmarksApplied:
@@ -246,27 +263,15 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         frame = section_frame(job.state, workspace, record)
         try:
             current = job.deformations.current(job.state, record)
-        except ValueError:
-            logger.warning(
-                "Applied deformation of %s unreadable",
-                record.id,
-                exc_info=True,
-            )
+        except RefusedError:
+            logger.warning("Applied deformation of %s unreadable", record.id, exc_info=True)
             current = None
         if held is not None and current is None:
             raise RefusedError(
                 message="The current deformation cannot be read; write the section a new one "
                 "first.",
             )
-        replacing = current is not None and current.engine.get("name") == "landmark_triangulation"
-        previous = current.parent if replacing and current is not None else current
-        baseline_key: str | None = None
-        baseline_steps: tuple[JsonObject, ...] = ()
-        if replacing and applied_warp is not None:
-            baseline_key = applied_warp.baseline_key
-            baseline_steps = applied_warp.baseline_steps
-        elif held is not None:
-            baseline_key, baseline_steps = held.key, held.steps
+        previous, baseline, replacing = _baseline(job, record, current)
         size = frame.fixed_size
         source = (
             geometry.transform(
@@ -280,15 +285,13 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             frame.placement.plane_to_pixels(frame.spacing_mm), [p.atlas_native_xy for p in pairs]
         )
         if previous is not None:
-            assert previous.inverse_field_mm is not None
             target += sample_field(previous.inverse_field_mm, target) / previous.mm_per_px
         names = [p.id for p in pairs]
         mesh = _mesh(names, source, target, size)
         yy, xx = np.indices((size[1], size[0]), dtype=float)
         points = np.stack([xx, yy], -1)
         mm = frame.spacing_mm
-        step = MeshStep(mesh.source, mesh.target, mesh.simplices)
-        forward_mm, inverse_mm = mesh_fields(step, size, mm)
+        forward_mm, inverse_mm = mesh_fields(mesh, size, mm)
         folds = _folds(mesh, points, names)
         if not (np.isfinite(forward_mm).all() and np.isfinite(inverse_mm).all()):
             raise ValueError("The mesh does not cover the full section frame")
@@ -296,65 +299,51 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             workspace.atlas,
             frame.placement,
             mm,
-            Fields(
-                forward_mm=forward_mm,
-                inverse_mm=inverse_mm,
-                inverse_source="exact inverse on the same landmark triangles",
-                engine="landmark_triangulation",
-                engine_version=scipy.__version__,
-                native_parameters={
-                    "source_xy": mesh.source.tolist(),
-                    "target_xy": mesh.target.tolist(),
-                    "simplices": mesh.simplices.tolist(),
-                    "margin": 0.1,
-                    "pair_count": len(names),
-                },
-                runtime_s=time.monotonic() - started,
+            forward_mm,
+            inverse_mm,
+            method="landmark_triangulation",
+            inverse_source="exact inverse on the same landmark triangles",
+            facts=to_jsonable(
+                {
+                    "tool": "landmark_triangulation",
+                    "section_id": record.id,
+                    "engine_version": scipy.__version__,
+                    "runtime_s": time.monotonic() - started,
+                    "landmark_revision": revision,
+                    "landmark_baseline_key": baseline[0],
+                    "pairs": pair_forms,
+                    "mesh": {
+                        "source_xy": mesh.source.tolist(),
+                        "target_xy": mesh.target.tolist(),
+                        "simplices": mesh.simplices.tolist(),
+                    },
+                }
             ),
             previous=previous,
             landmark_warp=True,
             damage=damage_on_plane(job.state, workspace, record, frame),
         )
-        result.stored_step = step
     except (ValueError, OSError) as exc:
         raise RefusedError(message=str(exc)) from exc
     key = digest(
         {
             "landmarks": revision,
             "linear": record_store.linear_key(job.state, record),
-            "previous": baseline_key,
+            "previous": baseline[0],
         }
     )
-    result.provenance = {
-        "tool": "landmark_triangulation",
-        "section_id": record.id,
-        "landmark_revision": revision,
-        "landmark_baseline_key": baseline_key,
-        "pairs": pair_forms,
-    }
     job.deformations.put(key, result)
-    folder = job.deformations.save(record.id, key, result)
+    job.deformations.save(record.id, key, result)
     numbers = record_store.summary(result, current)
     reference = _landmark_reference(
-        job,
-        record,
-        folder,
-        key,
-        result,
-        numbers,
-        revision,
-        pairs,
-        folds,
-        baseline_key,
-        baseline_steps,
-        previous is not None,
+        job, record, key, result, numbers, revision, pairs, to_jsonable(folds), baseline
     )
     job.set_section(record.id, deformation=reference)
     return LandmarksApplied(
         section=record.id,
         written=True,
         built_from=tuple(p.id for p in pairs),
-        numbers=numbers,
+        numbers=numbers.to_json(),
         folds=folds,
         composed=previous is not None,
         replaced=replacing,

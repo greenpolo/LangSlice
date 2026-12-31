@@ -17,7 +17,7 @@ from langslice.core.pictures.frame import Frame, frames_of
 from langslice.core.pictures.grid import source_frame
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
-from langslice.job.refusal import named_section
+from langslice.core.stack.stack import named_section
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -436,7 +436,6 @@ def _pair(
         section=section_end,
         section_fraction_xy=section_end.canonical_xy,
         plane=geometry.plane_context(job.state, section),
-        stale=False,
     )
 
 

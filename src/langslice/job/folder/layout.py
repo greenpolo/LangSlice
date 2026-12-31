@@ -36,7 +36,6 @@ LAUNCHES_DIR = "launches"
 TRACE_DIR = "trace"
 ENV_DIR = "env"
 LAYERS_DIR = "layers"
-SPEND_FILE = "spend.json"
 DEFORMABLE_DIR = "deformable"
 SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
@@ -244,10 +243,6 @@ class JobLayout:
     @property
     def launches_dir(self) -> Path:
         return self.logs_dir / LAUNCHES_DIR
-
-    @property
-    def spend_file(self) -> Path:
-        return self.exports_dir / SPEND_FILE
 
     @property
     def trace_dir(self) -> Path:

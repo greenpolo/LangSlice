@@ -154,8 +154,7 @@ def _overlay(
 def _drawn_store(reach: Reach, warp: MappedWarp) -> Any:
     from langslice.core.stack.record_store import RecordStore
 
-    held = reach.run.job.deformations
-    store = RecordStore(root=held.root, folder_of=held.folder_of)
+    store = RecordStore(reach.run.job.deformations.folder_of)
     store.put(warp.key, warp.record)
     return store
 

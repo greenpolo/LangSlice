@@ -30,11 +30,10 @@ class Reply(dict[str, Any]):
 
 def library_reply(job: Job, reply: Any) -> Reply:
     """A tool's reply for a script: pictures out of it onto :attr:`Reply.pictures` (their lines of
-    text under ``media_texts``), status rows uniform, the rest JSON values; a picture that could
+    text under ``media_texts``), the rest JSON values; a picture that could
     not be saved is a line under ``warnings``.
     """
     from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-    from langslice.core.stack.status import with_uniform_rows
 
     body = dict(reply) if isinstance(reply, Mapping) else {"result": reply}
     media = body.pop(TOOL_MEDIA_PARTS_KEY, None)
@@ -42,8 +41,7 @@ def library_reply(job: Job, reply: Any) -> Reply:
     texts = [item for item in media if isinstance(item, str)]
     if texts:
         body["media_texts"] = texts
-    uniform = cast("Mapping[str, Json]", with_uniform_rows(body))
-    out: dict[str, Any] = {**to_jsonable(uniform)}
+    out: dict[str, Any] = {**to_jsonable(cast("Mapping[str, Json]", body))}
     listed = out.get("pictures")
     entries: list[Any] = listed if isinstance(listed, list) else []
     pictures = reply_pictures(job, entries, [item for item in media if not isinstance(item, str)])

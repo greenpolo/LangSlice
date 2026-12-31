@@ -1,4 +1,4 @@
-"""The laws of a job's state gate and files and the machine's GPU queue that
+"""The laws of a job's state lock and files and the machine's GPU queue that
 past fixes restored, on drawn schedules of threads.
 
 Each test starts its threads, lets them go one at a time in a drawn order
@@ -24,7 +24,6 @@ from hypothesis import strategies as st
 import langslice
 from langslice.core.refusal import RefusedError
 from langslice.job.folder.layout import JobLayout
-from langslice.job.gate import StateGate
 from langslice.job.stack_files import STACK_FILE, file_stamp, section_file
 from langslice.runtime import slots
 from langslice.verbs.handle import opened_behind
@@ -153,71 +152,62 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
         assert not together.broken
 
 
-writers = st.lists(st.tuples(st.integers(1, 3), st.booleans()), min_size=2, max_size=5)
-
-
 @SOME
-@given(writers)
-def test_the_gate_lets_one_writer_in(plans: list[tuple[int, bool]]) -> None:
-    """c9e86d07 and 1971c052: of the threads that write one job's state, one
-    is inside at a time, however deep it holds the gate and whether or not it
-    was reading first; while it is inside, a caller that will not wait is
-    told so at once."""
+@given(st.lists(st.integers(1, 3), min_size=2, max_size=5))
+def test_one_thread_writes_a_job_at_a_time(depths: list[int]) -> None:
+    """c9e86d07 and 1971c052: of the threads that write one job's state, one is inside its
+    write block at a time, however deep it holds it."""
     crowd = Crowd()
-    leave = [threading.Event() for _ in plans]
-    gate = StateGate()
+    with slab_job(positions=POSITIONS) as job:
+        inner = opened_behind(job).job
 
-    def write(who: int) -> None:
-        depth, reads_first = plans[who]
-        with ExitStack() as held:
-            if reads_first:
-                held.enter_context(gate.shared())
-            for _ in range(depth):
-                held.enter_context(gate.held())
-            assert gate.held_here()
-            crowd.enter(who)
-            leave[who].wait(WAIT_S)
-            crowd.leave(who)
-        assert not gate.held_here()
+        def write(who: int) -> None:
+            with ExitStack() as held:
+                for _ in range(depths[who]):
+                    held.enter_context(inner.writing())
+                crowd.enter(who)
+                time.sleep(QUICK_POLL_S)
+                crowd.leave(who)
 
-    threads = started([lambda who=who: write(who) for who in range(len(plans))])
-    for _ in plans:
-        assert crowd.settles_at(1)
-        with gate.alone_if_free() as alone:
-            assert alone is False
-        (goes,) = tuple(crowd.inside)
-        leave[goes].set()
-        assert finished(threads[goes])
+        threads = started([lambda who=who: write(who) for who in range(len(depths))])
+        assert all(finished(thread) for thread in threads)
     assert crowd.most == 1
-    with gate.alone_if_free() as alone:
-        assert alone is True
 
 
-@SOME
-@given(st.integers(min_value=2, max_value=6), st.integers(min_value=1, max_value=3))
-def test_reads_run_side_by_side_and_keep_a_writer_out(readers: int, depth: int) -> None:
-    """c9e86d07: the reads of one turn are inside together, however deep
-    each reads, a caller that will not wait cannot write beside them, and
-    the gate is free once the last has left."""
+@FEW
+@given(st.integers(min_value=2, max_value=6))
+def test_reads_run_side_by_side_beside_an_open_write(readers: int) -> None:
+    """c9e86d07: reads are inside together while another thread's write block is open, and
+    each sees the state as last published; the write is seen once its block ends."""
     together = threading.Barrier(readers + 1)
-    leave = threading.Event()
-    gate = StateGate()
+    leave, opened = threading.Event(), threading.Event()
+    seen: list[float] = []
+    with slab_job(positions=POSITIONS) as job:
+        inner = opened_behind(job).job
+        before = inner.state.slices[0].position_mm
 
-    def read() -> None:
-        with ExitStack() as held:
-            for _ in range(depth):
-                held.enter_context(gate.shared())
-            together.wait(WAIT_S)
-            leave.wait(WAIT_S)
+        def write() -> None:
+            with inner.writing():
+                inner.state.slices[0].position_mm = before + 0.5
+                inner.commit()
+                opened.set()
+                leave.wait(WAIT_S)
 
-    threads = started([read] * readers)
-    together.wait(WAIT_S)
-    with gate.alone_if_free() as alone:
-        assert alone is False
-    leave.set()
-    assert all(finished(thread) for thread in threads)
-    with gate.alone_if_free() as alone:
-        assert alone is True
+        def read() -> None:
+            with inner.reading():
+                together.wait(WAIT_S)
+                seen.append(inner.state.slices[0].position_mm)
+
+        writer = started([write])[0]
+        assert opened.wait(WAIT_S)
+        threads = started([read] * readers)
+        together.wait(WAIT_S)
+        assert all(finished(thread) for thread in threads)
+        assert seen == [before] * readers
+        leave.set()
+        assert finished(writer)
+        with inner.reading():
+            assert inner.state.slices[0].position_mm == before + 0.5
 
 
 def saved(job: Any) -> dict[str, bytes]:

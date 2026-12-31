@@ -26,9 +26,9 @@ from langslice.core.geometry.affine import (
 )
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.geometry.triangulation import PiecewiseAffine
+from langslice.core.geometry.warp_fields import compose_forward, compose_inverse
 from langslice.core.jsonable import to_jsonable
 from langslice.core.space import PLANES
-from langslice.core.stack.record_fields import compose_forward, compose_inverse
 from tests.allen_slab import AllenSlab
 
 ATLAS = AllenSlab()

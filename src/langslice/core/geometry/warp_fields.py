@@ -1,18 +1,15 @@
-"""A deformation record's fields: sampled, composed, rebuilt from the step a record stored, and
-read for drawing.
+"""A deformation's fields: sampled, composed and read for drawing.
 
-A field is ``(rows, cols, 2)`` ``(dx, dy)`` millimetres on the record's section grid (pixel
-``(x, y)`` at ``(x, y) * mm_per_px``). A record saves its fields whole or as the step that made
-them (``record.json``'s ``fields``): a landmark mesh (:class:`MeshStep`), or for records made
-before the engines worked on the section grid, an engine's step on its own working grid
-(:class:`EngineStep`), which is read, never made.
+A field is ``(rows, cols, 2)`` ``(dx, dy)`` millimetres on a section grid (pixel ``(x, y)`` at
+``(x, y) * mm_per_px``): the forward field carries a section point to the placed atlas, the
+inverse field a placed-atlas point back to the section.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import Protocol, cast
 
 import cv2
 import numpy as np
@@ -22,8 +19,19 @@ from scipy.spatial import KDTree
 
 from langslice.core.geometry.triangulation import PiecewiseAffine
 
-if TYPE_CHECKING:
-    from langslice.core.stack.deformable_record import DeformableRecord
+
+class Warp(Protocol):
+    """A deformation on a section grid: its two fields, their spacing and the grid's size."""
+
+    @property
+    def field_mm(self) -> np.ndarray: ...
+    @property
+    def inverse_field_mm(self) -> np.ndarray: ...
+    @property
+    def mm_per_px(self) -> float: ...
+    @property
+    def section_size(self) -> tuple[int, int]: ...
+
 
 _map_coordinates = cast("Callable[..., np.ndarray]", ndimage.map_coordinates)
 
@@ -54,60 +62,6 @@ REMAP_ROW = 1024
 32767 on a side."""
 
 
-@dataclass(frozen=True)
-class EngineStep:
-    """An engine's step as an older record stored it, on the engine's working grid.
-
-    The working grid of ``working_size`` covers exactly the section grid of ``section_size`` at
-    ``mm_per_px`` (per-axis spacing absorbs the rounding of the working size). ``field_mm`` is
-    section to placed atlas and ``inverse_field_mm`` placed atlas to section, ``(rows, cols, 2)``
-    float32 ``(dx, dy)`` millimetres on the working grid.
-    """
-
-    section_size: tuple[int, int]
-    mm_per_px: float
-    working_size: tuple[int, int]
-    field_mm: np.ndarray
-    inverse_field_mm: np.ndarray
-
-    @property
-    def spacing_mm(self) -> tuple[float, float]:
-        """The working grid's spacing per axis, ``(x, y)`` millimetres."""
-        return (
-            self.mm_per_px * self.section_size[0] / self.working_size[0],
-            self.mm_per_px * self.section_size[1] / self.working_size[1],
-        )
-
-    @property
-    def origin_mm(self) -> tuple[float, float]:
-        """Where working pixel ``(0, 0)``'s centre lies in the section's millimetres."""
-        sx, sy = self.spacing_mm
-        return (0.5 * sx - 0.5 * self.mm_per_px, 0.5 * sy - 0.5 * self.mm_per_px)
-
-    def on_section(self) -> tuple[np.ndarray, np.ndarray]:
-        """The step's forward and inverse fields on the section grid, bilinearly, float32."""
-        return _resized(self.field_mm, self.section_size), _resized(
-            self.inverse_field_mm, self.section_size
-        )
-
-
-@dataclass(frozen=True)
-class MeshStep:
-    """A landmark application's step: its triangle mesh, in section pixels.
-
-    ``source_xy`` holds the mesh's vertices on the section, ``(n, 2)`` pixel ``(x, y)``, the four
-    fixed corners first; ``target_xy`` where each goes on the placed atlas; ``simplices`` the
-    triangles, ``(m, 3)`` vertex indices, as its Delaunay triangulation made them.
-    """
-
-    source_xy: np.ndarray
-    target_xy: np.ndarray
-    simplices: np.ndarray
-
-
-StoredStep = EngineStep | MeshStep
-
-
 def _resized(field_mm: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """A field bilinearly resized to *size* ``(width, height)``, float32."""
     if tuple(field_mm.shape[1::-1]) == tuple(size):
@@ -126,18 +80,13 @@ def _resized(field_mm: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 
 
 def mesh_fields(
-    step: MeshStep, section_size: tuple[int, int], mm_per_px: float
+    mesh: PiecewiseAffine, section_size: tuple[int, int], mm_per_px: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """A landmark mesh's forward field (section to placed atlas; NaN outside the mesh) and
+    """A triangle mesh's forward field (section to placed atlas; NaN outside the mesh) and
     inverse at every section pixel centre, float64 millimetres."""
-    mesh = PiecewiseAffine(step.source_xy, step.target_xy)
-    if not np.array_equal(mesh.simplices, step.simplices):
-        mesh = PiecewiseAffine(step.source_xy, step.target_xy, step.simplices)
     xx, yy = _pixel_centres(section_size)
     points = np.stack([xx, yy], -1)
-    forward = mesh.map(points)
-    inverse = mesh.inverse(points)
-    return (forward - points) * mm_per_px, (inverse - points) * mm_per_px
+    return (mesh.map(points) - points) * mm_per_px, (mesh.inverse(points) - points) * mm_per_px
 
 
 def sample_field(field_mm: np.ndarray, coordinates_px: np.ndarray) -> np.ndarray:
@@ -178,29 +127,6 @@ def compose_inverse(
     return previous_inverse_mm + sample_field(step_inverse_mm, back)
 
 
-def rebuilt_fields(
-    step: StoredStep,
-    section_size: tuple[int, int],
-    mm_per_px: float,
-    previous: tuple[np.ndarray, np.ndarray] | None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """A saved record's forward and inverse fields rebuilt from its step, as its fit made them
-    (before rounding to storage precision); *previous* the stored fields of the record the step
-    was fitted on, None for a step on the linear placement."""
-    if isinstance(step, MeshStep):
-        forward_mm, inverse_mm = mesh_fields(step, section_size, mm_per_px)
-        step_mm = forward_mm.astype(np.float32)
-        step_inverse_mm = inverse_mm.astype(np.float32)
-    else:
-        step_mm, step_inverse_mm = step.on_section()
-    if previous is None:
-        return step_mm, step_inverse_mm
-    return (
-        compose_forward(step_mm, previous[0], mm_per_px),
-        compose_inverse(step_inverse_mm, previous[1], mm_per_px),
-    )
-
-
 def remap_field(
     field_mm: np.ndarray, map_x: np.ndarray, map_y: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -222,7 +148,7 @@ def remap_field(
 
 def warp_section_image(
     image: Image.Image,
-    record: DeformableRecord,
+    record: Warp,
     padding: tuple[int, int, int, int] = (0, 0, 0, 0),
     fill: tuple[int, int, int] = (0, 0, 0),
 ) -> Image.Image:
@@ -249,7 +175,7 @@ def warp_section_image(
 
 
 def warp_source_points(
-    record: DeformableRecord,
+    record: Warp,
     size: tuple[int, int],
     x: np.ndarray,
     y: np.ndarray,
@@ -271,7 +197,7 @@ def warp_source_points(
     return sx, sy
 
 
-def warp_padding(record: DeformableRecord, size: tuple[int, int]) -> tuple[int, int, int, int]:
+def warp_padding(record: Warp, size: tuple[int, int]) -> tuple[int, int, int, int]:
     """``(left, top, right, bottom)``: how many pixels past each edge of a render of *size* the
     record's warp carries section points."""
     forward = _resized(record.field_mm, size)
@@ -291,7 +217,7 @@ def warp_padding(record: DeformableRecord, size: tuple[int, int]) -> tuple[int, 
 
 
 def _sources_beyond(
-    record: DeformableRecord,
+    record: Warp,
     size: tuple[int, int],
     mm: float,
     qx: np.ndarray,
@@ -342,10 +268,8 @@ def _field_at(field_mm: np.ndarray, x: np.ndarray, y: np.ndarray) -> tuple[np.nd
     )
 
 
-def _inverse_pixels(record: DeformableRecord, size: tuple[int, int]) -> tuple[np.ndarray, float]:
+def _inverse_pixels(record: Warp, size: tuple[int, int]) -> tuple[np.ndarray, float]:
     """``(the inverse field resized to *size*, mm per pixel of that size)``."""
-    if record.inverse_field_mm is None:
-        raise ValueError("A record resampled for drawing has no inverse field")
     width, _height = size
     mm = record.mm_per_px * record.section_size[0] / float(width)
     return _resized(record.inverse_field_mm, size), mm

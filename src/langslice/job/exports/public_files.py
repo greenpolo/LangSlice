@@ -22,10 +22,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 import langslice
-from langslice.core.jsonable import to_jsonable
 from langslice.core.maps.section_maps import placement_problem, scale_problem, section_frame
 from langslice.core.maps.section_maps import section_maps as compute_maps
-from langslice.core.stack.record_store import applied
+from langslice.core.stack.record_store import applied, folder_name
 from langslice.job.exports.exporter import ExportGroup, Placed, Written
 from langslice.job.exports.quint import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.job.folder.layout import (
@@ -133,10 +132,12 @@ def digest(value: Any) -> str:
 
 def parameters(
     state: Stack,
+    layout: JobLayout,
     record: SectionRecord,
     atlas: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """The section's registration parameters in public units, as its ``section.json`` holds them."""
+    """The section's registration parameters in public units, as its ``section.json`` holds them;
+    a deformation names its record's folder relative to the job folder."""
     transform = record.transform
     held = applied(state, record)
     deformation: dict[str, Any] | None
@@ -145,9 +146,9 @@ def parameters(
     else:
         deformation = {
             "kind": "residual",
-            "record": held.record,
+            "record": layout.relative(layout.deformable_dir(record.id) / folder_name(held.key)),
             "key": held.key,
-            "steps": to_jsonable(held.steps),
+            "steps": [step.to_json() for step in held.steps],
             "inverse_source": held.inverse_source,
         }
     position = record.position_mm
@@ -203,7 +204,7 @@ def section_entry(
         "id": record.id,
         "order": int(record.index_corrected),
         "folder": layout.relative(folder),
-        "parameters": parameters(state, record, atlas),
+        "parameters": parameters(state, layout, record, atlas),
     }
     frame: SectionFrame | None = None
     problem = placement_problem(state, record)
@@ -302,7 +303,8 @@ def registration_document(
             else dict(zip(("pitch", "yaw"), state.stack_angles, strict=True))
         ),
         "image_folder": _image_folder(
-            layout, workspace.image_folder if workspace is not None else state.image_folder
+            layout,
+            workspace.image_folder if workspace is not None else str(layout.image_folder or ""),
         ),
         "submitted": bool(state.submitted),
         "sections": [

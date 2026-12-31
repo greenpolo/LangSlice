@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.sections.reading import RGB_CHANNEL_NAMES, page_count
-from langslice.core.stack.images import ImageRef
+from langslice.core.stack.images import ImageRef, ImageSource, OpeningSource
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
 from langslice.runtime.machine import memory_scaled
@@ -54,14 +54,14 @@ class FileColours:
 SectionLook = OneImage | Channels | FileColours
 PREPROCESSED_LOOK = OneImage()
 
-OPENING_SOURCE: dict[str, Any] = {"opening": "plain"}
+OPENING_SOURCE = OpeningSource(look="plain")
 """The ``source`` of the computed ``preprocessed`` image."""
 
 
-def opening_words(source: Mapping[str, Any]) -> str:
+def opening_words(source: OpeningSource) -> str:
     """What an opening image is, in the job statement's words; ``adaptive`` is what older job
     folders' opening images hold."""
-    if source.get("opening") == "adaptive":
+    if source.look == "adaptive":
         return "automatic channel weights by tissue coverage, CLAHE clip 4 on 8x8 tiles"
     return "the file as read, in gray, unenhanced"
 
@@ -218,7 +218,7 @@ class ImageView:
     array: np.ndarray
     digest: str | None
     file: str | None
-    source: dict[str, Any] | None
+    source: ImageSource | None
 
     def payload(self) -> dict[str, Any]:
         """``{name, kind, file, digest}``: a fit reply's ``inputs.section_image``."""
@@ -254,7 +254,7 @@ def read_image(ws: Workspace, section: SectionRecord, name: str) -> ImageView:
         array=array,
         digest=entry.digest,
         file=entry.file,
-        source=dict(entry.source),
+        source=entry.source,
     )
 
 

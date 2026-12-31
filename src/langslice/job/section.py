@@ -25,8 +25,8 @@ from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.cells import DENSITY
 from langslice.core.stack.section import SectionRecord
+from langslice.core.stack.stack import unknown_sections
 from langslice.job.caller import Call
-from langslice.job.refusal import unknown_sections
 
 if TYPE_CHECKING:
     from langslice.core.geometry.registration import RegistrationResult
@@ -59,12 +59,7 @@ class Records:
 
     def fresh(self) -> None:
         """A script's read first picks up what another writer saved."""
-        job = self._run.job
-        if job.gate.held_here():
-            job.sync()
-            return
-        with job.reading():
-            return
+        self._run.job.sync()
 
     def get(self, section: object) -> SectionRecord:
         """The section named *section* (extension optional); ``unknown_sections`` when none."""
@@ -93,16 +88,8 @@ def linear_frame(
     from langslice.core.stack.affine import StoredAffine
 
     update: dict[str, Any] = {"deformation": None}
-    held = record.transform
     if params is not None:
         update["transform"] = StoredAffine(params=tuple(float(v) for v in params))
-    elif held is not None and held.orientation is not None:
-        expected = {"flip": record.flip, "rotation_deg": record.rotation_deg}
-        if any(held.orientation.get(key, value) != value for key, value in expected.items()):
-            raise RefusedError(
-                f"{record.id}: the written affine has a different section orientation; "
-                "write the section's transform again",
-            )
     if position_mm is not None:
         update["position_mm"] = float(position_mm)
     if angles is not None:
@@ -470,7 +457,7 @@ class Section:
     def _placed(self) -> tuple[SectionFrame, Transform]:
         """The section's frame and its fixed image grid to native-plane transform, deformation
         included."""
-        from langslice.job.refusal import PUT_BACK
+        from langslice.core.stack.record_store import PUT_BACK
 
         frame = self._frame()
         run = self._at.run
@@ -507,7 +494,7 @@ class Section:
 
     def _inverse(self, to_native: Transform, registration: Registration | None) -> Transform:
         """*to_native*'s inverse: Refused for a registration's deformation."""
-        from langslice.job.refusal import PUT_BACK
+        from langslice.core.stack.record_store import PUT_BACK
 
         try:
             return to_native.inverse()
@@ -665,7 +652,7 @@ class Section:
 
         record = self._record()
         try:
-            picture, _identity = record_store.section_image(
+            picture = record_store.section_image(
                 self._at.run.workspace, record, str(name), self.fixed_size
             )
         except ValueError as exc:
@@ -773,9 +760,9 @@ class Section:
         of your own (recorded as method ``script``), as a registration for the
         section, not written: an affine as the in-plane transform, anything else as the
         deformation over the section's fixed image grid, held at *plane* when one is given
-        (:meth:`Registration.at`). Its record keeps the method, its version and runtime, and
-        *record* (what the caller wants kept of how it ran; ``register`` keeps the method's
-        settings). *digest* is the section's as the registration read it (now by default).
+        (:meth:`Registration.at`). A deformation's record keeps the method, its version and
+        runtime, and *record* (what the caller wants kept of how it ran). *digest* is the
+        section's as the registration read it (now by default).
         *taper* (fixed image grid weights in 0..1, :func:`langslice.job.masks.taper`) weighs the
         deformation the method added over its initial transform: 1 keeps it, 0 keeps the
         transform before it (refused for an affine result).
@@ -817,7 +804,6 @@ class Section:
                 digest=digest,
                 position_mm=None if own else here.position_mm,
                 angles=None if own else here.angles,
-                fit=kept,
             )
         width, height = self.fixed_size
         fit = Image.grid((height, width), np.diag([step, step, 1.0]))
@@ -840,7 +826,6 @@ class Section:
         matrix: Any,
         *,
         note: str = "",
-        images: Sequence[str] = (),
         digest: str | None = None,
         position_mm: float | None = None,
         angles: Sequence[float] | None = None,
@@ -853,8 +838,7 @@ class Section:
         *matrix* is the 2x3 (or 3x3) map from fixed image grid pixels (:meth:`image`) to native
         atlas pixels (``job.atlas.reslice(section.slice_plane, ...)``), the form registration
         engines return: the result is a refinement of the section's current placement exactly as
-        an Elastix fit is. *images* names the section images the method read, recorded with the
-        transform so a later step can tell what the placement was fitted on. *digest* is the
+        an Elastix fit is. *digest* is the
         section's :attr:`digest` read before the answer was computed; without it the
         registration takes the section as it stands now. Refused for a degenerate map.
         """
@@ -865,7 +849,6 @@ class Section:
             self._record(),
             matrix,
             note=note,
-            images=images,
             digest=digest,
             position_mm=position_mm,
             angles=angles,

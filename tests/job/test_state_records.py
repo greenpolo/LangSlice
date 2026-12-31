@@ -5,20 +5,26 @@ from typing import Any
 
 import pytest
 
-from langslice.core.stack.affine import Calibration, FitRegions, PhysicalAffine, StoredAffine
-from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
-from langslice.core.stack.images import ImageRef, LayerRef
+from langslice.core.stack.affine import Calibration, PhysicalAffine, StoredAffine
+from langslice.core.stack.deformation import (
+    DeformationRef,
+    FitSummary,
+    FoldsFlag,
+    LandmarkWarp,
+    Spread,
+    Step,
+)
+from langslice.core.stack.images import ImageRef, LayerRef, OpeningSource
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
-from langslice.job.stack_files import stack_from_json, stack_to_json
 
 END = {"picture": 1, "registration_context": {"plane": "coronal"}, "geometry": {"size": [4, 4]}}
 LAYER = {"name": "n", "kind": "points", "frame": "f", "file": "f", "tool": "t", "call": "c"}
 
 
 def endpoint() -> Endpoint:
-    return Endpoint(canonical_xy=(0.5, 2), pixel_xy=(10, 20.5), side_note="e", **END)
+    return Endpoint(canonical_xy=(0.5, 2), pixel_xy=(10, 20.5), **END)
 
 
 def full_section() -> SectionRecord:
@@ -29,15 +35,12 @@ def full_section() -> SectionRecord:
         section=endpoint(),
         section_fraction_xy=(0.25, 0.75),
         plane={"angles": [0, 0]},
-        stale=False,
-        pair_note=None,
     )
     warp = LandmarkWarp(
         revision="r", pairs={"L1": "k"}, folds={}, baseline_key=None, baseline_steps=()
     )
     return SectionRecord(
         id="a.tif",
-        index_original=0,
         index_corrected=0,
         flip=True,
         rotation_deg=90,
@@ -47,39 +50,37 @@ def full_section() -> SectionRecord:
         transform=StoredAffine(
             kind="elastix",
             params=(1, 0, 0.5, 0, 1.0, 0),
-            physical=PhysicalAffine(rotation_deg=0, scale_x=1.0, pivot=(0.5, 0.5), knob_note=1),
+            physical=PhysicalAffine(rotation_deg=0, scale_x=1.0, pivot=(0.5, 0.5)),
             calibration=Calibration(section_um_per_px=None, source="supplied"),
-            mirrored=False,
-            regions=FitRegions(include=("CTX",), exclude=()),
-            transform_note="t",
         ),
         deformation=DeformationRef(
             key="k",
             linear_key="l",
-            steps=({"method": "fireants_syn"},),
+            steps=(Step(method="fireants_syn", settings={"smoothness_um": 60.0}),),
+            records=("k",),
             landmark=warp,
-            summary={"folds": 0},
-            deformation_note=[1],
+            summary=FitSummary(
+                displacement_mm=Spread(max=0.5, median=0.1),
+                fold_fraction=0.01,
+                flags=(FoldsFlag(fold_fraction=0.01),),
+            ),
         ),
         landmarks=Landmarks(next_id=2, pairs=(pair,)),
         layers=[LayerRef(id="t/1", created="x", **LAYER)],
-        images={"i": ImageRef(source={"opening": "plain"}, file="f", digest="d", made="m")},
+        images={"i": ImageRef(source=OpeningSource(look="plain"), file="f", digest="d", made="m")},
         angles=(1.5, 2),
     )
 
 
-def test_every_part_survives_a_round_trip_with_its_unknown_keys() -> None:
-    plain = SectionRecord(id="b.tif", index_original=1, index_corrected=1, position_mm=6.5)
+def test_every_part_survives_a_round_trip() -> None:
+    plain = SectionRecord(id="b.tif", index_corrected=1, position_mm=6.5)
     stack = Stack(atlas="x", plane="coronal", slices=[full_section(), plain])
-    written = json.loads(json.dumps(stack_to_json(stack)))
-    assert stack_from_json(written) == stack
+    written = json.loads(json.dumps(stack.to_json()))
+    assert Stack.from_json(written) == stack
     row = written["slices"][0]
-    assert list(row["transform"])[-1] == "transform_note"
-    assert list(row["deformation"])[-1] == "deformation_note"
-    assert list(row["transform"]["physical"])[-1] == "knob_note"
-    assert list(row["landmarks"]["pairs"][0])[-1] == "pair_note"
-    assert list(row["landmarks"]["pairs"][0]["atlas"])[-1] == "side_note"
     assert isinstance(row["transform"]["params"][0], int)
+    assert row["deformation"]["summary"]["flags"] == [{"code": "FOLDS", "fold_fraction": 0.01}]
+    assert row["images"]["i"]["source"] == {"made_by": "opening", "look": "plain"}
 
 
 @pytest.mark.parametrize(
@@ -90,13 +91,27 @@ def test_every_part_survives_a_round_trip_with_its_unknown_keys() -> None:
         (("transform", "params"), [1, True]),
         (("transform", "physical", "pivot"), [0.5]),
         (("deformation", "key"), 3),
+        (("deformation", "summary", "flags"), [{"code": "FOLDS"}]),
     ],
 )
 def test_a_wrong_typed_value_names_its_key(path: tuple[str, ...], value: Any) -> None:
-    written = json.loads(json.dumps(stack_to_json(Stack(slices=[full_section()]))))
+    written = json.loads(json.dumps(Stack(slices=[full_section()]).to_json()))
     holder = written["slices"][0]
     for step in path[:-1]:
         holder = holder[step]
     holder[path[-1]] = value
     with pytest.raises(ValueError, match=path[-1]):
-        stack_from_json(written)
+        Stack.from_json(written)
+
+
+@pytest.mark.parametrize(
+    "path", [(), ("transform",), ("deformation",), ("landmarks", "pairs", 0, "atlas")]
+)
+def test_an_unknown_key_is_refused(path: tuple[str | int, ...]) -> None:
+    written = json.loads(json.dumps(Stack(slices=[full_section()]).to_json()))
+    holder: Any = written["slices"][0]
+    for step in path:
+        holder = holder[step]
+    holder["knob_note"] = 1
+    with pytest.raises(ValueError, match="knob_note"):
+        Stack.from_json(written)

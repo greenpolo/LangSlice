@@ -10,7 +10,6 @@ import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane, build_rotation_matrix, plane_axes
 from langslice.core.geometry.affine import (
-    AffineParts,
     decompose_affine,
     normalized_affine,
     orientation_matrix,
@@ -110,13 +109,6 @@ class RecoveredPlacement:
     out_of_plane_um: float
     in_plane_error_px: float
     render_size: tuple[int, int]
-
-    def in_plane(self) -> AffineParts:
-        """The six numbers read as rotation, scales, shear and whether they
-        mirror, on the render's pixel frame
-        (:func:`langslice.core.geometry.affine.decompose_affine`).
-        """
-        return decompose_affine(list(self.params), self.render_size)
 
     def physical(self) -> dict[str, Any]:
         """The six numbers as the affine parameters every stored transform carries

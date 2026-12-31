@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from langslice.core.refusal import RefusedError
+from langslice.core.stack.section import WRITTEN
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -63,7 +64,7 @@ def position_sections(
         value = min(high, max(low, requested))
         if value != requested:
             clamped.append((record.id, requested, value))
-        record.set_position(value)
+        record.position_mm, record.position_source = float(value), WRITTEN
         written.append((record.id, value))
     if angles is not None:
         job.state.set_angles((float(angles[0]), float(angles[1])))

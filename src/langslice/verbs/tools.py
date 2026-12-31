@@ -152,14 +152,11 @@ class Tools:
             return RefusedError(f"{type(error).__name__}: {error}").payload()
 
     def _holding(self, tool: Tool) -> contextlib.AbstractContextManager[object]:
-        """The job held as *tool* needs it: a long tool waits for writes in progress and then
-        holds nothing, since it enters a write block only when it applies."""
-        job = self.job
+        """The job held as *tool* needs it: a long tool holds nothing, since it enters a write
+        block only when it applies."""
         if tool.long:
-            with job.reading():
-                pass
             return contextlib.nullcontext()
-        return job.writing() if tool.writes else job.reading()
+        return self.job.writing() if tool.writes else self.job.reading()
 
     def _notify(self, event: dict[str, Any]) -> None:
         try:

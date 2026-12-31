@@ -13,7 +13,7 @@ import langslice
 from langslice.core.sections import images
 from langslice.core.sections.images import OneImage
 from langslice.core.sections.renders import look_token, render_slice
-from langslice.core.stack.images import ImageRef
+from langslice.core.stack.images import ImageRef, RecipeSource
 from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, slab_job
@@ -42,7 +42,7 @@ def test_a_folder_holding_made_images_opens_and_reads_them_only_as_files() -> No
         file.parent.mkdir(parents=True, exist_ok=True)
         Image.fromarray(255 - plane, mode="L").save(file)
         entry = ImageRef(
-            source={"recipe": CELL_RECIPE},
+            source=RecipeSource(recipe=CELL_RECIPE),
             file=inner.layout.relative(file),
             digest=images.digest_of(255 - plane),
             made="2026-01-01T00:00:00+00:00",

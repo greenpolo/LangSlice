@@ -55,6 +55,8 @@ from langslice.core.sections import images as images_
 from langslice.core.sections.channels import colour_words
 from langslice.core.sections.native import framed_window
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
+from langslice.core.stack import legacy
+from langslice.core.stack.images import OpeningSource, RecipeSource, ScriptSource
 from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.core.workspace import Workspace
@@ -69,7 +71,6 @@ RENDERER = "look"
 WARP_CHOICES: tuple[str, ...] = ("applied", "none")
 FROM_FILE = " from the image file"
 SECTION_FIELDS: tuple[str, ...] = (
-    "index_original",
     "index_corrected",
     "position_mm",
     "cutting_angles_deg",
@@ -94,7 +95,8 @@ def snapshot(state: Stack, ids: Sequence[str], *, view_angles: bool = False) -> 
         section = state.by_id(section_id)
         if section is not None:
             names = (*SECTION_FIELDS, "layers") if section.layers else SECTION_FIELDS
-            sections[section_id] = section.fields_json(names)
+            row = section.to_json()
+            sections[section_id] = {key: row[key] for key in names}
     data: dict[str, Any] = {"sections": sections}
     if view_angles:
         data["view_angles"] = list(state.view_angles)
@@ -150,7 +152,8 @@ def restored(state: Stack, held: dict[str, Any]) -> Stack:
     for index, section in enumerate(out.slices):
         fields = snapshots.get(section.id)
         if fields is not None:
-            out.slices[index] = section.with_fields({"layers": [], **fields})
+            row = legacy.section_row({**section.to_json(), "layers": [], **fields}, None)
+            out.slices[index] = SectionRecord.from_json(row)
     return out
 
 
@@ -159,13 +162,13 @@ def image_text(ws: Workspace, record: SectionRecord, name: str) -> str:
     if images_.kind_of(ws, record, name) == images_.RAW:
         return "raw channel, as the file holds it"
     entry = images_.entry_of(record, name)
-    source = None if entry is None else entry.source
-    held: dict[str, Any] = dict(source or images_.OPENING_SOURCE)
-    if "recipe" in held:
-        return "made from the channels by a stored recipe"
-    if "script" in held:
-        return f"made by a script: {held['script']}"
-    return images_.opening_words(held)
+    match images_.OPENING_SOURCE if entry is None else entry.source:
+        case RecipeSource():
+            return "made from the channels by a stored recipe"
+        case ScriptSource(note=note):
+            return f"made by a script: {note}"
+        case OpeningSource() as opening:
+            return images_.opening_words(opening)
 
 
 def image_words(
@@ -196,11 +199,11 @@ def _where(record: SectionRecord) -> str:
 
 def _records(state: Stack, ids: Sequence[str]) -> list[SectionRecord]:
     if not ids:
-        return sorted(state.slices, key=lambda record: record.index_original)
+        return list(state.slices)
     records = [state.by_id(str(name)) for name in ids]
     unknown = [str(name) for name, record in zip(ids, records, strict=True) if record is None]
     if unknown:
-        raise RefusedError(**unknown_sections(state, unknown))
+        raise unknown_sections(state, unknown)
     return [record for record in records if record is not None]
 
 

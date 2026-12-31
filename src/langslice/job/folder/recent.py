@@ -7,7 +7,7 @@ import logging
 import os
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import NotRequired, TypedDict
 
 from langslice.runtime.files import atomic_file
 
@@ -20,6 +20,16 @@ RECENT_PROJECTS_FILE = "recent_projects.jsonl"
 KEEP_BYTES = 256 * 1024
 KEEP_JOBS = 500
 _OFF = frozenset({"", "0", "off", "false", "no", "none"})
+
+
+class RecentEntry(TypedDict):
+    """One line of a list: the folder (absolute), when it was opened (ISO time) and, for a job,
+    its image folder and atlas."""
+
+    folder: str
+    at: str
+    image_folder: NotRequired[str | None]
+    atlas: NotRequired[str | None]
 
 
 def _list_file(env: str, name: str) -> Path | None:
@@ -48,7 +58,7 @@ def remember(
     path = recent_file()
     if path is None:
         return
-    record = {
+    record: RecentEntry = {
         "folder": os.path.abspath(os.fspath(folder)),
         "image_folder": (
             os.path.abspath(os.fspath(image_folder)) if image_folder is not None else None
@@ -64,14 +74,14 @@ def remember_project(folder: str | os.PathLike[str]) -> None:
     path = recent_projects_file()
     if path is None:
         return
-    record = {
+    record: RecentEntry = {
         "folder": os.path.abspath(os.fspath(folder)),
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     _append(path, record)
 
 
-def _append(path: Path, record: dict[str, Any]) -> None:
+def _append(path: Path, record: RecentEntry) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8", newline="\n") as handle:
@@ -82,7 +92,7 @@ def _append(path: Path, record: dict[str, Any]) -> None:
         logger.warning("Could not add %s to %s", record["folder"], path, exc_info=True)
 
 
-def read(path: Path | None = None) -> list[dict[str, Any]]:
+def read(path: Path | None = None) -> list[RecentEntry]:
     """The list's lines, oldest first; a line that does not parse is skipped."""
     path = path if path is not None else recent_file()
     if path is None:
@@ -91,20 +101,25 @@ def read(path: Path | None = None) -> list[dict[str, Any]]:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return []
-    out: list[dict[str, Any]] = []
+    out: list[RecentEntry] = []
     for line in text.splitlines():
         try:
             entry = json.loads(line)
         except ValueError:
             continue
         if isinstance(entry, dict) and isinstance(entry.get("folder"), str):
-            out.append(entry)
+            held = RecentEntry(folder=entry["folder"], at=str(entry.get("at", "")))
+            for key in ("image_folder", "atlas"):
+                value = entry.get(key)
+                if key in entry and (value is None or isinstance(value, str)):
+                    held[key] = value
+            out.append(held)
     return out
 
 
 def _compact(path: Path) -> None:
     """Rewrite *path* with the newest line of each of the newest :data:`KEEP_JOBS` folders."""
-    newest: dict[str, dict[str, Any]] = {}
+    newest: dict[str, RecentEntry] = {}
     for entry in read(path):
         newest.pop(entry["folder"], None)
         newest[entry["folder"]] = entry

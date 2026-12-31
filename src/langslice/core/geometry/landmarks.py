@@ -3,7 +3,7 @@ whether it still holds, and the registration a picture of the section is drawn u
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -12,6 +12,9 @@ from langslice.core.stack.landmarks import Pair
 from langslice.core.stack.record_store import linear_key
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
+
+if TYPE_CHECKING:
+    from langslice.core.stack.status import LandmarkCounts
 
 
 def transform(matrix: Any, points: Any) -> np.ndarray:
@@ -61,12 +64,12 @@ def landmark_warp(section: SectionRecord) -> LandmarkWarp | None:
     return section.deformation.landmark
 
 
-def landmark_counts(state: Stack, section: SectionRecord) -> dict[str, int]:
+def landmark_counts(state: Stack, section: SectionRecord) -> LandmarkCounts | None:
     """``{"total", "stale"}`` of the section's pairs (``stale``: placed against another atlas
-    plane than the section's now); empty when it has none."""
+    plane than the section's now); None when it has none."""
     pairs = section_pairs(section)
     if not pairs:
-        return {}
+        return None
     return {"total": len(pairs), "stale": sum(stale(state, section, pair) for pair in pairs)}
 
 

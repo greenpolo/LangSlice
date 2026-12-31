@@ -236,15 +236,9 @@ def spomialign(
                 raise RefusedError(error)
             case engine.LinearFit(pairs=pairs, matrix=matrix):
                 to_native = (pair.from_canvas @ engine.homogeneous(matrix) @ pair.to_canvas)[:2]
-                images = (
-                    (section_image,)
-                    if isinstance(section_image, str) and section_image in section.image_names
-                    else ()
-                )
                 return section.transform_from(
                     to_native,
                     note=f"SPOmiAlign {fit}, atlas {name}, {pairs} pairs",
-                    images=images,
                     digest=digest,
                 )
             case engine.WarpFit(pairs=pairs) as warp:

@@ -27,6 +27,7 @@ from langslice.core.space import Plane
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.section import WRITTEN
 from langslice.job.converting import converted_from
+from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.folder.recent import remember_project
 from langslice.job.settings.spec import (
     ALL_TASKS,
@@ -601,13 +602,16 @@ def nothing_registered(folder: str | os.PathLike[str], brain: str) -> bool:
     project's settings loses no work: by its state files, no section holds a written
     position, a deformation, or a transform other than the one its inputs supplied. A folder
     without a state holds none; one whose state does not read is taken to hold work."""
+    where = brain_folder(Path(folder).resolve(), brain)
     try:
-        state = stored_stack(brain_folder(Path(folder).resolve(), brain))
+        state = stored_stack(where)
+        held_job = read_job_file(JobLayout(where))
     except (OSError, ValueError):
         return False
     if state is None:
         return True
-    inputs = state.spec.get("inputs")
+    held_spec = (held_job or {}).get("spec")
+    inputs = held_spec.get("inputs") if isinstance(held_spec, dict) else None
     supplied = inputs.get("transforms") if isinstance(inputs, dict) else None
     given = cast("dict[str, Any]", supplied) if isinstance(supplied, dict) else {}
     for section in state.slices:

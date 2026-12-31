@@ -468,7 +468,7 @@ def _open_job(
         raise RenderError(str(exc)) from exc
     spec, layout, workspace = job.spec, job.layout, job.workspace
     assert workspace is not None
-    store = RecordStore(root=layout.sections_dir, folder_of=layout.deformable_dir)
+    store = RecordStore(layout.deformable_dir)
     try:
         _ = workspace.position_range, workspace.axis_ends, workspace.brain_scale
     except Exception as exc:
