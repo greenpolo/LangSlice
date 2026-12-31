@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import math
-import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -186,8 +185,6 @@ class SectionCells:
     ``rows`` ``(N,)`` each cell's row in its table (a mask's label)."""
 
     channel: CellChannel
-    section_id: str
-    files: tuple[str, ...]
     xy_px: np.ndarray
     rows: np.ndarray
 
@@ -205,13 +202,23 @@ def _tokens(name: str) -> list[str]:
     return [token for token in NAME_SEPARATORS.split(stem.lower()) if token]
 
 
+def _shared(first: list[str], second: list[str]) -> int:
+    """How many leading words *first* and *second* share."""
+    count = 0
+    for one, other in zip(first, second, strict=False):
+        if one != other:
+            break
+        count += 1
+    return count
+
+
 def match_files(files: Sequence[str], section_ids: Sequence[str]) -> dict[str, str]:
     """Each section's file of *files*: the one sharing the most leading words with it, and all
     but at most one of the section's own."""
     matched: dict[str, str] = {}
     for name in files:
         words = _tokens(name)
-        scores = {sid: len(os.path.commonprefix([words, _tokens(sid)])) for sid in section_ids}
+        scores = {sid: _shared(words, _tokens(sid)) for sid in section_ids}
         best = max(scores.values(), default=0)
         winners = [sid for sid, score in scores.items() if score == best]
         if best == 0 or len(winners) > 1 or best < max(1, len(_tokens(winners[0])) - 1):
@@ -304,6 +311,7 @@ def _to_file_px(
     channel: CellChannel,
     section_id: str,
     xy: np.ndarray,
+    *,
     units: Units,
     mask_width: int | None,
 ) -> np.ndarray:
@@ -385,16 +393,18 @@ def section_cells(
         labels = _read_mask(path)
         xy, ids = mask_centroids(labels)
         width = int(np.squeeze(labels).shape[1])
-        points = _to_file_px(ws, channel, section_id, xy, channel.units or "px", width)
-        return SectionCells(channel, section_id, (str(path),), points, ids)
+        points = _to_file_px(
+            ws, channel, section_id, xy, units=channel.units or "px", mask_width=width
+        )
+        return SectionCells(channel, points, ids)
     table = _table(ws, path)
     picked = _picked(channel, table, section_id)
     x, y, units = _columns(channel, list(table.columns))
     xy = np.stack([_column(table, x), _column(table, y)], -1).astype(np.float64).reshape(-1, 2)
     keep = np.all(np.isfinite(xy), axis=1) & (True if picked is None else picked)
     rows = np.asarray(table.index.to_numpy(), dtype=np.int64)[keep]
-    points = _to_file_px(ws, channel, section_id, xy[keep], units, None)
-    return SectionCells(channel, section_id, (str(path),), points, rows)
+    points = _to_file_px(ws, channel, section_id, xy[keep], units=units, mask_width=None)
+    return SectionCells(channel, points, rows)
 
 
 def cell_density(points: np.ndarray, grid: Image, sd: float) -> np.ndarray:
