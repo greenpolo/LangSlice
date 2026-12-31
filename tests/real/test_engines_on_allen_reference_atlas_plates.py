@@ -19,7 +19,7 @@ import pytest
 
 from langslice.core.atlas.planes import SlicePlane
 from tests.allen_plates import allen_job, allen_positions, error_um, plates
-from tests.registration_calls import elastix, fireants_affine
+from tests.registration_calls import elastix
 
 pytestmark = pytest.mark.slow
 
@@ -55,9 +55,8 @@ def medians(job: Any, registrations: Any) -> list[float]:
     return [error_um(job, plate, by_section[plate.name])["median_um"] for plate in PLATES]
 
 
-@pytest.mark.parametrize("engine", [elastix, fireants_affine])
-def test_an_affine_fit_from_allens_plane_lands_near_allens_alignment(job: Any, engine: Any) -> None:
-    found = medians(job, engine(list(job.sections)))
+def test_an_affine_fit_from_allens_plane_lands_near_allens_alignment(job: Any) -> None:
+    found = medians(job, elastix(list(job.sections)))
     assert max(found) < REACHED.worst_plate_um
     assert float(np.median(found)) < REACHED.middle_plate_um
 

@@ -13,9 +13,8 @@ import pytest
 
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.engines import ElastixAffineRegistration, FireantsAffineRegistration
+from langslice.engines import ElastixAffineRegistration
 from langslice.engines import elastix as elastix_engine
-from langslice.engines import fireants as fireants_engine
 
 
 class ScriptShift(AffineTransform):
@@ -41,18 +40,12 @@ def _images() -> tuple[Image, Image]:
     return Image.from_spacing(values, (0.05, 0.05)), Image.from_spacing(values, (0.05, 0.05))
 
 
-@pytest.mark.parametrize(
-    ("module", "method"),
-    [
-        (elastix_engine, ElastixAffineRegistration()),
-        (fireants_engine, FireantsAffineRegistration()),
-    ],
-)
 def test_a_transform_of_the_scripts_own_stays_out_of_the_task(
-    monkeypatch: pytest.MonkeyPatch, module: Any, method: Any
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(elastix_engine, "elastix_in_workers", lambda: True)
-    monkeypatch.setattr(module.executor, "run", _sent((np.eye(3), {}, 0.0, "test")))
+    monkeypatch.setattr(elastix_engine.executor, "run", _sent((np.eye(3), {}, 0.0, "test")))
+    method = ElastixAffineRegistration()
     fixed, moving = _images()
     initial = ScriptShift(np.array([[1.0, 0.0, 0.1], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]))
     with pytest.raises(pickle.PicklingError):

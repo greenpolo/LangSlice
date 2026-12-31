@@ -274,13 +274,6 @@ class Job:
         return self.layout.folder
 
     @property
-    def engine_log(self) -> str | None:
-        """Where the registration engines' own output goes while they fit
-        (``logs/engine.log``); None for a job that persists nothing.
-        """
-        return str(self.layout.logs_dir / "engine.log") if self.persist else None
-
-    @property
     def deformations(self) -> record_store.RecordStore:
         """Fitted records, saved in each section's folder (``sections/<name>/deformable/<key>``)."""
         if self._deformations is None:

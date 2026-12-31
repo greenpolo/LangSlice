@@ -14,7 +14,6 @@ and nothing about how well it did.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -22,7 +21,6 @@ import numpy as np
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.image import Image
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.channels import named
 from langslice.job.given_images import fixed_on_grid, moving_on_plane
 from langslice.job.section import Section
 
@@ -30,6 +28,15 @@ if TYPE_CHECKING:
     from langslice.job.atlas import Atlas
 
 NISSL = "nissl"
+
+
+def named(value: Any) -> Any:
+    """What a reply keeps of an argument: a name as it is, else its type or callable's name."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [named(item) for item in value]
+    return str(getattr(value, "__name__", type(value).__name__))
 
 
 def atlas_of(section: Section) -> Atlas:
@@ -115,19 +122,6 @@ def moving_to_fixed(section: Section) -> np.ndarray:
     """3x3: native atlas pixels to fixed image grid pixels under the section's linear placement (the
     inverse of ``section.fixed_to_moving``)."""
     return np.linalg.inv(np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]]))
-
-
-@dataclass(frozen=True)
-class ChannelScale:
-    """How a further section image (a cell density, a marker) is scaled beside the section image.
-
-    The section image is scaled by its own slide and tissue levels; a further image may be sparse,
-    so it is divided by its ``top_percentile`` inside the section's tissue outline instead, and an
-    image whose percentile is under ``min_level`` (nothing there) is refused.
-    """
-
-    top_percentile: float = 99.0
-    min_level: float = 1.0
 
 
 def point_pairs_refusal(section: Section, given: Any, third: str) -> RefusedError | None:

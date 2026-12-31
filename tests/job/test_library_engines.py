@@ -20,7 +20,7 @@ from langslice.job.masks import SectionMask
 from langslice.job.registration import Registration, Registrations
 from tests.allen_slab import plane_of
 from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
-from tests.registration_calls import elastix, fireants, fireants_affine
+from tests.registration_calls import elastix, fireants
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
@@ -76,21 +76,18 @@ def test_a_failed_section_keeps_the_rest_and_says_why() -> None:
 
 
 @pytest.mark.slow
-def test_each_section_can_take_its_own_mask() -> None:
+def test_a_sections_own_mask_moves_its_fit() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, list(POSITIONS))
+        fit_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fixed_size
         left = SectionMask.from_polygon(
             section, [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
         )
-        mine = {
-            r.id: r for r in elastix([section, job.section("s1.png")], fixed_mask={SECTION: left})
-        }
-        plain = {r.id: r for r in elastix([section, job.section("s1.png")])}
-        assert not np.allclose(mine[SECTION].matrix, plain[SECTION].matrix)
-        assert np.allclose(mine["s1.png"].matrix, plain["s1.png"].matrix)
-        assert job.write([mine[SECTION]]).ok
+        mine = elastix(section, fixed_mask=left)
+        plain = elastix(section)
+        assert not np.allclose(mine[0].matrix, plain[0].matrix)
+        assert job.write([mine[0]]).ok
 
 
 @pytest.mark.slow
@@ -107,33 +104,11 @@ def test_fireants_gives_a_deformation_that_lands_nearer_the_true_placement() -> 
 
 
 @pytest.mark.slow
-def test_fireants_greedy_lands_nearer_the_true_placement_and_an_unknown_metric_fails() -> None:
+def test_an_unknown_fireants_metric_fails() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
-        truth, inside = truth_and_tissue(job)
-        linear = affine_error(job, SECTION, truth, inside)
-        made = fireants(job.section(SECTION), greedy=True)
-        assert len(made) == 1 and not made.failed
-        assert mean_error_px(made[0].map, truth, inside[SECTION]) < 0.85 * linear
         refused = fireants(job.section(SECTION), metric="lddmm")
         assert not refused and refused.failed[0].refusal.code == RefusalCode.FIT_FAILED
-
-
-@pytest.mark.slow
-def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        section = job.section(SECTION)
-        before = section.affine
-        truth, inside = truth_and_tissue(job)
-        fitted = elastix(section)
-        made = fireants_affine(section)
-        assert len(made) == 1 and not made.failed
-        assert job.section(SECTION).affine == before
-        assert np.allclose(made[0].matrix[:, :2], fitted[0].matrix[:, :2], atol=0.02)
-        assert np.allclose(made[0].matrix[:, 2], fitted[0].matrix[:, 2], atol=1.0)
-        elastix_error = mean_error_px(fitted[0].map, truth, inside[SECTION])
-        assert mean_error_px(made[0].map, truth, inside[SECTION]) < elastix_error + 0.1
-        assert job.write(made).ok
 
 
 @pytest.mark.slow
@@ -256,7 +231,7 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
         assert result.rows[1]["error"] == "STALE_INPUT"
 
 
-def test_elastix_follows_a_sections_own_corresponding_points_given_per_section() -> None:
+def test_elastix_follows_a_sections_own_corresponding_points() -> None:
     """Four pairs whose atlas ends lie 150 micrometres along the plane from where the true
     placement puts them move a rigid Elastix fit that far; without them it stays put."""
     from langslice.engines import ElastixAffineRegistration
@@ -282,7 +257,7 @@ def test_elastix_follows_a_sections_own_corresponding_points_given_per_section()
                     moving_points=plane.index_to_physical(native + points),
                     points_weight=50.0,
                 )
-            made = engines.register(section, {SECTION: method}, preprocess=(stain(section),))
+            made = engines.register(section, method, preprocess=stain(section))
             assert not made.failed
             shift = (sample_pixels(made[0].map, grid_px) - native).mean(axis=0)
             assert np.allclose(shift, moved, atol=0.5)

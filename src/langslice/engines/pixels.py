@@ -1,5 +1,4 @@
-"""Pixel work the in-tree engines share: area averaging, the placed atlas outline, the slide's
-level and colour, and sampling an image at points.
+"""Pixel work the in-tree engines share: the slide's colour and sampling an image at points.
 
 SPOmiAlign reads a section on its fixed image grid (``section.image(name)``) and puts it, or
 the atlas, on a grid of its own.
@@ -15,11 +14,6 @@ from langslice.core.maps.section_maps import point_rows
 
 def border_pixels(image: np.ndarray) -> np.ndarray:
     return np.concatenate([image[0], image[-1], image[:, 0], image[:, -1]])
-
-
-def slide_level(grey: np.ndarray) -> float:
-    """The slide's brightness: the median of the image's border."""
-    return float(np.median(border_pixels(grey)))
 
 
 def slide_colour(stain: np.ndarray) -> tuple[float, ...]:

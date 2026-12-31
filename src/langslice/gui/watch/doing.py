@@ -20,8 +20,6 @@ ENGINE_TITLES = {
     "ElastixAffineRegistration": ("fit", "Fitting sections in plane with Elastix"),
     "ElastixBSplineRegistration": ("warp", "Warping sections with Elastix"),
     "FireantsSyNRegistration": ("warp", "Warping sections with FireANTs"),
-    "FireantsGreedyRegistration": ("warp", "Warping sections with FireANTs"),
-    "FireantsAffineRegistration": ("fit", "Fitting sections in plane with FireANTs"),
     "spomialign": ("fit", "Fitting sections with SPOmiAlign"),
     "deepslice": ("search", "Placing sections with DeepSlice"),
 }

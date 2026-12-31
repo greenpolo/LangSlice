@@ -202,7 +202,6 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         after = job.status()["rows"]
     assert registration.transform is not None and registration.at_position_mm == candidate
     assert registration.transform.fit is not None
-    assert registration.transform.fit["position_mm"] == candidate
     assert picture.image.width > 0
     assert before == after
 

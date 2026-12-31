@@ -52,9 +52,8 @@ Before every `register` call, LangSlice says on standard error what the call wil
 computer: the time of a fit and of the call, and the RAM and GPU memory a fit adds, from a short
 trial of the method on the first section or from earlier fits of the same method (its own settings
 first).
-It refuses a call estimated at more than an hour, or a fit that needs more RAM than is free,
-before any fit runs; to run it anyway, call it inside
-`with langslice.engines.allow_long_fits():`. `langslice.engines.estimate(sections, method, ...)`
+It warns of a call estimated at more than an hour, or a fit that needs more RAM than is free,
+on the same line, and runs it. `langslice.engines.estimate(sections, method, ...)`
 takes `register`'s arguments and returns the estimate without fitting. The table below is one
 machine's measurements.
 
@@ -74,7 +73,6 @@ How the columns were measured:
 |---|---|---|---|---|---|
 | Elastix affine | CPU only | 1.2 | 5.3 | 1 GB | none |
 | Elastix B-spline | CPU only | 5 | 6 | 2 GB | none |
-| FireANTs affine | 0.4, 0.6 GB | 2.4 | 2.8 | 2.4 GB | none |
 | FireANTs SyN | 2, 0.8 GB | 14 | 17 | 3 GB | none |
 | SPOmiAlign affine | 0.7, 5.8 GB | 30 | 50 | 10 GB on the CPU, 3.3 GB with a GPU | 1.6 GB of weights on first use |
 | SPOmiAlign warp | 2.3, 5.8 GB | 33 | 52 | 10 GB on the CPU, 3.6 GB with a GPU | the same weights |
@@ -139,7 +137,7 @@ Reading it:
   - The B-spline after it was as close as SPOmiAlign on intact sections and never folded.
   - It runs on the CPU and keeps working while the GPU is busy.
 
-## FireANTs (`FireantsAffineRegistration`, `FireantsSyNRegistration`, `FireantsGreedyRegistration`)
+## FireANTs (`FireantsSyNRegistration`)
 
 - **Method.** Diffeomorphic registration on the GPU: SyN, from ANTs (Avants et al. 2008),
   optimized with Adam-like adaptive steps across scales. It is local, like Elastix.
@@ -155,7 +153,6 @@ Reading it:
   - It folded little.
   - With a moving mask from the damage marks and a start on the tissue that is there, it was the
     best on single hemispheres.
-  - Its affine slipped where the start was far off.
 
 ## DeepSlice (`langslice.engines.deepslice`)
 

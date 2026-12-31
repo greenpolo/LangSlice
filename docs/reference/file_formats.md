@@ -38,7 +38,6 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         a script's script_start and script_end),
                         replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
-                        engine.log (what the registration engines printed while they fit),
                         library.patch (written at submit for an agent with its own copy of the
                         library, the one LANGSLICE_LIBRARY or library_copy.json names: the unified
                         diff of its core, job, engines and verbs against the release),
@@ -280,9 +279,8 @@ script gave them (`engine.native_parameters`, `engine.version`), the
 `provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
 `argv0`: the path of the running script); a deformation from
 `section.registration_from` (`langslice.register`) gives the method's name,
-version and runtime with the call's settings under `meta` and the step's
-`settings` (`fixed`, `moving`, `channels`, `preprocess`, `metric`, `weights`,
-`masks`, `position_mm`, `angles`), and the method's own numbers. A transform a script wrote has the `kind` `script`
+version and runtime under `meta` and as the step's `settings`, and the method's own
+numbers. A transform a script wrote has the `kind` `script`
 (and its `note`; from `section.registration_from`, under `fit` in `state.json`,
 the method's name, version, runtime and plain parameters (numbers, words and flat
 lists; not Elastix's parameter maps) and the call's settings).

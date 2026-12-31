@@ -24,9 +24,7 @@ const TOOLS: Record<string, Kind> = {
 const ENGINES: Record<string, [string, string]> = {
   ElastixAffineRegistration: ['Elastix', 'affine'],
   ElastixBSplineRegistration: ['Elastix', 'B-spline'],
-  FireantsAffineRegistration: ['FireANTs', 'affine'],
   FireantsSyNRegistration: ['FireANTs', 'SyN'],
-  FireantsGreedyRegistration: ['FireANTs', 'greedy'],
   spomialign: ['SPOmiAlign', 'fit'],
   deepslice: ['DeepSlice', 'placing'],
 };

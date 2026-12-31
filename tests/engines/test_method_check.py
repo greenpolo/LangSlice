@@ -20,9 +20,9 @@ FIRST = next(iter(POSITIONS))
     [
         ("elastix", "got 'elastix'"),
         (langslice.ElastixAffineRegistration, "ElastixAffineRegistration()"),
-        ({FIRST: 3}, "got 3"),
+        ({FIRST: langslice.ElastixAffineRegistration()}, "got dict"),
     ],
-    ids=["a name", "the class", "a dict entry"],
+    ids=["a name", "the class", "a dict"],
 )
 def test_a_method_without_register_is_refused_before_any_fit(method: Any, words: str) -> None:
     with slab_job() as job:

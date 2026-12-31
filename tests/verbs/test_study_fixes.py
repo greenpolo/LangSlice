@@ -89,7 +89,6 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
         assert [step["start"] for step in warp.steps] == ["linear"]
         settings = warp.steps[0]["settings"]
         assert settings["engine"] == "FireantsSyNRegistration"
-        assert "StainPreprocessing" in settings["preprocess"]
         assert job.section(SECTION).affine == linear
         made = elastix(job.section(SECTION))
         assert len(made) == 1 and not made.failed

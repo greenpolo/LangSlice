@@ -279,7 +279,7 @@ def test_the_model_facing_text_is_read() -> None:
         "job.atlas.no_such_plane",
         "job.no_such_write(id)",
         "langslice.register(sections, method, restrict_to=regions)",
-        "FireantsAffineRegistration(options=None)",
+        "FireantsSyNRegistration(parameters=None)",
     ],
 )
 def test_a_removed_name_is_caught(written: str) -> None:

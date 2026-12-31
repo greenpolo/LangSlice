@@ -11,8 +11,9 @@ import pytest
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.registration import FixedGrid, RegistrationInputs
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.engines import FireantsSyNRegistration, StainPreprocessing
+from langslice.engines import FireantsSyNRegistration
 from langslice.engines.fireants import _batched, _channel_loss, import_fireants
+from langslice.engines.stain import EdgeChannel, ResampleToSpacing
 from tests.allen_slab import (
     PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,
@@ -72,7 +73,7 @@ def test_mutual_information_sees_alignment_when_the_images_have_different_ranges
 
 
 def _prepared() -> RegistrationInputs:
-    """The slab section and atlas plane through the stain-fit preparation."""
+    """The slab section and atlas plane resampled to 40 um, with an edge channel."""
     atlas = AllenSlab()
     drawn, _ = render_section(atlas, SMOOTH_FIELD(), seed=0)
     planes = placement().on(atlas)
@@ -85,25 +86,22 @@ def _prepared() -> RegistrationInputs:
         @ AffineTransform(PIXELS_TO_PLANE)
         @ AffineTransform(np.diag([1.0 / step, 1.0 / step, 1.0]))
     )
-    return StainPreprocessing(spacing_um=40.0)(
-        RegistrationInputs(
-            fixed=Image.from_spacing(gray, (step, step)),
-            moving=Image(np.asarray(planes.sample("template")), on_um),
-            initial_transform=initial,
-            labels=Image(np.asarray(planes.sample("annotation")), on_um),
-        )
+    raw = RegistrationInputs(
+        fixed=Image.from_spacing(gray, (step, step)),
+        moving=Image(np.asarray(planes.sample("template")), on_um),
+        initial_transform=initial,
+        labels=Image(np.asarray(planes.sample("annotation")), on_um),
     )
+    return EdgeChannel()(ResampleToSpacing(40.0)(raw))
 
 
 def _fit_with_noise_outside_the_masks(seed: int) -> np.ndarray:
     inputs = _prepared()
-    fixed_mask = np.asarray(inputs.fixed_mask, dtype=bool)
-    moving_mask = np.asarray(inputs.moving_mask, dtype=bool)
-    rows, cols = fixed_mask.shape
+    rows, cols = inputs.fixed.shape[:2]
     left_out = np.zeros((rows, cols), dtype=bool)
     left_out[:, : cols // 4] = True
-    fixed_mask &= ~left_out
-    moving_mask &= ~left_out
+    fixed_mask = ~left_out
+    moving_mask = ~left_out
     fixed, moving = np.asarray(inputs.fixed.array), np.asarray(inputs.moving.array)
     noise = np.random.default_rng(seed).uniform(0.0, 1.0, (2, *fixed.shape)).astype(np.float32)
     method = FireantsSyNRegistration(iterations=(80, 50, 25), options={"loss_type": "mse"})

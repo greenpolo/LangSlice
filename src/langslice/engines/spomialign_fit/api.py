@@ -22,7 +22,6 @@ from langslice.engines.candidates import (
     section_mask,
     sections_of,
 )
-from langslice.engines.channels import named
 from langslice.engines.devices import AUTO, fits_on_gpu
 from langslice.engines.pixels import sample_pixels
 from langslice.engines.spomialign_fit import engine, matching
@@ -396,8 +395,8 @@ def spomialign(
     settings = {
         "fit": fit,
         "rigid": bool(rigid),
-        "section_image": named(section_image),
-        "atlas_image": named(atlas_image),
+        "section_image": blocks.named(section_image),
+        "atlas_image": blocks.named(atlas_image),
         "mask": NO_MASK if all(masks[section.id] is None for section in able) else SCRIPT_MASK,
         "smoothness_um": float(smoothness_um),
         "matches": int(matches),
