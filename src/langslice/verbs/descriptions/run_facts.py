@@ -19,7 +19,6 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.options import BORDERS
 from langslice.core.pictures.sizes import MIN_RESOLUTION
 from langslice.core.sections.cells import CellChannel
-from langslice.core.sections.images import OPENING_SOURCE, opening_words
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -107,9 +106,9 @@ CHANNELS_SHARED = "- Raw channels of every section's file: {names}."
 CHANNELS_PER_SECTION = "- Raw channels of each section's file: {names}."
 
 
-def section_images(opening: str) -> str:
-    """The fact on the section images, with *opening* saying how ``preprocessed`` was made."""
-    return f"- The default section image `preprocessed` was made when the job opened: {opening}."
+PREPROCESSED_FACT = (
+    "- The default section image `preprocessed` is the file as read, in gray, unenhanced."
+)
 
 
 def cell_facts(channels: Sequence[CellChannel]) -> list[str]:
@@ -261,7 +260,7 @@ def channel_facts(
     Parameters
     ----------
     spec
-        The job's settings, which say how ``preprocessed`` was made.
+        The job's settings (its cell channels).
     channels
         The raw channel names (:func:`section_channels`).
     atlas_channels
@@ -287,9 +286,7 @@ def channel_facts(
         facts.append(CHANNELS_PER_SECTION.format(names=names))
 
     settings = spec.image_settings()
-    opening = opening_words(OPENING_SOURCE)
-    if opening:
-        facts.append(section_images(opening))
+    facts.append(PREPROCESSED_FACT)
     facts += cell_facts(settings.cell_channels)
     images = [name for name in atlas_channels or () if name not in (BORDERS, NISSL)]
     if images:

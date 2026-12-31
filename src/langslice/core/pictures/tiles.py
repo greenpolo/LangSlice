@@ -25,10 +25,10 @@ from langslice.core.geometry.affine import pixel_center_map
 from langslice.core.sections.native import (
     ChannelLook,
     channel_look,
-    file_size,
     section_pixels,
     working_look,
 )
+from langslice.core.sections.reading import file_size
 
 if TYPE_CHECKING:
     from langslice.core.pictures.canvas import PlacementLayers

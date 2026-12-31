@@ -31,8 +31,8 @@ from langslice.core.sections.native import (
     window_planes,
     windowed,
 )
-from langslice.core.sections.native import file_size as header_size
 from langslice.core.sections.reading import IntensityRange, page_count, read_pages
+from langslice.core.sections.reading import file_size as header_size
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace

@@ -25,12 +25,25 @@ import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import cv2
 import numpy as np
 
 from langslice.runtime.files import scratch_folder
+
+Reader = Literal[
+    "bioio-czi",
+    "bioio-nd2",
+    "bioio-lif",
+    "bioio-ome-tiff",
+    "bioio-ome-zarr",
+    "tiffslide",
+    "bioio-bioformats",
+]
+BioioReader = Literal[
+    "bioio-czi", "bioio-nd2", "bioio-lif", "bioio-ome-tiff", "bioio-ome-zarr", "bioio-bioformats"
+]
 
 
 @dataclass(frozen=True)
@@ -39,7 +52,7 @@ class SlideFormat:
 
     name: str
     suffixes: tuple[str, ...]
-    reader: str
+    reader: Reader
 
 
 SLIDE_FORMATS: tuple[SlideFormat, ...] = (
@@ -124,23 +137,30 @@ def _reads_as_is(path: str | Path) -> bool:
         return False
 
 
+RGB_SCENE = ("rgb",)
+
+
 @dataclass(frozen=True)
 class Scene:
     """One section of a slide.
 
     ``index`` is the file's own scene or series number (QuPath's ``--series`` for a
     Bio-Formats file), ``size`` is ``(width, height)`` at full resolution, ``channels`` names
-    each plane (``("rgb",)`` with ``rgb`` True), ``pixel_size_um`` None when the file records
-    none.
+    each plane (:data:`RGB_SCENE` for a colour scene), ``pixel_size_um`` None when the file
+    records none.
     """
 
     index: int
     name: str
     size: tuple[int, int]
     channels: tuple[str, ...]
-    rgb: bool
     dtype: str
     pixel_size_um: float | None
+
+    @property
+    def rgb(self) -> bool:
+        """Whether the scene is one colour image."""
+        return self.channels == RGB_SCENE
 
 
 class SlideReader(Protocol):
@@ -193,19 +213,20 @@ def _open_with_java(open_image: Callable[[], Any]) -> Any:
         return open_image()
 
 
-def _bioio_reader(kind: str) -> Any:
-    if kind == "bioio-czi":
-        from bioio_czi import Reader
-    elif kind == "bioio-nd2":
-        from bioio_nd2 import Reader
-    elif kind == "bioio-lif":
-        from bioio_lif import Reader
-    elif kind == "bioio-ome-tiff":
-        from bioio_ome_tiff import Reader
-    elif kind == "bioio-ome-zarr":
-        from bioio_ome_zarr import Reader
-    else:
-        from bioio_bioformats import Reader
+def _bioio_reader(kind: BioioReader) -> Any:
+    match kind:
+        case "bioio-czi":
+            from bioio_czi import Reader
+        case "bioio-nd2":
+            from bioio_nd2 import Reader
+        case "bioio-lif":
+            from bioio_lif import Reader
+        case "bioio-ome-tiff":
+            from bioio_ome_tiff import Reader
+        case "bioio-ome-zarr":
+            from bioio_ome_zarr import Reader
+        case "bioio-bioformats":
+            from bioio_bioformats import Reader
     return Reader
 
 
@@ -216,7 +237,7 @@ class BioioSlide:
     ``bioio-czi`` hands the samples over in that order: they are turned to red, green, blue.
     """
 
-    def __init__(self, path: str | Path, kind: str) -> None:
+    def __init__(self, path: str | Path, kind: BioioReader) -> None:
         from bioio import BioImage
         from bioio_base.exceptions import UnsupportedFileFormatError
 
@@ -244,14 +265,13 @@ class BioioSlide:
                     index=index,
                     name=names[index] if index < len(names) and names[index] else str(scene_id),
                     size=(int(dims.X), int(dims.Y)),
-                    channels=channels[:planes] if not rgb else ("rgb",),
-                    rgb=rgb,
+                    channels=channels[:planes] if not rgb else RGB_SCENE,
                     dtype=str(self.image.dtype),
                     pixel_size_um=float(size_x) if size_x else None,
                 )
             )
 
-    def _ome_names(self, kind: str) -> list[str]:
+    def _ome_names(self, kind: BioioReader) -> list[str]:
         """An OME-TIFF's image names (its scene ids are only ``Image:<n>``)."""
         if kind != "bioio-ome-tiff":
             return []
@@ -300,8 +320,7 @@ class TiffSlide:
                 index=0,
                 name=Path(path).stem,
                 size=(int(width), int(height)),
-                channels=("rgb",),
-                rgb=True,
+                channels=RGB_SCENE,
                 dtype="uint8",
                 pixel_size_um=float(mpp) if mpp else None,
             )
@@ -328,14 +347,13 @@ class PlainImage:
         self.pages = read_pages(path)
         first = np.asarray(self.pages[0])
         rgb = len(self.pages) == 1 and first.ndim == 3
-        names = ("rgb",) if rgb else tuple(f"ch{index + 1}" for index in range(len(self.pages)))
+        names = RGB_SCENE if rgb else tuple(f"ch{index + 1}" for index in range(len(self.pages)))
         self.scenes = [
             Scene(
                 index=0,
                 name=Path(path).stem,
                 size=(int(first.shape[1]), int(first.shape[0])),
                 channels=names,
-                rgb=rgb,
                 dtype=str(first.dtype),
                 pixel_size_um=read_pixel_size_um(path),
             )
@@ -419,6 +437,30 @@ def _tiles(array: np.ndarray, tile: int) -> Iterator[np.ndarray]:
             yield array[top : top + tile, left : left + tile]
 
 
+def _tiff_options(
+    scene: Scene, planes: int, dtype: np.dtype, size_um: float | None, pyramid: Pyramid
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``(OME metadata, tifffile write options)`` of a converted scene."""
+    metadata: dict[str, Any] = {"axes": "YXS" if scene.rgb else "CYX", "Name": scene.name}
+    if size_um:
+        metadata.update(
+            PhysicalSizeX=size_um,
+            PhysicalSizeXUnit="µm",
+            PhysicalSizeY=size_um,
+            PhysicalSizeYUnit="µm",
+        )
+    if not scene.rgb:
+        names = list(scene.channels) or [f"ch{index + 1}" for index in range(planes)]
+        metadata["Channel"] = {"Name": names[:planes]}
+    codec: dict[str, Any] = (
+        {"compression": "jpeg", "compressionargs": {"level": pyramid.jpeg_quality}}
+        if scene.rgb and dtype == np.uint8
+        else {"compression": "zlib", "predictor": True}
+    )
+    tile = (pyramid.tile_px, pyramid.tile_px)
+    return metadata, {"tile": tile, "photometric": "rgb" if scene.rgb else "minisblack", **codec}
+
+
 def write_scene(
     reader: SlideReader,
     scene: Scene,
@@ -448,27 +490,7 @@ def write_scene(
     rows_per_strip = max(pyramid.tile_px, min(rows_per_strip, pyramid.max_strip_bytes // row_bytes))
     rows_per_strip -= rows_per_strip % pyramid.tile_px
     size_um = pixel_size_um if pixel_size_um is not None else scene.pixel_size_um
-    metadata: dict[str, Any] = {"axes": "YXS" if scene.rgb else "CYX", "Name": scene.name}
-    if size_um:
-        metadata.update(
-            PhysicalSizeX=size_um,
-            PhysicalSizeXUnit="µm",
-            PhysicalSizeY=size_um,
-            PhysicalSizeYUnit="µm",
-        )
-    if not scene.rgb:
-        names = list(scene.channels) or [f"ch{index + 1}" for index in range(planes)]
-        metadata["Channel"] = {"Name": names[:planes]}
-    codec: dict[str, Any] = (
-        {"compression": "jpeg", "compressionargs": {"level": pyramid.jpeg_quality}}
-        if scene.rgb and dtype == np.uint8
-        else {"compression": "zlib", "predictor": True}
-    )
-    options: dict[str, Any] = {
-        "tile": (pyramid.tile_px, pyramid.tile_px),
-        "photometric": "rgb" if scene.rgb else "minisblack",
-        **codec,
-    }
+    metadata, options = _tiff_options(scene, planes, dtype, size_um, pyramid)
     out.parent.mkdir(parents=True, exist_ok=True)
     target = out.with_name(f".{out.name}.part")
     try:
@@ -505,12 +527,12 @@ def write_scene(
                     metadata=metadata,
                     **options,
                 )
-                level = None if half is None else np.asarray(half)
-                for index in range(1, len(sizes)):
-                    assert level is not None
-                    tif.write(level[0] if scene.rgb else level, subfiletype=1, **options)
-                    if index + 1 < len(sizes):
-                        level = np.stack([_halved(np.asarray(plane)) for plane in level])
+                if half is not None:
+                    level = np.asarray(half)
+                    for index in range(1, len(sizes)):
+                        tif.write(level[0] if scene.rgb else level, subfiletype=1, **options)
+                        if index + 1 < len(sizes):
+                            level = np.stack([_halved(np.asarray(plane)) for plane in level])
             half = level = None
         target.replace(out)
     finally:

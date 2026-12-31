@@ -10,12 +10,8 @@ from PIL import Image
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.geometry.calibration import calibrate
 from langslice.core.pictures.atlas_plane import atlas_section
-from langslice.core.sections.images import SectionLook
-from langslice.core.sections.renders import (
-    PREVIEW_LONG_EDGE,
-    render_cache_key,
-    render_slice,
-)
+from langslice.core.sections.images import PREPROCESSED_LOOK, SectionLook
+from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_scale, render_slice
 from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -45,19 +41,11 @@ def section_um_per_px(
 
 
 def framed_um_per_px(
-    ws: Workspace,
-    record: SectionRecord,
-    working_um: float,
-    *,
-    long_edge: int,
-    look: SectionLook = None,
+    ws: Workspace, record: SectionRecord, working_um: float, *, long_edge: int
 ) -> float:
     """Micrometres per pixel of the render at *long_edge* given the working *working_um*."""
-    render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
-    render_slice(ws, record, long_edge=long_edge, look=look)
-    working = ws.render_scale[render_cache_key(ws, record, long_edge=PREVIEW_LONG_EDGE)]
-    shown = ws.render_scale[render_cache_key(ws, record, long_edge=long_edge, look=look)]
-    return float(working_um) * shown / working
+    working = render_scale(ws, record.id, PREVIEW_LONG_EDGE)
+    return float(working_um) * render_scale(ws, record.id, long_edge) / working
 
 
 def section_extent_um(ws: Workspace, record: SectionRecord, working_um: float) -> float:
@@ -80,9 +68,8 @@ def atlas_extent_um(
 
 def finest_um_per_px(ws: Workspace, record: SectionRecord, working_um: float) -> float:
     """Micrometres per pixel of the section's working copy: no picture draws the section finer."""
-    render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     _size, file_px_per_px = ws.working_size(record.id)
-    working = ws.render_scale[render_cache_key(ws, record, long_edge=PREVIEW_LONG_EDGE)]
+    working = render_scale(ws, record.id, PREVIEW_LONG_EDGE)
     return float(working_um) * float(file_px_per_px) / working
 
 
@@ -120,11 +107,11 @@ def section_at(
     *,
     working_um: float,
     long_edge: int,
-    look: SectionLook = None,
+    look: SectionLook = PREPROCESSED_LOOK,
 ) -> Image.Image:
     """The whole section picture at exactly *um_per_px*, resized from the render at *long_edge*."""
     picture = render_slice(ws, record, long_edge=int(long_edge), look=look)
-    have = framed_um_per_px(ws, record, working_um, long_edge=int(long_edge), look=look)
+    have = framed_um_per_px(ws, record, working_um, long_edge=int(long_edge))
     return resized(picture, have / float(um_per_px))
 
 

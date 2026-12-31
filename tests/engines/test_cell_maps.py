@@ -65,12 +65,14 @@ def test_the_shape_of_inputs_cells_is_checked_where_it_enters() -> None:
         cell_channels([{"channel": "TH"}])
     with pytest.raises(ValueError, match="twice"):
         cell_channels([{"channel": "a", "folder": "x"}, {"channel": "a", "folder": "y"}])
-    with pytest.raises(ValueError, match="unknown key"):
+    with pytest.raises(ValueError, match="colour: Extra inputs are not permitted"):
         cell_channels([{"channel": "a", "folder": "x", "colour": "red"}])
     with pytest.raises(ValueError, match="letters, digits"):
         cell_channels([{"channel": "a b", "folder": "x"}])
     with pytest.raises(ValueError, match="matrix"):
         cell_channels([{"channel": "a", "folder": "x", "transform": [[1, 2]]}])
+    with pytest.raises(ValueError, match="section_column: Extra inputs"):
+        cell_channels([{"channel": "a", "folder": "x", "section_column": "slide"}])
 
 
 def test_cell_files_are_matched_to_sections_by_their_leading_words() -> None:
@@ -97,10 +99,10 @@ def test_a_label_mask_gives_one_cell_per_label_at_its_centroid() -> None:
 
 
 def test_a_density_image_is_brightest_where_the_cells_are() -> None:
-    from langslice.core.sections.cells import CellChannel, SectionCells
+    from langslice.core.sections.cells import FolderCells, SectionCells
 
     xy = np.array([[50.0, 40.0]] * 5 + [[150.0, 120.0]])
-    cells = SectionCells(CellChannel("n", folder="x"), "s", (), xy, np.arange(6))
+    cells = SectionCells(FolderCells(channel="n", folder="x"), "s", (), xy, np.arange(6))
     plane = density_plane(cells, (100, 80), 2.0, 1.0, kernel_um=20.0)
     assert plane.shape == (80, 100)
     assert plane[20, 25] == plane.max()

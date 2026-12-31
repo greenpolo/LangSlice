@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -35,18 +35,26 @@ TISSUE_WHITE_PERCENTILE = 95.0
 AUTO_SAMPLES = 1_000_000
 
 
-def channel_colors(names: Any) -> list[tuple[str, str, tuple[int, int, int]]]:
-    """``(name, colour word, rgb)`` per channel of an overlay, in order."""
-    out: list[tuple[str, str, tuple[int, int, int]]] = []
-    taken = {str(name).lower() for name in names if str(name).lower() in NAMED_COLORS}
+class ChannelColour(NamedTuple):
+    """One channel of an overlay: its name, its colour in words and as RGB."""
+
+    name: str
+    word: str
+    rgb: tuple[int, int, int]
+
+
+def channel_colors(names: Sequence[str]) -> list[ChannelColour]:
+    """The colour of each channel of an overlay, in order."""
+    taken = {name.lower() for name in names if name.lower() in NAMED_COLORS}
     palette = [entry for entry in OVERLAY_PALETTE if entry[0] not in taken]
+    out: list[ChannelColour] = []
     for name in names:
-        key = str(name).lower()
+        key = name.lower()
         if key in NAMED_COLORS:
-            out.append((str(name), key, NAMED_COLORS[key]))
+            out.append(ChannelColour(name, key, NAMED_COLORS[key]))
         else:
             word, rgb = palette.pop(0) if palette else ("white", (255, 255, 255))
-            out.append((str(name), word, rgb))
+            out.append(ChannelColour(name, word, rgb))
     return out
 
 
@@ -54,7 +62,7 @@ def colour_words(names: Sequence[str]) -> str:
     """The channels of an overlay in words: ``red + green + blue`` or ``DAPI cyan + GFP green``."""
     return " + ".join(
         name if name.lower() == word else f"{name} {word}"
-        for name, word, _rgb in channel_colors(list(names))
+        for name, word, _rgb in channel_colors(names)
     )
 
 

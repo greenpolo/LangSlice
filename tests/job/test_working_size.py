@@ -16,7 +16,6 @@ from PIL import Image
 import langslice
 from langslice.core import workspace as workspace_module
 from langslice.core.sections.reading import read_working_image, working_size
-from langslice.core.workspace import Workspace
 from langslice.verbs.handle import opened_behind
 from tests.slab_job import POSITIONS, slab_job
 
@@ -84,6 +83,16 @@ def test_a_drafted_jpeg_and_a_downsampled_file_have_the_size_their_headers_give(
     assert (image.size, factor) == ((1000, 750), 4.0)
 
 
+def test_a_pyramid_is_read_at_its_working_level_and_a_file_that_is_no_image_has_no_size(
+    tmp_path: Path,
+) -> None:
+    pyramid(tmp_path / "scan.tif")
+    assert working_size(tmp_path / "scan.tif") == ((2048, 1024), 4.0)
+    (tmp_path / "notes.png").write_text("not an image", encoding="utf-8")
+    assert working_size(tmp_path / "notes.png") is None
+    assert working_size(tmp_path / "missing.png") is None
+
+
 def test_pictures_and_section_images_are_made_without_reading_the_working_copy() -> None:
     names = list(POSITIONS)
 
@@ -99,7 +108,7 @@ def test_pictures_and_section_images_are_made_without_reading_the_working_copy()
         return [*pictures, *images, *rasters]
 
     with slab_job(positions=POSITIONS) as job:
-        with mock.patch.object(Workspace, "working_source", side_effect=AssertionError):
+        with mock.patch.object(workspace_module, "read_working_image", side_effect=AssertionError):
             unread = drawn(job)
     with slab_job(positions=POSITIONS) as job:
         read = drawn(job)
@@ -111,9 +120,8 @@ def test_the_workspace_gives_the_size_of_the_copy_it_reads() -> None:
     with slab_job(positions=POSITIONS) as job:
         workspace = opened_behind(job).job.workspace
         for name in POSITIONS:
-            sized = workspace.working_size(name)
-            copy, factor = workspace.working_source(name)
-            assert sized == (copy.size, factor)
+            copy, factor = read_working_image(workspace.image_path(name))
+            assert workspace.working_size(name) == (copy.size, factor)
 
 
 def test_a_file_whose_header_does_not_say_is_read_for_its_size() -> None:
@@ -122,6 +130,4 @@ def test_a_file_whose_header_does_not_say_is_read_for_its_size() -> None:
         known = opened_behind(job).job.workspace.working_size(name)
         with mock.patch.object(workspace_module, "working_size", return_value=None):
             workspace = opened_behind(langslice.open_job(job.folder)).job.workspace
-            assert name not in workspace.source_cache
             assert workspace.working_size(name) == known
-            assert name in workspace.source_cache

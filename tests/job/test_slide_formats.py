@@ -184,7 +184,7 @@ def test_label_and_overview_scenes_are_not_sections() -> None:
     from langslice.core.sections.slides import Scene
 
     def scene(index: int, name: str) -> Scene:
-        return Scene(index, name, (10, 10), ("",), False, "uint8", None)
+        return Scene(index, name, (10, 10), ("",), "uint8", None)
 
     scenes = [scene(0, "label"), scene(1, "overview"), scene(2, "10x_01"), scene(3, "macro image")]
     assert [item.name for item in section_scenes(scenes)] == ["10x_01"]
@@ -252,8 +252,8 @@ def test_a_slide_that_cannot_be_read_is_left_out_with_its_reason(tmp_path: Path)
     write_ome_slide(good, [(60, 70), (60, 70)], ["x", "y"])
     found = section_images([str(broken), str(good)], tmp_path / "out")
     assert len(found.images) == 2
-    assert [item["name"] for item in found.skipped] == [str(broken)]
-    assert found.skipped[0]["reason"]
+    assert [item.name for item in found.skipped] == [str(broken)]
+    assert found.skipped[0].reason
 
 
 def test_every_door_s_job_of_a_slide_folder_lists_the_converted_sections(tmp_path: Path) -> None:

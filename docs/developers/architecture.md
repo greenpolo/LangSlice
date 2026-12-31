@@ -48,17 +48,17 @@ model's validation. The job hands the core only the settings it reads, as
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
 host's pixel sizes and channel names, the picture level).
 
-The workspace reads a section's working copy (`Workspace.working_source`) to
-make the section's opening `preprocessed` image. Whatever else needs the
-working copy's size, or the file pixels one of its pixels spans, asks
+The workspace reads a section's working copy as its raw channel planes
+(`Workspace.section_channels`); `preprocessed` is computed from them. Whatever
+needs the working copy's size, or the file pixels one of its pixels spans, asks
 `Workspace.working_size`, which reads them from the image file's header and
 decodes nothing.
 
-A workspace keeps in memory the working copies it read last and the channel
-planes it read last (`source_cache`, `channel_cache`), each within a sixteenth
-of the memory free when one is added (`KeptImages`; 16 GB when the system does
-not say how much is free). The one read last is always kept, and a
-section dropped is read from its file again. The window keeps eight of each.
+A workspace keeps in memory the channel planes it read last
+(`channel_cache`), within a sixteenth of the memory free when one is added
+(`KeptImages`; 16 GB when the system does not say how much is free). The one
+read last is always kept, and a section dropped is read from its file again.
+The window keeps eight.
 
 `verbs/tools.py` lists the tools (`TOOLS`), what each writes, the ones MCP
 serves (`SERVED`: the three that read) and the one wrapper every call goes

@@ -289,7 +289,14 @@ class Section:
         """
         from langslice.core.maps.section_maps import render_sizes
         from langslice.core.pictures.sizes import picture_edge
-        from langslice.core.sections.images import kind_of
+        from langslice.core.sections.images import (
+            PREPROCESSED_LOOK,
+            Channels,
+            FileColours,
+            OneImage,
+            SectionLook,
+            kind_of,
+        )
         from langslice.core.sections.native import unorient
         from langslice.core.sections.renders import render_slice
 
@@ -334,21 +341,21 @@ class Section:
                 f"{record.id} has no section image "
                 f"{', '.join(map(repr, unknown))}; its images: {', '.join(known)}",
             )
-        look: Any = None
+        look: SectionLook = PREPROCESSED_LOOK
         if raw:
             if len(names) > 1 or (names and kind_of(workspace, record, names[0]) != "raw"):
                 raise RefusedError(
                     "raw takes no image (the file as it is) or one raw channel name",
                 )
-            look = {"image": names[0]} if names else {"file": True}
+            look = OneImage(names[0]) if names else FileColours()
         elif len(names) == 1:
-            look = {"image": names[0]}
+            look = OneImage(names[0])
         elif names:
             if any(kind_of(workspace, record, name) != "raw" for name in names):
                 raise RefusedError(
                     "several images are drawn together only when all are raw channels",
                 )
-            look = {"overlay": names}
+            look = Channels(tuple(names))
         try:
             rendered = render_slice(workspace, record, long_edge=edge, look=look)
         except ValueError as exc:

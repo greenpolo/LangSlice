@@ -96,7 +96,7 @@ def section_image(
             f"{record.id} has no section image {name!r}; its images: "
             f"{', '.join(images.image_names(ctx, record))}"
         )
-    image = render_slice(ctx, record, long_edge=FIT_LONG_EDGE, look={"image": name})
+    image = render_slice(ctx, record, long_edge=FIT_LONG_EDGE, look=images.OneImage(name))
     wanted = (int(size[0]), int(size[1]))
     if image.size != wanted:
         image = image.resize(wanted, Image.Resampling.BILINEAR)
