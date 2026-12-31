@@ -26,9 +26,8 @@ def shown_transposed(plane: Plane) -> bool:
 
 def as_plane(text: str) -> Plane:
     """Return *text* as a cutting plane; ``ValueError`` names the three when it is none."""
-    for plane in PLANES:
-        if text == plane:
-            return plane
+    if text in PLANES:
+        return text
     raise ValueError(f"Unsupported plane {text!r}; expected one of {PLANES}")
 
 
@@ -45,19 +44,6 @@ class AtlasSpaceContext:
     ap_axis_index: int
     dv_axis_index: int
     ml_axis_index: int
-
-
-def _shape3d(volume: object) -> tuple[int, int, int]:
-    shape = getattr(volume, "shape", None)
-    if not isinstance(shape, tuple) or len(shape) != 3:
-        raise ValueError(f"Expected a 3D atlas volume, got shape={shape}")
-    return int(shape[0]), int(shape[1]), int(shape[2])
-
-
-def _resolution3d_um(resolution: object) -> tuple[float, float, float]:
-    if not isinstance(resolution, (tuple, list)) or len(resolution) != 3:
-        raise ValueError(f"Expected 3-axis atlas resolution, got {resolution!r}")
-    return float(resolution[0]), float(resolution[1]), float(resolution[2])
 
 
 _context_cache: weakref.WeakKeyDictionary[object, AtlasSpaceContext] = weakref.WeakKeyDictionary()
@@ -84,8 +70,18 @@ def atlas_space_context(atlas: object) -> AtlasSpaceContext:
 def _space_context(atlas: object) -> AtlasSpaceContext:
     atlas_name = str(getattr(atlas, "atlas_name", "unknown"))
     orientation = str(getattr(atlas, "orientation", ""))
-    shape = _shape3d(getattr(atlas, "template", None))
-    resolution_um = _resolution3d_um(getattr(atlas, "resolution", None))
+    held_shape = getattr(getattr(atlas, "template", None), "shape", None)
+    if not isinstance(held_shape, tuple) or len(held_shape) != 3:
+        raise ValueError(f"Expected a 3D atlas volume, got shape={held_shape}")
+    held_resolution = getattr(atlas, "resolution", None)
+    if not isinstance(held_resolution, (tuple, list)) or len(held_resolution) != 3:
+        raise ValueError(f"Expected 3-axis atlas resolution, got {held_resolution!r}")
+    shape = (int(held_shape[0]), int(held_shape[1]), int(held_shape[2]))
+    resolution_um = (
+        float(held_resolution[0]),
+        float(held_resolution[1]),
+        float(held_resolution[2]),
+    )
     space = AnatomicalSpace(
         origin=orientation,
         shape=shape,
@@ -114,13 +110,11 @@ def _space_context(atlas: object) -> AtlasSpaceContext:
 
 def slice_axis_index(context: AtlasSpaceContext, plane: Plane) -> int:
     """Return the axis index normal to the given slicing plane."""
-    if plane == "coronal":
-        return context.ap_axis_index
-    if plane == "sagittal":
-        return context.ml_axis_index
-    if plane == "horizontal":
-        return context.dv_axis_index
-    raise ValueError(f"Unknown plane: {plane!r}")
+    return {
+        "coronal": context.ap_axis_index,
+        "sagittal": context.ml_axis_index,
+        "horizontal": context.dv_axis_index,
+    }[plane]
 
 
 AXIS_ENDS: dict[str, tuple[str, str]] = {

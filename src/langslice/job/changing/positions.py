@@ -3,44 +3,15 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
-
-
-def _write_positions(
-    job: Job,
-    workspace: Workspace,
-    positions: Iterable[tuple[object, float]],
-) -> tuple[list[tuple[str, float]], list[tuple[str, float, float]]]:
-    """Write each pair into the state, clamped; ``(written, clamped)``. An id the stack lacks is
-    skipped: the caller named only sections it found."""
-    low, high = workspace.position_range
-    written: list[tuple[str, float]] = []
-    clamped: list[tuple[str, float, float]] = []
-    for ref, requested in positions:
-        record = job.state.resolve(ref)
-        if record is None:
-            continue
-        value = min(high, max(low, requested))
-        if value != requested:
-            clamped.append((record.id, requested, value))
-        record.set_position(value)
-        written.append((record.id, value))
-    return written, clamped
-
-
-def _write_angles(job: Job, workspace: Workspace, pitch_deg: float, yaw_deg: float) -> None:
-    """Give the stack one plane and drop every render cached at the old angles."""
-    job.state.set_angles((float(pitch_deg), float(yaw_deg)))
-    workspace.render_cache.clear()
 
 
 @dataclass(frozen=True)
@@ -54,35 +25,15 @@ class SectionsPositioned:
     cutting_angles: tuple[float, float] | None = None
 
 
-def renumber(order: Sequence[SectionRecord]) -> list[str]:
-    """Give *order* corrected indices 0..n-1; the ids whose index changed."""
+def order_by_position(job: Job) -> list[str]:
+    """Number the stack in the order of the sections' positions; the ids moved."""
     moved: list[str] = []
-    for index, record in enumerate(order):
+    ordered = sorted(job.state.in_order(), key=lambda record: record.position_mm)
+    for index, record in enumerate(ordered):
         if record.index_corrected != index:
             moved.append(record.id)
         record.index_corrected = index
     return moved
-
-
-def order_by_position(job: Job) -> list[str]:
-    """Number the stack in the order of the sections' positions; the ids moved."""
-    return renumber(sorted(job.state.in_order(), key=lambda record: record.position_mm))
-
-
-def checked_request(
-    job: Job,
-    positions: Sequence[tuple[str, float]],
-    angles: tuple[float, float] | None = None,
-) -> None:
-    """Refuse (nothing written) what :func:`position_sections` would refuse:
-    a position or angle that is not finite, or nothing asked.
-    A caller that writes something else in the same step checks here first."""
-    if not all(math.isfinite(value) for _, value in positions):
-        raise RefusedError(message="position_mm must be finite")
-    if angles is not None and not all(math.isfinite(value) for value in angles):
-        raise RefusedError(message="cutting angles must be finite")
-    if not positions and angles is None:
-        raise RefusedError(message="give sections or cutting_angles")
 
 
 def position_sections(
@@ -93,12 +44,30 @@ def position_sections(
 ) -> SectionsPositioned:
     """Set where sections sit, ``(section id, position_mm)`` pairs clamped into the atlas range,
     and the stack's cutting angles ``(pitch_deg, yaw_deg)`` (None: kept); ONE write. Afterwards
-    the stack runs in the order of the positions. Refused as :func:`checked_request` refuses.
+    the stack runs in the order of the positions. An id the stack lacks is skipped. Refused,
+    nothing written, for a position or angle that is not finite, or nothing asked.
     """
-    checked_request(job, positions, angles)
-    written, clamped = _write_positions(job, workspace, positions)
+    if not all(math.isfinite(value) for _, value in positions):
+        raise RefusedError(message="position_mm must be finite")
+    if angles is not None and not all(math.isfinite(value) for value in angles):
+        raise RefusedError(message="cutting angles must be finite")
+    if not positions and angles is None:
+        raise RefusedError(message="give sections or cutting_angles")
+    low, high = workspace.position_range
+    written: list[tuple[str, float]] = []
+    clamped: list[tuple[str, float, float]] = []
+    for ref, requested in positions:
+        record = job.state.resolve(ref)
+        if record is None:
+            continue
+        value = min(high, max(low, requested))
+        if value != requested:
+            clamped.append((record.id, requested, value))
+        record.set_position(value)
+        written.append((record.id, value))
     if angles is not None:
-        _write_angles(job, workspace, *angles)
+        job.state.set_angles((float(angles[0]), float(angles[1])))
+        workspace.render_cache.clear()
     if written:
         order_by_position(job)
     if written or angles is not None:
