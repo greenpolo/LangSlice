@@ -29,11 +29,8 @@ def record_folder(job: Any) -> Path:
 
 
 def files(folder: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(folder).as_posix(): path.read_bytes()
-        for path in folder.rglob("*")
-        if path.is_file() and not path.name.endswith(".lock")
-    }
+    held = [path for path in folder.rglob("*") if path.is_file() and path.suffix != ".lock"]
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in held}
 
 
 def test_a_replaced_deformation_is_deleted_unless_a_review_snapshot_names_it() -> None:
@@ -74,6 +71,5 @@ def test_opening_a_job_folder_deletes_nothing_in_it() -> None:
         ) as resumed:
             assert resumed.section(SECTION).deformation is not None
         after = files(folder)
-        assert set(before) <= set(after)
         kept = {name: data for name, data in before.items() if name.startswith("sections/")}
-        assert {name: after[name] for name in kept} == kept
+        assert set(before) <= set(after) and {name: after[name] for name in kept} == kept

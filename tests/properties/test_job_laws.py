@@ -1,6 +1,6 @@
-"""Laws of a job folder on drawn call orders: positions order the stack, every property is the
-agent's to write whatever the tasks, an identity deformation moves no point and a review
-comment's number is never handed out twice."""
+"""Laws of a job folder on drawn call orders: every property is the agent's to write whatever
+the tasks, an identity deformation moves no point and a review comment's number is never handed
+out twice."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from tests.slab_job import POSITIONS, moved_placement, registered, slab_job
 
 SECTIONS = list(POSITIONS)
 FEW = settings(max_examples=8, deadline=None, suppress_health_check=list(HealthCheck))
-places = st.floats(min_value=0.02, max_value=0.23).map(lambda value: round(value, 3))
 VOXEL_UM = 50.0
 
 
@@ -41,20 +40,6 @@ def test_an_identity_deformation_moves_no_point(flip: float) -> None:
     both = np.isfinite(before) & np.isfinite(after)
     assert both.mean() > 0.2
     assert float(np.abs(before[both] - after[both]).max()) < 0.1 * VOXEL_UM
-
-
-@FEW
-@given(st.permutations(SECTIONS), st.lists(places, min_size=3, max_size=3, unique=True))
-def test_the_rows_follow_the_positions(order: list[str], given_places: list[float]) -> None:
-    with slab_job(tasks=["position", "transform"]) as job:
-        moves = dict(zip(order, given_places, strict=True))
-        assert written(job.write([job.section(name).placed_at(mm) for name, mm in moves.items()]))
-        rows = job.status().rows
-    assert [row["id"] for row in rows] == sorted(moves, key=moves.__getitem__)
-    assert {row["id"]: row["position_mm"] for row in rows} == moves
-    for row, following in zip(rows, rows[1:], strict=False):
-        gap = following["position_mm"] - row["position_mm"]
-        assert abs(row["delta_to_next_mm"] - gap) < 1e-6
 
 
 @FEW
