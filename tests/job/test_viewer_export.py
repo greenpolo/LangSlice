@@ -18,9 +18,10 @@ import numpy as np
 import tifffile
 from PIL import Image
 
+from langslice.core.atlas.detail import detail_levels
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.sections.native import windowed
-from langslice.job.exports.viewer_borders import detail_levels, mask_rings, ring_points
+from langslice.job.exports.outlines import mask_rings, ring_points
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, jobs_on, slab_job, write_sections
 
@@ -294,29 +295,28 @@ def test_a_warp_adds_the_linear_layer_and_another_job_a_layer_of_its_own() -> No
         assert finest["final"] != finest["linear"] and finest["final"] != finest["j1"]
 
 
-def test_many_channels_are_read_window_by_window_and_capped_in_pixel_size() -> None:
+def test_many_channels_are_read_window_by_window() -> None:
     """Tiled 16-bit TIFFs of two channels are channels mode, one greyscale tile per channel,
-    each channel's file intensities stretched as its working plane; finest_um halves them."""
+    each channel's file intensities stretched as its working plane."""
     positions = {Path(name).with_suffix(".tif").name: mm for name, mm in POSITIONS.items()}
     with job_of(two_channel_tiffs, positions=positions, pixel_size_um=PIXEL_SIZE_UM) as job:
         path = image_of(job, "s0.tif")
         assert windowed(path)
-        archive, run = read_zip(job.export("viewer", finest_um=2 * PIXEL_SIZE_UM).path)
+        archive, run = read_zip(job.export("viewer").path)
         channels = run["image"]["channels"]
         assert [channel["name"] for channel in channels] == ["ch1", "ch2"]
         assert all(len(channel["color"]) == 3 for channel in channels)
         entry = run["sections"][0]
         file_h, file_w = tifffile.imread(path).shape[1:]
-        assert tuple(entry["size"]) == (math.ceil(file_w / 2), math.ceil(file_h / 2))
-        assert entry["um_per_px"] == 2 * PIXEL_SIZE_UM
+        assert tuple(entry["size"]) == (file_w, file_h)
+        assert entry["um_per_px"] == PIXEL_SIZE_UM
         assert len(entry["channel_limits"]) == 2
         planes = tifffile.imread(path).astype(np.float32)
         for channel in range(2):
             stretched = (planes[channel] - planes[channel].min()) / np.ptp(planes[channel]) * 255
-            halved = cv2.resize(stretched, (file_w // 2, file_h // 2), interpolation=cv2.INTER_AREA)
             tile = decoded(archive, f"sections/000/tiles/0/0_0_{channel}.jpg").astype(np.float32)
-            rows, cols = min(tile.shape[0], halved.shape[0]), min(tile.shape[1], halved.shape[1])
-            assert np.abs(tile[:rows, :cols] - halved[:rows, :cols]).mean() < 2.0
+            rows, cols = min(tile.shape[0], file_h), min(tile.shape[1], file_w)
+            assert np.abs(tile[:rows, :cols] - stretched[:rows, :cols]).mean() < 2.0
 
 
 def test_the_detail_levels_end_with_every_region_and_differ_from_each_other() -> None:

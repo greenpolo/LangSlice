@@ -112,8 +112,8 @@ def looking() -> list[Call]:
 def files_written(job: Any, reply: dict[str, Any]) -> None:
     assert reply["written"] == [FIRST]
     folder = Path(job.folder) / "sections" / FIRST.removesuffix(".png")
-    assert (folder / "maps.json").is_file()
-    assert all(Path(entry["path"]).is_file() for entry in reply["files"])
+    assert (folder / "coords.tif").is_file()
+    assert all(Path(path).is_file() for path in reply["files"])
 
 
 def overlay_without_warp(job: Any, reply: dict[str, Any]) -> None:
@@ -192,4 +192,4 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
     assert offered == called, sorted(offered ^ called)
     registration = json.loads((folder / "registration.json").read_text(encoding="utf-8"))
     assert len(registration["sections"]) == len(POSITIONS)
-    assert list((folder / "sections").glob("*/maps.json"))
+    assert list((folder / "sections").glob("*/coords.tif"))

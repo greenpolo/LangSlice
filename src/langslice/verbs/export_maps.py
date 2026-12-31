@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Any
 
 from langslice.core.refusal import RefusedError
-from langslice.job.exports.export import export_stack, write_format
+from langslice.job.exports.formats import export, write_stack
+from langslice.job.exports.placed import MapsFacts
 from langslice.job.run import Run, as_list
 
 
@@ -17,9 +19,9 @@ def export_maps(
     registration.
 
     Writes sections/<name>/{coords.tif, labels.tif, labels_fiji.tif, labels.csv, residual.tif,
-    maps.json, cells_ccf.csv} plus exports/{quicknii.json, visualign.json, layers/} and
-    registration.json. Submit writes stack exports only; this writes per-section maps. Refused
-    if all named sections are skipped.
+    cells_ccf.csv} plus exports/{quicknii.json, visualign.json} and registration.json. Submit
+    writes stack exports only; this writes per-section maps. Refused if all named sections are
+    skipped.
 
     Args:
       sections: Filenames (empty=all).
@@ -27,30 +29,31 @@ def export_maps(
 
     Returns: The sections written and skipped, the files written and the time it took.
     """
-    maps = write_format(
-        "maps",
+    maps = export(
         run.job,
         run.workspace,
+        "maps",
         sections=as_list(sections),
         full_resolution=bool(full_resolution),
     )
-    if not (maps.sections or not maps.skipped):
+    skipped = [asdict(item) for item in maps.skipped]
+    if maps.skipped and not maps.sections:
         raise RefusedError(
             "Nothing was exported: each skipped section's reason is under skipped; place the "
             "section first.",
-            skipped=maps.skipped,
+            skipped=skipped,
         )
-    stack = export_stack(run.job, run.workspace)
-    result: dict[str, Any] = {"status": "ok"}
-    files = [*maps.files, *(file for written in stack for file in written.files)]
-    result.update(
-        written=maps.sections,
-        skipped=maps.skipped,
-        full_resolution=maps.facts["full_resolution"],
-        files_written=maps.written,
-        files=[{"path": path, "kind": kind} for path, kind in files],
-        seconds=round(maps.seconds + sum(written.seconds for written in stack), 2),
-    )
-    if maps.facts["cells_skipped"]:
-        result["cells_skipped"] = maps.facts["cells_skipped"]
+    stack = write_stack(run.job, run.workspace)
+    facts = maps.facts
+    assert isinstance(facts, MapsFacts)
+    result: dict[str, Any] = {
+        "status": "ok",
+        "written": maps.sections,
+        "skipped": skipped,
+        "full_resolution": facts.full_resolution,
+        "files": [str(path) for path in [*maps.files, *(f for w in stack for f in w.files)]],
+        "seconds": round(maps.seconds + sum(written.seconds for written in stack), 2),
+    }
+    if facts.cells_skipped:
+        result["cells_skipped"] = [asdict(item) for item in facts.cells_skipped]
     return result

@@ -1,5 +1,5 @@
 """A script leaves a layer on a section: it is kept under ``layers/``, ``look`` draws it
-by name, ``status`` lists it and ``export_maps`` copies it."""
+by name and ``status`` lists it."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from tests.slab_job import POSITIONS, slab_job
 SECTION = next(iter(POSITIONS))
 
 
-def test_a_layer_a_script_leaves_is_kept_drawn_listed_and_exported() -> None:
+def test_a_layer_a_script_leaves_is_kept_drawn_and_listed() -> None:
     with slab_job(positions=POSITIONS) as job:
         points = Layer.points(np.array([[10.0, 12.0], [30.0, 40.0]]), name="cells")
         ref = job.add_layer(SECTION, points)
@@ -26,4 +26,3 @@ def test_a_layer_a_script_leaves_is_kept_drawn_listed_and_exported() -> None:
         folder = Path(job.folder)
         assert (folder / "layers" / "layers.json").is_file()
         assert (folder / "layers" / "s0_0001_cells.csv").is_file()
-        assert (folder / "exports" / "layers" / "s0_0001_cells.csv").is_file()

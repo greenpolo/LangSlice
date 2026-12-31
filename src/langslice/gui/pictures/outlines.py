@@ -18,9 +18,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.atlas.borders import region_contours
+from langslice.core.atlas.detail import RING_UNIT_PX, at_depth, detail_levels, region_table
 from langslice.core.atlas.ontology import ontology_of
-from langslice.job.exports.viewer import region_table
-from langslice.job.exports.viewer_borders import OUTLINES, at_depth, detail_levels
 
 if TYPE_CHECKING:
     from langslice.core.pictures.tiles import SectionTiles
@@ -40,11 +39,11 @@ OVERLAY_LAYER = OverlayLayer()
 
 
 def _rings(polys: list[np.ndarray], to_full: np.ndarray) -> list[list[int]]:
-    """Native plane polygons as rings of whole ``OUTLINES.unit`` steps in full-size pixels."""
+    """Native plane polygons as rings of whole ``RING_UNIT_PX`` steps in full-size pixels."""
     rings: list[list[int]] = []
     for poly in polys:
         placed = np.c_[poly, np.ones(len(poly))] @ to_full.T
-        steps = np.round(placed[:, :2] / OUTLINES.unit).astype(np.int64)
+        steps = np.round(placed[:, :2] / RING_UNIT_PX).astype(np.int64)
         steps[1:] = np.diff(steps, axis=0)
         rings.append([int(value) for value in steps.ravel()])
     return rings
@@ -85,7 +84,7 @@ def overlay_outlines(atlas: Any, tiles: SectionTiles) -> dict[str, Any]:
         traced.append(regions)
     layer = OVERLAY_LAYER
     return {
-        "unit": OUTLINES.unit,
+        "unit": RING_UNIT_PX,
         "levels": [
             {"key": level.key, "label": level.label, "depth": level.depth} for level in levels
         ],

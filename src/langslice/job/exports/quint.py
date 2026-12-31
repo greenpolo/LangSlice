@@ -10,12 +10,10 @@ import logging
 import math
 import os
 import re
-import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -30,14 +28,12 @@ from langslice.core.maps.section_maps import (
     section_frame,
 )
 from langslice.core.sections.images import PREPROCESSED, image_plane
-from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
+from langslice.job.exports.placed import Placed, Skipped, Written, nothing_placed, split
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file, write_json_atomic
 
 if TYPE_CHECKING:
-    from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.section import SectionRecord
-    from langslice.core.stack.stack import Stack
 
 logger = logging.getLogger(__name__)
 
@@ -245,14 +241,27 @@ def markers_on_anchoring(
     return [list(map(float, row)) for row in rows]
 
 
+@dataclass(frozen=True)
+class QuintRow:
+    """One placed section of the QUINT files: its image copy's name and number, the file's
+    ``(width, height)``, its linear map and VisuAlign's ``[x, y, nx, ny]`` markers against the
+    exact anchoring."""
+
+    filename: str
+    nr: int
+    size: tuple[int, int]
+    pixel_to_atlas_um: np.ndarray
+    markers: list[list[float]]
+
+
 def job_export(
-    sections: Sequence[dict[str, Any]],
+    rows: Sequence[QuintRow],
     atlas: dict[str, Any],
     *,
     name: str = "",
     write_markers: bool = False,
 ) -> dict[str, Any]:
-    """Write a job's placed sections as QuickNII / VisuAlign JSON.
+    """A job's placed sections as QuickNII / VisuAlign JSON, on the atlas record *atlas*.
 
     Every anchoring is the section's exact one made perpendicular
     (:func:`perpendicular_anchoring`), which QuickNII and VisuAlign show as
@@ -260,39 +269,27 @@ def job_export(
     markers carry what that drops, so the file reproduces LangSlice's
     mapping in every reader; without them (``quicknii.json``) the file
     holds the perpendicular placement only.
-
-    Parameters
-    ----------
-    sections
-        One row per section: ``filename``, ``width``, ``height``, ``nr``,
-        ``pixel_to_atlas_um`` and optionally ``markers`` (VisuAlign's
-        ``[x, y, nx, ny]`` against the exact anchoring).
-    atlas
-        The atlas record of ``registration.json``.
     """
-    atlas_name = cast("str", atlas["name"])
+    atlas_name = str(atlas["name"])
+    resolution = [float(value) for value in atlas["resolution_um"]]
     slices: list[dict[str, Any]] = []
-    resolution = cast("list[float]", atlas["resolution_um"])
-    for entry in sections:
-        size = cast("tuple[int, int]", (entry["width"], entry["height"]))
+    for row in rows:
         exact = to_target_grid(
-            anchoring_from_pixel_map(entry["pixel_to_atlas_um"], *size, atlas),
+            anchoring_from_pixel_map(row.pixel_to_atlas_um, *row.size, atlas),
             atlas_name,
             resolution,
         )
         anchoring = perpendicular_anchoring(exact)
-        markers: list[list[float]] = []
-        if write_markers:
-            given = cast("list[list[float]]", entry.get("markers") or [])
-            markers = markers_on_anchoring(given, exact, anchoring, size)
-        filename = cast("str", entry["filename"])
+        markers = (
+            markers_on_anchoring(row.markers, exact, anchoring, row.size) if write_markers else []
+        )
         slices.append(
             {
-                "filename": os.path.basename(filename),
+                "filename": os.path.basename(row.filename),
                 "anchoring": anchoring,
-                "height": size[1],
-                "width": size[0],
-                "nr": cast("int", entry["nr"]),
+                "height": row.size[1],
+                "width": row.size[0],
+                "nr": row.nr,
                 "markers": markers,
             }
         )
@@ -340,10 +337,8 @@ def copy_filename(filename: str, number: int) -> str:
     return f"{stem}_s{number:0{NUMBER_DIGITS}d}.png"
 
 
-def write_copy(folder: Path, copy: tuple[str, np.ndarray]) -> Path:
-    """Write one PNG copy of a section image in *folder*."""
-    name, pixels = copy
-    path = folder / name
+def write_copy(path: Path, pixels: np.ndarray) -> Path:
+    """Write one PNG copy of a section image at *path*."""
     with atomic_file(path) as handle:
         Image.fromarray(np.asarray(pixels, dtype=np.uint8)).save(
             handle, format="PNG", compress_level=PNG_COMPRESSION
@@ -351,177 +346,76 @@ def write_copy(folder: Path, copy: tuple[str, np.ndarray]) -> Path:
     return path
 
 
-def write_copies(
-    folder: Path,
-    copies: Sequence[tuple[str, np.ndarray]],
-    previous: Iterable[str],
-) -> list[Path]:
-    """Write the PNG copies, all at once, and remove the ones an earlier export left."""
-    written = executor.map(partial(write_copy, folder), copies, cost=SECTION_COST)
-    keep = {name for name, _pixels in copies}
-    for name in previous:
-        base = Path(name).name
-        stale = folder / base
-        if base in keep or stale.suffix.lower() != ".png" or not stale.is_file():
-            continue
-        try:
-            stale.unlink()
-        except OSError:
-            logger.warning("Could not remove the old copy %s", stale, exc_info=True)
-    return written
-
-
 def quint_copies(exports_dir: Path) -> list[str]:
-    """Return the image filenames the folder's ``quicknii.json`` names."""
+    """The image filenames the folder's ``quicknii.json`` names."""
     try:
         document = json.loads((exports_dir / QUICKNII_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return [Path(str(entry["filename"])).name for entry in document["slices"]]
+    except (OSError, ValueError, KeyError, TypeError):
         return []
-    slices = document.get("slices") if isinstance(document, dict) else None
-    if not isinstance(slices, list):
-        return []
-    names: list[str] = []
-    for entry in slices:
-        name = entry.get("filename") if isinstance(entry, dict) else None
-        if isinstance(name, str) and Path(name).name:
-            names.append(Path(name).name)
-    return names
 
 
-QUINT_FILES = ((QUICKNII_FILE, "quicknii", False), (VISUALIGN_FILE, "visualign", True))
-
-
-def stack_numbers(state: Stack) -> dict[str, int]:
-    """Section id -> its number in the QUINT files, in stack order."""
-    ids = [record.id for record in state.in_order()]
-    return dict(zip(ids, section_numbers(ids), strict=True))
-
-
-def quint_paths(state: Stack, out: Path) -> list[tuple[str, str]]:
-    """``(path, kind)`` of the files :func:`write_quint` would write in *out*."""
-    numbers = stack_numbers(state)
-    paths = [
-        (str(out / copy_filename(record.id, numbers[record.id])), "quint_image")
-        for record in placed_sections(state)
-    ]
-    paths += [(str(out / name), kind) for name, kind, _markers in QUINT_FILES]
-    return paths
-
-
-@dataclass(frozen=True)
-class _Gathered:
-    """One placed section on its way into the QUINT files: its row and its image copy."""
-
-    section: str
-    row: dict[str, Any]
-    copy: tuple[str, np.ndarray] | None
-
-
-def _gather(
-    placed: Placed, numbers: dict[str, int], framed: tuple[SectionRecord, SectionFrame]
-) -> _Gathered | None:
-    """Read one section's deformation and image for the files; None when it cannot be read."""
-    record, frame = framed
+def _row(stack: Placed, number: int, record: SectionRecord) -> tuple[QuintRow, Path | None]:
+    """One section's row and the image copy written for it (None when its image cannot be
+    read); ``OSError`` or ``ValueError`` when its frame or deformation cannot be read."""
+    frame = section_frame(stack.state, stack.workspace, record)
+    warp = stack.warp(record)
+    name = copy_filename(record.id, number)
+    markers = [] if warp is None else residual_markers(frame, warp)
+    row = QuintRow(name, number, frame.file_size, frame.pixel_to_atlas_um(), markers)
     try:
-        warp, _stored = placed.warp(record)
-        markers = [] if warp is None else residual_markers(frame, warp)
-    except (OSError, ValueError):
-        logger.warning("Not exported: %s", record.id, exc_info=True)
-        return None
-    number = numbers[record.id]
-    copy_name = copy_filename(record.id, number)
-    row = {
-        "filename": copy_name,
-        "nr": number,
-        "width": frame.file_size[0],
-        "height": frame.file_size[1],
-        "pixel_to_atlas_um": frame.pixel_to_atlas_um(),
-        "markers": markers,
-    }
-    try:
-        copy = (copy_name, image_plane(placed.workspace, record, PREPROCESSED))
+        pixels = image_plane(stack.workspace, record, PREPROCESSED)
     except (OSError, ValueError):
         logger.warning("No image copy of %s", record.id, exc_info=True)
-        copy = None
-    return _Gathered(record.id, row, copy)
+        return row, None
+    return row, write_copy(stack.out / name, pixels)
 
 
-def write_quint(placed: Placed, out: Path) -> tuple[list[tuple[str, str]], list[str]]:
-    """Write the stack's QUINT files and image copies in *out*; nothing if no section is placed."""
+def write_quint(stack: Placed, opens: Literal["quicknii", "visualign"]) -> Written:
+    """Write both QUINT files and the placed sections' image copies in the exports folder,
+    removing the copies an earlier export left; ``path`` is the file *opens* names. Refused
+    when no section is placed."""
     from langslice.core.pictures.layers import atlas_facts
 
-    state, workspace = placed.state, placed.workspace
-    facts = atlas_facts(workspace.atlas)
-    files: list[tuple[str, str]] = []
-    framed: list[tuple[SectionRecord, SectionFrame]] = []
-    for record in placed_sections(state):
-        try:
-            framed.append((record, section_frame(state, workspace, record)))
-        except (OSError, ValueError):
-            logger.warning("Not exported: %s", record.id, exc_info=True)
-    gathered = [
-        entry
-        for entry in executor.map(
-            partial(_gather, placed, stack_numbers(state)), framed, cost=SECTION_COST
+    ids = [record.id for record in stack.state.in_order()]
+    numbers = dict(zip(ids, section_numbers(ids), strict=True))
+    records = placed_sections(stack.state)
+    previous = quint_copies(stack.out)
+    stack.out.mkdir(parents=True, exist_ok=True)
+    outcomes = executor.map(
+        lambda record: _gathered(stack, numbers[record.id], record), records, cost=SECTION_COST
+    )
+    done, skipped = split(records, outcomes)
+    if not done:
+        raise nothing_placed(skipped)
+    rows = [row for _record, (row, _copy) in done]
+    copies = [copy for _record, (_row, copy) in done if copy is not None]
+    for name in set(previous) - {row.filename for row in rows}:
+        stale = stack.out / name
+        if stale.suffix.lower() == ".png":
+            stale.unlink(missing_ok=True)
+    facts = atlas_facts(stack.workspace.atlas)
+    files: list[Path] = []
+    for name, with_markers in ((QUICKNII_FILE, False), (VISUALIGN_FILE, True)):
+        write_json_atomic(
+            str(stack.out / name), job_export(rows, facts, write_markers=with_markers)
         )
-        if entry is not None
-    ]
-    if not gathered:
-        return files, []
-    rows = [entry.row for entry in gathered]
-    sections = [entry.section for entry in gathered]
-    copies = [entry.copy for entry in gathered if entry.copy is not None]
-    previous = quint_copies(out)
-    out.mkdir(parents=True, exist_ok=True)
+        files.append(stack.out / name)
+    return Written(
+        path=stack.out / f"{opens}.json",
+        message=f"{len(copies)} sections",
+        files=[*copies, *files],
+        sections=[record.id for record, _outcome in done],
+        skipped=skipped,
+    )
+
+
+def _gathered(
+    stack: Placed, number: int, record: SectionRecord
+) -> tuple[QuintRow, Path | None] | Skipped:
+    """:func:`_row`, or the section skipped with why."""
     try:
-        written = write_copies(out, copies, previous)
-        files += [(str(path), "quint_image") for path in written]
-    except OSError:
-        logger.warning("Could not write the QUINT image copies", exc_info=True)
-    for name, kind, with_markers in QUINT_FILES:
-        path = out / name
-        try:
-            document = job_export(rows, facts, write_markers=with_markers)
-            write_json_atomic(str(path), document)
-        except (OSError, ValueError, KeyError):
-            logger.warning("Could not write %s", name, exc_info=True)
-            continue
-        files.append((str(path), kind))
-    return files, sections
-
-
-@dataclass(frozen=True)
-class Quint:
-    """QuickNII and VisuAlign: both files and their images, written together.
-
-    Attributes
-    ----------
-    opens
-        The file the format's program opens, ``<opens>.json`` (the format's own name when
-        blank): PyNutil reads ``visualign.json``.
-    """
-
-    name: str
-    label: str
-    about: str
-    group: ExportGroup | None = ExportGroup.ADJUST
-    slow: str = ""
-    opens: str = ""
-
-    def write(self, placed: Placed, out: Path) -> Written:
-        """Write both QUINT files and the images (refused when no section is placed)."""
-        started = time.perf_counter()
-        opens = out / f"{self.opens or self.name}.json"
-        if not placed.persist:
-            return Written(path=str(opens), files=quint_paths(placed.state, out), written=False)
-        files, sections = write_quint(placed, out)
-        if str(opens) not in {path for path, _kind in files}:
-            raise nothing_placed()
-        count = sum(1 for path, kind in files if kind == "quint_image")
-        return Written(
-            path=str(opens),
-            message=f"{count} sections",
-            files=files,
-            sections=sections,
-            seconds=time.perf_counter() - started,
-        )
+        return _row(stack, number, record)
+    except (OSError, ValueError) as exc:
+        logger.warning("Not exported: %s", record.id, exc_info=True)
+        return Skipped(record.id, str(exc))

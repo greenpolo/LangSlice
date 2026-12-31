@@ -1,8 +1,8 @@
 """The window's Export panel: a job's registration as another program's file.
 
-The formats are the registry's that have a ``group``
-(:data:`langslice.job.exports.formats.EXPORTERS`), under the registry's group headings
-(:data:`~langslice.job.exports.formats.GROUPS`); this module holds no format."""
+The formats are the registry's menu rows (:data:`langslice.job.exports.formats.MENU`), under
+the registry's group headings (:data:`~langslice.job.exports.formats.GROUPS`); this module
+holds no format."""
 
 from __future__ import annotations
 
@@ -19,12 +19,11 @@ from pathlib import Path
 import langslice
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.refusal import RefusedError
-from langslice.job.exports.abba import MAX_POINTS
-from langslice.job.exports.exporter import Progress, Written
-from langslice.job.exports.formats import EXPORTERS, GROUPS
+from langslice.job.exports.formats import GROUPS
+from langslice.job.exports.formats import MENU as ROWS
+from langslice.job.exports.placed import Progress, Written
 
-MIN_LANDMARKS = 100
-MENU = frozenset(item.name for item in EXPORTERS if item.group is not None)
+MENU = frozenset(row.name for row in ROWS)
 STOPPED = "The export stopped on an unexpected error; the window's console has its report."
 
 
@@ -58,14 +57,12 @@ class ExportState:
     total: int = 0
 
 
-Runner = Callable[[Path, str, int, Progress], Written]
+Runner = Callable[[Path, str, Progress], Written]
 
 
-def run_export(folder: Path, kind: str, landmarks: int, progress: Progress) -> Written:
+def run_export(folder: Path, kind: str, progress: Progress) -> Written:
     """Write one export of the job in *folder*, telling *progress* of each section."""
     with langslice.open_job(folder) as handle:
-        if kind == "abba":
-            return handle.export(kind, progress=progress, landmarks=landmarks)
         return handle.export(kind, progress=progress)
 
 
@@ -82,16 +79,13 @@ class Exports:
         with self._lock:
             return self._states.get(Path(folder), ExportState())
 
-    def start(self, folder: Path, kind: str, *, landmarks: int = MAX_POINTS) -> ExportState:
+    def start(self, folder: Path, kind: str) -> ExportState:
         """Start an export of *kind* (a name of :data:`MENU`) for the job in *folder*.
 
-        *landmarks* is an ABBA project's most landmark pairs per warp. ``ExportError`` for a format
-        the menu does not offer, a landmark count out of range, or an export already running.
+        ``ExportError`` for a format the menu does not offer, or an export already running.
         """
         if kind not in MENU:
             raise ExportError(f"LangSlice cannot export {kind!r}")
-        if not MIN_LANDMARKS <= landmarks <= MAX_POINTS:
-            raise ExportError(f"A warp takes {MIN_LANDMARKS} to {MAX_POINTS} landmarks.")
         folder = Path(folder)
         with self._lock:
             last = self._states.get(folder)
@@ -101,7 +95,7 @@ class Exports:
             self._states[folder] = running
         threading.Thread(
             target=self._work,
-            args=(folder, kind, landmarks),
+            args=(folder, kind),
             daemon=True,
             name=f"langslice-export-{kind}",
         ).start()
@@ -115,18 +109,18 @@ class Exports:
 
         return heard
 
-    def _work(self, folder: Path, kind: str, landmarks: int) -> None:
+    def _work(self, folder: Path, kind: str) -> None:
         """Write one export and record how it ended. An error no exporter is known to raise
         still ends it as failed (and goes on to the thread's report), so the brain is never
         left "still being written"."""
         started = time.perf_counter()
         done = ExportState(state=ExportStatus.FAILED, format=kind, message=STOPPED)
         try:
-            written = self._run(folder, kind, landmarks, self._progress(folder))
+            written = self._run(folder, kind, self._progress(folder))
             done = ExportState(
                 state=ExportStatus.DONE,
                 format=kind,
-                path=written.path,
+                path=str(written.path),
                 message=written.message,
                 skipped=len(written.skipped),
             )
@@ -147,12 +141,12 @@ def export_menu() -> list[dict[str, object]]:
     the registry's order."""
     return [
         {
-            "name": str(group),
+            "name": group,
             "title": title,
             "formats": [
-                {"name": item.name, "label": item.label, "about": item.about, "slow": item.slow}
-                for item in EXPORTERS
-                if item.group == group
+                {"name": row.name, "label": row.label, "about": row.about, "slow": row.slow}
+                for row in ROWS
+                if row.group == group
             ],
         }
         for group, title in GROUPS.items()

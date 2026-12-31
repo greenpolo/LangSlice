@@ -245,9 +245,10 @@ def exports(job: Any, formats: tuple[str, ...]) -> dict[str, Any]:
     found: dict[str, Any] = {}
     for name in formats:
         written = job.export(name)
-        files = frozenset(Path(path) for path, _kind in written.files)
+        files = frozenset(Path(path) for path in written.files)
         opened = Path(written.path)
         found[name] = readable(opened.parent if name in PROJECTS else opened, root, files)
+    job.export("registration")
     registration = Path(job.folder, "registration.json")
     found["registration"] = readable(registration, root, frozenset({registration}))
     return found
@@ -306,7 +307,7 @@ def differences(found: Any, expected: Any, where: str = "") -> list[str]:
     return [] if found == expected else [f"{where}: {found!r} != {expected!r}"]
 
 
-DIGEST_KEYS = frozenset({"record", "key", "parameters_digest", "digest"})
+DIGEST_KEYS = frozenset({"record", "key", "parameters_digest", "digest", "deformation_record"})
 BUILD_KEYS = frozenset({"aligner", "written_by"})
 TIME_KEYS = frozenset({"created", "createTimestamp", "modifyTimestamp"})
 

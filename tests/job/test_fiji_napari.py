@@ -15,6 +15,7 @@ import zarr
 from PIL import Image
 from roifile import ImagejRoi
 
+from langslice.job.exports.placed import NapariFacts
 from tests.slab_job import POSITIONS, slab_job
 
 
@@ -41,7 +42,8 @@ def test_fiji_and_napari_hold_each_sections_regions_on_its_image_pixels() -> Non
         fiji = job.export("fiji")
         napari = job.export("napari")
         assert sorted(fiji.sections) == sorted(POSITIONS) == sorted(napari.sections)
-        assert not fiji.skipped and not napari.skipped and not napari.facts["downsample"]
+        assert not fiji.skipped and not napari.skipped
+        assert isinstance(napari.facts, NapariFacts) and not napari.facts.downsample
         for section in POSITIONS:
             maps = job.section_maps(section, full_resolution=True)
             shape = maps.labels.shape

@@ -291,7 +291,7 @@ def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() 
             held = json.loads(Path(again.folder, "registration.json").read_text(encoding="utf-8"))
             read = {entry["id"]: entry for entry in held["sections"]}
             for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True):
-                plane = read[name]["parameters"]["plane"]
+                plane = read[name]["plane"]
                 assert plane["position_mm"] == pytest.approx(mm, abs=1e-6), file.name
                 assert (plane["pitch_deg"], plane["yaw_deg"]) == (0.0, 0.0)
                 along = np.asarray(again.section_maps(name).coords, dtype=np.float64)[..., 0]

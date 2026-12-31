@@ -25,8 +25,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         truth for the section: its order, flip and quarter turn, position,
                         cutting angles, affine, deformation, damage, landmarks, layers and
                         section images), its maps
-                        (written by export_maps), landmarks.json (readable
-                        corresponding pairs, written with registration.json),
+                        (written by export_maps),
                         deformation records (deformable/),
                         the section images an older job folder made
                         (images/<name>.png), its pictures (views/)
@@ -34,7 +33,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
+  exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
   layers/               the layers a script left with job.add_layer (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
@@ -225,26 +224,29 @@ slide is converted again.
   the annotation by nearest label. A flat plane whose nearest voxel plane is
   outside the volume is refused; outside the volume a plane reads zero.
 - A section without an in-plane transform is placed by the identity (as its
-  pictures show it); `registration.json` says so (`mapping`).
+  pictures show it).
 
 ## `registration.json` (job folder root)
 
 Written atomically from the state at submit and by `export_maps` (the
-`registration` export), with each section's `landmarks.json`. Format 1.
+`registration` export). Derived from the state files and never read back. Format 2.
+
+Atlas coordinates are BrainGlobe micrometres in the atlas's own axis order
+(`atlas.orientation`; packaged atlases are `asr`: axis 0 anterior to posterior, 1 superior
+to inferior, 2 right to left), voxel i's centre at `i * resolution_um`. Image pixels are
+`[row, col]` of the image file as stored (no turn or flip applied), centres at integers,
+row 0 at the top.
 
 | Field | Meaning |
 |---|---|
-| `format_version` | 1 |
+| `format_version` | 2 |
 | `written_by` | the LangSlice version |
 | `source` | the code that wrote it: `version`, `commit` (the git commit of the LangSlice checkout, null for an installed package) and `uncommitted_changes` (whether that checkout had uncommitted edits to tracked files), read once per process |
-| `note`, `convention` | what the file is; the conventions above, in words |
-| `atlas` | `name`, `version`, `orientation`, `shape` (voxels per axis), `resolution_um` (per axis) |
+| `atlas` | `name`, `version`, `orientation`, `shape` (voxels per axis), `resolution_um` (per axis); null when the atlas cannot be read |
 | `plane` | `coronal`, `sagittal` or `horizontal` |
-| `cutting_angles_deg` | the stack's `pitch` and `yaw`; null when the sections' angles differ (a registration supplied per section), each section's `parameters.plane` then giving its own |
 | `image_folder` | the images' folder: `".."` (the job folder's parent) for the default job folder beside the images, so the file stays right when the folder moves with them; the absolute path for an explicit job folder |
 | `submitted` | whether the run was submitted |
 | `sections` | one entry per section, in the stack's order (below) |
-| `exports` | relative paths of `exports/quicknii.json` and `exports/visualign.json` when written |
 
 Each section:
 
@@ -252,26 +254,15 @@ Each section:
 |---|---|
 | `id` | the image filename |
 | `order` | its index in the stack's order |
-| `folder` | its folder, relative to the job folder (`sections/<name>`) |
-| `parameters` | Registration settings in public units (below) |
-| `image` | `file`, `size` (`[width, height]` of the file), `pixel_size_um` (of the file), `pixel_size_source` (`host`, `file`, or `uncalibrated`: neither gives one, so the scale is the one every placement picture draws the section at, the image width mapped onto the atlas plane's width at its current position) |
+| `file`, `size`, `pixel_size_um` | the image file, its `[width, height]` and its pixel size; null without a placement |
 | `pixel_to_atlas_um` | 3x3: a file pixel `[row, col, 1]` -> atlas micrometres (3 rows, the atlas axes), the linear placement; null without a placement |
-| `mapping` | `linear`, `linear (identity in-plane: no transform written)`, `linear + residual` (the maps hold the complete mapping), or null |
-| `problem` | why there is no matrix (a stale or unusable transform, an unreadable file, ...), or, with a matrix, that the pixel size is unknown (`uncalibrated`, as the pictures draw it); else null |
-| `parameters_digest` | SHA-256 of the parameters, the matrix and the image facts |
-| `maps` | null until `export_maps` wrote the section's maps (`submit` writes none); else `files` (kind -> relative path), `grid_size`, `full_resolution`, the grid's `pixel_to_atlas_um`, and `current` (false once the section changed after the maps were written) |
+| `plane` | `position_mm` (along the slicing axis), `pitch_deg`, `yaw_deg` |
+| `rotation_deg`, `flip` | the counter-clockwise quarter turn, then the left-right flip, as LangSlice shows the section |
+| `deformation_record` | the applied deformation's record folder, relative to the job folder ([deformation records](#deformation-records-sectionsnamedeformablekey)); null without one. The maps `export_maps` writes hold the complete mapping, deformation included |
+| `damaged_regions` | atlas regions excluded from fits, optionally with a side (`"CTX:left"`: the animal's left hemisphere) |
+| `problem` | why there is no matrix (a stale or unusable transform, an unreadable file, ...), or, with a matrix, that the pixel size is unknown (`uncalibrated`: the image width mapped onto the atlas plane's width, as the pictures draw it); else null |
 
-### Section parameters
-
-| Key under `parameters` | Content |
-|---|---|
-| `atlas` | `name`, `version` |
-| `plane` | `name`, `position_mm`, `position_um`, `position_source` (`initial`: the job's start and spacing; `input`: the host; `written`: a tool or a script), `pitch_deg`, `yaw_deg` |
-| `orientation` | `rotation_deg` (counter-clockwise quarter turn), `flip` (left-right, after the turn), `order` (that rule in words) |
-| `affine` | Null without a transform; otherwise `kind`, `params`, `params_convention`, `physical` and `mirrored` |
-| `deformation` | Null, or a residual record with `kind`, `record`, `key`, `steps`, `inverse_source` |
-| `damaged_regions` | Atlas regions excluded from fits, optionally with a side (`"CTX:left"`: the animal's left hemisphere) |
-| `damaged` | True exactly when `damaged_regions` is nonempty |
+### A section's registration in `section.json`
 
 Affine `params` are `[a,b,tx,c,d,ty]` on the oriented section render:
 `x' = a*x + b*y + tx`, `y' = c*x + d*y + ty`, with x normalized by width
@@ -311,8 +302,9 @@ without writing them (`help(langslice)`). The grid
 is the section's working copy (a whole-slide TIFF's smallest pyramid level of at least 1536 px, otherwise the
 file downsampled to at most 3072 px), or with `full_resolution` the file's
 own pixels. A grid pixel `[row, col]` maps to the file by pixel centres
-(`langslice.core.geometry.affine.pixel_center_map`); `maps.json` gives the grid's own
-`pixel_to_atlas_um`.
+(`langslice.core.geometry.affine.pixel_center_map`); each TIFF's Info (`labels.tif`: its
+description) gives the grid's own `pixel_to_atlas_um` with `section`, `grid_size`,
+`full_resolution` and `um_per_px`.
 
 The maps cover every pixel that maps into the atlas volume.
 
@@ -322,9 +314,8 @@ The maps cover every pixel that maps into the atlas volume.
 | `labels.tif` | uint32, `(rows, cols)`: the atlas annotation id under each pixel (nearest neighbour on the atlas plane, as the pictures' labels layer and the deformable record do), 0 where `coords.tif` is NaN and where the atlas has no region. Deflate with the horizontal predictor; not an ImageJ file (Fiji turns uint32 into float32, which loses the larger Allen ids). |
 | `labels_fiji.tif` | uint16, ImageJ, `(rows, cols)`: a dense index of the section's regions (1..n in the order of their atlas ids, 0 none), with an ImageJ lookup table giving each index its atlas colour (display range 0-255; a section with more than 255 regions shows the rest without their colour). Opens in Fiji as is. |
 | `labels.csv` | `index,id,acronym,name,r,g,b`: the dense index -> atlas id, acronym, name and RGB colour (the atlas structure tree's). |
-| `residual.tif` | only with an applied deformation. float32, ImageJ, axes CYX, `(2, rows, cols)`: `(d_row, d_col)` in grid pixels, defined on the whole grid, such that `atlas_um = pixel_to_atlas_um @ [row + d_row, col + d_col, 1]` (`maps.json`'s matrix). Its source is the deformation record named in `registration.json`. |
+| `residual.tif` | only with an applied deformation. float32, ImageJ, axes CYX, `(2, rows, cols)`: `(d_row, d_col)` in grid pixels, defined on the whole grid, such that `atlas_um = pixel_to_atlas_um @ [row + d_row, col + d_col, 1]` (the grid's matrix). Its Info names the deformation record it was made from (`deformation_record`). |
 | `cells_ccf.csv` | only for a job with cell maps (`inputs.cells`). One row per cell of every channel: `channel`, `marker`, `cell` (its 0-based row in its table, or its label in its mask), `x_px`, `y_px` (to 0.001 px; the image file's pixels, column and row, centres at integers), `axis0_um`..`axis2_um` (atlas micrometres, empty outside the atlas volume), `region_id` (0 outside), `acronym`. Cells are placed exactly as the maps place a pixel. |
-| `maps.json` | `format_version` 1, `section`, `grid_size` (`[width, height]`), `full_resolution`, `um_per_px`, `pixel_to_atlas_um` (the grid's), `parameters_digest` (what they were written from; `registration.json` compares it), `deformation_record`, `files`. |
 
 Float maps are deflate-compressed without TIFF's floating-point predictor,
 which ImageJ 1.x cannot decode. At working size a section's `coords.tif` is
@@ -569,7 +560,7 @@ the image file's pixels.
 
 ### `<image folder>.abba`
 
-Written only on request, by the window's **Export ‣ ABBA project** or the library's `job.export("abba", landmarks=, warps=)` (`job/exports/abba.py`): an ABBA 0.25
+Written only on request, by the window's **Export ‣ ABBA project** or the library's `job.export("abba")` (`job/exports/abba.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
 a zip of the three files ABBA's own save writes:
@@ -587,15 +578,15 @@ section, cut at the stack's angles, lies in one world plane, its location. A
 file pixel `(x, y)` is first ABBA's centred source point `((x - (W - 1)/2)
 v, (y - (H - 1)/2) v)`, then the affine registration takes it to world `x,
 y`, exactly LangSlice's linear map. The warp registration is a thin-plate
-spline through at most `landmarks` pairs (16 to 1089, 1089 by default) placed where it errs most
-(`job/exports/abba.py`), stored as ABBA
+spline through at most 1089 pairs, grown where it errs most until it is 5 µm from the
+deformation (an even grid when every start folds; `job/exports/abba.py`), stored as ABBA
 stores BigWarp's: `srcPts` the atlas side (where the deformation takes each
 point), `tgtPts` the section side (the point as the affine step placed it).
 
 The export's result names the sections written, and under `skipped` each
 section left out and why (no placement, a file Bio-Formats cannot be told
-about, a warp whose spline folds everywhere); its `facts` hold `warped`,
-`landmarks` and `warp_error_um` (per warped section, the spline's distance
+about, a warp whose spline folds everywhere); its `facts` hold `warped`
+and `warp_error_um` (per warped section, the spline's distance
 from the deformation over the atlas overlap: `median`, `p99`, `max`). A
 stack whose sections' cutting angles differ, an atlas
 other than the Allen mouse CCFv3 (10, 25, 50 or 100 um) or a plane other
@@ -604,22 +595,22 @@ than coronal is refused.
 ### `dmc_brainmap/<animal>/`
 
 Written only on request, by the window's **Export ‣ DMC-BrainMap (folder)**
-or the library's `job.export("dmc_brainmap", channel="dapi",
-section_image="preprocessed")`; neither `submit` nor `export_maps` writes it. A
+or the library's `job.export("dmc_brainmap")`; neither `submit` nor `export_maps` writes it. A
 DMC-BrainMap animal folder (written against napari-dmc-brainmap 0.2.0b2),
 `<animal>` the image folder's name, which DMC-BrainMap reads as the animal id:
 
 | File | Content |
 |---|---|
-| `params.json` | `general` (`animal_id`, `chans_imaged`: the channel) and `atlas_info` (`atlas`, `orientation`: the plane, `resolution`: the atlas plane's `[x, y]` voxels, `xyz_dict`: each axis's BrainGlobe name, voxel count and micrometres), as DMC-BrainMap's params widget writes them |
-| `sharpy_track/<channel>/<name>_downsampled.tif` | every section's image (`section_image`, by default `preprocessed`), 8-bit gray, resized to the atlas plane's `x` by `y` voxels; `<name>` as for `sections/<name>/`. Images an earlier export left that this one does not write are removed |
-| `sharpy_track/<channel>/registration.json` | SHARPy-track's registration, keyed by each image's place in the folder's natural-sorted `*.tif` listing: `imgName` every image; `atlasLocation` (`[x_angle_deg, y_angle_deg, z_mm]`), `atlasDots` and `sampleDots` (`[x, y]` pairs on the atlas plane and on the resized image) for each placed section |
-| `langslice_export.json` | `linear_only` (true), `note`, `warps_left_out` (the sections whose applied deformation was not written), `sections` (each section's file and whether it is registered), `not_registered` (each section written without a registration and why: no position, or a plane DMC-BrainMap refuses), `channel`, `section_image`, `job_folder`, `written_by` |
+| `params.json` | `general` (`animal_id`, `chans_imaged`: `["dapi"]`) and `atlas_info` (`atlas`, `orientation`: the plane, `resolution`: the atlas plane's `[x, y]` voxels, `xyz_dict`: each axis's BrainGlobe name, voxel count and micrometres), as DMC-BrainMap's params widget writes them |
+| `sharpy_track/dapi/<name>_downsampled.tif` | every section's registered image (`preprocessed`), 8-bit gray, resized to the atlas plane's `x` by `y` voxels; `<name>` as for `sections/<name>/`. Images an earlier export left that this one does not write are removed |
+| `sharpy_track/dapi/registration.json` | SHARPy-track's registration, keyed by each image's place in the folder's natural-sorted `*.tif` listing: `imgName` every image; `atlasLocation` (`[x_angle_deg, y_angle_deg, z_mm]`), `atlasDots` and `sampleDots` (`[x, y]` pairs on the atlas plane and on the resized image) for each placed section |
 
 DMC-BrainMap holds a linear registration only. Each section is written with
 its linear placement, and an applied deformation is left out and listed under
 `warps_left_out`: on those sections, the regions DMC-BrainMap assigns differ
-from LangSlice's own maps by what the warp moved.
+from LangSlice's own maps by what the warp moved. The export's `facts.warps_left_out`
+names those sections, and `skipped` each section written without a registration and why
+(no position, or a plane DMC-BrainMap refuses).
 
 How the linear placement is written. DMC-BrainMap fits one projective
 transform from at least five point pairs, so the pairs (a 5 x 5 grid over the
@@ -663,7 +654,7 @@ QuPath's ABBA extension reads (0.4 for QuPath 0.6, 0.5 for QuPath 0.7):
 
 `<atlas>` is the atlas as ABBA names a BrainGlobe atlas, `<name>@<version>`
 from its metadata (`allen_mouse_25um@3.1`; the name alone without a
-version); `facts["atlas"]` gives it.
+version); `facts.atlas` gives it.
 
 - `<atlas>-Ontology.json`, beside each `.qpproj`: ABBA's serialized ontology,
   `{"name": <atlas>, "namingProperty": "acronym", "root": <node>}`, each node
@@ -698,7 +689,7 @@ version); `facts["atlas"]` gives it.
   landmark pairs are placed as for the ABBA export's warps (to within 5 µm);
   measured at held-out points on the tissue, a spline more than 10 µm from
   the deformation anywhere is not written, and the section is listed in
-  `facts["no_transform"]` with the reason. `facts["warp_error_um"]` gives each
+  `facts.no_transform` with the reason. `facts.warp_error_um` gives each
   written spline's median, 99th percentile and largest distance from the
   deformation.
 
@@ -724,7 +715,7 @@ outlined in the atlas colour and listed after the region above it (`root`
 first). A region in one piece without holes is a polygon ROI with subpixel
 coordinates; any other is a composite ROI of its pieces and holes (filled
 even-odd). Each ROI carries the properties `id`, `parent_id`, `acronym`,
-`name` and `hemisphere`. `facts["images"]` names each set's image file.
+`name` and `hemisphere`. `facts.images` names each set's image file.
 
 ### `napari/`
 
@@ -744,7 +735,7 @@ colour and the properties `index` (the value), `id` (the atlas id),
 
 The image and the label image share one grid: the file's own pixels while
 its long edge is at most 8,192 pixels, else the file halved until it is
-(`facts["downsample"]` names each such section). Below it, levels each half
+(`facts.downsample` names each such section). Below it, levels each half
 the size of the one above, until the long edge is at most 512 pixels: image levels
 by 2x2 means, label levels by taking every second pixel. `scale` is in
 micrometres; `translation` places each level's pixel centres.
@@ -755,10 +746,9 @@ Written only on request, by the window's **Export ‣ Run viewer (.zip)** or
 the library's `job.export("viewer")`: `viewer/<job name>.zip` (the job's
 name is its image folder's, or its own folder's for a job elsewhere) and,
 when the package holds the page, `viewer/index.html`, the page that opens
-it. Options: `sections` (ids; every section when empty), `compare` (other
-job folders of the same images), `finest_um` (the level-0 pixel size asked
-for: the file is reduced by the power of two that brings its pixel nearest
-to it, never enlarged; None keeps the file's own) and `quality` (JPEG, 88).
+it. Options: `sections` (names; every section when empty) and `compare` (other
+job folders of the same images). Level 0 is the file's own pixels; tiles are JPEG at
+quality 88.
 
 A plain ZIP (ZIP64 when large) whose JPEG entries are stored and JSON
 entries deflated, every name ASCII:
@@ -815,7 +805,7 @@ labelled with their names, each section matched by image file name and
 placed as that job places it. The page shows each layer as a button: any
 number can be on at once, each drawn in its own colour when more than one
 is, and holding Space flickers through them one at a time. A section with no placement (`unplaced`) has
-tiles and a thumbnail but no `borders.json`; `facts["unplaced"]` says why.
+tiles and a thumbnail but no `borders.json`; `facts.unplaced` says why.
 
 `borders.json`: `{"unit": 0.25, "layers": {"<layer>": [<level>, ...]},
 "left": {"<layer>": [ring, ...]}}`, one `<level>` per `run.json` level in its
@@ -886,9 +876,6 @@ and `atlas` include `canonical_xy`, input `picture` number, input `pixel_xy`,
 its `registration_context` and the exact saved `geometry` used to resolve it.
 Appearance does not enter the correspondence's staleness test.
 
-`sections/<stem>/landmarks.json` is a readable derived copy, written with
-`registration.json`. It has `format_version: 1`,
-`section`, `next_id`, and `pairs`. Editing this file does not change the job.
 A landmark application records, under its deformation's `landmark`, the
 pairs' `revision`, `pairs` (each applied pair id with a digest of its two
 endpoints) and `folds` (`area_fraction` and the pair ids of each folded
@@ -950,9 +937,7 @@ Frames: `section_px` is `[x, y]` pixels of the section's image file (pixel
 centres at integers, `(0, 0)` the centre of the first pixel; a raster covers
 the whole file whatever its size, in the file's orientation: not turned or
 flipped); `atlas_um` is `[x, y, z]` in BrainGlobe
-micrometres in the atlas's axis order (the convention above). `export_maps`
-copies the layers the sections show to `exports/layers/` with a
-`layers.json` listing them (`file` the name inside that folder).
+micrometres in the atlas's axis order (the convention above).
 
 ## Section images (`sections/<stem>/images/<name>.png`)
 
