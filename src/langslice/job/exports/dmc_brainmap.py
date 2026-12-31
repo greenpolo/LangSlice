@@ -25,6 +25,7 @@ from langslice.runtime.files import write_json_atomic
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
+    from langslice.runtime.files import Json
 
 DMC_CHANNEL = "dapi"
 DMC_BREGMA: dict[str, tuple[int, int, int]] = {
@@ -288,7 +289,7 @@ def write_dmc_brainmap(stack: Placed) -> Written:
     for path in channel_folder.glob("*.tif"):
         if path.name not in names:
             path.unlink()
-    registration: dict[str, dict[str, object]] = {
+    registration: dict[str, dict[str, Json]] = {
         "atlasLocation": {},
         "atlasDots": {},
         "sampleDots": {},

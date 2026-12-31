@@ -200,7 +200,7 @@ def _apply(matrix: FloatArray, points: FloatArray) -> FloatArray:
     return points @ matrix[:2, :2].T + matrix[:2, 2]
 
 
-def _lattice(xs: FloatArray, ys: FloatArray) -> FloatArray:
+def _lattice(xs: np.ndarray, ys: np.ndarray) -> FloatArray:
     grid_x, grid_y = np.meshgrid(xs, ys)
     return np.column_stack((grid_x.ravel(), grid_y.ravel())).astype(np.float64)
 

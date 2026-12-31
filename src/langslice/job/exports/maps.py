@@ -30,8 +30,10 @@ if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
 
 CELLS_FILE = "cells_ccf.csv"
-CELLS_COLUMNS = ("channel", "marker", "cell", "x_px", "y_px")
-CELLS_COLUMNS += ("axis0_um", "axis1_um", "axis2_um", "region_id", "acronym")
+CELLS_COLUMNS = (
+    *("channel", "marker", "cell", "x_px", "y_px"),
+    *("axis0_um", "axis1_um", "axis2_um", "region_id", "acronym"),
+)
 
 
 @dataclass(frozen=True)

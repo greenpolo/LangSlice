@@ -320,7 +320,7 @@ def block(
     ax1, ay1 = min(width, (bx + 1) * span + margin), min(height, (by + 1) * span + margin)
     planes = read_display(source, pyramid.orientation, (ax0, ay0, ax1, ay1))
     entries: Entries = []
-    kept = (0, 0, np.zeros((0, 0, 0), dtype=np.uint8))
+    kept_at, kept = (0, 0), np.zeros((0, 0, 0), dtype=np.uint8)
     for level in range(top + 1):
         if level:
             planes = halve(planes)
@@ -338,8 +338,8 @@ def block(
             kx1 = min(((bx + 1) * span) >> level, level_w)
             ky1 = min(((by + 1) * span) >> level, level_h)
             part = planes[:, ky0 - origin[1] : ky1 - origin[1], kx0 - origin[0] : kx1 - origin[0]]
-            kept = (kx0, ky0, as_bytes(part))
-    return entries, *kept
+            kept_at, kept = (kx0, ky0), as_bytes(part)
+    return entries, *kept_at, kept
 
 
 @dataclass(frozen=True)
@@ -699,7 +699,10 @@ def _look(planes: np.ndarray, channels: list[dict[str, Any]], mode: ImageMode) -
     scale = VIEWER_ZIP.thumb_long_edge_px / float(max(width, height))
     size = (max(1, round(width * scale)), max(1, round(height * scale)))
     method = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
-    small = np.stack([cv2.resize(p.astype(np.float32), size, interpolation=method) for p in planes])
+    resized: list[np.ndarray] = [
+        cv2.resize(plane.astype(np.float32), size, interpolation=method) for plane in planes
+    ]
+    small = np.stack(resized)
     if mode == "rgb":
         return as_bytes(small)
     total = np.zeros((3, size[1], size[0]), dtype=np.float32)
