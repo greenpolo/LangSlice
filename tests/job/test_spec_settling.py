@@ -1,28 +1,34 @@
-"""A job's settings are settled the same way however they are made:
-``JobSpec(...)`` and ``JobSpec.model_validate`` give the same job, and making
-one warns of nothing."""
+"""A job's settings are settled alike however they are made, warn of nothing, check what they
+are given once and open from an old job file."""
 
 from __future__ import annotations
 
 import warnings
 
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
 from langslice.job.settings.spec import JobSpec
 
 
-def test_a_spec_is_settled_alike_by_init_and_validate() -> None:
+@settings(max_examples=60, deadline=None)
+@given(
+    st.lists(st.sampled_from(["position", "transform", "nonlinear"]), min_size=1, unique=True),
+    st.lists(st.text(min_size=1, max_size=20).filter(str.strip), max_size=3),
+)
+def test_a_job_is_settled_alike_however_it_is_made(tasks: list[str], facts: list[str]) -> None:
+    given_settings = {"image_folder": ".", "atlas": "allen_mouse_25um", "tasks": tasks}
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        made = JobSpec(image_folder=".", atlas="allen_mouse_25um", facts=["Stained for NeuN."])
-        validated = JobSpec.model_validate(
-            {"image_folder": ".", "atlas": "allen_mouse_25um", "facts": ["Stained for NeuN."]}
-        )
-    assert made == validated
-    assert made.facts == ["Stained for NeuN."]
+        spec = JobSpec(image_folder=".", atlas="allen_mouse_25um", tasks=tasks, facts=facts)
+        assert JobSpec.model_validate({**given_settings, "facts": facts}) == spec
+        saved = spec.model_dump()
+        assert JobSpec.model_validate(saved) == spec
+        assert JobSpec.model_validate(saved).model_dump() == saved
 
 
 def test_a_registration_file_is_not_combined_with_what_it_supplies() -> None:
-    import pytest
-
     with pytest.raises(ValueError, match="cannot be combined with"):
         JobSpec.make(".", registration=True, inputs={"positions": {"a.png": 1.0}})
     assert JobSpec.make(".", registration=True).tasks == ["nonlinear"]
@@ -47,8 +53,6 @@ def test_an_old_job_file_opens_without_the_settings_that_are_gone() -> None:
 
 
 def test_supplied_inputs_are_checked_once_and_saved_as_given() -> None:
-    import pytest
-
     spec = JobSpec.make(
         ".",
         inputs={

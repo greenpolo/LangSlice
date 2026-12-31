@@ -14,7 +14,6 @@ import zarr
 import langslice
 from langslice.core.stack.deformable_record import FIELDS_FILE, RECORD_FILE
 from langslice.core.stack.legacy import OLD_FIELDS, OLD_RECORD_VERSION, OLD_STORE
-from langslice.verbs.handle import opened_behind
 from tests.job.test_old_job_folders import made_old
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -97,9 +96,10 @@ def test_a_script_warp_and_a_landmark_warp_on_it_open_from_0_3_and_draw_as_befor
         landmark_warp = job.section(SECTION).native_xy()
         held = job.section(SECTION).deformation
         assert held is not None and len(held.records) == 2
-        store = opened_behind(job).job.deformations
-        own, below = (store.directory(SECTION, name) for name in held.records)
         folder = Path(job.folder)
+        own, below = (
+            next(path for path in folder.rglob(key[:24]) if path.is_dir()) for key in held.records
+        )
         job.close()
         copied = folder.parent / "copied"
         shutil.copytree(folder, copied)

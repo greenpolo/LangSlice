@@ -1,71 +1,43 @@
-"""A job folder whose sections hold made images (an image's ``images`` entry beside
-``preprocessed``, with a recipe for its source) opens as it is: nothing is deleted, no fit or
-``look`` reads the image by name, and a saved picture that names it is drawn from its file."""
+"""A job folder whose section holds a made image (an ``images`` entry with a recipe, as older
+LangSlice wrote) opens as it is: the entry and its file are kept, and no script reads it by
+name."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 import langslice
-from langslice.core.sections import images
-from langslice.core.sections.images import OneImage
-from langslice.core.sections.renders import look_token, render_slice
-from langslice.core.stack.images import ImageRef, RecipeSource
-from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, slab_job
 
 FIRST = next(iter(POSITIONS))
-CELL_RECIPE = {
-    "weights": "auto",
-    "clahe_clip": 0.0,
-    "clahe_tiles": 8,
-    "n4": False,
-    "contrast": None,
-    "gamma": None,
-    "invert": False,
-    "cells": {"nuclei": 1.0},
-    "cell_kernel_um": 60.0,
+MADE = {
+    "source": {"made_by": "recipe", "recipe": {"cells": {"nuclei": 1.0}, "cell_kernel_um": 60.0}},
+    "file": "sections/s0/images/density.png",
+    "digest": "0123456789abcdef",
+    "made": "2026-01-01T00:00:00+00:00",
 }
 
 
-def test_a_folder_holding_made_images_opens_and_reads_them_only_as_files() -> None:
+def test_a_folder_holding_made_images_opens_and_keeps_them() -> None:
     with slab_job(positions=POSITIONS) as job:
-        inner = opened_behind(job).job
-        record = inner.state.by_id(FIRST)
-        assert record is not None
-        plane = images.image_plane(inner.workspace, record, images.PREPROCESSED)
-        file = inner.layout.section_dir(FIRST) / "images" / "density.png"
-        file.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(255 - plane, mode="L").save(file)
-        entry = ImageRef(
-            source=RecipeSource(recipe=CELL_RECIPE),
-            file=inner.layout.relative(file),
-            digest=images.digest_of(255 - plane),
-            made="2026-01-01T00:00:00+00:00",
-        )
-        with inner.writing():
-            held = inner.state.by_id(FIRST)
-            assert held is not None
-            held.images["density"] = entry
-            inner.commit()
-        folder = job.folder
+        folder = Path(job.folder)
         job.close()
+        Path(folder, MADE["file"]).parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(np.full((8, 8), 200, dtype=np.uint8)).save(folder / MADE["file"])
+        record_file = folder / "sections" / "s0" / "section.json"
+        record = json.loads(record_file.read_text(encoding="utf-8"))
+        record["images"] = {"density": MADE}
+        record_file.write_text(json.dumps(record), encoding="utf-8")
         with langslice.open_job(folder) as again:
-            opened = opened_behind(again).job
-            kept = opened.state.by_id(FIRST)
-            assert kept is not None and kept.images["density"].digest == entry.digest
-            assert (Path(folder) / entry.file).is_file()
             section = again.section(FIRST)
             assert "density" not in section.image_names
             with refused("density"):
                 section.image("density")
-            assert look_token(kept, OneImage("density")).endswith(entry.digest)
-            drawn = render_slice(
-                opened.workspace, kept, long_edge=max(plane.shape), look=OneImage("density")
-            )
-            gray = np.asarray(drawn.convert("L"), dtype=np.int16)
-            assert abs(int(gray.mean()) - int(255 - plane.mean())) <= 2
+            assert again.write([section.placed_at(0.65)]).ok
+        kept = json.loads(record_file.read_text(encoding="utf-8"))
+        assert kept["images"]["density"] == MADE and (folder / MADE["file"]).is_file()
