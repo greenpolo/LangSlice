@@ -79,25 +79,6 @@ def displacement_in(field_mm: np.ndarray, footprint: np.ndarray) -> np.ndarray:
     )
 
 
-def map_folds(xy: np.ndarray, mask: np.ndarray | None = None) -> dict[str, float]:
-    """How a map *xy* ``(H, W, 2)`` folds over *mask* (all pixels without one):
-    ``fold_fraction``, the share where its Jacobian determinant is 0 or less, and
-    ``min_area_ratio`` / ``max_area_ratio``, a pixel's least and most area against the median."""
-    values = np.asarray(xy, dtype=np.float64)
-    dx_dy, dx_dx = np.gradient(values[..., 0])
-    dy_dy, dy_dx = np.gradient(values[..., 1])
-    determinant: np.ndarray = dx_dx * dy_dy - dx_dy * dy_dx
-    held = determinant if mask is None else determinant[np.asarray(mask, dtype=bool)]
-    if held.size == 0:
-        return {"fold_fraction": 0.0, "min_area_ratio": 1.0, "max_area_ratio": 1.0}
-    typical = float(np.median(np.abs(held))) or 1.0
-    return {
-        "fold_fraction": float(np.mean(held <= 0)),
-        "min_area_ratio": float(held.min() / typical),
-        "max_area_ratio": float(held.max() / typical),
-    }
-
-
 def outsized_flag(
     added_mm: np.ndarray, mm_per_px: float, footprint: np.ndarray, scale: float = 1.0
 ) -> OutsizedFlag | None:

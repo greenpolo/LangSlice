@@ -37,7 +37,7 @@ images were shrunk to fit. An agent re-reads every reply on every turn, so a
 reply's text leaves out provenance, captions (drawn on the pictures), default
 values and repeated settings, keeps three decimals, and names sections by
 their short names (`s28` for `hbp-00173_262_902_1322__s28.png`), which every
-tool accepts. The full answer is saved in the job folder's `logs/replies/`.
+tool accepts.
 
 Calls the host makes together run together, side by side with each other and
 beside a script's writes, which take the job's lock.

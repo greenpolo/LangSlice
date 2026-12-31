@@ -22,14 +22,10 @@ def test_mcp_lists_only_the_looking_tools(images: Path) -> None:
         pass
     sessions: dict[str, Session] = {}
     build = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
-    try:
-        listed = {tool.name for tool in anyio.run(build.list_tools)}
-        assert listed == {"start_job", "show_stack", *SERVED}
-        session = next(iter(sessions.values()))
-        assert session.handle.door == "mcp"
-    finally:
-        for held in sessions.values():
-            held.close()
+    listed = {tool.name for tool in anyio.run(build.list_tools)}
+    assert listed == {"start_job", "show_stack", *SERVED}
+    session = next(iter(sessions.values()))
+    assert session.handle.door == "mcp"
 
 
 def _text(blocks: object) -> str:
@@ -47,21 +43,17 @@ def test_one_server_holds_two_brains_and_each_call_names_one(images: Path) -> No
             pass
     sessions: dict[str, Session] = {}
     build = build_server(atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
-    try:
-        first_reply = anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
-        assert f"Brain {images.name} opened" in _text(first_reply)
-        second_reply = _text(anyio.run(build.call_tool, "start_job", {"image_folder": str(second)}))
-        assert 'pass brain="F38"' in second_reply
-        assert sorted(sessions) == sorted([images.name, "F38"])
-        tools = {tool.name: tool for tool in anyio.run(build.list_tools)}
-        assert "brain" in tools["status"].inputSchema["properties"]
-        unnamed = json.loads(_text(anyio.run(build.call_tool, "status", {})))
-        assert "Several brains are open" in unnamed["message"]
-        named = _text(anyio.run(build.call_tool, "status", {"brain": "F38"}))
-        assert "3 sections, none placed yet" in named
-    finally:
-        for held in sessions.values():
-            held.close()
+    first_reply = anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
+    assert f"Brain {images.name} opened" in _text(first_reply)
+    second_reply = _text(anyio.run(build.call_tool, "start_job", {"image_folder": str(second)}))
+    assert 'pass brain="F38"' in second_reply
+    assert sorted(sessions) == sorted([images.name, "F38"])
+    tools = {tool.name: tool for tool in anyio.run(build.list_tools)}
+    assert "brain" in tools["status"].inputSchema["properties"]
+    unnamed = json.loads(_text(anyio.run(build.call_tool, "status", {})))
+    assert "Several brains are open" in unnamed["message"]
+    named = _text(anyio.run(build.call_tool, "status", {"brain": "F38"}))
+    assert "3 sections, none placed yet" in named
 
 
 def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_the_toolbox(
@@ -76,25 +68,21 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
         pass
     sessions: dict[str, Session] = {}
     build = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
-    try:
-        missing = json.loads(_text(anyio.run(build.call_tool, "look", {})))
-        assert missing["message"] == "look: mode: Field required. Nothing was done."
-        stray = json.loads(_text(anyio.run(build.call_tool, "status", {"bogus": 1})))
-        assert (stray["status"], stray["message"]) == (
-            "error",
-            "status: bogus: Extra inputs are not permitted. Nothing was done.",
-        )
-        nested = {"mode": "atlas", "positions_mm": [0.1], "cutting_angles": {"bogus": 1}}
-        refused = json.loads(_text(anyio.run(build.call_tool, "look", nested)))
-        assert refused["message"].startswith("look: cutting_angles.bogus: ")
-        numbered = {"mode": "section", "sections": [0]}
-        unnamed = json.loads(_text(anyio.run(build.call_tool, "look", numbered)))
-        assert unnamed["status"] == "error" and "filename" in unnamed["message"]
-        with pytest.raises(ToolFailed, match="Unknown tool: mark_damage"):
-            anyio.run(build.call_tool, "mark_damage", {})
-    finally:
-        for held in sessions.values():
-            held.close()
+    missing = json.loads(_text(anyio.run(build.call_tool, "look", {})))
+    assert missing["message"] == "look: mode: Field required. Nothing was done."
+    stray = json.loads(_text(anyio.run(build.call_tool, "status", {"bogus": 1})))
+    assert (stray["status"], stray["message"]) == (
+        "error",
+        "status: bogus: Extra inputs are not permitted. Nothing was done.",
+    )
+    nested = {"mode": "atlas", "positions_mm": [0.1], "cutting_angles": {"bogus": 1}}
+    refused = json.loads(_text(anyio.run(build.call_tool, "look", nested)))
+    assert refused["message"].startswith("look: cutting_angles.bogus: ")
+    numbered = {"mode": "section", "sections": [0]}
+    unnamed = json.loads(_text(anyio.run(build.call_tool, "look", numbered)))
+    assert unnamed["status"] == "error" and "filename" in unnamed["message"]
+    with pytest.raises(ToolFailed, match="Unknown tool: mark_damage"):
+        anyio.run(build.call_tool, "mark_damage", {})
 
 
 def test_two_brains_share_one_tool_list_and_the_door_logs_its_calls(
@@ -109,35 +97,29 @@ def test_two_brains_share_one_tool_list_and_the_door_logs_its_calls(
             pass
     sessions: dict[str, Session] = {}
     build = build_server(atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
-    try:
-        before = {tool.name: tool for tool in anyio.run(build.list_tools)}
-        anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
-        anyio.run(build.call_tool, "start_job", {"image_folder": str(second)})
-        after = {tool.name: tool for tool in anyio.run(build.list_tools)}
-        assert before == after
-        assert "resolution" in after["look"].inputSchema["properties"]
-        assert "sheet" not in after["look"].inputSchema["properties"]
-        assert "sheet:" not in str(after["look"].description)
-        sized = {"brain": images.name, "mode": "atlas", "positions_mm": [0.1], "resolution": 9000}
-        clamped = json.loads(_text(anyio.run(build.call_tool, "look", sized)))
-        assert "is outside 128.." in clamped["resolution_note"]
-        anyio.run(build.call_tool, "show_stack", {"page": 1, "brain": images.name})
-        events = (sessions[images.name].handle.job.folder / "logs" / "events.jsonl").read_text(
-            encoding="utf-8"
-        )
-        logged = [json.loads(line) for line in events.splitlines()]
-        names = [line["name"] for line in logged if line["kind"] == "tool_end"]
-        assert names[:2] == ["start_job", "look"]
-        folder = sessions[images.name].handle.job.folder
-        looked = next(
-            line for line in logged if line["kind"] == "tool_end" and line["name"] == "look"
-        )
-        assert looked["views"] and all((folder / view).is_file() for view in looked["views"])
-        assert "show_stack" in names
-        assert all(line["door"] == "mcp" for line in logged if line["kind"].startswith("tool_"))
-    finally:
-        for held in sessions.values():
-            held.close()
+    before = {tool.name: tool for tool in anyio.run(build.list_tools)}
+    anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
+    anyio.run(build.call_tool, "start_job", {"image_folder": str(second)})
+    after = {tool.name: tool for tool in anyio.run(build.list_tools)}
+    assert before == after
+    assert "resolution" in after["look"].inputSchema["properties"]
+    assert "sheet" not in after["look"].inputSchema["properties"]
+    assert "sheet:" not in str(after["look"].description)
+    sized = {"brain": images.name, "mode": "atlas", "positions_mm": [0.1], "resolution": 9000}
+    clamped = json.loads(_text(anyio.run(build.call_tool, "look", sized)))
+    assert "is outside 128.." in clamped["resolution_note"]
+    anyio.run(build.call_tool, "show_stack", {"page": 1, "brain": images.name})
+    events = (sessions[images.name].handle.job.folder / "logs" / "events.jsonl").read_text(
+        encoding="utf-8"
+    )
+    logged = [json.loads(line) for line in events.splitlines()]
+    names = [line["name"] for line in logged if line["kind"] == "tool_end"]
+    assert names[:2] == ["start_job", "look"]
+    folder = sessions[images.name].handle.job.folder
+    looked = next(line for line in logged if line["kind"] == "tool_end" and line["name"] == "look")
+    assert looked["views"] and all((folder / view).is_file() for view in looked["views"])
+    assert "show_stack" in names
+    assert all(line["door"] == "mcp" for line in logged if line["kind"].startswith("tool_"))
 
 
 def test_f0049_every_tool_is_listed_before_start_job_and_refused_naming_it() -> None:

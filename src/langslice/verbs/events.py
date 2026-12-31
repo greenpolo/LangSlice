@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
@@ -59,7 +59,7 @@ def tool_call(
     name: str,
     targets: Sequence[str],
     arguments: Mapping[str, object],
-) -> Iterator[ToolCall]:
+) -> Generator[ToolCall]:
     """Run one call of tool *name* between its ``tool_start`` and ``tool_end`` lines, *targets*
     the sections it names: a writing tool in a write block, another of :data:`TOOL_NAMES` in a
     read block, a long tool or the MCP door's own in none. A refusal or a crash ends it failed

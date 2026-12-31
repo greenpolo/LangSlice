@@ -31,41 +31,24 @@ from langslice.core.workspace import ImageSettings
 
 Task = Literal["position", "transform", "nonlinear"]
 RETIRED_SETTINGS = frozenset(
-    {
-        "model",
-        "reasoning",
-        "debrief",
-        "preprocess",
-        "nonlinear",
-        "transform",
-        "force_view",
-        "image_resolution",
-    }
+    {"model", "reasoning", "debrief", "preprocess", "nonlinear", "transform", "force_view"}
+    | {"image_resolution"}
 )
-"""Settings an older ``job.json`` may hold that no longer exist: the built-in agent's, the
-choice of an enhanced opening image, the nonlinear and transform tasks' settings, the change
-tools' forced pictures and the picture size level."""
+"""Settings an older ``job.json`` may hold that no longer exist, read past."""
 RETIRED_TASK_SETTINGS: dict[str, frozenset[str]] = {"position": frozenset({"playbook", "notes"})}
-"""Settings of a task an older ``job.json`` may hold that no longer exist: the positioning
-playbook and its notes."""
 
 ALL_TASKS: tuple[Task, ...] = get_args(Task)
 
 DEFAULT_ATLAS = "allen_mouse_25um"
 
 NO_TRANSFORM = "A written affine transform is required: give the section a transform first"
-
-
 NO_TRANSFORM_LINEAR_OFF = (
     "A written affine transform is required, and Linear is off for this job, "
     "so nothing here writes one. Supply the in-plane transforms with the job "
     "(inputs.transforms), or "
     "switch Linear on (task transform) and write the section's transform first."
 )
-"""What a fit says of a section with no written transform when Linear is off."""
-
 AFFINE_NUMBERS = 6
-"""A transform given as numbers is ``[a, b, tx, c, d, ty]``."""
 
 Finite = Annotated[float, StrictValue(), AllowInfNan(False)]
 Micrometres = Annotated[float, StrictValue(), AllowInfNan(False), Field(gt=0)]
@@ -79,27 +62,13 @@ class Strict(BaseModel):
 
 
 class PositionSpec(Strict):
-    """Settings of the ``position`` task; the cutting protocol rides along."""
+    """The cutting protocol, in microns: known ``thickness_um`` and ``interval_um`` (the
+    spacing of the initial positions; omitted, they spread over the atlas) and the first
+    section's initial ``start_mm`` (omitted: the stack is centred in the atlas)."""
 
-    thickness_um: Annotated[
-        int | None,
-        Field(gt=0, description="Known section thickness in microns; omit if unknown"),
-    ] = None
-    interval_um: Annotated[
-        int | None,
-        Field(
-            gt=0,
-            description="Known section interval in microns: the spacing of the "
-            "sections' initial positions; omit to spread them over the atlas",
-        ),
-    ] = None
-    start_mm: Annotated[
-        int | float | None,
-        Field(
-            description="The first section's initial atlas position in mm; omit to "
-            "centre the stack in the atlas"
-        ),
-    ] = None
+    thickness_um: Annotated[int | None, Field(gt=0)] = None
+    interval_um: Annotated[int | None, Field(gt=0)] = None
+    start_mm: int | float | None = None
 
     @field_validator("start_mm")
     @classmethod
@@ -162,7 +131,8 @@ def _region_entry(value: object) -> object:
 
 
 def _no_angles(value: object) -> object:
-    return None if isinstance(value, Mapping) and not value else value
+    empty = isinstance(value, Mapping) and not cast("Mapping[object, object]", value)
+    return None if empty else value
 
 
 def _angles_form(value: object) -> str:
@@ -183,55 +153,31 @@ RegionEntry = Annotated[str, BeforeValidator(_region_entry)]
 CellsEntry = dict[str, JsonValue]
 
 
-def _given(description: str) -> Any:
-    """A key of :class:`Inputs`: None, and left out of ``job.json``, when not given."""
-    return Field(default=None, exclude_if=_is_none, description=description)
+def _given() -> Any:
+    return Field(default=None, exclude_if=_is_none)
 
 
 class Inputs(BaseModel):
-    """What a host already knows per section (``JobSpec.inputs``), checked once as it enters.
-
-    A supplied answer is a starting point the agent may change."""
+    """What a host already knows per section, checked once as it enters; each is a starting
+    point the agent may change, and a key not given is left out of ``job.json``. ``order``
+    (filenames; the rest follow), ``positions`` (atlas mm), ``angles`` (``{pitch, yaw}`` for
+    the stack or per filename), ``orientation``, ``transforms`` (``[a, b, tx, c, d, ty]`` on
+    the oriented section, or a record), ``damaged`` (notes, which exclude nothing),
+    ``damaged_regions`` (as mark_damage takes them), ``pixel_size_um`` (one number or per
+    filename; default: the file's tags), ``channel_names`` and ``cells`` (cell maps)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    order: list[str] | None = _given(
-        "Host-supplied order: a list of filenames; sections it does not name follow"
-    )
-    positions: dict[str, Finite] | None = _given(
-        "Host-supplied positions: filename -> atlas mm along the slicing axis"
-    )
-    angles: Annotated[StackAngles | None, BeforeValidator(_no_angles)] = _given(
-        "Host-given cutting angles: {pitch, yaw} degrees for the whole stack "
-        "or {filename: {pitch, yaw}} per section"
-    )
-    orientation: dict[str, Orientation] | None = _given(
-        'Host-supplied orientation: filename -> {"flip": true|false, "rotation_deg": 0|90|180|270}'
-    )
-    transforms: dict[str, Affine] | None = _given(
-        "Host-supplied in-plane transforms: filename -> six numbers [a, b, tx, c, d, ty] "
-        "(the normalized affine on the oriented section) or a saved transform record"
-    )
-    damaged: dict[str, str] | None = _given(
-        "Notes on damaged tissue: filename -> note; notes alone do not exclude atlas "
-        "regions from fits"
-    )
-    damaged_regions: dict[str, list[RegionEntry]] | None = _given(
-        'Damage marks: filename -> atlas region entries ("CTX", "root:right": a hemisphere '
-        "of the animal), as mark_damage takes them"
-    )
-    pixel_size_um: Micrometres | dict[str, Micrometres] | None = _given(
-        "Micrometres per pixel of the section images: one number for every file, or "
-        "filename -> micrometres per pixel. Default (and for a file the mapping does not "
-        "name): read from each file's TIFF/OME tags"
-    )
-    channel_names: list[str] | None = _given(
-        "The names of the image files' channels, in order (a host's)"
-    )
-    cells: list[CellsEntry] | None = _given(
-        'Cell maps: a list of channels, each {"channel": name, "marker": what it marks, and '
-        'its cells by "files" ({filename: table or label mask}), "folder" or "table"}'
-    )
+    order: list[str] | None = _given()
+    positions: dict[str, Finite] | None = _given()
+    angles: Annotated[StackAngles | None, BeforeValidator(_no_angles)] = _given()
+    orientation: dict[str, Orientation] | None = _given()
+    transforms: dict[str, Affine] | None = _given()
+    damaged: dict[str, str] | None = _given()
+    damaged_regions: dict[str, list[RegionEntry]] | None = _given()
+    pixel_size_um: Micrometres | dict[str, Micrometres] | None = _given()
+    channel_names: list[str] | None = _given()
+    cells: list[CellsEntry] | None = _given()
 
     @field_validator("cells", mode="after")
     @classmethod
@@ -266,61 +212,22 @@ INPUT_KEYS: tuple[str, ...] = tuple(Inputs.model_fields)
 
 
 class JobSpec(Strict):
-    """The settings of one registration job, the same on every door."""
+    """The settings of one registration job, the same on every door: the ``image_folder``,
+    ``images`` (section name to file, in order; empty: every image in the folder), ``tasks``,
+    the BrainGlobe ``atlas`` and slicing ``plane``, ``facts`` passed to the agent verbatim,
+    ``inputs``, ``job_dir`` (instead of ``<image_folder>/langslice``), the cutting protocol
+    (``position``) and ``resume`` (False starts over)."""
 
-    image_folder: Annotated[
-        str, Field(description="The folder of section images (the commands' positional argument)")
-    ]
-    images: Annotated[
-        dict[str, str],
-        Field(
-            description="Each section's image file by section name, in section order (a "
-            "project's brain lists its files where they are); empty: every image in "
-            "image_folder, named by its file name"
-        ),
-    ] = Field(default_factory=dict)
-    tasks: Annotated[
-        list[Task],
-        Field(
-            description="A subset of position, transform and nonlinear: "
-            "position places and orders the sections, transform aligns them "
-            "in-plane, nonlinear deforms each linearly aligned section. A task left "
-            "out takes its answer from the inputs that supply it (inputs.positions, "
-            "inputs.transforms ...). Default: all three, except a task the supplied "
-            "answers already settle: position when inputs.positions names every "
-            "section, transform when inputs.transforms does, and with a registration "
-            "file only nonlinear (the imported linear registration kept as it is)"
-        ),
-    ] = Field(default_factory=lambda: list(ALL_TASKS))
-    atlas: Annotated[str, Field(description="BrainGlobe atlas name")] = DEFAULT_ATLAS
-    plane: Annotated[
-        Plane,
-        Field(
-            description="Slicing plane (normal axis). Position is interpreted along this axis "
-            "(AP for coronal, ML for sagittal, DV for horizontal)."
-        ),
-    ] = "coronal"
-    facts: Annotated[
-        list[str],
-        Field(description="A fact about this stack, passed to the agent verbatim (repeatable)"),
-    ] = Field(default_factory=list)
-    inputs: Annotated[
-        Inputs, Field(description="What the host already knows per section (Inputs)")
-    ] = Field(default_factory=lambda: Inputs())
-    job_dir: Annotated[
-        str | None,
-        Field(
-            description="Put the job folder (state files, section histories, pictures, "
-            "results) here instead of <image_folder>/langslice. A folder holding "
-            "the job of another image folder is refused",
-            exclude_if=_is_none,
-        ),
-    ] = None
+    image_folder: str
+    images: dict[str, str] = Field(default_factory=dict)
+    tasks: list[Task] = Field(default_factory=lambda: list(ALL_TASKS))
+    atlas: str = DEFAULT_ATLAS
+    plane: Plane = "coronal"
+    facts: list[str] = Field(default_factory=list)
+    inputs: Inputs = Field(default_factory=lambda: Inputs())
+    job_dir: str | None = Field(default=None, exclude_if=_is_none)
     position: PositionSpec = Field(default_factory=lambda: PositionSpec())
-    resume: Annotated[
-        bool,
-        Field(description="Ignore any existing state and start over"),
-    ] = True
+    resume: bool = True
 
     @model_validator(mode="after")
     def _sided(self) -> JobSpec:
@@ -380,10 +287,8 @@ class JobSpec(Strict):
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> JobSpec:
-        """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence.
-
-        Settings that no longer exist (:data:`RETIRED_SETTINGS`, :data:`RETIRED_TASK_SETTINGS`),
-        which older job folders still hold, are read past."""
+        """Rebuild from :meth:`to_dict` output, reading past retired settings; ``ValueError``
+        names each problem in a sentence."""
         kept = {key: value for key, value in data.items() if key not in RETIRED_SETTINGS}
         for task, retired in RETIRED_TASK_SETTINGS.items():
             held = kept.get(task)
@@ -417,16 +322,10 @@ class JobSpec(Strict):
         progress: Callable[[Any], None] | None = None,
         **settings: Any,
     ) -> JobSpec:
-        """The spec of a new job, the one way every door makes it.
-
-        *image_folder* and *job_dir* are made absolute. *inputs* are checked once
-        (:func:`read_inputs`). *registration* says a linear registration made elsewhere will
-        be imported: it supplies every section's placement, so inputs that do too are refused.
-        *tasks* None takes :func:`default_tasks`. *settings* are any other fields, checked as
-        :meth:`from_dict` checks them (``ValueError``). A folder holding slides, with no
-        ``images`` given, lists its section images with each slide's sections converted into
-        the job folder (:func:`langslice.job.converting.folder_images`, *progress* hearing it).
-        """
+        """The spec of a new job, the one way every door makes it (``ValueError``). With
+        *registration* a linear registration will be imported, so inputs that place sections
+        are refused; *tasks* None takes :func:`default_tasks`. A folder of slides with no
+        ``images`` lists each slide's sections converted into the job folder."""
         folder = _absolute(image_folder)
         if not settings.get("images") and os.path.isdir(folder):
             from langslice.job.converting import folder_images
@@ -501,14 +400,9 @@ def default_tasks(
     registration: bool = False,
     names: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """The tasks of a job whose ``tasks`` are not given, the same on every door.
-
-    Every task is on unless the supplied answers settle it: ``position`` is off when
-    ``inputs.positions`` names every section of *image_folder*, ``transform`` when
-    ``inputs.transforms`` does, and both when a linear *registration* made elsewhere is given,
-    leaving ``nonlinear``, which nothing a host supplies settles. *names* are the job's
-    listed section images, when it lists them.
-    """
+    """Every task unless the inputs settle it: ``position`` is off when ``inputs.positions``
+    names every section, ``transform`` when ``inputs.transforms`` does; a *registration* leaves
+    only ``nonlinear``. *names* are the job's listed section images, when it lists them."""
     if registration:
         return ["nonlinear"]
     sections: set[str] = set(names or {})

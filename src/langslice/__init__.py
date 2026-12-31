@@ -1,43 +1,13 @@
 """LangSlice: register histology sections to BrainGlobe atlases.
 
-Start here. The library a script uses, one import path, nothing of the agent
-framework loaded::
-
-    import langslice
-
-    job = langslice.open_job("/data/brain1")   # a job folder, or its images
-    help(job)                                   # every tool of this job
-    job.status()                                # a tool, as a method
-    reply = job.look(mode="overlay", sections=["s01.tif"])
-    reply.pictures[0].path                      # a picture's file
-
-Where everything is:
-
-- ``help(job)``: the job's things and its tools. The things, for a method of
-  your own: ``job.atlas`` (planes through the atlas at any depths and angles,
-  regions by name, its volumes), ``job.sections`` and ``job.section(name)``
-  (a section's facts, images, fixed image grid, atlas plane and points, and the
-  registrations it makes: a transform, a deformation or a position of your own,
-  not written), ``job.write`` (registrations written as one write) and
-  ``job.pictures`` (several pictures on one sheet, a picture saved). The
-  tools, each a method with the agent tool's name and arguments
-  (``help(job.look)``), answering a typed reply. The handle's own methods:
-  ``close``, ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign, DMC-BrainMap, the
-  maps, ``registration.json``).
-- :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
-  open a job, or make one from a folder of sections.
-- the types these give back (``langslice.Section``, ``langslice.Registration``,
-  ``langslice.Picture`` ...), the helpers a script takes from the library
-  (``langslice.damage_mask``, ``langslice.pieces``, ``langslice.gpu_turn``,
-  ``langslice.map_folds``, ``langslice.retried_on_oom`` ...) and the refusal a call raises
-  (``langslice.RefusedError``).
-- The job folder's ``AGENTS.md``: its files (``stack.json`` and each
-  section's ``section.json`` are the truth, the rest is derived) and its coordinates.
-
-Each name is loaded on first use, so ``import langslice`` stays light:
-``langslice.engines`` is there without an import of its own, and
-``langslice.Registrations.load`` reads saved registrations back. The names in :data:`LIBRARY` are
-there too.
+``job = langslice.open_job(folder)`` (or :func:`create_job` from a folder of sections) opens a
+job; ``help(job)`` lists its tools, each a method answering a typed reply, and its things:
+``job.atlas``, ``job.sections``, ``job.section(name)`` (whose registrations ``job.write``
+writes), ``job.pictures``. ``langslice.register`` fits sections with an engine
+(``langslice.engines``); ``langslice.Registrations.load`` reads saved registrations back. The
+other names a script takes from here (masks, pieces, ``gpu_turn``) are in :data:`LIBRARY`,
+each loaded on first use. A refused call raises ``langslice.RefusedError``. The job folder's
+``AGENTS.md`` describes its files and coordinates.
 """
 
 from __future__ import annotations
@@ -48,15 +18,9 @@ from typing import TYPE_CHECKING, Any
 
 
 def _openblas_on_one_thread() -> None:
-    """Run OpenBLAS, numpy's and SciPy's BLAS, on one thread in this process and its children,
-    unless ``OPENBLAS_NUM_THREADS`` already says how many.
-
-    LangSlice fits sections on threads, and on Windows OpenBLAS (0.3.30 and 0.3.31) crashes the
-    process with an access violation when several Python threads run its threaded routines at
-    once. A library loaded later reads the variable; one already loaded is set from this
-    thread, the one importing LangSlice, where the setting holds for every thread (set from
-    another thread it does not).
-    """
+    """Run OpenBLAS on one thread here and in children unless ``OPENBLAS_NUM_THREADS`` is set:
+    on Windows OpenBLAS 0.3.30-0.3.31 crashes when several Python threads run it at once. A
+    library already loaded is limited from this, the importing thread, where it holds for all."""
     if "OPENBLAS_NUM_THREADS" in os.environ:
         return
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
@@ -69,65 +33,57 @@ def _openblas_on_one_thread() -> None:
 _openblas_on_one_thread()
 
 __version__ = "0.3.0"
-__all__ = [
-    "Registrations",
-    "__version__",
-    "create_job",
-    "open_job",
-]
+__all__ = ["Registrations", "__version__", "create_job", "open_job"]
 
 if TYPE_CHECKING:
+    from langslice import engines as engines
+    from langslice.core.atlas.planes import SlicePlane as SlicePlane
+    from langslice.core.geometry.image import Image as Image
+    from langslice.core.geometry.registration import RegistrationResult as RegistrationResult
+    from langslice.core.geometry.transforms import AffineTransform as AffineTransform
+    from langslice.core.refusal import RefusedError as RefusedError
+    from langslice.engines import ElastixAffineRegistration as ElastixAffineRegistration
+    from langslice.engines import ElastixBSplineRegistration as ElastixBSplineRegistration
+    from langslice.engines import FireantsSyNRegistration as FireantsSyNRegistration
+    from langslice.engines import register as register
+    from langslice.job.masks import damage_mask as damage_mask
+    from langslice.job.masks import dilate as dilate
+    from langslice.job.masks import pieces as pieces
+    from langslice.job.masks import pieces_deformation as pieces_deformation
+    from langslice.job.registration import Registration as Registration
     from langslice.job.registration import Registrations as Registrations
+    from langslice.runtime.slots import gpu_turn as gpu_turn
     from langslice.verbs.handle import create_job as create_job
     from langslice.verbs.handle import open_job as open_job
 
-_PUBLIC = {
-    "open_job": ("langslice.verbs.handle", "open_job"),
-    "create_job": ("langslice.verbs.handle", "create_job"),
-    "Registrations": ("langslice.job.registration", "Registrations"),
-}
 LIBRARY: dict[str, str] = {
-    "AffineTransform": "langslice.core.geometry.transforms",
-    "Atlas": "langslice.job.atlas",
-    "AtlasPlanes": "langslice.core.atlas.planes",
-    "CompositeTransform": "langslice.core.geometry.transforms",
-    "DisplacementField": "langslice.core.geometry.transforms",
+    "open_job": "langslice.verbs.handle",
+    "create_job": "langslice.verbs.handle",
+    "Registrations": "langslice.job.registration",
+    "register": "langslice.engines",
     "ElastixAffineRegistration": "langslice.engines",
     "ElastixBSplineRegistration": "langslice.engines",
     "FireantsSyNRegistration": "langslice.engines",
+    "gpu_turn": "langslice.runtime.slots",
     "Image": "langslice.core.geometry.image",
-    "Picture": "langslice.core.pictures.picture",
+    "SlicePlane": "langslice.core.atlas.planes",
+    "AffineTransform": "langslice.core.geometry.transforms",
+    "RegistrationResult": "langslice.core.geometry.registration",
     "Registration": "langslice.job.registration",
     "RefusedError": "langslice.core.refusal",
-    "RegionSet": "langslice.core.atlas.regions",
-    "RegistrationResult": "langslice.core.geometry.registration",
-    "Section": "langslice.job.section",
-    "SlicePlane": "langslice.core.atlas.planes",
-    "WriteResult": "langslice.job.writes",
-    "damage_margin_um": "langslice.job.masks",
     "damage_mask": "langslice.job.masks",
     "dilate": "langslice.job.masks",
-    "flag_words": "langslice.core.stack.deformation",
-    "gpu_turn": "langslice.runtime.slots",
-    "map_folds": "langslice.core.stack.deformable_record",
     "pieces": "langslice.job.masks",
     "pieces_deformation": "langslice.job.masks",
-    "register": "langslice.engines",
-    "retried_on_oom": "langslice.runtime.slots",
 }
 """The names ``langslice.<name>`` loads on first use, each with its module."""
-
-_MODULES = ("engines",)
 
 
 def __getattr__(name: str) -> Any:
     import importlib
 
-    if name in _MODULES:
-        value = importlib.import_module(f"langslice.{name}")
-    elif name in _PUBLIC:
-        module, attribute = _PUBLIC[name]
-        value = getattr(importlib.import_module(module), attribute)
+    if name == "engines":
+        value = importlib.import_module("langslice.engines")
     elif name in LIBRARY:
         value = getattr(importlib.import_module(LIBRARY[name]), name)
     else:

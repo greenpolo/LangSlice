@@ -1,15 +1,10 @@
-"""The MCP door sends an agent what it acts on and keeps the whole answer in the job folder."""
+"""The MCP door sends an agent what it acts on, in short names."""
 
 from __future__ import annotations
-
-import json
-from pathlib import Path
 
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import StatusRow
-from langslice.job.folder.layout import JobLayout
-from langslice.mcp.pages import save_reply
 from langslice.mcp.server import agent_row
 
 
@@ -56,13 +51,3 @@ def test_short_names_keep_stems_when_they_would_clash() -> None:
     ids = ["brain_1.png", "brain_1.tif"]
     stack = Stack.model_construct(slices=[SectionRecord.model_construct(id=i) for i in ids])
     assert stack.short_names() == {ids[0]: "brain_1", ids[1]: "brain_1"}
-
-
-def test_full_reply_is_saved_in_order(tmp_path: Path) -> None:
-    layout = JobLayout(tmp_path)
-    full = {"rows": [{"id": "a__s01.png", "position_mm": 4.8}]}
-    save_reply(layout, "status", json.dumps(full))
-    save_reply(layout, "look", json.dumps({"pictures": []}))
-    saved = sorted((tmp_path / "logs" / "replies").iterdir())
-    assert [path.name for path in saved] == ["000001_status.json", "000002_look.json"]
-    assert json.loads(saved[0].read_text(encoding="utf-8")) == full
