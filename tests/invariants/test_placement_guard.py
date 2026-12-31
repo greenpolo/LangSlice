@@ -35,8 +35,7 @@ from PIL import Image
 from roifile import ImagejRoi
 
 from tests.allen_plates import allen_job, allen_positions, plates
-from tests.placing import adjusted
-from tests.slab_job import POSITIONS, slab_job
+from tests.slab_job import POSITIONS, moved_placement, slab_job
 
 GOLDEN = Path(__file__).resolve().parents[1] / "data" / "placement_guard.json.gz"
 RECORD_FLAG = "LANGSLICE_RECORD_GUARD"
@@ -104,7 +103,7 @@ def place(job: Any, parameters: dict[str, dict[str, Any]], angles: tuple[float, 
     ).ok
     moved = job.write(
         [
-            adjusted(job.section(name), initial_transform="identity", **held)
+            job.section(name).transform_from(moved_placement(job.section(name), **held))
             for name, held in parameters.items()
         ]
     )

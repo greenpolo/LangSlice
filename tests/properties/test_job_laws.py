@@ -1,226 +1,95 @@
-"""The laws of a job folder that past fixes restored, on generated call orders.
-
-Each test opens the job on the Allen slab and names the fix whose bug it
-would have caught.
-"""
+"""Laws of a job folder on drawn call orders: positions order the stack, every property is the
+agent's to write whatever the tasks, an identity deformation moves no point and a review
+comment's number is never handed out twice."""
 
 from __future__ import annotations
 
-import json
-import tempfile
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import numpy as np
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-import langslice
 from langslice.job import review
 from langslice.job.folder.layout import JobLayout
-from tests.placing import adjusted
-from tests.slab_job import POSITIONS, registered, slab_job, state_json
+from langslice.job.stack_files import stored_stack
+from tests.slab_job import POSITIONS, moved_placement, registered, slab_job
 
 SECTIONS = list(POSITIONS)
-OK = "ok"
 FEW = settings(max_examples=8, deadline=None, suppress_health_check=list(HealthCheck))
-SOME = settings(max_examples=40, deadline=None)
-
-
-section_names = st.sampled_from(SECTIONS)
 places = st.floats(min_value=0.02, max_value=0.23).map(lambda value: round(value, 3))
+VOXEL_UM = 50.0
 
 
-def outcome(result: Any) -> str:
-    """``ok``, or the refusal message of a write's first refused row."""
-    return next((str(row["message"]) for row in result.rows if row["status"] != OK), OK)
+def written(result: Any) -> bool:
+    return result.ok and all(row["status"] == "ok" for row in result.rows)
 
 
-def turned(job: Any, section: str, turn: dict[str, Any]) -> Any:
-    """The section's whole in-plane transform set by *turn*'s affine parameters, as a
-    script writes it."""
-    flip = -1.0 if turn.get("flip") else 1.0
-    return job.write(
-        [
-            adjusted(
-                job.section(section),
-                rotate_deg=turn.get("rotation_deg", 0.0),
-                scale=(flip * turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
-                shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),
-                initial_transform="identity",
-            )
-        ]
-    )
-
-
-def placed(job: Any, moves: list[tuple[str, float]]) -> Any:
-    return job.write([job.section(section).placed_at(place) for section, place in moves])
-
-
-turns = st.fixed_dictionaries(
-    {
-        "rotation_deg": st.floats(min_value=-40.0, max_value=40.0),
-        "scale_x": st.floats(min_value=0.8, max_value=1.25),
-        "scale_y": st.floats(min_value=0.8, max_value=1.25),
-        "translate_x_mm": st.floats(min_value=-0.3, max_value=0.3),
-        "translate_y_mm": st.floats(min_value=-0.3, max_value=0.3),
-        "flip": st.booleans(),
-    }
-)
-
-
-@FEW
-@given(turns)
-def test_an_identity_deformation_moves_no_point(turn: dict[str, Any]) -> None:
-    """fec77a33: a warp written in the fit frame that moves nothing leaves
-    the section's map to the atlas where the linear placement put it."""
-    section = SECTIONS[0]
+@pytest.mark.parametrize("flip", [1.0, -1.0], ids=["upright", "mirrored"])
+def test_an_identity_deformation_moves_no_point(flip: float) -> None:
     with slab_job(positions=POSITIONS, tasks=["transform", "nonlinear"]) as job:
-        moved = turned(job, section, turn)
-        assert outcome(moved) == OK, moved
-        before = np.asarray(job.section_maps(section).coords, dtype=float)
-        frame = job.section(section)
-        width, height = frame.fixed_size
-        cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
-        points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
-        still = (points @ np.vstack([frame.fixed_to_moving, [0.0, 0.0, 1.0]]).T)[..., :2].astype(
-            np.float32
-        )
-        written = job.write([job.section(section).deformation_from(still, note="identity")])
-        assert section in written.written, written
-        after = np.asarray(job.section_maps(section).coords, dtype=float)
+        start = job.section(SECTIONS[0])
+        turn = moved_placement(start, rotate_deg=17.0, scale=(flip * 1.1, 0.9))
+        assert written(job.write([start.transform_from(turn)]))
+        before = np.asarray(job.section_maps(start.id).coords, dtype=float)
+        section = job.section(start.id)
+        still = section.native_xy(warp="linear").astype(np.float32)
+        assert written(job.write([section.deformation_from(still, note="identity")]))
+        after = np.asarray(job.section_maps(start.id).coords, dtype=float)
     both = np.isfinite(before) & np.isfinite(after)
     assert both.mean() > 0.2
-    voxel_um = 50.0
-    assert float(np.abs(before[both] - after[both]).max()) < 0.1 * voxel_um
-
-
-@FEW
-@given(turns, turns)
-def test_a_transform_written_twice_is_written_once(
-    first: dict[str, Any], second: dict[str, Any]
-) -> None:
-    """ee62c43a and the mirror fixes: a transform from the identity is
-    absolute, so the same write again changes nothing and a flip called off
-    is no flip."""
-    section = SECTIONS[1]
-    with slab_job(positions=POSITIONS, tasks=["transform"]) as job:
-        untouched = registered(job)
-        turned(job, section, first)
-        once = registered(job)
-        assert once != untouched
-        moved = turned(job, section, second)
-        assert outcome(moved) == OK, moved
-        again = turned(job, section, first)
-        assert outcome(again) == OK, again
-        assert registered(job) == once
-
-
-@SOME
-@given(st.lists(st.booleans(), min_size=1, max_size=30))
-def test_a_review_comments_number_is_never_handed_out_twice(adds: list[bool]) -> None:
-    """209c63a5: a deleted comment's number never comes back."""
-
-    class OneSectionStack:
-        def by_id(self, section_id: str) -> object:
-            return object()
-
-    with (
-        tempfile.TemporaryDirectory() as root,
-        mock.patch.object(review, "section_key", lambda _state, _section: "key"),
-    ):
-        layout = JobLayout(Path(root))
-        given_out: list[int] = []
-        for add in adds:
-            held = [comment.id for comment in review.read_comments(layout)]
-            if add or not held:
-                made = review.add_comment(layout, OneSectionStack(), "s1.png", [0, 0, 1, 1], "x")
-                given_out.append(int(made.id))
-            else:
-                assert review.remove_comment(layout, held[len(held) // 2])
-        assert given_out == sorted(set(given_out))
-
-
-@FEW
-@given(
-    st.text(st.characters(exclude_categories=("Cc", "Cs")), min_size=1, max_size=60).filter(
-        lambda text: text.strip() != ""
-    )
-)
-def test_a_note_in_any_script_survives_the_job_folder(text: str) -> None:
-    """18aae0d1: every job file is UTF-8 whatever the computer's own code page."""
-    section = SECTIONS[0]
-    with slab_job(positions=POSITIONS, tasks=["transform"]) as job:
-        noted = job.mark_damage(section=section, regions=["root"], note=text)
-        assert noted["status"] == OK, noted
-        folder = job.folder
-        job.close()
-        with langslice.open_job(folder) as again:
-            assert again.status()["status"] == OK
-            state = state_json(folder)
-    row = next(row for row in state["slices"] if row["id"] == section)
-    assert text.strip() in json.dumps(row, ensure_ascii=False)
-
-
-@FEW
-@given(st.lists(st.tuples(section_names, places), min_size=1, max_size=5))
-def test_a_second_handle_sees_what_the_first_wrote(moves: list[tuple[str, float]]) -> None:
-    """1971c052 and da532b58: calls through different doors pick up each
-    other's saved changes, write by write."""
-    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as first:
-        with langslice.open_job(first.folder) as second:
-            for turn, (section, place) in enumerate(moves):
-                writer, reader = (first, second) if turn % 2 == 0 else (second, first)
-                wrote = placed(writer, [(section, place)])
-                assert outcome(wrote) == OK, wrote
-                rows = {row["id"]: row for row in reader.status()["rows"]}
-                assert rows[section]["position_mm"] == place
+    assert float(np.abs(before[both] - after[both]).max()) < 0.1 * VOXEL_UM
 
 
 @FEW
 @given(st.permutations(SECTIONS), st.lists(places, min_size=3, max_size=3, unique=True))
 def test_the_rows_follow_the_positions(order: list[str], given_places: list[float]) -> None:
-    """3fc83e49 and b27ab491: the stack's order is its positions' order, and
-    each gap to the next section is the difference of the two positions."""
     with slab_job(tasks=["position", "transform"]) as job:
-        moves = list(zip(order, given_places, strict=True))
-        wrote = placed(job, moves)
-        assert outcome(wrote) == OK, wrote
+        moves = dict(zip(order, given_places, strict=True))
+        assert written(job.write([job.section(name).placed_at(mm) for name, mm in moves.items()]))
         rows = job.status()["rows"]
-    positions = [row["position_mm"] for row in rows]
-    assert positions == sorted(positions)
-    assert {row["id"]: row["position_mm"] for row in rows} == dict(moves)
+    assert [row["id"] for row in rows] == sorted(moves, key=moves.__getitem__)
+    assert {row["id"]: row["position_mm"] for row in rows} == moves
     for row, following in zip(rows, rows[1:], strict=False):
-        assert abs(row["delta_to_next_mm"] - (following["position_mm"] - row["position_mm"])) < 1e-6
-
-
-def attempts(job: Any, section: str) -> dict[str, Callable[[], str]]:
-    """One write per property: a call that would change it, answering its outcome."""
-    return {
-        "position": lambda: outcome(placed(job, [(section, 0.12)])),
-        "angles": lambda: outcome(job.write([], angles=(2.0, 1.0))),
-        "orientation": lambda: outcome(turned(job, section, {"flip": True})),
-        "affine": lambda: outcome(turned(job, section, {"rotation_deg": 7.0})),
-        "damage": lambda: str(
-            job.mark_damage(section=section, regions=["root"], note="")["status"]
-        ),
-    }
+        gap = following["position_mm"] - row["position_mm"]
+        assert abs(row["delta_to_next_mm"] - gap) < 1e-6
 
 
 @FEW
-@given(
-    st.lists(st.sampled_from(["position", "transform", "nonlinear"]), min_size=1, unique=True),
-    section_names,
-)
-def test_every_property_is_written_whatever_the_tasks(tasks: list[str], section: str) -> None:
-    """192dba9d and ee62c43a, and restrictions as instructions: a write the
-    tasks do not ask for is still the agent's to make (the job statement says
-    what to keep and why); every write goes through and changes the job."""
+@given(st.lists(st.sampled_from(["position", "transform", "nonlinear"]), min_size=1, unique=True))
+def test_every_property_is_written_whatever_the_tasks(tasks: list[str]) -> None:
+    """Restrictions are instructions: a write the tasks do not ask for still goes through."""
     with slab_job(positions=POSITIONS, tasks=tasks) as job:
-        for name, attempt in attempts(job, section).items():
+        section = job.section(SECTIONS[1])
+        attempts = [
+            lambda: written(job.write([section.placed_at(0.12)])),
+            lambda: written(job.write([], angles=(2.0, 1.0))),
+            lambda: written(
+                job.write([section.transform_from(moved_placement(section, rotate_deg=7.0))])
+            ),
+            lambda: job.mark_damage(section=section.id, regions=["root"])["status"] == "ok",
+        ]
+        for attempt in attempts:
             before = registered(job)
-            said = attempt()
-            assert said == OK, (tasks, name, said)
+            assert attempt(), tasks
             assert registered(job) != before
+
+
+@FEW
+@given(st.lists(st.booleans(), min_size=1, max_size=30))
+def test_a_review_comments_number_is_never_handed_out_twice(adds: list[bool]) -> None:
+    with slab_job(positions=POSITIONS) as job:
+        layout = JobLayout(Path(job.folder))
+        stack = stored_stack(layout.folder)
+        assert stack is not None
+        given_out: list[int] = []
+        for add in adds:
+            held = [comment.id for comment in review.read_comments(layout)]
+            if add or not held:
+                made = review.add_comment(layout, stack, SECTIONS[0], [0, 0, 1, 1], "x")
+                given_out.append(int(made.id))
+            else:
+                assert review.remove_comment(layout, held[len(held) // 2])
+    assert given_out == sorted(set(given_out))

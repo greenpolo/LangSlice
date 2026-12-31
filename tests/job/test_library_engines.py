@@ -18,9 +18,8 @@ from langslice.core.refusal import RefusedError
 from langslice.job.registration import Registration, Registrations
 from tests.allen_slab import plane_of
 from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
-from tests.placing import adjusted
 from tests.registration_calls import elastix, fireants
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, fit_affine, moved_placement, slab_job
 
 SECTION = "s0.png"
 OFF_TRUTH = {name: round(position - 0.2, 6) for name, position in POSITIONS.items()}
@@ -222,7 +221,8 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
         assert [p.id for p in back] == [p.id for p in made]
         assert back[0].transform == made[0].transform
         assert back[0].picture() is not None
-        assert job.write([adjusted(job.section("s1.png"), shift_mm=(0.1, 0.0))]).ok
+        start = job.section("s1.png")
+        assert job.write([start.transform_from(moved_placement(start, shift_mm=(0.1, 0.0)))]).ok
         result = job.write(list(back))
         assert result.rows[0]["status"] == "ok"
         assert "changed while the fit ran" in str(result.rows[1]["message"])

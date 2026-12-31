@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -128,3 +129,27 @@ def place_affine(job: Any, names: Iterable[str]) -> Any:
     written = job.write([job.section(name).transform_from(TRUE_PLACEMENT) for name in names])
     assert written.ok and all(row["status"] == "ok" for row in written.rows), written
     return written
+
+
+def moved_placement(
+    section: Any,
+    *,
+    shift_mm: Sequence[float] = (0.0, 0.0),
+    rotate_deg: float = 0.0,
+    scale: float | Sequence[float] = 1.0,
+    shear: float = 0.0,
+) -> np.ndarray:
+    """*section*'s linear placement moved in its fixed image by *shift_mm* right and down,
+    *rotate_deg*, *scale* and *shear* about the image centre: the matrix ``transform_from``
+    takes."""
+    sx, sy = (scale, scale) if isinstance(scale, (int, float)) else scale
+    cos, sin = math.cos(math.radians(rotate_deg)), math.sin(math.radians(rotate_deg))
+    linear = np.array(
+        [[cos * sx, sin * sy + cos * shear * sx], [-sin * sx, cos * sy - sin * shear * sx]]
+    )
+    centre = np.asarray(section.fixed_size, dtype=np.float64) / 2
+    step = np.eye(3)
+    step[:2, :2] = linear
+    step[:2, 2] = centre - linear @ centre + np.asarray(shift_mm) * 1000 / section.spacing_um
+    placement = np.vstack([np.asarray(section.fixed_to_moving, dtype=np.float64)[:2], [0, 0, 1]])
+    return placement @ step

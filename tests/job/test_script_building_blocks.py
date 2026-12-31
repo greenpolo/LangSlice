@@ -22,9 +22,8 @@ from langslice.core.refusal import RefusedError
 from langslice.job.picture import Picture, array_tile
 from langslice.job.pictures import NOT_WRITTEN
 from tests.allen_slab import in_region, plane_labels
-from tests.placing import adjusted, from_params
 from tests.refusals import refused
-from tests.slab_job import POSITIONS, place_affine, slab_job
+from tests.slab_job import POSITIONS, moved_placement, place_affine, slab_job
 
 SECTION = "s0.png"
 
@@ -113,8 +112,10 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -
         assert np.allclose(registration.map, here + [3.0, 0.0], atol=1e-6)
         turned = registration.transform
         assert turned is not None and turned.params is not None and turned.note == "shifted"
-        again = from_params(section, turned.params, note="shifted")
-        assert np.allclose(again.matrix, registration.matrix) and again.transform == turned
+        again = section.transform_from(registration.matrix, note="shifted")
+        assert again.transform is not None and again.transform.params is not None
+        assert np.allclose(again.matrix, registration.matrix)
+        assert np.allclose(again.transform.params, turned.params)
         on_section = section.plane.sample("annotation", xy=here)
         assert on_section.shape == (height, width)
         inside = section.plane.sample("annotation") > 0
@@ -195,7 +196,8 @@ def test_raster_frames_and_fit_frame_maps() -> None:
     with slab_job(
         positions=POSITIONS, orientation={SECTION: {"rotation_deg": 90, "flip": True}}
     ) as job:
-        turned = adjusted(job.section(SECTION), rotate_deg=5.0, scale=(1.05, 1.0))
+        start = job.section(SECTION)
+        turned = start.transform_from(moved_placement(start, rotate_deg=5.0, scale=(1.05, 1.0)))
         assert job.write([turned]).ok
         section = job.section(SECTION)
         frame = section

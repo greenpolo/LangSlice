@@ -36,9 +36,9 @@ from langslice.job.exports.quint import (
     to_target_grid,
 )
 from langslice.job.imports.placements import import_placements
+from langslice.job.registration import Registration, params_registration
 from langslice.verbs.handle import opened_behind
-from tests.placing import adjusted, from_params
-from tests.slab_job import POSITIONS, slab_job
+from tests.slab_job import POSITIONS, moved_placement, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -207,18 +207,24 @@ def place(job: Any, places: list[float], cut: tuple[float, float], turned: list[
     assert positioned.ok, positioned
     moved = job.write(
         [
-            adjusted(
-                job.section(name),
-                shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),
-                rotate_deg=turn.get("rotation_deg", 0.0),
-                scale=(turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
-                shear=turn.get("shear", 0.0),
-                initial_transform="identity",
+            job.section(name).transform_from(
+                moved_placement(
+                    job.section(name),
+                    shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),
+                    rotate_deg=turn.get("rotation_deg", 0.0),
+                    scale=(turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
+                    shear=turn.get("shear", 0.0),
+                )
             )
             for name, turn in zip(SECTIONS, turned, strict=True)
         ]
     )
     assert moved.ok and all(row["status"] == OK for row in moved.rows), moved
+
+
+def stored_params(section: Any, params: Any) -> Registration:
+    """The six stored numbers *params* as a registration of *section*, not written."""
+    return params_registration(section.reach, section.reach.records.get(section.id), params)
 
 
 def corners(size: Any) -> np.ndarray:
@@ -501,7 +507,7 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
             assert {row.pixel_size_source for row in rows.values()} == {"uncalibrated"}
             planes = {name: rows[name].placement.plane for name in SECTIONS}
             made = [
-                from_params(again.section(name), tuple(rows[name].placement.params)).at(
+                stored_params(again.section(name), rows[name].placement.params).at(
                     position_mm=planes[name].position_mm,
                     angles=(planes[name].pitch_deg, planes[name].yaw_deg),
                 )

@@ -9,9 +9,8 @@ from pydantic import ValidationError
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.placement import Placement
 from langslice.core.geometry.transforms import AffineTransform
-from tests.placing import adjusted
 from tests.registration_calls import elastix_bspline
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, fit_affine, moved_placement, slab_job
 
 SECTION = "s0.png"
 
@@ -79,7 +78,8 @@ def test_a_section_write_refuses_a_non_finite_number_and_writes_nothing() -> Non
 
 def test_a_section_s_stored_records_are_its_own_copies() -> None:
     with slab_job(positions=POSITIONS) as job:
-        assert job.write([adjusted(job.section("s0.png"), rotate_deg=1.0)]).ok
+        start = job.section("s0.png")
+        assert job.write([start.transform_from(moved_placement(start, rotate_deg=1.0))]).ok
         placed = job.section("s0.png")
         assert job.write([placed.deformation_from(placed.native_xy(), digest=placed.digest)]).ok
         seen = job.section("s0.png").deformation

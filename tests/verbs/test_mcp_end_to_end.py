@@ -21,13 +21,15 @@ from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, state_json
 WRITES_THE_REGISTRATION = """
 import langslice
 from tests.allen_slab import allen_slab
-from tests.placing import adjusted
-from tests.slab_job import POSITIONS
+from tests.slab_job import POSITIONS, moved_placement
 
 with langslice.open_job({folder!r}, atlas_loader=allen_slab) as job:
     placed = job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()])
     assert placed.ok, placed
-    turned = job.write([adjusted(job.section(name), rotate_deg=1.0) for name in POSITIONS])
+    turned = job.write(
+        [job.section(name).transform_from(moved_placement(job.section(name), rotate_deg=1.0))
+         for name in POSITIONS]
+    )
     assert turned.ok, turned
 """
 
