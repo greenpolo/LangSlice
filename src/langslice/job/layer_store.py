@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,12 +11,10 @@ from typing import Any
 from langslice.core.pictures.section_layers import Layer, save_layer
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.section import SectionRecord
-from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.files import write_json_atomic
 
 MANIFEST_FILE = "layers.json"
-EXPORT_SUBDIR = "layers"
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -85,37 +82,3 @@ def register_layer(
     kept = [item for item in record.layers if item.name != name]
     record.layers = [*kept, LayerRef.from_json(ref)]
     return ref
-
-
-def layer_rows(state: Stack) -> list[dict[str, Any]]:
-    """Every layer the sections show, one row each (``section``, then the
-    reference's fields), in stack order."""
-    return [
-        {"section": section.id, **ref.to_json()}
-        for section in state.in_order()
-        for ref in section.layers
-    ]
-
-
-def export_layers(layout: JobLayout, state: Stack) -> list[str]:
-    """Copy the layers the sections show to ``exports/layers/`` with a
-    manifest; the paths written (relative to the job folder). Nothing when no
-    section has a layer."""
-    rows = layer_rows(state)
-    if not rows:
-        return []
-    target = layout.exports_dir / EXPORT_SUBDIR
-    target.mkdir(parents=True, exist_ok=True)
-    written: list[str] = []
-    listed = []
-    for row in rows:
-        source = layout.resolve(row["file"])
-        if not source.is_file():
-            continue
-        destination = target / source.name
-        shutil.copy2(source, destination)
-        written.append(layout.relative(destination))
-        listed.append({**row, "file": source.name})
-    write_json_atomic(str(target / MANIFEST_FILE), {"layers": listed})
-    written.append(layout.relative(target / MANIFEST_FILE))
-    return written

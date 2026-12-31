@@ -12,11 +12,10 @@ beside them for the QuPath export, as ABBA writes them.
 
 from __future__ import annotations
 
-import threading
-from collections.abc import Callable
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING, Generic, TypeVar
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -26,15 +25,14 @@ from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import section_frame, section_labels
 from langslice.core.sections.reading import working_size
-from langslice.job.exports.exporter import sections_cost
+from langslice.job.exports.placed import sections_cost
 from langslice.runtime import executor
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
-    from langslice.job.exports.exporter import Placed
+    from langslice.job.exports.placed import Placed
 
 SIDES = ("Left", "Right")
-_T = TypeVar("_T")
 Ring = np.ndarray
 Polygon = list[Ring]
 
@@ -185,7 +183,7 @@ def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> S
     ``ValueError`` when its applied record or image file cannot be read.
     """
     frame = section_frame(placed.state, placed.workspace, record)
-    warp, _stored = placed.warp(record)
+    warp = placed.warp(record)
     labelled = section_labels(placed.workspace, frame, warp)
     scale = (
         frame.file_size[0] / float(labelled.grid_size[0]),
@@ -210,68 +208,25 @@ def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> S
     )
 
 
-@dataclass(frozen=True)
-class Outlined(Generic[_T]):
-    """One section of an export that writes outlines: *value* is what its writer made of them,
-    None with *reason* when its record or image file could not be read."""
-
-    value: _T | None = None
-    reason: str = ""
-
-
 OUTLINE_BYTES_PER_WORKING_PX = 96
 
 
-def _outline_bytes(placed: Placed, record: SectionRecord) -> int:
-    """The memory tracing *record* holds at most: its maps, keys, masks and the nearest pixel
-    inside the atlas of each pixel on its working grid, about
-    :data:`OUTLINE_BYTES_PER_WORKING_PX` per pixel; 0 when its file's header does not say its
-    size."""
-    try:
-        sized = working_size(placed.workspace.image_path(record.id))
-    except IMAGE_FAILURES:
-        return 0
-    if sized is None:
-        return 0
-    (width, height), _factor = sized
-    return width * height * OUTLINE_BYTES_PER_WORKING_PX
-
-
-def outline_sections(
-    placed: Placed,
-    records: list[SectionRecord],
-    write: Callable[[SectionRecord, SectionOutlines], _T],
-    *,
-    split: bool,
-) -> list[Outlined[_T]]:
-    """Trace each of *records* (each hemisphere apart when *split*, see
-    :func:`section_outlines`) and hand its outlines to *write*, the sections side by side on
-    the machine's cores; the outcomes in the order of *records*.
-
-    ``placed.progress`` hears ``(0, total)`` first and ``(done, total)`` as each section is
-    written, whichever finishes first. An error of *write* is raised once every section is done.
-    """
-    total = len(records)
-    cost = sections_cost(max(_outline_bytes(placed, record) for record in records))
-    lock = threading.Lock()
-    finished = 0
-    placed.progress(0, total)
-    ontology_of(placed.workspace.atlas)
-
-    def work(record: SectionRecord) -> Outlined[_T]:
-        nonlocal finished
+def outline_cost(stack: Placed, records: Sequence[SectionRecord]) -> executor.Cost:
+    """The cores each section holds while it is traced, so as many run at once as fit in
+    memory: tracing a section holds its maps, keys, masks and the nearest pixel inside the
+    atlas of each pixel on its working grid, about :data:`OUTLINE_BYTES_PER_WORKING_PX` a
+    pixel. Loads the atlas's ontology first, once, which every section reads."""
+    ontology_of(stack.workspace.atlas)
+    largest = 0
+    for record in records:
         try:
-            outlines = section_outlines(placed, record, split=split)
-        except (OSError, ValueError) as exc:
-            outcome: Outlined[_T] = Outlined(None, str(exc))
-        else:
-            outcome = Outlined(write(record, outlines))
-        with lock:
-            finished += 1
-            placed.progress(finished, total)
-        return outcome
-
-    return executor.map(work, records, cost=cost)
+            sized = working_size(stack.workspace.image_path(record.id))
+        except IMAGE_FAILURES:
+            continue
+        if sized is not None:
+            (width, height), _factor = sized
+            largest = max(largest, width * height * OUTLINE_BYTES_PER_WORKING_PX)
+    return sections_cost(largest)
 
 
 def _tree(ontology: Ontology, present: list[int]) -> dict[int, list[int]]:

@@ -7,13 +7,12 @@ import json
 import logging
 import math
 import statistics
-import time
 import zipfile
 from dataclasses import dataclass, replace
 from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
-from xml.sax.saxutils import escape
+from xml.etree import ElementTree
 
 import numpy as np
 import tifffile
@@ -23,7 +22,7 @@ from PIL import Image
 from langslice.core.geometry.affine import pixel_center_map
 from langslice.core.geometry.transforms import AffineTransform, Transform
 from langslice.core.jsonable import Json, JsonObject
-from langslice.core.maps.section_maps import SWAP, placement_problem, section_frame
+from langslice.core.maps.section_maps import SWAP, section_frame
 from langslice.core.maps.tps_landmarks import (
     Accuracy,
     BoolArray,
@@ -40,7 +39,16 @@ from langslice.core.maps.tps_landmarks import (
 )
 from langslice.core.maps.tps_landmarks import Placed as PlacedPairs
 from langslice.core.refusal import RefusedError
-from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
+from langslice.job.exports.placed import (
+    AbbaFacts,
+    ErrorUm,
+    Placed,
+    Skipped,
+    Written,
+    nothing_placed,
+    placed_records,
+    split,
+)
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file
 
@@ -62,13 +70,9 @@ SEARCH_SIDE = 320
 MIN_GAP_STEPS = 1.5
 BATCH_GAP_STEPS = 8.0
 GRID_SIDES = (33, 25, 17, 9)
-MIN_POINTS = 16
-MIN_GRID_SIDE = 4
 TOLERANCE_MM = 0.005
 SCREEN_SIDE = 65
 MIN_REGION_FRACTION = 0.01
-FIT_COST = executor.ONE_CORE
-READ_COST = executor.Cost(cpu=0)
 
 
 @dataclass(frozen=True)
@@ -151,32 +155,6 @@ class _WorldMap:
         return on_footprint | in_brain
 
 
-@dataclass(frozen=True)
-class Budget:
-    """How many pairs a placement may use, with its start grids and even fallback grids."""
-
-    max_points: int
-    start_points: int
-    small_start_points: int
-    frame_side: int
-    grid_sides: tuple[int, ...]
-
-
-def budget(*, max_points: int = MAX_POINTS) -> Budget:
-    """Size a placement's starts for at most *max_points* pairs; ValueError outside the limits."""
-    if not MIN_POINTS <= max_points <= MAX_POINTS:
-        raise ValueError(f"A warp takes {MIN_POINTS} to {MAX_POINTS} landmark pairs")
-    share = max_points / MAX_POINTS
-    sides = tuple(side for side in GRID_SIDES if side * side <= max_points)
-    return Budget(
-        max_points=max_points,
-        start_points=max(9, round(START_POINTS * share)),
-        small_start_points=max(9, round(SMALL_START_POINTS * share)),
-        frame_side=max(2, round(FRAME_SIDE * math.sqrt(share))),
-        grid_sides=sides or (MIN_GRID_SIDE,),
-    )
-
-
 def world_landmarks(
     frame: SectionFrame,
     record: DeformableRecord,
@@ -184,12 +162,11 @@ def world_landmarks(
     native_to_world: FloatArray,
     *,
     tolerance_mm: float = TOLERANCE_MM,
-    max_points: int = MAX_POINTS,
 ) -> WarpLandmarks:
-    """Place a warp step's landmark pairs in any ABBA world frame."""
-    if not np.isfinite(tolerance_mm) or tolerance_mm <= 0:
-        raise ValueError("Export tolerance must be positive and finite")
-    sizes = budget(max_points=max_points)
+    """Place a warp step's landmark pairs in any ABBA world frame: grown greedily where the
+    spline errs most until it is *tolerance_mm* from the deformation or holds
+    :data:`MAX_POINTS` pairs, else (when every start folds) the largest even grid whose
+    spline does not fold."""
     exact = _WorldMap(
         frame,
         record,
@@ -206,12 +183,12 @@ def world_landmarks(
         step_px=step_px,
     )
 
-    adaptive = _adaptive(exact, search, spacing, tolerance_mm, sizes)
+    adaptive = _adaptive(exact, search, spacing, tolerance_mm)
     if adaptive is not None:
         pairs, placement = adaptive.pairs, "adaptive"
         rounds, dropped = adaptive.rounds, adaptive.dropped
     else:
-        pairs, placement = _even_grid(exact, search, sizes), "grid"
+        pairs, placement = _even_grid(exact, search), "grid"
         rounds = dropped = 0
 
     kernel = pullback(pairs.source_mm, pairs.target_mm)
@@ -284,17 +261,16 @@ def _adaptive(
     search: Samples,
     spacing: Spacing,
     tolerance_mm: float,
-    sizes: Budget,
 ) -> PlacedPairs | None:
     """Place pairs greedily from the first start that does not fold."""
-    for count in (sizes.start_points, sizes.small_start_points):
-        start = _start(exact.frame.file_size, search, count, sizes.frame_side)
+    for count in (START_POINTS, SMALL_START_POINTS):
+        start = _start(exact.frame.file_size, search, count, FRAME_SIDE)
         adaptive = refine(
             pairs_at(exact, start),
             exact,
             search,
             spacing,
-            budget=sizes.max_points,
+            budget=MAX_POINTS,
             tolerance_mm=tolerance_mm,
         )
         if adaptive is not None:
@@ -349,11 +325,10 @@ def _even(
     return np.column_stack((grid_x.ravel(), grid_y.ravel())).astype(np.float64)
 
 
-def _even_grid(exact: _WorldMap, search: Samples, sizes: Budget) -> Pairs:
+def _even_grid(exact: _WorldMap, search: Samples) -> Pairs:
     """Find the largest even snapshot grid whose spline does not fold."""
     snapshot = _snapshot(exact.frame.file_size)
-    sides = sizes.grid_sides
-    for side in sides:
+    for side in GRID_SIDES:
         grid = pairs_at(exact, _even(*snapshot, side, side))
         try:
             kernel = pullback(grid.source_mm, grid.target_mm)
@@ -363,7 +338,7 @@ def _even_grid(exact: _WorldMap, search: Samples, sizes: Budget) -> Pairs:
             return grid
     raise ValueError(
         "the deformation's thin-plate spline folds at every start and "
-        f"every grid up to {sides[0]}x{sides[0]} points"
+        f"every grid up to {GRID_SIDES[0]}x{GRID_SIDES[0]} points"
     )
 
 
@@ -563,10 +538,6 @@ class AbbaSlice:
     warp: AbbaWarp | None = None
 
 
-def _number(value: float) -> str:
-    return repr(float(value))
-
-
 def _color(item: AbbaSlice, channel: int) -> tuple[int, int, int]:
     """Return a channel's display colour."""
     if item.channels == 1:
@@ -593,121 +564,109 @@ def _opener(item: AbbaSlice) -> JsonObject:
     return opener
 
 
-def _setup(setup: int, index: int, item: AbbaSlice, channel: int) -> str:
-    """Write one channel's view setup."""
-    voxel = _number(item.voxel_mm)
-    name = escape(f"{item.path.name}-ch_{channel}")
-    return f"""      <ViewSetup>
-        <id>{setup}</id>
-        <name>{name}</name>
-        <size>{item.size[0]} {item.size[1]} 1</size>
-        <voxelSize>
-          <unit>mm</unit>
-          <size>{voxel} {voxel} 1.0</size>
-        </voxelSize>
-        <attributes>
-          <filename>{index}</filename>
-          <seriesindex>0</seriesindex>
-          <illumination>0</illumination>
-          <imagename>{index}</imagename>
-          <channel>{channel}</channel>
-          <tile>{setup}</tile>
-          <angle>0</angle>
-          <displaysettings>{setup}</displaysettings>
-        </attributes>
-      </ViewSetup>"""
+def _add(
+    parent: ElementTree.Element, tag: str, text: object = None, **attributes: str
+) -> ElementTree.Element:
+    """Append the element *tag* to *parent*, holding *text* when given."""
+    element = ElementTree.SubElement(parent, tag, attributes)
+    if text is not None:
+        element.text = str(text)
+    return element
 
 
-def _registration(setup: int, item: AbbaSlice) -> str:
-    """Write one channel's view transform, a bare voxel scale."""
-    voxel = _number(item.voxel_mm)
-    matrix = f"{voxel} 0.0 0.0 0.0 0.0 {voxel} 0.0 0.0 0.0 0.0 1.0 0.0"
-    return f"""    <ViewRegistration timepoint="0" setup="{setup}">
-      <ViewTransform type="affine">
-        <affine>{matrix}</affine>
-      </ViewTransform>
-    </ViewRegistration>"""
-
-
-def _attributes(name: str, rows: list[str]) -> str:
-    """Write one attribute block of the view setups."""
-    body = "\n".join(rows)
-    return f'      <Attributes name="{name}">\n{body}\n      </Attributes>'
-
-
-def _named(tag: str, index: int, name: str) -> str:
-    """Write one entry of an attribute block that has a name."""
-    return (
-        f"        <{tag}>\n          <id>{index}</id>\n"
-        f"          <name>{escape(name)}</name>\n        </{tag}>"
-    )
-
-
-def _display(setup: int, color: tuple[int, int, int]) -> str:
-    """Write one channel's display settings."""
-    red, green, blue = color
-    return (
-        f"        <Displaysettings>\n          <id>{setup}</id>\n"
-        "          <isset>true</isset>\n"
-        f"          <color>{red} {green} {blue} 255</color>\n"
-        "          <min>0.0</min>\n          <max>255.0</max>\n"
-        "          <Projection_Mode>Sum</Projection_Mode>\n"
-        "          <islabelimage>false</islabelimage>\n"
-        "          <lutname />\n        </Displaysettings>"
-    )
+def _fields(parent: ElementTree.Element, tag: str, **fields: object) -> ElementTree.Element:
+    """Append the element *tag* holding one child element per field, in order."""
+    element = _add(parent, tag)
+    for name, value in fields.items():
+        _add(element, name, value)
+    return element
 
 
 def dataset_xml(slices: list[AbbaSlice]) -> str:
     """Write the BigDataViewer dataset that opens every section's channels."""
-    openers = json.dumps([_opener(item) for item in slices], separators=(",", ":"))
-    setups: list[str] = []
-    registrations: list[str] = []
-    display: list[str] = []
-    tiles: list[str] = []
-    for index, item in enumerate(slices):
-        for channel in range(item.channels):
-            setup = len(setups)
-            setups.append(_setup(setup, index, item, channel))
-            registrations.append(_registration(setup, item))
-            display.append(_display(setup, _color(item, channel)))
-            tiles.append(_named("Tile", setup, str(setup)))
+    root = ElementTree.Element("SpimData", version="0.2")
+    _add(root, "BasePath", DATASET_FILE, type="relative")
+    sequence = _add(root, "SequenceDescription")
+    loader = _add(sequence, "ImageLoader", format="spimreconstruction.openersimageloader")
+    _add(loader, "version", "0.23.4")
+    _add(loader, "openers", json.dumps([_opener(item) for item in slices], separators=(",", ":")))
+    setups = _add(sequence, "ViewSetups")
+    registrations = ElementTree.Element("ViewRegistrations")
+    channels = [
+        (index, item, channel)
+        for index, item in enumerate(slices)
+        for channel in range(item.channels)
+    ]
+    for setup, (index, item, channel) in enumerate(channels):
+        voxel = repr(float(item.voxel_mm))
+        view = _fields(
+            setups,
+            "ViewSetup",
+            id=setup,
+            name=f"{item.path.name}-ch_{channel}",
+            size=f"{item.size[0]} {item.size[1]} 1",
+        )
+        _fields(view, "voxelSize", unit="mm", size=f"{voxel} {voxel} 1.0")
+        _fields(
+            view,
+            "attributes",
+            filename=index,
+            seriesindex=0,
+            illumination=0,
+            imagename=index,
+            channel=channel,
+            tile=setup,
+            angle=0,
+            displaysettings=setup,
+        )
+        transform = _add(
+            _add(registrations, "ViewRegistration", timepoint="0", setup=str(setup)),
+            "ViewTransform",
+            type="affine",
+        )
+        _add(transform, "affine", f"{voxel} 0.0 0.0 0.0 0.0 {voxel} 0.0 0.0 0.0 0.0 1.0 0.0")
     names = [item.path.name for item in slices]
     widest = max(item.channels for item in slices)
-    blocks = [
-        _attributes(
-            "filename",
-            [_named("filename", i, n) for i, n in enumerate(names)],
-        ),
-        _attributes(
-            "seriesindex",
-            ["        <seriesindex>\n          <id>0</id>\n        </seriesindex>"],
-        ),
-        _attributes("illumination", [_named("Illumination", 0, "0")]),
-        _attributes(
-            "imagename",
-            [_named("imagename", i, n) for i, n in enumerate(names)],
-        ),
-        _attributes("channel", [_named("Channel", c, f"ch_{c}") for c in range(widest)]),
-        _attributes("tile", tiles),
-        _attributes("angle", [_named("Angle", 0, "0")]),
-        _attributes("displaysettings", display),
-    ]
+    _named(setups, "filename", "filename", names)
+    _fields(_add(setups, "Attributes", name="seriesindex"), "seriesindex", id=0)
+    _named(setups, "illumination", "Illumination", ["0"])
+    _named(setups, "imagename", "imagename", names)
+    _named(setups, "channel", "Channel", [f"ch_{c}" for c in range(widest)])
+    _named(setups, "tile", "Tile", [str(setup) for setup in range(len(channels))])
+    _named(setups, "angle", "Angle", ["0"])
+    display = _add(setups, "Attributes", name="displaysettings")
+    for setup, (_index, item, channel) in enumerate(channels):
+        red, green, blue = _color(item, channel)
+        _fields(
+            display,
+            "Displaysettings",
+            id=setup,
+            isset="true",
+            color=f"{red} {green} {blue} 255",
+            min=0.0,
+            max=255.0,
+            Projection_Mode="Sum",
+            islabelimage="false",
+            lutname=None,
+        )
+    timepoints = _add(sequence, "Timepoints", type="range")
+    _add(timepoints, "first", 0)
+    _add(timepoints, "last", 0)
+    _add(sequence, "MissingViews")
+    root.append(registrations)
+    ElementTree.indent(root)
     return (
-        '<?xml version="1.0" encoding="UTF-8"?>\n<SpimData version="0.2">\n'
-        f'  <BasePath type="relative">{DATASET_FILE}</BasePath>\n'
-        "  <SequenceDescription>\n"
-        '    <ImageLoader format="spimreconstruction.openersimageloader">\n'
-        "      <version>0.23.4</version>\n"
-        f"      <openers>{escape(openers)}</openers>\n"
-        "    </ImageLoader>\n    <ViewSetups>\n"
-        + "\n".join(setups + blocks)
-        + "\n    </ViewSetups>\n"
-        '    <Timepoints type="range">\n      <first>0</first>\n'
-        "      <last>0</last>\n    </Timepoints>\n    <MissingViews />\n"
-        "  </SequenceDescription>\n  <ViewRegistrations>\n"
-        + "\n".join(registrations)
-        + "\n  </ViewRegistrations>\n</SpimData>\n"
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        + ElementTree.tostring(root, encoding="unicode")
+        + "\n"
     )
+
+
+def _named(setups: ElementTree.Element, block: str, tag: str, values: list[str]) -> None:
+    """Append the attribute block *block*: one *tag* per value, its id and name."""
+    attributes = _add(setups, "Attributes", name=block)
+    for index, value in enumerate(values):
+        _fields(attributes, tag, id=index, name=value)
 
 
 def _argb(color: tuple[int, int, int]) -> int:
@@ -885,62 +844,10 @@ def image_channels(path: Path) -> tuple[int, bool]:
     return 1, False
 
 
-UM_PER_MM = 1000.0
-
-
-@dataclass(frozen=True)
-class _Section:
-    """One section on its way into the file."""
-
-    section: SectionRecord
-    frame: SectionFrame
-    placement: AbbaPlacement
-    item: AbbaSlice
-    record: DeformableRecord | None
-
-
 def project_name(state: Stack) -> str:
     """Name the project file after the image folder."""
     stem = Path(str(state.image_folder or "")).name or "langslice"
     return f"{stem}.abba"
-
-
-def warp_pairs(
-    frame: SectionFrame,
-    record: DeformableRecord,
-    placement: AbbaPlacement,
-    landmarks: int,
-) -> WarpLandmarks:
-    """Place one section's warp landmarks."""
-    return world_landmarks(
-        frame,
-        record,
-        placement.file_to_world,
-        placement.native_to_world,
-        max_points=landmarks,
-    )
-
-
-def _warp_step(
-    section: SectionRecord, landmarks: WarpLandmarks
-) -> tuple[AbbaWarp, dict[str, float]]:
-    """Make the landmarks a warp step, with its error in micrometres."""
-    atlas = landmarks.accuracy.atlas
-    error = {
-        "median": round(atlas.median_mm * UM_PER_MM, 2),
-        "p99": round(atlas.p99_mm * UM_PER_MM, 2),
-        "max": round(atlas.max_mm * UM_PER_MM, 2),
-    }
-    reference = section.deformation
-    record_path = "" if reference is None else str(reference.record)
-    parameters = {
-        "langslice_record": record_path,
-        "langslice_points": str(len(landmarks.source_mm)),
-        "langslice_p99_error_mm": f"{atlas.p99_mm:.6f}",
-        "langslice_max_error_mm": f"{atlas.max_mm:.6f}",
-    }
-    step = AbbaWarp(landmarks.source_mm, landmarks.target_mm, parameters)
-    return step, error
 
 
 def _check_stack(workspace: Workspace, state: Stack) -> None:
@@ -956,44 +863,24 @@ def _check_stack(workspace: Workspace, state: Stack) -> None:
         )
 
 
-def _frames(
-    workspace: Workspace, state: Stack
-) -> tuple[list[tuple[SectionRecord, SectionFrame]], list[dict[str, str]]]:
-    """Return each section with a placement and its frame, and the rest."""
-    skipped: list[dict[str, str]] = []
-    framed: list[tuple[SectionRecord, SectionFrame]] = []
-    for section in state.in_order():
-        problem = placement_problem(state, section)
-        if problem is not None:
-            skipped.append({"id": section.id, "reason": problem})
-            continue
-        try:
-            framed.append((section, section_frame(state, workspace, section)))
-        except (OSError, ValueError) as exc:
-            skipped.append({"id": section.id, "reason": str(exc)})
-    return framed, skipped
+@dataclass(frozen=True)
+class _Warped:
+    """One section as ABBA opens it, and its warp's error when it has one."""
+
+    item: AbbaSlice
+    error: ErrorUm | None
 
 
-def _prepare(
-    placed: Placed,
-    angles: tuple[float, float],
-    warps: bool,
-    framed: tuple[SectionRecord, SectionFrame],
-) -> _Section | OSError | ValueError:
-    """Carry one section's placement and file into ABBA's terms, or give its error."""
-    section, frame = framed
-    try:
-        placement = abba_placement(frame, *angles)
-        path = Path(placed.workspace.image_path(section.id))
-        channels, rgb = image_channels(path)
-        record = placed.warp(section)[0] if warps else None
-    except (OSError, ValueError) as exc:
-        logger.warning("Not exported to ABBA: %s", section.id, exc_info=True)
-        return exc
-    size = (int(frame.file_size[0]), int(frame.file_size[1]))
+def abba_slice(stack: Placed, angles: tuple[float, float], section: SectionRecord) -> _Warped:
+    """One section's file, linear placement and warp step in ABBA's terms;
+    ``OSError`` or ``ValueError`` when it cannot be written."""
+    frame = section_frame(stack.state, stack.workspace, section)
+    placement = abba_placement(frame, *angles)
+    path = Path(stack.workspace.image_path(section.id))
+    channels, rgb = image_channels(path)
     item = AbbaSlice(
         path=path.resolve(),
-        size=size,
+        size=(int(frame.file_size[0]), int(frame.file_size[1])),
         channels=channels,
         rgb=rgb,
         voxel_mm=placement.voxel_mm,
@@ -1001,129 +888,66 @@ def _prepare(
         atlas_z_mm=placement.location_mm - LOCATION_TO_ATLAS_Z_MM,
         affine_mm=placement.affine_mm,
     )
-    return _Section(section, frame, placement, item, record)
+    record = stack.warp(section)
+    if record is None:
+        return _Warped(item, None)
+    landmarks = world_landmarks(frame, record, placement.file_to_world, placement.native_to_world)
+    atlas = landmarks.accuracy.atlas
+    reference = section.deformation
+    parameters = {
+        "langslice_record": "" if reference is None else str(reference.record),
+        "langslice_points": str(len(landmarks.source_mm)),
+        "langslice_p99_error_mm": f"{atlas.p99_mm:.6f}",
+        "langslice_max_error_mm": f"{atlas.max_mm:.6f}",
+    }
+    step = AbbaWarp(landmarks.source_mm, landmarks.target_mm, parameters)
+    error = ErrorUm.of_mm(atlas.median_mm, atlas.p99_mm, atlas.max_mm)
+    return _Warped(replace(item, warp=step), error)
 
 
-@dataclass(frozen=True)
-class _Warped:
-    """The slices with their warp steps, those left out, and the errors."""
-
-    slices: list[AbbaSlice]
-    skipped: list[dict[str, str]]
-    errors: dict[str, dict[str, float]]
-
-
-_Fitted = WarpLandmarks | OSError | ValueError
-
-
-def _placed_pairs(landmarks: int, entry: _Section) -> _Fitted:
-    """:func:`warp_pairs` of one section, or its error."""
-    assert entry.record is not None
-    try:
-        return warp_pairs(entry.frame, entry.record, entry.placement, landmarks)
-    except (OSError, ValueError) as exc:
-        return exc
-
-
-def _with_warps(prepared: list[_Section], landmarks: int) -> _Warped:
-    """Add each deformation's warp step, the sections' fits run at once."""
-    skipped: list[dict[str, str]] = []
-    errors: dict[str, dict[str, float]] = {}
-    warped = [entry for entry in prepared if entry.record is not None]
-    fitted = executor.map(partial(_placed_pairs, landmarks), warped, cost=FIT_COST)
-    placed = dict(zip([entry.section.id for entry in warped], fitted, strict=True))
-    slices: list[AbbaSlice] = []
-    for entry in prepared:
-        pairs = placed.get(entry.section.id)
-        if pairs is None:
-            slices.append(entry.item)
-            continue
-        if isinstance(pairs, (OSError, ValueError)):
-            logger.warning("No warp for ABBA: %s", entry.section.id, exc_info=pairs)
-            skipped.append({"id": entry.section.id, "reason": str(pairs)})
-            continue
-        step, error = _warp_step(entry.section, pairs)
-        errors[entry.section.id] = error
-        slices.append(replace(entry.item, warp=step))
-    return _Warped(slices, skipped, errors)
-
-
-@dataclass(frozen=True)
-class Abba:
-    """The ABBA project file.
-
-    Attributes
-    ----------
-    warps
-        Whether applied deformations are written as warp steps (False: the
-        linear placements only).
-    landmarks
-        The most landmark pairs per warp, 16 to :data:`MAX_POINTS` (1089,
-        the default: about 2.5 um from the deformation at the median);
-        fewer follow it less closely (331CTX: 100 about 45 um, 16 about
-        140 um, more than its warps move the tissue).
-    """
-
-    name: str
-    label: str
-    about: str
-    group: ExportGroup | None = ExportGroup.ADJUST
-    slow: str = ""
-    warps: bool = True
-    landmarks: int = MAX_POINTS
-
-    def write(self, placed: Placed, out: Path) -> Written:
-        """Write the project file in *out* and its record beside it.
-        Refused when the sections' cutting angles differ, for an atlas
-        or plane ABBA cannot open, or a landmark count out of range;
-        refused when no section could be written."""
-        try:
-            budget(max_points=self.landmarks)
-        except ValueError as exc:
-            raise RefusedError(str(exc)) from exc
-        started = time.perf_counter()
-        state = placed.state
-        _check_stack(placed.workspace, state)
-        framed, skipped = _frames(placed.workspace, state)
-        if not framed:
-            raise nothing_placed(skipped)
-        first = framed[0][1]
-        angles = rotations(first.placement.plane.pitch_deg, first.placement.plane.yaw_deg)
-        read = executor.map(partial(_prepare, placed, angles, self.warps), framed, cost=READ_COST)
-        prepared: list[_Section] = []
-        for entry, section in zip(framed, read, strict=True):
-            if isinstance(section, Exception):
-                skipped.append({"id": entry[0].id, "reason": str(section)})
-            else:
-                prepared.append(section)
-        warped = _with_warps(prepared, self.landmarks)
-        skipped += warped.skipped
-        errors, slices = warped.errors, warped.slices
-        if not slices:
-            raise RefusedError(
-                "no section could be written for ABBA; each skipped section's reason is under "
-                "skipped: place the section first",
-                skipped=skipped,
-            )
-        target = out / project_name(state)
-        names = {item.path.name for item in slices}
-        written = [e.section.id for e in prepared if e.item.path.name in names]
-        facts = {"warped": sorted(errors), "landmarks": self.landmarks, "warp_error_um": errors}
-        message = f"{len(written)} sections"
-        if errors:
-            typical = statistics.median(row["median"] for row in errors.values())
-            message += (
-                f", {len(errors)} with their warp (at most {self.landmarks}"
-                f" landmarks, {typical:.0f} µm from LangSlice's at the median)"
-            )
-        with atomic_file(target) as handle:
-            handle.write(project_bytes(slices, *angles))
-        return Written(
-            path=str(target),
-            message=message,
-            files=[(str(target), "abba")],
-            sections=written,
-            skipped=skipped,
-            seconds=time.perf_counter() - started,
-            facts=facts,
+def write_abba(stack: Placed) -> Written:
+    """Write the project file ``exports/<image folder>.abba``: each placed section's linear
+    placement as an affine registration and its applied deformation as a BigWarp
+    landmark registration. Refused when the sections' cutting angles differ, for an atlas or
+    plane ABBA cannot open, and when no section could be written."""
+    state = stack.state
+    _check_stack(stack.workspace, state)
+    records, skipped = placed_records(stack)
+    angles = rotations(*state.stack_angles)
+    outcomes = executor.map(
+        partial(_abba_or_skipped, stack, angles), records, cost=executor.ONE_CORE
+    )
+    done, failed = split(records, outcomes)
+    skipped += failed
+    if not done:
+        raise nothing_placed(skipped)
+    errors = {record.id: warped.error for record, warped in done if warped.error is not None}
+    message = f"{len(done)} sections"
+    if errors:
+        typical = statistics.median(error.median for error in errors.values())
+        message += (
+            f", {len(errors)} with their warp ({typical:.0f} µm from LangSlice's at the median)"
         )
+    target = stack.out / project_name(state)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with atomic_file(target) as handle:
+        handle.write(project_bytes([warped.item for _record, warped in done], *angles))
+    return Written(
+        path=target,
+        message=message,
+        files=[target],
+        sections=[record.id for record, _warped in done],
+        skipped=skipped,
+        facts=AbbaFacts(warped=sorted(errors), warp_error_um=errors),
+    )
+
+
+def _abba_or_skipped(
+    stack: Placed, angles: tuple[float, float], section: SectionRecord
+) -> _Warped | Skipped:
+    """:func:`abba_slice`, or the section skipped with why."""
+    try:
+        return abba_slice(stack, angles, section)
+    except (OSError, ValueError) as exc:
+        logger.warning("Not exported to ABBA: %s", section.id, exc_info=True)
+        return Skipped(section.id, str(exc))

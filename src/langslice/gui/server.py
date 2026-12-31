@@ -43,7 +43,6 @@ from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.pointing import first_paragraph, pointed
 from langslice.gui.watch.projects import ProjectList, chosen_folder
 from langslice.job.converting import has_slides
-from langslice.job.exports.abba import MAX_POINTS
 from langslice.job.folder.layout import JobLayout
 from langslice.job.review import ReviewError, add_comment, remove_comment
 
@@ -459,9 +458,7 @@ class GuiServer:
                 return self._json({"opened": True})
             fields = cast("dict[str, object]", request) if isinstance(request, dict) else {}
             kind = fields.get("format")
-            count = fields.get("landmarks")
-            landmarks = count if isinstance(count, int) else MAX_POINTS
-            started = self.exports.start(watcher.folder, str(kind), landmarks=landmarks)
+            started = self.exports.start(watcher.folder, str(kind))
             return self._json(asdict(started))
         except (ExportError, OSError) as exc:
             return (*self._json({"error": str(exc)}), 400)

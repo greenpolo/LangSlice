@@ -16,7 +16,7 @@ from langslice.core.maps.section_maps import (
     section_maps,
     tile_boxes,
 )
-from langslice.job.exports.exporter import placed
+from langslice.job.exports.placed import placed
 from langslice.verbs.handle import opened_behind
 from tests.allen_slab import AllenSlab
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -61,7 +61,7 @@ def test_labels_are_the_maps_labels_and_hemispheres(stand_in: type[AllenSlab]) -
             record = export.state.by_id(name)
             assert record is not None
             frame = section_frame(export.state, export.workspace, record)
-            warp, _stored = export.warp(record)
+            warp = export.warp(record)
             assert (warp is not None) == (name == "s1.png")
             size = (frame.working_size[0] * 6, frame.working_size[1] * 6)
             assert len(tile_boxes(*size)) > 4

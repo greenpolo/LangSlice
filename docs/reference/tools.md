@@ -395,8 +395,7 @@ section's `cells_ccf.csv`; the reply's
 `cells_skipped` lists each section and channel whose cell file could not be read,
 or whose `cells_ccf.csv` could not be written, with the reason. The reply
 also gives `written`, `skipped` (each with its reason), `files` and
-`seconds`; with every section named skipped it is refused.
-The layers scripts left are copied to `exports/layers/`. See
+`seconds`; with every section named skipped it is refused. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
 

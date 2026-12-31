@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
     from langslice.core.pictures.section_layers import Layer
     from langslice.core.stack.images import LayerRef
-    from langslice.job.exports.exporter import Progress, Written
+    from langslice.job.exports.placed import Progress, Written
 
 
 logger = logging.getLogger(__name__)
@@ -220,67 +220,73 @@ class JobHandle:
         placement, or whose deformation record or file cannot be read, raises
         ``ValueError``; an unknown name,
         :class:`langslice.core.refusal.RefusedError`."""
-        from langslice.job.exports.export import section_maps
+        from langslice.job.exports.formats import section_maps
 
         return section_maps(
             self._opened.job, self._opened.ctx, section, full_resolution=full_resolution
         )
 
-    def export(self, format: str, *, progress: Progress | None = None, **options: Any) -> Written:
+    def export(
+        self,
+        format: str,
+        *,
+        progress: Progress | None = None,
+        sections: Sequence[str] = (),
+        full_resolution: bool = False,
+        compare: Sequence[str] = (),
+    ) -> Written:
         """Write the job in *format*, under ``exports/`` (the per-section
         maps and ``registration.json`` in the job folder), from the stack as
         it stands; nothing in the state changes.
 
-        The formats (:data:`langslice.job.exports.formats.EXPORTERS`) and
-        their options:
+        The formats (:data:`langslice.job.exports.formats.FORMATS`):
 
         - ``abba``: ``exports/<image folder>.abba``, which ABBA
           0.25 opens with File > Load State on its Allen CCFv3 atlas, each
           placed section's in-plane placement as an affine registration and
-          an applied deformation as a BigWarp landmark registration (``warps``
-          False: the affines only). ``landmarks``: the most landmark pairs per warp, 16 to 1089 (the
-          default: about 2.5 um from the deformation; 100 about 45 um).
+          an applied deformation as a BigWarp landmark registration
+          (``facts.warp_error_um``: each spline's distance from it).
         - ``quicknii``, ``visualign``, ``pynutil``: both QUINT files and the
           section images they name (what ``submit`` writes, with
           ``registration``); PyNutil reads ``visualign.json``.
         - ``dmc_brainmap``: ``exports/dmc_brainmap/<animal>/``, linear only
-          (each deformation is named in ``facts["warps_left_out"]``).
-          ``channel`` (``dapi``, ``green``, ``n3``, ``cy3``, ``cy5``) and
-          ``section_image`` (``preprocessed``, a raw channel or a made image).
+          (each deformation is named in ``facts.warps_left_out``).
         - ``qupath``: each section's atlas regions as ABBA writes them for QuPath's
           ABBA extension, in the QuPath project its image came from or in
-          ``exports/qupath/project.qpproj``.
-          ``sections`` (ids; every placed section when empty).
+          ``exports/qupath/project.qpproj`` (``facts.projects``).
         - ``fiji``: each section's atlas regions as an ImageJ ROI set,
-          ``exports/fiji/<name>.zip``. ``sections``.
+          ``exports/fiji/<name>.zip`` (``facts.images``: each set's image file).
         - ``napari``: each section's image with its atlas regions as a label
-          image, ``exports/napari/<name>.ome.zarr``. ``sections``.
+          image, ``exports/napari/<name>.ome.zarr``.
         - ``viewer``: ``exports/viewer/<job name>.zip`` for the run viewer page
           (copied beside it as ``index.html``): each section's image at full
-          resolution as JPEG tiles and its atlas borders as rings, in display pixels.
-          ``sections`` (ids; every section when empty), ``compare`` (other job
-          folders of the same images, each a layer of borders), ``finest_um`` (the
-          level-0 pixel size asked for; None for the file's own) and ``quality``
-          (JPEG, 88).
-        - ``maps``: each section's maps in ``sections/<name>/``.
-          ``sections`` (filenames; every section when empty) and
-          ``full_resolution``.
-        - ``registration``: ``registration.json`` and the layers' copy.
+          resolution as JPEG tiles and its atlas borders as rings, in display pixels;
+          *compare* names other job folders of the same images, each a layer of borders.
+        - ``maps``: each section's maps in ``sections/<name>/``, on the image
+          files' own pixels with *full_resolution*.
+        - ``registration``: ``registration.json``.
 
-        *progress*, when given, is called ``(done, total)`` as the QuPath, Fiji,
-        napari and maps exports write their sections.
+        *sections* (names; every section when empty) limits the QuPath, Fiji, napari,
+        viewer and maps exports. *progress*, when given, is called ``(done, total)`` as the
+        QuPath, Fiji, napari and maps exports write their sections.
 
-        Returns the :class:`~langslice.job.exports.exporter.Written`: the file
+        Returns the :class:`~langslice.job.exports.placed.Written`: the file
         to open (``path``), every file, the sections written and skipped with
-        why, and the format's own ``facts`` (an ABBA warp's distance from the
-        deformation, ``warp_error_um``). An unknown format or option raises
+        why, and the format's own ``facts``. An unknown format or section raises
         :class:`langslice.core.refusal.RefusedError`.
         """
-        from langslice.job.exports.export import export
-        from langslice.job.exports.exporter import quiet
+        from langslice.job.exports.formats import export
+        from langslice.job.exports.placed import quiet
 
-        heard = quiet if progress is None else progress
-        return export(format, self._opened.job, self._opened.ctx, progress=heard, **options)
+        return export(
+            self._opened.job,
+            self._opened.ctx,
+            format,
+            progress=quiet if progress is None else progress,
+            sections=sections,
+            full_resolution=full_resolution,
+            compare=compare,
+        )
 
     def close(self) -> None:
         """Finish writing the job's pictures. The job stays usable; a script that exits without
