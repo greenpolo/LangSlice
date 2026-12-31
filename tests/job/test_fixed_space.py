@@ -108,20 +108,17 @@ def test_unfold_smooths_a_folding_displacement_field_until_it_folds_no_more() ->
         assert unfolded.warp.record.diagnostics["fold_fraction"] == 0
 
 
-def test_masks_of_either_kind_resample_into_the_space() -> None:
-    from langslice.job.masks import AtlasMask, SectionMask
-
+def test_masks_of_either_side_resample_into_the_space() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         space = section.fixed_space(size=96)
         regions = job.atlas.regions(sorted({int(v) for v in np.unique(space.labels) if v})[:1])
-        resampled_mask = space.mask(AtlasMask.from_regions(regions))
+        resampled_mask = space.atlas_mask(section.plane.mask(regions))
         assert resampled_mask.shape == space.shape and resampled_mask.dtype == bool
         assert np.array_equal(resampled_mask, np.isin(space.labels, regions.ids))
-        tissue = space.mask(SectionMask.full(section))
-        assert tissue.shape == space.shape and tissue.mean() > 0.9
         width, height = section.fixed_size
-        assert np.array_equal(space.mask(np.ones((height, width), bool)), tissue)
+        tissue = space.mask(np.ones((height, width), bool))
+        assert tissue.shape == space.shape and tissue.mean() > 0.9
         with pytest.raises(RefusedError) as refused:
             space.mask(np.ones((3, 3), bool))
         assert refused.value.code == RefusalCode.BAD_ARGUMENT

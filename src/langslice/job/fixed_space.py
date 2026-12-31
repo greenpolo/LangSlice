@@ -32,7 +32,7 @@ class FixedSpace:
     space through the initial transform (the section's linear placement, or with its
     deformation: ``initial_transform="current"``), each a float32 ``(H, W)`` array by name;
     ``labels`` holds the atlas's label image resampled the same way (int64 region ids).
-    ``mask(m)`` resamples any ``SectionMask`` or ``AtlasMask`` into the space, and
+    ``mask(m)`` resamples a section mask into the space, ``atlas_mask(m)`` a native-plane one, and
     ``job.atlas.regions(names).mask(space.labels)`` gives regions by name. The space is the
     reference image ``reference``: ``spacing_mm`` and ``origin_mm`` in the section's
     millimetres; ``section.transform_points(xy, src=space.reference, dst=...)`` takes its
@@ -77,19 +77,20 @@ class FixedSpace:
         return (float(origin[0]), float(origin[1]))
 
     def mask(self, mask: Any) -> np.ndarray:
-        """*mask* resampled into the space, bool ``(H, W)``: a ``SectionMask`` of the section
-        (pieces, regions, a polygon, a mask of your own), a fixed image grid array, or an
-        ``AtlasMask`` (``AtlasMask.damage(section)``,
-        ``AtlasMask.from_regions(job.atlas.regions([...]))``), the atlas one through the initial
-        transform as ``moving`` is."""
-        from langslice.job.masks import AtlasMask, as_section_mask
+        """*mask* (a section mask on the fixed image grid: a piece, regions, a mask of your own)
+        resampled into the space, bool ``(H, W)``."""
+        from langslice.job.masks import mask_on
 
-        if isinstance(mask, AtlasMask):
-            native = np.asarray(mask.on(self.section), dtype=np.float32)
-            plane = _resliced(self.section, self.plane, "annotation").with_array(native)
-            on_space = resampled(plane, self.initial_transform, self.reference, order=0)
-            return np.asarray(on_space).astype(bool)
-        return np.asarray(as_section_mask(mask, self.section).on(self.reference)) >= 0.5
+        return mask_on(mask, self.section, self.reference) >= 0.5
+
+    def atlas_mask(self, mask: Any) -> np.ndarray:
+        """*mask* (a bool array on the section's own native atlas plane: ``damage_mask(section)``,
+        ``section.plane.mask(job.atlas.regions([...]))``) resampled into the space through the
+        initial transform as ``moving`` is, bool ``(H, W)``."""
+        native = np.asarray(mask, dtype=np.float32)
+        plane = _resliced(self.section, self.plane, "annotation").with_array(native)
+        on_space = resampled(plane, self.initial_transform, self.reference, order=0)
+        return np.asarray(on_space).astype(bool)
 
     def transformed_points(self, affine: Any = None, displacement_field: Any = None) -> np.ndarray:
         """Where every pixel of the space samples the moving image, ``(H, W, 2)`` pixels

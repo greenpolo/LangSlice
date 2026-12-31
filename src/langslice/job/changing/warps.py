@@ -238,7 +238,7 @@ def damage_on_plane(
     state: Stack, workspace: Workspace, record: SectionRecord, frame: SectionFrame
 ) -> np.ndarray | None:
     """The section's marked damage (``mark_damage``: its regions, their sides applied as
-    :meth:`~langslice.job.masks.AtlasMask.damage` reads them) on the native atlas plane of
+    :func:`~langslice.job.masks.damage_mask` reads them) on the native atlas plane of
     *frame*, bool; None while nothing is marked."""
     from langslice.core.atlas.regions import RegionSet
     from langslice.core.atlas.sampling import ANNOTATION

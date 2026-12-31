@@ -17,7 +17,12 @@ from langslice.engines.candidates import sections_of
 from langslice.engines.deepslice_fit import engine
 from langslice.engines.deepslice_fit.engine import Anchored
 from langslice.job.imports.readers import RegistrationEntry, RegistrationFile
-from langslice.job.registration import Failed, Registration, Registrations
+from langslice.job.registration import (
+    Failed,
+    Registration,
+    Registrations,
+    params_registration,
+)
 from langslice.job.section import Reach
 from langslice.runtime import executor
 from langslice.runtime.files import scratch_folder
@@ -125,7 +130,9 @@ def _registrations(
             if params.get(name) is None:
                 found = here.placed_at(plane["position_mm"])
             else:
-                found = here.transform_from(params=tuple(params[name]), note=TRANSFORM_NOTE)
+                found = params_registration(
+                    reach, reach.records.get(name), tuple(params[name]), note=TRANSFORM_NOTE
+                )
             made.append(found.at(position_mm=plane["position_mm"], angles=stack))
     failed = [
         Failed(
@@ -194,7 +201,7 @@ def _bad_sections(reach: Reach, run: list[str], names: list[str] | None) -> list
 
 def _written(reach: Reach, section: str, path: Path, long_edge: int) -> Path:
     """Write a section as it is oriented, its delivered pixels, as the PNG *path*."""
-    array = reach.section(section).raster(level=long_edge, raw=True).array
+    array = reach.section(section).raster(long_edge=long_edge, raw=True).array
     Image.fromarray(np.asarray(array, np.uint8)).save(path)
     return path
 

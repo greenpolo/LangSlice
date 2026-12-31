@@ -39,35 +39,47 @@ job.write(registrations)
 
 PIECE_EXAMPLE = """## Worked example: a piece of tissue fitted on its own
 
-A cerebellum cut free of the rest of a section, fitted to the atlas
-cerebellum alone and joined back to the body's warp. The section, the tissue
-threshold (tissue bright; `<` on a white slide), the split width and the
-regions are this example's: `job.atlas.tree` gives this atlas's
-acronyms. Look at the picture before writing it with `job.write([joined])`:
-the blended ground between pieces can fold, so compare its overlay with one
-whole-section warp's.
+A cerebellum cut free of the rest of a section, started at the atlas
+cerebellum's centre and size, fitted to it alone and joined back to the
+body's warp. The section, the tissue threshold (tissue bright; `<` on a white
+slide), the split width and the regions are this example's: `job.atlas.tree`
+gives this atlas's acronyms. Look at the picture before writing it with
+`job.write([joined])`: the blended ground between pieces can fold, so compare
+its overlay with one whole-section warp's.
 
 ```python
+import numpy as np
 from scipy import ndimage
 from skimage import filters
 
 import langslice
-from langslice import AtlasMask, SectionMask
 
 job = langslice.open_job(r"{folder}")
 section = job.section("s017")
 grey = section.image("preprocessed").array
 tissue = ndimage.binary_fill_holes(grey > filters.threshold_otsu(grey))
-body, loose = SectionMask.pieces(section, tissue, split_um=150)[:2]
+body, loose = langslice.pieces(section, tissue, split_um=150)[:2]
 regions = job.atlas.regions(["CB"])
-start = section.initial_transform(regions, tissue=loose)
+plane = section.plane
+target = plane.mask(regions).reshape(plane.grid_shape)
+
+
+def centre_and_spread(mask):
+    rows, cols = np.nonzero(mask)
+    return np.array([cols.mean(), rows.mean()]), np.hypot(cols.std(), rows.std())
+
+
+(piece_at, piece_spread), (atlas_at, atlas_spread) = map(centre_and_spread, (loose, target))
+scale = atlas_spread / piece_spread
+offset = atlas_at - scale * piece_at
+start = section.transform_from(np.hstack([scale * np.eye(2), offset[:, None]]))
 prepared = (langslice.ResampleToSpacing(), langslice.EdgeChannel())
 fitted = langslice.register(
     [section],
     langslice.ElastixAffineRegistration(transform="similarity"),
     preprocess=prepared,
     fixed_mask=loose,
-    moving_mask=AtlasMask.from_regions(regions).dilate(300),
+    moving_mask=langslice.dilate(target, 300, um_per_px=min(plane.px_um)),
     initial_transform=start,
 )
 warped = langslice.register(

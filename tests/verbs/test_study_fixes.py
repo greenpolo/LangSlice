@@ -9,7 +9,6 @@ from PIL import Image
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.deformable_record import map_folds
-from langslice.job.masks import SectionMask
 from langslice.runtime.slots import gpu_turn, on_gpu
 from tests.allen_slab import STR
 from tests.refusals import refused
@@ -63,21 +62,6 @@ def test_a_map_that_turns_over_is_counted() -> None:
     assert map_folds(folded)["fold_fraction"] > 0.3
 
 
-def test_tissue_seen_background_and_unobserved_split_the_section() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        section = job.section(SECTION)
-        edge = SectionMask.unobserved(section, edge_um=100.0)
-        grey = section.image("preprocessed").array
-        tissue = SectionMask.from_array(section, grey < 200.0)
-        seen = SectionMask.seen_background(section, tissue, edge_um=100.0)
-        assert edge.inside[0].all() and not edge.inside[edge.shape[0] // 2].all()
-        assert tissue.inside.any() and seen.inside.any()
-        assert not (seen.inside & edge.inside).any()
-        assert not (seen.inside & tissue.inside).any()
-        assert not (tissue.inside & edge.inside & seen.inside).any()
-        assert (seen.inside | tissue.inside | edge.inside).all()
-
-
 @pytest.mark.slow
 def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
     with slab_job(positions=POSITIONS) as job:
@@ -122,7 +106,7 @@ def test_a_point_read_off_a_picture_lands_on_the_section_it_was_drawn_from() -> 
         shown = job.pictures.show(saved.gridded(50))[0]
         atlas = shown.atlas_um()
         sought = np.array([[120.0, 90.0], [200.0, 150.0]])
-        wanted = section.to_atlas_um(sought, grid="fixed")
+        wanted = section.transform_points(sought, src="fixed", dst="atlas_um")
         pixels = []
         for target in wanted:
             gap = np.linalg.norm(atlas - target.reshape(1, 1, 3), axis=2)

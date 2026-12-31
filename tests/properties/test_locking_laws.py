@@ -28,6 +28,7 @@ from langslice.job.gate import StateGate
 from langslice.job.stack_files import STACK_FILE, file_stamp, section_file
 from langslice.runtime import slots
 from langslice.verbs.handle import opened_behind
+from tests.placing import adjusted, from_params
 from tests.slab_job import POSITIONS, counted_saves, registered, slab_job
 
 SECTIONS = list(POSITIONS)
@@ -251,7 +252,7 @@ def turn_to(job: Any, section: str, value: float) -> dict[str, Any]:
     """The section turned *value* degrees from the identity, as a script writes it."""
     return answer(
         lambda: job.write(
-            [job.section(section).adjusted(rotate_deg=value, initial_transform="identity")]
+            [adjusted(job.section(section), rotate_deg=value, initial_transform="identity")]
         )
     )
 
@@ -395,8 +396,8 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
             assert write(other, step)["status"] == OK
         before = registered(other)
         unchanged = inputs(other, section) == held
-        fitted = job.section(section).transform_from(
-            params=[1.0, 0.02, 0.01, -0.02, 1.0, 0.03], note="fit", digest=read_as
+        fitted = from_params(
+            job.section(section), [1.0, 0.02, 0.01, -0.02, 1.0, 0.03], note="fit", digest=read_as
         )
         result = job.write([fitted])
         (row,) = result.rows

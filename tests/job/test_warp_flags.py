@@ -10,7 +10,6 @@ import numpy as np
 from langslice.core.stack.deformable_record import displacement_report
 from langslice.core.stack.flags import FitFlag
 from langslice.core.stack.record_store import flag_words
-from langslice.job.masks import AtlasMask
 from tests.job.test_pieces_deformation import _ellipses, _grid, _turned
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -73,7 +72,7 @@ def test_a_fold_inside_marked_damage_is_not_flagged_and_one_outside_it_is() -> N
         place_affine(job, [SECTION])
         section = job.section(SECTION)
         native = np.asarray(section.native_xy(warp="linear"))
-        lost = AtlasMask.from_regions(job.atlas.regions("CTX:left")).on(section)
+        lost = section.plane.mask(job.atlas.regions("CTX:left"))
         cols = np.clip(np.rint(native[..., 0]).astype(int), 0, lost.shape[1] - 1)
         rows = np.clip(np.rint(native[..., 1]).astype(int), 0, lost.shape[0] - 1)
         folded = _folded_in(section, lost[rows, cols], 5.0)

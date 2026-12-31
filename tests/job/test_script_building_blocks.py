@@ -10,7 +10,6 @@ script's pictures are saved as ``look`` saves its own.
 from __future__ import annotations
 
 import json
-from typing import Any
 
 import numpy as np
 import pytest
@@ -23,6 +22,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.picture import Picture, array_tile
 from langslice.job.pictures import NOT_WRITTEN
 from tests.allen_slab import in_region, plane_labels
+from tests.placing import adjusted, from_params
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -63,12 +63,12 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
             section.plane.sample("annotation"),
             atlas.planes(POSITIONS[SECTION]).sample("annotation"),
         )
-        points = section.to_atlas_um([[10.0, 10.0]])
+        points = section.transform_points([[10.0, 10.0]], src="file", dst="atlas_um")
         assert points.shape == (1, 3)
         assert points[0, 0] == pytest.approx(POSITIONS[SECTION] * 1000.0)
         assert (points[0, 1:] > 0.0).all() and (points[0, 1:] < 6000.0).all()
-        with pytest.raises(RefusedError, match="grid is one of") as bad_grid:
-            section.to_atlas_um([[10.0, 10.0]], grid="canvas")
+        with pytest.raises(RefusedError, match="a coordinate space is one of") as bad_grid:
+            section.transform_points([[10.0, 10.0]], src="canvas", dst="atlas_um")
         assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
         assert isinstance(section.plane, AtlasPlanes) and section.plane.batch_shape == ()
         assert float(section.plane.position_mm) == section.position_mm
@@ -122,7 +122,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -
         assert np.allclose(registration.map, here + [3.0, 0.0], atol=1e-6)
         turned = registration.transform
         assert turned is not None and turned.params is not None and turned.note == "shifted"
-        again = section.transform_from(params=turned.params, note="shifted")
+        again = from_params(section, turned.params, note="shifted")
         assert np.allclose(again.matrix, registration.matrix) and again.transform == turned
         on_section = section.plane.sample("annotation", xy=here)
         assert on_section.shape == (height, width)
@@ -215,11 +215,11 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert job.status()["rows"] == before
 
 
-def test_raster_frames_fit_frame_maps_and_from_grid() -> None:
+def test_raster_frames_and_fit_frame_maps() -> None:
     with slab_job(
         positions=POSITIONS, orientation={SECTION: {"rotation_deg": 90, "flip": True}}
     ) as job:
-        turned = job.section(SECTION).adjusted(rotate_deg=5.0, scale=(1.05, 1.0))
+        turned = adjusted(job.section(SECTION), rotate_deg=5.0, scale=(1.05, 1.0))
         assert job.write([turned]).ok
         section = job.section(SECTION)
         frame = section
@@ -263,40 +263,11 @@ def test_raster_frames_fit_frame_maps_and_from_grid() -> None:
         moved = section.fixed_to_moving.copy()
         moved[0, 2] += 2.5
         moved_3 = np.vstack([moved, [0.0, 0.0, 1.0]])
-        for raster in (r_small, r_raw):
-            m_raster = (moved_3 @ fit_of(section, raster))[:2]
-            prop = section.transform_from(m_raster, from_grid=raster, digest=frame.digest)
-            assert np.allclose(prop.matrix, moved, atol=1e-6)
         prop3 = section.transform_from(moved_3, digest=frame.digest)
         assert np.allclose(prop3.matrix, moved, atol=1e-6)
-        with refused(RefusalCode.BAD_ARGUMENT):
-            section.transform_from(moved, from_grid="oriented")
 
         expected_xy = frame.native_xy(moved)
-        for raster in (r_small, r_raw):
-            rh, rw = raster.array.shape[:2]
-            ry, rx = np.mgrid[0:rh, 0:rw].astype(np.float64)
-            m_r = (moved_3 @ fit_of(section, raster))[:2]
-            r_xy = np.stack(
-                [
-                    m_r[0, 0] * rx + m_r[0, 1] * ry + m_r[0, 2],
-                    m_r[1, 0] * rx + m_r[1, 1] * ry + m_r[1, 2],
-                ],
-                axis=-1,
-            )
-            prop_def = section.deformation_from(r_xy, from_grid=raster, digest=frame.digest)
-            assert np.allclose(prop_def.map, expected_xy, atol=1e-5)
-        rh, rw = r_small.array.shape[:2]
-        ry, rx = np.mgrid[0:rh, 0:rw].astype(np.float64)
-        m_small = (moved_3 @ fit_of(section, r_small))[:2]
-        small_xy = np.stack(
-            [
-                m_small[0, 0] * rx + m_small[0, 1] * ry + m_small[0, 2],
-                m_small[1, 0] * rx + m_small[1, 1] * ry + m_small[1, 2],
-            ],
-            axis=-1,
-        )
-        prop_ori = section.deformation_from(small_xy, from_grid="oriented", digest=frame.digest)
+        prop_ori = section.deformation_from(expected_xy, digest=frame.digest)
         assert np.allclose(prop_ori.map, expected_xy, atol=1e-5)
 
         written = job.write([prop_ori])
@@ -311,10 +282,4 @@ def test_raster_frames_fit_frame_maps_and_from_grid() -> None:
             frame_warped.native_xy(warp="applied")[::2, ::2],
         )
         with refused(RefusalCode.BAD_ARGUMENT):
-            section.deformation_from(np.zeros((3, 3, 2)), from_grid=r_small)
-
-
-def fit_of(section: Any, image: Any) -> np.ndarray:
-    """3x3: pixel centres of *image*, an image of *section*'s, to fixed image grid pixel centres."""
-    to_px = 1.0 / section.spacing_mm
-    return np.diag([to_px, to_px, 1.0]) @ image.affine
+            section.deformation_from(np.zeros((3, 3, 2)))

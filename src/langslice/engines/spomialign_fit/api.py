@@ -27,7 +27,13 @@ from langslice.engines.pixels import sample_pixels
 from langslice.engines.spomialign_fit import engine, matching
 from langslice.engines.spomialign_fit.canvas import Pair, pair_inputs
 from langslice.job.given_images import picked
-from langslice.job.registration import Failed, Registration, Registrations, digest_now
+from langslice.job.registration import (
+    Failed,
+    Registration,
+    Registrations,
+    digest_now,
+    map_registration,
+)
 from langslice.job.section import Section
 from langslice.runtime import executor
 
@@ -234,7 +240,7 @@ def _on_grid(ready: _Ready, given: Any) -> tuple[np.ndarray, np.ndarray]:
     section_xy = np.asarray(given[0], dtype=np.float64)
     atlas_um = np.asarray(given[1], dtype=np.float64)
     if pair.on_grid:
-        under = ready.section.from_atlas_um(atlas_um, grid="fixed")
+        under = ready.section.transform_points(atlas_um, src="atlas_um", dst="fixed")
     else:
         under = ready.plane.physical_to_index(atlas_um)
     fixed_px = ready.section.transform_points(section_xy, src="file", dst="fixed")
@@ -329,8 +335,8 @@ def spomialign(
       fixed image grid array or an ``Image`` in the section's millimetres, 0..255 as
       ``section.image`` gives, one grey channel; an atlas-grid volume or an ``Image`` in atlas
       micrometres), or a dict of them by section id or a callable ``f(section, plane)``.
-    - *mask*: a ``SectionMask``, a fixed image grid array or a dict of them by section id; matches
-      outside it are dropped.
+    - *mask*: a fixed image grid array (bool, or weights in 0..1) or a dict of them by section id;
+      matches outside it are dropped.
     - *matches*: how many of the most confident matches are fitted.
     - *landmarks*: ``{section id: (section_xy, atlas_um)}``, a section's own matches (``(n, 2)``
       image file pixels and ``(n, 3)`` atlas micrometres, one row per pair, most confident first;
@@ -465,12 +471,15 @@ def _warp_registration(
     """The section's deformation SPOmiAlign fitted, as a registration not written."""
     assert got.matrix is not None and got.residual is not None
     native = _full_map(ready.section, ready.pair, got.matrix, got.residual)
-    return ready.section.deformation_from(
+    section = ready.section
+    return map_registration(
+        section.reach,
+        section.reach.records.get(section.id),
         native,
         digest=ready.digest,
         note=note,
         meta={"inputs": ready.inputs, "estimated": None},
-        initial_transform="current" if ready.pair.on_grid else "linear",
+        start="current" if ready.pair.on_grid else "linear",
         settings=settings,
         engine_settings={"matcher": matcher, "mode": engine.WARP, "matches": matches},
         engine_version=ENGINE_VERSION,

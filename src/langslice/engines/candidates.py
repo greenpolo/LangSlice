@@ -28,15 +28,14 @@ SCRIPT_MASK = "script"
 
 
 def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
-    """*mask* as a fit takes it: ``("none", None)`` for None, or a ``SectionMask`` of *section* or a
-    fixed image grid array (bool, or weights in 0..1) as ``("script", its weights)``; else
-    ``BAD_ARGUMENT``.
+    """*mask* as a fit takes it: ``("none", None)`` for None, or a fixed image grid array of
+    *section* (bool, or weights in 0..1) as ``("script", its weights)``; else ``BAD_ARGUMENT``.
     """
-    from langslice.job.masks import as_section_mask
+    from langslice.job.masks import mask_weights
 
     if mask is None:
         return NO_MASK, None
-    return SCRIPT_MASK, np.asarray(as_section_mask(mask, section).weights, dtype=np.float32)
+    return SCRIPT_MASK, mask_weights(mask, section)
 
 
 def sections_of(sections: Any) -> list[Section]:

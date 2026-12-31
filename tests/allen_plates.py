@@ -141,7 +141,7 @@ def error_um(job: Any, plate: Plate, registration: Any = None) -> dict[str, floa
     truth = plate.atlas_um(pixels)
     section = job.section(plate.name)
     found = np.asarray(
-        section.to_atlas_um(pixels, grid="file")
+        section.transform_points(pixels, src="file", dst="atlas_um")
         if registration is None
         else section.transform_points(
             pixels, src="file", dst="atlas_um", registration=registration

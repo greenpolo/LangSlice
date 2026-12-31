@@ -32,7 +32,7 @@ what one curator can settle.
 | in separate pieces (a detached cerebellum or bulb, cortex apart from the brainstem) | SPOmiAlign's warp, after either affine | −116, −72, −55 (not significant), −228 against Elastix → FireANTs; mostly its repair of an Elastix affine that slipped |
 | one hemisphere, from a start over the whole brain | SPOmiAlign with the lost half marked: 0.31 mm | every other engine 1.8 to 2.0 mm, marks or not |
 | one hemisphere, started on the half that is there | Elastix → FireANTs with the marks as moving mask: 0.22 mm | SPOmiAlign 0.31 mm; Elastix → FireANTs closer on 36 of 48 sections |
-| missing most of the plane (cortex strips without the brainstem; 6 sections, 2 brains) | the start, not the engine | 1 to 10 mm from a whole-brain start under every engine (SPOmiAlign furthest); `section.initial_transform(regions=["Cx"])` alone brought 5 of 6 to 0.5 to 1.1 mm, and no fit after it improved them |
+| missing most of the plane (cortex strips without the brainstem; 6 sections, 2 brains) | the start, not the engine | 1 to 10 mm from a whole-brain start under every engine (SPOmiAlign furthest); a start matching the tissue's centre and size to the Cx regions' alone brought 5 of 6 to 0.5 to 1.1 mm, and no fit after it improved them |
 
 Folding:
 - Elastix B-spline never folded in this test.

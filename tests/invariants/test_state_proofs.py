@@ -19,6 +19,7 @@ from hypothesis import strategies as st
 
 import langslice
 from langslice.core.refusal import RefusalCode
+from tests.placing import adjusted
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, counted_saves, slab_job, state_json
 
@@ -127,8 +128,8 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
                     assert job.write([job.section(name).placed_at(PLACES[name][which])]).ok
                 elif kind == "turn":
                     model.rotation[name] = TURNS[which]
-                    moved = job.section(name).adjusted(
-                        rotate_deg=TURNS[which], initial_transform="identity"
+                    moved = adjusted(
+                        job.section(name), rotate_deg=TURNS[which], initial_transform="identity"
                     )
                     assert job.write([moved]).ok
                 elif kind == "damage":

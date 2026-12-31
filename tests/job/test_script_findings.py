@@ -210,7 +210,6 @@ def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
     from langslice.verbs.tools import TOOLS
 
     assert "pictures are numbered" in TOOLS["look"].doc
-    assert "<1 brightens" in TOOLS["make_image"].doc
     assert "take effect on the next fit" in TOOLS["mark_damage"].doc
 
 

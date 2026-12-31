@@ -478,8 +478,8 @@ class Pictures:
         return made[0]
 
     def masks(self, section: Any, mask: Any = None, atlas_mask: Any = None) -> Picture:
-        """*section* with its :class:`~langslice.job.masks.SectionMask` hatched beside its
-        native atlas plane with its :class:`~langslice.job.masks.AtlasMask` hatched, so the
+        """*section* hatched outside *mask* (a section mask on its fixed image grid) beside its
+        native atlas plane hatched outside *atlas_mask* (a bool array on that plane), so the
         two can be seen to match; not saved (:meth:`show` saves it).
         """
         from langslice.job.masks import masks_picture

@@ -119,7 +119,7 @@ class Picture:
         found = np.full((len(points), 2), np.nan)
         known = np.isfinite(under).all(axis=1)
         if known.any():
-            found[known] = section.from_atlas_um(under[known], grid=grid)
+            found[known] = section.transform_points(under[known], src="atlas_um", dst=grid)
         return found
 
 

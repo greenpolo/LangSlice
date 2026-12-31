@@ -147,7 +147,7 @@ DAMAGE = (
     "atlas onto what is left and pulls the surviving tissue into the gap. `mark_damage` the "
     "lost regions before the first fit, since marking later does not undo a pulled fit; every "
     "fit made after marking leaves them out, and a fit of your own takes "
-    "`AtlasMask.damage(section)`. "
+    "`langslice.damage_mask(section)`. "
     "Generally a coarse mark (a whole region on one side) does as well as the lost "
     "subregions, small losses (a frayed edge, a nick) move no fit, and marking a region that "
     "is mostly there makes the fit worse. A moved but intact piece, a tear or a hole is not a "

@@ -16,10 +16,10 @@ from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.landmarks import section_pairs, transform
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.masks import SectionMask
 from langslice.job.registration import Registration, Registrations
 from tests.allen_slab import plane_of
 from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
+from tests.placing import adjusted
 from tests.registration_calls import elastix, fireants
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
@@ -81,9 +81,8 @@ def test_a_sections_own_mask_moves_its_fit() -> None:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fixed_size
-        left = SectionMask.from_polygon(
-            section, [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
-        )
+        left = np.zeros((height, width), bool)
+        left[:, : width // 2] = True
         mine = elastix(section, fixed_mask=left)
         plain = elastix(section)
         assert not np.allclose(mine[0].matrix, plain[0].matrix)
@@ -225,7 +224,7 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
         assert [p.id for p in back] == [p.id for p in made]
         assert back[0].transform == made[0].transform
         assert back[0].picture() is not None
-        assert job.write([job.section("s1.png").adjusted(shift_mm=(0.1, 0.0))]).ok
+        assert job.write([adjusted(job.section("s1.png"), shift_mm=(0.1, 0.0))]).ok
         result = job.write(list(back))
         assert result.rows[0]["status"] == "ok"
         assert result.rows[1]["error"] == "STALE_INPUT"
@@ -246,7 +245,9 @@ def test_elastix_follows_a_sections_own_corresponding_points() -> None:
         width, height = section.fixed_size
         grid_px = np.array([[0.2, 0.3], [0.7, 0.25], [0.5, 0.8], [0.8, 0.7]]) * [width, height]
         plane = moving_image(section, "annotation")
-        native = plane.physical_to_index(section.to_atlas_um(grid_px, grid="fixed"))
+        native = plane.physical_to_index(
+            section.transform_points(grid_px, src="fixed", dst="atlas_um")
+        )
         along = np.array([150.0 / plane.spacing[0], 0.0])
         for points, moved in ((None, np.zeros(2)), (along, along)):
             method = ElastixAffineRegistration(transform="rigid")

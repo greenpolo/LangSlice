@@ -64,13 +64,17 @@ def test_matches_onto_the_placement_lie_where_the_registration_puts_the_section(
         section_xy, atlas_um, certainty = engines.spomialign_matches(section, device="cpu")
         assert section_xy.shape == (len(certainty), 2) and atlas_um.shape == (len(certainty), 3)
         assert np.all(np.diff(certainty) <= 0)
-        assert np.allclose(atlas_um, section.to_atlas_um(section_xy), atol=1.0)
+        assert np.allclose(
+            atlas_um, section.transform_points(section_xy, src="file", dst="atlas_um"), atol=1.0
+        )
 
         bent = section.deformation_from(section.native_xy(warp="linear") + 4.0)
         assert job.write([bent]).ok
         section = job.section(FIRST)
         section_xy, atlas_um, _ = engines.spomialign_matches(section, device="cpu")
-        assert np.allclose(atlas_um, section.to_atlas_um(section_xy), atol=1.0)
+        assert np.allclose(
+            atlas_um, section.transform_points(section_xy, src="file", dst="atlas_um"), atol=1.0
+        )
 
 
 @pytest.mark.parametrize("fit", ["transform", "warp"])

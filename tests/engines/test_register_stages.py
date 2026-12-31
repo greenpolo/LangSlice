@@ -118,7 +118,7 @@ def test_a_held_warp_is_refined_through_the_resampling() -> None:
 def test_marked_damage_is_left_out_of_every_fit_unless_asked_in() -> None:
     """A section's marked damage, widened by its margin, is 0 in the moving mask the method gets,
     multiplied with a moving mask the caller gives; ``damage=False`` compares it."""
-    from langslice.job.masks import AtlasMask, damage_zone
+    from langslice.job.masks import damage_zone
 
     with slab_job(positions=POSITIONS) as job:
         name = SECTIONS[0]
@@ -129,7 +129,7 @@ def test_marked_damage_is_left_out_of_every_fit_unless_asked_in() -> None:
         job.mark_damage(job.section(name), ["CTX:left"])
         section = job.section(name)
         zone = damage_zone(section)
-        assert zone is not None and zone.any()
+        assert zone.any()
         still = Still()
         made = engines.register(section, still)
         assert len(made) == 1 and not made.failed, made.failed
@@ -139,10 +139,11 @@ def test_marked_damage_is_left_out_of_every_fit_unless_asked_in() -> None:
         engines.register(section, still, damage=False)
         assert still.seen[0]["moving_mask"] is None
         rows, cols = section.plane.grid_shape
-        painted = AtlasMask.from_brush(section, [[cols / 4, rows / 2]], radius_um=400.0)
-        own = (~painted).on(section)
+        y, x = np.mgrid[0:rows, 0:cols]
+        radius_px = 400.0 / min(section.plane.px_um)
+        own = (x - cols / 4) ** 2 + (y - rows / 2) ** 2 > radius_px**2
         assert (~own & ~zone).any() and (own & zone).any()
         still = Still()
-        engines.register(section, still, moving_mask=~painted)
+        engines.register(section, still, moving_mask=own)
         both = np.asarray(still.seen[0]["moving_mask"])
         assert np.array_equal(both >= 0.5, own & ~zone)

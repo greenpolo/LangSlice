@@ -12,7 +12,7 @@ from langslice.engines.pixels import slide_colour
 from langslice.engines.spomialign_fit import engine
 from langslice.engines.spomialign_fit.matching import H as WORK_H
 from langslice.engines.spomialign_fit.matching import W as WORK_W
-from langslice.job.masks import damage_marked, damage_zone
+from langslice.job.masks import damage_mask, damage_zone
 from langslice.job.section import Section
 
 CANVAS_EDGE = 1536
@@ -205,10 +205,11 @@ def pair_inputs(
     weight is at least one half. *max_match_shift_um* becomes ``max_shift_px`` in canvas pixels.
     """
     picture = _atlas_picture(plane_image, labels, atlas_window)
-    excluded, marked = damage_marked(section), damage_zone(section)
-    if excluded is not None:
-        picture[excluded] = 255
-    zone = marked if marked is not None else np.zeros(labels.shape, bool)
+    if section.damaged_regions:
+        picture[damage_mask(section)] = 255
+        zone = damage_zone(section)
+    else:
+        zone = np.zeros(labels.shape, bool)
     if applied is not None:
         canvas = _grid_canvas(section, stain, applied, picture, zone, weights)
     else:

@@ -347,12 +347,10 @@ class Atlas:
         pixels on the long edge (None: the fixed image grid) with the atlas's label image
         resampled through *initial_transform* (``"current"``: the placement with its
         deformation; None: the linear placement), every labelled pixel counted, or only those
-        of *tissue* (one mask per section, a ``SectionMask`` or a bool array on its fixed
-        image grid). ``add_image(name, regions=means)`` paints an atlas image from them;
-        called on one section at a time, the means can be pooled or scaled per section first.
+        of *tissue* (one mask per section, a bool or 0..1 array on its fixed image grid).
+        ``add_image(name, regions=means)`` paints an atlas image from them; called on one
+        section at a time, the means can be pooled or scaled per section first.
         """
-        from langslice.job.masks import as_section_mask
-
         if tissue is not None and len(tissue) != len(sections):
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "give one tissue mask per section")
         sums: dict[int, float] = {}
@@ -363,7 +361,7 @@ class Atlas:
             )
             kept = space.labels > 0
             if tissue is not None:
-                kept &= space.mask(as_section_mask(tissue[at], section))
+                kept &= space.mask(tissue[at])
             found, back = np.unique(space.labels[kept], return_inverse=True)
             totals = np.bincount(back, weights=space.fixed[image][kept], minlength=len(found))
             pixels = np.bincount(back, minlength=len(found))

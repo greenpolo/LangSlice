@@ -11,8 +11,8 @@ from pathlib import Path
 
 import langslice
 from langslice import engines
+from langslice.job import masks
 from langslice.job.folder.layout import JobLayout
-from langslice.job.masks import AtlasMask, SectionMask
 from langslice.job.section import Section
 from langslice.verbs.descriptions.door_text import folder_slots, scripting
 from langslice.verbs.library_reference import OWN_FIT_EXAMPLE, PIECE_EXAMPLE
@@ -55,10 +55,9 @@ def test_the_card_ends_with_the_examples_for_its_job(tmp_path: Path) -> None:
 
 def test_every_call_of_the_piece_example_fits_the_library_it_calls() -> None:
     targets = {
-        "pieces": SectionMask.pieces,
-        "initial_transform": Section.initial_transform,
-        "from_regions": AtlasMask.from_regions,
-        "dilate": AtlasMask.dilate,
+        "pieces": masks.pieces,
+        "transform_from": Section.transform_from,
+        "dilate": masks.dilate,
         "register": engines.register,
         "ElastixAffineRegistration": engines.ElastixAffineRegistration,
         "FireantsSyNRegistration": engines.FireantsSyNRegistration,

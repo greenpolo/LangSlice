@@ -15,7 +15,7 @@ library.
 ## Summary
 
 The registration agent places, aligns and deforms sections in Python
-scripts on the library (`section.placed_at`, `section.adjusted`,
+scripts on the library (`section.placed_at`, `section.transform_from`,
 `langslice.engines.*`, then `job.write`); the tools are for looking,
 marking, the landmark pair and submitting.
 

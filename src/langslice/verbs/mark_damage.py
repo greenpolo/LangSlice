@@ -17,8 +17,8 @@ def mark_damage(
 ) -> dict[str, Any]:
     """Mark atlas regions missing or folded over other tissue. Every fit leaves marked regions
     out (deepslice leaves the section out of its vote); register takes damage=False to compare
-    them. A fit of your own takes the same marks as AtlasMask.damage(section).on(section,
-    planes), on any plane.
+    them. A fit of your own takes the same marks as langslice.damage_mask(section, planes), on
+    any plane.
 
     Marks move with registration and take effect on the next fit (leaving current transform and
     deformation unchanged). Mark only large missing or folded regions (never fitted); not small

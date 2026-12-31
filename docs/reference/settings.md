@@ -75,7 +75,7 @@ supply its answer for every section. Library `tasks=`.
 | Task | The agent writes | How |
 |---|---|---|
 | `position` (Positioning) | each section's position and the stack's cutting angles | a script: `section.placed_at`, `job.write(..., angles=)` |
-| `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | a script: `section.adjusted`, `section.transform_from`, `langslice.register` |
+| `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | a script: `section.transform_from`, `langslice.register` |
 | `nonlinear` (Nonlinear) | each section's deformation on top of its linear placement | a script (`langslice.register` and the other engines), or the tools `set_landmarks` and `landmark_triangulation` |
 
 A task left out takes its answer from [`inputs`](#inputs), and the job

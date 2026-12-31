@@ -28,9 +28,9 @@ Where everything is:
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
   open a job, or make one from a folder of sections.
 - the types these give back (``langslice.Section``, ``langslice.Registration``,
-  ``langslice.Layer``, ``langslice.SectionMask`` ...), the helpers a script
-  takes from the library (``langslice.gpu_turn``, ``langslice.map_folds``,
-  ``langslice.retried_on_oom`` ...) and the refusal a call raises
+  ``langslice.Layer`` ...), the helpers a script takes from the library
+  (``langslice.region_mask``, ``langslice.damage_mask``, ``langslice.gpu_turn``,
+  ``langslice.map_folds``, ``langslice.retried_on_oom`` ...) and the refusal a call raises
   (``langslice.RefusedError``, ``langslice.RefusalCode``).
 - The job folder's ``AGENTS.md``: its files (``stack.json`` and each
   section's ``section.json`` are the truth, the rest is derived) and its coordinates.
@@ -90,7 +90,6 @@ _PUBLIC = {
 LIBRARY: dict[str, str] = {
     "AffineTransform": "langslice.core.geometry.transforms",
     "Atlas": "langslice.job.atlas",
-    "AtlasMask": "langslice.job.masks",
     "AtlasPlanes": "langslice.core.atlas.planes",
     "CompositeTransform": "langslice.core.geometry.transforms",
     "DisplacementField": "langslice.core.geometry.transforms",
@@ -105,24 +104,28 @@ LIBRARY: dict[str, str] = {
     "Registration": "langslice.job.registration",
     "RefusalCode": "langslice.core.refusal",
     "RefusedError": "langslice.core.refusal",
-    "RegionCoverage": "langslice.job.masks",
     "RegionSet": "langslice.core.atlas.regions",
     "RegistrationInputs": "langslice.core.geometry.registration",
     "RegistrationResult": "langslice.core.geometry.registration",
     "ResampleToSpacing": "langslice.engines.stain",
     "Section": "langslice.job.section",
-    "SectionMask": "langslice.job.masks",
     "SlicePlane": "langslice.core.atlas.planes",
     "WriteResult": "langslice.job.writes",
+    "damage_mask": "langslice.job.masks",
+    "damage_zone": "langslice.job.masks",
+    "dilate": "langslice.job.masks",
     "flag_words": "langslice.core.stack.record_store",
     "gpu_turn": "langslice.runtime.slots",
     "map_folds": "langslice.core.stack.deformable_record",
+    "mask_on": "langslice.job.masks",
+    "pieces": "langslice.job.masks",
     "pieces_deformation": "langslice.job.masks",
-    "region_coverage": "langslice.job.masks",
+    "region_mask": "langslice.job.masks",
     "register": "langslice.engines",
     "matched_fraction": "langslice.engines",
     "resample": "langslice.core.geometry.transforms",
     "retried_on_oom": "langslice.runtime.slots",
+    "taper": "langslice.job.masks",
 }
 """The names ``langslice.<name>`` loads on first use, each with its module."""
 

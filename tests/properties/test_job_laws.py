@@ -20,6 +20,7 @@ from hypothesis import strategies as st
 import langslice
 from langslice.job import review
 from langslice.job.folder.layout import JobLayout
+from tests.placing import adjusted
 from tests.slab_job import POSITIONS, registered, slab_job, state_json
 
 SECTIONS = list(POSITIONS)
@@ -43,7 +44,8 @@ def turned(job: Any, section: str, turn: dict[str, Any]) -> Any:
     flip = -1.0 if turn.get("flip") else 1.0
     return job.write(
         [
-            job.section(section).adjusted(
+            adjusted(
+                job.section(section),
                 rotate_deg=turn.get("rotation_deg", 0.0),
                 scale=(flip * turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
                 shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),

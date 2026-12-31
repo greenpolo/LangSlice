@@ -40,6 +40,7 @@ from langslice.job.exports.quint import (
 )
 from langslice.job.imports.placements import import_placements
 from langslice.verbs.handle import opened_behind
+from tests.placing import adjusted, from_params
 from tests.slab_job import POSITIONS, slab_job
 
 SECTIONS = list(POSITIONS)
@@ -201,7 +202,8 @@ def place(job: Any, places: list[float], cut: tuple[float, float], turned: list[
     assert positioned.ok, positioned
     moved = job.write(
         [
-            job.section(name).adjusted(
+            adjusted(
+                job.section(name),
                 shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),
                 rotate_deg=turn.get("rotation_deg", 0.0),
                 scale=(turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
@@ -459,9 +461,7 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
             assert {row.pixel_size_source for row in rows.values()} == {"uncalibrated"}
             planes = {name: rows[name].placement.plane for name in SECTIONS}
             made = [
-                again.section(name)
-                .transform_from(params=tuple(rows[name].placement.params))
-                .at(
+                from_params(again.section(name), tuple(rows[name].placement.params)).at(
                     position_mm=planes[name].position_mm,
                     angles=(planes[name].pitch_deg, planes[name].yaw_deg),
                 )

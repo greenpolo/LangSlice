@@ -36,19 +36,6 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
         from_fit = np.linalg.inv(np.diag([to_px, to_px, 1.0]) @ raster.affine)
         expected = (from_fit @ np.c_[fit, np.ones(len(fit))].T).T[:, :2]
         assert np.allclose(on_raster, expected, atol=1e-9)
-        file_points = section.transform_points(fit, src="fixed", dst="file")
-        assert np.allclose(
-            section.transform_points(file_points, src="file", dst="atlas_um"),
-            section.to_atlas_um(file_points, grid="file"),
-            atol=1e-9,
-            equal_nan=True,
-        )
-        assert np.allclose(
-            section.to_atlas_um(fit, grid="fixed"),
-            section.transform_points(fit, src="fixed", dst="atlas_um"),
-            atol=1e-9,
-            equal_nan=True,
-        )
 
 
 def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:

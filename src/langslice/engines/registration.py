@@ -111,40 +111,32 @@ def _initial(value: Any, section: Section, plane: SlicePlane) -> Transform:
 
 def _fixed_mask(value: Any, section: Section) -> Any:
     """A section mask as its weights on the fixed image grid; an ``Image`` or None as it is."""
-    from langslice.job.masks import as_section_mask
+    from langslice.job.masks import mask_weights
 
     if value is None or isinstance(value, Image):
         return value
-    return np.asarray(as_section_mask(value, section).weights, dtype=np.float32)
+    return mask_weights(value, section)
 
 
-def _moving_mask(value: Any, section: Section, plane: SlicePlane) -> Any:
-    """An ``AtlasMask`` as its pixels on the native plane at *plane*; else as it is."""
-    from langslice.job.masks import AtlasMask
-
+def _moving_mask(value: Any) -> Any:
+    """A native-plane array, an ``Image`` or None as it is; ``BAD_ARGUMENT`` for anything else."""
     if value is None or isinstance(value, (Image, np.ndarray)):
         return value
-    if not isinstance(value, AtlasMask):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            "moving_mask is an AtlasMask, a bool array on the native plane or an Image",
-        )
-    run = section.reach.run
-    return value.on(section, plane.on(run.workspace.atlas, run.state.plane))
+    raise RefusedError(
+        RefusalCode.BAD_ARGUMENT, "moving_mask is a bool array on the native plane or an Image"
+    )
 
 
 def _damage_left_out(given: Any, section: Section, plane: SlicePlane, moving: Image) -> Any:
     """*given* (the moving mask as :func:`_moving_mask` made it) times 0 on the section's marked
     damage widened by its margin (as ``damage_zone``, worked out at *plane*), on *moving*'s grid
     or *given*'s own; *given* while nothing is marked."""
-    from langslice.job.masks import AtlasMask, damage_margin_um
+    from langslice.job.masks import damage_zone
 
     if not section.damaged_regions:
         return given
     run = section.reach.run
-    margin_um = damage_margin_um(section)
-    planes = plane.on(run.workspace.atlas, run.state.plane)
-    zone = AtlasMask.damage(section).dilate(margin_um).on(section, planes)
+    zone = damage_zone(section, plane.on(run.workspace.atlas, run.state.plane))
     kept = atlas_of(section).reslice(plane, "annotation").with_array((~zone).astype(np.float32))
     if isinstance(given, Image):
         weights = np.asarray(given.array, np.float32) * _read_on(kept, given)
@@ -248,8 +240,9 @@ def register(
     - *initial_transform*: None (the section's placement at the plane), a ``Transform``, a
       registration holding a transform, a fixed image grid-to-native matrix, or ``"current"``
       (placement and deformation, which ``ResampleToSpacing`` reads exactly).
-    - *fixed_mask*: a ``SectionMask``, a fixed image grid array or an ``Image``; *moving_mask*:
-      an ``AtlasMask``, a native-plane array or an ``Image``. No mask by default.
+    - *fixed_mask*: a fixed image grid array (bool, or weights in 0..1) or an ``Image``;
+      *moving_mask*: a bool array on the native plane the section is fitted at
+      (``planes.mask(regions)`` there) or an ``Image``. No mask by default.
     - *damage*: the section's marked damage (``mark_damage``), widened by
       ``damage_margin_um(section)`` and worked out at the section's plane, is left out of the
       moving side: the method's moving mask is *moving_mask* (every pixel without one) times 0
@@ -257,10 +250,11 @@ def register(
     - *metric*, *regularizer*, *weights*: as the method takes them, *weights* and a *metric*
       given as a sequence one entry per channel; a channel a preprocessing step adds carries its
       own.
-    - *taper*: weighs a deformation the method added (``SectionMask.taper``). A restricted fit:
-      ``fixed_mask=SectionMask.from_regions(s, r).dilate(300)``,
-      ``moving_mask=AtlasMask.from_regions(r).dilate(300)``,
-      ``taper=SectionMask.from_regions(s, r).dilate(300).taper(300)``.
+    - *taper*: weighs a deformation the method added (:func:`langslice.job.masks.taper`). A
+      restricted fit, ``um = s.spacing_um`` and ``atlas_um = min(s.plane.px_um)``:
+      ``fixed_mask=dilate(region_mask(s, r), 300, um_per_px=um)``,
+      ``moving_mask=dilate(s.plane.mask(r), 300, um_per_px=atlas_um)``,
+      ``taper=taper(dilate(region_mask(s, r), 300, um_per_px=um), 300, um_per_px=um)``.
     - *at*: the plane to fit at, a ``SlicePlane`` for every section or ``{section id:
       SlicePlane}``; None (and a section the dict leaves out) fits at the section's own. A
       registration at another plane holds it (``at_position_mm``, ``at_angles``); trying several
@@ -453,7 +447,7 @@ class _Call:
         label = f"{type(fitting).__name__} of {section.id}"
         try:
             moving_image = moving_image_from(self.moving, section, plane)
-            moving_mask = _moving_mask(self.moving_mask, section, plane)
+            moving_mask = _moving_mask(self.moving_mask)
             if self.damage:
                 moving_mask = _damage_left_out(moving_mask, section, plane, moving_image)
             inputs = RegistrationInputs(

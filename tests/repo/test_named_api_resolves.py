@@ -10,7 +10,7 @@ attribute of a variable the text uses for a library object (:data:`ROOTS`:
 ``job.``, ``job.section(...).``, ``section.``, ``s.``, ``job.atlas.``,
 ``c.`` and ``ctx.`` ...), each attribute of a class ``langslice`` or
 ``langslice.engines`` exports
-(``SectionMask.pieces``), and the keywords of each such call written with
+(``Registrations.load``), and the keywords of each such call written with
 its parentheses (``register(fixed_mask=...)``). ``job.<tool>`` resolves
 against the tools.
 
@@ -265,7 +265,7 @@ def test_the_model_facing_text_is_read() -> None:
         "langslice.open_job",
         "langslice.register",
         "section.registration_from",
-        "SectionMask.pieces",
+        "langslice.pieces",
     } <= every
 
 
