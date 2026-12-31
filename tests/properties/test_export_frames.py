@@ -60,8 +60,7 @@ ORIENTATIONS = [
 
 
 class AllenGrid:
-    """A stand-in for BrainGlobe's Allen mouse atlas at 100 um: its name,
-    orientation, shape and voxel size, around one block of one region."""
+    """A stand-in for BrainGlobe's Allen mouse atlas at 100 um."""
 
     atlas_name = "allen_mouse_100um"
     orientation = "asr"
@@ -123,9 +122,7 @@ cuts = st.tuples(tilts, tilts)
 
 
 def quicknii_voxels(points_um: Any, orientation: str, shape: Any, voxel_um: Any) -> np.ndarray:
-    """QuickNII's voxels of atlas micrometres, by its own definition: x from
-    the left face of the volume, y from the back, z from the bottom, a voxel
-    wide per voxel, so a voxel's centre is half a voxel from its faces."""
+    """QuickNII's voxels of atlas micrometres, by its own definition."""
     from_first_face = np.asarray(points_um, dtype=float) / np.asarray(voxel_um, dtype=float) + 0.5
     columns = []
     for ends, origin_end in zip(QUICKNII_AXES, QUICKNII_ORIGIN_ENDS, strict=True):
@@ -136,8 +133,8 @@ def quicknii_voxels(points_um: Any, orientation: str, shape: Any, voxel_um: Any)
 
 
 def at(anchoring: list[float], x: Any, y: Any, size: tuple[int, int]) -> np.ndarray:
-    """The atlas point an anchoring gives the image point ``(x, y)``, in
-    continuous pixels from the image's top-left corner."""
+    """The atlas point an anchoring gives the image point ``(x, y)``, in continuous pixels from
+    the image's top-left corner."""
     values = np.asarray(anchoring)
     across = np.multiply.outer(np.asarray(x, dtype=float) / size[0], values[3:6])
     down = np.multiply.outer(np.asarray(y, dtype=float) / size[1], values[6:])
@@ -245,8 +242,6 @@ def test_quicknii_voxels_run_from_the_left_back_bottom_corner(
     voxel_um: tuple[float, float, float],
     points: list[tuple[float, float, float]],
 ) -> None:
-    """b0ed7477: atlas micrometres become QuickNII voxels by QuickNII's own
-    definition whatever the atlas's axes, and the way back is the inverse."""
     atlas = AtlasFacts("any", None, orientation, shape, voxel_um)
     given_um = np.asarray(points) * 20.0
     voxels = atlas_um_to_quicknii_points(given_um, atlas)
@@ -258,8 +253,6 @@ def test_quicknii_voxels_run_from_the_left_back_bottom_corner(
 def test_the_augmented_atlas_is_the_allen_grid_fourteen_planes_on(
     points: list[tuple[float, float, float]],
 ) -> None:
-    """b0ed7477: a point of the augmented CCFv3 atlas and the Allen point
-    fourteen planes nearer the front are one QuickNII voxel, both ways."""
     from langslice.core.atlas.images import AUGMENTED_ATLAS
 
     allen = AtlasFacts("allen_mouse_25um", None, "asr", (528, 320, 456), (25.0, 25.0, 25.0))
@@ -280,8 +273,6 @@ def test_the_augmented_atlas_is_the_allen_grid_fourteen_planes_on(
 def test_an_anchoring_changes_grid_by_the_ratio_of_the_voxels(
     numbers: list[float], voxel_um: float, family: str
 ) -> None:
-    """b0ed7477: an Allen atlas of any voxel size is written on QuickNII's
-    25 um grid and read back from it; another atlas keeps its own grid."""
     atlas = AtlasFacts(f"{family}_{voxel_um:g}um", None, "asr", (8, 8, 8), (voxel_um,) * 3)
     written = to_target_grid(list(numbers), atlas)
     factor = voxel_um / QUICKNII_TARGET_UM if family == "allen_mouse" else 1.0
@@ -301,9 +292,6 @@ def test_an_anchoring_names_the_atlas_point_of_every_pixel(
     size: tuple[int, int],
     places: list[tuple[float, float]],
 ) -> None:
-    """a4c0b3ce and fec77a33: QuickNII measures an image from its top-left
-    corner in fractions of its size and LangSlice from pixel centres; the
-    anchoring of a pixel map gives every pixel the atlas point the map gives."""
     atlas = replace(ALLEN_RECORD, orientation=orientation)
     matrix = np.asarray(numbers).reshape(3, 3) * [0.05, 0.05, 20.0]
     width, height = size
@@ -317,8 +305,8 @@ def test_an_anchoring_names_the_atlas_point_of_every_pixel(
 
 
 def sheared(numbers: list[float], long: float, short: float, slant: float) -> list[float]:
-    """An anchoring whose ``u`` is *long*, whose ``v`` is *short* and leans
-    *slant* of its length along ``u``, in the plane two of *numbers* span."""
+    """An anchoring whose ``u`` is *long*, whose ``v`` is *short* and leans *slant* of its
+    length along ``u``, in the plane two of *numbers* span."""
     origin, first, second = (np.asarray(numbers[start : start + 3]) for start in (0, 3, 6))
     assume(np.linalg.norm(first) > 1.0)
     across = first / np.linalg.norm(first)
@@ -337,10 +325,6 @@ def miss(exact: list[float], other: list[float]) -> float:
 def test_the_perpendicular_anchoring_is_the_nearest_one(
     numbers: list[float], long: float, short: float, slant: float, turn: float
 ) -> None:
-    """a4c0b3ce: the anchoring written for a sheared section has
-    perpendicular axes, lies in the section's plane about the same centre,
-    is as mirrored as the section, and no other such anchoring is nearer;
-    an unsheared section's is its own."""
     exact = sheared(numbers, long, short, slant)
     written = perpendicular_anchoring(exact)
     given_values, values = np.asarray(exact), np.asarray(written)
@@ -379,9 +363,6 @@ def test_the_markers_carry_the_shear_the_anchoring_drops(
     size: tuple[int, int],
     places: list[tuple[float, float, float, float]],
 ) -> None:
-    """a4c0b3ce: with its markers, the perpendicular anchoring shows every
-    section point the atlas point the exact, sheared one showed; a section
-    without shear or deformation needs no markers."""
     exact = sheared(numbers, long, short, slant)
     written = perpendicular_anchoring(exact)
     width, height = size
@@ -411,9 +392,6 @@ def placed_job(**kwargs: Any) -> Any:
 def test_a_registration_read_back_places_every_section_where_it_was(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
 ) -> None:
-    """b0ed7477 and 3fe87aa8: quicknii.json, imported into a new job, gives
-    every section its position, cutting angles, orientation, six numbers and
-    map again, whatever they were."""
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
@@ -441,9 +419,7 @@ def test_a_registration_read_back_places_every_section_where_it_was(
 
 def abba_layout(slices: list[dict[str, Any]]) -> str:
     """*slices* as ABBA's "Export registered slices to QuickNII dataset" writes them
-    (``ExportSlicesToQuickNIIDatasetCommand``: a Gson-printed ``QuickNIISeries`` with no
-    ``name``, ``target`` or ``aligner``, each slice its ``filename``, ``anchoring``, ``height``
-    and ``width`` as doubles and ``nr`` counted from 0, no ``markers``)."""
+    (``ExportSlicesToQuickNIIDatasetCommand``."""
     rows = [
         {
             "filename": row["filename"],
@@ -475,9 +451,6 @@ def test_a_quicknii_dataset_in_abbas_layout_places_every_section() -> None:
 
 
 def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map() -> None:
-    """DeepSlice in a job with no pixel size wrote each section's plane and dropped its
-    in-plane transform: the reader gave no six numbers there. Read on the plane
-    the file gives, they now place every pixel where the anchoring does."""
     turned = [
         {"rotation_deg": 12.0, "scale_x": 1.15, "scale_y": 0.9, "translate_x_mm": 0.4},
         {"rotation_deg": -20.0, "scale_x": 0.85, "translate_y_mm": -0.3},
@@ -515,10 +488,6 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
 def test_the_exported_anchorings_name_the_atlas_points_of_the_maps(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]], slant: float
 ) -> None:
-    """a4c0b3ce and fec77a33: the anchoring written for a section gives its
-    corner pixels the atlas points registration.json and the section's maps
-    give them; a sheared section's markers carry its shear, and only a
-    sheared section has markers."""
     turned = [{**turned[0], "shear": slant}, *turned[1:]]
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
@@ -571,11 +540,6 @@ def turned_about(axis: int, degrees: float) -> np.ndarray:
 def test_a_placed_section_has_the_axes_of_the_plane_cut_at_its_angles(
     places: list[float], cut: tuple[float, float]
 ) -> None:
-    """007acb82 and fec77a33: with no turn and no flip, a pixel down a row of
-    a section is one pixel size along the plane's down axis and a pixel
-    along a column one along its across axis, both turned by the pitch about
-    the across axis and then by the yaw about the down axis, and the middle
-    of the section is where its position says, to the tilt's lever."""
     turn = turned_about(1, cut[1]) @ turned_about(2, cut[0])
     with placed_job(tasks=["position", "transform"]) as job:
         place(job, places, cut, [{}, {}, {}])
@@ -591,8 +555,8 @@ def test_a_placed_section_has_the_axes_of_the_plane_cut_at_its_angles(
 
 
 def abba_slices(project: str) -> tuple[tuple[float, float], list[tuple[float, np.ndarray]]]:
-    """An ABBA project file's slicing rotations and, per slice in its order,
-    the slice's location and its affine step (3x4)."""
+    """An ABBA project file's slicing rotations and, per slice in its order, the slice's
+    location and its affine step (3x4)."""
     with zipfile.ZipFile(project) as held:
         state = json.loads(held.read("state.json").decode("utf-8"))
     slices = []
@@ -612,22 +576,14 @@ ABBA_WORLD_UNTILTED_MM = np.array(
 )
 
 
-def test_an_abba_world_point_is_the_atlas_point_less_the_centre_and_the_offset() -> None:
-    """aa23623c: untilted, ABBA's world is the atlas's (ML, DV, AP) in
-    millimetres less the centre (5.69, 4.0), with 0.985 added along the slicing
-    axis; the first point is the atlas centre, which has x and y zero."""
-    world = atlas_um_to_world(0.0, 0.0)
-    placed = ABBA_ATLAS_POINTS_UM @ world[:, :3].T + world[:, 3]
-    assert np.allclose(placed, ABBA_WORLD_UNTILTED_MM, atol=1e-9)
-
-
 @given(st.floats(min_value=-0.15, max_value=0.15), st.floats(min_value=-0.15, max_value=0.15))
-def test_an_abba_world_point_tilts_with_the_slicing_rotations(
+def test_an_abba_world_point_is_the_atlas_point_less_the_centre_tilted_by_the_rotations(
     rotation_x: float, rotation_y: float
 ) -> None:
-    """aa23623c: tilted by ABBA's slicing rotations, the world z of an atlas
-    point is its AP sheared by the tangents of the two rotations and its x and
-    y are rescaled by their cosines, about the centre."""
+    untilted = atlas_um_to_world(0.0, 0.0)
+    placed = ABBA_ATLAS_POINTS_UM @ untilted[:, :3].T + untilted[:, 3]
+    assert np.allclose(placed, ABBA_WORLD_UNTILTED_MM, atol=1e-9)
+    assert np.allclose(rotations(5.0, 3.0), [-0.08726646259971647, -0.05235987755982989])
     tan_x, tan_y = math.tan(rotation_x), math.tan(rotation_y)
     cos_x, cos_y = math.cos(rotation_x), math.cos(rotation_y)
     world = atlas_um_to_world(rotation_x, rotation_y)
@@ -639,25 +595,17 @@ def test_an_abba_world_point_tilts_with_the_slicing_rotations(
     assert np.allclose(placed[:, 2], tan_y * ml - tan_x / cos_y * dv + ap + 0.985, atol=1e-9)
 
 
-def test_the_cutting_angles_are_abbas_slicing_rotations_turned_the_other_way() -> None:
-    """aa23623c: a pitch of 5 degrees and a yaw of 3 are ABBA's rotations of
-    minus 0.0872665 and minus 0.0523599 radians."""
-    assert np.allclose(rotations(5.0, 3.0), [-0.08726646259971647, -0.05235987755982989])
-
-
 @FEW
 @given(stack_places, cuts, stack_affine_parameters)
 def test_an_abba_project_places_every_pixel_where_the_maps_do(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
 ) -> None:
-    """aa23623c: in an ABBA project every section lies in one slice of
-    ABBA's world at the stack's cutting angles, its affine step takes each
-    pixel to the world point of the atlas point registration.json gives it,
-    and distances on the section stay what they are in the atlas."""
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
         order = [row["id"] for row in job.status().rows]
+        flipped = {name: bool(turn["flip"]) for name, turn in zip(SECTIONS, turned, strict=True)}
+        anchorings = quint_file(job, "quicknii.json")
         exported = job.export("abba")
         assert exported.sections == order and not exported.skipped
         angles, slices = abba_slices(exported.path)
@@ -687,6 +635,11 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             held = abba_placement(frame, *rotations(*cut))
             assert np.allclose(held.native_to_world @ frame.file_to_native(), held.file_to_world)
             assert np.allclose(held.affine_mm[:2, :2], affine[:2, :2])
+            to_the_front = float(
+                np.cross(*np.split(np.asarray(anchorings[name]["anchoring"])[3:], 2))[1]
+            )
+            assert (to_the_front > 0) is flipped[name]
+            assert bool(np.linalg.det(affine[:2, :2]) < 0) is flipped[name]
 
 
 def heard_by(heard: list[tuple[int, int]]) -> Callable[[int, int], None]:
@@ -695,10 +648,6 @@ def heard_by(heard: list[tuple[int, int]]) -> Callable[[int, int], None]:
 
 
 def test_the_export_menu_writes_every_format_it_offers() -> None:
-    """The window's Export menu writes each of its formats through the
-    script's ``job.export``: every one names a file that is there, with
-    every placed section in it, and the formats that write their sections one
-    by one count them from none to all."""
     from langslice.gui.forms.export import MENU, run_export
 
     with placed_job(tasks=["position", "transform"]) as job:
@@ -708,31 +657,10 @@ def test_the_export_menu_writes_every_format_it_offers() -> None:
             written = run_export(Path(job.folder), name, heard_by(heard))
             assert Path(written.path).exists(), name
             assert written.sections == SECTIONS and not written.skipped, name
+            if name == "abba":
+                assert isinstance(written.facts, AbbaFacts) and written.facts.warped == []
             if name in {"qupath", "fiji", "napari", "maps"}:
                 assert heard == [(n, 3) for n in range(4)], name
-
-
-@FEW
-@given(stack_places, cuts, stack_affine_parameters)
-def test_a_mirrored_section_exports_as_mirrored(
-    places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
-) -> None:
-    """ee62c43a and a4c0b3ce: a section mounted flipped is written turned
-    over in every export and no other is: a QuickNII image's right, its down
-    and the way to the front of the brain make a left hand exactly then, and
-    an ABBA affine step turns the image over exactly then."""
-    with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
-        place(job, places, cut, turned)
-        registration(job)
-        order = [row["id"] for row in job.status().rows]
-        flipped = {name: bool(turn["flip"]) for name, turn in zip(SECTIONS, turned, strict=True)}
-        anchorings = quint_file(job, "quicknii.json")
-        _angles, slices = abba_slices(job.export("abba").path)
-        for name, (_location, affine) in zip(order, slices, strict=True):
-            values = np.asarray(anchorings[name]["anchoring"])
-            to_the_front = float(np.cross(values[3:6], values[6:])[1])
-            assert (to_the_front > 0) is flipped[name]
-            assert bool(np.linalg.det(affine[:2, :2]) < 0) is flipped[name]
 
 
 @settings(max_examples=5, deadline=None, suppress_health_check=list(HealthCheck))
@@ -745,10 +673,6 @@ def test_a_mirrored_section_exports_as_mirrored(
 def test_abba_landmark_pairs_lie_on_the_deformation(
     turn: dict[str, Any], cut: tuple[float, float], push_px: float, where: float
 ) -> None:
-    """0312e9d8 and 5628da1f: every landmark pair of an ABBA warp is a
-    section point and the point the deformation takes it to, there are no
-    more pairs than asked for, and the spline through them stays near the
-    deformation."""
     from langslice.core.geometry.transforms import AffineTransform
 
     assume(abs(push_px) >= 0.5)
@@ -801,10 +725,6 @@ def test_a_dmc_brainmap_placement_reads_back_as_the_map(
     size: tuple[int, int],
     width_mm: float,
 ) -> None:
-    """4da8a79f: DMC-BrainMap's point pairs are pixels of the section and
-    the voxels the map gives them, half a voxel on; its position reads back
-    as the plane's centre voxel, its angles as the whole-voxel shifts, and
-    the plane it then cuts stays within three voxels of the section's."""
     matrix = plane_map(position_mm, cut, turn, size, width_mm * 1000.0 / size[0])
     frame = dmc_frame(ALLEN.atlas_name, "asr", ALLEN.shape, ALLEN.resolution, "coronal")
     try:
@@ -835,10 +755,3 @@ def test_a_dmc_brainmap_placement_reads_back_as_the_map(
         )
     )
     assert np.abs(cut_by_dmc - voxels[:, 0]).max() <= 3.0
-
-
-def test_an_abba_project_without_warps_writes_no_warp() -> None:
-    with placed_job(tasks=["position", "transform"]) as job:
-        place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
-        written = job.export("abba")
-        assert isinstance(written.facts, AbbaFacts) and written.facts.warped == []
