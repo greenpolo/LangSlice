@@ -15,7 +15,6 @@ from pydantic import ValidationError
 from langslice.cli.converting import ConvertingLines
 from langslice.cli.job.envelope import Envelope, emit, stdout_to_stderr
 from langslice.cli.window import shown
-from langslice.core.refusal import RefusalCode
 from langslice.job import project as projects
 from langslice.job.converting import CONVERTED_DIR, describe_skipped, section_images
 from langslice.job.folder.layout import JobLayout
@@ -325,17 +324,12 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
 
     found = projects.problems(project)
     if found:
-        return Envelope.failure(
-            RefusalCode.BAD_ARGUMENT, "; ".join(found), result=described(folder, project)
-        )
+        return Envelope.invalid("; ".join(found), result=described(folder, project))
     chosen = [agent] if agent else [name for name, held in project.agents.items() if held.brains]
     if agent and (agent not in project.agents or not project.agents[agent].brains):
-        return Envelope.failure(
-            RefusalCode.NOT_FOUND, f"The project has no agent {agent} with brains."
-        )
+        return Envelope.invalid(f"The project has no agent {agent} with brains.")
     if not chosen:
-        return Envelope.failure(
-            RefusalCode.BAD_ARGUMENT,
+        return Envelope.invalid(
             "No agent has a brain yet: give each agent its brains "
             f"(`langslice project {folder} assign BRAIN --agent NAME`, or in the window).",
         )
@@ -346,7 +340,7 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
     made = prepare(folder, project, atlas_loader=atlas_loader)
     if made["failed"]:
         failed = "; ".join(f"brain {name}: {why}" for name, why in made["failed"].items())
-        return Envelope.failure(RefusalCode.BAD_ARGUMENT, failed, result=made)
+        return Envelope.invalid(failed, result=made)
     agents: dict[str, Any] = {}
     for name in chosen:
         prompt = agent_prompt(folder, project, name, atlas_loader=atlas_loader)
@@ -395,22 +389,21 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     try:
         args = _parser(command).parse_args(rest)
     except (argparse.ArgumentError, SystemExit) as exc:
-        return Envelope.failure(RefusalCode.BAD_ARGUMENT, f"{command}: {exc}")
+        return Envelope.invalid(f"{command}: {exc}")
     if command == "new":
         try:
             project = projects.new_project(where, args.name)
         except FileExistsError as exc:
-            return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
+            return Envelope.invalid(str(exc))
         return Envelope(result=described(where, project))
     try:
         project = projects.read_project(where)
     except FileNotFoundError:
-        return Envelope.failure(
-            RefusalCode.NOT_FOUND,
+        return Envelope.invalid(
             f"No LangSlice project in {where}: make it with `langslice project {where} new`.",
         )
     except ValueError as exc:
-        return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
+        return Envelope.invalid(str(exc))
     if command == "show":
         return Envelope(result={**described(where, project), "window": shown()})
     if command == "launch":
@@ -419,9 +412,7 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     if command == "prepare":
         found = projects.problems(project)
         if found:
-            return Envelope.failure(
-                RefusalCode.BAD_ARGUMENT, "; ".join(found), result=described(where, project)
-            )
+            return Envelope.invalid("; ".join(found), result=described(where, project))
         with stdout_to_stderr():
             made = prepare(where, project, atlas_loader=atlas_loader)
         envelope = Envelope(result={**described(where, project), **made})
@@ -448,13 +439,13 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     try:
         changed = Project.model_validate_json(edits[command]().model_dump_json())
     except KeyError as exc:
-        return Envelope.failure(RefusalCode.NOT_FOUND, f"The project has no brain {exc}.")
+        return Envelope.invalid(f"The project has no brain {exc}.")
     except (ValueError, ValidationError) as exc:
-        return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
+        return Envelope.invalid(str(exc))
     try:
         written = projects.write_project(where, changed)
     except projects.StaleProject as exc:
-        return Envelope.failure(RefusalCode.STALE_INPUT, str(exc))
+        return Envelope.failure(str(exc))
     envelope = Envelope(result=described(where, written))
     envelope.warnings = warnings
     return envelope

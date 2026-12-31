@@ -150,14 +150,14 @@ stands when it is made. `job.write(registrations, angles=None)` writes the
 positions, then the transforms, then the deformations as one write and
 answers a `WriteResult` with one row per registration, in order: a section whose
 placement, made images, damage or deformation changed since the registration's
-digest is that row's `STALE_INPUT`, nothing written for it. Each section holds
+digest is refused on its row, nothing written for it. Each section holds
 its own cutting angles (a brain cut in two blocks can hold two planes): a
 registration made at a candidate plane gives its section those angles.
 `angles=(pitch_deg, yaw_deg)` sets one plane for every section, alone or with
 every section's position. An engine's `Registrations` written whole adds, after
 its registrations' rows, one row for each section that has only failed candidates
 in it, with the first one's refusal, so `ok` is False when a fit failed. An
-entry that is not a registration refuses the whole write (`BAD_ARGUMENT`).
+entry that is not a registration refuses the whole write.
 
 `section.overlay(registration=None, resolution=None, space="atlas",
 acronyms=False, regions=None, **look)` draws the overlay `look` draws (atlas
@@ -279,7 +279,7 @@ its inverse computed by LangSlice and its folding (the share of pixels with a
 Jacobian determinant of 0 or less) in the record's diagnostics.
 `unfold=True` smooths a folding displacement field around its folds only, with widening Gaussians
 until every Jacobian determinant is at least 5% of the median. A space made
-before a write is stale after it (`STALE_INPUT` at `job.write`). `section.deformation_from(native_xy, unfold=True)` does the same for a
+before a write is stale after it (refused at `job.write`). `section.deformation_from(native_xy, unfold=True)` does the same for a
 full map of your own.
 
 ### A worked example
@@ -365,7 +365,7 @@ projected onto it. Between the section and the atlas the points go through
 the section's registration, its deformation included, or through `registration`
 (at its candidate plane when it has one); points off the atlas volume are
 NaN. From the atlas back to the section, a registration holding a deformation is
-refused (`PRECONDITION`); the section's own registration is inverted,
+refused; the section's own registration is inverted,
 deformation and all. `to_atlas_um`, `from_atlas_um`, `region_at` and the job
 folder's maps go the same way.
 
@@ -419,13 +419,13 @@ the planes the sections are placed on now. They are `AtlasPlanes`
 `job.atlas.regions(["<acronym>:left", "<acronym2>"])` resolves region entries
 (acronyms or ids, descendants included, optionally one hemisphere of the
 animal) into a `RegionSet`, an immutable set of the atlas's regions. Unknown
-names are refused (`NOT_FOUND`) with the closest structures in the job's
+names are refused with the closest structures in the job's
 atlas listed. `job.atlas.find(text, section=None, limit=40)` searches the
 regions' ids, acronyms and names (best match first; with `section=`, only
 those its atlas plane shows) and returns a `RegionSet` too, and
 `job.atlas.partition("major_divisions" | "summary_structures")` the partition
 an atlas publishes as data (Allen, Kim and SilvaLab mouse atlases;
-`NOT_FOUND` names them for any other). A `RegionSet`:
+the refusal names them for any other). A `RegionSet`:
 
 - holds `entries` (each with `entry` as given, `name`, `side`, `root`, the
   id it names, and `ids`, sorted `int64` with descendants), `ids` (their
@@ -520,7 +520,7 @@ section never loses the rest, and `job.write(registrations)` writes it.
 transform as its numbers; a displacement field as its float16 residual over
 the linear placement it was made at) and `Registrations.load(path, job)` reads them back bound to the job,
 each with the digest it was computed from, so a write still refuses one whose
-section changed since (`STALE_INPUT`); `langslice.Registrations` is the class
+section changed since; `langslice.Registrations` is the class
 (`langslice.engines.Registrations` too). A registration that is not written is
 dropped with the script. An engine call over more than one candidate writes a
 line to standard error as each ends (flushed). A displacement field is held as
@@ -553,7 +553,7 @@ it: it counts early stops, which a trial's extrapolation does not (FireANTs
 stops when its loss settles). A method with no `iterations` field is estimated
 from its earlier real calls only. When the estimate passes an hour, or one fit
 needs more RAM than is free, `register` refuses the call before any fit runs
-(`BAD_ARGUMENT`, the estimate in the message); a call inside
+(the estimate in the message); a call inside
 `with langslice.engines.allow_long_fits():` runs anyway.
 `langslice.engines.estimate(sections, method, ...)` takes `register`'s
 arguments and returns the `FitEstimate` without fitting (`fresh=True` runs a
@@ -735,7 +735,7 @@ job.write(model.registrations(), angles=model.angles)
   either side and the rest refined again, how much the total rises there.
   Near 0 the loss barely tells that angle apart, and the pictures decide.
   With a tissue mask given, a section whose mask covers almost nothing is
-  refused (`PRECONDITION`): its outline term would pull the whole stack;
+  refused: its outline term would pull the whole stack;
   give it another mask or leave it out. After every step each
   section is put at least a quarter of its wanted step past the one before
   it (`least_step_share`), so the cutting order holds. `RefineSettings`
@@ -773,7 +773,7 @@ job.write(model.registrations(), angles=model.angles)
   fit runs one step on 16 pairs and on the first alone: a metric whose value
   for a pair is not that pair's own (not `(m,)`, or changed by the rest of
   its batch, as an `(m, H, W)` sample channel times an `(m, 1, H, W)` image
-  is) is refused with `BAD_ARGUMENT`, and on a GPU the memory a pair adds,
+  is) is refused, and on a GPU the memory a pair adds,
   its images among it, sizes each batch to one fit's share (2 GB), or to what
   the card has free when the batch starts if that is less, so a search shares
   the card with other processes instead of spilling into system memory (which
@@ -919,7 +919,7 @@ at_once=None, damage=True)` orders the stages over sections and
 returns `Registrations`. `method` is an object with `register(fixed, moving,
 ...)`, a dict of them by section id, or a callable `f(section, plane)`
 returning one; anything else (a name, the class in place of an instance) is
-refused before any fit runs (`BAD_ARGUMENT`). Each slot takes your own value (an `Image`, an array, a
+refused before any fit runs. Each slot takes your own value (an `Image`, an array, a
 `Transform`, a `SectionMask` or `AtlasMask`), a dict of them by section id,
 or a callable `f(section, plane)`. `channels=[...]` adds pairs of images the
 fit compares besides `fixed` and `moving`: each `(section_image,
@@ -936,8 +936,7 @@ with its image pair).
 The intensity steps rescale them as the first pair, unless the
 dict says `"normalize": False`: then the section image's 0 to 255 is read as 0
 to 1 and the atlas image keeps the values it was painted with, as a mask or a
-painted map needs. A section without one of the images is in `failed`,
-`NOT_FOUND`. `initial_transform="current"`
+painted map needs. A section without one of the images is in `failed`. `initial_transform="current"`
 starts from the held deformation. `taper=` (a `SectionMask` or fixed image grid
 weights) weighs a deformation the method added over its initial transform,
 1 keeping it and 0 the transform before it (a refitted affine stays): a fit of some regions'
@@ -954,8 +953,8 @@ call fits on the inputs LangSlice's fits read before they were opened.
 one per channel, in order; a channel a step adds carries its own
 (`EdgeChannel`'s `weight`, the first pair's metric), so `weights=[2.0]`
 with `StainPreprocessing()` weighs the first pair 2 and the edges 1. A
-candidate whose inputs cannot be made is in `failed` with `BAD_ARGUMENT`;
-one whose step or method fails, or whose result cannot be stored, with `FIT_FAILED`.
+candidate whose inputs cannot be made, or whose step or method fails, or whose result
+cannot be stored, is in `failed` with its refusal.
 
 `job.section(id).image_names` lists the section images a fit can read, and
 `job.section(id).image(name)` gives one of them on the fixed image grid, grey, placed in
@@ -1098,7 +1097,7 @@ is called as the QuPath, Fiji, napari and maps exports write their sections, fro
 - `"registration"`: `registration.json` and the layers' copy. `"quicknii"`
   and `"registration"` are what `submit` writes after its step.
 
-An unknown format or option is refused with `BAD_ARGUMENT`.
+An unknown format or option is refused.
 The handle exposes `folder`, `imported` and `verbs`; the job's state is
 read through `job.sections`, `job.status()` and the job folder's files, and
 changed through the tools, `job.write`, `job.add_image` and `job.add_layer`.
@@ -1118,11 +1117,11 @@ What the pixels are depends on `image`, `images`, and `raw`:
 |---|---|
 | no `image` / `images` | The section's `preprocessed` image (gray RGB), what the native fits read by default: its file, resized (the opening one is the working copy in gray) |
 | `image=name` or `images=[name]` | That section image alone, gray RGB (three equal planes): a raw channel as the file holds it, a made image from its file |
-| `images=[names]` | Those raw channels together, each in its own colour with automatic contrast; a made image among several is `BAD_ARGUMENT` |
+| `images=[names]` | Those raw channels together, each in its own colour with automatic contrast; a made image among several is refused |
 | `raw=True` | The file as an image viewer shows it, 8-bit RGB: no preprocessing, no contrast changes. For a PNG or JPEG this is the delivered image (in file orientation when `oriented=False`) |
-| `raw=True, image=name` | That one raw channel as gray RGB, as read from the file. More than one image, or a made one, is `BAD_ARGUMENT` |
+| `raw=True, image=name` | That one raw channel as gray RGB, as read from the file. More than one image, or a made one, is refused |
 
-A name the section has no image of is `NOT_FOUND`.
+A name the section has no image of is refused.
 
 Pixels come from LangSlice's working copy (a file over 3072 pixels on the long
 edge is already reduced to it) and never above the source size, so

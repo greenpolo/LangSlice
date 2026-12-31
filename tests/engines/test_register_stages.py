@@ -14,7 +14,6 @@ from langslice import engines
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.core.refusal import RefusalCode
 from langslice.engines.stain import EdgeChannel
 from tests.registration_calls import stain
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -52,7 +51,6 @@ def test_weights_name_the_callers_pairs_and_the_edge_channel_carries_its_own() -
         assert tuple(still.seen[0]["weights"]) == (2.0, 0.25)
         miscounted = engines.register(section, Still(), weights=[2.0, 1.0])
         assert not miscounted and len(miscounted.failed) == 1
-        assert miscounted.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
         assert "channels=" in miscounted.failed[0].refusal.message
 
 
@@ -85,7 +83,6 @@ def test_a_candidate_whose_inputs_cannot_be_made_fails_alone() -> None:
         assert len(made) == len(SECTIONS) - 1
         assert [failed.section for failed in made.failed] == [SECTIONS[0]]
         refusal = made.failed[0].refusal
-        assert refusal.code == RefusalCode.BAD_ARGUMENT
         assert "inputs could not be made" in refusal.message
 
 
@@ -94,7 +91,6 @@ def test_a_result_that_cannot_become_a_registration_fails_alone() -> None:
         sections = [job.section(name) for name in SECTIONS[:2]]
         made = engines.register(sections, Still(answer=object()))
         assert not made and len(made.failed) == 2
-        assert {failed.refusal.code for failed in made.failed} == {RefusalCode.FIT_FAILED}
         assert "did not become a registration" in made.failed[0].refusal.message
 
 

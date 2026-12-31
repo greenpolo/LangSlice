@@ -27,11 +27,10 @@ its names listed in `langslice.LIBRARY`).
 `runtime`, `core`, `job` and `engines` import no MCP SDK.
 
 A call that cannot be done raises one exception, `RefusedError` (`core/refusal.py`),
-with a code from the eight of the `RefusalCode` enum (each with its
-meaning), a message that says the specific reason and what to do next, and the
-facts behind it; nothing is written for
-it. The core, the job, the engines and the verbs raise it, and each interface turns it into
-its own answer once: the tool reply `{"status": "error", "error": code, ...}`,
+with a message that says the specific reason and what to do next, and the facts
+behind it; nothing is written for it. The core, the job, the engines and the verbs
+raise it, and each interface turns it into its own answer once: the tool reply
+`{"status": "error", "message": ..., ...}`,
 the agent CLI's envelope with its exit code, the MCP text block, the
 library's reply. `connectors/` contains code installed in another
 program: the Claude Code, Antigravity and Codex plugins.
@@ -110,7 +109,7 @@ own. Within one process the calls an agent makes together run together: reads si
 side, each write alone (`job/gate.py`); long operations (the engines' fits,
 `make_image`, `export_maps`) compute outside the write block beside the other calls,
 then validate their inputs before applying; conflicting section results are refused as
-`STALE_INPUT`.
+stale.
 
 `submit` ends the run and writes the QuickNII and VisuAlign exports; the per-section maps are written only by `export_maps` (CLI and
 Python), with or without submission. The [file contract](../reference/file_formats.md)

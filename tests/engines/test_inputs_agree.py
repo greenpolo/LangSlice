@@ -9,7 +9,7 @@ import pytest
 
 from langslice import engines
 from langslice.core.geometry.registration import RegistrationResult
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.engines.test_channels import Still
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -26,7 +26,6 @@ def test_a_moving_array_on_the_native_plane_is_read_as_the_reslice_it_came_from(
         engines.register(section, by_array, moving=cut)
         assert np.array_equal(by_array.seen[0][0].moving, by_name.seen[0][0].moving)
         wrong = engines.register(section, Still(), moving=cut[1:])
-        assert wrong.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
         assert "native pixels" in str(wrong.failed[0].refusal)
 
 
@@ -40,6 +39,5 @@ def test_a_scripts_own_transform_makes_the_registration_its_result_would() -> No
         assert own.transform is not None and made.transform is not None
         assert np.allclose(own.transform.params, made.transform.params)
         assert own.transform.kind == "script"
-        with pytest.raises(RefusedError) as refused:
+        with pytest.raises(RefusedError, match="result is a RegistrationResult"):
             section.registration_from(np.eye(3))
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT

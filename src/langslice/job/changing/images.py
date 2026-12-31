@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.jsonable import JsonObject
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections import images
 from langslice.core.sections.images import NAME_PATTERN, PREPROCESSED
 from langslice.core.sections.reading import ITK_THREADS
@@ -74,7 +74,6 @@ def _check_name(workspace: Workspace, state: Stack, name: object) -> str:
     label = str(name or "").strip()
     if label.lower() in RESERVED or not NAME_PATTERN.match(label):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"an image's name is 1 to {images.MAX_NAME} letters, "
             "digits, '_' or '-', starting with a letter or digit, and not "
             f"{' or '.join(map(repr, RESERVED))}.",
@@ -82,7 +81,6 @@ def _check_name(workspace: Workspace, state: Stack, name: object) -> str:
     raw = {value for record in state.slices for value in images.raw_names(workspace, record.id)}
     if label in raw:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"{label!r} is a raw channel of the image files; a raw "
             "channel is never edited. Make an image from it under another name.",
         )
@@ -115,14 +113,14 @@ def make_section_image(
     *contrast* (fractions 0 to 1), *gamma*, *invert*. Each section's image is computed from its
     own images and saved as a file outside the job's write block; the write then applies it to
     each section whose source images did not change meanwhile (the others are listed as
-    ``stale``; ``STALE_INPUT`` when none is left). ``preprocessed`` made with every argument at
+    ``stale``; refused when none is left). ``preprocessed`` made with every argument at
     its default is the opening image again. *delete* removes the entry from the sections
     (``preprocessed`` cannot be deleted: every fit reads it by default).
 
-    Refused (nothing written): ``BAD_ARGUMENT`` (the name: a raw channel's, a reserved word, a
-    bad spelling; a bad value; an image made from itself; deleting ``preprocessed``),
-    ``NOT_FOUND`` (a weighted image a section lacks; delete of a name no named section holds),
-    ``IO_ERROR`` (a section's image could not be computed).
+    Refused (nothing written): the name (a raw channel's, a reserved word, a bad spelling), a
+    bad value, an image made from itself, deleting ``preprocessed``; a weighted image a section
+    lacks, a delete of a name no named section holds; a section's image that could not be
+    computed.
     """
     state = job.state
     label = _check_name(workspace, state, name)
@@ -130,14 +128,12 @@ def make_section_image(
     if delete:
         if label == PREPROCESSED:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 message="preprocessed is what every fit reads by "
                 "default and cannot be deleted; make it again instead.",
             )
         holding = [record for record in records if label in record.images]
         if not holding:
             raise RefusedError(
-                RefusalCode.NOT_FOUND,
                 image=label,
                 message=f"no section named holds a made image {label!r}.",
             )
@@ -169,11 +165,10 @@ def make_section_image(
             cell_kernel_um=given.cell_kernel_um,
         )
     except ValueError as exc:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
+        raise RefusedError(message=str(exc)) from exc
     held = recipe["weights"]
     if isinstance(held, Mapping) and label in held:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"an image is made from other images; {label!r} "
             "cannot be one of its own sources.",
         )
@@ -183,7 +178,6 @@ def make_section_image(
                 images.sources_of(workspace, record.id, record.images, recipe)
             except ValueError as exc:
                 raise RefusedError(
-                    RefusalCode.NOT_FOUND,
                     message=str(exc),
                     images=images.image_names(workspace, record),
                 ) from exc
@@ -212,7 +206,6 @@ def make_section_image(
             job.commit()
     if not applied:
         raise RefusedError(
-            RefusalCode.STALE_INPUT,
             sections=stale,
             message=f"the images {label!r} is made from changed on every section while it "
             "was made; nothing was written. Make it again.",
@@ -261,7 +254,7 @@ class _Making:
 
 
 def _made(making: _Making, section: SectionRecord) -> ImageRef:
-    """Make *section*'s image and write its file; ``IO_ERROR`` refused."""
+    """Make *section*'s image and write its file; refused when it cannot be made."""
     layout, recipe = making.job.layout, making.recipe
     try:
         array, used = images.make(
@@ -274,7 +267,6 @@ def _made(making: _Making, section: SectionRecord) -> ImageRef:
         )
     except (OSError, ValueError, RuntimeError) as exc:
         raise RefusedError(
-            RefusalCode.IO_ERROR,
             message=f"{section.id}: {exc}; check the section file opens, then try again.",
         ) from exc
     extra = {}
@@ -286,7 +278,6 @@ def _made(making: _Making, section: SectionRecord) -> ImageRef:
         )
     except (OSError, ValueError, RuntimeError) as exc:
         raise RefusedError(
-            RefusalCode.IO_ERROR,
             message=f"{section.id}: {exc}; check the section file opens, then try again.",
         ) from exc
 
@@ -302,28 +293,24 @@ def add_image(
     """Register *array* as made image *name* of *record*, made by a script (*note* is its source).
 
     *array* is ``(H, W)`` on the section's working grid, in the file's orientation: ``uint8``,
-    or floats from 0 to 1 (scaled to 0-255). One write. Refused: ``BAD_ARGUMENT`` (the name, the
-    shape, or values such as floats past 0..1). Returns the entry.
+    or floats from 0 to 1 (scaled to 0-255). One write. Refused: the name, the shape, or values
+    such as floats past 0..1. Returns the entry.
     """
     label = _check_name(workspace, job.state, name)
     held = np.asarray(array)
     (width, height), _factor = workspace.working_size(record.id)
     if held.shape != (height, width):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"{record.id}'s images are (H, W) = ({height}, "
             f"{width}) on its working grid, in the file's orientation; got "
             f"{tuple(held.shape)}.",
         )
     if held.dtype != np.uint8:
         if not np.issubdtype(held.dtype, np.floating) or not np.isfinite(held).all():
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, message="an image is uint8, or finite floats from 0 to 1."
-            )
+            raise RefusedError(message="an image is uint8, or finite floats from 0 to 1.")
         low, high = float(held.min()), float(held.max())
         if low < 0.0 or high > 1.0:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 message=f"an image's floats are 0 to 1; these run {low:g} to {high:g}. Divide "
                 "grey levels 0..255 by 255, or pass the section's Image (section.image()) "
                 "itself.",

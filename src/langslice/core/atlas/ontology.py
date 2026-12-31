@@ -14,7 +14,7 @@ from weakref import WeakKeyDictionary
 import numpy as np
 
 from langslice.core.atlas.tree import path, structure_table
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 
 PARTITIONS = Path(__file__).with_name("partitions")
 PARTITION_NAMES: tuple[str, ...] = ("major_divisions", "summary_structures")
@@ -177,19 +177,17 @@ class Ontology:
 
     def partition(self, partition: str) -> tuple[int, ...]:
         """The regions of a named partition the atlas publishes
-        (:data:`PARTITION_NAMES`); ``NOT_FOUND`` naming the atlases that have
+        (:data:`PARTITION_NAMES`); refused naming the atlases that have
         one when this atlas does not."""
         atlas_name = str(getattr(self.atlas, "atlas_name", ""))
         if partition not in PARTITION_NAMES:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"No partition {partition!r}: the partitions are {', '.join(PARTITION_NAMES)}.",
             )
         table = PARTITIONS / atlas_name / f"{partition}.tsv"
         if not table.is_file():
             have = sorted(folder.name for folder in PARTITIONS.iterdir() if folder.is_dir())
             raise RefusedError(
-                RefusalCode.NOT_FOUND,
                 f"The atlas {atlas_name or '(unnamed)'} publishes no {partition}; "
                 f"the atlases that do: {', '.join(have)}. Use at_depth(...), leaves() or "
                 "cover() for a partition of your own.",

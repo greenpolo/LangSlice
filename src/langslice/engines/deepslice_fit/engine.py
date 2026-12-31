@@ -13,7 +13,7 @@ from typing import cast
 import pandas as pd
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines.deepslice_fit.weights import fetch
 from langslice.runtime.slots import gpu_turn
 
@@ -54,7 +54,7 @@ class Anchored:
 
 def fetched_weights() -> None:
     """Put DeepSlice's weight files in the package's own weights folder, where ``DSModel`` reads
-    them, each fetched once and checked by its SHA-256 (``ENGINE_UNAVAILABLE`` if that fails).
+    them, each fetched once and checked by its SHA-256 (refused if that fails).
 
     DeepSlice's own download writes whatever the server answers and never checks it, so a broken
     download would stay in its folder as a weight file.
@@ -65,7 +65,6 @@ def fetched_weights() -> None:
             fetch(f"{BUCKET}/{name}", digest, folder / name, timeout_s=DOWNLOAD_TIMEOUT_S)
     except (OSError, ValueError) as error:
         raise RefusedError(
-            RefusalCode.ENGINE_UNAVAILABLE,
             f"DeepSlice cannot run here: its weights could not be fetched into {folder} "
             f"({error}). Use another method, or ask the user to install it.",
         ) from error
@@ -105,7 +104,7 @@ def run_deepslice(
     *numbered* says the names carry the cutting index, so DeepSlice orders by it and spaces the
     sections along it; *bad_sections* are left out of the angle vote and spacing fit;
     *interval_um* is DeepSlice's signed ``section_thickness`` (None: its own estimate). Returns
-    each section's final anchoring, in DeepSlice's final order; ``FIT_FAILED`` for a failure of
+    each section's final anchoring, in DeepSlice's final order; refused for a failure of
     DeepSlice or torch.
     """
     from DeepSlice import DSModel
@@ -130,9 +129,7 @@ def run_deepslice(
             elif numbered:
                 model.enforce_index_spacing()
         except ENGINE_FAILURES as error:
-            raise RefusedError(
-                RefusalCode.FIT_FAILED, f"DeepSlice: {type(error).__name__}: {error}"
-            ) from error
+            raise RefusedError(f"DeepSlice: {type(error).__name__}: {error}") from error
     table = cast("pd.DataFrame", model.predictions)
     numbers = table["nr"].tolist() if numbered else list(range(1, len(table) + 1))
     return [

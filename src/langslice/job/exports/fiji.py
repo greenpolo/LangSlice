@@ -130,7 +130,7 @@ class Fiji:
     sections: tuple[str, ...] = ()
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write the ROI sets (``PRECONDITION`` when no section is placed)."""
+        """Write the ROI sets (refused when no section is placed)."""
         started = time.perf_counter()
         folder = out / FIJI_FOLDER
         chosen = set(self.sections)

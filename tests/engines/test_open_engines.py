@@ -195,4 +195,4 @@ def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
         assert np.allclose(faded[near.inside], whole[near.inside], atol=1e-6)
         assert np.allclose(faded[outside], 0.0, atol=1e-6)
         refused = engines.register(section, Shift(0.1, field=False), taper=taper)
-        assert not refused and refused.failed[0].refusal.code == "BAD_ARGUMENT"
+        assert not refused and refused.failed

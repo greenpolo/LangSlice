@@ -11,7 +11,6 @@ import numpy as np
 
 from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.landmarks import section_pairs, transform
-from langslice.core.refusal import RefusalCode
 from langslice.engines.blocks import moving_image
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -91,6 +90,6 @@ def test_a_coordinate_endpoint_it_cannot_read_or_off_the_atlas_is_refused() -> N
             ({"atlas": {"atlas_um": inside}, "section": {"file_px": [-5, 10]}}, "below 0"),
             ({"atlas": {"atlas_um": off}, "section": {"file_px": [10, 10]}}, "nearest point"),
         ):
-            with refused(RefusalCode.BAD_ARGUMENT, words):
+            with refused(words):
                 job.set_landmarks(section=SECTION, pairs=[pair], view=False)
         assert not section_pairs(job.section(SECTION).reach.records.get(SECTION))

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from langslice.core.geometry.coordinate_space import CoordinateSpace
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.allen_slab import AllenSlab
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -99,20 +99,17 @@ def test_a_registration_carries_the_points_at_its_own_plane() -> None:
         )
         assert not np.allclose(here_um, there_um)
         warp = section.deformation_from(registration.map, digest=frame.digest)
-        with pytest.raises(RefusedError) as refused:
+        with pytest.raises(RefusedError, match="displacement field is not inverted"):
             section.transform_points(here_um, src="atlas_um", dst="fixed", registration=warp)
-        assert refused.value.code == RefusalCode.PRECONDITION
 
 
 def test_an_unknown_frame_or_a_wrong_point_shape_is_refused() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        with pytest.raises(RefusedError) as unknown:
+        with pytest.raises(RefusedError, match="got 'pixels'"):
             section.transform_points(np.zeros((1, 2)), src="pixels", dst="fixed")
-        assert unknown.value.code == RefusalCode.BAD_ARGUMENT
-        with pytest.raises(RefusedError) as shaped:
+        with pytest.raises(RefusedError, match="xy in atlas_um is"):
             section.transform_points(np.zeros((1, 2)), src="atlas_um", dst="fixed")
-        assert shaped.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_a_deformed_section_maps_through_its_deformation_both_ways() -> None:

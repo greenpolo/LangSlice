@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.masks import SectionMask
 from tests.slab_job import POSITIONS, slab_job
 
@@ -29,6 +29,5 @@ def test_a_mask_reads_as_bool_pixels_and_combines_with_plain_arrays() -> None:
         assert np.array_equal(np.asarray(left | tissue), tissue.inside | left)
         assert np.array_equal(np.asarray(tissue - left), tissue.inside & ~left)
         assert np.array_equal(np.logical_not(tissue), ~tissue.inside)
-        with pytest.raises(RefusedError) as refused:
+        with pytest.raises(RefusedError, match="combines with an array of its fixed image grid"):
             tissue | np.ones((3, 3), bool)
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT

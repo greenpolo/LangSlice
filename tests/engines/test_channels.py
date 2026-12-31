@@ -19,7 +19,7 @@ from langslice.core.geometry.registration import (
     on_fixed_grid,
 )
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines.channels import Channel, channels_of
 from tests.registration_calls import elastix, stain
 from tests.slab_job import POSITIONS, fit_affine, slab_job
@@ -43,25 +43,30 @@ def test_a_channel_is_a_pair_a_triple_a_dict_or_a_channel() -> None:
     )
 
 
+FORM = "channels is a list"
+
+
 @pytest.mark.parametrize(
-    "given",
+    ("given", "words"),
     [
-        "tissue",
-        ("tissue", "brain"),
-        [("tissue",)],
-        [("tissue", "brain", 1.0, "mean_squares")],
-        [{"section_image": "tissue"}],
-        [{"section_image": "tissue", "atlas_image": "brain", "weights": 1.0}],
-        [("tissue", "brain", 0.0)],
-        [("tissue", "brain", float("nan"))],
-        [{"section_image": "tissue", "atlas_image": "brain", "metric": "dice"}],
-        [("", "brain")],
+        ("tissue", FORM),
+        (("tissue", "brain"), FORM),
+        ([("tissue",)], FORM),
+        ([("tissue", "brain", 1.0, "mean_squares")], FORM),
+        ([{"section_image": "tissue"}], FORM),
+        ([{"section_image": "tissue", "atlas_image": "brain", "weights": 1.0}], FORM),
+        ([("tissue", "brain", 0.0)], "weight is above 0"),
+        ([("tissue", "brain", float("nan"))], "weight is above 0"),
+        (
+            [{"section_image": "tissue", "atlas_image": "brain", "metric": "dice"}],
+            "metric is one of",
+        ),
+        ([("", "brain")], "a channel names both images"),
     ],
 )
-def test_another_form_of_channels_is_refused(given: Any) -> None:
-    with pytest.raises(RefusedError) as refused:
+def test_another_form_of_channels_is_refused(given: Any, words: str) -> None:
+    with pytest.raises(RefusedError, match=words):
         channels_of(given)
-    assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def _flat_pair(job: Any) -> None:
@@ -152,7 +157,6 @@ def test_a_method_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_im
         assert grid.moving[..., 2][brain].max() > 0.9
         unknown = engines.register(section, Still(), channels=[("nope", "nissl")])
         assert not unknown and len(unknown.failed) == 1
-        assert unknown.failed[0].refusal.code == RefusalCode.NOT_FOUND
 
 
 @pytest.mark.slow
@@ -263,4 +267,4 @@ def test_a_channel_takes_what_fixed_and_moving_take() -> None:
         )
         assert not layered and len(layered.failed) == 1
         refusal = layered.failed[0].refusal
-        assert refusal.code == RefusalCode.BAD_ARGUMENT and "channel of its own" in refusal.message
+        assert "channel of its own" in refusal.message

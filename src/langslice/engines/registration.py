@@ -23,7 +23,7 @@ from langslice.core.geometry.registration import (
 )
 from langslice.core.geometry.transforms import AffineTransform, CompositeTransform, Transform
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines import estimates
 from langslice.engines.blocks import atlas_of
 from langslice.engines.candidates import fit_each, for_section, sections_of, tell
@@ -47,7 +47,7 @@ def _with_channels(
     fixed: Image, moving: Image, channels: Sequence[Channel], section: Section, plane: SlicePlane
 ) -> tuple[Image, Image]:
     """*fixed* and *moving* with each of *channels* stacked on as a further channel, each side
-    made as *fixed* and *moving* are (``BAD_ARGUMENT`` for a side of more than one channel)."""
+    made as *fixed* and *moving* are (refused for a side of more than one channel)."""
     fixed_layers, moving_layers = [fixed.array], [moving.array]
     for channel in channels:
         on_section = fixed_image_from(picked(channel.section_image, section, plane), section)
@@ -55,7 +55,6 @@ def _with_channels(
         for side, image in (("section_image", on_section), ("atlas_image", on_atlas)):
             if np.asarray(image.array).ndim != 2:
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     f"a channel's {side} is one 2-D image; got shape "
                     f"{np.asarray(image.array).shape}: give each layer as a channel of its own",
                 )
@@ -82,11 +81,10 @@ def _single(metric: Any) -> bool:
 
 
 def _per_pair(given: Any, pairs: int, name: str) -> tuple[Any, ...]:
-    """*given* as one entry per pair of images (``BAD_ARGUMENT`` for another count)."""
+    """*given* as one entry per pair of images (refused for another count)."""
     held = tuple(given)
     if len(held) != pairs:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"{name} has {len(held)} entries for {pairs} pairs of images: one for the "
             "first pair and one for each of channels=; a channel a preprocessing step "
             "adds carries its own (EdgeChannel's weight, the first pair's metric)",
@@ -147,7 +145,6 @@ def _moving_mask(value: Any, section: Section, plane: SlicePlane) -> Any:
         return value
     if not isinstance(value, AtlasMask):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "moving_mask is an AtlasMask, a bool array on the native plane or an Image",
         )
     run = section.reach.run
@@ -289,7 +286,7 @@ def register(
       compares the marked regions too.
     - *metric*, *regularizer*, *weights*: as the method takes them. *weights*, and a *metric*
       given as a sequence, hold one entry for the first pair and one per channel
-      (``BAD_ARGUMENT`` otherwise); a channel a preprocessing step adds carries its own.
+      (refused otherwise); a channel a preprocessing step adds carries its own.
     - *taper*: weighs a deformation the method added (``SectionMask.taper``). A restricted fit:
       ``fixed_mask=SectionMask.from_regions(s, r).dilate(300)``,
       ``moving_mask=AtlasMask.from_regions(r).dilate(300)``,
@@ -300,8 +297,8 @@ def register(
       planes is a loop of calls.
     - *at_once*: fits run together on threads (the method's ``parallel_fits``, else one).
 
-    A failed section is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its inputs
-    cannot be made, ``FIT_FAILED`` when a step or the method fails, or its result cannot be stored.
+    A failed section is in ``.failed`` with its refusal: Refused when its inputs
+    cannot be made, refused when a step or the method fails, or its result cannot be stored.
     """
     _check_method(method)
     call = _Call(
@@ -393,19 +390,17 @@ def estimate(
 
 
 def _check_method(method: Any) -> None:
-    """Refuse a *method* no fit could run, before any fit does (``BAD_ARGUMENT``): one with no
+    """Refuse a *method* no fit could run, before any fit does: one with no
     ``register``, or a method's class handed over in place of an instance of it."""
     for one in method.values() if isinstance(method, dict) else (method,):
         if isinstance(one, type):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"method is an instance such as {one.__name__}(); {one.__name__} is the class",
             )
         if callable(getattr(one, "register", None)) or callable(one):
             continue
         shown = repr(one) if isinstance(one, (str, int, float)) else type(one).__name__
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "method is an object with register(fixed, moving, ...), such as "
             "langslice.ElastixAffineRegistration() or langslice.FireantsSyNRegistration(), "
             "a dict of them by section id, or a callable f(section, plane) returning one; "
@@ -475,7 +470,6 @@ class _Call:
             return section.slice_plane, None
         if not isinstance(given, SlicePlane):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "at is a SlicePlane, or a dict of them by section id "
                 f"(langslice.SlicePlane(position_mm, pitch_deg, yaw_deg)); got {given!r}",
             )
@@ -526,7 +520,6 @@ class _Call:
             taper_value = picked(self.taper, section, plane)
         except ENGINE_FAILURES as exc:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"{section.id}: the registration's inputs could not be made "
                 f"({type(exc).__name__}: {exc}); check that fixed, moving, channels= and "
                 "the masks are images this section and the atlas have, one size per side",
@@ -550,7 +543,6 @@ class _Call:
                     result = replace(result, transform=whole)
         except ENGINE_FAILURES as exc:
             raise RefusedError(
-                RefusalCode.FIT_FAILED,
                 message=f"{section.id}: "
                 + failure_message(f"{type(exc).__name__}: {exc}", log, f"the {label} failed"),
             ) from exc
@@ -579,7 +571,6 @@ class _Call:
             )
         except ENGINE_FAILURES as exc:
             raise RefusedError(
-                RefusalCode.FIT_FAILED,
                 f"{section.id}: the {label}'s result did not become a registration "
                 f"({type(exc).__name__}: {exc}); a method returns a RegistrationResult "
                 "whose transform maps the section's millimetres to the atlas's micrometres",

@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.slab_job import POSITIONS, slab_job
 
 FIRST = next(iter(POSITIONS))
@@ -38,9 +38,7 @@ def test_grey_levels_past_one_in_an_array_are_refused_not_saturated() -> None:
         working = np.asarray(section.raster(raw=True, oriented=False).array)[..., 0]
         with pytest.raises(RefusedError) as refused:
             job.add_image(FIRST, "levels", working.astype(np.float32))
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
         assert "Divide" in str(refused.value)
         with pytest.raises(RefusedError) as volume:
             job.add_image(FIRST, "plane", job.atlas.reslice(section.slice_plane))
-        assert volume.value.code == RefusalCode.BAD_ARGUMENT
         assert "millimetres" in str(volume.value)

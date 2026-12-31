@@ -19,7 +19,7 @@ import torch.nn.functional as F
 from langslice.core.atlas.disk_cache import cached_volume
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import compact_annotation
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,6 @@ class AtlasSample:
         """Millimetres from each point to region *region* (0 inside it)."""
         if region not in self.distances:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"the sampler measures no distance to {region!r}; it has "
                 f"{', '.join(self.distances) or 'none'}: name it in regions=",
             )
@@ -199,9 +198,7 @@ class AtlasSampler:
 
         wanted = np.isin(np.asarray(ids), np.asarray(list(region_ids)))
         if not wanted.any():
-            raise RefusedError(
-                RefusalCode.NOT_FOUND, f"region {name!r} has no voxels in this atlas"
-            )
+            raise RefusedError(f"region {name!r} has no voxels in this atlas")
         resolution_mm = np.asarray(self.resolution_um) / 1000.0
 
         def build() -> np.ndarray:

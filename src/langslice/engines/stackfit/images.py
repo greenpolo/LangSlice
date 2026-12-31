@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 from langslice.core.geometry.image import Image
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.registration import digest_now
 from langslice.job.section import Section
 
@@ -91,7 +91,7 @@ class StackImages:
         A stack read some other way is built directly with a tensor per field.
         """
         if isinstance(tissue, list | tuple) and len(tissue) != len(sections):
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "give one tissue mask per section")
+            raise RefusedError("give one tissue mask per section")
         rasters = [section.raster(image, um_per_px=um_per_px) for section in sections]
         height = max(int(r.array.shape[0]) for r in rasters)
         width = max(int(r.array.shape[1]) for r in rasters)
@@ -181,7 +181,6 @@ def _tissue(section: Section, raster: Image, given: Any, at: int) -> np.ndarray 
         own = given[at]
     else:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "tissue is a dict {section id: mask}, a list of masks in the sections' order or a "
             f"function (section, raster) -> weights; got {type(given).__name__}",
         )

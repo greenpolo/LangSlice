@@ -22,7 +22,7 @@ import numpy as np
 import torch
 
 from langslice.core.atlas.sampler import AtlasSample, AtlasSampler
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines.candidates import tell
 from langslice.engines.graphs import run_steps
 from langslice.engines.stackfit import losses
@@ -189,7 +189,7 @@ class CandidateFits:
     digests
         Each section as its images were read (``StackImages.digests``): the
         registrations carry it, so a write refuses a section that changed while
-        the search ran (``STALE_INPUT``).
+        the search ran.
     """
 
     sections: list[Section]
@@ -617,7 +617,6 @@ def _held_offsets(
         return torch.zeros((n, 2), device=device)
     if settings.start_from != "held":
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f'start_from is "brain" or "held", not {settings.start_from!r}',
         )
     placed = [i for i, section in enumerate(sections) if section.position_mm is not None]
@@ -735,7 +734,6 @@ def _probe(
     together, many = _peak(lambda: batch(0, m), device, metric, shear, one_step)
     if together.shape != (m,):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"the metric gave a value of shape {together.shape} for {m} pairs; it gives one "
             f"value per pair, ({m},){PROBE_HINT}",
         )
@@ -772,7 +770,6 @@ def check_per_pair(together: float, single: float, pairs: int) -> None:
     the other pairs of its batch."""
     if not np.isclose(together, single, rtol=PROBE.rtol, atol=PROBE.atol):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"the loss of a pair changes with the other pairs of its batch ({single:.6g} "
             f"alone, {together:.6g} among {pairs}): each pair's value comes from its own "
             f"images and sample only{PROBE_HINT}",

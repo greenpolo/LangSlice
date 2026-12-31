@@ -1,13 +1,12 @@
 """A script's writes (``job.write``, ``job.add_image``, ``job.add_layer``): registrations, the
 stack's cutting angles, made images and layers, through the operations the native tools use.
-A registration whose section changed since its digest is refused
-(``STALE_INPUT``).
+A registration whose section changed since its digest is refused.
 """
 
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -15,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Self, cast
 import numpy as np
 
 from langslice.core.pictures.section_layers import Layer
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import FAILED_STATUSES, RefusedError
 from langslice.core.stack import record_store
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.part import Written
@@ -42,8 +41,8 @@ if TYPE_CHECKING:
 @dataclass
 class WriteResult:
     """What a write did: ``rows`` has one row per registration (or section) asked, in the
-    order given, ``status`` ``ok`` or ``error`` with the code (``STALE_INPUT``, ``NOT_FOUND``,
-    ...), and ``written`` the ids written (one write). :attr:`ok` is True only when every row
+    order given, ``status`` ``ok`` or ``error`` with its ``message``, and ``written`` the ids
+    written (one write). :attr:`ok` is True only when every row
     was written; :meth:`failed` lists the rows that were not. A write refused whole raises
     ``RefusedError`` and writes nothing.
     """
@@ -64,22 +63,21 @@ class WriteResult:
     def refusal(self, section: str) -> RefusedError:
         """Why *section* was not written, as the error to raise.
 
-        Its row's code and words; ``PRECONDITION`` when its row names no reason.
+        Its row's words; a refusal that says so when its row names no reason.
         """
-        code: object = RefusalCode.PRECONDITION
-        words: object = ""
+        words: object = f"{section} was not written"
         rows = cast("list[dict[str, object]]", self.rows)
         for row in rows:
-            if row.get("id") == section and "error" in row:
-                code, words = row["error"], row.get("message", "")
-        return RefusedError(str(code), str(words))
+            if row.get("id") == section and _refused(row):
+                words = row.get("message", words)
+        return RefusedError(str(words))
 
     def __repr__(self) -> str:
         """How many were written and not, with the first few refusals; :meth:`reply` gives
         every row."""
         failed = self.failed()
         shown = [
-            f"{row.get('id')}: {row.get('error')} {row.get('message', '')}".rstrip()
+            f"{row.get('id')}: {row.get('message', '')}".rstrip()
             for row in failed[:WRITE_REPR_REFUSALS]
         ]
         more = len(failed) - len(shown)
@@ -116,7 +114,7 @@ class Writes:
         pixels handed back here would be a mirror image): ``uint8``, or floats from 0 to 1.
         Saved as ``sections/<stem>/images/<name>.png``, one write; every fit and ``look``
         can then read it by name. Returns its entry (``source``, ``file``, ``digest``).
-        ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's name, another shape or
+        ``RefusedError`` for a raw channel's name, another shape or
         values (floats past 0..1 in an array: divide by 255, or pass the ``Image``).
         """
         from langslice.core.geometry.image import Image
@@ -140,12 +138,10 @@ class Writes:
         pixels = np.asarray(image.array)
         if image.dimension != 2 or pixels.ndim not in (2, 3):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"an image to add is 2-D, grey or RGB; got an Image of shape {pixels.shape}",
             )
         if np.shape(image.affine) != (3, 3):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "an Image to add is placed in the section's millimetres, as section.image() "
                 "is; this one is placed in a 3-D space (an atlas reslice?). Resample it onto "
                 "section.image()'s grid first.",
@@ -240,11 +236,11 @@ class Writes:
         section already, and its cutting angles for that section alone, so what is written
         is what its picture showed. Sections may hold angles of their own (a brain cut in
         two blocks); *angles* sets one plane for every section instead, and a registration made
-        at other angles than those is refused on its row (``PRECONDITION``).
+        at other angles than those is refused on its row.
 
         The answer has one row per registration, in the order given: ``ok``, or why that
-        registration was not written while the others were: ``STALE_INPUT`` (the section
-        changed since the registration's digest), ``NOT_FOUND``, ``PRECONDITION``. A
+        registration was not written while the others were (its section changed since the
+        registration's digest, no such section, a section not ready for it). A
         deformation that raised flags says ``flagged`` on its row, its codes in one line
         (their numbers are ``Registration.summary``'s ``flags``). A call refused whole raises
         ``RefusedError``, nothing written: angles given with the positions of only some
@@ -276,7 +272,6 @@ class Writes:
         )
         if foreign:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"registrations of another job's sections ({', '.join(foreign)}): "
                 "write each with its own job's write",
             )
@@ -352,7 +347,7 @@ class Writes:
             if angles is None:
                 for at in open_rows:
                     turned = _new_angles(registrations[at])
-                    if turned is None or "error" in rows[at]:
+                    if turned is None or _refused(rows[at]):
                         continue
                     name = registrations[at].id
                     record = job.state.by_id(name)
@@ -364,7 +359,7 @@ class Writes:
                     rows[at] = {**rows[at], "id": name, "status": "ok", "angles": list(turned)}
             for at in open_rows:
                 transform = registrations[at].transform
-                if transform is None or "error" in rows[at]:
+                if transform is None or _refused(rows[at]):
                     continue
                 name = registrations[at].id
                 record = job.state.by_id(name)
@@ -381,7 +376,7 @@ class Writes:
             bent = [
                 at
                 for at in open_rows
-                if registrations[at].full_map is not None and "error" not in rows[at]
+                if registrations[at].full_map is not None and not _refused(rows[at])
             ]
             built = built_warps([registrations[at] for at in bent])
             for at, made in zip(bent, built, strict=True):
@@ -440,6 +435,11 @@ class Writes:
         return next(held_ref for held_ref in record.layers if held_ref.id == ref["id"])
 
 
+def _refused(row: Mapping[str, object]) -> bool:
+    """Whether a reply row says its section was refused."""
+    return row.get("status") in FAILED_STATUSES
+
+
 def _warp_row(applied: WarpApplied) -> Written:
     if applied.refusal is not None:
         return refused_row(applied.id, applied.refusal)
@@ -451,12 +451,11 @@ def _warp_row(applied: WarpApplied) -> Written:
 
 
 def _refuse_unwritable(asked: Sequence[object]) -> None:
-    """Refuse a write (``BAD_ARGUMENT``) holding an entry that is not a registration: such an entry
+    """Refuse a write holding an entry that is not a registration: such an entry
     would be written as nothing."""
     for at, item in enumerate(asked):
         if not isinstance(item, Registration):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"entry {at} is a {type(item).__name__}, which a write cannot hold: a write takes "
                 "registrations (section.placed_at, transform_from, deformation_from, "
                 "registration_from, an engine's Registrations); nothing was written",
@@ -517,7 +516,6 @@ def _new_angles(registration: Registration) -> tuple[float, float] | None:
 def _angles_refusal(registration: Registration) -> RefusedError:
     pitch, yaw = registration.at_angles or (0.0, 0.0)
     return RefusedError(
-        RefusalCode.PRECONDITION,
         f"{registration.id}'s registration was made at pitch {pitch:g}, yaw {yaw:g}, not at the "
         "angles this write gives every section: write it in a call without angles=, "
         "where its section takes its own angles",

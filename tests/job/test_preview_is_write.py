@@ -11,7 +11,7 @@ import pytest
 
 from langslice import Registrations
 from langslice.core.atlas.planes import SlicePlane
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines import stackfit
 from tests.registration_calls import elastix
 from tests.slab_job import POSITIONS, fit_affine, slab_job
@@ -35,7 +35,7 @@ def test_a_candidate_writes_its_plane_its_section_alone_taking_its_angles() -> N
         clash = job.write(
             [job.section("s1.png").placed_at(0.15).at(angles=(2.0, 0.0))], angles=(0.0, 0.0)
         )
-        assert clash.failed()[0]["error"] == RefusalCode.PRECONDITION
+        assert "angles" in clash.failed()[0]["message"]
 
 
 def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:
@@ -62,7 +62,6 @@ def test_a_saved_batch_keeps_its_job(tmp_path: Path) -> None:
         assert len(loaded) == 1 and np.allclose(loaded[0].matrix, batch[0].matrix)
         assert loaded[0].id == SECTION and loaded[0].transform == batch[0].transform
         assert not list(tmp_path.glob("*.part"))
-        with pytest.raises(RefusedError) as elsewhere:
+        with pytest.raises(RefusedError, match="holds registrations of the job in"):
             Registrations.load(path, second)
-        assert elsewhere.value.code == RefusalCode.BAD_ARGUMENT
         assert np.isfinite(batch[0].matrix).all() and batch[0].matrix.shape == (2, 3)

@@ -18,7 +18,6 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import langslice
-from langslice.core.refusal import RefusalCode
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, counted_saves, slab_job, state_json
 
@@ -140,7 +139,7 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
                     assert marked["status"] == OK, marked
                 else:
                     accepted = False
-                    with refused(RefusalCode.BAD_ARGUMENT):
+                    with refused():
                         job.write(
                             [job.section(name).placed_at(PLACES[name][0])],
                             angles=(float("nan"), 0.0),

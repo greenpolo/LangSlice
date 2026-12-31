@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.masks import AtlasMask, SectionMask
 from tests.registration_calls import elastix
 from tests.slab_job import POSITIONS, fit_affine, slab_job
@@ -53,9 +53,8 @@ def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
         assert len(pieces) == 1 and np.array_equal(pieces[0].inside, disk)
         seen = SectionMask.seen_background(section, disk.astype(np.float32))
         assert not (seen.inside & disk).any() and seen.fraction > 0
-        with pytest.raises(RefusedError) as wrong:
+        with pytest.raises(RefusedError, match="a fixed image grid mask is"):
             SectionMask.from_array(section, np.zeros((3, 3)))
-        assert wrong.value.code == RefusalCode.BAD_ARGUMENT
 
 
 @pytest.mark.slow
@@ -83,9 +82,8 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         assert picture.number is None and SECTION in picture.caption
         assert job.pictures.show(picture)[0].number is not None
         other = job.section("s1.png")
-        with pytest.raises(RefusedError) as elsewhere:
+        with pytest.raises(RefusedError, match=r"not s1\.png's"):
             painted.on(other)
-        assert elsewhere.value.code == RefusalCode.PRECONDITION
         columns = tight.shape[1]
         left_on_plane = AtlasMask.from_regions(job.atlas.regions("CTX:left")).on(section)
         right_on_plane = AtlasMask.from_regions(job.atlas.regions("CTX:right")).on(section)
@@ -123,11 +121,11 @@ def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
         assert not np.allclose(plain.matrix, atlas_masked.matrix)
         other = job.section("s1.png")
         foreign = elastix(other, fixed_mask=SectionMask.empty(section))
-        assert not foreign and foreign.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        assert not foreign and foreign.failed
         wrong = elastix(section, fixed_mask=np.zeros((3, 3)))
-        assert not wrong and wrong.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        assert not wrong and wrong.failed
         named = elastix(section, fixed_mask="none")
-        assert not named and named.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        assert not named and named.failed
 
 
 def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:

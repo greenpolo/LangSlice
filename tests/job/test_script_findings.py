@@ -19,7 +19,6 @@ import pytest
 import langslice
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
-from langslice.core.refusal import RefusalCode
 from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
 from langslice.job.registration import Registration
@@ -145,7 +144,7 @@ def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None
         before = job.status()["cutting_angles_deg"]
         tilted = {"pitch_deg": 4.0, "yaw_deg": -3.0}
         looked = job.look(mode="atlas", positions_mm=[0.15], cutting_angles=tilted)
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             job.look(mode="overlay", cutting_angles=tilted)
         after = job.status()["cutting_angles_deg"]
     assert looked["status"] == "ok", looked
@@ -160,7 +159,7 @@ def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path
         looked = job.look(
             mode="planes", sections=[name], positions_mm=[0.05, 0.15], cutting_angles=tilted
         )
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             job.look(mode="planes", sections=[], positions_mm=[0.05])
         drawn = job.pictures.planes(name, positions_mm=[0.05, 0.1], angles=[(0, 0), (3, 0)])
     assert looked["status"] == "ok", looked

@@ -14,7 +14,7 @@ from scipy import ndimage
 
 from langslice.core.atlas.extent import EXTENT_SHARE
 from langslice.core.atlas.sampler import AtlasSample
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines import stackfit
 from langslice.engines.stackfit.search import SEARCH, PairImages
 from tests.allen_slab import PLANES, VOXEL_MM, in_region, plane_labels, plane_of
@@ -195,9 +195,8 @@ def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended(
             ([(left, np.eye(2))], "2x3"),
             ([(left, np.full((2, 3), np.nan))], "finite"),
         ):
-            with pytest.raises(RefusedError, match=why) as refused:
+            with pytest.raises(RefusedError, match=why):
                 section.pieces_deformation(moves)
-            assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def ellipse(
@@ -252,7 +251,6 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         assert later.at_position_mm == 1.4
         with pytest.raises(RefusedError) as empty:
             section.initial_transform(["CTX"], tissue=np.zeros_like(flat))
-        assert empty.value.code == RefusalCode.PRECONDITION
         assert "tissue is empty" in str(empty.value)
 
 
@@ -260,7 +258,7 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
 def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
     import pytest
 
-    from langslice.core.refusal import RefusalCode, RefusedError
+    from langslice.core.refusal import RefusedError
 
     def broadcast(sample: AtlasSample, images: PairImages) -> torch.Tensor:
         return stackfit.losses.outline(sample.inside, images.tissue, images.background)
@@ -274,7 +272,6 @@ def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
             stackfit.fit_at_planes(
                 sections, images, sampler, positions_mm=[0.1, 0.2], metric=broadcast
             )
-        assert refused.value.code is RefusalCode.BAD_ARGUMENT
         assert "[:, None]" in refused.value.message
 
 

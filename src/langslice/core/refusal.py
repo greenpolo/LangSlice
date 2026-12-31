@@ -24,43 +24,6 @@ class ReplyStatus(TextEnum):
 FAILED_STATUSES = (ReplyStatus.ERROR, ReplyStatus.REFUSED)
 
 
-class RefusalCode(TextEnum):
-    """Every refusal code, once, with its meaning.
-
-    ``BAD_ARGUMENT``
-        The call's arguments are wrong: a bad value or shape, an unknown mode,
-        option or key, too many of something, a value out of range.
-    ``NOT_FOUND``
-        A named thing does not exist: a section, picture, region, image, mask,
-        registration, layer, path, job or run.
-    ``STALE_INPUT``
-        What the call computed from changed underneath it, or a saved thing no
-        longer matches the section.
-    ``PRECONDITION``
-        The job is not in the state the call needs: no transform yet, no
-        deformation, a deformation already held, an opening not read, nothing
-        to export, no sides on this plane.
-    ``ENGINE_UNAVAILABLE``
-        An engine or its weights cannot be loaded or reached.
-    ``FIT_FAILED``
-        An engine ran and failed, or produced an unusable result.
-    ``IO_ERROR``
-        Reading or writing a file failed: a render, a record.
-    ``INTERNAL``
-        A fault in LangSlice, or an unexpected exception
-        answered by the tool pipeline.
-    """
-
-    BAD_ARGUMENT = "BAD_ARGUMENT"
-    NOT_FOUND = "NOT_FOUND"
-    STALE_INPUT = "STALE_INPUT"
-    PRECONDITION = "PRECONDITION"
-    ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE"
-    FIT_FAILED = "FIT_FAILED"
-    IO_ERROR = "IO_ERROR"
-    INTERNAL = "INTERNAL"
-
-
 class RefusedError(Exception):
     """A call refused, with nothing written.
 
@@ -70,12 +33,10 @@ class RefusedError(Exception):
 
     Parameters
     ----------
-    code
-        The reason, a :class:`RefusalCode` member.
     message
-        What was attempted, what was found and what to do; it stands right
-        after the code in the reply. Give ``message=`` among the facts instead
-        to place it there.
+        What was attempted, what was found and what to do: the one thing a
+        caller reads, so it names the reason. Give ``message=`` among the
+        facts instead to place it there.
     **facts
         The plain facts behind it (the ids, the allowed values), in the
         reply's order. ``status`` among them is the reply's status word:
@@ -84,24 +45,17 @@ class RefusedError(Exception):
         pages' gate).
     """
 
-    def __init__(
-        self,
-        code: str,
-        message: str = "",
-        /,
-        **facts: Any,
-    ) -> None:
+    def __init__(self, message: str = "", /, **facts: Any) -> None:
         told: dict[str, object] = {"message": message} if message else {}
         told.update(facts)
         status = told.pop("status", ReplyStatus.ERROR)
-        self.code = code
         self.status = str(status)
         self.facts = told
-        super().__init__(self.message or code)
+        super().__init__(self.message)
 
-    def __reduce__(self) -> tuple[Any, tuple[str, str, dict[str, object]]]:
-        """Pickle code, status and facts, so a refusal from the engine service arrives whole."""
-        return _refused, (self.code, self.status, self.facts)
+    def __reduce__(self) -> tuple[Any, tuple[str, dict[str, object]]]:
+        """Pickle status and facts, so a refusal from the engine service arrives whole."""
+        return _refused, (self.status, self.facts)
 
     @property
     def message(self) -> str:
@@ -111,25 +65,23 @@ class RefusedError(Exception):
 
     @classmethod
     def from_exception(cls, error: BaseException) -> RefusedError:
-        """Return the ``INTERNAL`` refusal an unexpected exception is answered with.
-
-        The message is the exception's class name, then its text.
-        """
-        return cls(RefusalCode.INTERNAL, message=f"{type(error).__name__}: {error}")
+        """Return the refusal an unexpected exception is answered with: its message is the
+        exception's class name, then its text."""
+        return cls(f"{type(error).__name__}: {error}")
 
     def payload(self, *, section_id: str | None = None) -> dict[str, object]:
         """Return the reply every door answers with.
 
-        It holds ``status``, ``error`` (the code), then the facts. *section_id*
+        It holds ``status``, then the facts, ``message`` first. *section_id*
         is the filename of a per-section row, which has its ``id`` first;
         None for the reply to a whole call.
         """
-        reply: dict[str, object] = {"status": self.status, "error": self.code}
+        reply: dict[str, object] = {"status": self.status}
         reply.update(self.facts)
         if section_id is None:
             return reply
         return {"id": section_id, **reply}
 
 
-def _refused(code: str, status: str, facts: dict[str, object]) -> RefusedError:
-    return RefusedError(code, status=status, **facts)
+def _refused(status: str, facts: dict[str, object]) -> RefusedError:
+    return RefusedError(status=status, **facts)

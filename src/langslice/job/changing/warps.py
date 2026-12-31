@@ -15,7 +15,7 @@ import numpy as np
 from langslice.core.geometry.linear_placement import digest
 from langslice.core.jsonable import JsonObject
 from langslice.core.maps.section_maps import SectionFrame, section_frame
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack import record_store
 from langslice.job.refusal import PUT_BACK, named_section, unknown_sections
 from langslice.job.stale import stale_refusal
@@ -106,19 +106,17 @@ def warp_from_map(
     no *initial_xy* it counts what the map adds to the section's deformation. The record's
     flags leave out the section's marked damage (:func:`damage_on_plane`).
 
-    Refused (nothing built): ``NOT_FOUND``; ``PRECONDITION`` (no position or usable transform,
-    or ``current`` on a section that holds no deformation); ``BAD_ARGUMENT`` (a map not a finite
-    float array of the grid's shape with two channels; bad *weights*; a bad *start*);
-    ``IO_ERROR``.
+    Refused (nothing built): no such section; no position or usable transform, or ``current``
+    on a section that holds no deformation; a map not a finite float array of the grid's shape
+    with two channels, bad *weights* or a bad *start*; a record that cannot be written.
     """
     state = job.state
     record = named_section(state, section)
     if start not in tuple(record_store.FitStart):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
+        raise RefusedError(message="start is 'linear' or 'current'.")
     if position_mm is not None or angles is not None:
         if start != record_store.FitStart.LINEAR:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 message="a map on a candidate plane is built from the linear placement: "
                 "start is 'linear'.",
             )
@@ -128,19 +126,17 @@ def warp_from_map(
             raise ValueError(workspace.settings.missing_transform)
         frame = section_frame(state, workspace, record)
     except (ValueError, OSError) as exc:
-        raise RefusedError(RefusalCode.PRECONDITION, message=f"{record.id}: {exc}") from exc
+        raise RefusedError(message=f"{record.id}: {exc}") from exc
     previous: record_store.DeformableRecord | None = None
     if start == record_store.FitStart.CURRENT:
         try:
             previous = job.deformations.current(state, record)
         except ValueError as exc:
             raise RefusedError(
-                RefusalCode.IO_ERROR,
                 message=f"{record.id}: {exc} {PUT_BACK}",
             ) from exc
         if previous is None:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 message=f"{record.id} holds no deformation to build on: start is 'linear'.",
             )
     parent_key = record.deformation_key if previous is not None else None
@@ -211,24 +207,21 @@ def warp_from_map(
 def checked_map(
     section_id: str, native_xy: object, size: tuple[int, int], what: str = "the map"
 ) -> np.ndarray:
-    """The map as an array; ``BAD_ARGUMENT`` unless finite floats of the grid's ``(H, W, 2)``."""
+    """The map as an array; refused unless finite floats of the grid's ``(H, W, 2)``."""
     width, height = size
     array = np.asarray(native_xy)
     if not np.issubdtype(array.dtype, np.floating):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: {what} is a float array, not {array.dtype}.",
         )
     if array.shape != (height, width, 2):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: {what} is (H, W, 2) = "
             f"({height}, {width}, 2) on the fixed image grid; got {array.shape}.",
             expected_shape=[height, width, 2],
         )
     if not np.isfinite(array).all():
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: {what} has values that are not finite.",
         )
     return array
@@ -268,7 +261,6 @@ def checked_weights(section_id: str, weights: object, size: tuple[int, int]) -> 
     given = np.asarray(weights)
     if given.shape != (height, width) or not np.isfinite(given.astype(np.float64)).all():
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: weights are a finite (H, W) = "
             f"({height}, {width}) array on the fixed image grid; got {given.shape}.",
             expected_shape=[height, width],
@@ -329,7 +321,7 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
 
     Per warp, in the job's write block: one whose linear placement is no longer the one it
     was built on, or (``parent_key``) whose parent deformation the section no longer holds, is
-    ``STALE_INPUT``; otherwise the record is saved in the section's folder and the section's
+    refused as stale; otherwise the record is saved in the section's folder and the section's
     ``deformation`` names it, as an applied fit's does. A warp built on the linear placement
     replaces what the section held; one built on its deformation keeps that deformation's steps
     before its own. The records are saved on threads.
@@ -351,7 +343,7 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
             try:
                 folder = folders[at].result() if at in folders else _saved(job, warp)
             except (OSError, ValueError) as exc:
-                failed = RefusedError(RefusalCode.IO_ERROR, message=str(exc))
+                failed = RefusedError(message=str(exc))
                 rows.append(WarpApplied(record.id, refusal=failed))
                 continue
             record.deformation = record_store.reference(

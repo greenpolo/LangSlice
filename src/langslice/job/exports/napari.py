@@ -485,7 +485,7 @@ class Napari:
     sections: tuple[str, ...] = ()
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write the OME-Zarr images (``PRECONDITION`` when no section is placed)."""
+        """Write the OME-Zarr images (refused when no section is placed)."""
         started = time.perf_counter()
         folder = out / NAPARI_FOLDER
         chosen = set(self.sections)

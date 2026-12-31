@@ -574,7 +574,7 @@ class Quint:
     opens: str = ""
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write both QUINT files and the images (``PRECONDITION`` when no section is placed)."""
+        """Write both QUINT files and the images (refused when no section is placed)."""
         started = time.perf_counter()
         opens = out / f"{self.opens or self.name}.json"
         if not placed.persist:

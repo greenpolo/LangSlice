@@ -93,7 +93,7 @@ class JobHandle:
     ``caption`` what it says; the folder beside ``path`` holds its
     ``view.json`` and atlas layers). The tiles of a sheet are numbered under
     ``reply["tiled"]``: ``job.pictures.saved(number)`` gives one. A refused call
-    raises :class:`~langslice.core.refusal.RefusedError` (``.code``, ``.message``).
+    raises :class:`~langslice.core.refusal.RefusedError` (``.message``).
 
     The job's things, for a method of your own (``LIBRARY.md`` in the job
     folder lists their members, each with its own ``help``): :attr:`atlas`,
@@ -191,7 +191,7 @@ class JobHandle:
         """Write *registrations* (a section's position, transform or deformation, made by
         ``job.section(name)``) as one write, and with *angles* ``(pitch_deg, yaw_deg)`` the stack's
         cutting angles. The answer (:class:`~langslice.job.writes.WriteResult`) has one row per
-        registration, in order: ``ok``, or why it was not written (``STALE_INPUT`` when its section
+        registration, in order: ``ok``, or why it was not written (refused when its section
         changed since the registration was computed, ...); ``help(Writes.write)``
         (:class:`~langslice.job.writes.Writes`) has the rules.
         """
@@ -228,8 +228,8 @@ class JobHandle:
         ``full_resolution``. The grid is the section's working copy, or with
         *full_resolution* the image file's own pixels. A section without a
         placement, or whose deformation record or file cannot be read, raises
-        ``ValueError``; an unknown name, ``NOT_FOUND``
-        (:class:`langslice.core.refusal.RefusedError`)."""
+        ``ValueError``; an unknown name,
+        :class:`langslice.core.refusal.RefusedError`."""
         from langslice.job.exports.export import section_maps
 
         return section_maps(
@@ -283,8 +283,8 @@ class JobHandle:
         Returns the :class:`~langslice.job.exports.exporter.Written`: the file
         to open (``path``), every file, the sections written and skipped with
         why, and the format's own ``facts`` (an ABBA warp's distance from the
-        deformation, ``warp_error_um``). An unknown format or option is
-        ``BAD_ARGUMENT`` (:class:`langslice.core.refusal.RefusedError`).
+        deformation, ``warp_error_um``). An unknown format or option raises
+        :class:`langslice.core.refusal.RefusedError`.
         """
         from langslice.job.exports.export import export
         from langslice.job.exports.exporter import quiet

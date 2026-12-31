@@ -26,7 +26,6 @@ import langslice
 from langslice.core.jsonable import to_jsonable
 from langslice.core.maps.section_maps import placement_problem, scale_problem, section_frame
 from langslice.core.maps.section_maps import section_maps as compute_maps
-from langslice.core.refusal import RefusalCode
 from langslice.core.stack.record_store import applied
 from langslice.job import library_copy
 from langslice.job.exports.exporter import ExportGroup, Placed, Written
@@ -738,8 +737,7 @@ def _write_section(
             return SectionOutcome(
                 skipped={
                     "id": record.id,
-                    "reason": f"{RefusalCode.STALE_INPUT}: the section "
-                    "changed while its maps were computed; export it again",
+                    "reason": "the section changed while its maps were computed; export it again",
                 },
                 cells_skipped=cells_skipped,
             )

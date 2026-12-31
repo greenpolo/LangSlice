@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.pictures.picture import Picture, picture_of
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
@@ -26,9 +26,7 @@ def array_tile(array: np.ndarray) -> Image.Image:
     :data:`ARRAY_PERCENTILE` percentile above zero."""
     values = np.asarray(array)
     if values.ndim not in (2, 3) or (values.ndim == 3 and values.shape[2] != 3):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, "an array to tile is (H, W) or (H, W, 3) uint8"
-        )
+        raise RefusedError("an array to tile is (H, W) or (H, W, 3) uint8")
     if values.dtype == np.bool_:
         values = values.astype(np.uint8) * 255
     elif values.dtype != np.uint8:
@@ -85,17 +83,17 @@ def saved_picture(
 ) -> Picture:
     """The job's saved picture *number*: its image read (:func:`saved_image`) unless the *image*
     is at hand, with the caption the index holds unless one is given.
-    ``RefusedError`` ``NOT_FOUND`` for a number the job has no picture of."""
+    ``RefusedError`` for a number the job has no picture of."""
     from langslice.job.views import PICTURE_FILE
 
     record = job.views.lookup(int(number))
     if record is None or not record.path:
-        raise RefusedError(RefusalCode.NOT_FOUND, f"the job has no saved picture {number}")
+        raise RefusedError(f"the job has no saved picture {number}")
     if image is None:
         job.views.flush()
         image = saved_image(job, record)
         if image is None:
-            raise RefusedError(RefusalCode.NOT_FOUND, f"picture {number} has no file")
+            raise RefusedError(f"picture {number} has no file")
     said = record.caption if caption is None else caption
     return Picture(
         image,

@@ -331,8 +331,8 @@ class QuPath:
     sections: tuple[str, ...] = ()
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write the regions, transforms, ontologies and projects (``PRECONDITION`` when no
-        section is placed; ``BAD_ARGUMENT`` for an atlas whose ontology has several roots)."""
+        """Write the regions, transforms, ontologies and projects (refused when no
+        section is placed; refused for an atlas whose ontology has several roots)."""
         started = time.perf_counter()
         own = out / "qupath" / QUPATH_PROJECT_FILE
         chosen = set(self.sections)

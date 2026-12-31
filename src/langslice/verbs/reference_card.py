@@ -68,7 +68,8 @@ where unset); `reply.pictures` holds its pictures, each with `.path` (the file t
 `.number` (what `zoom` takes), `.caption` and `.image` (PIL).
 A save writes only the sections it changed, so scripts and a registration agent never
 overwrite each other's sections (of two saves of one section, the later stands); a long fit
-re-checks each section before it applies (`STALE_INPUT`: run it again for that section).
+re-checks each section before it applies (a section that changed meanwhile is refused: run
+it again for that section).
 The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
 its volumes) and a section is `job.section("<file>")`; `LIBRARY.md` lists both's members.
 Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scratch/`.

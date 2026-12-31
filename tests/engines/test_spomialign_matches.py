@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core.refusal import RefusalCode
 from langslice.engines.spomialign_fit import engine
 from langslice.engines.spomialign_fit.matching import H, W
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -127,5 +126,4 @@ def test_a_section_without_its_own_matches_is_matched_and_a_bad_entry_refused(
         assert [registration.id for registration in made] == [FIRST, SECOND]
         assert "own matches" in made[0].note and "own matches" not in made[1].note
         assert [miss.section for miss in made.failed] == [THIRD]
-        assert made.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
         assert "atlas_um" in str(made.failed[0].refusal)

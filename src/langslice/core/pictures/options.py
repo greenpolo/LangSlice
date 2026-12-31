@@ -10,7 +10,7 @@ from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.sizes import picture_edge
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections import images as images_
 from langslice.core.sections.channels import channel_colors, colour_page, colour_words
 from langslice.core.sections.images import PREPROCESSED, SectionLook
@@ -104,7 +104,6 @@ class Look:
         unknown = sorted(set(args) - set(cls.__dataclass_fields__))
         if unknown:
             raise RefusedError(
-                RefusalCode.STALE_INPUT,
                 f"Unknown picture recipe key(s) {unknown} (views.jsonl)",
             )
         return cls(**{name: _tupled(value) for name, value in args.items()})
@@ -127,7 +126,6 @@ class Look:
         unknown = [name for name in wanted if name not in known]
         if unknown:
             raise RefusedError(
-                RefusalCode.NOT_FOUND,
                 f"{record.id} has no section image "
                 f"{', '.join(map(repr, unknown))}; its images: {', '.join(known)}",
             )
@@ -137,13 +135,11 @@ class Look:
         made = [name for name in wanted if name not in raw]
         if made:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"{made[0]!r} is a made image and is drawn alone; "
                 "several images are drawn together only when all are raw channels",
             )
         if len(wanted) > MAX_OVERLAY_CHANNELS:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"at most {MAX_OVERLAY_CHANNELS} raw channels are drawn together",
             )
         return wanted, ""
@@ -176,7 +172,6 @@ class Look:
         unknown = [name for name in layers if name not in allowed]
         if unknown:
             raise RefusedError(
-                RefusalCode.NOT_FOUND,
                 f"atlas layer {', '.join(map(repr, unknown))} is not "
                 f"drawn here; layers: {', '.join(allowed)}",
             )
@@ -203,7 +198,7 @@ class Look:
         try:
             return RegionSet.of(ws.atlas, list(self.highlight))
         except ValueError as exc:
-            raise RefusedError(RefusalCode.NOT_FOUND, message=str(exc)) from None
+            raise RefusedError(message=str(exc)) from None
 
     def atlas_name(self, ws: Workspace) -> str:
         """How captions name the atlas picture."""

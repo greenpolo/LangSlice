@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from langslice.core.pictures.jpeg import JPEG_QUALITY
 from langslice.core.pictures.opening import CLAUDE_MAX_VIEW_EDGE
 from langslice.core.pictures.sizes import asked_edge, picture_edge
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.folder.layout import JOB_DIRNAME
@@ -208,23 +208,19 @@ class Brains:
         return name
 
     def pick(self, brain: str) -> Session:
-        """The open brain *brain* names, or the only one open; ``BAD_ARGUMENT`` when it is ambiguous
+        """The open brain *brain* names, or the only one open; refused when it is ambiguous
         or not open."""
         if not self.held:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, "Open a brain first: start_job(image_folder=...)."
-            )
+            raise RefusedError("Open a brain first: start_job(image_folder=...).")
         if brain:
             found = self.held.get(brain) or self.named(brain)
             if found is None:
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     f"No open brain {brain!r}. Open: {', '.join(self.held)}.",
                 )
             return found
         if len(self.held) > 1:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"Several brains are open ({', '.join(self.held)}): say which with brain=.",
             )
         return next(iter(self.held.values()))
@@ -490,9 +486,7 @@ class Door:
     async def start_job(self, image_folder: str = "") -> list[ContentBlock]:
         """:data:`START_JOB`: open a brain the launch message names and give its tools."""
         if not image_folder:
-            refusal = RefusedError(
-                RefusalCode.BAD_ARGUMENT, "Name a brain's folder: start_job(image_folder=...)."
-            )
+            refusal = RefusedError("Name a brain's folder: start_job(image_folder=...).")
             return refusal_blocks(refusal)
         wanted = os.path.abspath(os.path.expanduser(image_folder))
         session = self.brains.named(wanted)

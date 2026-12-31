@@ -32,7 +32,7 @@ from tests.slab_job import POSITIONS, counted_saves, registered, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
-STALE_INPUT = "STALE_INPUT"
+STALE = "changed while the fit ran"
 WAIT_S = 20.0
 QUICK_POLL_S = 0.002
 FEW = settings(max_examples=8, deadline=None, suppress_health_check=list(HealthCheck))
@@ -238,13 +238,13 @@ writes = st.one_of(
 
 
 def answer(write: Callable[[], Any]) -> dict[str, Any]:
-    """A script write's answer as a tool's: ``status`` and, refused, ``error``."""
+    """A script write's answer as a tool's: ``status`` and, refused, ``message``."""
     try:
         result = write()
     except RefusedError as refusal:
         return refusal.payload()
-    refused = next((str(row["error"]) for row in result.rows if "error" in row), None)
-    return {"status": OK} if refused is None else {"status": "error", "error": refused}
+    refused = next((row for row in result.rows if row["status"] != OK), None)
+    return {"status": OK} if refused is None else dict(refused)
 
 
 def turn_to(job: Any, section: str, value: float) -> dict[str, Any]:
@@ -384,7 +384,7 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
     """da532b58 and c9e86d07: a long tool computes outside its write block
     from what it read; when it comes to apply, its result is written exactly when
     the section still is what it was read as, whatever else was written
-    meanwhile, and refused STALE_INPUT with nothing written when it is not."""
+    meanwhile, and refused as stale with nothing written when it is not."""
     with (
         slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job,
         langslice.open_job(job.folder) as other,
@@ -404,6 +404,6 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
             assert row["status"] == OK and result.written == [section], row
             assert registered(job) != before
         else:
-            assert row["status"] != OK and row["error"] == STALE_INPUT, row
+            assert row["status"] != OK and STALE in str(row["message"]), row
             assert result.written == []
             assert registered(job) == before

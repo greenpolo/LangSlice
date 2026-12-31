@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from langslice.core.atlas.sampler import AtlasSample
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines import stackfit
 from langslice.engines.stackfit.refine import HOLDABLE
 from langslice.engines.stackfit.search import PairImages
@@ -127,25 +127,20 @@ def test_bad_inputs_are_refused() -> None:
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        with pytest.raises(RefusedError) as held:
+        with pytest.raises(RefusedError, match="not roll"):
             stackfit.refine_stack(sections, images, sampler, hold={"roll"})
-        assert held.value.code is RefusalCode.BAD_ARGUMENT
         with pytest.raises(RefusedError) as short:
             stackfit.refine_stack(sections, images, sampler, positions_mm=[0.1, 0.2])
-        assert short.value.code is RefusalCode.BAD_ARGUMENT
         assert "takes 3 numbers" in str(short.value)
         with pytest.raises(ValueError, match="at least one seed"):
             stackfit.refine_stack(sections, images, sampler, seeds_deg=[])
-        with pytest.raises(RefusedError) as reordered:
+        with pytest.raises(RefusedError, match="images were read from other sections"):
             stackfit.refine_stack(sections[::-1], images, sampler)
-        assert reordered.value.code is RefusalCode.BAD_ARGUMENT
-        with pytest.raises(RefusedError) as shaped:
+        with pytest.raises(RefusedError, match="the loss of a pair changes with the other pairs"):
             stackfit.refine_stack(sections, images, sampler, metric=broadcast, refine=QUICK)
-        assert shaped.value.code is RefusalCode.BAD_ARGUMENT
         bare = replace(images, tissue=torch.zeros_like(images.tissue), masked=True)
         with pytest.raises(RefusedError) as empty:
             stackfit.refine_stack(sections, bare, sampler, refine=QUICK)
-        assert empty.value.code is RefusalCode.PRECONDITION
         assert sections[0].id in str(empty.value)
 
 
@@ -191,7 +186,6 @@ def test_a_refinement_starts_from_given_maps_and_refuses_sections_with_none() ->
         images = stackfit.StackImages.read(unplaced, um_per_px=50.0)
         with pytest.raises(RefusedError) as bare:
             stackfit.refine_stack(unplaced, images, sampler, refine=QUICK)
-        assert bare.value.code is RefusalCode.PRECONDITION
         assert "affine=" in str(bare.value) and unplaced[0].id in str(bare.value)
         fits = stackfit.fit_at_planes(
             unplaced,
@@ -213,7 +207,6 @@ def test_a_refinement_starts_from_given_maps_and_refuses_sections_with_none() ->
         assert np.allclose(kept.affine[0], maps, atol=1e-3)
         with pytest.raises(RefusedError) as shaped:
             stackfit.refine_stack(unplaced, images, sampler, affine=maps[:2], refine=QUICK)
-        assert shaped.value.code is RefusalCode.BAD_ARGUMENT
         assert "takes 3 maps" in str(shaped.value)
 
 

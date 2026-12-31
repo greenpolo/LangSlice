@@ -12,7 +12,7 @@ import numpy as np
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.geometry.image import Image
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines import blocks
 from langslice.engines.candidates import (
     NO_MASK,
@@ -90,8 +90,8 @@ def _match(matches: int, device: str, pair: Pair) -> tuple[np.ndarray, np.ndarra
 
 
 def _load(device: str) -> None:
-    """Load the matcher where :func:`_run` will use it; ``ENGINE_UNAVAILABLE`` when its weights
-    are missing and cannot be downloaded, ``FIT_FAILED`` for any other failure."""
+    """Load the matcher where :func:`_run` will use it; refused when its weights
+    are missing and cannot be downloaded, or for any other failure."""
     absent = matching.weights_missing()
     try:
         executor.run(engine.load, device, cost=executor.Cost(cpu=0))
@@ -99,7 +99,6 @@ def _load(device: str) -> None:
         missing = [name for name in matching.weights_missing() if name in absent]
         if missing:
             raise RefusedError(
-                RefusalCode.ENGINE_UNAVAILABLE,
                 "SPOmiAlign's matcher weights are not in torch's "
                 "hub cache and could not be downloaded: "
                 + ", ".join(matching.WEIGHTS[name] for name in missing)
@@ -111,9 +110,7 @@ def _load(device: str) -> None:
 def _did_not_run(error: BaseException) -> RefusedError:
     """The refusal of a run that ended in *error*."""
     first = str(error).strip().splitlines()[:1] or ["no message"]
-    return RefusedError(
-        RefusalCode.FIT_FAILED, f"SPOmiAlign did not run: {type(error).__name__}: {first[0]}"
-    )
+    return RefusedError(f"SPOmiAlign did not run: {type(error).__name__}: {first[0]}")
 
 
 def _to_native(pair: Pair, canvas_xy: np.ndarray) -> np.ndarray:
@@ -150,12 +147,10 @@ def _refusal(section: Section, mode: str) -> RefusedError | None:
     """Why the engine *mode* cannot start on this section, before the engine runs."""
     if section.affine is None:
         return RefusedError(
-            RefusalCode.PRECONDITION,
             "SPOmiAlign starts from the section's placement: give it a transform first",
         )
     if mode != engine.WARP and section.reach.section(section.id).deformation:
         return RefusedError(
-            RefusalCode.PRECONDITION,
             "this fit would write a new transform, which clears the "
             'section\'s deformation; fit "warp" to build on it',
         )
@@ -248,13 +243,12 @@ def _check_matching(initial_transform: str, max_match_shift_um: float | None, ma
     """Refuse a start, a shift limit or a count of matches the matching cannot take."""
     if initial_transform not in STARTS:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"initial_transform is one of {', '.join(STARTS)}; got {initial_transform!r}",
         )
     if max_match_shift_um is not None and not float(max_match_shift_um) > 0:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "max_match_shift_um is above 0, or None")
+        raise RefusedError("max_match_shift_um is above 0, or None")
     if int(matches) < engine.MIN_MATCHES:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"matches is at least {engine.MIN_MATCHES}")
+        raise RefusedError(f"matches is at least {engine.MIN_MATCHES}")
 
 
 def spomialign_matches(
@@ -356,19 +350,16 @@ def spomialign(
     held = sections_of(sections)
     own = dict(landmarks or {})
     if fit not in FITS:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}"
-        )
+        raise RefusedError(f"fit is one of {', '.join(FITS)}; got {fit!r}")
     if rigid and fit != "transform":
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "rigid fits the transform alone: SPOmiAlign's warp "
             "follows an affine or the registration the section holds; give fit "
             '"transform" with rigid, or leave rigid false',
         )
     _check_matching(initial_transform, max_match_shift_um, matches)
     if not float(smoothness_um) > 0:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "smoothness_um is above 0")
+        raise RefusedError("smoothness_um is above 0")
     mode = engine.WARP if fit == "warp" else engine.RIGID if rigid else engine.AFFINE
     window = (float(atlas_window[0]), float(atlas_window[1]))
     shift_um = None if max_match_shift_um is None else float(max_match_shift_um)
@@ -430,7 +421,7 @@ def spomialign(
             )
             note = f"SPOmiAlign {mode} on the script's own matches, {got.pairs} pairs"
         if got.error or got.matrix is None or (mode == engine.WARP and got.residual is None):
-            raise RefusedError(RefusalCode.FIT_FAILED, got.error or "no fit")
+            raise RefusedError(got.error or "no fit")
         if mode == engine.WARP:
             matcher = MATCHER if given is None else OWN_MATCHES
             return _warp_registration(

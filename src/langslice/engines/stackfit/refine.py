@@ -10,7 +10,7 @@ import numpy as np
 import torch
 
 from langslice.core.atlas.sampler import AtlasSampler
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.engines.stackfit.search import (
@@ -236,7 +236,7 @@ def refine_stack(
         file by another script. A refinement
         moves each map a little from where it starts and does not find one:
         from the job's own placement, a section with no in-plane transform
-        yet is refused (``PRECONDITION``) unless its map is given here: started
+        yet is refused unless its map is given here: started
         from an unplaced job's maps, a test descent ended 5 degrees of pitch
         off.
     spacing_mm
@@ -265,12 +265,10 @@ def refine_stack(
     unknown = set(hold) - HOLDABLE
     if unknown:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"hold takes {', '.join(sorted(HOLDABLE))}; not {', '.join(sorted(unknown))}",
         )
     if list(images.ids) != [section.id for section in sections]:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "images were read from other sections, or in another order, than sections",
         )
     placed = _start_batch(sections, initial_transform, positions_mm, angles, affine)
@@ -364,7 +362,7 @@ def _start_batch(
     ids = [section.id for section in sections]
     if isinstance(initial_transform, StackRefinement):
         if [section.id for section in initial_transform.sections] != ids:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "the refinement was of other sections")
+            raise RefusedError("the refinement was of other sections")
         held = _StartBatch(
             initial_transform.positions_mm[initial_transform.best].astype(np.float64),
             initial_transform.angles_deg[initial_transform.best].astype(np.float64),
@@ -374,14 +372,12 @@ def _start_batch(
         unplaced = [section.id for section in sections if section.position_mm is None]
         if unplaced and positions_mm is None:
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 f"{', '.join(unplaced[:5])} have no position: write positions first, "
                 "or pass positions_mm",
             )
         bare = [section.id for section in sections if section.affine is None]
         if bare and affine is None:
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 f"{', '.join(bare[:5])} have no in-plane transform: a refinement moves each "
                 "section's map a little and does not find one. Give maps "
                 "(affine=, such as fit_at_planes' affine) or write the transforms first",
@@ -394,14 +390,12 @@ def _start_batch(
     if positions_mm is not None:
         given = np.asarray(positions_mm, dtype=np.float64).reshape(-1)
         if given.shape != (n,):
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, f"positions_mm takes {n} numbers")
+            raise RefusedError(f"positions_mm takes {n} numbers")
         held = _StartBatch(given, held.angles_deg, held.affine)
     if affine is not None:
         maps = np.asarray(affine, dtype=np.float64)
         if maps.shape != (n, 2, 3):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"affine takes {n} maps of 2 rows and 3 columns"
-            )
+            raise RefusedError(f"affine takes {n} maps of 2 rows and 3 columns")
         held = _StartBatch(held.positions_mm, held.angles_deg, maps)
     if angles is not None:
         held = _StartBatch(
@@ -462,7 +456,6 @@ class _Descent:
         ]
         if bare:
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 f"{', '.join(bare)}: the tissue mask given covers almost nothing; give those "
                 "sections another mask (StackImages.read(tissue=)), or leave them out",
             )
@@ -580,7 +573,6 @@ class _Descent:
         value = metric(self.sampler.at_grid(grid), images)
         if value.shape != (int(pairs.shape[0]),):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"the metric gave a value of shape {tuple(value.shape)} for {int(pairs.shape[0])} "
                 "pairs; it gives one value per pair",
             )
@@ -635,7 +627,7 @@ class _Descent:
         return per_section, per_section.sum(dim=1) + spacing.detach()
 
     def check(self, metric: PairMetric) -> None:
-        """``RefusedError`` ``BAD_ARGUMENT`` when a pair's metric depends on its batch."""
+        """``RefusedError`` when a pair's metric depends on its batch."""
         pairs, images = self.batches[0], self.pair_images[0]
         if int(pairs.shape[0]) < 2:
             return

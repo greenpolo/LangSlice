@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 from langslice.core.atlas.regions import has_sides
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.picture import Picture
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections.damage import (
     checked_entries,
     damage_picture,
@@ -72,15 +72,14 @@ def mark_damage(
     With *picture_edge* (its long edge), the result carries the picture of the marked regions on
     the section and on the atlas; a picture that fails is ``render_failed``, the write standing.
 
-    Refused (nothing written): ``NOT_FOUND`` (a section, a region); ``BAD_ARGUMENT`` (regions
-    not a list, or a side that does not exist); ``PRECONDITION`` (a side on a sagittal stack, or
+    Refused (nothing written): no such section or region; regions not a list, or a side that
+    does not exist; a side on a sagittal stack, or
     a side the section's placement does not have: ``left``/``right`` where its midline runs
     horizontally, ``top``/``bottom`` where it runs vertically), and the other side refusals of
     :func:`langslice.core.atlas.regions.plane_sides`.
     """
     if isinstance(regions, (str, bytes)) or not isinstance(regions, Sequence):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message="regions must be a list of acronyms or ids",
         )
     atlas = cast("object", workspace.atlas)
@@ -118,12 +117,9 @@ def mark_damage(
                 )
             ]
         except RefusedError as refusal:
-            failed = {"error": refusal.code, "message": str(refusal)}
+            failed = {"message": str(refusal)}
         except IMAGE_FAILURES as exc:
-            failed = {
-                "error": RefusalCode.IO_ERROR,
-                "message": f"{exc}; check the section file opens, then try again.",
-            }
+            failed = {"message": f"{exc}; check the section file opens, then try again."}
     return DamageRegions(
         id=record.id,
         regions=marked,

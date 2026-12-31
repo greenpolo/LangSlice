@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections import images
 from langslice.core.sections.cells import DENSITY
 from langslice.job.changing.images import ImageRecipe, make_section_image
@@ -64,7 +64,7 @@ def make_image(
     try:
         exponent = _exponent(gamma)
     except (TypeError, ValueError):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "gamma is a number.") from None
+        raise RefusedError("gamma is a number.") from None
     given = ImageRecipe(
         weights=dict(weights or {}),
         clahe_clip=clahe_clip,

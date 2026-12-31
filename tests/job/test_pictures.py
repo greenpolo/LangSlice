@@ -11,7 +11,6 @@ from unittest import mock
 
 import pytest
 
-from langslice.core.refusal import RefusalCode
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, slab_job
 
@@ -62,7 +61,7 @@ def test_raster_without_pixel_size_uses_the_fit_scale() -> None:
 
 def test_look_names_atlas_layers_when_borders_is_asked_as_a_layer() -> None:
     """Pairs round 2: asking ``layers=["borders"]`` is refused, naming ``atlas_layers``."""
-    with slab_job(positions=POSITIONS) as job, refused(RefusalCode.NOT_FOUND, "atlas_layers"):
+    with slab_job(positions=POSITIONS) as job, refused("atlas_layers"):
         job.look(mode="section", sections=[FIRST], layers=["borders"])
 
 
@@ -127,7 +126,7 @@ def test_the_first_section_that_fails_is_the_one_a_look_reports() -> None:
             last_has_failed.wait(timeout=30)
         else:
             last_has_failed.set()
-        raise RefusedError(RefusalCode.IO_ERROR, f"{record.id} could not be drawn")
+        raise RefusedError(f"{record.id} could not be drawn")
 
     with (
         slab_job(positions=POSITIONS) as job,
@@ -136,14 +135,14 @@ def test_the_first_section_that_fails_is_the_one_a_look_reports() -> None:
         last_has_failed.set()
         with (
             mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "1"}),
-            refused(RefusalCode.IO_ERROR, f"{names[1]} could not be drawn") as in_turn,
+            refused(f"{names[1]} could not be drawn") as in_turn,
         ):
             job.look(mode="overlay", sections=names)
         last_has_failed.clear()
         with (
             mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "8"}),
             mock.patch.object(looks, "free_memory_gib", return_value=64.0),
-            refused(RefusalCode.IO_ERROR) as at_once,
+            refused() as at_once,
         ):
             job.look(mode="overlay", sections=names)
     assert at_once.value.facts == in_turn.value.facts

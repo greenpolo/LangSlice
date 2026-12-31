@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.activity import Work
 from langslice.job.registration import Failed, Registration, Registrations
 
@@ -30,7 +30,7 @@ SCRIPT_MASK = "script"
 def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
     """*mask* as a fit takes it: ``("none", None)`` for None, or a ``SectionMask`` of *section* or a
     fixed image grid array (bool, or weights in 0..1) as ``("script", its weights)``; else
-    ``BAD_ARGUMENT``.
+    refused.
     """
     from langslice.job.masks import as_section_mask
 
@@ -40,19 +40,17 @@ def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
 
 
 def sections_of(sections: Any) -> list[Section]:
-    """*sections* (a ``Section`` or a list, all of one job) as a list; else ``BAD_ARGUMENT``."""
+    """*sections* (a ``Section`` or a list, all of one job) as a list; else refused."""
     from langslice.job.section import Section
 
     held = [sections] if isinstance(sections, Section) else list(sections)
     if not held or not all(isinstance(item, Section) for item in held):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "sections is a Section or a list of them (job.section(name), job.sections)",
         )
     jobs = {str(Path(item.reach.run.job.layout.folder).resolve()) for item in held}
     if len(jobs) > 1:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"the sections belong to {len(jobs)} jobs: call the engine once per job",
         )
     return held
@@ -89,7 +87,7 @@ def fit_each(
             outcome = "done"
         except RefusedError as refusal:
             made, failed = None, Failed(section.id, None, None, refusal)
-            outcome = f"failed ({refusal.code})"
+            outcome = f"failed: {refusal.message}"
         with lock:
             ended[0] += 1
             done = ended[0]

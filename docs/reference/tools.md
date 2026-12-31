@@ -49,7 +49,7 @@ exists only in the library, never for a model on MCP.
 | MCP | `look` shows at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. |
 | The library | No picture limit. |
 
-A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
+A call over a limit is refused and nothing is done.
 
 ## Conventions every tool uses
 
@@ -71,9 +71,8 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   `"<acronym>:shown_bottom"`. Those halves come from the atlas midline carried
   through the section's placement, never from the tissue, so a mirrored
   placement swaps them. A
-  sagittal plane lies in one hemisphere and has no sides (`PRECONDITION`).
-  Naming the pair of halves a picture does not have is refused
-  (`PRECONDITION`), the message naming the pair to use; a half on a midline
+  sagittal plane lies in one hemisphere and has no sides.
+  Naming the pair of halves a picture does not have is refused, the message naming the pair to use; a half on a midline
   at 45 degrees is refused the same way.
 - **Pictures** are numbered, captioned and saved in the job folder. A
   later tool names a picture by its number, and points on it by `x`, `y`
@@ -129,7 +128,7 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
 - **Conflicts.** The long tools (`make_image`, `export_maps`, and the engines'
   fits a script writes) compute outside the job's write
   block and check their inputs again before they apply: a section whose
-  inputs changed meanwhile is `STALE_INPUT`, and the other sections'
+  inputs changed meanwhile is refused, and the other sections'
   results still apply.
 
 ## Common tools
@@ -171,7 +170,7 @@ its initial position is `position_source: "initial"` in `status`;
 `look(mode="atlas", sections=[...])` draws one atlas picture per section, at
 that section's own position and cutting angles (captioned `atlas at 5.00 mm
 ... (s0.png's cutting angles)`); `positions_mm` given with `sections` is
-refused `BAD_ARGUMENT` unless it is the sections' own positions.
+refused unless it is the sections' own positions.
 
 
 `images` with several raw channels draws each in its own colour with automatic
@@ -237,7 +236,7 @@ optionally with a side, and uses the saved picture's placement, deformation
 and display settings; the region must occur in that plane. `zoom` on a sheet
 takes the box on the tile holding most of it and zooms that tile's own
 picture (the reply's `sheet` and `box`, the box in that picture's pixels);
-`region` is refused on a sheet, and a box over no tile is `BAD_ARGUMENT`.
+`region` is refused on a sheet, and a box over no tile is refused.
 
 ### `make_image`
 
@@ -255,7 +254,7 @@ process on the machine shares. The
 images are made beside the agent's other calls and saved together, one
 write; a section whose source images (the made images `weights` names) were
 remade meanwhile is left out and listed under `stale`, and the call is
-refused with `STALE_INPUT` when no section is left.
+refused when no section is left.
 
 `preprocessed` is the made image LangSlice writes for every section when the
 job is created, and the image every fit and `look` read by
@@ -267,7 +266,7 @@ asks for.
 | `name` | (required) | The image's name; not a raw channel's. An existing name is replaced. |
 | `sections` | every section | Sections to make it for. |
 | `weights` | each raw channel by how much tissue it lights | The images to blend and their weights, by name: `{"dapi": 1, "gfp": 0.3}`. |
-| `cells` | none | The job's cell channels ([cell maps](settings.md#cell-maps)) to make the image from instead, and their weights: `{"nuclei": 1, "TH": 2}`. Takes no `weights` and no `n4`; a channel with no file for a named section refuses the call (`IO_ERROR`): name the sections that have one. |
+| `cells` | none | The job's cell channels ([cell maps](settings.md#cell-maps)) to make the image from instead, and their weights: `{"nuclei": 1, "TH": 2}`. Takes no `weights` and no `n4`; a channel with no file for a named section refuses the call: name the sections that have one. |
 | `cell_kernel_um` | 60 | With `cells`: the Gaussian's standard deviation around each cell, 2 to 1000 um. 60 is STalign's own (its `rasterize` at its defaults: 2 x `blur` 1 x `dx` 30 um), so the default image is the one STalign fits. |
 | `clahe_clip` | 4; none with `cells` | Local contrast enhancement (CLAHE) clip limit, 0 (none) to 40. An image made from cells takes none by default: a density is smooth already, and CLAHE turns it into speckle. |
 | `clahe_tiles` | 8 | CLAHE tiles per side, 1 to 32. |
@@ -299,8 +298,7 @@ and read back from its file. `weights` empty is every raw channel by its
 tissue coverage; an image cannot be its own source, and a raw channel's name
 cannot be made. Naming `sections` remakes the image for them alone under the
 same name. One write per call. Through the library
-`view` returns every section. Refusals: `BAD_ARGUMENT`, `NOT_FOUND`,
-`IO_ERROR`.
+`view` returns every section.
 
 A script adds an image it computed with
 `job.add_image(id, name, array, note="")`
@@ -314,7 +312,7 @@ Every fit reply's `inputs.section_image` is `{name, kind, file, digest}` (for
 a raw channel, the section's image file and no digest); a fit's
 picture is drawn on that image. A fit's
 cache key holds the image's digest, so an image made again while a fit
-computes makes that section `STALE_INPUT`. `status` lists the raw channels
+computes makes that section stale. `status` lists the raw channels
 and the made images (`section_images`: each name with its recipe, a script's
 note or the opening image's recipe, `varies` with the sections that differ,
 and `only` / `except` where it exists on some sections). No image changes
@@ -454,7 +452,7 @@ registration was fitted on a channel's cells (with `circular_note`), and
 `cells_skipped` each section and channel whose cell file could not be read,
 or whose `cells_ccf.csv` could not be written, with the reason. The reply
 also gives `written`, `skipped` (each with its reason), `files` and
-`seconds`; with every section named skipped it is refused `PRECONDITION`.
+`seconds`; with every section named skipped it is refused.
 The layers scripts left are copied to `exports/layers/`. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
@@ -495,7 +493,7 @@ of the whole image, panel offsets included. On a zoom, x,y are the numbers its
 grid prints, so a number read off any grid works whether the call names the
 zoom or the whole picture; a point the zoom does not show is refused with the
 range it covers. An atlas endpoint outside the atlas is refused before
-anything is written (`BAD_ARGUMENT`), naming the pair and giving
+anything is written, naming the pair and giving
 the nearest point 1.5 atlas pixels inside the outline. A generic atlas
 picture drawn by `positions_mm` has no section and cannot supply endpoints.
 When MCP shrinks pictures to fit its reply budget, the delivered sizes get new
@@ -517,7 +515,7 @@ endpoint names the pair (its index and id), the endpoint, the picture and the
 x,y, and says what to do: a point outside the image content gives the
 picture's content box, a picture without geometry for the section or drawn at
 an earlier atlas plane says which picture to draw again, and
-`BAD_ARGUMENT` says to resend with `view=false` or in calls of
+the refusal says to resend with `view=false` or in calls of
 four.
 
 The `view` crop carries the atlas region borders as `look` draws them. A zoom

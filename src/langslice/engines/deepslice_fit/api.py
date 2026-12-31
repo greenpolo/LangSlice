@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines.candidates import sections_of
 from langslice.engines.deepslice_fit import engine
 from langslice.engines.deepslice_fit.engine import Anchored
@@ -134,7 +134,6 @@ def _registrations(
             None,
             None,
             RefusedError(
-                RefusalCode.FIT_FAILED,
                 f"DeepSlice placed {answer.id} nowhere: "
                 f"{refused.get(answer.id) or 'not placed by the registration reader'}",
             ),
@@ -150,7 +149,6 @@ def _check_atlas(reach: Reach) -> None:
     atlas, plane = reach.run.spec.atlas, str(reach.run.spec.plane)
     if plane != PLANE or not any(fnmatch.fnmatchcase(atlas, name) for name in ATLASES):
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             f"DeepSlice knows the Allen mouse atlas ({', '.join(ATLASES)}) cut {PLANE}ly; "
             f"this job is {atlas}, {plane or 'no plane'}",
         )
@@ -162,15 +160,14 @@ def _run_and_order(
     """Return the section ids run and the cutting order as ids."""
     run = [reach.section(name).id for name in sections]
     if len(set(run)) != len(run):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "a section is named twice in sections")
+        raise RefusedError("a section is named twice in sections")
     ordered = [reach.section(name).id for name in order]
     if ordered and (len(set(ordered)) != len(ordered) or set(ordered) != set(run)):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "order must list every section run exactly once, anterior to posterior",
         )
     if ordered and len(run) < 2:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "order needs at least two sections")
+        raise RefusedError("order needs at least two sections")
     return run, ordered
 
 
@@ -182,12 +179,9 @@ def _bad_sections(reach: Reach, run: list[str], names: list[str] | None) -> list
         bad = [reach.section(name).id for name in names]
         outside = [section for section in bad if section not in run]
         if outside:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"bad_sections names sections that are not run: {outside}"
-            )
+            raise RefusedError(f"bad_sections names sections that are not run: {outside}")
     if len(set(bad)) >= len(run):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "every section is a bad section; DeepSlice needs at least one section to vote",
         )
     return bad

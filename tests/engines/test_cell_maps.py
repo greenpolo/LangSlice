@@ -14,7 +14,6 @@ from PIL import Image
 
 import langslice
 from langslice.core.geometry.image import Image as GridImage
-from langslice.core.refusal import RefusalCode
 from langslice.core.sections.cells import (
     cell_channels,
     cell_density,
@@ -213,11 +212,11 @@ def test_make_image_draws_cell_maps_as_a_named_image(images: Path) -> None:
         assert looked["status"] == "ok", looked
         mixed = job.make_image(name="mixed", weights={"density": 1, "gray": 1}, view=False)
         assert mixed["status"] == "ok", mixed
-        with refused(RefusalCode.IO_ERROR, "no cell channel 'TH'"):
+        with refused("no cell channel 'TH'"):
             job.make_image(name="bad", cells={"TH": 1}, view=False)
-        with refused(RefusalCode.BAD_ARGUMENT, "no image weights"):
+        with refused("no image weights"):
             job.make_image(name="bad", cells={"nuclei": 1}, weights={"gray": 1}, view=False)
-        with refused(RefusalCode.BAD_ARGUMENT, "cell_kernel_um"):
+        with refused("cell_kernel_um"):
             job.make_image(name="bad", cell_kernel_um=5000.0, cells={"nuclei": 1}, view=False)
     assert "density" not in json.dumps(before["result"] if "result" in before else before)
 

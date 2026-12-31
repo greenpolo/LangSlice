@@ -33,8 +33,8 @@ places = st.floats(min_value=0.02, max_value=0.23).map(lambda value: round(value
 
 
 def outcome(result: Any) -> str:
-    """``ok``, or the refusal code of a write's first refused row."""
-    return next((str(row["error"]) for row in result.rows if "error" in row), OK)
+    """``ok``, or the refusal message of a write's first refused row."""
+    return next((str(row["message"]) for row in result.rows if row["status"] != OK), OK)
 
 
 def turned(job: Any, section: str, turn: dict[str, Any]) -> Any:

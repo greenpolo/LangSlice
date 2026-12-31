@@ -7,7 +7,7 @@ from typing import Any, cast
 
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.landmarks import pair_picture
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.landmarks import MAX_PAIR_PICTURES
 from langslice.job.landmarks import set_landmarks as edited_landmarks
 from langslice.job.looking.look import Looked, save_pictures
@@ -52,7 +52,6 @@ def set_landmarks(
     job, workspace = run.job, run.workspace
     if run.shows(view) and len(pairs) > MAX_PAIR_PICTURES:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"You sent {len(pairs)} pairs with view true, and a call draws one "
             "picture per pair for at most four. Nothing was written. Send "
             f"the same {len(pairs)} pairs again with view false (no pair "

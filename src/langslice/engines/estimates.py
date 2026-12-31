@@ -28,7 +28,7 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.runtime import executor
 from langslice.runtime.files import replace_file
 from langslice.runtime.machine import GIB, free_memory_gib
@@ -574,7 +574,6 @@ def checked(estimate: FitEstimate) -> None:
     go_ahead = "or run the call inside `with langslice.engines.allow_long_fits():` to go ahead"
     if estimate.call_s > RULES.longest_s:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"{estimate.words()}. That is more than {duration(RULES.longest_s)}: fit fewer "
             "sections or candidates, or fewer iterations, or a faster method, " + go_ahead,
             status="refused",
@@ -583,7 +582,6 @@ def checked(estimate: FitEstimate) -> None:
     free = estimate.free_ram_gib
     if free is not None and estimate.ram_gib is not None and estimate.ram_gib > free:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"{estimate.words()}. One fit needs more RAM than the computer has free: fit a "
             "smaller fixed image or a lighter method, " + go_ahead,
             status="refused",

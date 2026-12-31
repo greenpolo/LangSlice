@@ -20,7 +20,7 @@ from langslice import engines
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines import estimates
 from langslice.runtime import executor
 from tests.slab_job import POSITIONS, slab_job
@@ -112,7 +112,6 @@ def test_a_call_estimated_past_the_limit_is_refused_before_any_fit_runs(
         sections = [job.section(name) for name in SECTIONS]
         with pytest.raises(RefusedError) as refused:
             engines.register(sections, method, at_once=1)
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
         assert "allow_long_fits" in str(refused.value)
         assert all(run < sum(method.iterations) for run in method.runs)
         with engines.allow_long_fits():

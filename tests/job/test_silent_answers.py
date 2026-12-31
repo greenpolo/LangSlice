@@ -13,7 +13,7 @@ import torch
 
 from langslice import AtlasMask
 from langslice.core.atlas.planes import SlicePlane
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines import stackfit
 from langslice.engines.stackfit.search import SEARCH
 from langslice.job.section import Section
@@ -70,9 +70,8 @@ def test_the_callers_tissue_is_read_at_every_resolution() -> None:
             sections, um_per_px=50.0, tissue=[given[section.id] for section in sections]
         )
         assert torch.equal(listed.tissue, fine.tissue)
-        with pytest.raises(RefusedError) as one_array:
+        with pytest.raises(RefusedError, match="got ndarray"):
             stackfit.StackImages.read(sections, um_per_px=50.0, tissue=quadrant(sections[0]))
-        assert one_array.value.code == RefusalCode.BAD_ARGUMENT
 
 
 @pytest.mark.slow
@@ -177,23 +176,20 @@ def test_an_atlas_mask_is_read_at_the_candidate_plane() -> None:
         )
         painted = AtlasMask.from_brush(section, [[5, 5]], radius_um=200.0)
         elsewhere = elastix(section, at=SlicePlane(0.2), moving_mask=~painted)
-        assert not elsewhere and elsewhere.failed[0].refusal.code == RefusalCode.PRECONDITION
+        assert not elsewhere and elsewhere.failed
         regions = ~AtlasMask.from_regions(job.atlas.regions("STR"))
         assert elastix(section, at=SlicePlane(0.2), moving_mask=regions)
-        with pytest.raises(RefusedError) as other_section:
+        with pytest.raises(RefusedError, match="not s1.png's"):
             painted.on(job.section("s1.png"))
-        assert other_section.value.code == RefusalCode.PRECONDITION
-        with pytest.raises(RefusedError) as other_plane:
+        with pytest.raises(RefusedError, match="not on the candidate plane"):
             painted.on(section, far)
-        assert other_plane.value.code == RefusalCode.PRECONDITION
 
 
 def test_masks_painted_on_two_sections_do_not_combine() -> None:
     with slab_job(positions=POSITIONS) as job:
         first = AtlasMask.from_brush(job.section(SECTION), [[5, 5]], radius_um=200.0)
         second = AtlasMask.from_brush(job.section("s1.png"), [[5, 5]], radius_um=200.0)
-        with pytest.raises(RefusedError) as joined:
+        with pytest.raises(RefusedError, match="do not combine"):
             first | second
-        assert joined.value.code == RefusalCode.BAD_ARGUMENT
         regions = AtlasMask.from_regions(job.atlas.regions("STR"))
         assert (first | regions).section_id == SECTION

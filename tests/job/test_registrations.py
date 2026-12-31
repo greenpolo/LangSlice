@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.pictures import NOT_WRITTEN
 from langslice.job.registration import Failed, Registrations
 from tests.refusals import refused
@@ -72,10 +72,10 @@ def test_a_registration_whose_section_changed_is_that_rows_refusal() -> None:
         assert moved.written == [SECOND], moved
         result = job.write([early, other])
         stale, landed = result.rows
-        assert stale["id"] == SECOND and stale["error"] == RefusalCode.STALE_INPUT
+        assert stale["id"] == SECOND and "changed while the fit ran" in stale["message"]
         assert landed["status"] == "ok" and result.written == [THIRD]
         assert job.section(SECOND).position_mm == 0.16
-        assert result.refusal(SECOND).code == RefusalCode.STALE_INPUT
+        assert "changed while the fit ran" in result.refusal(SECOND).message
 
 
 def test_deformations_written_together_each_land_or_say_why_not() -> None:
@@ -89,7 +89,7 @@ def test_deformations_written_together_each_land_or_say_why_not() -> None:
         assert job.write([turned]).ok
         result = job.write([bent[FIRST], bent[SECOND], bent[THIRD]])
         assert [row["id"] for row in result.rows] == [FIRST, SECOND, THIRD]
-        assert result.refusal(SECOND).code == RefusalCode.STALE_INPUT
+        assert "changed while the fit ran" in result.refusal(SECOND).message
         assert result.written == [FIRST, THIRD] and not job.section(SECOND).deformation
         for name in (FIRST, THIRD):
             assert np.allclose(job.section(name).native_xy(), bent[name].map, atol=0.05)
@@ -109,7 +109,7 @@ def test_a_candidate_plane_is_written_with_its_registration() -> None:
         now = job.section(FIRST)
         assert now.position_mm == pytest.approx(0.17) and now.angles == (4.0, 0.0)
         assert job.section(SECOND).angles == section.angles
-        with refused(RefusalCode.BAD_ARGUMENT, match="s0.png's"):
+        with refused(match="s0.png's"):
             job.section(SECOND).overlay(there)
 
 
@@ -132,7 +132,7 @@ def test_the_stacks_angles_are_written_with_some_or_all_positions() -> None:
 
 def test_a_batch_whose_fits_failed_writes_a_row_for_each_section_left_without_one() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
-        failed = RefusedError(RefusalCode.FIT_FAILED, "the fit diverged")
+        failed = RefusedError("the fit diverged")
         batch = Registrations(
             [job.section(FIRST).placed_at(0.17)],
             [
@@ -147,7 +147,7 @@ def test_a_batch_whose_fits_failed_writes_a_row_for_each_section_left_without_on
             (FIRST, "ok"),
             (SECOND, "error"),
         ]
-        assert result.refusal(SECOND).code == RefusalCode.FIT_FAILED
+        assert result.refusal(SECOND).message == "the fit diverged"
         nothing = job.write(Registrations([], [Failed(THIRD, None, None, failed)]))
         assert not nothing.ok and nothing.written == []
 
@@ -155,9 +155,9 @@ def test_a_batch_whose_fits_failed_writes_a_row_for_each_section_left_without_on
 def test_a_write_of_something_that_is_not_a_registration_is_refused_whole() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         with counted_saves() as saves:
-            with refused(RefusalCode.BAD_ARGUMENT, match="entry 1 is a ndarray"):
+            with refused(match="entry 1 is a ndarray"):
                 job.write([job.section(FIRST).placed_at(0.17), np.eye(3)])
-            with refused(RefusalCode.BAD_ARGUMENT, match="entry 0 is a dict"):
+            with refused(match="entry 0 is a dict"):
                 job.write([{"id": FIRST, "position_mm": 0.17}])
         assert saves == [] and job.section(FIRST).position_mm != 0.17
 
@@ -165,11 +165,11 @@ def test_a_write_of_something_that_is_not_a_registration_is_refused_whole() -> N
 def test_a_registration_of_ones_own_refuses_what_it_cannot_hold() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(FIRST)
-        with refused(RefusalCode.BAD_ARGUMENT, match="matrix"):
+        with refused(match="matrix"):
             section.transform_from()
         place_affine(job, [FIRST])
         frame = job.section(FIRST)
-        with refused(RefusalCode.BAD_ARGUMENT, match="make it at a candidate plane"):
+        with refused(match="make it at a candidate plane"):
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
 
 
@@ -178,7 +178,7 @@ def test_a_saved_deformation_loads_and_writes_as_it_was(tmp_path: Path) -> None:
         place_affine(job, [FIRST])
         section = job.section(FIRST)
         bent = section.deformation_from(section.native_xy() + 0.5, note="kept")
-        failed = Failed(SECOND, 0.3, None, RefusedError(RefusalCode.FIT_FAILED, "it diverged"))
+        failed = Failed(SECOND, 0.3, None, RefusedError("it diverged"))
         found = Registrations([bent, section.placed_at(0.12)], [failed])
         saved = found.save(tmp_path / "bent.npz")
         loaded = Registrations.load(saved, job)
@@ -188,15 +188,13 @@ def test_a_saved_deformation_loads_and_writes_as_it_was(tmp_path: Path) -> None:
         assert back.summary["displacement_mm"] == pytest.approx(
             bent.summary["displacement_mm"], abs=1e-4
         )
-        assert [(f.section, f.refusal.code) for f in loaded.failed] == [
-            (SECOND, RefusalCode.FIT_FAILED)
-        ]
+        assert [f.section for f in loaded.failed] == [SECOND]
         assert loaded.failed[0].refusal.message == "it diverged"
         assert job.write([back]).ok
         assert np.allclose(job.section(FIRST).native_xy(), bent.map, atol=0.05)
         cut = tmp_path / "cut.npz"
         cut.write_bytes(saved.read_bytes()[:64])
-        with refused(RefusalCode.BAD_ARGUMENT, match="not saved registrations"):
+        with refused(match="not saved registrations"):
             Registrations.load(cut, job)
 
 
@@ -230,7 +228,7 @@ def test_fits_run_together_keep_their_order() -> None:
             with lock:
                 running[0] -= 1
             if section.id == SECOND:
-                raise RefusedError(RefusalCode.BAD_ARGUMENT, "this one fails")
+                raise RefusedError("this one fails")
             return section.placed_at(0.1)
 
         together = fit_each(sections, fit, at_once=4)

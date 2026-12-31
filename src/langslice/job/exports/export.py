@@ -5,9 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.exports import public_files
-from langslice.job.exports.exporter import Progress, Written, placed, quiet
+from langslice.job.exports.exporter import NothingPlaced, Progress, Written, placed, quiet
 from langslice.job.exports.formats import LISTED_IN_REGISTRATION, STACK_FORMATS, exporter
 from langslice.job.refusal import named_section, named_sections
 from langslice.job.run import as_list
@@ -37,7 +36,7 @@ def export(
     *progress* is called ``(done, total)`` as a format that writes its sections one by one
     goes.
 
-    ``BAD_ARGUMENT`` for an unknown name or option, ``NOT_FOUND`` for a section name that is
+    Refused for an unknown name or option, refused for a section name that is
     no section's, and the format's refusals. A format ``registration.json`` lists
     (:data:`~langslice.job.exports.formats.LISTED_IN_REGISTRATION`) writes it again, whose
     files are among the ones answered.
@@ -55,9 +54,8 @@ def export_stack(job: Job, workspace: Workspace) -> list[Written]:
     for name in STACK_FORMATS:
         try:
             written.append(write_format(name, job, workspace))
-        except RefusedError as refusal:
-            if refusal.code != RefusalCode.PRECONDITION:
-                raise
+        except NothingPlaced:
+            continue
     return written
 
 
@@ -66,7 +64,7 @@ def section_maps(
 ) -> SectionMaps:
     """One section's maps in memory, from the stack as it stands.
 
-    ``NOT_FOUND`` for a name that is no section's.
+    Refused for a name that is no section's.
     """
     stack = placed(job, workspace)
     record = named_section(stack.state, section)

@@ -13,7 +13,7 @@ from langslice.core.pictures import sheet as sheets
 from langslice.core.pictures import zoom as zooms
 from langslice.core.pictures.frame import frames_of
 from langslice.core.pictures.grid import source_frame
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.looking.look import save_pictures
 from langslice.job.picture import saved_image
 from langslice.job.views import PictureRecord
@@ -42,27 +42,21 @@ def _target(job: Job, picture: int | None) -> PictureRecord:
     if picture is None:
         found = job.views.latest(exclude_tool=ZOOM_TOOL)
         if found is None:
-            raise RefusedError(
-                RefusalCode.NOT_FOUND, message="No picture has been shown yet; look first."
-            )
+            raise RefusedError(message="No picture has been shown yet; look first.")
         return found
     try:
         number = int(picture)
     except (TypeError, ValueError):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, message="picture is a picture number."
-        ) from None
+        raise RefusedError(message="picture is a picture number.") from None
     found = job.views.lookup(number)
     if found is None:
         if not job.persist:
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 picture=number,
                 message=f"Picture {number} is not saved: this job keeps no pictures "
                 "beyond this process; draw it again with look and zoom in the same process.",
             )
         raise RefusedError(
-            RefusalCode.NOT_FOUND,
             picture=number,
             message=f"There is no picture {number}; use a number a reply gave.",
         )
@@ -108,15 +102,14 @@ def zoom_picture(
     detail, saved as a picture of its own (tool ``zoom``).
 
     *region* replaces *box* with one atlas region on an overlay: its whole bounds with a small
-    margin and only that region's border. Other modes are ``BAD_ARGUMENT``, absent anatomy
-    ``NOT_FOUND``. *picture* defaults to the newest picture that is not itself a zoom. The box
+    margin and only that region's border. Other modes and absent anatomy are refused. *picture*
+    defaults to the newest picture that is not itself a zoom. The box
     is redrawn from the picture's recipe, from the stack as it was then (``stale`` when it has
     changed since). A box on a zoom is read in the numbers its grid prints (the whole picture's
     pixels). A picture that cannot be redrawn (no recipe, or its sections are gone) is cropped
     from its saved image and enlarged (``redrawn`` False); a crop's recipe names its ``source``
-    picture, so a crop of a crop is cut from the original. Refused: ``NOT_FOUND``,
-    ``BAD_ARGUMENT``, ``PRECONDITION`` (nothing to redraw from and no saved image) and the other
-    look refusals.
+    picture, so a crop of a crop is cut from the original. Refused: no such picture, a bad box,
+    nothing to redraw from and no saved image, and the other look refusals.
     """
     target = _target(job, picture)
     recipe = target.recipe
@@ -132,7 +125,6 @@ def zoom_picture(
         saved = saved_image(job, original) if original is not None else None
         if saved is None:
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 picture=target.seq,
                 message=(
                     f"Picture {target.seq} was cropped from picture {source_number or '?'}, "
@@ -143,7 +135,6 @@ def zoom_picture(
         saved = saved_image(job, target)
         if saved is None and renderer != looks.RENDERER:
             raise RefusedError(
-                RefusalCode.PRECONDITION,
                 picture=target.seq,
                 message=f"Picture {target.seq} is not saved and cannot be redrawn; "
                 "draw it again with look.",
@@ -167,14 +158,14 @@ def zoom_picture(
             region=region,
         )
     except RefusedError as refusal:
-        if frame is None or region or refusal.code != RefusalCode.BAD_ARGUMENT:
+        if frame is None or region or not isinstance(refusal, zooms.BadBox):
             raise
         text = (
-            f"{refusal.code}: the box {[float(v) for v in box]} is outside this zoom or "
+            f"the box {[float(v) for v in box]} is outside this zoom or "
             f"too thin; picture {target.seq} covers {_covers_words(frame.covers())} "
             "(the grid's numbers)."
         )
-        raise RefusedError(refusal.code, message=text) from refusal
+        raise RefusedError(text) from refusal
     if not made.redrawn and made.recipe is not None:
         made.recipe["source"] = source_number
     entries = save_pictures(
@@ -214,7 +205,6 @@ def _zoom_sheet(
     listed = ", ".join(str(n) for n in numbers)
     if region:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             picture=target.seq,
             message=(
                 f"Picture {target.seq} is a sheet; a region is found on one of its tiles' "
@@ -224,19 +214,15 @@ def _zoom_sheet(
     try:
         asked = [float(v) for v in box]
     except (TypeError, ValueError):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, message="box is [x0, y0, x1, y1] in pixels."
-        ) from None
+        raise RefusedError(message="box is [x0, y0, x1, y1] in pixels.") from None
     if len(asked) != 4 or asked[2] <= asked[0] or asked[3] <= asked[1]:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"Picture {target.seq} is a sheet: give a box "
             "[x0, y0, x1, y1] in its pixels over one tile.",
         )
     held = sheets.tile_under(recipe, asked)
     if held is None:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message=f"The box {asked} covers no tile of sheet "
             f"{target.seq}; its tiles are pictures {listed}, each at its box: "
             + "; ".join(f"{t['picture']} at {t['box']}" for t in recipe.get("tiles") or [])

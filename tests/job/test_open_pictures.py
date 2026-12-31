@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
@@ -41,9 +41,8 @@ def test_an_overlay_takes_looks_options_names_regions_and_draws_the_section_unwa
         assert 0 < changed_pixels(only) < changed_pixels(unwarped)
         striatum = section.overlay(resolution=300, space="section", regions=["STR"])
         assert not np.array_equal(np.asarray(only.image), np.asarray(striatum.image))
-        with pytest.raises(RefusedError) as wrong:
+        with pytest.raises(RefusedError, match="not colour"):
             section.overlay(colour="red")
-        assert wrong.value.code == RefusalCode.BAD_ARGUMENT
         tiles = [plain, faint, named, unwarped] * 5
         sheet = job.pictures.sheet(tiles, columns=10)
         tile_aspect = plain.image.width / plain.image.height

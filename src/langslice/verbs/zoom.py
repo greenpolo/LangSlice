@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.looking.look import requested_edge
 from langslice.job.looking.zoom import zoom_picture
 from langslice.job.run import Run, as_list
@@ -39,7 +39,7 @@ def zoom(
     try:
         number = int(picture or 0) or None
     except (TypeError, ValueError):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "picture is a picture number.") from None
+        raise RefusedError("picture is a picture number.") from None
     edge, note = requested_edge(run, resolution)
     done = zoom_picture(
         run.job, run.workspace, as_list(box), picture=number, region=region, size=edge

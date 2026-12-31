@@ -10,7 +10,7 @@ import numpy as np
 
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform, Transform, resample
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import SlicePlane
@@ -29,7 +29,7 @@ def picked(value: Any, section: Section, plane: SlicePlane) -> Any:
 def fixed_image_from(value: Any, section: Section) -> Image:
     """*value* as a fixed image of *section*, in its millimetres: an ``Image`` as it is, a section
     image's name, a list of names stacked as channels, or an array on the fixed image grid
-    (``BAD_ARGUMENT`` for another shape)."""
+    (refused for another shape)."""
     if isinstance(value, Image):
         return value
     if isinstance(value, str):
@@ -43,7 +43,6 @@ def fixed_image_from(value: Any, section: Section) -> Image:
     width, height = section.fixed_size
     if array.shape[:2] != (height, width):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"a fixed array is on the fixed image grid, ({height}, {width}); got {array.shape}",
         )
     return Image.from_spacing(array, (step, step))
@@ -67,7 +66,6 @@ def moving_image_from(value: Any, section: Section, plane: SlicePlane) -> Image:
     grid = atlas.reslice(plane, "annotation")
     if array.ndim not in (2, 3) or array.shape[:2] != grid.shape[:2]:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"a moving array is a volume on the atlas grid {atlas.shape} or an image on the "
             f"plane's native pixels {grid.shape[:2]}; got {array.shape}",
         )

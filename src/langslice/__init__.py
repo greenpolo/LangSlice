@@ -31,7 +31,7 @@ Where everything is:
   ``langslice.Layer``, ``langslice.SectionMask`` ...), the helpers a script
   takes from the library (``langslice.gpu_turn``, ``langslice.map_folds``,
   ``langslice.retried_on_oom`` ...) and the refusal a call raises
-  (``langslice.RefusedError``, ``langslice.RefusalCode``).
+  (``langslice.RefusedError``).
 - The job folder's ``AGENTS.md``: its files (``stack.json`` and each
   section's ``section.json`` are the truth, the rest is derived) and its coordinates.
 
@@ -108,7 +108,6 @@ LIBRARY: dict[str, str] = {
     "MaskMovingImage": "langslice.engines.stain",
     "Picture": "langslice.job.picture",
     "Registration": "langslice.job.registration",
-    "RefusalCode": "langslice.core.refusal",
     "RefusedError": "langslice.core.refusal",
     "RegionCoverage": "langslice.job.masks",
     "RegionSet": "langslice.core.atlas.regions",

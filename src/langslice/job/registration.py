@@ -19,7 +19,7 @@ import numpy as np
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.jsonable import to_jsonable
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.affine import (
     Calibration,
     PhysicalAffine,
@@ -82,7 +82,7 @@ class Registration:
         The section's filename.
     digest
         The section's digest as the fit read it (``section.digest``; the section when the
-        registration was made by default). A write refuses the registration (``STALE_INPUT``)
+        registration was made by default). A write refuses the registration
         once the section has changed since.
     position_mm
         The position it moves the section to, atlas millimetres along the slicing axis; None
@@ -123,7 +123,7 @@ class Registration:
     @property
     def warp(self) -> MappedWarp | None:
         """The displacement field as the record LangSlice stores, built the first time it is
-        asked for (a picture or a write asks); None without one. ``STALE_INPUT`` when the
+        asked for (a picture or a write asks); None without one. Refused when the
         section's placement, or the deformation it was made on, changed since.
         """
         if self.full_map is None:
@@ -178,7 +178,6 @@ class Registration:
         """
         if self.full_map is not None:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "a displacement field holds on the plane it was made on: make it at a candidate "
                 "plane with section.deformation_from(..., position_mm=, angles=)",
             )
@@ -250,8 +249,8 @@ def _affine_grid(matrix: np.ndarray, width: int, height: int) -> np.ndarray:
 
 
 def _built_warp(registration: Registration, given: FullMap) -> MappedWarp:
-    """*given* as the record LangSlice stores, on the section as it stands now; ``STALE_INPUT``
-    when that is not the placement (or the deformation) it was made on, ``FIT_FAILED`` when the
+    """*given* as the record LangSlice stores, on the section as it stands now; refused
+    when that is not the placement (or the deformation) it was made on, refused when the
     record cannot be built."""
     from langslice.job.changing import warps
 
@@ -279,7 +278,6 @@ def _built_warp(registration: Registration, given: FullMap) -> MappedWarp:
         raise
     except ENGINE_FAILURES as exc:
         raise RefusedError(
-            RefusalCode.FIT_FAILED,
             f"{registration.id}: the displacement field could not be stored "
             f"({type(exc).__name__}: {exc})",
         ) from exc
@@ -341,7 +339,7 @@ def position_registration(reach: Reach, record: SectionRecord, position_mm: floa
     """*record* placed at *position_mm*, as a registration."""
     value = float(position_mm)
     if not np.isfinite(value):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "position_mm must be finite")
+        raise RefusedError("position_mm must be finite")
     return Registration(
         id=record.id, digest=digest_now(reach, record), _at=reach, position_mm=value
     )
@@ -375,7 +373,7 @@ def matrix_registration(
 ) -> Registration:
     """The 2x3 map *matrix* (fixed image grid to native atlas pixels) as the transform LangSlice
     stores: a refinement of the section's current placement, held at the candidate plane when
-    *position_mm* and/or *angles* are given; ``BAD_ARGUMENT`` for a degenerate map.
+    *position_mm* and/or *angles* are given; refused for a degenerate map.
     """
     from langslice.core.geometry.affine import pixel_center_map
     from langslice.core.geometry.linear_placement import params_after_grid_step
@@ -385,7 +383,6 @@ def matrix_registration(
     if given.shape == (3, 3):
         if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "3x3 matrix must be affine with bottom row [0, 0, 1]",
             )
         m = given
@@ -393,11 +390,10 @@ def matrix_registration(
         m = np.vstack([given.reshape(2, 3), [0.0, 0.0, 1.0]])
     else:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "matrix is the 2x3 or 3x3 map from fixed image grid pixels to native atlas pixels",
         )
     if not is_invertible(m):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
+        raise RefusedError("the map is degenerate or not finite")
     step = frame.placement.plane_to_pixels(frame.spacing_mm) @ m
     params = params_after_grid_step(
         IDENTITY_PARAMS,
@@ -434,9 +430,7 @@ def params_registration(
 
     values = [float(v) for v in params]
     if len(values) != 6 or not np.isfinite(values).all():
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, "a transform is six finite numbers [a, b, tx, c, d, ty]"
-        )
+        raise RefusedError("a transform is six finite numbers [a, b, tx, c, d, ty]")
     workspace, state = reach.run.workspace, reach.run.state
     rendered = render_slice(workspace, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, source = calibrate(state, workspace, record, rendered)
@@ -451,7 +445,7 @@ def params_registration(
             record.yaw_deg,
         )
     except ValueError as exc:
-        raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+        raise RefusedError(f"{record.id}: {exc}") from exc
     in_section = denormalized_affine(values, rendered.size)
     ox, oy = (float(v) for v in geometry.section_offset)
     shift = np.array([[1.0, 0.0, ox], [0.0, 1.0, oy], [0.0, 0.0, 1.0]])
@@ -525,13 +519,12 @@ def map_registration(
         plain_meta = to_jsonable(dict(meta or {}), strict=True)
         json.dumps(plain_meta)
     except (TypeError, ValueError) as exc:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"meta is JSON values: {exc}") from exc
+        raise RefusedError(f"meta is JSON values: {exc}") from exc
     if start not in tuple(record_store.FitStart):
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "start is 'linear' or 'current'.")
+        raise RefusedError("start is 'linear' or 'current'.")
     on_plane = position_mm is not None or angles is not None
     if on_plane and start != record_store.FitStart.LINEAR:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "a map on a candidate plane is built from the linear placement: start is 'linear'.",
         )
     state, held = reach.run.state, record
@@ -539,7 +532,6 @@ def map_registration(
         state, held = warps.trial_placement(state, record, position_mm, angles)
     if held.transform is None:
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             f"{record.id}: {reach.run.workspace.settings.missing_transform}",
         )
     size = linear_frame(reach, record, position_mm=position_mm, angles=angles).fixed_size
@@ -548,7 +540,6 @@ def map_registration(
         parent_key = record.deformation_key
         if parent_key is None:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"{record.id} holds no deformation to build on: start is 'linear'.",
             )
     array = warps.checked_map(record.id, native_xy, size)
@@ -619,7 +610,7 @@ class Registrations(list[Registration]):
     def save(self, path: str | os.PathLike[str]) -> Path:
         """Keep the registrations and the failures in the file *path* (a ``.npz``) for a later
         script (:meth:`load`): each with the digest of the section it was computed from, so a
-        write after loading still refuses one whose section changed since (``STALE_INPUT``). A
+        write after loading still refuses one whose section changed since. A
         transform is kept as its numbers; a displacement field as its residual over the linear
         placement it was made at, float16, with that placement. The file is written under
         another name and renamed into place, so a reader never opens half of one.
@@ -646,9 +637,9 @@ class Registrations(list[Registration]):
     def load(cls, path: str | os.PathLike[str], job: Any) -> Registrations:
         """The registrations :meth:`save` kept in *path*, bound to *job*
         (``langslice.open_job(...)``) again, ready to draw and to ``job.write``. A file saved
-        from another job is refused (``BAD_ARGUMENT``).
+        from another job is refused.
         """
-        not_saved = RefusedError(RefusalCode.BAD_ARGUMENT, f"{path} is not saved registrations")
+        not_saved = RefusedError(f"{path} is not saved registrations")
         try:
             with np.load(Path(path), allow_pickle=False) as held:
                 header = json.loads(str(held["header"]))
@@ -661,7 +652,6 @@ class Registrations(list[Registration]):
         here = str(Path(job.folder).resolve())
         if saved_from is not None and saved_from != here:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"{path} holds registrations of the job in {saved_from}, not of {here}",
             )
         made = [_read_back(item, arrays, job.section(item["id"]).reach) for item in header["items"]]
@@ -752,7 +742,6 @@ def _failure_kept(failure: Failed) -> dict[str, Any]:
         "section": failure.section,
         "position_mm": failure.position_mm,
         "angles": None if failure.angles is None else list(failure.angles),
-        "code": refusal.code,
         "status": refusal.status,
         "facts": to_jsonable(refusal.facts),
     }
@@ -760,8 +749,7 @@ def _failure_kept(failure: Failed) -> dict[str, Any]:
 
 def _failure_read(item: dict[str, Any]) -> Failed:
     angles = item["angles"]
-    code = str(item["code"])
-    refusal = RefusedError(code, status=item["status"], **dict(item["facts"]))
+    refusal = RefusedError(status=item["status"], **dict(item["facts"]))
     return Failed(
         str(item["section"]),
         item["position_mm"],

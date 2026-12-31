@@ -12,7 +12,7 @@ from langslice.core.atlas.ontology import NO_COLOUR, Ontology, ontology_of
 from langslice.core.atlas.planes import HEMISPHERES, LEFT, AtlasPlanes
 from langslice.core.atlas.search import suggest_structures
 from langslice.core.atlas.tree import structure_table, with_descendants
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.space import atlas_space_context
 
 SHOWN_LEFT_RIGHT: tuple[str, str] = ("shown_left", "shown_right")
@@ -68,19 +68,18 @@ def plane_sides(
     *native_to_display* is the placement's linear part (2x2, or the 3x3/2x3
     matrix; only the first two columns of the first two rows are read) mapping
     native plane pixels to the displayed section frame; *shown* asks for the
-    picture's halves too, which need it. ``PRECONDITION`` for a sagittal plane,
+    picture's halves too, which need it. Refused for a sagittal plane,
     a plane too small to have sides, and, for the picture's halves, a
     degenerate placement, a plane that does not cross the midline and a midline
     at 45 degrees.
     """
     if planes.plane == UNSIDED_PLANE:
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             "A sagittal section lies within one hemisphere, so a "
             "region cannot be limited to one side.",
         )
     if min(planes.grid_shape) < 2:
-        raise RefusedError(RefusalCode.PRECONDITION, "The atlas plane is too small to have sides.")
+        raise RefusedError("The atlas plane is too small to have sides.")
     left = planes.left_hemisphere()
     if not shown:
         return PlaneSides(left=left)
@@ -91,15 +90,12 @@ def plane_sides(
     high = left if planes.left_is_high_index else ~left
     linear = np.asarray(native_to_display, dtype=np.float64)[:2, :2]
     if not np.isfinite(linear).all() or abs(np.linalg.det(linear)) < 1e-12:
-        raise RefusedError(
-            RefusalCode.PRECONDITION, "The placement is degenerate, so it has no sides."
-        )
+        raise RefusedError("The placement is degenerate, so it has no sides.")
     drawn = np.linalg.inv(linear).T @ gradient
     if not np.isfinite(drawn).all() or np.hypot(*drawn) < 1e-9:
-        raise RefusedError(RefusalCode.PRECONDITION, "The atlas plane does not cross the midline.")
+        raise RefusedError("The atlas plane does not cross the midline.")
     if abs(abs(drawn[0]) - abs(drawn[1])) <= DIAGONAL_TOLERANCE * max(abs(drawn[0]), abs(drawn[1])):
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             "This placement turns the midline to 45 degrees, so the picture has "
             f"neither a left and right nor a top and bottom half: name a hemisphere "
             f"({HEMISPHERES[0]} or {HEMISPHERES[1]}).",
@@ -127,7 +123,7 @@ def restrict(mask: np.ndarray, side: str | None, sides: PlaneSides | None) -> np
     """*mask* limited to one side (unchanged for no side).
 
     *sides* is the plane's (:func:`sides_for`); a half the picture does not
-    have is refused (``PRECONDITION``) with the pair it has.
+    have is refused with the pair it has.
     """
     if side is None:
         return mask
@@ -141,7 +137,6 @@ def restrict(mask: np.ndarray, side: str | None, sides: PlaneSides | None) -> np
     if side not in names:
         runs = "vertically" if names == SHOWN_LEFT_RIGHT else "horizontally"
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             f"On this picture the midline runs {runs}, so its "
             f"halves are {names[0]!r} and {names[1]!r}, not {side!r}: name "
             f'one of those (e.g. "<acronym>:{names[0]}"), or a hemisphere '
@@ -204,7 +199,7 @@ class RegionSet:
         a side) resolved against *atlas*.
 
         ``ValueError`` for an unknown side, and :class:`RefusedError`
-        ``NOT_FOUND`` for unknown structures, listing the closest in this
+        refused for unknown structures, listing the closest in this
         atlas.
         """
         table = structure_table(atlas)
@@ -239,7 +234,6 @@ class RegionSet:
             if hints:
                 message += ". Closest structures: " + "; ".join(hints)
             raise RefusedError(
-                RefusalCode.NOT_FOUND,
                 message,
                 unknown=unknown,
                 suggestions=suggestions,
@@ -458,7 +452,7 @@ class RegionSet:
 
     def partition(self, partition: str) -> RegionSet:
         """The regions of a partition the atlas publishes (``"major_divisions"``
-        or ``"summary_structures"``) that lie within the members; ``NOT_FOUND``
+        or ``"summary_structures"``) that lie within the members; the refusal
         names the atlases that publish one when this atlas does not."""
         listed = self.ontology.partition(partition)
         inside = self.ids

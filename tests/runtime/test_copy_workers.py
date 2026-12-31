@@ -16,7 +16,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines.spomialign_fit.api import _check_matching as check_matching
 from langslice.runtime import executor
 from langslice.runtime.processes import LIBRARY_VARIABLE, build, child_environment
@@ -82,9 +82,8 @@ def test_a_copys_task_runs_the_copys_code_and_a_release_task_the_releases(
     assert word == "copy one"
     assert worker not in (os.getpid(), _service_pid(service))
     monkeypatch.delenv(LIBRARY_VARIABLE)
-    with pytest.raises(RefusedError) as raised:
+    with pytest.raises(RefusedError, match="got 'none'"):
         executor.run(check_matching, "none", None, 1)
-    assert raised.value.code == RefusalCode.BAD_ARGUMENT
     assert executor.run(os.getpid) == _service_pid(service)
     assert executor.run(os.getenv, LIBRARY_VARIABLE) is None
 

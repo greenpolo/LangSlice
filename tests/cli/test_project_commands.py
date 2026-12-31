@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import langslice
-from langslice.cli.job.envelope import Envelope
+from langslice.cli.job.envelope import EXIT_ARGUMENTS, Envelope
 from langslice.cli.project import call
 from langslice.job.project import nothing_registered, read_project
 from tests.allen_slab import AllenSlab
@@ -74,11 +74,10 @@ def test_refusals_say_what_to_do(tmp_path: Path) -> None:
     assert not missing["ok"] and "project" in missing["error"]["message"]
     call(folder, "new", [])
     unknown = call(folder, "assign", ["F9", "--agent", "agent-1"]).to_dict()
-    assert unknown["error"]["code"] == "NOT_FOUND"
-    per_brain = call(folder, "set", ["--stain", "DAPI"]).to_dict()
-    assert (
-        per_brain["error"]["code"] == "BAD_ARGUMENT" and "--brain" in per_brain["error"]["message"]
-    )
+    assert "F9" in unknown["error"]["message"]
+    per_brain = call(folder, "set", ["--stain", "DAPI"])
+    assert per_brain.error is not None and per_brain.exit == EXIT_ARGUMENTS
+    assert "--brain" in per_brain.error["message"]
 
 
 def test_a_slide_added_to_a_project_is_one_brain_of_its_scenes(tmp_path: Path) -> None:
