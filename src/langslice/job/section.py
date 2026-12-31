@@ -1153,8 +1153,7 @@ class Section:
         the section's as the registration read it (now by default). *taper* (a
         ``SectionMask`` of the section or fixed image grid weights, ``SectionMask.taper``) weighs
         the deformation the method added over its initial transform: 1 keeps it, 0 keeps
-        the transform before it (an affine ``LDDMMRegistration(refit_affine=True)`` refitted
-        stays; ``BAD_ARGUMENT`` for an affine result).
+        the transform before it (``BAD_ARGUMENT`` for an affine result).
         """
         from langslice.core.geometry.registration import RegistrationResult, collapsed
         from langslice.job.registration import map_registration, matrix_registration

@@ -71,34 +71,3 @@ def test_spomialign_and_its_score_fit_your_own_pixels_as_the_named_images(matche
         two = np.stack([own[FIRST]] * 2, axis=-1)
         refused = engines.spomialign(section, section_image=two, device="cpu")
         assert refused.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
-
-
-def test_an_own_atlas_volume_of_the_wrong_shape_or_extra_images_beside_your_own_are_refused() -> (
-    None
-):
-    with slab_job(positions=POSITIONS) as job:
-        place_affine(job, [FIRST])
-        section = job.section(FIRST)
-        own, _volume = _own(job)
-        with pytest.raises(RefusedError) as refused:
-            engines.stalign(section, section_image=own, extra_images=["preprocessed"])
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
-        assert "extra_images" in str(refused.value)
-        wrong = engines.stalign_3d(section, atlas_image=np.zeros((4, 4, 4)), iterations=1)
-        assert wrong.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
-        assert "atlas's shape" in str(wrong.failed[0].refusal)
-
-
-def test_the_3d_engines_fit_your_own_pixels_as_the_named_images() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        place_affine(job, NAMES)
-        sections = [job.section(name) for name in NAMES]
-        own, volume = _own(job)
-        mine = {"section_image": own, "atlas_image": volume}
-        named = engines.emlddmm(sections, slot_um=400.0, iterations=4, fit="transform")
-        given = engines.emlddmm(sections, slot_um=400.0, iterations=4, fit="transform", **mine)
-        for ours, theirs in zip(given, named, strict=True):
-            assert np.array_equal(ours.map, theirs.map)
-        alone = engines.stalign_3d(sections[0], iterations=2)
-        alone_given = engines.stalign_3d(sections[0], iterations=2, **mine)
-        assert np.array_equal(alone_given[0].map, alone[0].map)

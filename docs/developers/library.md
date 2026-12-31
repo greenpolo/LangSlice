@@ -618,80 +618,12 @@ fits a section's own matches instead of RoMa's (a third entry is not read;
 the mask, the marked damage, `max_match_shift_um` and `matches` apply to
 them as to RoMa's), and loads no model when every section has its own. So
 a script can filter or add to RoMa's matches before the fit, or hand them
-to another one: `stalign`'s `landmarks=` takes the first two entries.
-`langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
-mixture="classic", artifact=False, match_sd=None, background_sd=None,
-artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,
-fit="warp", landmarks=False, landmark_sd_um=20, ...)` gives STalign's LDDMM
-deformation of each section at its written placement, as many sections at
-once as the GPU has slots (one at a time without a GPU; `mixture`, STalign's EM
-mixture weighting: `classic`, `em` or `none`; the spreads and brightnesses of its classes, None for
-STalign's own). It only orders public stages:
-`register(sections, method, fixed=section_image, moving=atlas_image,
-moving_mask=<the section's damage left out>, initial_transform=<"current" on a
-bent section>, preprocess=StalignPreprocessing().steps,
-at_once=parallel_fits())`, the method a
-`LDDMMRegistration` per section with a `StalignMixture(mixture, spreads=...)`
-as its `mixture`. `StalignPreprocessing(slide=None, tissue=None,
-fixed_spacing_um=10, moving_spacing_um=50)` is `MaskMovingImage(keep_mask=False)`
-(the damage set to 0 and compared as background), `SlideTissueLevels` (the
-section image's slide 0 and tissue 1, measured on its border and inside the
-placed atlas outline, or given), `AreaAverage` (each image averaged to its own
-pixel size) and `SquaredDeviationChannel` (the atlas over its mean, and its
-squared deviation as a second channel); call `register` with your own fixed
-image, levels or steps to change one stage. `fit="both"` refits the affine with
-the warp (STalign's default) and gives the whole map as the deformation; a
-section that holds a deformation is refused it. `landmarks=True` adds STalign's
-point term over the section's landmark pairs on its current plane (`sigmaP`
-`landmark_sd_um`, pulled through the deformation a section holds); a section
-without pairs is refused. `landmarks={section id: (section_xy, atlas_um)}`
-takes a script's own pairs instead: `section_xy` `(n, 2)` image file pixels,
-`atlas_um` `(n, 3)` atlas micrometres (projected onto the section's plane), or
-`(section_xy, atlas_um, sd_um)` with a `sigmaP` per pair; a section the dict
-leaves out fits without landmarks. `LDDMMRegistration(landmark_sd_um=)` takes
-one spread or one per pair.
-`langslice.engines.stalign_plane(sections)` runs STalign's plane search on
-the registration stages: the section registered in plane (Elastix's affine)
-at STalign's 27 candidate planes about its written placement
-(`langslice.engines.planes_near`: tilts of -6, 0 and 6 degrees, shifts of
--300, 0 and 300 um), each scored by `langslice.engines.matched_fraction` (the
-share of the section image's variance the atlas image explains under it), the
-best searched again on finer grids; it gives the in-plane transform held
-at the plane found (`at_position_mm`, `at_angles`). Any method and score make
-the same search: `register(sections, method,
-at=planes_near).best_per_section(score)` (`at` takes a callable of the
-section).
-`langslice.engines.stalign_3d(sections, kernel_um=500, displacement_um=94,
-iterations=2000, ...)` runs STalign's `LDDMM_3D_to_slice` (the 3-D affine
-and warp, on `LDDMMRegistration` with the atlas volume as its moving image)
-from each section's written placement; search the plane first with
-`stalign_plane`.
-The fit carries the section to a curved surface in the atlas; the registration
-keeps the plane through it at the stack's cutting angles (its position, held
-there) and the section's in-plane map on that plane as the deformation, and
-`registration.meta` reports how far the surface bends off the plane (`off_plane_um`) and
-the angles the surface's own plane would have (`own_angles`). STalign has no
-landmark term in 3-D. A section whose surface leaves the atlas is in `failed`.
-`langslice.engines.emlddmm(sections, slot_um, kernel_um=500,
-warp_freedom=10000, iterations=100, fit="warp", out_of_plane=False,
-plane="held", match_sd=None, background_sd=None, artifact_sd=None,
-background_mean=None, artifact_mean=None, ...)` fits one 3-D warp to the
-placed sections together (at least two with transforms, `slot_um` apart along
-the slicing axis) and gives each section's cut of it as its deformation; a
-section left out of the stack is in `failed`.
-`fit="transform"` fits each section's rigid motion alone and gives it as
-the section's transform (folded into the deformation of a section that holds
-one); `fit="both"` fits the motions and the warp together and gives the
-whole map as the deformation. `out_of_plane=True` lets the warp move points
-along the slicing axis too (emlddmm's `out_of_plane`); each section keeps the
-in-plane part and `meta` reports the largest bend off its plane
-(`off_plane_um`). `plane="free"` (with `fit="both"` only) fits the stack's
-3-D affine, each section's motion and the warp together and gives each
-section's deformation held at the plane found, with its position: write them
-with that plane's angles (`job.write(made, angles=made[0].at_angles)`).
-`langslice.engines.emlddmm_plane(sections, slot_um, iterations=100)` runs
-emlddmm's joint fit of one 3-D affine and each section's rigid motion, with no
-warp, and gives each section's position held at the stack's one plane.
+to another fit.
+`register(sections, method, at=planes_near)` fits each section at 27 candidate
+planes about its written placement (`langslice.engines.planes_near`: tilts of
+-6, 0 and 6 degrees, shifts of -300, 0 and 300 um; `at` takes a callable of the
+section), and `langslice.engines.matched_fraction` scores each (the share of the
+section image's variance the atlas image explains under it).
 `langslice.engines.deepslice(sections, order=(), bad_sections=None, ensemble=True,
 long_edge=3072)` runs
 DeepSlice once over the sections (Allen mouse coronal jobs) and gives, at
@@ -699,9 +631,9 @@ DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each
 section's in-plane transform read there; keep a plane by writing
 `section.placed_at(position_mm)`.
 None of these writes or keeps a file in the job.
-The engines' own code is in the packages `langslice.engines.stalign_fit`,
-`spomialign_fit`, `emlddmm_fit` and `deepslice_fit`, named apart from the calls
-so `import langslice.engines.emlddmm_fit.stack` works.
+The engines' own code is in the packages `langslice.engines.spomialign_fit` and
+`deepslice_fit`, named apart from the calls so `import
+langslice.engines.spomialign_fit.engine` works.
 
 ### Fitting the whole stack at once
 
@@ -777,68 +709,6 @@ job.write(model.registrations(), angles=model.angles)
   native-pixel displacements (`native(model.native(fit_xy))`, `smoothness()`);
   `warp_registrations(sections, images.rasters, native)` gives each section's
   deformation once its placement is written.
-- `VelocityField` is LDDMM's transform: the flow of smooth, time-varying
-  velocity fields over a few steps, a diffeomorphism that bends without
-  folding where the same bend made in one step folds. It maps points of the
-  fixed image (the section) to points of the moving image (the atlas), as
-  ITK's and ANTs's transforms do. Its parameters (`whitened_velocity`, zero
-  to start) are what a smoothing kernel turns into the velocities, so any
-  torch optimizer fits them; `kernel_um` is the width below which the
-  transform does not bend (the `a` of STalign and emlddmm, whose regularizer
-  the kernel inverts), and `regularization()` what the regularizer charges,
-  in square micrometres (a shift of everything by `d` um costs `d * d`).
-  `VelocityField.per_section(placement, kernel_um=)` holds one in-plane
-  transform per section and is read as `WarpField` is
-  (`native(placement.native(fit_xy))`, then `warp_registrations`);
-  `VelocityField.whole_stack(placement, kernel_um=)` holds one 3-D transform
-  of the atlas volume for every section
-  (`transform_points(placement.points(fit_xy))`, atlas micrometres for the
-  sampler), and `placement.in_plane(points_um)` gives the native pixels of
-  the part of it on each section's plane, for `warp_registrations`, and how far
-  off the plane the rest lies. `steps`, `spacing_um`, `margin_um` and
-  `power` are options of the class; a bend many kernel widths large needs
-  more steps. `field.transform(index, frame=)` is one fitted field as a
-  `VelocityTransform`, a `Transform` of fixed points to moving points
-  (`inverse()` flows back) that `section.registration_from` takes.
-- `mixture_weights(residual, fixed, observed)` is the EM step of STalign and
-  emlddmm on its own: each pixel's posterior probability of three classes,
-  `matching` (the moving image as fitted predicts it), `background` (it has
-  the slide's intensity: `background=`, or each section's
-  `border_intensity`) and `artifact` (some other intensity, `artifact=`; no
-  such class without one). `matching` is a weight for any metric, so tissue
-  the section lacks, or a fold or a label the atlas lacks, stops pulling the
-  fit. Nothing calls it unless the script does. `spreads`, `priors`,
-  `matching_floor`, `rounds` and `variance` (the matching class's, when
-  known) are its options.
-- An LDDMM fit of each section in its plane, from those pieces (the metric,
-  its weights and the loop are the script's):
-
-  ```python
-  images = stackfit.StackImages.read(sections, um_per_px=50.0)
-  sampler = job.atlas.sampler(images=("nissl",))
-  placement = stackfit.StackPlacement(sections)
-  field = stackfit.VelocityField.per_section(placement, kernel_um=500.0)
-  linear = placement.native(images.fit_xy).detach()
-  weight = images.tissue * images.valid
-  matching = torch.ones_like(weight)
-  optimizer = torch.optim.Adam(field.parameters(), lr=4.0)
-  for step in range(150):
-      optimizer.zero_grad()
-      native = field.native(linear)
-      moving = sampler(placement.points(images.fit_xy, native))["nissl"][:, None]
-      matched = stackfit.losses.intensity_matched(moving, images.stain, weight)
-      if step % 10 == 0:
-          residual = matched - images.stain
-          matching = stackfit.mixture_weights(residual, images.stain, images.valid).matching
-      metric = stackfit.losses.mean_squares(matched, images.stain, weight * matching)
-      (metric + 1e-8 * field.regularization()).sum().backward()
-      optimizer.step()
-  registrations = stackfit.warp_registrations(sections, images.rasters, native.detach())
-  ```
-
-  Without the `mixture_weights` lines it is plain LDDMM; with
-  `losses.correlation` or `losses.unexplained` in place of `mean_squares` the
-  same transform is fitted on another metric.
 - `stackfit.losses`: `outline`, `correlation` (masked, at several blurs,
   `high_pass=` for the inner contrast alone), `unexplained` (the share of the
   stain's variance one brightness per atlas class leaves; the classes come
@@ -986,17 +856,16 @@ transform maps fixed points to moving points (ITK's convention):
    edges=True, edge_sigma_um=30, edge_weight=1)` is
    LangSlice's stain preparation, those six in that order
    (`StainPreprocessing().steps`); `.scaled(brain_scale)` sizes its distances
-   to another brain. STalign's preparation, `StalignPreprocessing()`, is
-   `MaskMovingImage(keep_mask=False)` (the masked atlas pixels set to 0 and the
-   mask dropped, so they are compared as background),
-   `SlideTissueLevels(slide=None, tissue=None, top_percentile=99)` (the first
-   section channel scaled to slide 0 and tissue 1, each level measured on the
-   border and inside the placed atlas outline or given; further channels over
-   their top percentile there), `AreaAverage(fixed_spacing_um=10,
-   moving_spacing_um=50)` (each image averaged down on its own grid, the
-   section's pixel taken in atlas micrometres) and `SquaredDeviationChannel()`
-   (each atlas channel over its mean absolute value, then its squared
-   deviation as a further channel).
+   to another brain. `MaskMovingImage(keep_mask=False)` sets the masked atlas
+   pixels to 0 and drops the mask, so they are compared as background;
+   `SlideTissueLevels(slide=None, tissue=None, top_percentile=99)` scales the
+   first section channel to slide 0 and tissue 1, each level measured on the
+   border and inside the placed atlas outline or given (further channels over
+   their top percentile there); `AreaAverage(fixed_spacing_um=10,
+   moving_spacing_um=50)` averages each image down on its own grid (the
+   section's pixel taken in atlas micrometres); `SquaredDeviationChannel()`
+   puts each atlas channel over its mean absolute value, then its squared
+   deviation as a further channel.
 4. `method.register(fixed, moving, initial_transform=None, fixed_mask=None,
    moving_mask=None, metric=None, regularizer=None, weights=None)` returns a
    `RegistrationResult` (`transform`, `method`, `version`, `runtime_s`,
@@ -1035,46 +904,6 @@ transform maps fixed points to moving points (ITK's convention):
      learning_rate=0.8, correlation_radius_um=80, options=None)`; `options`
      sets any argument of FireANTs' registration (`iterations`, `scales`,
      `smooth_grad_sigma` in grid pixels, `loss_type` ...);
-   - `LDDMMRegistration(kernel_um=500, displacement_um=94.03, time_steps=4,
-     iterations=2000, matching_sd=1.0, learning_rate=None,
-     regularizer_sd=None, power=2.0, expand=2.0, contrast_order=1,
-     contrast_ridge=0.1, mixture=None, mixture_start=50, mixture_every=5,
-     starting_weight=1.0, device="auto")`, STalign's 2-D LDDMM on
-     `stackfit.VelocityField`: the moving image mapped into each fixed
-     channel's intensity (`losses.intensity_matched`), mean squares, the
-     regularizer's weight from the expected displacement and the step from
-     the images (STalign's) unless given; `mixture=stackfit.mixture_weights`
-     (or a callable of its arguments) weighs each pixel every
-     `mixture_every` steps; its result's transform is the initial transform
-     after a `VelocityTransform`. `metric` is `mean_squares` or a callable
-     `metric(moving, fixed, weight)`, `regularizer` a callable of the
-     velocity field. `refit_affine=True` and landmark pairs on an atlas plane
-     fit in the plane's micrometres, the section taken at the atlas's scale.
-     On a GPU with the default metric and no regularizer each step after the
-     first three is one CUDA graph launch; the mixture weighting runs between
-     launches.
-     `StalignMixture("classic" or "em", spreads=(1, 2, 5))` is STalign's
-     EM mixture weighting as a `mixture`, one per fit (give `register` a method per section,
-     `method=lambda section, plane: LDDMMRegistration(mixture=StalignMixture(...))`).
-   - `StackLDDMMRegistration(kernel_um=500, velocity_spacing_um=1000,
-     regularizer_sd=10000, iterations=(100, 50, 25),
-     moving_shrink_factors=((4, 4, 4), (2, 2, 2), (1, 1, 1)),
-     fixed_shrink_factors=((1, 4, 4), (1, 2, 2), (1, 1, 1)),
-     learning_rate=0.01, warp_start=0, affine_learning_rate=1e7,
-     slice_learning_rate=1e5, contrast_block=(1, 16, 16), mixture_every=5,
-     matching_sd=1.0, background_sd=2.0, artifact_sd=5.0,
-     background_mean=None, artifact_mean=None, lock_slice_axis=False,
-     out_of_plane=True, up_vector=None, reduce_every=10, reduce_factor=0.9,
-     device="auto", dtype="float64")`, emlddmm's slice-matching fit of a 3-D
-     moving image (the atlas volume) to a fixed stack of sections (both 3-D
-     images, physical axis k along array axis k; the stack's axes are depth,
-     row, column): one 3-D affine, a rigid motion per slice and one 3-D
-     `stackfit.VelocityField` flowed on its grid, the contrast fitted in
-     blocks, `stackfit.mixture_weights` every `mixture_every` steps, emlddmm's
-     metric-raised affine steps, the step reduction and a pyramid of levels;
-     its result's transform is a `SliceAffineTransform`, the affine's inverse
-     and the flow, its parameters the affine, the slice motions, the weights
-     and the energy. `engines.emlddmm` and `emlddmm_plane` run on it.
 
    `metric` is a name (`mutual_information`, the default;
    `local_correlation`, `mean_squares`; Elastix's own names too) or, for
@@ -1174,12 +1003,11 @@ onto the working grid, so its orientation needs no undoing. The image is saved a
 its source, one write; then `job.look(mode="section", sections=[id],
 images=[name])` draws it and every fit reads it by name (`fixed=name` in `register`, `section_image=name` in
 the other engines). The engines also take the pixels themselves without a
-write: `section_image` and `atlas_image` of `spomialign`, `spomialign_matches`,
-`stalign`, `stalign_plane`, `stalign_3d`, `emlddmm` and `emlddmm_plane`, and
-`matched_fraction`'s `fixed` and `moving`, are names or what `register`'s
+write: `section_image` and `atlas_image` of `spomialign` and `spomialign_matches`,
+and `matched_fraction`'s `fixed` and `moving`, are names or what `register`'s
 `fixed` and `moving` take (a fixed image grid array or an `Image`, an
-atlas-grid volume or an `Image`, a dict by section id or a callable; the 3-D
-fits take one atlas volume for the call, and SPOmiAlign one grey channel
+atlas-grid volume or an `Image`, a dict by section id or a callable; SPOmiAlign
+takes one grey channel
 at 0 to 255). A reply's `inputs` names an image of your own by its type. A
 haematoxylin channel, for example:
 

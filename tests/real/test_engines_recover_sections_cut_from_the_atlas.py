@@ -64,39 +64,6 @@ def test_the_fireants_affine_stays_on_the_sections(job: Any) -> None:
     assert all(each["median_um"] < 100.0 for each in found)
 
 
-def test_stalign_recovers_the_bend(job: Any) -> None:
-    found = errors(job, engines.stalign(list(job.sections), atlas_image=SAME_IMAGE))
-    assert all(each["median_um"] < 20.0 and each["p95_um"] < 60.0 for each in found)
-
-
-def test_stalign_plane_keeps_a_well_placed_section_on_its_plane(job: Any) -> None:
-    made = engines.stalign_plane(list(job.sections), atlas_image=SAME_IMAGE)
-    assert all(each["depth_um"] < 60.0 and each["median_um"] < 100.0 for each in errors(job, made))
-    for registration in made:
-        assert registration.at_position_mm == pytest.approx(POSITIONS[registration.id], abs=0.05)
-        assert max(abs(angle) for angle in registration.at_angles) < 1.5
-
-
-def test_stalign_3d_keeps_a_well_placed_section_on_its_plane(job: Any) -> None:
-    made = engines.stalign_3d(list(job.sections), atlas_image=SAME_IMAGE, iterations=200)
-    assert all(each["depth_um"] < 30.0 and each["median_um"] < 70.0 for each in errors(job, made))
-    for registration in made:
-        assert registration.at_position_mm == pytest.approx(POSITIONS[registration.id], abs=0.03)
-        assert registration.meta["off_plane_um"]["median"] < 60.0
-
-
-def test_emlddmm_stays_on_the_sections(job: Any) -> None:
-    found = errors(job, engines.emlddmm(list(job.sections), 200.0, atlas_image=SAME_IMAGE))
-    assert all(each["median_um"] < 80.0 for each in found)
-
-
-def test_emlddmm_plane_finds_the_planes(job: Any) -> None:
-    made = engines.emlddmm_plane(list(job.sections), 200.0, atlas_image=SAME_IMAGE)
-    assert all(each["depth_um"] < 75.0 and each["median_um"] < 70.0 for each in errors(job, made))
-    for registration in made:
-        assert max(abs(angle) for angle in registration.at_angles) < 1.0
-
-
 def test_spomialign_stays_on_the_sections(job: Any) -> None:
     found = errors(job, engines.spomialign(list(job.sections), atlas_image=SAME_IMAGE))
     assert all(each["median_um"] < 200.0 for each in found)

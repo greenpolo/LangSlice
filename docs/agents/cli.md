@@ -110,7 +110,7 @@ GPU, and that GPU code of its own runs inside `langslice.gpu_turn` to share
 the GPU queue) and where its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
 reflects the job as it stands.
 
-The engines (Elastix, FireANTs, STalign, SPOmiAlign, emlddmm, DeepSlice) are
+The engines (Elastix, FireANTs, SPOmiAlign, DeepSlice) are
 no tools: a script calls them as `langslice.engines.*` and writes their
 registrations with `job.write`.
 

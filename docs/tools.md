@@ -55,7 +55,6 @@ Writes region maps.
 
 [Elastix](https://elastix.dev),
 [FireANTs](https://github.com/rohitrango/FireANTs),
-[DeepSlice](https://github.com/PolarBean/DeepSlice),
-[STalign](https://github.com/JEFworks-Lab/STalign), SPOmiAlign and
-[emlddmm](https://github.com/twardlab/emlddmm) come with LangSlice. The agent
+[DeepSlice](https://github.com/PolarBean/DeepSlice) and SPOmiAlign come with
+LangSlice. The agent
 picks which to run.

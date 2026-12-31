@@ -1504,8 +1504,7 @@ def intensity_matched(
 def mean_squares(moving: torch.Tensor, fixed: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
     """``(n,)``: the weighted mean squared difference of *moving* and
     *fixed* ``(n, C, H, W)``, summed over the channels (lower is better):
-    LDDMM's matching term with ``intensity_matched`` as *moving* and, for the
-    EM variant, ``mixture_weights(...).matching`` in *weight*.
+    LDDMM's matching term with ``intensity_matched`` as *moving*.
     """
     held = weight.clamp_min(0.0)
     squared = (moving - fixed).square().sum(dim=1, keepdim=True)

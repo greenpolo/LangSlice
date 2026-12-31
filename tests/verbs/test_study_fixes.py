@@ -7,14 +7,13 @@ import pytest
 import torch
 from PIL import Image
 
-from langslice import engines
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.deformable_record import map_folds
 from langslice.job.masks import SectionMask
 from langslice.runtime.slots import gpu_turn, on_gpu
 from tests.allen_slab import STR
 from tests.refusals import refused
-from tests.registration_calls import elastix
+from tests.registration_calls import elastix, fireants
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
@@ -84,13 +83,13 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         linear = job.section(SECTION).affine
-        assert job.write(list(engines.stalign(job.section(SECTION), iterations=10))).ok
+        assert job.write(list(fireants(job.section(SECTION)))).ok
         warp = job.section(SECTION).deformation
         assert warp is not None
         assert [step["start"] for step in warp.steps] == ["linear"]
         settings = warp.steps[0]["settings"]
-        assert settings["engine"] == "LDDMMRegistration" and "STalign" in settings["version"]
-        assert "SlideTissueLevels" in settings["preprocess"]
+        assert settings["engine"] == "FireantsSyNRegistration"
+        assert "StainPreprocessing" in settings["preprocess"]
         assert job.section(SECTION).affine == linear
         made = elastix(job.section(SECTION))
         assert len(made) == 1 and not made.failed

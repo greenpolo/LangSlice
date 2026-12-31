@@ -13,7 +13,6 @@ from langslice.core.atlas.sampler import AtlasSample, AtlasSampler
 from langslice.engines.stackfit import losses
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
-from langslice.engines.stackfit.mixture import MixtureWeights, border_intensity, mixture_weights
 from langslice.engines.stackfit.model import StackPlacement
 from langslice.engines.stackfit.refine import (
     HOLDABLE,
@@ -30,7 +29,6 @@ from langslice.engines.stackfit.search import (
     default_metric,
     fit_at_planes,
 )
-from langslice.engines.stackfit.velocity import VelocityField, VelocityTransform
 from langslice.engines.stackfit.warp import WarpField, warp_registrations
 
 __all__ = [
@@ -43,18 +41,13 @@ __all__ = [
     "SEARCH",
     "SearchSettings",
     "PairImages",
-    "MixtureWeights",
     "PlaneFrame",
     "StackImages",
     "StackPlacement",
     "StackRefinement",
-    "VelocityField",
-    "VelocityTransform",
     "WarpField",
-    "border_intensity",
     "default_metric",
     "fit_at_planes",
-    "mixture_weights",
     "losses",
     "plane_to_um",
     "refine_stack",

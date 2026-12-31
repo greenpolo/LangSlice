@@ -19,10 +19,9 @@ def test_an_engine_call_and_a_write_refuse_a_second_jobs_sections() -> None:
         with pytest.raises(RefusedError) as mixed:
             elastix([first.section(SECTION), second.section(SECTION)])
         assert mixed.value.code == RefusalCode.BAD_ARGUMENT
-        for engine in (engines.stalign, engines.spomialign):
-            with pytest.raises(RefusedError) as other:
-                engine([first.section(SECTION), second.section(SECTION)])
-            assert other.value.code == RefusalCode.BAD_ARGUMENT, engine.__name__
+        with pytest.raises(RefusedError) as other:
+            engines.spomialign([first.section(SECTION), second.section(SECTION)])
+        assert other.value.code == RefusalCode.BAD_ARGUMENT
         with pytest.raises(RefusedError) as foreign:
             first.write([second.section(SECTION).placed_at(0.12)])
         assert foreign.value.code == RefusalCode.BAD_ARGUMENT

@@ -17,7 +17,6 @@ from typing import Any
 import numpy as np
 import pytest
 
-from langslice import engines
 from tests.allen_plates import allen_job, allen_positions, error_um, plates
 from tests.registration_calls import elastix, fireants_affine
 
@@ -34,7 +33,6 @@ class Reached:
 
     worst_plate_um: float = 400.0
     middle_plate_um: float = 190.0
-    plane_fit_depth_um: float = 220.0
 
 
 REACHED = Reached()
@@ -73,13 +71,3 @@ def test_a_plate_fits_its_own_plane_better_than_planes_away(job: Any) -> None:
             error_um(job, plate, registration)["median_um"] for registration in made
         )
         assert own < before and own < after, (plate.name, before, own, after)
-
-
-def test_stalign_3d_keeps_a_plate_near_allens_plane(job: Any) -> None:
-    written = job.write(elastix(list(job.sections)))
-    assert written.ok, written
-    made = engines.stalign_3d(list(job.sections), iterations=200)
-    assert not made.failed, made.failed
-    for registration in made:
-        plate = next(plate for plate in PLATES if plate.name == registration.id)
-        assert error_um(job, plate, registration)["depth_um"] < REACHED.plane_fit_depth_um

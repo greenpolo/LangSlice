@@ -231,7 +231,7 @@ def test_the_server_makes_edits_and_shows_only_listed_images(tmp_path: Path) -> 
         assert {atlas["species"] for atlas in choices()["atlases"]} >= {"Mouse", "Rat"}
         lines = {engine["name"]: engine["line"] for engine in choices()["engines"]}
         assert lines["Position and angle search"] == SEARCH_OFF
-        assert lines["STalign"] == "Do not use STalign in this project."
+        assert lines["FireANTs"] == "Do not use FireANTs in this project."
     finally:
         server.close()
 

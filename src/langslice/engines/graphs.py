@@ -1,6 +1,6 @@
 """Run a descent's steps on a GPU as one CUDA graph, so Python launches each step's kernels once.
 
-A step of a stack search or an LDDMM fit is a hundred or more small kernels; launched one by
+A step of a stack fit is a hundred or more small kernels; launched one by
 one from Python they take longer than the GPU takes to run them. A graph captured from one
 step replays them all at once.
 """

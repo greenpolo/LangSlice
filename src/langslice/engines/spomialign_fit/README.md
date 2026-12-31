@@ -24,7 +24,7 @@ are. RoMa and torch are imported only when a call runs.
 `device` (default `auto`): the first GPU when torch sees one, else the CPU, `cpu`, `cuda` or a numbered GPU. A
 call works on four sections at once on a GPU (`SECTIONS_AT_ONCE`; one without), one of them on the device: loading the
 matcher and matching a section hold a slot of the machine's GPU queue (`gpu_turn`,
-which FireANTs, STalign and emlddmm take too), while the other sections' canvases, fits on
+which FireANTs takes too), while the other sections' canvases, fits on
 their matches and registrations are made on the CPU. The matcher stays loaded between sections and
 calls. RoMa's weights
 load from torch's hub cache (`TORCH_HOME`, else `~/.cache/torch`; on Windows
@@ -47,7 +47,7 @@ on it.
    the published user's hand-picked plate and hand rotation). Warp on a section that holds a
    deformation, with `initial_transform="current"` (the default): the fixed image grid, with
    the atlas resampled onto it through that deformation (`section.native_xy()`), so the warp
-   lands on top of a landmark warp, as STalign's does. With `"linear"` the warp's canvas is the
+   lands on top of a landmark warp. With `"linear"` the warp's canvas is the
    atlas plane, as for a section without one, and the registration replaces the deformation.
 3. **Atlas image.** The atlas image the call names (default `nissl`: LangSlice's borrowed
    Nissl `ccfv3augmented_nissl` where the job offers it, on an Allen CCFv3 atlas, else

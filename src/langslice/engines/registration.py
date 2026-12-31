@@ -275,8 +275,7 @@ def register(
     (each of a channel's images does too).
 
     - *method*: any object with ``register(fixed, moving, ...)``, a solver of your own included.
-      A callable suits a method that keeps state per fit (``StalignMixture``'s) or holds a
-      section's own landmarks.
+      A callable suits a method that keeps state per fit or holds a section's own landmarks.
     - *fixed*: a section image's name, a list of names (stacked as channels), an ``Image`` or a
       fixed image grid array.
     - *moving*: an atlas image's name, ``annotation``, a volume on the atlas grid (each through

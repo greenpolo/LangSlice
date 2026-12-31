@@ -45,8 +45,6 @@ ENGINES: tuple[Engine, ...] = (
     Engine("Elastix", "affine fits and B-spline warps"),
     Engine("FireANTs", "affine fits and SyN warps"),
     Engine("SPOmiAlign", "feature-matched transforms and warps"),
-    Engine("STalign", "plane search, 3D-to-slice fits and LDDMM warps"),
-    Engine("emlddmm", "plane search and a joint 3D warp of the stack"),
     Engine("DeepSlice", "positions, angles and transforms from a trained network"),
 )
 
