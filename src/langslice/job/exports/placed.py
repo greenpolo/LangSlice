@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
+    from langslice.job.exports.tps_landmarks import ErrorStats
     from langslice.job.job import Job
 
 SECTIONS_MEMORY_FRACTION = 0.5
@@ -51,9 +52,10 @@ class ErrorUm:
     max: float
 
     @classmethod
-    def of_mm(cls, median_mm: float, p99_mm: float, max_mm: float) -> ErrorUm:
+    def of(cls, error: ErrorStats) -> ErrorUm:
         """The error measured in millimetres, rounded to hundredths of a micrometre."""
-        return cls(*(round(mm * UM_PER_MM, 2) for mm in (median_mm, p99_mm, max_mm)))
+        held = (error.median_mm, error.p99_mm, error.max_mm)
+        return cls(*(round(mm * UM_PER_MM, 2) for mm in held))
 
 
 @dataclass(frozen=True)
@@ -234,16 +236,9 @@ def each_section(
                 finished[0] += 1
                 stack.progress(finished[0], len(records))
 
-    return split(records, executor.map(one, records, cost=cost))
-
-
-def split(
-    records: Sequence[SectionRecord], outcomes: Sequence[_T | Skipped]
-) -> tuple[list[tuple[SectionRecord, _T]], list[Skipped]]:
-    """*outcomes* as the sections done with what each made, and the sections skipped."""
     done: list[tuple[SectionRecord, _T]] = []
     skipped: list[Skipped] = []
-    for record, outcome in zip(records, outcomes, strict=True):
+    for record, outcome in zip(records, executor.map(one, records, cost=cost), strict=True):
         if isinstance(outcome, Skipped):
             skipped.append(outcome)
         else:

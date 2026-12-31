@@ -19,8 +19,12 @@ from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.space import atlas_facts
 from langslice.job.converting import converted_from, full_copy
-from langslice.job.exports.fiji import outline_roi, write_roi_set
-from langslice.job.exports.outlines import outline_cost, section_outlines
+from langslice.job.exports.outlines import (
+    outline_cost,
+    outline_roi,
+    section_outlines,
+    write_roi_set,
+)
 from langslice.job.exports.placed import (
     UM_PER_MM,
     ErrorUm,
@@ -169,7 +173,7 @@ def section_transform(
     marks = world_landmarks(
         frame, warp, file_to_world, native_to_world, tolerance_mm=SPLINE_TOLERANCE_MM
     )
-    error = ErrorUm.of_mm(marks.error.median_mm, marks.error.p99_mm, marks.error.max_mm)
+    error = ErrorUm.of(marks.error)
     if error.max > MAX_SPLINE_ERROR_UM:
         reason = f"its warp as a spline is up to {error.max:.0f} µm from LangSlice's"
         return NoTransform(frame.section_id, reason, error)

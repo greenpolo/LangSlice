@@ -1,34 +1,46 @@
 """A section's atlas regions as outlines: polygons in its file's pixels for QuPath and Fiji,
 and border rings in display pixels for the run viewer, each region's mask (its own pixels and
-its subregions') traced with OpenCV's ``findContours``."""
+its subregions') traced with OpenCV's ``findContours``; and the Fiji export, one ImageJ ROI set
+per section, ``exports/fiji/<name>.zip``, for Fiji's ROI Manager."""
 
 from __future__ import annotations
 
+import zipfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import cv2
 import numpy as np
+from roifile import ROI_OPTIONS, ROI_TYPE, ImagejRoi
 from scipy import ndimage
 
-from langslice.core.atlas.detail import RING_UNIT_PX, DetailLevel, at_depth
+from langslice.core.atlas.detail import RING_UNIT_PX, SIDE_NAMES, DetailLevel, at_depth
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.atlas.regions import HEMISPHERES, LEFT, Hemisphere
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.sections.reading import working_size
+from langslice.job.converting import full_copy
 from langslice.job.exports.maps import GridSampler, section_labels
-from langslice.job.exports.placed import sections_cost
+from langslice.job.exports.placed import (
+    FijiFacts,
+    Placed,
+    Written,
+    each_section,
+    placed_records,
+    sections_cost,
+)
 from langslice.runtime import executor
+from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import SectionRecord
-    from langslice.job.exports.placed import Placed
 
 Ring = np.ndarray
 Polygon = list[Ring]
@@ -392,3 +404,80 @@ def trace(
         traced.levels.append(regions)
     traced.left = mask_rings(grid.left & (grid.labels > 0), (0, 0), to_display)
     return traced
+
+
+PATH_MOVE, PATH_LINE, PATH_CLOSE = 0.0, 1.0, 4.0
+
+
+def outline_roi(polygons: list[Polygon], name: str, colour: tuple[int, int, int]) -> ImagejRoi:
+    """*polygons* (file pixels) as one ImageJ ROI named *name*, outlined in *colour*: a polygon
+    ROI for one piece without holes, else a composite ROI of its pieces and holes."""
+    if len(polygons) == 1 and len(polygons[0]) == 1:
+        roi = ImagejRoi.frompoints(polygons[0][0][:-1], name=name)
+        roi.roitype = ROI_TYPE.POLYGON
+        roi.options = ROI_OPTIONS.SUB_PIXEL_RESOLUTION
+    else:
+        roi = ImagejRoi(name=name)
+        roi.roitype = ROI_TYPE.RECT
+        steps: list[np.ndarray] = []
+        for ring in (ring for polygon in polygons for ring in polygon):
+            moves = np.full(len(ring) - 1, PATH_LINE)
+            moves[0] = PATH_MOVE
+            steps += [np.column_stack([moves, ring[:-1]]).ravel(), np.array([PATH_CLOSE])]
+        roi.multi_coordinates = np.concatenate(steps).astype(np.float32)
+        roi.shape_roi_size = len(roi.multi_coordinates)
+        points = np.concatenate([ring for polygon in polygons for ring in polygon])
+        low, high = np.floor(points.min(axis=0)), np.ceil(points.max(axis=0))
+        roi.left, roi.top = int(low[0]), int(low[1])
+        roi.right, roi.bottom = int(high[0]), int(high[1])
+    roi.stroke_color = bytes((255, *colour))
+    return roi
+
+
+def write_roi_set(path: Path, rois: list[ImagejRoi]) -> int:
+    """Write *rois* as one ROI set of ``<name>.roi`` entries (ImageJ reads an acronym's ``/``
+    whole); how many it holds."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        atomic_file(path, "wb") as handle,
+        zipfile.ZipFile(handle, "w", zipfile.ZIP_DEFLATED) as archive,
+    ):
+        for roi in rois:
+            archive.writestr(f"{roi.name}.roi", roi.tobytes())
+    return len(rois)
+
+
+def write_fiji(stack: Placed, sections: Sequence[str]) -> Written:
+    """Write the ROI sets of the placed sections among *sections* (every one when empty), each
+    region of each hemisphere one ROI with its properties; refused when none is placed."""
+    records, skipped = placed_records(stack, sections)
+    folder = stack.out / "fiji"
+
+    def write_set(record: SectionRecord) -> tuple[Path, int, Path]:
+        image = full_copy(stack.workspace.image_path(record.id))
+        rois: list[ImagejRoi] = []
+        for region in section_outlines(stack, record, split=True).regions:
+            side = SIDE_NAMES[region.side] if region.side else ""
+            roi = outline_roi(region.polygons, f"{side}: {region.acronym}", region.colour)
+            properties = (
+                ("id", region.region_id),
+                ("parent_id", region.parent_id),
+                ("acronym", region.acronym),
+                ("name", region.name),
+                ("hemisphere", side or None),
+            )
+            roi.props = "".join(f"{key}: {value}\n" for key, value in properties)
+            rois.append(roi)
+        path = folder / f"{stack.job.layout.section_name(record.id)}.zip"
+        return path, write_roi_set(path, rois), image
+
+    done, failed = each_section(stack, records, write_set, outline_cost(stack, records))
+    regions = sum(count for _record, (_path, count, _image) in done)
+    return Written(
+        path=folder,
+        message=f"{len(done)} sections, {regions} regions",
+        files=[path for _record, (path, _count, _image) in done],
+        sections=[record.id for record, _outcome in done],
+        skipped=[*skipped, *failed],
+        facts=FijiFacts(images={path: image for _record, (path, _count, image) in done}),
+    )

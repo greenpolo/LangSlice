@@ -5,6 +5,7 @@ grown greedily where the spline errs most until it is within a tolerance of the 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, cast
@@ -123,12 +124,11 @@ class _WorldMap:
         to_native = self.frame.to_native(self.record, with_inverse=False)
         return to_native @ AffineTransform(self.frame.grid().affine)
 
-    def pairs(self, points_px: FloatArray) -> tuple[FloatArray, FloatArray]:
+    def pairs(self, points_px: FloatArray) -> Pairs:
+        """The pairs at file points *points_px*."""
         native = self.file_to_native.transform_points(points_px)
-        return _apply(self.file_to_world, points_px), _apply(self.native_to_world, native)
-
-    def pairs_at(self, points_px: FloatArray) -> Pairs:
-        return Pairs(points_px, *self.pairs(points_px))
+        source = _apply(self.file_to_world, points_px)
+        return Pairs(points_px, source, _apply(self.native_to_world, native))
 
     def stretch(self, points_px: FloatArray) -> FloatArray:
         """The deformation's target differentiated by its source (central differences)."""
@@ -137,10 +137,9 @@ class _WorldMap:
         source_columns: list[FloatArray] = []
         target_columns: list[FloatArray] = []
         for axis in (np.array([epsilon, 0.0]), np.array([0.0, epsilon])):
-            source_ahead, target_ahead = self.pairs(points_px + axis)
-            source_behind, target_behind = self.pairs(points_px - axis)
-            source_columns.append(source_ahead - source_behind)
-            target_columns.append(target_ahead - target_behind)
+            ahead, behind = self.pairs(points_px + axis), self.pairs(points_px - axis)
+            source_columns.append(ahead.source_mm - behind.source_mm)
+            target_columns.append(ahead.target_mm - behind.target_mm)
         per_source = np.linalg.inv(np.stack(source_columns, axis=2))
         return np.stack(target_columns, axis=2) @ per_source
 
@@ -186,7 +185,7 @@ def world_landmarks(
     probes, _ = _samples(exact, 2.0 * step_px, step_px, region=region)
     pairs: Pairs | None = None
     for count in (GROWTH.start_points, GROWTH.small_start_points):
-        start = exact.pairs_at(_start(frame.file_size, search, count))
+        start = exact.pairs(_start(frame.file_size, search, count))
         pairs = refine(start, exact, search, step_px, tolerance_mm)
         if pairs is not None:
             break
@@ -220,8 +219,9 @@ def _samples(
         enough = float(np.mean(overlap)) >= GROWTH.min_region_fraction
         region = "atlas overlap" if enough else "whole snapshot"
     inside = overlap if region == "atlas overlap" else np.ones(len(points), dtype=bool)
-    source, target = exact.pairs(points)
-    return Samples(points, source, target, inside, exact.stretch(points)), region
+    found = exact.pairs(points)
+    stretch = exact.stretch(points)
+    return Samples(points, found.source_mm, found.target_mm, inside, stretch), region
 
 
 def _start(size: tuple[int, int], search: Samples, count: int) -> FloatArray:
@@ -252,7 +252,7 @@ def _even(size: tuple[int, int], side: int) -> FloatArray:
 def _even_grid(exact: _WorldMap, search: Samples) -> Pairs:
     """The largest even grid over the file whose spline does not fold."""
     for side in GROWTH.grid_sides:
-        grid = exact.pairs_at(_even(exact.frame.file_size, side))
+        grid = exact.pairs(_even(exact.frame.file_size, side))
         try:
             kernel = pullback(grid.source_mm, grid.target_mm)
         except ValueError:
@@ -297,7 +297,11 @@ def refine(
         kernel = pullback(start.source_mm, start.target_mm)
     except ValueError:
         return None
-    checked = _refined(exact, search, step_px)
+
+    def cell_steps(factor: int) -> FloatArray:
+        return ((np.arange(factor) + 0.5) / factor - 0.5) * step_px
+
+    checked = exact.pairs(_spread(search.points_px, search.stretch, cell_steps))
     jacobian = determinants(kernel.jacobian(checked.target_mm))
     if np.any(~np.isfinite(jacobian) | (jacobian <= MIN_JACOBIAN)):
         return None
@@ -313,7 +317,7 @@ def refine(
         batch = _batch(candidates, order, blocked, current.points_px, step_px, count)
         if len(batch) == 0:
             break
-        added = exact.pairs_at(candidates[batch])
+        added = exact.pairs(candidates[batch])
         stretch = search.stretch[search.in_region][batch]
         nearby = _near(checked.points_px, added.points_px, GROWTH.near_gaps * min_gap_px)
         grown, kernel_or_none, dropped_px = _grow(
@@ -340,7 +344,12 @@ def _grow(
 ) -> tuple[Pairs, ThinPlateKernel | None, FloatArray]:
     """*current* with the *added* pairs that do not make it fold, its spline (None when every
     one does) and the file points dropped."""
-    local = exact.pairs_at(_around(added.points_px, stretch, min_gap_px))
+    span = GROWTH.local_span * min_gap_px
+
+    def local_steps(factor: int) -> FloatArray:
+        return np.linspace(-span, span, (GROWTH.local_side - 1) * factor + 1)
+
+    local = exact.pairs(_spread(added.points_px, stretch, local_steps))
     tested_px = np.vstack((checked.points_px, local.points_px))
     tested_mm = np.vstack((checked.target_mm, local.target_mm))
     kept = np.ones(len(added.points_px), dtype=bool)
@@ -360,27 +369,18 @@ def _grow(
     return current, None, added.points_px
 
 
-def _around(points_px: FloatArray, stretch: FloatArray, gap_px: float) -> FloatArray:
-    """A fine square lattice around each point, finer where the deformation stretches."""
+def _spread(
+    points_px: FloatArray, stretch: FloatArray, offsets: Callable[[int], FloatArray]
+) -> FloatArray:
+    """Each point with the square lattice *offsets* gives its refinement around it, the points
+    of each refinement together (:func:`_refinement`)."""
     factors = _refinement(stretch)
     lattices: list[FloatArray] = [np.empty((0, 2))]
     for factor in cast("list[int]", np.unique(factors).tolist()):
-        span = GROWTH.local_span * gap_px
-        offsets = np.linspace(-span, span, (GROWTH.local_side - 1) * factor + 1)
+        steps = offsets(factor)
         centres = points_px[factors == factor]
-        lattices.append((centres[:, None, :] + _lattice(offsets, offsets)[None]).reshape(-1, 2))
+        lattices.append((centres[:, None, :] + _lattice(steps, steps)[None]).reshape(-1, 2))
     return np.vstack(lattices)
-
-
-def _refined(exact: _WorldMap, search: Samples, step_px: float) -> Pairs:
-    """Fold-check points spread over each search point's cell, finer where it stretches."""
-    factors = _refinement(search.stretch)
-    lattices = [search.points_px[factors == 1]]
-    for factor in cast("list[int]", np.unique(factors[factors > 1]).tolist()):
-        offsets = ((np.arange(factor) + 0.5) / factor - 0.5) * step_px
-        centres = search.points_px[factors == factor]
-        lattices.append((centres[:, None, :] + _lattice(offsets, offsets)[None]).reshape(-1, 2))
-    return exact.pairs_at(np.vstack(lattices))
 
 
 def _refinement(stretch: FloatArray) -> NDArray[np.int64]:

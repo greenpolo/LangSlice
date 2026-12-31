@@ -12,9 +12,9 @@ from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import named_section, named_sections
 from langslice.job.exports.abba import write_abba
 from langslice.job.exports.dmc_brainmap import write_dmc_brainmap
-from langslice.job.exports.fiji import write_fiji
 from langslice.job.exports.maps import SectionMaps, placed_maps, write_maps
 from langslice.job.exports.napari import write_napari
+from langslice.job.exports.outlines import write_fiji
 from langslice.job.exports.placed import Progress, Written, placed, quiet
 from langslice.job.exports.quint import write_quint
 from langslice.job.exports.qupath import write_qupath

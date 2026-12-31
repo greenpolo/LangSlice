@@ -6,12 +6,13 @@ numba)."""
 
 from __future__ import annotations
 
+import importlib
 import json
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -20,6 +21,7 @@ import langslice
 from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.failures import IMAGE_FAILURES
+from langslice.core.jsonable import Json, JsonObject
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.sections.native import section_region
 from langslice.job.exports.maps import section_labels
@@ -41,6 +43,8 @@ REGIONS_LABEL = "regions"
 CHANNEL_COLOURS = {"red": "FF0000", "green": "00FF00", "blue": "0000FF", "gray": "FFFFFF"}
 OTHER_COLOURS = ("00FFFF", "FF00FF", "FFFF00", "FFFFFF", "FF0000", "00FF00", "0000FF")
 RESIZABLE = (np.uint8, np.uint16, np.int16, np.float32, np.float64)
+BLOSC: JsonObject = {"id": "blosc", "cname": "zstd", "clevel": 5}
+BYTE_SHUFFLE, BIT_SHUFFLE = 1, 2
 
 
 @dataclass(frozen=True)
@@ -85,11 +89,12 @@ def section_image(
     else:
         planes = [page if page.ndim == 2 else page[..., :3].mean(axis=-1) for page in pages]
     resized: list[np.ndarray] = []
-    for plane in planes:
-        if plane.dtype == np.bool_:
-            plane = plane.astype(np.uint8) * 255
-        elif plane.dtype.type not in RESIZABLE:
-            plane = plane.astype(np.float32)
+    for page in planes:
+        plane = page
+        if page.dtype == np.bool_:
+            plane = page.astype(np.uint8) * 255
+        elif page.dtype.type not in RESIZABLE:
+            plane = page.astype(np.float32)
         same = (plane.shape[1], plane.shape[0]) == size
         held = plane if same else cv2.resize(plane, size, interpolation=cv2.INTER_AREA)
         resized.append(np.ascontiguousarray(held))
@@ -110,35 +115,43 @@ def _halved_image(channels: np.ndarray) -> np.ndarray:
     return means.astype(channels.dtype)
 
 
-def _levels(base: np.ndarray, halve: Callable[[np.ndarray], np.ndarray]) -> list[np.ndarray]:
-    """*base* and each level half the one above, down to ``min_level_edge_px``."""
+def _levels(base: np.ndarray, *, means: bool) -> list[np.ndarray]:
+    """*base* and each level half the one above, down to ``min_level_edge_px``: its 2x2
+    *means*, else every second pixel."""
     levels = [base]
     while max(levels[-1].shape[1:]) > GRID.min_level_edge_px and min(levels[-1].shape[1:]) > 1:
-        levels.append(halve(levels[-1]))
+        above = levels[-1]
+        levels.append(_halved_image(above) if means else above[:, ::2, ::2])
     return levels
 
 
-def _multiscales(name: str, count: int, um_per_px: float, *, means: bool) -> list[dict[str, Any]]:
+def _multiscales(name: str, count: int, um_per_px: float, *, means: bool) -> list[JsonObject]:
     """The ``multiscales`` of *count* levels on ``(c, y, x)``: levels of 2x2 *means* (centred),
     else of every second pixel."""
-    datasets: list[dict[str, Any]] = []
+    datasets: list[JsonObject] = []
     for level in range(count):
         spacing = um_per_px * 2**level
         shift = (2**level - 1) / 2.0 * um_per_px if means else 0.0
-        transforms = [
+        transforms: list[JsonObject] = [
             {"type": "scale", "scale": [1.0, spacing, spacing]},
             {"type": "translation", "translation": [0.0, shift, shift]},
         ]
         datasets.append({"path": str(level), "coordinateTransformations": transforms})
-    axes = [
+    axes: list[JsonObject] = [
         {"name": "c", "type": "channel"},
         {"name": "y", "type": "space", "unit": "micrometer"},
         {"name": "x", "type": "space", "unit": "micrometer"},
     ]
-    metadata = {"written_by": f"LangSlice {langslice.__version__}"}
-    kind = "mean" if means else "nearest"
-    held = {"version": OME_ZARR_VERSION, "name": name, "axes": axes, "datasets": datasets}
-    return [{**held, "type": kind, "metadata": metadata}]
+    return [
+        {
+            "version": OME_ZARR_VERSION,
+            "name": name,
+            "axes": axes,
+            "datasets": datasets,
+            "type": "mean" if means else "nearest",
+            "metadata": {"written_by": f"LangSlice {langslice.__version__}"},
+        }
+    ]
 
 
 def _window(channel: np.ndarray) -> dict[str, float]:
@@ -154,37 +167,42 @@ def _window(channel: np.ndarray) -> dict[str, float]:
     return {"min": whole[0], "max": whole[1], "start": low, "end": high if high > low else low + 1}
 
 
-def _write_json(path: Path, value: object) -> None:
-    """*value* as the JSON file *path*, its folders made."""
+def _write_json(path: Path, value: Json) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(json.dumps(value, indent=2).encode("utf-8"))
 
 
-def _write_group(folder: Path, attributes: dict[str, Any], levels: list[np.ndarray]) -> None:
+def _encoded(codec: JsonObject, chunk: np.ndarray) -> bytes:
+    """*chunk* compressed by numcodecs' Blosc codec *codec* (numcodecs has no types)."""
+    numcodecs = importlib.import_module("numcodecs")
+    encoded = numcodecs.Blosc(cname="zstd", clevel=5, shuffle=codec["shuffle"]).encode(chunk)
+    if not isinstance(encoded, bytes):
+        raise TypeError("numcodecs' Blosc codec returned no bytes")
+    return encoded
+
+
+def _write_group(folder: Path, attributes: JsonObject, levels: list[np.ndarray]) -> None:
     """A Zarr v2 group at *folder* holding *attributes* and each of *levels* as the array
     ``<index>``, Blosc chunks of one channel, a chunk of zeros left out; written here, as
     ``zarr``'s one event loop would run the sections written at once one at a time."""
-    from numcodecs import Blosc
-
     _write_json(folder / ".zgroup", {"zarr_format": 2})
     _write_json(folder / ".zattrs", attributes)
     for index, level in enumerate(levels):
         array = folder / str(index)
         chunks = (1, min(GRID.chunk_px, level.shape[1]), min(GRID.chunk_px, level.shape[2]))
-        shuffle = cast("int", Blosc.BITSHUFFLE if level.dtype.itemsize == 1 else Blosc.SHUFFLE)
-        codec = Blosc(cname="zstd", clevel=5, shuffle=shuffle)
-        config = cast("dict[str, Any]", codec.get_config())
+        shuffle = BIT_SHUFFLE if level.dtype.itemsize == 1 else BYTE_SHUFFLE
+        codec: JsonObject = {**BLOSC, "shuffle": shuffle, "blocksize": 0}
         _write_json(
             array / ".zarray",
             {
                 "shape": list(level.shape),
                 "chunks": list(chunks),
                 "dtype": level.dtype.str,
-                "fill_value": level.dtype.type(0).item(),
+                "fill_value": 0.0 if level.dtype.kind == "f" else 0,
                 "order": "C",
                 "filters": None,
                 "dimension_separator": "/",
-                "compressor": config,
+                "compressor": codec,
                 "zarr_format": 2,
             },
         )
@@ -199,7 +217,7 @@ def _write_group(folder: Path, attributes: dict[str, Any], levels: list[np.ndarr
                     chunk[0, : block.shape[0], : block.shape[1]] = block
                     key = array / str(channel) / str(row // chunks[1]) / str(col // chunks[2])
                     key.parent.mkdir(parents=True, exist_ok=True)
-                    key.write_bytes(cast("bytes", codec.encode(chunk)))
+                    key.write_bytes(_encoded(codec, chunk))
 
 
 @dataclass(frozen=True)
@@ -242,13 +260,13 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> int:
     numbered = region_values(labelled.labels, labelled.left)
     if path.exists():
         remove_tree(path)
-    omero: list[dict[str, Any]] = []
+    omero: list[JsonObject] = []
     for index, (name, channel) in enumerate(zip(names, channels, strict=True)):
         colour = CHANNEL_COLOURS.get(name) or (
             "FFFFFF" if len(names) == 1 else OTHER_COLOURS[index % 7]
         )
         omero.append({"label": name, "color": colour, "active": True, "window": _window(channel)})
-    image_levels = _levels(channels, _halved_image)
+    image_levels = _levels(channels, means=True)
     um_per_px = labelled.um_per_px
     attributes = {
         "multiscales": _multiscales(record.id, len(image_levels), um_per_px, means=True),
@@ -257,8 +275,8 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> int:
     _write_group(path, attributes, image_levels)
     _write_group(path / "labels", {"labels": [REGIONS_LABEL]}, [])
     ontology = ontology_of(placed.workspace.atlas)
-    colors: list[dict[str, Any]] = []
-    properties: list[dict[str, Any]] = []
+    colors: list[JsonObject] = []
+    properties: list[JsonObject] = []
     pairs = zip(numbered.ids.tolist(), numbered.left.tolist(), strict=True)
     for value, (region, on_left) in enumerate(pairs, start=1):
         colors.append(
@@ -274,7 +292,7 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> int:
                 "hemisphere": SIDE_NAMES["left" if on_left else "right"],
             }
         )
-    levels = _levels(numbered.values[None], lambda above: above[:, ::2, ::2])
+    levels = _levels(numbered.values[None], means=False)
     label = {"version": OME_ZARR_VERSION, "colors": colors, "properties": properties}
     regions = {
         "multiscales": _multiscales(REGIONS_LABEL, len(levels), um_per_px, means=False),
