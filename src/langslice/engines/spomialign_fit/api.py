@@ -242,7 +242,7 @@ def spomialign(
                     digest=digest,
                 )
             case engine.WarpFit(pairs=pairs) as warp:
-                from langslice.job.registration import map_registration
+                from langslice.job.registration import FitFacts, map_registration
 
                 return map_registration(
                     reach,
@@ -251,7 +251,7 @@ def spomialign(
                     digest=digest,
                     note=f"SPOmiAlign warp, atlas {name}, {pairs} pairs",
                     start="current" if pair.on_grid else "linear",
-                    engine_version=ENGINE_VERSION,
+                    fit=FitFacts(method="spomialign", version=ENGINE_VERSION),
                 )
 
     _load(device)

@@ -19,7 +19,6 @@ from langslice.core.geometry.registration import (
     on_fixed_grid,
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
-from langslice.core.refusal import RefusedError
 from tests.allen_slab import STR
 from tests.registration_calls import elastix, fireants, registered
 from tests.slab_job import POSITIONS, fit_affine, slab_job
@@ -178,31 +177,3 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
         long = (full[0].map - native)[first_bump]
         assert long == pytest.approx([1.8, 0.6], abs=0.5)
         assert long[0] > 0.3 and np.linalg.norm(long) > 3 * np.linalg.norm(short)
-
-
-def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
-    from langslice.job.masks import dilate, region_mask, taper
-
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        section = job.section(SECTION)
-        regions = job.atlas.regions(["STR"])
-        um = section.spacing_um
-        near = dilate(region_mask(section, regions), 100, um_per_px=um)
-        weights = taper(near, 100, um_per_px=um)
-        assert np.all(weights[near] == 1.0)
-        assert weights.min() == 0.0 and 0.0 < weights.mean() < 1.0
-        native = section.native_xy()
-        fixed, moving = section.image("preprocessed"), job.atlas.reslice(section.slice_plane)
-
-        def result(field: bool) -> RegistrationResult:
-            shift = Shift(0.1, field=field)
-            return shift.register(fixed, moving, initial_transform=section.transform())
-
-        whole = section.registration_from(result(True)).map - native
-        faded = section.registration_from(result(True), taper=weights).map - native
-        outside = weights == 0.0
-        assert np.allclose(faded[near], whole[near], atol=1e-6)
-        assert np.allclose(faded[outside], 0.0, atol=1e-6)
-        with pytest.raises(RefusedError, match="a taper weighs"):
-            section.registration_from(result(False), taper=weights)

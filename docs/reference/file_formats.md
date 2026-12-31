@@ -279,18 +279,16 @@ application's `method` `landmark_triangulation`; a deformation a script wrote th
 (`help(langslice)`), `{"method": "script", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
 the section held, whose steps come first and whose records follow its own
-in `records`; `settings`: the call's), whose record has the
-method `script`, the `inverse_source` `fixed-point inversion of the supplied
-map`, and in its `facts` `start`, `settings`, the engine's own settings and
-version where the script gave them (`engine_settings`, `engine_version`) and
-the `script` (`call`, `note`, `meta`, `argv0`: the path of the running
-script); a deformation from
-`section.registration_from` (`langslice.register`) gives the method's name,
-version, runtime and settings (the method as `repr` writes it) under `meta` and
-as the step's `settings`. A transform a script wrote has the `kind` `script`
+in `records`; `settings`: how a method made it, `method`, `version`,
+`runtime_s` and `settings`, the method as `repr` writes it, for a
+deformation from `section.registration_from` and `langslice.register`),
+whose record has the method `script`, the `inverse_source` `fixed-point
+inversion of the supplied map`, and in its `facts` `start`, `note`,
+`linear_key` and `fit` (the same as the step's `settings`).
+A transform a script wrote has the `kind` `script`
 (and its `note`).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
-`argv0`, `call`) marks each write a script landed.
+`argv0`) marks each write a script landed.
 
 ## Per-section maps (`sections/<name>/`)
 
@@ -350,8 +348,7 @@ reads. Opening a job deletes nothing. It holds:
   `section_mm_per_px`), `method`, `inverse_source`, `report`
   (`fold_fraction`, `flags` and `inverse_consistency_mm` `p99` and `max`)
   and `facts`, what the record's maker recorded (a landmark application's
-  `pairs` and `mesh`; a script's `start`, `settings`, `engine_settings`,
-  `engine_version` and its `script`).
+  `pairs` and `mesh`; a script's `start`, `note`, `linear_key` and `fit`).
 
 A record of format 3, saved by 0.3 (`warp.ome.zarr`, a Zarr v3 store with
 `coordinateTransformations/field/s0` and `inverse_field/s0` as `(2, rows,

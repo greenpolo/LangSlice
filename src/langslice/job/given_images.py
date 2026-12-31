@@ -3,12 +3,13 @@ array, read the one way every call reads them (``register`` and the named engine
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from langslice.core.geometry.image import Image
-from langslice.core.geometry.transforms import AffineTransform, Transform, resample
+from langslice.core.geometry.transforms import AffineTransform, resample
 from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
@@ -16,16 +17,16 @@ if TYPE_CHECKING:
     from langslice.job.section import Section
 
 
-def picked(value: Any, section: Section, plane: SlicePlane) -> Any:
-    """*value* for *section* at *plane*: its entry for a dict of section ids, its call
-    ``value(section, plane)`` for a callable (not an ``Image`` or a ``Transform``)."""
-    held = value.get(section.id) if isinstance(value, dict) else value
-    if callable(held) and not isinstance(held, (Image, Transform)):
-        return held(section, plane)
-    return held
+FixedGiven = Image | str | Sequence[str] | np.ndarray
+"""A fixed image: an ``Image``, a section image's name, names stacked as channels, or an array on
+the fixed image grid (channels last)."""
+
+MovingGiven = Image | str | np.ndarray
+"""A moving image: an ``Image``, an atlas image's name, ``annotation``, a volume on the atlas grid,
+or an array on the plane's native pixels (channels last)."""
 
 
-def fixed_image_from(value: Any, section: Section) -> Image:
+def fixed_image_from(value: FixedGiven, section: Section) -> Image:
     """*value* as a fixed image of *section*, in its millimetres: an ``Image`` as it is, a section
     image's name, a list of names stacked as channels, or an array on the fixed image grid
     (refused for another shape)."""
@@ -34,8 +35,8 @@ def fixed_image_from(value: Any, section: Section) -> Image:
     if isinstance(value, str):
         return section.image(value)
     if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
-        first = section.image(value[0])
-        layers = [first.array, *(section.image(name).array for name in value[1:])]
+        first = section.image(str(value[0]))
+        layers = [first.array, *(section.image(str(name)).array for name in value[1:])]
         return first.with_array(np.stack(layers, axis=-1))
     array = np.asarray(value)
     step = section.spacing_mm
@@ -47,7 +48,7 @@ def fixed_image_from(value: Any, section: Section) -> Image:
     return Image.from_spacing(array, (step, step))
 
 
-def moving_image_from(value: Any, section: Section, plane: SlicePlane) -> Image:
+def moving_image_from(value: MovingGiven, section: Section, plane: SlicePlane) -> Image:
     """*value* as a moving image at *plane*, in atlas micrometres: an ``Image`` as it is, an
     array on the plane's native pixels (``job.atlas.reslice(plane)``'s shape, channels last
     allowed) placed as that reslice is, else ``job.atlas.reslice(plane, value)`` (an atlas
@@ -71,7 +72,7 @@ def moving_image_from(value: Any, section: Section, plane: SlicePlane) -> Image:
     return grid.with_array(array)
 
 
-def fixed_on_grid(value: Any, section: Section) -> Image:
+def fixed_on_grid(value: FixedGiven, section: Section) -> Image:
     """:func:`fixed_image_from` on the section's fixed image grid: an ``Image`` on another grid of
     the section's millimetres is resampled onto it (linearly, 0 off it)."""
     image = fixed_image_from(value, section)
@@ -83,7 +84,7 @@ def fixed_on_grid(value: Any, section: Section) -> Image:
     return resample(image, AffineTransform.identity(2), grid)
 
 
-def moving_on_plane(value: Any, section: Section, plane: SlicePlane) -> Image:
+def moving_on_plane(value: MovingGiven, section: Section, plane: SlicePlane) -> Image:
     """:func:`moving_image_from` on *plane*'s native pixels: an ``Image`` on another grid of the
     atlas's micrometres is resampled onto them (linearly, 0 off it)."""
     from langslice.job.atlas import Atlas

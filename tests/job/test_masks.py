@@ -1,35 +1,27 @@
 """What a fit leaves out, as arrays a script builds: section masks on the fixed image grid and
-atlas masks on the native plane, regions on both, marked damage, tissue pieces, widened and
-softened masks, and the picture that shows both."""
+atlas masks on the native plane, regions on both, marked damage, tissue pieces, and widened
+masks."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.refusal import RefusedError
-from langslice.job.masks import (
-    damage_margin_um,
-    damage_mask,
-    damage_zone,
-    dilate,
-    mask_on,
-    mask_weights,
-    pieces,
-    region_mask,
-    taper,
-)
+from langslice.job.masks import damage_margin_um, damage_mask, dilate, mask_weights, pieces
+from langslice.job.section import Section
 from tests.registration_calls import elastix
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
 
 
-def test_section_masks_are_checked_widened_softened_and_carried_to_other_grids() -> None:
+def test_section_masks_are_checked_and_widened() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         width, height = section.fixed_size
-        um = section.spacing_um
+        um = section.spacing_mm * 1000.0
         rows, cols = np.mgrid[0:height, 0:width]
         disk = (rows - height / 2) ** 2 + (cols - width / 2) ** 2 < (min(height, width) / 4) ** 2
         weights = mask_weights(disk.tolist(), section)
@@ -39,14 +31,6 @@ def test_section_masks_are_checked_widened_softened_and_carried_to_other_grids()
         assert wide.dtype == bool and wide.sum() > disk.sum() and not np.any(disk & ~wide)
         assert dilate(disk, -2 * um, um_per_px=um).sum() < disk.sum()
         assert dilate(weights, 10 * um, um_per_px=um).dtype == np.float32
-        soft = taper(disk, 5 * um, um_per_px=um)
-        assert soft.dtype == np.float32 and np.all(soft[disk] == 1.0)
-        assert 0.0 < soft[~disk].max() < 1.0 and soft[0, 0] == 0.0
-        with pytest.raises(RefusedError, match="width above 0"):
-            taper(disk, 0.0, um_per_px=um)
-        raster = section.raster(long_edge=64, oriented=False)
-        there = mask_on(disk, section, raster)
-        assert there.shape == raster.array.shape[:2] and 0.0 < there.mean() < 0.5
         found = pieces(section, disk.tolist(), min_area_mm2=0.0)
         assert len(found) == 1 and np.array_equal(found[0], disk)
         with pytest.raises(RefusedError, match="a fixed image grid mask is"):
@@ -69,11 +53,6 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         assert tight.any() and wide.sum() > tight.sum()
         labels = np.asarray(plane.sample("annotation")).reshape(tight.shape)
         assert np.array_equal(tight, np.isin(labels, regions.ids))
-        picture = job.pictures.masks(section, on_section, wide)
-        assert picture.number is None and SECTION in picture.caption
-        assert job.pictures.show(picture)[0].number is not None
-        with pytest.raises(RefusedError, match="an atlas mask is"):
-            job.pictures.masks(section, on_section, np.zeros((3, 3), bool))
         columns = tight.shape[1]
         left_on_plane = plane.mask(job.atlas.regions("CTX:left")).reshape(tight.shape)
         right_on_plane = plane.mask(job.atlas.regions("CTX:right")).reshape(tight.shape)
@@ -151,11 +130,13 @@ def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissu
         right = (x - 2 * width // 3) ** 2 + (y - height // 2) ** 2 <= radius**2
         bridge = (abs(y - height // 2) <= 1) & (x > width // 3) & (x < 2 * width // 3)
         tissue = (left | right | bridge).astype(np.float32)
-        area_mm2 = float(left.sum()) * (section.spacing_um / 1000.0) ** 2
+        area_mm2 = float(left.sum()) * section.spacing_mm**2
         least = 0.2 * area_mm2
         joined = pieces(section, tissue=tissue, min_area_mm2=least)
         assert len(joined) == 1
-        split = pieces(section, tissue=tissue, min_area_mm2=least, split_um=4 * section.spacing_um)
+        split = pieces(
+            section, tissue=tissue, min_area_mm2=least, split_um=4000 * section.spacing_mm
+        )
         assert len(split) == 2
         together = np.sum([piece.astype(int) for piece in split], axis=0)
         assert together.max() == 1 and np.array_equal(together > 0, tissue > 0)
@@ -166,15 +147,24 @@ def test_marked_damage_is_an_atlas_mask_a_fit_of_your_own_can_use() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        assert not damage_mask(section).any() and not damage_zone(section).any()
+        margin_um = damage_margin_um(section)
+        assert not damage_mask(section).any() and not damage_mask(section, margin_um=9.0).any()
         assert job.mark_damage(section, ["CTX:left"], note="lost")["status"] == "ok"
         section = job.section(SECTION)
         plane = section.plane
         marked = damage_mask(section)
         expected = plane.mask(job.atlas.regions("CTX:left")).reshape(plane.grid_shape)
         assert marked.any() and np.array_equal(marked, expected)
-        zone = damage_zone(section)
+        zone = damage_mask(section, margin_um=margin_um)
         assert zone.sum() > marked.sum() and not np.any(marked & ~zone)
-        grown = dilate(marked, damage_margin_um(section), um_per_px=min(plane.px_um))
+        grown = dilate(marked, margin_um, um_per_px=min(plane.px_um))
         assert np.array_equal(zone, grown)
         assert np.array_equal(damage_mask(section, plane), marked)
+
+
+def region_mask(section: Section, regions: RegionSet) -> np.ndarray:
+    width, height = section.fixed_size
+    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+    xy = np.stack([x, y], axis=-1)
+    native = section.transform_points(xy, src="fixed", dst="native")
+    return np.asarray(section.plane.mask(regions, xy=native), bool).reshape(height, width)

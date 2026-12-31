@@ -49,7 +49,7 @@ def deepslice(
     long_edge: int = 3072,
 ) -> Registrations:
     """DeepSlice's answer for *sections* in one run, as registrations not written. Each holds at
-    DeepSlice's plane (``at_position_mm``, the stack's voted ``at_angles``) and is the section's
+    DeepSlice's plane (``position_mm``, the stack's voted ``angles``) and is the section's
     in-plane transform read there; ``section.placed_at(position)`` keeps the position alone. A
     section DeepSlice placed nowhere is in ``.failed``.
 

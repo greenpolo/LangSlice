@@ -3,8 +3,8 @@ the job holds of it, its images, its fixed image grid and its points in the atla
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -15,7 +15,6 @@ from langslice.core.geometry.coordinate_space import ATLAS_SPACES, CoordinateSpa
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.transforms import (
     AffineTransform,
-    CompositeTransform,
     DisplacementField,
     Transform,
 )
@@ -25,7 +24,6 @@ from langslice.core.refusal import RefusedError
 from langslice.core.sections.cells import DENSITY
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import unknown_sections
-from langslice.job.caller import Call
 
 if TYPE_CHECKING:
     from langslice.core.geometry.registration import RegistrationResult
@@ -35,11 +33,6 @@ if TYPE_CHECKING:
     from langslice.job.picture import Picture
     from langslice.job.registration import Registration
     from langslice.job.run import Run
-
-
-SCRIPT_METHOD = "script"
-"""The method a registration records when :meth:`Section.registration_from` is handed a script's own
-``Transform`` rather than a method's ``RegistrationResult``."""
 
 
 class Records:
@@ -93,11 +86,10 @@ def linear_frame(
 
 @dataclass(frozen=True)
 class Reach:
-    """How a :class:`Section` reaches the job: its run, records and call."""
+    """How a :class:`Section` reaches the job: its run and records."""
 
     run: Run
     records: Records
-    call: Call
 
     def section(self, name: object) -> Section:
         """The section named *name* as it stands now (refused for a name the job does not
@@ -247,7 +239,7 @@ class Section:
         """Read section pixels: an :class:`~langslice.core.geometry.image.Image` whose ``array``
         is RGB ``uint8`` (never larger than the working source) and whose affine places its pixel
         centres ``[x, y]`` in the section's millimetres, as :meth:`image` is placed (a fixed image
-        grid pixel ``spacing_mm`` apart); ``transform_points`` and ``mask_on`` take it as a grid
+        grid pixel ``spacing_mm`` apart); ``transform_points`` takes it as a grid
         of the section's.
 
         *image* names one section image (:attr:`image_names`; gray, three equal planes),
@@ -465,7 +457,7 @@ class Section:
             return to_native, frame.plane, frame.volume
         to_px = 1.0 / self.spacing_mm
         to_fit = AffineTransform(np.diag([to_px, to_px, 1.0]))
-        if registration.full_map is None:
+        if registration.kind != "field":
             to_native: Transform = AffineTransform(
                 np.vstack([registration.matrix, [0.0, 0.0, 1.0]])
             )
@@ -503,15 +495,17 @@ class Section:
         """The atlas plane the section lies on: its own, or *registration*'s
         candidate plane (or the position it gives) when it has one."""
         if registration is None or (
-            registration.plane_mm is None and registration.at_angles is None
+            registration.position_mm is None and registration.angles is None
         ):
             return self.plane
         record = self._record()
-        position = record.position_mm if registration.plane_mm is None else registration.plane_mm
+        position = (
+            record.position_mm if registration.position_mm is None else registration.position_mm
+        )
         pitch, yaw = (
             (record.pitch_deg, record.yaw_deg)
-            if registration.at_angles is None
-            else registration.at_angles
+            if registration.angles is None
+            else registration.angles
         )
         return AtlasPlanes.at(
             self._at.run.workspace.atlas, self._at.run.state.plane, position, pitch, yaw
@@ -532,9 +526,9 @@ class Section:
         deformation): a registration made from what was read now (``transform_from(...,
         digest=)``, ``deformation_from(..., digest=)``) is refused by a write once the section
         has changed since."""
-        from langslice.job.stale import section_inputs
+        from langslice.job.registration import inputs_digest
 
-        return section_inputs(self._at.run.state, self._record(), deformation=True)
+        return inputs_digest(self._at.run.state, self._record())
 
     @plain_numbers
     def native_xy(
@@ -615,8 +609,7 @@ class Section:
         it (default: as it stands now)."""
         from langslice.job.registration import position_registration
 
-        made = position_registration(self._at, self._record(), position_mm)
-        return made if digest is None else replace(made, digest=str(digest))
+        return position_registration(self._at, self._record(), position_mm, digest=digest)
 
     @property
     def slice_plane(self) -> SlicePlane:
@@ -693,7 +686,7 @@ class Section:
         deformation the section holds (its own plane only). Refused when the section
         cannot be placed there.
         """
-        from langslice.job.registration import Registration, placement_matrix
+        from langslice.job.registration import REGISTRATIONS, AffineFit, placement_matrix
 
         record = self._record()
         here = self.slice_plane if plane is None else plane
@@ -713,10 +706,10 @@ class Section:
         else:
             registration = (
                 initial_transform
-                if isinstance(initial_transform, Registration)
+                if isinstance(initial_transform, REGISTRATIONS)
                 else self.transform_from(initial_transform)
             )
-            if registration.id != self.id or registration.transform is None:
+            if registration.id != self.id or not isinstance(registration, AffineFit):
                 raise RefusedError(
                     f"initial_transform is a registration of {self.id} holding a transform",
                 )
@@ -739,27 +732,24 @@ class Section:
         plane: SlicePlane | None = None,
         *,
         note: str = "",
-        record: Mapping[str, Any] | None = None,
         digest: str | None = None,
-        taper: Any = None,
+        settings: str = "",
     ) -> Registration:
-        """A registration's *result* (its transform from the section's millimetres to
-        atlas micrometres at *plane*, the section's own by default), or such a ``Transform``
-        of your own (recorded as method ``script``), as a registration for the
-        section, not written: an affine as the in-plane transform, anything else as the
-        deformation over the section's fixed image grid, held at *plane* when one is given
-        (:meth:`Registration.at`). A deformation's record keeps the method, its version and
-        runtime, and *record* (what the caller wants kept of how it ran). *digest* is the
-        section's as the registration read it (now by default).
-        *taper* (fixed image grid weights in 0..1, :func:`langslice.job.masks.taper`) weighs the
-        deformation the method added over its initial transform: 1 keeps it, 0 keeps the
-        transform before it (refused for an affine result).
-        """
+        """A method's *result* (its transform from the section's millimetres to atlas micrometres
+        at *plane*, the section's own by default), or such a ``Transform`` of your own (method
+        ``script``), as a registration, not written: an affine as the in-plane transform, anything
+        else as the displacement field over the fixed image grid. *digest* is the section's as the
+        fit read it (now by default); *settings* is kept with a field's record."""
         from langslice.core.geometry.registration import RegistrationResult, collapsed
-        from langslice.job.registration import map_registration, matrix_registration
+        from langslice.job.registration import (
+            SCRIPT_KIND,
+            FitFacts,
+            map_registration,
+            matrix_registration,
+        )
 
         if isinstance(result, Transform):
-            result = RegistrationResult(result, method=SCRIPT_METHOD)
+            result = RegistrationResult(result, method=SCRIPT_KIND)
         elif not isinstance(result, RegistrationResult):
             raise RefusedError(
                 "result is a RegistrationResult (method.register's) or a Transform from the "
@@ -767,20 +757,12 @@ class Section:
             )
         held = self._record()
         here = self.slice_plane if plane is None else plane
-        own = plane is None
+        position_mm, angles = (None, None) if plane is None else (here.position_mm, here.angles)
         planes = self._planes(here)
         native = Image.grid(planes.grid_shape, _plane_affine(planes))
-        kept = {
-            "engine": result.method,
-            "version": result.version,
-            "runtime_s": round(float(result.runtime_s), 2),
-            **dict(record or {}),
-        }
         text = " ".join([note or result.method, *([result.warning] if result.warning else [])])
         step = self.spacing_mm
         affine = collapsed(result.transform)
-        if affine is not None and taper is not None:
-            raise RefusedError("a taper weighs a deformation")
         if affine is not None:
             to_index = AffineTransform(native.affine).inverse().matrix
             fit_matrix = to_index @ affine.matrix @ np.diag([step, step, 1.0])
@@ -790,23 +772,26 @@ class Section:
                 fit_matrix,
                 note=text,
                 digest=digest,
-                position_mm=None if own else here.position_mm,
-                angles=None if own else here.angles,
+                position_mm=position_mm,
+                angles=angles,
             )
         width, height = self.fixed_size
         fit = Image.grid((height, width), np.diag([step, step, 1.0]))
-        points = _tapered(result.transform, fit, _taper_weights(taper, self))
+        points = result.transform.transform_points(fit.index_to_physical(fit.index_grid()))
         return map_registration(
             self._at,
             held,
             native.physical_to_index(points),
             note=text,
-            meta=kept,
-            settings=kept,
-            engine_version=result.version,
             digest=digest,
-            position_mm=None if own else here.position_mm,
-            angles=None if own else here.angles,
+            position_mm=position_mm,
+            angles=angles,
+            fit=FitFacts(
+                method=result.method,
+                version=result.version,
+                runtime_s=round(float(result.runtime_s), 2),
+                settings=settings,
+            ),
         )
 
     def transform_from(
@@ -980,28 +965,6 @@ def section_of(reach: Reach, record: SectionRecord) -> Section:
         damage_note=record.damage_note,
         _at=reach,
     )
-
-
-def _taper_weights(taper: Any, section: Section) -> np.ndarray | None:
-    from langslice.job.masks import mask_weights
-
-    if taper is None:
-        return None
-    return np.asarray(mask_weights(taper, section), dtype=np.float64)
-
-
-def _tapered(transform: Transform, fit: Image, weights: np.ndarray | None) -> np.ndarray:
-    """*transform* of every pixel of *fit*; with *weights*, its first step scaled by them."""
-    points = fit.index_to_physical(fit.index_grid())
-    if weights is None:
-        return transform.transform_points(points)
-    if not isinstance(transform, CompositeTransform) or len(transform.transforms) < 2:
-        raise RefusedError(
-            "a taper weighs a method's own deformation over its initial transform",
-        )
-    first, rest = transform.transforms[0], CompositeTransform(transform.transforms[1:])
-    moved = points + weights[..., None] * (first.transform_points(points) - points)
-    return rest.transform_points(moved)
 
 
 def _plane_affine(planes: AtlasPlanes) -> np.ndarray:

@@ -17,9 +17,9 @@ from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import OverlayRequest, PlanesRequest, refused
 from langslice.core.refusal import RefusedError
-from langslice.job.caller import SCRIPT_CALLER
+from langslice.core.stack.deformation import DeformationRef
 from langslice.job.picture import as_picture, saved_picture
-from langslice.job.registration import drawn_reference
+from langslice.job.registration import AffineFit, FieldFit, Move
 
 if TYPE_CHECKING:
     from langslice.job.changing.warps import MappedWarp
@@ -75,16 +75,17 @@ def overlay_picture(
 ) -> Picture:
     """The overlay ``look`` draws of *section*, as it stands or with *registration* applied;
     *look* holds the overlay's other fields (:class:`OverlayRequest`)."""
-    warped = registration is not None and registration.full_map is not None
-    what = ""
-    if registration is not None:
-        parts = {
-            "transform": registration.transform,
-            "position_mm": registration.plane_mm,
-            "angles": registration.at_angles,
-        }
-        named = [name for name, value in parts.items() if value is not None]
-        what = "deformation" if warped else ", ".join(named) or "nothing"
+    match registration:
+        case None:
+            what = ""
+        case Move():
+            what = "position_mm" if registration.angles is None else "position_mm, angles"
+        case AffineFit():
+            named = ["transform"] + ["position_mm"] * (registration.position_mm is not None)
+            what = ", ".join(named + ["angles"] * (registration.angles is not None))
+        case FieldFit():
+            what = "deformation"
+    warped = isinstance(registration, FieldFit)
     return pictures_of(
         lambda: [_overlay(reach, section, registration, resolution, dict(look or {}))],
         unwritten=what,
@@ -118,17 +119,19 @@ def _overlay(
         state = copy.deepcopy(state)
         held = state.by_id(record.id)
         assert held is not None
-        warp, transform = registration.warp, registration.transform
-        if warp is not None:
+        if isinstance(registration, FieldFit):
+            warp = registration.warp
             store = _drawn_store(reach, warp)
-            held.deformation = drawn_reference(warp)
+            held.deformation = DeformationRef(
+                key=warp.key, linear_key=warp.linear_key, steps=(warp.step,)
+            )
         else:
-            if transform is not None:
-                held.transform = transform
-            if registration.plane_mm is not None:
-                held.position_mm = float(registration.plane_mm)
-            if registration.at_angles is not None:
-                held.angles = registration.at_angles
+            if isinstance(registration, AffineFit):
+                held.transform = registration.transform
+            if registration.position_mm is not None:
+                held.position_mm = float(registration.position_mm)
+            if registration.angles is not None:
+                held.angles = registration.angles
             held.deformation = None
     return looks.look(reach.run.workspace, state, request, store=store)
 
@@ -154,7 +157,6 @@ class Pictures:
 
     def __init__(self, reach: Reach) -> None:
         self._run = reach.run
-        self._call = reach.call
         self._records = reach.records
 
     def planes(
@@ -299,15 +301,6 @@ class Pictures:
             noted={"registrations": {}} if unwritten else {},
         )
 
-    def masks(self, section: Any, mask: Any = None, atlas_mask: Any = None) -> Picture:
-        """*section* hatched outside *mask* (a section mask on its fixed image grid) beside its
-        native atlas plane hatched outside *atlas_mask* (a bool array on that plane), so the
-        two can be seen to match; not saved (:meth:`show` saves it).
-        """
-        from langslice.job.masks import masks_picture
-
-        return masks_picture(section, mask, atlas_mask)
-
     def saved(self, number: int) -> Picture:
         """The job's saved picture *number* (one a reply's ``pictures`` or ``tiled`` lists, or
         ``status`` names), read from its file. ``RefusedError`` for a number
@@ -365,10 +358,9 @@ class Pictures:
             arguments["unwritten"] = registrations[0]
         landed = iter(
             self._run.job.views.write(
-                tool=SCRIPT_CALLER,
+                tool="script",
                 pictures=fresh,
                 arguments=to_jsonable(arguments),
-                call_id=self._call.id,
             )
         )
         return [picture if picture.number is not None else next(landed) for picture in ready]
