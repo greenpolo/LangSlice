@@ -12,7 +12,7 @@ import math
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -111,7 +111,7 @@ class Orientation:
     to_display: np.ndarray
 
     @classmethod
-    def of(cls, file_size: tuple[int, int], rotation_deg: int, flip: bool) -> Orientation:
+    def of(cls, file_size: tuple[int, int], rotation_deg: int, *, flip: bool) -> Orientation:
         """The orientation of a file of *file_size* shown turned by *rotation_deg*, *flip*."""
         size = turned(file_size, rotation_deg)
         stored = section_grid(file_size, size, rotation_deg, flip, space="stored", spacing_mm=1.0)
@@ -130,7 +130,7 @@ class Orientation:
     def orient(self, planes: np.ndarray) -> np.ndarray:
         """File-oriented planes ``(channels, rows, cols)`` as the display shows them."""
         linear = self.to_display[:2, :2]
-        swapped = linear[0, 0] == 0.0
+        swapped = abs(linear[0, 0]) < 0.5
         held = planes.transpose(0, 2, 1) if swapped else planes
         if (linear[0, 1] if swapped else linear[0, 0]) < 0:
             held = held[:, :, ::-1]
@@ -151,6 +151,10 @@ def halve(planes: np.ndarray) -> np.ndarray:
     return np.stack(
         [cv2.resize(np.ascontiguousarray(p), size, interpolation=cv2.INTER_AREA) for p in planes]
     )
+
+
+def _resized(plane: np.ndarray, size: tuple[int, int], method: int) -> np.ndarray:
+    return np.asarray(cv2.resize(plane.astype(np.float32), size, interpolation=method))
 
 
 def as_bytes(planes: np.ndarray) -> np.ndarray:
@@ -184,13 +188,14 @@ class Shown:
         try:
             path = workspace.image_path(record.id)
             windows = record.id in workspace.originals or windowed(path)
-            names = tuple(workspace.channel_names(record.id))
-            ranges = workspace.intensity_ranges(record.id)
-            size = workspace.file_size(record.id)
-            pages = page_count(path)
+            names, ranges = (
+                tuple(workspace.channel_names(record.id)),
+                workspace.intensity_ranges(record.id),
+            )
+            size, pages = workspace.file_size(record.id), page_count(path)
         except IMAGE_FAILURES as exc:
             return Skipped(record.id, f"the image cannot be read: {exc}")
-        orientation = Orientation.of(size, int(record.rotation_deg), bool(record.flip))
+        orientation = Orientation.of(size, int(record.rotation_deg), flip=bool(record.flip))
         levels = 1
         while max(_ceil(edge, 1 << (levels - 1)) for edge in orientation.size) > (
             VIEWER_ZIP.tile_px
@@ -244,7 +249,7 @@ class Shown:
         x0, y0, x1, y1 = box
         if self.is_windowed:
             region = section_region(self.workspace, self.record.id, box, 1)
-            if region.stride != 1 or region.downsample != 1.0:
+            if region.stride != 1 or not math.isclose(region.downsample, 1.0):
                 raise ValueError(f"{self.path}: a window of {box} was not read at full resolution")
             pages = region.pages
         else:
@@ -308,40 +313,41 @@ class Shown:
                 found.append((col, row, tile))
         return found
 
+    def box(self, at: tuple[int, int], level: int, margin: int = 0) -> Box:
+        """The pixels ``(x0, y0, x1, y1)`` of level *level* the block *at* covers, *margin*
+        level-0 pixels wider on every side but the image's edge."""
+        span = VIEWER_ZIP.tile_px << self.block_levels
+        width, height = self.level_size(level)
+        x0, y0 = (max(0, (edge * span - margin) >> level) for edge in at)
+        x1 = min(width, ((at[0] + 1) * span + margin) >> level)
+        y1 = min(height, ((at[1] + 1) * span + margin) >> level)
+        return x0, y0, x1, y1
+
     def block(
         self, at: tuple[int, int], keep: int, encode: Callable[[int, list[Tile]], Entries]
     ) -> tuple[Entries, int, int, np.ndarray]:
         """The block *at* ``(bx, by)``: its tiles of levels 0 to ``block_levels`` as *encode*
         makes them, and its part of level *keep* in 8 bits with that part's origin."""
         top = self.block_levels
-        span, margin = VIEWER_ZIP.tile_px << top, 1 << top
-        bx, by = at
-        width, height = self.size
-        ax0, ay0 = max(0, bx * span - margin), max(0, by * span - margin)
-        ax1, ay1 = min(width, (bx + 1) * span + margin), min(height, (by + 1) * span + margin)
-        planes = self.display((ax0, ay0, ax1, ay1))
+        read = self.box(at, 0, 1 << top)
+        planes = self.display(read)
         entries: Entries = []
         kept_at, kept = (0, 0), np.zeros((0, 0, 0), dtype=np.uint8)
         for level in range(top + 1):
             if level:
                 planes = halve(planes)
-            origin = (ax0 >> level, ay0 >> level)
+            origin = (read[0] >> level, read[1] >> level)
             per = 1 << (top - level)
             cols, rows = self.tiles(level)
             within = (
-                range(bx * per, min((bx + 1) * per, cols)),
-                range(by * per, min((by + 1) * per, rows)),
+                range(at[0] * per, min((at[0] + 1) * per, cols)),
+                range(at[1] * per, min((at[1] + 1) * per, rows)),
             )
             entries += encode(level, self.cut(level, planes, origin, *within))
             if level == keep:
-                level_w, level_h = self.level_size(level)
-                kx0, ky0 = (bx * span) >> level, (by * span) >> level
-                kx1 = min(((bx + 1) * span) >> level, level_w)
-                ky1 = min(((by + 1) * span) >> level, level_h)
-                part = planes[
-                    :, ky0 - origin[1] : ky1 - origin[1], kx0 - origin[0] : kx1 - origin[0]
-                ]
-                kept_at, kept = (kx0, ky0), as_bytes(part)
+                x0, y0, x1, y1 = self.box(at, level)
+                part = planes[:, y0 - origin[1] : y1 - origin[1], x0 - origin[0] : x1 - origin[0]]
+                kept_at, kept = (x0, y0), as_bytes(part)
         return entries, *kept_at, kept
 
 
@@ -462,16 +468,30 @@ class Channel:
     limits: tuple[float, float]
 
 
-def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str]) -> Written:
-    """Write the zip of *sections* (every section when empty), with each job folder in
-    *compare* as a layer, and the page beside it; refused when no section's image can be read."""
-    records = [r for r in stack.state.in_order() if not sections or r.id in sections]
-    title = job_name(Path(stack.job.layout.folder))
-    folder = stack.out / "viewer"
-    path = folder / f"{safe_name(title)}.zip"
-    layers = [Layer("final", title if compare else "Registration", stack)]
-    layers += [compared(stack, item, number) for number, item in enumerate(compare, 1)]
-    workspace = stack.workspace
+@dataclass
+class _Zip:
+    """The zip being written: JPEG tiles stored, every other entry deflated, all stamped
+    *stamp*; ``jpegs`` counts the JPEGs."""
+
+    archive: zipfile.ZipFile
+    stamp: tuple[int, int, int, int, int, int]
+    jpegs: int = 0
+
+    def put(self, name: str, data: bytes) -> None:
+        """Add the entry *name* holding *data*."""
+        info = zipfile.ZipInfo(name, date_time=self.stamp)
+        jpeg = name.endswith(".jpg")
+        info.compress_type = zipfile.ZIP_STORED if jpeg else zipfile.ZIP_DEFLATED
+        self.archive.writestr(info, data)
+        self.jpegs += int(jpeg)
+
+
+def _opened(
+    workspace: Workspace, records: list[SectionRecord]
+) -> tuple[list[Shown], list[Skipped], ImageMode]:
+    """The sections whose image can be read, the others, and the zip's image mode: RGB when
+    every one is an 8-bit colour page, else each channel apart with its default limits;
+    refused when none can be read."""
     opened = executor.map(
         lambda record: Shown.open(workspace, record), records, cost=executor.Cost(cpu=0)
     )
@@ -488,101 +508,113 @@ def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str])
         and all(held == IntensityRange(0.0, 255.0) for held in item.ranges.values())
         for item in shown
     )
-    mode: ImageMode = "rgb" if rgb else "channels"
-    if mode == "channels":
+    if rgb:
+        return shown, skipped, "rgb"
 
-        def with_limits(item: Shown) -> Shown:
-            planes = workspace.section_channels(item.record.id)[1]
-            return replace(item, limits=auto_limits(list(planes)))
+    def with_limits(item: Shown) -> Shown:
+        planes = workspace.section_channels(item.record.id)[1]
+        return replace(item, limits=auto_limits(list(planes)))
 
-        shown = executor.map(with_limits, shown, cost=executor.Cost(cpu=0))
+    return executor.map(with_limits, shown, cost=executor.Cost(cpu=0)), skipped, "channels"
+
+
+def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str]) -> Written:
+    """Write the zip of *sections* (every section when empty), with each job folder in
+    *compare* as a layer, and the page beside it; refused when no section's image can be read."""
+    title = job_name(Path(stack.job.layout.folder))
+    layers = [Layer("final", title if compare else "Registration", stack)]
+    layers += [compared(stack, item, number) for number, item in enumerate(compare, 1)]
+    shown, skipped, mode = _opened(
+        stack.workspace, [r for r in stack.state.in_order() if not sections or r.id in sections]
+    )
     cost = sections_cost(max(item.memory_bytes for item in shown))
-    ontology = ontology_of(workspace.atlas)
+    ontology = ontology_of(stack.workspace.atlas)
     levels = detail_levels(ontology)
     borders = executor.map(lambda item: _borders(item, layers, ontology, levels), shown, cost=cost)
     channels = _channels(shown, mode)
-    entries: list[dict[str, object]] = []
-    drawn: set[int] = set()
-    unplaced: list[Skipped] = []
-    stamp = time.localtime()[:6]
-    jpegs = [0]
-    folder.mkdir(parents=True, exist_ok=True)
-    with atomic_file(path, "wb") as handle, zipfile.ZipFile(handle, "w", allowZip64=True) as zipped:
-
-        def put(name: str, data: bytes) -> None:
-            info = zipfile.ZipInfo(
-                name, date_time=(stamp[0], stamp[1], stamp[2], stamp[3], stamp[4], stamp[5])
-            )
-            jpeg = name.endswith(".jpg")
-            info.compress_type = zipfile.ZIP_STORED if jpeg else zipfile.ZIP_DEFLATED
-            zipped.writestr(info, data)
-            jpegs[0] += int(jpeg)
-
-        for index, (section, traced) in enumerate(zip(shown, borders, strict=True)):
-            key = f"{index:03d}"
-            thumb = _tiles(put, section, key, mode, cost)
-            put(
-                f"sections/{key}/thumb.jpg",
-                _jpeg(_look(thumb, channels, mode), VIEWER_ZIP.thumb_quality),
-            )
-            if traced.data is not None:
-                put(f"sections/{key}/borders.json", traced.data)
-                drawn |= traced.drawn
-            if traced.unplaced:
-                unplaced.append(Skipped(section.record.id, traced.unplaced))
-            entries.append(_entry(section, key, traced, mode))
-        final, *others = layers
-        label = "Before warp" if not others else f"{final.label}, before warp"
-        listed = [final, Layer("linear", label, final.placed), *others]
-        if not any("linear" in traced.layers for traced in borders):
-            listed.pop(1)
-        facts = atlas_facts(workspace.atlas)
-        image = {
-            "mode": mode,
-            "channels": [
-                {"name": item.name, "color": list(item.color), "limits": list(item.limits)}
-                for item in channels
-            ],
-        }
-        run = {
-            "format": VIEWER_ZIP.format_name,
-            "version": VIEWER_ZIP.version,
-            "title": title,
-            "created": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "langslice": __version__,
-            "atlas": {"name": facts.name, "resolution_um": list(facts.resolution_um)},
-            "plane": str(stack.state.plane),
-            "tile": {"size": VIEWER_ZIP.tile_px, "overlap": VIEWER_ZIP.overlap_px, "format": "jpg"},
-            "image": image,
-            "levels": [{"key": lv.key, "label": lv.label, "depth": lv.depth} for lv in levels],
-            "layers": [{"key": layer.key, "label": layer.label} for layer in listed],
-            "regions": region_table(ontology, drawn),
-            "sections": entries,
-        }
-        put("run.json", _compact(run))
+    final, *others = layers
+    label = "Before warp" if not others else f"{final.label}, before warp"
+    listed = [final, Layer("linear", label, final.placed), *others]
+    if not any("linear" in traced.layers for traced in borders):
+        listed.pop(1)
+    facts = atlas_facts(stack.workspace.atlas)
+    run = {
+        "format": VIEWER_ZIP.format_name,
+        "version": VIEWER_ZIP.version,
+        "title": title,
+        "created": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "langslice": __version__,
+        "atlas": {"name": facts.name, "resolution_um": list(facts.resolution_um)},
+        "plane": str(stack.state.plane),
+        "tile": {"size": VIEWER_ZIP.tile_px, "overlap": VIEWER_ZIP.overlap_px, "format": "jpg"},
+        "image": {"mode": mode, "channels": [asdict(item) for item in channels]},
+        "levels": [{"key": lv.key, "label": lv.label, "depth": lv.depth} for lv in levels],
+        "layers": [{"key": layer.key, "label": layer.label} for layer in listed],
+        "regions": region_table(ontology, {sid for item in borders for sid in item.drawn}),
+        "sections": [
+            _entry(item, f"{index:03d}", traced, mode)
+            for index, (item, traced) in enumerate(zip(shown, borders, strict=True))
+        ],
+    }
+    path = stack.out / "viewer" / f"{safe_name(title)}.zip"
+    tiles = _write_zip(path, shown, borders, run, mode=mode, cost=cost, channels=channels)
     files = [path]
     page = Path(__file__).with_name(VIEWER_ZIP.page_source)
     if page.is_file():
-        with atomic_file(folder / VIEWER_ZIP.page_file, "wb") as copied:
+        with atomic_file(path.parent / VIEWER_ZIP.page_file, "wb") as copied:
             copied.write(page.read_bytes())
-        files.append(folder / VIEWER_ZIP.page_file)
-    tiles = jpegs[0] - len(shown)
+        files.append(path.parent / VIEWER_ZIP.page_file)
     return Written(
         path=path,
         message=f"{len(shown)} sections, {tiles} tiles",
         files=files,
         sections=[section.record.id for section in shown],
         skipped=skipped,
-        facts=ViewerFacts(tiles=tiles, layers=[layer.key for layer in listed], unplaced=unplaced),
+        facts=ViewerFacts(
+            tiles=tiles,
+            layers=[layer.key for layer in listed],
+            unplaced=[
+                Skipped(item.record.id, traced.unplaced)
+                for item, traced in zip(shown, borders, strict=True)
+                if traced.unplaced
+            ],
+        ),
     )
 
 
-def _tiles(
-    put: Callable[[str, bytes], None],
-    section: Shown,
-    key: str,
+def _write_zip(
+    path: Path,
+    shown: list[Shown],
+    borders: list[Borders],
+    run: Mapping[str, object],
+    *,
     mode: ImageMode,
     cost: executor.Cost,
+    channels: list[Channel],
+) -> int:
+    """Write the zip: each section's tiles, thumbnail and borders, then ``run.json``; the
+    tiles written."""
+    now = time.localtime()
+    stamp = (now.tm_year, now.tm_mon, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        atomic_file(path, "wb") as handle,
+        zipfile.ZipFile(handle, "w", allowZip64=True) as archive,
+    ):
+        written = _Zip(archive, stamp)
+        for index, (section, traced) in enumerate(zip(shown, borders, strict=True)):
+            key = f"{index:03d}"
+            thumb = _tiles(written, section, key, mode, cost)
+            look = _jpeg(_look(thumb, channels, mode), VIEWER_ZIP.thumb_quality)
+            written.put(f"sections/{key}/thumb.jpg", look)
+            if traced.data is not None:
+                written.put(f"sections/{key}/borders.json", traced.data)
+        written.put("run.json", _compact(run))
+    return written.jpegs - len(shown)
+
+
+def _tiles(
+    written: _Zip, section: Shown, key: str, mode: ImageMode, cost: executor.Cost
 ) -> np.ndarray:
     """Write *section*'s tiles: its blocks a few at a time on the machine's cores, then the
     levels above from the whole image at the coarsest level a block makes; its image at the
@@ -616,7 +648,7 @@ def _tiles(
         )
         for entries, x0, y0, part in made:
             for name, data in entries:
-                put(name, data)
+                written.put(name, data)
             if len(whole) == 0:
                 whole = np.zeros((len(part), height, width), dtype=np.uint8)
             whole[:, y0 : y0 + part.shape[1], x0 : x0 + part.shape[2]] = part
@@ -627,10 +659,9 @@ def _tiles(
         planes = halve(planes)
         if level > top:
             cols, rows = section.tiles(level)
-            for name, data in encode(
-                level, section.cut(level, planes, (0, 0), range(cols), range(rows))
-            ):
-                put(name, data)
+            cut = section.cut(level, planes, (0, 0), range(cols), range(rows))
+            for name, data in encode(level, cut):
+                written.put(name, data)
         if level == thumb_level:
             thumb = as_bytes(planes)
     return thumb
@@ -681,9 +712,7 @@ def _look(planes: np.ndarray, channels: list[Channel], mode: ImageMode) -> np.nd
     scale = VIEWER_ZIP.thumb_long_edge_px / float(max(width, height))
     size = (max(1, round(width * scale)), max(1, round(height * scale)))
     method = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
-    small = np.stack(
-        [cv2.resize(plane.astype(np.float32), size, interpolation=method) for plane in planes]
-    )
+    small = np.stack([_resized(plane, size, method) for plane in planes])
     if mode == "rgb":
         return as_bytes(small)
     total = np.zeros((3, size[1], size[0]), dtype=np.float32)
