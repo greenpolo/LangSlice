@@ -14,8 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.atlas.detail import SIDE_NAMES
-from langslice.core.atlas.ontology import Ontology, ontology_of
+from langslice.core.atlas.ontology import SIDE_NAMES, Ontology
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.space import atlas_facts
 from langslice.job.converting import converted_from, full_copy
@@ -256,7 +255,7 @@ def write_qupath(stack: Placed, sections: Sequence[str]) -> Written:
     several roots."""
     records, skipped = placed_records(stack, sections)
     atlas = atlas_name(stack.workspace.atlas)
-    ontology = ontology_record(ontology_of(stack.workspace.atlas), atlas)
+    ontology = ontology_record(stack.workspace.atlas.ontology, atlas)
     targets = _targets(stack, records)
     folders = {record.id: folder for record, _project, folder in targets}
 

@@ -9,8 +9,6 @@ from functools import lru_cache
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from langslice.core.atlas.ontology import structure_table
-
 if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
 
@@ -198,7 +196,7 @@ def _section_keys(ids: tuple[str, ...]) -> dict[str, str]:
 @lru_cache(maxsize=4)
 def _lexicon(_key: int, atlas: BrainAtlas) -> tuple[tuple[str, str, bool], ...]:
     """``(phrase, acronym, by acronym)`` for every name the atlas's regions go by, longest first."""
-    table = structure_table(atlas)
+    table = atlas.structures
     acronyms = {str(record["acronym"]) for record in table.values()}
     entries: list[tuple[str, str, bool]] = []
     for record in table.values():
@@ -218,7 +216,7 @@ def _lexicon(_key: int, atlas: BrainAtlas) -> tuple[tuple[str, str, bool], ...]:
 @lru_cache(maxsize=4)
 def _names(_key: int, atlas: BrainAtlas) -> dict[str, str]:
     """Every region's name in the atlas, by its acronym."""
-    return {str(r["acronym"]): str(r["name"]) for r in structure_table(atlas).values()}
+    return {str(r["acronym"]): str(r["name"]) for r in atlas.structures.values()}
 
 
 def _regions(text: str, lexicon: Iterable[tuple[str, str, bool]]) -> dict[str, str]:

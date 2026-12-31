@@ -11,7 +11,6 @@ from typing import Annotated, Literal
 from annotated_types import Ge, Le, Len
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from langslice.core.atlas.atlas import atlas_images
 from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.refusal import RefusedError
@@ -172,7 +171,7 @@ def box_window(box: Sequence[float], content: tuple[int, int]) -> tuple[float, .
 
 def available_atlas_channels(ws: Workspace) -> tuple[str, ...]:
     """The atlas layers of this run's atlas: its images, then ``borders``."""
-    return (*atlas_images(ws.atlas), BORDERS)
+    return (*ws.atlas.images, BORDERS)
 
 
 def atlas_channels(ws: Workspace, layers: Sequence[str]) -> tuple[str, ...]:

@@ -11,21 +11,26 @@ import logging
 import math
 import os
 import re
+import shutil
 import sys
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
+import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, ValidationError
 from scipy import ndimage
 from typing_extensions import TypedDict
 
 from langslice.core.atlas.ontology import Ontology
 from langslice.core.space import AtlasSpaceContext, Plane, slice_axis_index, space_context
-from langslice.runtime.files import atomic_file
+from langslice.runtime.files import atomic_file, replace_file
+
+if TYPE_CHECKING:
+    from brainglobe_atlasapi import BrainGlobeAtlas
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +38,7 @@ CACHE_ENV = "LANGSLICE_ATLAS_CACHE"
 CONFIG_DIR_ENV = "BRAINGLOBE_CONFIG_DIR"
 CACHE_FORMAT = 2
 LOCK_TIMEOUT_S = 3600.0
+VOLUMES = frozenset({"template", "annotation", "hemispheres"})
 TEMPLATE = "template"
 NISSL = "nissl"
 BORROWED_NISSL = "ccfv3augmented_nissl"
@@ -41,6 +47,7 @@ AUGMENTED_VOXEL_MM = 0.025
 AUGMENTED_AP_OFFSET_MM = 0.35
 CCFV3_EXTENT_MM = (13.2, 8.0, 11.4)
 CCFV3_SPACES = frozenset({"allen-adult-mouse-ccf-space", "allen_mouse-space"})
+DETAILS_FILE = Path(__file__).with_name("brainglobe_atlas_details.json")
 REFERENCE_VOLUME_MM3 = 505.4
 SCALE_STEP = 0.05
 SAMPLE_UM = 100.0
@@ -57,10 +64,8 @@ class Structure(TypedDict):
 
 
 class BrainGlobeFacts(BaseModel):
-    """What LangSlice reads of a BrainGlobe atlas besides its volumes, kept as its facts file.
-
-    Kept facts hold while :func:`stamp` of *sources* (BrainGlobe's files and the atlas's versions
-    folder) is *stamp*."""
+    """What LangSlice reads of a BrainGlobe atlas besides its volumes, kept as its facts file;
+    kept facts hold while :func:`stamp` of *sources* is *stamp*."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -77,6 +82,9 @@ class BrainGlobeFacts(BaseModel):
     references: tuple[str, ...] = ()
     sources: tuple[str, ...] = ()
     stamp: str | None = None
+
+
+Build = Callable[[Path | None], np.ndarray]
 
 
 @dataclass(frozen=True, eq=False)
@@ -145,12 +153,88 @@ class BrainAtlas:
         """BrainGlobe's hemispheres volume."""
         return self.volume("hemispheres")
 
-    def volume(self, name: str, build: Callable[[], np.ndarray] | None = None) -> np.ndarray:
-        """The volume *name*: held, else kept in the cache, else read (or made by *build*)."""
+    def volume(self, name: str, build: Build | None = None) -> np.ndarray:
+        """The volume *name*: held, else kept in the cache, else read (or made by *build*, given
+        the cache file, which it may write itself)."""
         held = self.held.get(name)
         if held is None:
-            held = self.held[name] = _kept(self.cache, name, build or (lambda: self.read(name)))
+            path = None if self.cache is None else self.cache / f"{_safe(name)}.npy"
+            held = self.held[name] = _kept(path, build or (lambda _path: self.read(name)))
         return held
+
+    def written(
+        self, name: str, dtype: npt.DTypeLike, fill: Callable[[np.ndarray], object]
+    ) -> np.ndarray:
+        """The atlas-shaped *dtype* volume *name* that *fill* writes, made in its cache file when
+        the disk has room, so a 10 um atlas's copy is never whole in memory."""
+        return self.volume(name, lambda path: _filled(path, self.shape, np.dtype(dtype), fill))
+
+    @cached_property
+    def images(self) -> tuple[str, ...]:
+        """``template``, the references, :data:`BORROWED_NISSL` where the atlas takes the
+        augmented atlas's Nissl, then the alias :data:`NISSL` (:attr:`nissl`)."""
+        extent = np.asarray(self.shape) * np.asarray(self.resolution) / 1000.0
+        borrows = (
+            self.facts.coordinate_space in (None, *CCFV3_SPACES)
+            and self.orientation == "asr"
+            and self.atlas_name != AUGMENTED_ATLAS
+            and bool(np.allclose(extent, CCFV3_EXTENT_MM, atol=0.026))
+        )
+        borrowed = (BORROWED_NISSL,) if borrows else ()
+        return (TEMPLATE, *self.facts.references, *borrowed, NISSL)
+
+    @cached_property
+    def nissl(self) -> str:
+        """The image :data:`NISSL` stands for: the borrowed Nissl, the augmented atlas's
+        template, a reference named ``*nissl*``, else ``template``."""
+        if BORROWED_NISSL in self.images:
+            return BORROWED_NISSL
+        if self.atlas_name == AUGMENTED_ATLAS:
+            return TEMPLATE
+        return next((name for name in self.images[:-1] if "nissl" in name.lower()), TEMPLATE)
+
+    def image_name(self, name: str) -> str:
+        """*name* as a real image of the atlas; ``ValueError`` names the images it has."""
+        if name == NISSL:
+            return self.nissl
+        if name not in self.images:
+            listed = ", ".join(self.images)
+            raise ValueError(f"{self.atlas_name} has no image {name!r}; its images: {listed}")
+        return name
+
+    def image(self, name: str) -> np.ndarray:
+        """The atlas image *name* (one of :attr:`images`) on the atlas grid."""
+        name = self.image_name(name)
+        if name != BORROWED_NISSL:
+            return self.volume(name)
+        source = load_atlas(AUGMENTED_ATLAS).template
+        step = np.asarray(self.resolution) / 1000.0 / AUGMENTED_VOXEL_MM
+        offset = 0.5 * step - 0.5 + np.array([AUGMENTED_AP_OFFSET_MM / AUGMENTED_VOXEL_MM, 0, 0])
+        shift: Callable[..., object] = ndimage.affine_transform
+
+        def borrow(out: np.ndarray) -> None:
+            shift(
+                source, np.diag(step), offset=offset, output_shape=self.shape, order=1, output=out
+            )
+            out[self.annotation == 0] = 0
+
+        return self.written(BORROWED_NISSL, source.dtype, borrow)
+
+    def spline(self, name: str) -> np.ndarray:
+        """The cubic spline coefficients of the atlas image *name*, kept in the atlas cache."""
+        image = self.image(name)
+        prefilter: Callable[..., object] = ndimage.spline_filter
+        return self.written(
+            f"{name}_spline3",
+            np.float32,
+            lambda out: prefilter(image, order=3, mode="constant", output=out),
+        )
+
+    def peak(self, name: str) -> float:
+        """The brightest voxel of the atlas image *name*, kept in the atlas cache."""
+        image = self.image(name)
+        peak = self.volume(f"{name}_peak", lambda _path: np.array([np.max(image, initial=0.0)]))
+        return float(peak[0])
 
 
 def _safe(name: str) -> str:
@@ -165,18 +249,19 @@ def cache_root() -> Path | None:
     return None if value.lower() in {"", "0", "off", "none", "false", "no"} else Path(value)
 
 
-def _kept(folder: Path | None, name: str, build: Callable[[], np.ndarray]) -> np.ndarray:
-    """The volume kept as *name* in *folder*, memory-mapped; else *build*'s, saved there."""
-    path = None if folder is None else folder / f"{_safe(name)}.npy"
-    if path is None:
-        return build()
-    try:
-        return np.load(path, mmap_mode="r")
-    except FileNotFoundError:
-        pass
-    except (OSError, ValueError) as exc:
-        logger.warning("atlas cache: rebuilding %s (%s)", path, exc)
-    array = build()
+def _kept(path: Path | None, build: Build) -> np.ndarray:
+    """The volume kept at *path*, memory-mapped; else *build*'s, saved there unless *build*
+    wrote it itself (and gave back its memory map)."""
+    if path is not None:
+        try:
+            return np.load(path, mmap_mode="r")
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as exc:
+            logger.warning("atlas cache: rebuilding %s (%s)", path, exc)
+    array = build(path)
+    if path is None or isinstance(array, np.memmap):
+        return array
     try:
         with atomic_file(path) as handle:
             np.save(handle, np.ascontiguousarray(array))
@@ -186,10 +271,38 @@ def _kept(folder: Path | None, name: str, build: Callable[[], np.ndarray]) -> np
         return array
 
 
+def _filled(
+    path: Path | None,
+    shape: tuple[int, int, int],
+    dtype: np.dtype[np.generic],
+    fill: Callable[[np.ndarray], object],
+) -> np.ndarray:
+    """A *shape* *dtype* volume that *fill* writes: into a new file at *path* when its disk has
+    room for it twice over, else in memory."""
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    if path is None or shutil.disk_usage(path.parent).free < 2 * math.prod(shape) * dtype.itemsize:
+        volume = np.empty(shape, dtype)
+        fill(volume)
+        return volume
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
+    try:
+        written = np.lib.format.open_memmap(part, "w+", dtype, shape)
+        fill(written)
+        written.flush()
+        del written
+        replace_file(part, path)
+    finally:
+        part.unlink(missing_ok=True)
+    return np.load(path, mmap_mode="r")
+
+
 def stamp(sources: Sequence[str]) -> str | None:
     """How the disk holds *sources* now, with ``BRAINGLOBE_CONFIG_DIR``; None when one is gone."""
     try:
-        held = [(path, os.stat(path).st_mtime_ns, os.stat(path).st_size) for path in sources]
+        held = [
+            (path, Path(path).stat().st_mtime_ns, Path(path).stat().st_size) for path in sources
+        ]
     except OSError:
         return None
     return json.dumps([held, os.environ.get(CONFIG_DIR_ENV)])
@@ -206,38 +319,53 @@ def atlas_lock(atlas_name: str) -> Generator[None]:
         yield
 
 
-def _brainglobe_class() -> Callable[..., Any]:
-    """BrainGlobe's atlas class, which takes any atlas name BrainGlobe can download."""
+def brainglobe_atlas(atlas_name: str) -> BrainGlobeAtlas:
+    """BrainGlobe's object of *atlas_name* (any name BrainGlobe can download, which its own
+    list of names may lag), not asking the network for a newer version."""
     from brainglobe_atlasapi import BrainGlobeAtlas
 
-    return BrainGlobeAtlas
-
-
-def brainglobe_atlas(atlas_name: str) -> Any:
-    """BrainGlobe's own object of *atlas_name*, not asking the network for a newer version."""
+    make: Callable[..., BrainGlobeAtlas] = BrainGlobeAtlas
     with contextlib.redirect_stdout(sys.stderr), atlas_lock(atlas_name):
-        return _brainglobe_class()(atlas_name, check_latest=False)
+        return make(atlas_name, check_latest=False)
 
 
-def brainglobe_sources(made: Any) -> tuple[str, ...]:
+def brainglobe_sources(made: BrainGlobeAtlas) -> tuple[str, ...]:
     """The files BrainGlobe read *made*'s facts from and its versions folder; () when unknown."""
     from brainglobe_atlasapi import config
     from brainglobe_atlasapi.descriptors import V3_TERMINOLOGY_NAME
 
     try:
-        manifest = Path(made.brainglobe_dir) / made.local_full_name
-        terms = Path(made.root_dir) / made.metadata["terminology"]["location"][1:]
+        manifest = Path(made.brainglobe_dir) / str(made.local_full_name)
+        terms = Path(made.root_dir) / str(made.metadata["terminology"]["location"])[1:]
     except (AttributeError, KeyError, TypeError, IndexError):
         return ()
     files = (config.CONFIG_PATH, manifest, terms / V3_TERMINOLOGY_NAME, manifest.parent.parent)
     return tuple(str(path) for path in files)
 
 
-def facts_of(made: Any, sources: tuple[str, ...] = ()) -> BrainGlobeFacts:
-    """The facts of BrainGlobe's object *made*, read from *sources*."""
-    metadata: dict[str, Any] = dict(made.metadata)
+def _kept_facts(path: Path | None) -> BrainGlobeFacts | None:
+    if path is None:
+        return None
+    try:
+        facts = BrainGlobeFacts.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValidationError) as exc:
+        logger.warning("atlas cache: not reading %s (%s)", path, exc)
+        return None
+    return facts if facts.stamp is not None and stamp(facts.sources) == facts.stamp else None
+
+
+def _read_facts(atlas_name: str) -> tuple[BrainGlobeFacts, BrainGlobeAtlas]:
+    """The facts of *atlas_name* read through BrainGlobe, and BrainGlobe's object;
+    ``ValueError`` when BrainGlobe cannot load it."""
+    try:
+        made = brainglobe_atlas(atlas_name)
+    except Exception as exc:
+        raise ValueError(f"Atlas '{atlas_name}' not found or failed to load: {exc}") from exc
+    metadata, sources = made.metadata, brainglobe_sources(made)
     space = metadata.get("coordinate_space")
-    return BrainGlobeFacts.model_validate(
+    facts = BrainGlobeFacts.model_validate(
         {
             "atlas_name": made.atlas_name,
             "version": None if metadata.get("version") is None else str(metadata["version"]),
@@ -256,52 +384,22 @@ def facts_of(made: Any, sources: tuple[str, ...] = ()) -> BrainGlobeFacts:
             "stamp": stamp(sources) if sources else None,
         }
     )
-
-
-class _BrainGlobe:
-    """Reads volumes from BrainGlobe's object of one atlas, made when first needed; with
-    *let_go* the object is dropped after each read, since the atlas cache keeps the volume."""
-
-    def __init__(self, name: str, made: Any = None, *, let_go: bool) -> None:
-        self.name, self.made, self.let_go = name, made, let_go
-
-    def volume(self, name: str) -> np.ndarray:
-        made = self.made if self.made is not None else brainglobe_atlas(self.name)
-        self.made = None if self.let_go else made
-        with atlas_lock(self.name):
-            if name in ("template", "annotation", "hemispheres"):
-                return np.asarray(getattr(made, name))
-            return np.asarray(made.additional_references[name])
-
-
-def _kept_facts(path: Path | None) -> BrainGlobeFacts | None:
-    if path is None:
-        return None
-    try:
-        facts = BrainGlobeFacts.model_validate_json(path.read_bytes())
-    except FileNotFoundError:
-        return None
-    except (OSError, ValidationError) as exc:
-        logger.warning("atlas cache: not reading %s (%s)", path, exc)
-        return None
-    return facts if facts.stamp is not None and stamp(facts.sources) == facts.stamp else None
+    return facts, made
 
 
 @lru_cache(maxsize=64)
 def load_atlas(name: str) -> BrainAtlas:
     """The BrainGlobe atlas *name*, once per process (downloaded the first time on a machine),
-    from its kept facts when BrainGlobe's files are unchanged. ``ValueError`` when BrainGlobe
-    cannot load it."""
+    from its kept facts when BrainGlobe's files are unchanged; BrainGlobe's object is let go
+    after each read when the cache keeps the volumes. ``ValueError`` when BrainGlobe cannot
+    load it."""
     atlas_name = name.strip()
     root = cache_root()
     path = None if root is None else root / f"{_safe(atlas_name)}.json"
-    facts, made = _kept_facts(path), None
+    facts, made = _kept_facts(path), []
     if facts is None:
-        try:
-            made = brainglobe_atlas(atlas_name)
-        except Exception as exc:
-            raise ValueError(f"Atlas '{atlas_name}' not found or failed to load: {exc}") from exc
-        facts = facts_of(made, brainglobe_sources(made))
+        facts, first = _read_facts(atlas_name)
+        made.append(first)
         if path is not None and facts.stamp is not None:
             try:
                 with atomic_file(path, "w") as handle:
@@ -311,8 +409,17 @@ def load_atlas(name: str) -> BrainAtlas:
     folder = None
     if root is not None and facts.version is not None:
         folder = root / _safe(f"{atlas_name}_v{facts.version}") / f"format{CACHE_FORMAT}"
-    reader = _BrainGlobe(atlas_name, made, let_go=folder is not None)
-    return BrainAtlas(facts, reader.volume, folder)
+
+    def read(volume: str) -> np.ndarray:
+        source = made.pop() if made else brainglobe_atlas(atlas_name)
+        if folder is None:
+            made.append(source)
+        with atlas_lock(atlas_name):
+            if volume in VOLUMES:
+                return np.asarray(getattr(source, volume))
+            return np.asarray(source.additional_references[volume])
+
+    return BrainAtlas(facts, read, folder)
 
 
 def get_position_range_mm(atlas: BrainAtlas, *, plane: Plane = "coronal") -> tuple[float, float]:
@@ -325,11 +432,11 @@ def brain_scale(atlas: BrainAtlas) -> float:
     """How many times the adult mouse brain's linear size *atlas*'s brain is (1.0 for CCFv3),
     from the annotated volume sampled every :data:`SAMPLE_UM`, to the nearest
     :data:`SCALE_STEP`."""
+    steps = [max(1, int(SAMPLE_UM // r)) for r in atlas.resolution]
+    voxel_mm3 = float(np.prod(np.asarray(atlas.resolution) * np.asarray(steps) / 1000.0))
 
-    def measure() -> np.ndarray:
-        steps = [max(1, int(SAMPLE_UM // r)) for r in atlas.resolution]
+    def measure(_path: Path | None) -> np.ndarray:
         sampled = atlas.annotation[tuple(slice(None, None, k) for k in steps)]
-        voxel_mm3 = float(np.prod(np.asarray(atlas.resolution) * np.asarray(steps) / 1000.0))
         return np.array([float(np.count_nonzero(sampled)) * voxel_mm3], dtype=np.float64)
 
     volume_mm3 = float(atlas.volume("brain_volume_mm3", measure)[0])
@@ -339,73 +446,10 @@ def brain_scale(atlas: BrainAtlas) -> float:
     return max(SCALE_STEP, round(round(ratio / SCALE_STEP) * SCALE_STEP, 2))
 
 
-def _borrows_nissl(atlas: BrainAtlas) -> bool:
-    extent = np.asarray(atlas.shape) * np.asarray(atlas.resolution) / 1000.0
-    return (
-        atlas.facts.coordinate_space in (None, *CCFV3_SPACES)
-        and atlas.orientation == "asr"
-        and atlas.atlas_name != AUGMENTED_ATLAS
-        and bool(np.allclose(extent, CCFV3_EXTENT_MM, atol=0.026))
-    )
-
-
-def _real_images(atlas: BrainAtlas) -> tuple[str, ...]:
-    borrowed = (BORROWED_NISSL,) if _borrows_nissl(atlas) else ()
-    return (TEMPLATE, *atlas.facts.references, *borrowed)
-
-
-def atlas_images(atlas: BrainAtlas) -> tuple[str, ...]:
-    """``template``, the atlas's references, :data:`BORROWED_NISSL` where it takes the
-    augmented atlas's Nissl, then the alias :data:`NISSL` (:func:`default_image`)."""
-    return (*_real_images(atlas), NISSL)
-
-
-def default_image(atlas: BrainAtlas) -> str:
-    """The image :data:`NISSL` stands for: the borrowed Nissl, the augmented atlas's template,
-    a reference named ``*nissl*``, else ``template``."""
-    if _borrows_nissl(atlas):
-        return BORROWED_NISSL
-    if atlas.atlas_name == AUGMENTED_ATLAS:
-        return TEMPLATE
-    return next((name for name in _real_images(atlas) if "nissl" in name.lower()), TEMPLATE)
-
-
-def resolve_image(atlas: BrainAtlas, name: str) -> str:
-    """*name* as a real image of *atlas*; ``ValueError`` names the images it has."""
-    if name == NISSL:
-        return default_image(atlas)
-    if name not in _real_images(atlas):
-        raise ValueError(
-            f"{atlas.atlas_name} has no image {name!r}; its images: "
-            f"{', '.join(atlas_images(atlas))}"
-        )
-    return name
-
-
-def atlas_volume(atlas: BrainAtlas, name: str) -> np.ndarray:
-    """The atlas image *name* (one of :func:`atlas_images`) on the atlas grid."""
-    name = resolve_image(atlas, name)
-    if name != BORROWED_NISSL:
-        return atlas.volume(name)
-
-    def borrow() -> np.ndarray:
-        source = load_atlas(AUGMENTED_ATLAS).template
-        step = np.asarray(atlas.resolution) / 1000.0 / AUGMENTED_VOXEL_MM
-        offset = 0.5 * step - 0.5 + np.array([AUGMENTED_AP_OFFSET_MM / AUGMENTED_VOXEL_MM, 0, 0])
-        volume = np.empty(atlas.shape, dtype=source.dtype)
-        shift: Callable[..., np.ndarray] = ndimage.affine_transform
-        shift(
-            source, np.diag(step), offset=offset, output_shape=atlas.shape, order=1, output=volume
-        )
-        volume[atlas.annotation == 0] = 0
-        return volume
-
-    return atlas.volume(BORROWED_NISSL, borrow)
-
-
-def image_peak(atlas: BrainAtlas, name: str) -> float:
-    """The brightest voxel of the atlas image *name*, kept in the atlas cache."""
-    peak = atlas.volume(
-        f"{name}_peak", lambda: np.array([np.max(atlas_volume(atlas, name), initial=0.0)])
-    )
-    return float(peak[0])
+def descriptions() -> dict[str, str]:
+    """BrainGlobe's own paragraph on each atlas, by name (``packaging/refresh_atlas_details.py``
+    refreshes the file)."""
+    try:
+        return dict(json.loads(DETAILS_FILE.read_text(encoding="utf-8"))["atlases"])
+    except (OSError, ValueError, KeyError):
+        return {}

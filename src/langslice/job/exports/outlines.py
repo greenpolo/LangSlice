@@ -12,8 +12,7 @@ import cv2
 import numpy as np
 from scipy import ndimage
 
-from langslice.core.atlas.detail import RING_UNIT_PX, DetailLevel, at_depth
-from langslice.core.atlas.ontology import Ontology, ontology_of
+from langslice.core.atlas.ontology import RING_UNIT_PX, DetailLevel, Ontology, at_depth
 from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.atlas.regions import HEMISPHERES, LEFT, Hemisphere
 from langslice.core.failures import IMAGE_FAILURES
@@ -194,7 +193,7 @@ def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> S
         frame.file_size[0] / float(labelled.grid_size[0]),
         frame.file_size[1] / float(labelled.grid_size[1]),
     )
-    ontology = ontology_of(placed.workspace.atlas)
+    ontology = placed.workspace.atlas.ontology
     if split:
         regions: list[RegionOutline] = []
         for side in HEMISPHERES:
@@ -216,7 +215,7 @@ def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> S
 def outline_cost(stack: Placed, records: Sequence[SectionRecord]) -> executor.Cost:
     """The cores each section holds while it is traced (about
     :data:`OUTLINE_BYTES_PER_WORKING_PX` a working pixel); loads the ontology once first."""
-    ontology_of(stack.workspace.atlas)
+    _ = stack.workspace.atlas.ontology
     largest = 0
     for record in records:
         try:

@@ -1,5 +1,6 @@
 """The atlas's region hierarchy (:class:`Ontology`): parents, children, depths, names and
-colours by region id, each label's ancestor at one depth, and search by name."""
+colours by region id, search by name, and how regions are drawn: at a detail level (each region
+as its ancestor at one depth), by hemisphere, and as rings of whole :data:`RING_UNIT_PX` steps."""
 
 from __future__ import annotations
 
@@ -7,22 +8,22 @@ import difflib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
 if TYPE_CHECKING:
-    from langslice.core.atlas.atlas import BrainAtlas, Structure
+    from langslice.core.atlas.atlas import BrainAtlas
 
 NO_COLOUR: tuple[int, int, int] = (128, 128, 128)
 OVERLAY_DEPTH = 6
 FOUND_LIMIT = 40
 CLOSE_MATCH_CUTOFF = 0.45
-
-
-def structure_table(atlas: BrainAtlas) -> dict[int, Structure]:
-    """``{id: record}`` for every region the atlas lists."""
-    return atlas.structures
+SIDE_NAMES: dict[Literal["left", "right"], str] = {"left": "Left", "right": "Right"}
+RING_UNIT_PX = 0.25
+LEVEL_NAMES = ("Brain divisions", "Major divisions", "Divisions", "Areas", "Subareas")
+FINEST_LEVEL = "All regions"
+MOST_LEVELS = 6
 
 
 @dataclass(frozen=True, eq=False)
@@ -99,16 +100,13 @@ class Ontology:
 
     def at_depth(self, labels: np.ndarray, depth: int) -> np.ndarray:
         """*labels* (region ids, any shape) with every id deeper than *depth* (the root is 0)
-        replaced by its ancestor there, and every other id kept. Same shape and dtype.
-        ``ValueError`` for a depth that is not a whole number, 0 or more."""
-        if isinstance(depth, bool) or int(depth) != depth or depth < 0:
-            raise ValueError(f"depth must be a whole number, 0 or more; got {depth!r}")
+        replaced by its ancestor there, and every other id kept; same shape and dtype."""
         labels = np.asarray(labels)
         ids = np.array(sorted(sid for sid in self.parent if sid), dtype=np.int64)
         if ids.size == 0:
             return labels.copy()
         routes = [(*reversed(self.ancestors(int(sid))), int(sid)) for sid in ids]
-        above = np.array([route[min(int(depth), len(route) - 1)] for route in routes])
+        above = np.array([route[min(depth, len(route) - 1)] for route in routes])
         index = np.clip(np.searchsorted(ids, labels), 0, ids.size - 1)
         return np.where(ids[index] == labels, above[index], labels).astype(labels.dtype)
 
@@ -146,13 +144,73 @@ class Ontology:
         """The regions with voxels in the annotation volume, or a descendant with some (kept in
         the atlas cache)."""
         annotation = self.atlas.annotation
-        voxels = self.atlas.volume("referenced_ids", lambda: np.unique(annotation).astype(np.int64))
+        voxels = self.atlas.volume(
+            "referenced_ids", lambda _: np.unique(annotation).astype(np.int64)
+        )
         held = {int(sid) for sid in voxels.tolist() if int(sid) in self}
         for sid in list(held):
             held.update(self.ancestors(sid))
         return frozenset(held)
 
 
-def ontology_of(atlas: BrainAtlas) -> Ontology:
-    """The hierarchy of *atlas*, built once."""
-    return atlas.ontology
+@dataclass(frozen=True)
+class DetailLevel:
+    """A detail level: every region drawn as its ancestor at ontology ``depth`` (the regions
+    themselves when ``depth`` is None)."""
+
+    key: str
+    label: str
+    depth: int | None
+
+
+def at_depth(ontology: Ontology, sid: int, depth: int | None) -> int:
+    """*sid* drawn at *depth*: itself when it lies no deeper, else its ancestor there; 0 for
+    an id the ontology does not hold."""
+    if sid not in ontology:
+        return 0
+    if depth is None or ontology.depth[sid] <= depth:
+        return sid
+    return next((up for up in ontology.ancestors(sid) if ontology.depth[up] == depth), sid)
+
+
+def detail_levels(ontology: Ontology) -> list[DetailLevel]:
+    """The detail levels of the atlas, coarse to fine, ending with every region: each depth
+    whose drawing of the annotated ids differs from the next finer level's, the root's left out
+    (every level draws the brain's outline), at most :data:`MOST_LEVELS` spread evenly."""
+    ids = sorted(int(sid) for sid in ontology.referenced if int(sid) in ontology)
+    ids = ids or sorted(int(sid) for sid in ontology.order)
+    finer = list(ids)
+    depths: list[int] = []
+    for depth in range(max((ontology.depth[sid] for sid in ids), default=0) - 1, 0, -1):
+        drawn = [at_depth(ontology, sid, depth) for sid in ids]
+        pairs = set(zip(drawn, finer, strict=True))
+        if not len(pairs) == len(set(drawn)) == len(set(finer)):
+            depths.append(depth)
+            finer = drawn
+    depths.reverse()
+    if len(depths) > MOST_LEVELS - 1:
+        picks = np.unique(np.rint(np.linspace(0, len(depths) - 1, MOST_LEVELS - 1)).astype(int))
+        depths = [depths[int(index)] for index in picks]
+    levels = [DetailLevel(f"d{d}", LEVEL_NAMES[index], d) for index, d in enumerate(depths)]
+    return [*levels, DetailLevel("leaf", FINEST_LEVEL, None)]
+
+
+RegionRow = tuple[str, str, list[int], int, int]
+
+
+def region_table(ontology: Ontology, drawn: Iterable[int]) -> dict[str, RegionRow]:
+    """Every id drawn and every region above it, by id: acronym, name, colour, parent id and
+    depth, as a run viewer's ``run.json`` lists them."""
+    held: set[int] = set()
+    for sid in drawn:
+        held.update((sid, *ontology.ancestors(sid)))
+    return {
+        str(sid): (
+            ontology.acronym[sid],
+            ontology.name[sid],
+            list(ontology.colour[sid]),
+            int(ontology.parent.get(sid, 0)),
+            int(ontology.depth[sid]),
+        )
+        for sid in sorted(held)
+    }

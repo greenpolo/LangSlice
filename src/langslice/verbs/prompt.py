@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from langslice.core.atlas.atlas import AUGMENTED_ATLAS, BORROWED_NISSL, NISSL, default_image
+from langslice.core.atlas.atlas import AUGMENTED_ATLAS, BORROWED_NISSL, NISSL
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.requests import BORDERS, MIN_RESOLUTION, available_atlas_channels
 from langslice.core.stack.section import INITIAL
@@ -456,7 +456,7 @@ def _facts(brain: Brain) -> list[str]:
     atlas_channels = available_atlas_channels(workspace)
     if images := [name for name in atlas_channels if name not in (BORDERS, NISSL)]:
         line = ATLAS_IMAGES.format(images=", ".join(images))
-        if nissl := default_image(workspace.atlas):
+        if nissl := workspace.atlas.nissl:
             line += DEFAULT_NISSL.format(nissl=NISSL, image=nissl)
         facts.append(line)
     facts.append(PICTURE_SIZE.format(low=MIN_RESOLUTION, high=brain.handle.run.max_view_edge))

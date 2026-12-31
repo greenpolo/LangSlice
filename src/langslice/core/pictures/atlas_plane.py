@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.atlas import TEMPLATE, image_peak
+from langslice.core.atlas.atlas import TEMPLATE
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import resize_long_edge
@@ -56,7 +56,7 @@ def template_picture(planes: AtlasPlanes) -> Image.Image:
     it holds nothing (:data:`EMPTY_PLANE_PEAK_FRACTION`)."""
     values = np.asarray(planes.sample(TEMPLATE, order=3), dtype=np.float32)
     touched = float(planes.sample(TEMPLATE, order=1).max(initial=0.0))
-    empty = touched <= EMPTY_PLANE_PEAK_FRACTION * image_peak(planes.atlas, TEMPLATE)
+    empty = touched <= EMPTY_PLANE_PEAK_FRACTION * planes.atlas.peak(TEMPLATE)
     peak = 0.0 if empty else float(values.max(initial=0.0))
     if peak <= 0:
         return Image.fromarray(np.zeros(values.shape, dtype=np.uint8), mode="L")

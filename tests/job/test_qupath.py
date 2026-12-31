@@ -18,7 +18,6 @@ import tifffile
 from PIL import Image
 from roifile import roiread
 
-from langslice.core.atlas.ontology import ontology_of
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.job.converting import converted_from, section_images
@@ -227,7 +226,7 @@ def atlas_to_pixel(record: dict[str, Any], atlas_mm: np.ndarray) -> np.ndarray:
 
 def check_entry(job: Any, section: str, folder: Path, atlas: str) -> None:
     """One section's ROI set and transform in its image's data folder."""
-    ontology = ontology_of(AllenSlab())
+    ontology = AllenSlab().ontology
     maps = job.section_maps(section, full_resolution=True)
     height, width = maps.labels.shape
     masks = roi_masks(folder / roi_set_file(atlas), (width, height))
@@ -263,7 +262,7 @@ def check_ontology(project: Path, atlas: str) -> None:
     """The ontology beside the project as ABBA writes it."""
     record = json.loads((project.parent / ontology_file(atlas)).read_text("utf-8"))
     assert record["name"] == atlas and record["namingProperty"] == "acronym"
-    ontology = ontology_of(AllenSlab())
+    ontology = AllenSlab().ontology
     seen: list[int] = []
     pending = [(record["root"], 0)]
     while pending:

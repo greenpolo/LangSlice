@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import numpy.typing as npt
-from scipy.ndimage import map_coordinates, spline_filter
+from scipy import ndimage
 from scipy.spatial.transform import Rotation
 
-from langslice.core.atlas.atlas import BrainAtlas, atlas_volume, resolve_image
+from langslice.core.atlas.atlas import BrainAtlas
 from langslice.core.space import Plane, shown_transposed, slice_axis_index
 
 if TYPE_CHECKING:
@@ -22,6 +22,7 @@ SNAP_TOLERANCE_VOXELS = 1e-6
 """How near a voxel plane a flat plane must lie to read it: this absorbs floating point only
 (``0.15 / 0.05`` is not exactly 3)."""
 Order = Literal[0, 1, 3]
+read_at: Callable[..., np.ndarray] = ndimage.map_coordinates
 
 
 def plane_axes(atlas: BrainAtlas, plane: Plane = "coronal") -> tuple[int, int, int]:
@@ -38,15 +39,13 @@ def build_rotation_matrix(
     """3x3 rotation ``R_yaw @ R_pitch``: *pitch_deg* about *col_axis*, then *yaw_deg* about
     *row_axis* (atlas array axes)."""
     letters = "".join("xyz"[axis] for axis in (col_axis, row_axis))
-    return np.asarray(
-        Rotation.from_euler(letters, [pitch_deg, yaw_deg], degrees=True).as_matrix(),
-        dtype=np.float64,
-    )
+    turn: Rotation = Rotation.from_euler(letters, [pitch_deg, yaw_deg], degrees=True)
+    return np.asarray(turn.as_matrix(), dtype=np.float64)
 
 
 def left_is_high_index(atlas: BrainAtlas) -> bool:
     """Whether the left hemisphere holds the larger medio-lateral indices."""
-    return str(atlas.space.space.origin[atlas.space.ml_axis_index]) == "r"
+    return atlas.space.space.origin[atlas.space.ml_axis_index] == "r"
 
 
 def _high_hemisphere(atlas: BrainAtlas) -> int | None:
@@ -78,15 +77,6 @@ def left_of_voxels(atlas: BrainAtlas, coords: np.ndarray) -> np.ndarray:
     return high if left_is_high_index(atlas) else ~high
 
 
-def _spline_coefficients(atlas: BrainAtlas, name: str) -> np.ndarray:
-    """The cubic spline coefficients of the image *name*, kept in the atlas cache."""
-    prefilter: Callable[..., np.ndarray] = spline_filter
-    return atlas.volume(
-        f"{name}_spline3",
-        lambda: prefilter(atlas_volume(atlas, name), order=3, mode="constant", output=np.float32),
-    )
-
-
 @dataclass(frozen=True)
 class SlicePlane:
     """One plane as a section is cut: *position_mm* along the job's slicing axis and the
@@ -108,8 +98,8 @@ class SlicePlane:
 
 @dataclass(frozen=True)
 class _Basis:
-    """One plane in voxel index coordinates: its *centre*, the steps of one native pixel down its
-    raw rows and across its raw columns, and whether it lies on a voxel plane."""
+    """One plane in voxel index coordinates: its *centre*, one native pixel's steps down its raw
+    rows and across its raw columns, and whether it lies on a voxel plane."""
 
     centre: np.ndarray
     step_row: np.ndarray
@@ -167,7 +157,8 @@ class AtlasPlanes:
     @property
     def grid_shape(self) -> tuple[int, int]:
         """``(rows, columns)`` of a plane's native grid, oriented for display."""
-        rows, cols = self._raw_shape()
+        _normal, row_axis, col_axis = plane_axes(self.atlas, self.plane)
+        rows, cols = self.atlas.shape[row_axis], self.atlas.shape[col_axis]
         return (cols, rows) if shown_transposed(self.plane) else (rows, cols)
 
     @property
@@ -177,16 +168,6 @@ class AtlasPlanes:
         down, across = self.atlas.resolution[row_axis], self.atlas.resolution[col_axis]
         return (down, across) if shown_transposed(self.plane) else (across, down)
 
-    def _raw_shape(self) -> tuple[int, int]:
-        _normal, row_axis, col_axis = plane_axes(self.atlas, self.plane)
-        return self.atlas.shape[row_axis], self.atlas.shape[col_axis]
-
-    def _placements(self) -> Iterator[tuple[float, float, float]]:
-        for position, pitch, yaw in zip(
-            self.position_mm.ravel(), self.pitch_deg.ravel(), self.yaw_deg.ravel(), strict=True
-        ):
-            yield float(position), float(pitch), float(yaw)
-
     def _bases(self) -> Iterator[_Basis]:
         """Each plane of the flat batch in voxel index coordinates. A flat plane lies at
         ``position_mm / resolution`` along the normal, snapped onto a voxel plane within
@@ -195,7 +176,10 @@ class AtlasPlanes:
         normal_axis, row_axis, col_axis = plane_axes(self.atlas, self.plane)
         shape = self.atlas.shape
         res = np.asarray([r / 1000.0 for r in self.atlas.resolution], dtype=np.float64)
-        for position_mm, pitch_deg, yaw_deg in self._placements():
+        for position, pitch, yaw in zip(
+            self.position_mm.ravel(), self.pitch_deg.ravel(), self.yaw_deg.ravel(), strict=True
+        ):
+            position_mm, pitch_deg, yaw_deg = float(position), float(pitch), float(yaw)
             rotation = build_rotation_matrix(
                 pitch_deg, yaw_deg, row_axis=row_axis, col_axis=col_axis
             )
@@ -237,7 +221,7 @@ class AtlasPlanes:
             points = np.asarray(xy, dtype=np.float64)
             if not points.shape or points.shape[-1] != 2:
                 raise ValueError("xy is (..., 2) native pixels [x, y]")
-        height, width = self._raw_shape()
+        height, width = self.grid_shape[::-1] if shown_transposed(self.plane) else self.grid_shape
         x, y = points[..., 0], points[..., 1]
         rows = (x if shown_transposed(self.plane) else y) - (height - 1) / 2.0
         cols = (y if shown_transposed(self.plane) else x) - (width - 1) / 2.0
@@ -251,15 +235,11 @@ class AtlasPlanes:
     def pixel_to_index(self) -> np.ndarray:
         """``(*batch, 3, 3)``: a native pixel ``[x, y, 1]`` to its voxel index (atlas array order,
         voxel centres at whole numbers). ``ValueError`` for a flat plane outside the volume."""
-        height, width = self._raw_shape()
+        height, width = self.grid_shape[::-1] if shown_transposed(self.plane) else self.grid_shape
         maps: list[np.ndarray] = []
         for basis in self._bases():
-            origin = (
-                basis.centre
-                - (height - 1) / 2.0 * basis.step_row
-                - (width - 1) / 2.0 * basis.step_col
-            )
             down, across = basis.step_row, basis.step_col
+            origin = basis.centre - (height - 1) / 2.0 * down - (width - 1) / 2.0 * across
             if shown_transposed(self.plane):
                 down, across = across, down
             maps.append(np.column_stack([across, down, origin]))
@@ -285,7 +265,7 @@ class AtlasPlanes:
         maps = self.pixel_to_um().reshape(-1, 3, 3)
         if len(maps) != 1:
             raise ValueError("onto_plane takes one plane")
-        span = maps[0][:, :2]
+        span: np.ndarray = maps[0][:, :2]
         normal = np.cross(span[:, 0], span[:, 1])
         normal /= np.linalg.norm(normal)
         offset = np.asarray(points_um, dtype=np.float64) - maps[0][:, 2]
@@ -309,8 +289,8 @@ class AtlasPlanes:
         if isinstance(what, str) and what == ANNOTATION:
             volume, order, output = self.atlas.annotation, 0, None
         elif isinstance(what, str):
-            name = resolve_image(self.atlas, what)
-            volume, spline = atlas_volume(self.atlas, name), name if order == 3 else None
+            spline = self.atlas.image_name(what)
+            volume = self.atlas.image(spline)
         else:
             volume = np.asarray(what)
             if volume.shape != self.atlas.shape:
@@ -319,17 +299,15 @@ class AtlasPlanes:
                 output = None
         sampled: list[np.ndarray] = []
         for basis, coords in self._coords(xy):
-            held, read = volume, min(order, 1) if basis.on_voxel_plane and xy is None else order
-            if spline is not None and read == 3:
-                held = _spline_coefficients(self.atlas, spline)
+            read = min(order, 1) if basis.on_voxel_plane and xy is None else order
+            held = volume if spline is None or read != 3 else self.atlas.spline(spline)
             sampled.append(
-                map_coordinates(
+                read_at(
                     held,
                     coords,
                     output=output,
                     order=read,
                     mode="constant",
-                    cval=0.0,
                     prefilter=held is volume,
                 )
             )
