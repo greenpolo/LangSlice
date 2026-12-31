@@ -442,6 +442,41 @@ def test_a_registration_read_back_places_every_section_where_it_was(
             assert np.allclose(six_again, six, atol=1e-5), (file.name, name)
 
 
+def abba_layout(slices: list[dict[str, Any]]) -> str:
+    """*slices* as ABBA's "Export registered slices to QuickNII dataset" writes them
+    (``ExportSlicesToQuickNIIDatasetCommand``: a Gson-printed ``QuickNIISeries`` with no
+    ``name``, ``target`` or ``aligner``, each slice its ``filename``, ``anchoring``, ``height``
+    and ``width`` as doubles and ``nr`` counted from 0, no ``markers``)."""
+    rows = [
+        {
+            "filename": row["filename"],
+            "anchoring": row["anchoring"],
+            "height": float(row["height"]),
+            "width": float(row["width"]),
+            "nr": index,
+        }
+        for index, row in enumerate(slices)
+    ]
+    return json.dumps({"slices": rows}, indent=2)
+
+
+def test_a_quicknii_dataset_in_abbas_layout_places_every_section() -> None:
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, [3.0, 6.5, 9.0], (2.5, -1.5), [{}, {"rotation_deg": 10.0}, {}])
+        written = registration(job)
+        exported = json.loads(Path(job.folder, "exports", "quicknii.json").read_text("utf-8"))
+        file = Path(job.folder, "abba_dataset.json")
+        file.write_text(abba_layout(exported["slices"]), encoding="utf-8")
+        with placed_job(registration=file, tasks=["nonlinear"]) as again:
+            read = registration(again)
+        for name in SECTIONS:
+            pixels = corners(written[name]["image"]["size"]).T
+            there = np.asarray(written[name]["pixel_to_atlas_um"]) @ pixels
+            assert np.allclose(
+                np.asarray(read[name]["pixel_to_atlas_um"]) @ pixels, there, atol=0.01
+            )
+
+
 def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map() -> None:
     """DeepSlice in a job with no pixel size wrote each section's plane and dropped its
     in-plane transform: the reader gave no six numbers there. Read on the plane
