@@ -4,11 +4,13 @@ they are, flipped and turned."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 import pytest
 
+from langslice.core.atlas.atlas import BrainAtlas
 from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.maps.section_maps import section_frame
 from langslice.job.exports import maps as maps_module
@@ -23,16 +25,14 @@ ORIENTATION = {
 }
 
 
-class AsymmetricSlab(AllenSlab):
+def AsymmetricSlab() -> BrainAtlas:
     """The slab marked asymmetric, its hemispheres volume split well off the middle."""
-
-    metadata = {"species": "Mus musculus", "symmetric": False}
-
-    def __init__(self) -> None:
-        super().__init__()
-        ml = self.annotation.shape[2]
-        self.hemispheres = np.ones(self.annotation.shape, dtype=np.uint8)
-        self.hemispheres[..., ml // 2 + 40 :] = 2
+    slab = AllenSlab()
+    hemispheres = np.ones(slab.annotation.shape, dtype=np.uint8)
+    hemispheres[..., slab.annotation.shape[2] // 2 + 40 :] = 2
+    facts = slab.facts.model_copy(update={"symmetric": False})
+    volumes = {"template": slab.template, "annotation": slab.annotation}
+    return BrainAtlas.from_arrays(facts, {**volumes, "hemispheres": hemispheres})
 
 
 def _bend(job: Any, name: str) -> None:
@@ -45,7 +45,7 @@ def _bend(job: Any, name: str) -> None:
 
 @pytest.mark.parametrize("stand_in", [AllenSlab, AsymmetricSlab])
 def test_labels_are_the_maps_labels_and_hemispheres(
-    stand_in: type[AllenSlab], monkeypatch: pytest.MonkeyPatch
+    stand_in: Callable[[], BrainAtlas], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(maps_module, "MAP_TILES", maps_module.MapTiles(pixels=2048, columns=64))
     atlas = stand_in()
