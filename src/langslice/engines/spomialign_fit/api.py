@@ -17,7 +17,6 @@ from langslice.engines import blocks
 from langslice.engines.candidates import (
     NO_MASK,
     SCRIPT_MASK,
-    candidate_planes,
     fit_each,
     for_section,
     section_mask,
@@ -407,7 +406,7 @@ def spomialign(
         "atlas_window": list(window),
     }
 
-    def fitted(section: Section, _position_mm: float | None, _angles: Any) -> Registration:
+    def fitted(section: Section) -> Registration:
         plane = section.slice_plane
         ready = _ready(
             section,
@@ -442,7 +441,7 @@ def spomialign(
     if any(section.id not in own for section in able):
         _load(device)
     at_once = SECTIONS_AT_ONCE if fits_on_gpu(device) else 1
-    made = fit_each(able, candidate_planes(None), fitted, at_once=at_once, engine="spomialign")
+    made = fit_each(able, fitted, at_once=at_once, engine="spomialign")
     return Registrations(made, [*refused, *made.failed])
 
 

@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from langslice import AtlasMask
+from langslice.core.atlas.planes import SlicePlane
 from langslice.core.refusal import RefusalCode, RefusedError
 from tests.allen_slab import in_region, plane_labels, plane_of
 from tests.registration_calls import elastix
@@ -52,10 +53,10 @@ def test_an_atlas_mask_is_read_at_the_candidate_plane() -> None:
             thalamus.on(section, far), in_region(plane_labels(plane_of(1.4)), "TH")
         )
         painted = AtlasMask.from_brush(section, [[5, 5]], radius_um=200.0)
-        elsewhere = elastix(section, at=[0.2], moving_mask=~painted)
+        elsewhere = elastix(section, at=SlicePlane(0.2), moving_mask=~painted)
         assert not elsewhere and elsewhere.failed[0].refusal.code == RefusalCode.PRECONDITION
         regions = ~AtlasMask.from_regions(job.atlas.regions("STR"))
-        assert elastix(section, at=[0.2], moving_mask=regions)
+        assert elastix(section, at=SlicePlane(0.2), moving_mask=regions)
         with pytest.raises(RefusedError) as other_section:
             painted.on(job.section("s1.png"))
         assert other_section.value.code == RefusalCode.PRECONDITION

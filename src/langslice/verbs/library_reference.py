@@ -141,7 +141,6 @@ ENGINES = (
     "spomialign",
     "spomialign_matches",
     "deepslice",
-    "planes_near",
     "matched_fraction",
 )
 FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "registration")
