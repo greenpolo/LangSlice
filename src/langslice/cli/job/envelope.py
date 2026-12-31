@@ -8,11 +8,13 @@ reading the reply sees them first."""
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
 import os
 import sys
+import typing
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -45,7 +47,6 @@ class Envelope:
     next: list[str] = field(default_factory=list)
     error: dict[str, Any] | None = None
     exit: int = EXIT_OK
-    call: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"ok": self.ok}
@@ -118,3 +119,19 @@ def stdout_to_stderr() -> Iterator[None]:
         if saved is not None:
             os.dup2(saved, sys.stdout.fileno())
             os.close(saved)
+
+
+class Refusal(Exception):
+    """Carry a command's own refusal out of a call, its envelope made where it is raised."""
+
+    def __init__(self, envelope: Envelope) -> None:
+        super().__init__(envelope.error)
+        self.envelope = envelope
+
+
+class JobParser(argparse.ArgumentParser):
+    """argparse that raises instead of exiting (the envelope reports it)."""
+
+    def error(self, message: str) -> typing.NoReturn:
+        usage = " ".join(self.format_usage().removeprefix("usage:").split())
+        raise Refusal(Envelope.failure(RefusalCode.BAD_ARGUMENT, f"{message}. Usage: {usage}"))

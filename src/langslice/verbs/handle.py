@@ -417,7 +417,7 @@ def open_job(
     emit: Callable[[str], None] | None = None,
 ) -> JobHandle:
     """Open the job in *folder* (the job folder, or the image folder beside
-    it). Create one with :func:`create_job` or ``langslice job <images> init``.
+    it). Create one with :func:`create_job`.
     *atlas_loader* replaces BrainGlobe's (tests, offline hosts)."""
     opened = open_folder(folder, atlas_loader=atlas_loader, emit=emit)
     try:

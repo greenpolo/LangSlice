@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from langslice.cli.job.parsers import Refusal
+from langslice.cli.job.envelope import Refusal
 from langslice.runtime import machine
 from langslice.runtime.machine import machine_words
 

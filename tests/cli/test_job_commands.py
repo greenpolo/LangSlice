@@ -1,11 +1,14 @@
-"""``langslice job FOLDER COMMAND``: the three tools a command runs, and what it refuses."""
+"""``langslice job FOLDER COMMAND``: what a command refuses, and ``python -c``."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 import langslice
 from langslice.cli.job.calls import execute
+from langslice.cli.job.environment import python
 from langslice.core.refusal import RefusalCode
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
@@ -15,26 +18,18 @@ def _job(images: Path) -> str:
         return str(job.folder)
 
 
-def test_the_commands_run_their_tools_with_their_own_flags(images: Path) -> None:
+def test_a_tool_is_not_a_command(images: Path) -> None:
     folder = _job(images)
-    status = execute(folder, "status", [])
-    assert status.ok and status.result["verbs"]
-    assert execute(folder, "review-comments", []).ok
-    section = next(iter(POSITIONS))
-    dry = execute(folder, "export-maps", ["--sections", section, "--dry-run"])
-    assert dry.ok and dry.result["dry_run"]
-    assert dry.call == {"sections": [section], "full_resolution": False}
-    assert dry.next == [f"langslice job {folder} export-maps --sections {section}"]
+    for name in ("status", "look", "ops"):
+        refused = execute(folder, name, [])
+        assert refused.error is not None and refused.error["code"] == RefusalCode.BAD_ARGUMENT
+        assert "open_job" in refused.error["message"]
+        assert "snapshot" in refused.error["message"]
 
 
-def test_a_command_refuses_what_it_does_not_take(images: Path) -> None:
+def test_python_takes_no_interpreter_option_but_c(
+    images: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     folder = _job(images)
-    flag = execute(folder, "export-maps", ["--nope"])
-    assert flag.error is not None and flag.error["code"] == RefusalCode.BAD_ARGUMENT
-    assert "--sections" in flag.error["message"]
-    tool = execute(folder, "look", [])
-    assert tool.error is not None and tool.error["code"] == RefusalCode.TOOL_OFF
-    assert "open_job" in tool.error["message"]
-    unknown = execute(folder, "ops", [])
-    assert unknown.error is not None and unknown.error["code"] == RefusalCode.BAD_ARGUMENT
-    assert "export-maps" in unknown.error["message"]
+    assert python(folder, ["-m", "json.tool"]) != 0
+    assert "-c and a line of code" in capsys.readouterr().out

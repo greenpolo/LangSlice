@@ -54,8 +54,8 @@ def find(path: str | os.PathLike[str]) -> Path:
             return folder
     raise NoJob(
         f"No LangSlice job in {given} (neither a job folder nor an image folder "
-        "with one beside it). Create the job first: `langslice job IMAGE_FOLDER init`; a job "
-        "made with init --job-dir is named by its own folder."
+        "with one beside it). Create the job first: `langslice.create_job(IMAGE_FOLDER)` or "
+        "`langslice project`; a job made with job_dir elsewhere is named by its own folder."
     )
 
 
@@ -71,8 +71,9 @@ def read_spec(job_folder: Path) -> JobSpec:
     if images is None or not images.is_dir():
         raise NoJob(
             f"The images of the job in {job_folder} are not in {images} any more. If they "
-            "moved, reattach the job from their new folder: langslice job NEW_IMAGE_FOLDER "
-            f"init --job-dir {job_folder} (or move the job folder back beside them, as "
+            "moved, reattach the job from their new folder: "
+            f"langslice.create_job(NEW_IMAGE_FOLDER, job_dir={str(job_folder)!r}) with the "
+            "settings of its job.json (or move the job folder back beside them, as "
             "<images>/langslice)."
         )
     data["image_folder"] = str(images)

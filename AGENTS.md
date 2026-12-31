@@ -69,7 +69,7 @@ installation.
   maps are derived from it and never read back. A write that replaces a
   section's deformation deletes the replaced record unless a review snapshot
   names it; opening a job folder deletes nothing.
-- A refusal is `RefusedError(code, message, **facts)` with one of the ten
+- A refusal is `RefusedError(code, message, **facts)` with one of the nine
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
   says what to do next.
 - Positions are atlas millimetres from the anterior edge of the volume; axis

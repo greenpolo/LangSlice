@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 from collections.abc import Callable
@@ -20,7 +21,6 @@ from langslice.job.converting import CONVERTED_DIR, describe_skipped, section_im
 from langslice.job.folder.layout import JobLayout
 from langslice.job.library_copy import make_copy, package_folder
 from langslice.job.project import Project, ProjectReview
-from langslice.job.settings.flags import load_json_arg
 
 COMMANDS = {
     "new": "make the project in FOLDER (made when missing): new [--name NAME]",
@@ -44,6 +44,33 @@ COMMANDS = {
     "launch": "prepare the agents' brains and write each agent's launch prompt (a brain "
     "no agent has is left out): launch [--agent NAME]",
 }
+
+
+def load_json_arg(value: str | None, flag: str = "JSON argument") -> object | None:
+    """A JSON argument, given inline or as a path to a JSON file.
+
+    An inline object or list (``{...}``, ``[...]``) is parsed as JSON, never tried as a file
+    name. Anything else is a path when that file exists, else inline JSON. Neither is a
+    ``ValueError`` naming *flag*.
+    """
+    if not value:
+        return None
+    path: Path | None = None
+    if not value.lstrip().startswith(("{", "[")):
+        try:
+            candidate = Path(value).expanduser()
+            path = candidate if candidate.is_file() else None
+        except OSError:
+            path = None
+    if path is not None:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"{flag}: could not read JSON from {path}: {exc}") from exc
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{flag}: neither an existing JSON file nor inline JSON ({exc})") from exc
 
 
 def add_project_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

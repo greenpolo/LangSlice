@@ -314,7 +314,7 @@ Shift+drag a box, or press **Comment** (`C`) and drag one, then type a comment.
 section's registration changes, earlier comments fade and are marked
 *revised*. Use × to remove a comment. **Copy review prompt** copies
 `Address my review comments in "<job folder>".` for your agent. The agent can
-use `langslice job FOLDER review-comments` to see the annotated images.
+print `langslice.open_job(FOLDER).review_comments()` to see the annotated images.
 
 The **Export** panel on the right writes the shown brain's registration as a
 file for another program, under the job's `exports/` folder. It lists the

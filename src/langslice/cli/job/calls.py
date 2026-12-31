@@ -1,64 +1,66 @@
-"""``langslice job FOLDER COMMAND [arguments]``: one command on a job folder, for agents."""
+"""``langslice job FOLDER COMMAND [arguments]``: the main agent's commands on one job folder."""
 
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import subprocess
 import sys
 import textwrap
 import time
-from collections.abc import Callable
-from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from langslice.cli.job.catalog import (
-    CLI_VERBS,
-    canonical_verb,
-    command_names,
-    schema,
-)
 from langslice.cli.job.envelope import (
     EXIT_INTERNAL,
     Envelope,
+    JobParser,
+    Refusal,
     dumps,
     emit,
     stdout_to_stderr,
 )
-from langslice.cli.job.parsers import (
-    JobParser,
-    Refusal,
-    flag_parser,
-    verb_arguments,
-    verb_flags,
-    verb_parser,
-)
-from langslice.core.refusal import FAILED_STATUSES, RefusalCode, ReplyStatus
+from langslice.core.refusal import RefusalCode
 from langslice.job import library_copy
 from langslice.job.folder.lock import JobBusy
-from langslice.verbs.descriptions.door_text import NOTES_KEY
 from langslice.verbs.jobs import Opened
-from langslice.verbs.library_reference import write_library
-from langslice.verbs.reference_card import CARD_FILES
-from langslice.verbs.served import SERVED
 
 logger = logging.getLogger(__name__)
 
-WARN_KEYS = (
-    "unknown_ids",
-    "unknown",
-    "rejected",
-    "render_failed",
-    "clamped",
-    "deformation_cleared",
-    "truncated",
-    "dropped_positions_mm",
-    "not_shown",
-)
+JOB_COMMANDS: dict[str, str] = {
+    "launch": "The exact prompt that launches the registering subagent "
+    "(`result.prompt`, `result.role` is `register`): pass the prompt unchanged as its "
+    "whole prompt. The subagent has the MCP tools and a shell for scripts of its own "
+    "(the launch makes the job's Python environment); the prompt is also saved in "
+    "logs/launches/. Run it again for each launch: it reflects the job as it stands.",
+    "env [install PACKAGE ...|remove]": "The job's own Python environment (made when "
+    "missing; it also imports LangSlice's packages): its python, and `install` puts "
+    "pip packages in it, listed in scripts/requirements.txt; `remove` deletes it and "
+    "keeps that list, from which `env` rebuilds it.",
+    "python SCRIPT [ARGS ...] | python -c CODE": "Run your own Python script, or a line of "
+    "code, with the job's environment's python (`env`, made when missing): its output and "
+    "exit code are the script's.",
+    "snapshot": "Save the brain as it stands (every section's position, cutting angles, "
+    "orientation, transform and deformation) to a file in scratch/review/, before a fix the "
+    "fresh-eyes review asks for (`result.snapshot`).",
+    "compare SNAPSHOT": "Draw each section that changed since SNAPSHOT twice, as it stands "
+    "and as the snapshot held it, as A and B in a random order (`result.pairs`, picture "
+    "files beside the snapshot), and print the prompt of the reviewer that judges them "
+    "(`result.judge`) and which letter is the section as it stands (`result.key`, for you "
+    "alone). Writes nothing to the job.",
+    "put_back SNAPSHOT SECTION [SECTION ...]": "Put those sections back as SNAPSHOT held "
+    "them, as one write.",
+}
 HELP_FLAGS = frozenset({"--help", "-h"})
-REVIEW_COMMANDS = frozenset({"snapshot", "compare", "put_back"})
-ROW_VERBS = frozenset({"status"})
+
+
+def command_names() -> list[str]:
+    """The job commands by name."""
+    return [key.split()[0] for key in JOB_COMMANDS]
+
+
+def canonical_verb(name: str) -> str:
+    """A command's name from what a caller typed (kebab-case accepted)."""
+    return name.strip().replace("-", "_")
 
 
 def progress(message: str) -> None:
@@ -70,8 +72,6 @@ def add_job_parser(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
     """``langslice job FOLDER COMMAND [arguments]`` (:func:`run`)."""
-    from langslice.cli.job.catalog import JOB_COMMANDS
-
     commands = "\n".join(
         f"  {key}\n"
         + textwrap.fill(text, width=90, initial_indent="    ", subsequent_indent="    ")
@@ -80,9 +80,8 @@ def add_job_parser(
     p = subparsers.add_parser(
         "job",
         help="One command on a job folder, JSON on stdout (for a coding agent)",
-        description="One command on a LangSlice job folder, JSON on stdout. COMMAND is "
-        "status, machine, review-comments, export-maps [--sections NAME ...] [--full-resolution] "
-        "(each with --dry-run, --verbose), or one of:\n\n" + commands,
+        description="One command on a LangSlice job folder, JSON on stdout. COMMAND is one "
+        "of:\n\n" + commands,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("folder", help="The job folder, or the image folder beside it")
@@ -102,7 +101,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
-    """One agent-CLI call (see the module text); never raises. Every call on a job is logged."""
+    """One command (see the module text); never raises. Every call on a job is logged."""
     started = time.perf_counter()
     name = canonical_verb(verb)
     try:
@@ -121,16 +120,22 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
 
 
 def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
+    if name not in command_names():
+        commands = ", ".join(command_names()).replace("_", "-")
+        return Envelope.failure(
+            RefusalCode.BAD_ARGUMENT,
+            f"No command {name.replace('_', '-')!r}. The commands: {commands} "
+            "(`langslice job --help`). A script reads and changes the job through "
+            "`langslice.open_job(FOLDER)`.",
+        )
     if HELP_FLAGS & set(rest):
-        return schema(folder, [name])
-    if name == "init":
-        return init(folder, rest, atlas_loader=atlas_loader)
+        key = next(key for key in JOB_COMMANDS if key.split()[0] == name)
+        return Envelope(
+            result={"command": name, "usage": f"langslice job FOLDER {key}"},
+            next=[JOB_COMMANDS[key]],
+        )
     if name == "launch":
         return launch(folder, rest, atlas_loader=atlas_loader)
-    if name == "schema":
-        parser = JobParser(prog="langslice job FOLDER schema", add_help=False)
-        parser.add_argument("verb", nargs="*")
-        return schema(folder, parser.parse_args(rest).verb)
     if name == "env":
         from langslice.cli.job import environment as jobenv
         from langslice.job.folder.layout import JobLayout
@@ -141,20 +146,14 @@ def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> E
         except NoJob as exc:
             return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
         return jobenv.command(layout, list(rest))
-    if name in REVIEW_COMMANDS:
-        return _review(folder, name, rest, atlas_loader=atlas_loader)
-    if name not in CLI_VERBS:
-        raise _unknown_command(folder, name)
-    parsed = verb_parser(name).parse_args(rest)
-    options = {"dry_run": parsed.dry_run, "verbose": parsed.verbose}
-    return call(folder, name, verb_arguments(name, parsed), options, atlas_loader=atlas_loader)
+    return _review(folder, name, rest, atlas_loader=atlas_loader)
 
 
 def _review(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
     """One of the fresh-eyes review's commands (:mod:`langslice.cli.job.review`)."""
     from langslice.cli.job import review
 
-    opened = _open(folder, persist=True, atlas_loader=atlas_loader)
+    opened = _open(folder, atlas_loader=atlas_loader)
     try:
         return review.run(opened, name, rest)
     finally:
@@ -171,8 +170,8 @@ def record(
 ) -> None:
     """Log one call in the job folder (a ``call`` line of ``logs/events.jsonl``); never raises.
 
-    It holds the verb, arguments, outcome and message, artifact paths, and ``reply``, the envelope
-    as printed, kept in ``logs/replies/``."""
+    It holds the command, arguments, outcome and message, artifact paths, and ``reply``, the
+    envelope as printed, kept in ``logs/replies/``."""
     from langslice.job.folder.layout import JobLayout
     from langslice.job.folder.opening import NoJob, find
     from langslice.verbs.call_log import log_call, save_reply
@@ -206,280 +205,16 @@ def record(
         logger.warning("Could not log the call %s %s", folder, verb, exc_info=True)
 
 
-def _open(folder: str, *, persist: bool, atlas_loader: Any) -> Opened:
+def _open(folder: str, *, atlas_loader: Any) -> Opened:
     from langslice.job.folder.opening import NoJob
     from langslice.verbs.jobs import open_folder
 
     try:
-        return open_folder(
-            folder, atlas_loader=atlas_loader, emit=progress, persist=persist, door="cli"
-        )
+        return open_folder(folder, atlas_loader=atlas_loader, emit=progress, door="cli")
     except NoJob as exc:
         raise Refusal(Envelope.failure(RefusalCode.NOT_FOUND, str(exc))) from exc
     except (FileNotFoundError, ValueError) as exc:
         raise Refusal(Envelope.failure(RefusalCode.IO_ERROR, str(exc))) from exc
-
-
-def call(
-    folder: str,
-    verb: str,
-    arguments: dict[str, Any],
-    options: dict[str, Any],
-    *,
-    atlas_loader: Any = None,
-) -> Envelope:
-    """Run the tool *verb* with *arguments* on the job *folder* names (see the module text)."""
-    from langslice.job.settings.tool_table import TOOLS
-
-    dry_run = bool(options.get("dry_run"))
-    opened = _open(folder, persist=not dry_run, atlas_loader=atlas_loader)
-    job_folder = str(opened.job.folder)
-    try:
-        box = opened.tools()
-        tool = next(tool for tool in box.tools if tool.__name__ == verb)
-        envelope = _run(
-            opened, verb, tool, arguments, dry_run=dry_run, verbose=bool(options.get("verbose"))
-        )
-        if dry_run and envelope.ok and TOOLS[verb].scripting and not envelope.next:
-            envelope.next = [_command(job_folder, verb, arguments)]
-        envelope.call = arguments
-        return envelope
-    finally:
-        opened.close()
-
-
-def _unknown_command(folder: str, name: str) -> Refusal:
-    """Return the refusal of a command ``langslice job`` does not have."""
-    from langslice.job.settings.tool_table import TOOLS
-
-    tools = ", ".join(sorted(name.replace("_", "-") for name in CLI_VERBS))
-    if name in TOOLS:
-        return Refusal(
-            Envelope.failure(
-                RefusalCode.TOOL_OFF,
-                f"{name} is a registration tool, not a command: the command "
-                f"line sets a job up and checks it ({tools}, init, launch). A script calls "
-                f"`langslice.open_job(FOLDER).{name}(...)`"
-                + ("; a registration agent also has it as an MCP tool." if name in SERVED else "."),
-            )
-        )
-    commands = ", ".join([*command_names(), *sorted(CLI_VERBS)]).replace("_", "-")
-    return Refusal(
-        Envelope.failure(
-            RefusalCode.BAD_ARGUMENT,
-            f"No command {name.replace('_', '-')!r}. The commands: {commands} "
-            "(`langslice job --help`).",
-        )
-    )
-
-
-def _command(job_folder: str, verb: str, arguments: dict[str, Any]) -> str:
-    """The command line that calls *verb* with *arguments* on the job."""
-    import shlex
-
-    flags = " ".join(shlex.quote(flag) for flag in verb_flags(verb, arguments))
-    return f"langslice job {job_folder} {verb.replace('_', '-')} {flags}".rstrip()
-
-
-def _run(
-    opened: Opened,
-    verb: str,
-    tool: Callable[..., object],
-    arguments: dict[str, Any],
-    *,
-    dry_run: bool,
-    verbose: bool,
-) -> Envelope:
-    from langslice.job.settings.tool_table import TOOLS
-    from langslice.job.views import artifacts as picture_artifacts
-    from langslice.job.views import captured
-
-    job = opened.job
-    with captured() as saved:
-        reply = tool(**arguments)
-    artifacts: list[dict[str, Any]] = []
-    warnings: list[str] = []
-    ok = not (isinstance(reply, dict) and reply.get("status") in FAILED_STATUSES)
-    if verb == "export_maps" and isinstance(reply, dict) and not dry_run:
-        artifacts += [dict(item) for item in reply.get("files") or []]
-    job.views.flush()
-    pictures, unsaved = picture_artifacts(saved, verb)
-    artifacts += pictures
-    warnings += unsaved
-    result = shape(verb, reply, verbose=verbose)
-    if verb == "status" and isinstance(result, dict):
-        result["verbs"] = opened.listed_verbs()
-    if dry_run and isinstance(result, dict):
-        result["dry_run"] = True
-        if TOOLS[verb].scripting:
-            warnings.append(
-                f"{verb} wrote nothing under --dry-run; `files` lists what it would write."
-            )
-        else:
-            warnings.append(f"{verb} only reads; --dry-run changes nothing about it.")
-    if isinstance(reply, dict):
-        for key in WARN_KEYS:
-            value = reply.get(key)
-            if value:
-                warnings.append(f"{key}: {json.dumps(value, default=str)}")
-        if ok and isinstance(reply.get("results"), list):
-            warnings += [
-                f"{row.get('id')}: {row.get('error')}"
-                for row in reply["results"]
-                if isinstance(row, dict) and row.get("status") == ReplyStatus.ERROR
-            ]
-    if not ok:
-        unnamed = RefusalCode.INTERNAL
-        told = cast("dict[str, object]", reply)
-        code = str(told.get("error") or unnamed)
-        message = str(told.get("message") or "")
-        rows = told.get("results")
-        if not message and isinstance(rows, list):
-            message = "; ".join(
-                f"{row.get('id')}: {row.get('error')}"
-                for row in rows
-                if isinstance(row, dict) and row.get("error")
-            )
-        failed = Envelope.failure(code, message, result=result)
-        failed.artifacts, failed.warnings = artifacts, warnings
-        return failed
-    return Envelope(result=result, artifacts=artifacts, warnings=warnings)
-
-
-def shape(verb: str, reply: Any, *, verbose: bool) -> Any:
-    """A tool reply for the CLI: pictures out (they are artifacts), status rows uniform.
-
-    Concise unless *verbose*; a reply with pictures keeps what they are as one line,
-    ``picture_note``."""
-    from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-    from langslice.core.stack.status import with_uniform_rows
-
-    if not isinstance(reply, dict):
-        return reply
-    body = with_uniform_rows(dict(reply))
-    media = body.pop(TOOL_MEDIA_PARTS_KEY, None)
-    if verbose:
-        texts = [item for item in media if isinstance(item, str)] if isinstance(media, list) else []
-        if texts:
-            body["media_texts"] = texts
-        return body
-    description = body.pop("description", None)
-    pictured = isinstance(media, list) and any(not isinstance(item, str) for item in media)
-    if pictured and isinstance(description, str) and description.strip():
-        body["picture_note"] = " ".join(description.split())
-    if verb not in ROW_VERBS and isinstance(body.get("rows"), list):
-        body["n_rows"] = len(body.pop("rows"))
-    if body.get("files_written") and isinstance(body.get("files"), list):
-        body["n_files"] = len(body.pop("files"))
-    return body
-
-
-def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
-    """Create (or continue) the job for the image folder *folder*, from the job flags.
-
-    With ``--registration FILE`` its linear registration is the job's supplied placement: the
-    result's ``registration`` says what was placed, and ``BAD_ARGUMENT`` when it cannot be read,
-    matched one to one, or places no section."""
-    from langslice.cli.job_spec import spec_from_args
-    from langslice.core.sections.discovery import discover_slices
-    from langslice.job.converting import has_slides
-    from langslice.job.folder.opening import NoJob, find, read_spec
-    from langslice.job.host_inputs import InputsChanged
-    from langslice.verbs.jobs import create, with_registration
-
-    args = flag_parser("init").parse_args(rest)
-    images = Path(folder).expanduser().resolve()
-    if not images.is_dir() or not (discover_slices(str(images)) or has_slides([str(images)])):
-        return Envelope.failure(
-            RefusalCode.NOT_FOUND,
-            f"No section images in {images}. Point init at a folder of section images "
-            "(TIFF, PNG or JPEG) or slides (CZI, ND2, LIF, VSI, SVS, NDPI, OME-TIFF, OME-Zarr).",
-        )
-    try:
-        spec = spec_from_args(args, str(images))
-    except ValueError as exc:
-        return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
-    imported: dict[str, Any] | None = None
-    if args.registration:
-        try:
-            spec, imported = with_registration(
-                spec, args.registration, atlas_loader=atlas_loader, emit=progress
-            )
-        except (OSError, ValueError) as exc:
-            return Envelope.failure(
-                RefusalCode.BAD_ARGUMENT,
-                f"{exc} Give --registration a QuickNII/VisuAlign JSON or XML, a DeepSlice "
-                "CSV/JSON/XML or a LangSlice registration.json whose entries name this "
-                "folder's section images (by file name, stem or _sNNN number) on the job's "
-                "atlas.",
-            )
-    if spec.resume:
-        try:
-            existing = find(spec.job_dir or images)
-            saved = read_spec(existing).to_dict()
-        except NoJob:
-            existing, saved = None, None
-        if existing is not None and saved is not None:
-            asked = spec.to_dict()
-            changed = sorted(
-                key
-                for key in set(asked) | set(saved)
-                if key not in ("resume", "inputs", "image_folder")
-                and asked.get(key) != saved.get(key)
-            )
-            if changed:
-                return Envelope.failure(
-                    RefusalCode.STALE_INPUT,
-                    f"The job in this folder was made with other settings: {', '.join(changed)}. "
-                    "Give init the job flags it was made with (job.json, spec) to continue "
-                    "it, or --no-resume to start it over (its work is discarded).",
-                )
-    try:
-        opened = create(spec, atlas_loader=atlas_loader, emit=progress, door="cli")
-    except InputsChanged as exc:
-        return Envelope.failure(
-            RefusalCode.STALE_INPUT,
-            f"{exc} Rerun `langslice job {images} init` with --no-resume to start a new job "
-            "from these inputs (the old one's work is replaced), or with the inputs the job "
-            "was made from (job.json, spec.inputs) to continue it.",
-        )
-    try:
-        from langslice.cli.job import launch as launches
-        from langslice.job.folder.layout import write_job_file
-
-        layout = opened.job.layout
-        state = opened.job.state
-        if args.notes is not None:
-            write_job_file(layout, **{NOTES_KEY: args.notes})
-        listed_verbs = opened.listed_verbs()
-        result = {
-            "job_folder": str(layout.folder),
-            "image_folder": str(images),
-            "sections": [record.id for record in state.in_order()],
-            "tasks": list(opened.spec.tasks),
-            "atlas": opened.spec.atlas,
-            "plane": opened.spec.plane,
-            "verbs": listed_verbs,
-            "resumed": opened.job.resumed,
-            **launches.facts(opened),
-        }
-        if imported is not None:
-            result["registration"] = {
-                key: value for key, value in imported.items() if key != "warnings"
-            }
-        artifacts = [{"path": str(layout.folder / name), "kind": "card"} for name in CARD_FILES]
-        artifacts.append({"path": str(layout.state_file), "kind": "state"})
-        library = write_library(layout.folder)
-        if library is not None:
-            artifacts.append({"path": str(library), "kind": "library"})
-        return Envelope(
-            result=result,
-            artifacts=artifacts,
-            warnings=list((imported or {}).get("warnings") or []),
-            next=[f"langslice job {layout.folder} launch"],
-        )
-    finally:
-        opened.close()
 
 
 def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
@@ -488,7 +223,7 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
     from langslice.job.folder.layout import JobLayout
     from langslice.job.folder.opening import NoJob, find
 
-    flag_parser("launch").parse_args(rest)
+    JobParser(prog="langslice job FOLDER launch", add_help=False).parse_args(rest)
     try:
         layout = JobLayout(find(folder))
     except NoJob as exc:

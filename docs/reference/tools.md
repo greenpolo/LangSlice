@@ -7,10 +7,8 @@ tool taken away.
 
 The Python library (`job.TOOL(...)`) has every tool. The MCP server serves `look`,
 `zoom`, `status`, `machine`, `set_landmarks` and `submit`, beside
-`start_job` and `show_stack`. The agent CLI (`langslice job`) sets a job up
-and checks it: of the tools it runs `status`, `machine`, `export_maps` and
-`review_comments` only. The exact arguments of a tool in a
-given job are printed by `langslice job FOLDER schema TOOL`.
+`start_job` and `show_stack`. The agent CLI (`langslice job`) runs no tool:
+the session that set a job up reads it with the library.
 
 ## Summary
 
@@ -389,10 +387,10 @@ comment: `id`, `section`, `comment` (the words), `box` (`[x0, y0, x1, y1]`
 fractions of the picture), `state`, and for an open one `picture` (its
 number, which `zoom` takes) and `box_px` (the box in that picture's pixels).
 At most four pictures at the agent tools and MCP; the rest under
-`not_shown`. It is also one of the four tools the command line runs
-(`langslice job FOLDER review-comments`), so the session that set the job up
-can read the comments, look at the pictures and brief a registration agent
-in its own words.
+`not_shown`. The session that set the job up reads them the same way
+(`langslice.open_job(FOLDER).review_comments()`, each picture's `path` in
+`pictures`), looks at the pictures and briefs a registration agent in its own
+words.
 
 A job with open comments says so in the statement the MCP door gives (and so
 the prompt `langslice job FOLDER launch` prints) (`A person reviewed this registration ... left 2

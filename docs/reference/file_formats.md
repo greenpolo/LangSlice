@@ -448,7 +448,7 @@ the job folder (written in the background: a file can appear shortly after the
 line). `failed` is true when the reply's status is `error` or `refused`, or the
 tool raised; `status` is the reply's status word (`ok` when it has none,
 `error` when the tool raised). The reply itself and picture bytes are never
-written. A dry run (`--dry-run`) writes no line.
+written.
 
 The work lines tell the LangSlice window what a script runs. A call over
 sections of several brains writes its `work_start` and `work_end` into each
@@ -479,7 +479,7 @@ Not part of the state: no tool writes one.
 
 ## Recent jobs (`~/.langslice/recent_jobs.jsonl`)
 
-Outside the job folder: every `Job.open` (a run, `langslice job FOLDER init`,
+Outside the job folder: every `Job.open` (a run, `langslice project`,
 `create_job`, an MCP `start_job` that makes or resumes a job) appends one line
 with `folder` (the job folder), `image_folder`, `atlas` and `at` (UTC, ISO
 8601), so the GUI can list the jobs opened on this computer. Past 256 KB the
@@ -858,8 +858,8 @@ grid_h)`, then turned and flipped into the display.
 
 ## Importing a registration
 
-Use `langslice job FOLDER init --registration FILE` or `langslice.create_job(FOLDER,
-registration=FILE)`. The file's linear placement becomes supplied positions,
+Use `langslice project FOLDER set --brain NAME --registration FILE` or
+`langslice.create_job(FOLDER, registration=FILE)`. The file's linear placement becomes supplied positions,
 cutting angles, orientation and affine transforms. Tasks default to
 `nonlinear`; explicitly enable linear tasks to revise that placement.
 

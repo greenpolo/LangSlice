@@ -27,7 +27,7 @@ its names listed in `langslice.LIBRARY`).
 `runtime`, `core`, `job` and `engines` import no MCP SDK.
 
 A call that cannot be done raises one exception, `RefusedError` (`core/refusal.py`),
-with a code from the ten of the `RefusalCode` enum (each with its
+with a code from the nine of the `RefusalCode` enum (each with its
 meaning), a message that says the specific reason and what to do next, and the
 facts behind it; nothing is written for
 it. The core, the job, the engines and the verbs raise it, and each interface turns it into
@@ -38,16 +38,14 @@ program: the Claude Code, Antigravity and Codex plugins.
 
 ## One job through every interface
 
-An interface makes a new job's `JobSpec` with `JobSpec.make` (the commands'
-job flags, `create_job`, `init` and a project's brains alike: absolute
+An interface makes a new job's `JobSpec` with `JobSpec.make` (`create_job`,
+the MCP server and a project's brains alike: absolute
 folders, the supplied inputs read once, the default tasks, a registration
 file's clashes refused) or opens saved settings, then calls operations on a
 `Job`. Every setting is one field of
 `JobSpec` (`job/settings/spec.py`, a frozen Pydantic model): its
-name, type, default, checks, description and the commands' metadata. The
-commands' flags are derived from the fields (`job/settings/walk.py`,
-`job/settings/flags.py`), the agent CLI's `schema init` lists those flags,
-and the `job.json` reader is the model's validation. The job hands the core only the settings it reads, as
+name, type, default, checks and description. The `job.json` reader is the
+model's validation. The job hands the core only the settings it reads, as
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
 host's pixel sizes and channel names, the picture level).
 

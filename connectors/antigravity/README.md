@@ -77,7 +77,7 @@ The agent is `mainAgent` and `subagent`: the main session starts one with
 folder, with the launch prompt as its message:
 
 ```bash
-cd /data/brains/M04/langslice     # the job folder (made by `langslice job ... init`)
+cd /data/brains/M04/langslice     # the job folder (made by `langslice project ... prepare`)
 agy -p "$(langslice job . launch | jq -r .result.prompt)" \
   --agent register --output-format stream-json \
   > run.jsonl

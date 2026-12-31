@@ -42,8 +42,6 @@ class RefusalCode(TextEnum):
         The job is not in the state the call needs: no transform yet, no
         deformation, a deformation already held, an opening not read, nothing
         to export, no sides on this plane.
-    ``TOOL_OFF``
-        The tool or verb is not offered in this job or at this door.
     ``ENGINE_UNAVAILABLE``
         An engine or its weights cannot be loaded or reached.
     ``FIT_FAILED``
@@ -60,7 +58,6 @@ class RefusalCode(TextEnum):
     BUSY = "BUSY"
     STALE_INPUT = "STALE_INPUT"
     PRECONDITION = "PRECONDITION"
-    TOOL_OFF = "TOOL_OFF"
     ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE"
     FIT_FAILED = "FIT_FAILED"
     IO_ERROR = "IO_ERROR"
