@@ -7,18 +7,20 @@ import contextlib
 import os
 import sys
 import threading
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Any
+
+import psutil
 
 SAMPLE_S = 0.02
 
 
 @dataclass(frozen=True)
 class Peak:
-    """What one piece of work added at most, in bytes: *ram_bytes* of the process's resident
-    memory (read every :data:`SAMPLE_S`), *gpu_bytes* of the GPU memory PyTorch's allocator
-    reserved. PyTorch's own context on the GPU (about 0.4 GiB a process) is not in it."""
+    """What one piece of work added at most, in bytes: resident memory (read every
+    :data:`SAMPLE_S`) and the GPU memory PyTorch reserved, its CUDA context left out."""
 
     ram_bytes: int = 0
     gpu_bytes: int = 0
@@ -28,69 +30,56 @@ class Peak:
 
 
 @dataclass
-class _Held:
-    """The block's reading so far: the peak, filled in when the block ends."""
+class Sampled:
+    """A block's :class:`Peak`, filled in when the block ends."""
 
     peak: Peak = Peak()
 
 
-def _torch_cuda() -> Any:
-    """``torch.cuda`` when torch is loaded and CUDA is in use in this process, else None."""
+def _cuda() -> ModuleType | None:
+    """``torch.cuda`` when torch is loaded and CUDA is in use in this process."""
     torch = sys.modules.get("torch")
-    if torch is None:
-        return None
-    try:
-        return torch.cuda if torch.cuda.is_initialized() else None
-    except (AttributeError, RuntimeError):
-        return None
-
-
-def _gpu_start() -> int:
-    """The GPU memory reserved now, with the peak counter set to it (0 without CUDA)."""
-    cuda = _torch_cuda()
-    if cuda is None:
-        return 0
-    cuda.reset_peak_memory_stats()
-    return int(cuda.memory_reserved())
-
-
-def _gpu_peak() -> int:
-    cuda = _torch_cuda()
-    return 0 if cuda is None else int(cuda.max_memory_reserved())
+    with contextlib.suppress(AttributeError, RuntimeError):
+        if torch is not None and torch.cuda.is_initialized():
+            return torch.cuda
+    return None
 
 
 @contextlib.contextmanager
-def sampled() -> Generator[_Held, None, None]:
-    """Measure the block: the object yielded holds its :class:`Peak` once the block ends.
-
-    Other work running in the same process at the same time counts too, so the peak is at most
+def sampled() -> Generator[Sampled, None, None]:
+    """Measure the block; other work in the process meanwhile counts too, so the peak is at most
     too high, never too low."""
-    import psutil
-
     process = psutil.Process()
-    start_ram = process.memory_info().rss
-    start_gpu = _gpu_start()
-    highest = [start_ram]
+    start_ram = highest = process.memory_info().rss
+    cuda = _cuda()
+    if cuda is not None:
+        cuda.reset_peak_memory_stats()
+    start_gpu = 0 if cuda is None else int(cuda.memory_reserved())
     done = threading.Event()
 
     def watch() -> None:
+        nonlocal highest
         while not done.wait(SAMPLE_S):
-            highest[0] = max(highest[0], process.memory_info().rss)
+            highest = max(highest, process.memory_info().rss)
 
     watcher = threading.Thread(target=watch, name="peak-memory", daemon=True)
     watcher.start()
-    held = _Held()
+    found = Sampled()
     try:
-        yield held
+        yield found
     finally:
         done.set()
         watcher.join()
-        highest[0] = max(highest[0], process.memory_info().rss)
-        held.peak = Peak(max(0, highest[0] - start_ram), max(0, _gpu_peak() - start_gpu))
+        highest = max(highest, process.memory_info().rss)
+        cuda = _cuda()
+        gpu = 0 if cuda is None else int(cuda.max_memory_reserved()) - start_gpu
+        found.peak = Peak(max(0, highest - start_ram), max(0, gpu))
 
 
-def measured_call(function: Any, /, *args: Any, **kwargs: Any) -> tuple[Any, Peak, int]:
+def measured_call(
+    function: Callable[..., Any], /, *args: Any, **kwargs: Any
+) -> tuple[Any, Peak, int]:
     """``function(*args, **kwargs)``, the :class:`Peak` it added and the process it ran in."""
-    with sampled() as held:
+    with sampled() as found:
         value = function(*args, **kwargs)
-    return value, held.peak, os.getpid()
+    return value, found.peak, os.getpid()
