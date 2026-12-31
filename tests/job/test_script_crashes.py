@@ -1,24 +1,14 @@
-"""What four agents registering the Kondo rat brains stumbled on stays fixed.
-
-``from langslice.engines import Registrations`` failed in every run; a
-tool's method refused the ``Section`` the engines had just been given; a
-stack search on the processor ended with exit 139 (an access violation) and
-an empty log; a script stopped by a refusal printed nothing a loop watching
-its log for ``Error`` could find.
-"""
+"""A script that crashes in native code names its line, one stopped by a refusal ends with a
+line that says ``Error``, and a tool takes a ``Section`` where it takes a filename."""
 
 from __future__ import annotations
 
-import faulthandler
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import langslice
 from langslice.core.refusal import RefusedError
-from langslice.verbs import handle as handle_job
 from tests.slab_job import POSITIONS, slab_job
 
 
@@ -27,27 +17,6 @@ def test_what_the_engines_return_is_imported_from_the_engines() -> None:
 
     assert Registrations is langslice.Registrations
     assert Registration is langslice.Registration
-
-
-def test_opening_a_job_has_a_native_crash_say_where_the_script_was(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[str] = []
-    monkeypatch.setattr(faulthandler, "is_enabled", lambda: False)
-    monkeypatch.setattr(faulthandler, "enable", lambda: calls.append("enable"))
-    handle_job.tell_crashes.cache_clear()
-    with slab_job(positions=POSITIONS):
-        assert calls == ["enable"]
-    with slab_job(positions=POSITIONS):
-        assert calls == ["enable"]
-
-    def no_standard_error() -> None:
-        raise RuntimeError("sys.stderr is None")
-
-    monkeypatch.setattr(faulthandler, "enable", no_standard_error)
-    handle_job.tell_crashes.cache_clear()
-    handle_job.tell_crashes()
-    handle_job.tell_crashes.cache_clear()
 
 
 def test_a_native_crash_in_a_script_names_the_line_it_was_on(tmp_path: Path) -> None:

@@ -2,8 +2,8 @@
 
 An agent that reads a name the library no longer has writes its own code
 instead. This reads the text a model is given (the launch prompt of
-``verbs/descriptions``, each tool's docstring, the reference card, the job folder's
-``LIBRARY.md``, the connectors' skills and agents and the agent and reference
+``verbs/descriptions``, each tool's docstring, the reference card and its worked examples,
+``ENGINES.md``, the connectors' skills and agents and the agent and reference
 docs) and resolves against the live package and classes each
 ``langslice.<dotted.name>``, each ``from langslice... import ...``, each
 attribute of a variable the text uses for a library object (:data:`ROOTS`:
@@ -54,6 +54,7 @@ PYTHON_TEXT = (
     SOURCE / "verbs" / "library_reference.py",
 )
 MARKDOWN_TEXT = (
+    SOURCE / "engines" / "ENGINES.md",
     *sorted((ROOT / "connectors").rglob("*.md")),
     *sorted((ROOT / "docs" / "agents").glob("*.md")),
     *sorted((ROOT / "docs" / "reference").glob("*.md")),
