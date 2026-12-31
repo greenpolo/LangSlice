@@ -29,6 +29,9 @@ LUMINANCE = np.array([0.299, 0.587, 0.114])
 """ITU-R 601-2 luma weights of R, G and B, as PIL's ``convert("L")`` reads an RGB picture: an
 RGB image handed to :meth:`Writes.add_image` becomes these grey levels."""
 
+WRITE_REPR_REFUSALS = 3
+"""How many refused rows a printed :class:`WriteResult` names; ``.reply()`` holds them all."""
+
 if TYPE_CHECKING:
     from langslice.core.geometry.image import Image
     from langslice.core.stack.section import SectionRecord
@@ -76,6 +79,22 @@ class WriteResult:
             if row.get("id") == section and "error" in row:
                 code, words = row["error"], row.get("message", "")
         return RefusedError(str(code), str(words))
+
+    def __repr__(self) -> str:
+        """How many were written and not, with the first few refusals; :meth:`reply` gives
+        every row."""
+        if not self.accepted:
+            return f"WriteResult(refused {self.error}: {self.message})"
+        failed = self.failed()
+        shown = [
+            f"{row.get('id')}: {row.get('error')} {row.get('message', '')}".rstrip()
+            for row in failed[:WRITE_REPR_REFUSALS]
+        ]
+        more = len(failed) - len(shown)
+        tail = "; ".join(shown) + (f"; {more} more" if more > 0 else "")
+        return f"WriteResult({len(self.written)} written, {len(failed)} not" + (
+            f": {tail})" if tail else ")"
+        )
 
     def reply(self) -> dict[str, Any]:
         """The result as reply fields: ``written`` and ``rows``, or the refusal."""

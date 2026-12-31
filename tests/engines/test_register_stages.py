@@ -15,6 +15,7 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode
+from langslice.engines.stain import EdgeChannel
 from tests.registration_calls import stain
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -44,7 +45,7 @@ def test_weights_name_the_callers_pairs_and_the_edge_channel_carries_its_own() -
         assert len(made) == 1 and not made.failed, made.failed
         assert tuple(still.seen[0]["weights"]) == (2.0, 1.0)
         assert np.asarray(still.seen[0]["fixed"].array).shape[-1] == 2
-        lighter = engines.EdgeChannel(sigma_um=30.0, weight=0.25)
+        lighter = EdgeChannel(sigma_um=30.0, weight=0.25)
         steps = (*stain(section, edges=False).steps, lighter)
         still = Still()
         engines.register(section, still, preprocess=steps, weights=[2.0])

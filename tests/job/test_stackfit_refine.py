@@ -9,8 +9,11 @@ import numpy as np
 import pytest
 import torch
 
+from langslice.core.atlas.sampler import AtlasSample
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
+from langslice.engines.stackfit.refine import HOLDABLE
+from langslice.engines.stackfit.search import PairImages
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 pytestmark = pytest.mark.slow
@@ -90,7 +93,7 @@ def test_what_is_held_does_not_move() -> None:
             sections,
             images,
             sampler,
-            hold=stackfit.HOLDABLE,
+            hold=HOLDABLE,
             refine=QUICK,
         )
         assert np.allclose(
@@ -128,7 +131,7 @@ def test_a_refinement_starts_from_a_depth_search() -> None:
 
 
 def test_bad_inputs_are_refused() -> None:
-    def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
+    def broadcast(sample: AtlasSample, images: PairImages) -> torch.Tensor:
         return stackfit.losses.outline(sample.inside, images.tissue, images.background)
 
     with slab_job(positions=POSITIONS) as job:
@@ -175,7 +178,7 @@ def test_the_cutting_order_holds_and_spacing_alone_can_move() -> None:
             images,
             sampler,
             positions_mm=[0.1, 0.13, 0.16],
-            hold=stackfit.HOLDABLE - {"spacing"},
+            hold=HOLDABLE - {"spacing"},
             refine=QUICK,
         )
         assert np.allclose(spaced.positions_mm[0], [0.1, 0.13, 0.16])

@@ -22,8 +22,8 @@ from langslice.job.registration import Registration
 from langslice.job.section import Section
 
 
-class StackPlacement(torch.nn.Module):
-    """The stack's placement as parameters.
+class StackPlacement:
+    """The stack's placement as parameters (:meth:`parameters` for an optimizer).
 
     Parameters
     ----------
@@ -46,7 +46,6 @@ class StackPlacement(torch.nn.Module):
     """
 
     def __init__(self, sections: Sequence[Section], *, device: Any = "cpu") -> None:
-        super().__init__()
         if not sections:
             raise ValueError("a stack placement needs at least one section")
         self.sections = list(sections)
@@ -64,6 +63,18 @@ class StackPlacement(torch.nn.Module):
         self.shift = _parameter(held_linear[:, :, 2], device)
         self.start_matrix = self.matrix.detach().clone()
         self.index = torch.as_tensor(k, dtype=torch.float32, device=device)
+
+    def parameters(self) -> list[torch.nn.Parameter]:
+        """Every parameter, for ``torch.optim.Adam(model.parameters())``; give them in groups
+        to step each at its own rate."""
+        return [
+            self.start_mm,
+            self.spacing_mm,
+            self.offset_mm,
+            self.angles_deg,
+            self.matrix,
+            self.shift,
+        ]
 
     def drift(self) -> torch.Tensor:
         """``(n,)``: how far each section's in-plane matrix has moved from

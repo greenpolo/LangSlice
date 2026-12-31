@@ -69,7 +69,7 @@ where unset); `reply.pictures` holds its pictures, each with `.path` (the file t
 A script's writes and a registration agent's tools share the folder's lock; a long fit
 re-checks each section before it applies (`STALE_INPUT`: run it again for that section).
 The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
-its volumes) and a section is `job.section("<file>")`; `help(job)` indexes both.
+its volumes) and a section is `job.section("<file>")`; `LIBRARY.md` lists both's members.
 Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scratch/`.
 Run a script with the job's own Python, `env/` here; `langslice job {layout.folder} env install
 PACKAGE` adds packages.
