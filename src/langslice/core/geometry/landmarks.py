@@ -54,9 +54,7 @@ def pair_key(pair: Pair) -> str:
 
 
 def section_pairs(section: SectionRecord) -> tuple[Pair, ...]:
-    """A section's landmark pairs, in the order they were made; none before its
-    first.
-    """
+    """A section's landmark pairs, in the order of its list; none before its first write."""
     return () if section.landmarks is None else section.landmarks.pairs
 
 
@@ -69,99 +67,13 @@ def landmark_warp(section: SectionRecord) -> LandmarkWarp | None:
     return section.deformation.landmark
 
 
-def applied_pairs(section: SectionRecord) -> dict[str, str] | None:
-    """Pairs the section's landmark warp was built from (id -> :func:`pair_key`); None if none."""
-    warp = landmark_warp(section)
-    if warp is None or not warp.revision:
-        return None
-    return dict(warp.pairs)
-
-
-def pair_states(state: Stack, section: SectionRecord) -> dict[str, str]:
-    """Each pair's state: ``stale`` (placed against another atlas plane than the
-    section's now), ``applied`` (an endpoint-for-endpoint member of the
-    landmark warp that is the section's current deformation), ``moved`` (in
-    that warp, but with other endpoints now) or ``pending`` (not in it).
-    """
-    built = applied_pairs(section) or {}
-    out: dict[str, str] = {}
-    for pair in section_pairs(section):
-        if stale(state, section, pair):
-            out[pair.id] = "stale"
-        elif pair.id not in built:
-            out[pair.id] = "pending"
-        else:
-            out[pair.id] = "applied" if built[pair.id] == pair_key(pair) else "moved"
-    return out
-
-
-def warp_report(state: Stack, section: SectionRecord) -> dict[str, Any]:
-    """Which pairs the section's current deformation was built from
-    (``built_from``), which pairs are not in it as they are now
-    (``not_applied``), which were deleted but still shape it
-    (``deleted_still_in_warp``), in a ``note``; empty when the section has no
-    pairs and no landmark warp."""
-    pairs = [pair.id for pair in section_pairs(section)]
-    built = applied_pairs(section)
-    if built is None:
-        if not pairs:
-            return {}
-        return {
-            "built_from": [],
-            "not_applied": pairs,
-            "note": "No landmark warp is applied to this section yet; "
-            "landmark_triangulation applies the pairs.",
-        }
-    states = pair_states(state, section)
-    new = [i for i in pairs if states[i] == "pending"]
-    moved = [i for i in pairs if states[i] == "moved"]
-    stale_ids = [i for i in pairs if states[i] == "stale"]
-    gone = [i for i in built if i not in pairs]
-    made_of = sorted(built, key=_order)
-    report: dict[str, Any] = {"built_from": made_of}
-    if not (new or moved or stale_ids or gone):
-        report["note"] = "The current warp was built from exactly these pairs."
-        return report
-    report["not_applied"] = [*new, *moved, *stale_ids]
-    if gone:
-        report["deleted_still_in_warp"] = gone
-    parts = [f"The current warp was built from {', '.join(made_of) or 'no pair'}."]
-    if new:
-        parts.append(f"Added, not in it yet: {', '.join(new)}.")
-    if moved:
-        parts.append(f"Moved since, so it still holds their earlier endpoints: {', '.join(moved)}.")
-    if stale_ids:
-        parts.append(f"Placed against an earlier atlas plane: {', '.join(stale_ids)}.")
-    if gone:
-        parts.append(f"Deleted, but still shaping it: {', '.join(gone)}.")
-    parts.append("Run landmark_triangulation again to apply the set as it stands now.")
-    report["note"] = " ".join(parts)
-    return report
-
-
-def _order(pair_id: str) -> tuple[int, str]:
-    return (len(pair_id), pair_id)
-
-
-def landmark_counts(state: Stack, section: SectionRecord) -> dict[str, Any]:
-    """``{"total", "pending", "stale", "warp"}`` of the section's pairs
-    (``pending``: not in the applied landmark warp as they are now; ``warp``
-    in words: whether that warp matches the pairs); empty when it has none."""
-    states = list(pair_states(state, section).values())
-    if not states and applied_pairs(section) is None:
+def landmark_counts(state: Stack, section: SectionRecord) -> dict[str, int]:
+    """``{"total", "stale"}`` of the section's pairs (``stale``: placed against another atlas
+    plane than the section's now); empty when it has none."""
+    pairs = section_pairs(section)
+    if not pairs:
         return {}
-    report = warp_report(state, section)
-    matches = bool(report) and "not_applied" not in report
-    return {
-        "total": len(states),
-        "pending": states.count("pending") + states.count("moved"),
-        "stale": states.count("stale"),
-        "warp": "matches the pairs"
-        if matches
-        else "none applied"
-        if applied_pairs(section) is None
-        else "differs from the pairs; run landmark_triangulation again",
-    }
+    return {"total": len(pairs), "stale": sum(stale(state, section, pair) for pair in pairs)}
 
 
 def glyph(

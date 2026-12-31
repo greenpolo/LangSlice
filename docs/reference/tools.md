@@ -345,8 +345,7 @@ changed) gives the section's `transform`: its `kind`, the affine parameters (`ro
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with: the
 registration method's parameters and the inputs it was given). A section with landmark pairs carries `landmarks:
-{total, pending, stale, warp}` (`pending` counts moved pairs too; `warp` says
-in words whether the applied warp matches the pairs), and `can_change` names
+{total, stale}` (`stale`: placed against an atlas plane the section has left), and `can_change` names
 the landmark tools. Replies give a transform's values under
 `transform` everywhere.
 
@@ -460,16 +459,16 @@ The layers scripts left are copied to `exports/layers/`. See
 
 ### `set_landmarks`
 
-Adds, updates and deletes landmark pairs of one section: each pair is
-a point on the atlas and the point on the section that corresponds to it. It
-applies no deformation; `landmark_triangulation` does.
+Writes the landmark pairs of one section as one list, replaced whole: each
+pair is a point on the atlas and the point on the section that corresponds to
+it. It applies no deformation; `landmark_triangulation` does.
 
 | Argument | Default | What it does |
 |---|---|---|
 | `section` | (required) | Filename. |
-| `pairs` | none | `{atlas: {picture, x, y}, section: {picture, x, y}}`, or either endpoint as coordinates (`{atlas_um: [x, y, z]}`, `{file_px: [x, y]}`); an update adds `id` and either endpoint. At most 4 with `view` true. |
-| `delete` | none | Pair ids, or `["all"]`. |
-| `view` | true | One side-by-side crop per edited pair: atlas template at left, `preprocessed` section at right. |
+| `pairs` | none | `{atlas: {picture, x, y}, section: {picture, x, y}}`, or either endpoint as coordinates (`{atlas_um: [x, y, z]}`, `{file_px: [x, y]}`): the section's whole list, each pair taking the id `L1`, `L2`, ... of its place in it. At most 4 with `view` true. |
+| `delete` | none | `["all"]` clears the pairs. |
+| `view` | true | One side-by-side crop per pair written: atlas template at left, `preprocessed` section at right. |
 
 Endpoints are pixels of a numbered picture: an overlay or section picture for
 the section point, an overlay or `look(mode="atlas", sections=[...])` picture
@@ -499,19 +498,14 @@ When MCP shrinks pictures to fit its reply budget, the delivered sizes get new
 picture numbers with exact geometry; earlier numbers still refer to the
 originals.
 
-Omitted endpoints of an update stay as they were; `delete=["all"]` clears the
-section's pairs as one step. Every reply lists the section's pairs (`id`,
-`atlas` and `section` as `{picture, x, y}`, or as the coordinates they were
-given in, and a `state`) with their counts:
-`applied` (in the landmark warp now applied, with these endpoints), `moved`
-(in it, with other endpoints now), `pending` (saved, not in it) or `stale`
-(placed against an atlas plane the section has left; `stale` wins). A `warp`
-block gives `built_from`, `not_applied`, `deleted_still_in_warp` and a `note`
-that `landmark_triangulation` must run again. A call with no pairs and no
-`delete` writes nothing and returns this listing. The reply names the region
-drawn at each atlas endpoint it placed (`atlas_endpoint_regions`). A refused
-endpoint names the pair (its index and id), the endpoint, the picture and the
-x,y, and says what to do: a point outside the image content gives the
+A call's `pairs` replace the section's pairs; to change or drop one pair,
+send the list again with that pair changed or left out. A pair carrying an
+`id`, or a `delete` other than `["all"]`, is refused. Every reply lists the
+section's pairs (`id`, `atlas` and `section` as `{picture, x, y}`, or as the
+coordinates they were given in); a call with no pairs and no `delete` writes
+nothing and returns them. The reply names the region drawn at each atlas
+endpoint it placed (`atlas_endpoint_regions`). A refused endpoint names the
+pair (its index in `pairs`), the endpoint, the picture and the x,y, and says what to do: a point outside the image content gives the
 picture's content box, a picture without geometry for the section or drawn at
 an earlier atlas plane says which picture to draw again, and
 `BAD_ARGUMENT` says to resend with `view=false` or in calls of
@@ -582,8 +576,8 @@ application made (`displacement_note` says so).
 
 The first application composes the landmark warp onto the current
 deformation. Later applications replace that landmark warp on the same
-earlier baseline, so editing or deleting a pair removes its influence. A
+earlier baseline, so changing or leaving out a pair removes its influence. A
 FireANTs fit in between becomes the baseline for the next
 application. A missing baseline inverse or an unreadable deformation is
-refused. Reapplying an unchanged set writes nothing. Editing or deleting
-pairs leaves the current registration in force until the next application.
+refused. Reapplying an unchanged set writes nothing. Writing pairs leaves the
+current registration in force until the next application.

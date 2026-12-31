@@ -74,7 +74,7 @@ def damage_is(regions: tuple[str, ...]) -> Effect:
 
 def landmarks_are(*ids: str) -> Effect:
     def check(job: Any, reply: dict[str, Any]) -> None:
-        assert reply["counts"]["total"] == len(ids)
+        assert [pair["id"] for pair in reply["landmarks"]] == list(ids)
         assert row(job, FIRST)["landmarks"]["total"] == len(ids)
 
     return check
@@ -82,7 +82,7 @@ def landmarks_are(*ids: str) -> Effect:
 
 def triangulated(job: Any, reply: dict[str, Any]) -> None:
     assert row(job, FIRST)["deformation"]["method"] == "landmark_triangulation"
-    assert row(job, FIRST)["landmarks"]["warp"] == "matches the pairs"
+    assert row(job, FIRST)["landmarks"] == {"total": 3, "stale": 0}
 
 
 def pairs(picture: int) -> list[dict[str, Any]]:
@@ -211,8 +211,8 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
             ("landmark_triangulation", {"section": FIRST}, triangulated),
             (
                 "set_landmarks",
-                {"section": FIRST, "delete": ["L1"], "view": False},
-                landmarks_are("L2", "L3"),
+                {"section": FIRST, "pairs": pairs(picture)[1:], "view": False},
+                landmarks_are("L1", "L2"),
             ),
         ]
         run(job, landmarks, called)

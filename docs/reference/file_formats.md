@@ -611,12 +611,12 @@ spline through at most `landmarks` pairs (16 to 1089, 1089 by default) placed wh
 stores BigWarp's: `srcPts` the atlas side (where the deformation takes each
 point), `tgtPts` the section side (the point as the affine step placed it).
 
-`abba_export.json` beside it: `project`, `rotation_x_rad`, `rotation_y_rad`,
-`sections`, `warped`, `landmarks`, `skipped` (each section left out and why: no
-placement, a file Bio-Formats cannot be told about, a warp whose spline
-folds everywhere), `warp_error_um` (per warped section, the spline's
-distance from the deformation over the atlas overlap: `median`, `p99`,
-`max`) and `note`. A stack whose sections' cutting angles differ, an atlas
+The export's result names the sections written, and under `skipped` each
+section left out and why (no placement, a file Bio-Formats cannot be told
+about, a warp whose spline folds everywhere); its `facts` hold `warped`,
+`landmarks` and `warp_error_um` (per warped section, the spline's distance
+from the deformation over the atlas overlap: `median`, `p99`, `max`). A
+stack whose sections' cutting angles differ, an atlas
 other than the Allen mouse CCFv3 (10, 25, 50 or 100 um) or a plane other
 than coronal is refused (`BAD_ARGUMENT`).
 
@@ -893,7 +893,10 @@ as a new job's deformation. VisuAlign markers produce a warning.
 ## Landmarks
 
 `state.json` stores each section's authoritative `landmarks` object:
-`next_id` and a list of `pairs`. Every pair has a stable `id`,
+`next_id` and a list of `pairs`, written whole by each `set_landmarks` write:
+the pairs take the ids `L1`, `L2`, ... in list order and `next_id` is one past
+the last (a job saved by an earlier version may hold other ids; they are read
+as they are). Every pair has an `id`,
 `section_fraction_xy` (edge fractions of the original, unrotated, unflipped
 image) and `atlas_native_xy` (pixel centres in that section's native atlas
 plane). `plane` records atlas, plane, position and cutting angles; `stale`
@@ -907,7 +910,7 @@ every checkpoint. It has `format_version: 1`,
 `section`, `next_id`, and `pairs`. Editing this file does not change the job.
 A landmark application records its revision in the section's deformation
 reference, with `landmark_pairs` (each applied pair id with a digest of its two
-endpoints, what `applied` / `pending` is read from) and `landmark_folds`
+endpoints) and `landmark_folds`
 (`area_fraction` and the pair ids of each folded triangle, empty when none); the saved `DeformableRecord` includes its source/target vertices
 and mesh connectivity in `engine.native_parameters`, and its full pair set
 in `provenance`; the mesh vertices of `native_parameters` are the four fixed

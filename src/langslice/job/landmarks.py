@@ -1,4 +1,4 @@
-"""Edit persistent corresponding pairs; explicitly apply their triangulation."""
+"""A section's landmark pairs: one list, replaced whole, and where each endpoint lands."""
 
 from __future__ import annotations
 
@@ -421,8 +421,8 @@ def _outside_given(
     return sentence + f"; the nearest point inside it is atlas_um {np.round(inside, 1).tolist()}."
 
 
-def _listing(job: Job, record: SectionRecord) -> list[dict[str, Any]]:
-    states = geometry.pair_states(job.state, record)
+def _listing(record: SectionRecord) -> list[dict[str, Any]]:
+    """The section's pairs as a reply lists them: each one's id and its endpoints as given."""
     rows: list[dict[str, Any]] = []
     for pair in geometry.section_pairs(record):
         row: dict[str, Any] = {"id": pair.id}
@@ -432,93 +432,52 @@ def _listing(job: Job, record: SectionRecord) -> list[dict[str, Any]]:
                 continue
             x, y = endpoint.pixel_xy
             row[role] = {"picture": endpoint.picture, "x": round(x, 1), "y": round(y, 1)}
-        row["state"] = states[pair.id]
         rows.append(row)
     return rows
 
 
-def _edited_pair(
+def _pair(
     job: Job,
     workspace: Workspace,
     section: SectionRecord,
-    previous: Pair | None,
     pair_id: str,
-    edit: JsonObject,
+    given: dict[str, Any],
     label: str,
 ) -> Pair:
-    atlas_end = None if previous is None else previous.atlas
-    section_end = None if previous is None else previous.section
-    if "atlas" in edit:
-        given = cast("dict[str, Any]", edit["atlas"])
-        atlas_end = _endpoint(job, workspace, section, given, "atlas", label)
-    if "section" in edit:
-        given = cast("dict[str, Any]", edit["section"])
-        section_end = _endpoint(job, workspace, section, given, "section", label)
-    assert atlas_end is not None and section_end is not None
-    plane: JsonObject = {} if previous is None else previous.plane
-    if "atlas" in edit:
-        plane = geometry.plane_context(job.state, section)
-    item = Pair(
+    """Pair *pair_id* from the endpoints *given*, placed against the section's atlas plane now."""
+    atlas_end = _endpoint(job, workspace, section, given["atlas"], "atlas", label)
+    section_end = _endpoint(job, workspace, section, given["section"], "section", label)
+    return Pair(
         id=pair_id,
         atlas=atlas_end,
         atlas_native_xy=atlas_end.canonical_xy,
         section=section_end,
         section_fraction_xy=section_end.canonical_xy,
-        plane=plane,
+        plane=geometry.plane_context(job.state, section),
         stale=False,
     )
-    if previous is not None:
-        item = previous.model_copy(
-            update={
-                "atlas": item.atlas,
-                "atlas_native_xy": item.atlas_native_xy,
-                "section": item.section,
-                "section_fraction_xy": item.section_fraction_xy,
-                "plane": plane,
-            }
-        )
-    return item.model_copy(update={"stale": geometry.stale(job.state, section, item)})
 
 
 @dataclass(frozen=True)
 class LandmarksEdited:
-    """What :func:`set_landmarks` wrote, and the pairs as they are now."""
+    """What :func:`set_landmarks` wrote, and the section's pairs as they are now."""
 
     section: str
     written: bool
-    listing: bool
     changed: tuple[str, ...]
-    deleted: tuple[str, ...]
     atlas_endpoint_regions: dict[str, str]
     landmarks: Sequence[JsonObject]
-    warp: JsonObject
 
     def reply(self) -> dict[str, Any]:
-        """The tool's reply: ``status``, ``section``, ``written``, a ``note`` for a listing,
-        ``changed``, ``atlas_endpoint_regions``, ``deleted``, ``counts`` (pairs per state),
-        ``landmarks`` (every pair for a listing, else only the pairs changed) and ``warp``; the
-        empty ones left out.
+        """The tool's reply: ``status``, ``section``, ``written``, ``atlas_endpoint_regions`` when
+        pairs were given, and ``landmarks``, the section's pairs (each its id and its endpoints as
+        given).
         """
         reply: dict[str, Any] = {"status": "ok", "section": self.section, "written": self.written}
-        if self.listing:
-            reply["note"] = "No pairs or delete given: this is the listing; nothing was written."
-        reply["changed"] = list(self.changed)
         if self.atlas_endpoint_regions:
             reply["atlas_endpoint_regions"] = self.atlas_endpoint_regions
-        reply["deleted"] = list(self.deleted)
-        states = [row["state"] for row in self.landmarks]
-        reply["counts"] = {"total": len(states)} | {
-            kind: states.count(kind) for kind in _PAIR_STATES
-        }
-        reply["landmarks"] = [
-            row for row in self.landmarks if self.listing or row.get("id") in self.changed
-        ]
-        if self.warp:
-            reply["warp"] = self.warp
+        reply["landmarks"] = list(self.landmarks)
         return reply
-
-
-_PAIR_STATES = ("applied", "moved", "pending", "stale")
 
 
 def set_landmarks(
@@ -528,14 +487,11 @@ def set_landmarks(
     pairs: Sequence[dict[str, Any]] = (),
     delete: Sequence[str] = (),
 ) -> LandmarksEdited:
-    """Atomically add/edit/delete pairs without applying any deformation.
+    """Replace the section's landmark pairs with *pairs*, applying no deformation.
 
-    ``delete=["all"]`` clears the section's pairs (pair IDs are never reused). With no
-    pairs and no delete nothing is written and the reply is the listing: one record per
-    pair with its state (``applied``: in the landmark warp applied now; ``moved``: in it
-    at other endpoints; ``pending``: saved but not in it; ``stale``: placed against an
-    atlas plane the section has left), and ``warp``: the pairs the current warp was
-    built from, those not in it, those deleted but still shaping it.
+    *pairs* is the section's whole list, each pair its ``atlas`` and ``section`` endpoints; the
+    pairs take the ids ``L1``, ``L2``, ... in list order. ``delete=["all"]`` clears the pairs.
+    With neither nothing is written and the reply lists the pairs as they are.
     """
     if (
         isinstance(pairs, (str, bytes))
@@ -543,85 +499,34 @@ def set_landmarks(
         or any(not isinstance(pair, dict) for pair in pairs)
         or isinstance(delete, (str, bytes))
         or not isinstance(delete, Sequence)
-        or any(not isinstance(pair_id, str) for pair_id in delete)
+        or any(not isinstance(word, str) for word in delete)
     ):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            message="pairs is a list of objects; delete is a list of pair IDs.",
+            message=f'pairs is a list of objects; delete is ["{DELETE_ALL}"].',
+        )
+    if list(delete) not in ([], [DELETE_ALL]):
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            message=f'delete is ["{DELETE_ALL}"] or nothing: pairs is the section\'s whole list, '
+            "so a pair is deleted by sending the list without it.",
         )
     record = landmark_section(job, section)
-    saved = record.landmarks or Landmarks()
-    next_id = saved.next_id
-    by_id = {pair.id: pair for pair in saved.pairs}
-    if len(set(delete)) != len(delete) or len({p.get("id") for p in pairs if p.get("id")}) != sum(
-        bool(p.get("id")) for p in pairs
-    ):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            message="A pair ID may be edited or deleted only once per batch.",
-        )
-    changed: list[str] = []
     placed: list[Pair] = []
     labels: list[str] = []
-    deleted = list(by_id) if DELETE_ALL in delete else list(delete)
-    if DELETE_ALL in delete and len(delete) > 1:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, message=f'delete ["{DELETE_ALL}"] stands alone.'
-        )
-    for pair_id in deleted:
-        if pair_id not in by_id:
-            raise RefusedError(
-                RefusalCode.NOT_FOUND,
-                id=pair_id,
-                message=(
-                    f"{record.id} has no pair {pair_id}; its pairs are "
-                    f"{', '.join(by_id) or 'none'}."
-                ),
-            )
-        del by_id[pair_id]
-    for index, edit in enumerate(pairs):
-        pair_id = str(edit.get("id") or "")
-        label = f"pairs[{index}] ({pair_id or 'new pair'})"
-        if pair_id and pair_id not in by_id:
-            raise RefusedError(
-                RefusalCode.NOT_FOUND,
-                id=pair_id,
-                message=(
-                    f"{label}: {record.id} has no pair {pair_id}; its pairs are "
-                    f"{', '.join(by_id) or 'none'}. Leave id out to add a pair."
-                ),
-            )
-        if set(edit) - {"id", "atlas", "section"}:
+    for index, given in enumerate(pairs):
+        label = f"pairs[{index}]"
+        if set(given) != {"atlas", "section"}:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
-                message=f"{label}: pair entries accept id, atlas and section only.",
+                message=f"{label}: a pair is its atlas and section endpoints, no more; pairs is "
+                "the section's whole list, so send every pair with both endpoints.",
             )
-        if not any(role in edit for role in ("atlas", "section")):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, message=f"{label}: an edit needs at least one endpoint."
-            )
-        previous = by_id.get(pair_id)
-        if not previous and (not edit.get("atlas") or not edit.get("section")):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                message=f"{label}: a new pair needs explicit atlas and section endpoints.",
-            )
-        if not pair_id:
-            pair_id = f"L{next_id}"
-            next_id += 1
-        item = _edited_pair(job, workspace, record, previous, pair_id, edit, label)
-        if "atlas" in edit:
-            placed.append(item)
-            labels.append(label)
-        by_id[pair_id] = item
-        changed.append(pair_id)
-    _refuse_outside(
-        job,
-        workspace,
-        geometry.plane_context(job.state, record),
-        list(zip(labels, placed, strict=True)),
-    )
-    current = Landmarks(next_id=next_id, pairs=tuple(by_id.values()))
+        placed.append(_pair(job, workspace, record, f"L{index + 1}", given, label))
+        labels.append(label)
+    plane = geometry.plane_context(job.state, record)
+    _refuse_outside(job, workspace, plane, list(zip(labels, placed, strict=True)))
+    current = Landmarks(next_id=len(placed) + 1, pairs=tuple(placed))
     written = bool(pairs or delete) and record.landmarks != current
     if written:
         record.landmarks = current
@@ -629,14 +534,9 @@ def set_landmarks(
     return LandmarksEdited(
         section=record.id,
         written=written,
-        listing=not (pairs or delete),
-        changed=tuple(changed),
-        deleted=tuple(deleted),
-        atlas_endpoint_regions=_atlas_regions(
-            workspace, geometry.plane_context(job.state, record), placed
-        ),
-        landmarks=_listing(job, record),
-        warp=geometry.warp_report(job.state, record),
+        changed=tuple(pair.id for pair in placed),
+        atlas_endpoint_regions=_atlas_regions(workspace, plane, placed),
+        landmarks=_listing(record),
     )
 
 
