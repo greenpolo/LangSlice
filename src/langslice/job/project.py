@@ -14,10 +14,10 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Self, TypeVar, cast
+from typing import Annotated, Any, Literal, Self, cast, get_args
 
 from filelock import FileLock
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import Field, JsonValue, TypeAdapter, ValidationError, model_validator
 
 from langslice.core.sections.cells import cell_channels
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
@@ -48,8 +48,7 @@ SEARCH_OFF = (
     "Do not run searches for sections' positions or cutting angles: place every section's "
     "position and angles by eye."
 )
-_Model = TypeVar("_Model", bound=BaseModel)
-PROJECT_SETTINGS = (
+ProjectSetting = Literal[
     "name",
     "atlas",
     "plane",
@@ -61,8 +60,9 @@ PROJECT_SETTINGS = (
     "exports",
     "programs",
     "review",
-)
-BRAIN_FACTS = (
+]
+PROJECT_SETTINGS: tuple[ProjectSetting, ...] = get_args(ProjectSetting)
+BrainFact = Literal[
     "atlas",
     "plane",
     "thickness_um",
@@ -72,7 +72,8 @@ BRAIN_FACTS = (
     "registration",
     "notes",
     "cells",
-)
+]
+BRAIN_FACTS: tuple[BrainFact, ...] = get_args(BrainFact)
 ExportProgram = Literal["quint", "dmc-brainmap", "abba", "qupath", "fiji", "napari"]
 EXPORT_PROGRAMS: tuple[ExportProgram, ...] = (
     "quint",
@@ -666,44 +667,6 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     )
 
 
-def _checked(model: type[_Model], held: _Model, changes: dict[str, object]) -> _Model:
-    """*held* with *changes*, validated as a whole (a value of the wrong kind is refused)."""
-    try:
-        return model.model_validate({**held.model_dump(), **changes})
-    except ValidationError as exc:
-        raise ValueError(str(exc)) from exc
-
-
-def set_project(project: Project, **settings: object) -> Project:
-    """Change the project's settings (:data:`PROJECT_SETTINGS`); ``ValueError`` if bad."""
-    unknown = set(settings) - set(PROJECT_SETTINGS)
-    if unknown:
-        raise ValueError(f"a project has no setting {', '.join(sorted(unknown))}")
-    return _checked(Project, project, settings)
-
-
-def set_brain(project: Project, brain: str, **facts: object) -> Project:
-    """Change brain *brain*'s facts (:data:`BRAIN_FACTS`); None gives a fact back to the
-    project's. ``KeyError`` for no such brain, ``ValueError`` for another fact or value.
-    """
-    held = project.brains[brain]
-    unknown = set(facts) - set(BRAIN_FACTS)
-    if unknown:
-        raise ValueError(f"a brain has no fact {', '.join(sorted(unknown))}")
-    updated = _checked(ProjectBrain, held, facts)
-    return project.model_copy(update={"brains": {**project.brains, brain: updated}})
-
-
-def set_agent(project: Project, agent: str, **settings: object) -> Project:
-    """Change agent *agent*'s ``model`` or ``effort`` (made when new)."""
-    unknown = set(settings) - {"model", "effort"}
-    if unknown:
-        raise ValueError(f"an agent has no setting {', '.join(sorted(unknown))}")
-    held = project.agents.get(agent, ProjectAgent())
-    updated = _checked(ProjectAgent, held, settings)
-    return project.model_copy(update={"agents": {**project.agents, agent: updated}})
-
-
 def remove_agent(project: Project, agent: str) -> Project:
     """Drop agent *agent*; its brains are left on no agent."""
     agents = {name: held for name, held in project.agents.items() if name != agent}
@@ -729,3 +692,224 @@ def remove_images(project: Project, images: list[str]) -> Project:
     }
     unsorted = _without(project.unsorted, images)
     return _without_empty(project.model_copy(update={"unsorted": unsorted}), brains)
+
+
+def _brain(project: Project, name: str) -> str:
+    if name not in project.brains:
+        raise ValueError(f"The project has no brain {name}.")
+    return name
+
+
+class AddImages(Strict):
+    """Add images (files or folders) no brain holds yet: to *brain* (made when new), into the
+    brains :func:`propose_brains` gives, one brain per folder (``group="folder"``), or to the
+    unsorted images (``group="unsorted"``). ``preview`` asks the window for the counts only."""
+
+    op: Literal["add"]
+    paths: list[str]
+    brain: str = ""
+    group: Literal["folder", "unsorted"] | None = None
+    preview: bool = False
+
+    def apply(self, project: Project) -> Project:
+        if self.group == "unsorted":
+            return add_unsorted(project, self.paths)
+        if self.group is None:
+            return add_images(project, self.paths, self.brain)
+        folders: dict[Path, list[str]] = {}
+        for image in image_files(self.paths):
+            folders.setdefault(grouped_as(image)[1], []).append(image)
+        names: set[str] = set()
+        for folder, images in folders.items():
+            name = safe_name(folder.name)
+            if name in names:
+                raise ValueError(f"Two folders map to {name}. Add them separately and rename one.")
+            names.add(name)
+            project = add_images(project, images, name)
+        return project
+
+
+class MoveImages(Strict):
+    """Move *images* to brain *to* (made when new), then put its images in *order*."""
+
+    op: Literal["move"]
+    images: list[str]
+    to: str
+    order: list[str] | None = None
+
+    def apply(self, project: Project) -> Project:
+        moved = move_images(project, self.images, self.to)
+        return moved if self.order is None else order_images(moved, self.to, self.order)
+
+
+class Unsort(Strict):
+    """Take *images* out of their brains into the unsorted images."""
+
+    op: Literal["unsort"]
+    images: list[str]
+
+    def apply(self, project: Project) -> Project:
+        return unsort_images(project, self.images)
+
+
+class Order(Strict):
+    """Put brain *brain*'s images in the order *images* gives."""
+
+    op: Literal["order"]
+    brain: str
+    images: list[str]
+
+    def apply(self, project: Project) -> Project:
+        return order_images(project, _brain(project, self.brain), self.images)
+
+
+class Rename(Strict):
+    """Call brain *brain* *to*."""
+
+    op: Literal["rename"]
+    brain: str
+    to: str
+
+    def apply(self, project: Project) -> Project:
+        return rename_brain(project, _brain(project, self.brain), self.to)
+
+
+class Merge(Strict):
+    """Move every image of *brains* into brain *into*."""
+
+    op: Literal["merge"]
+    brains: list[str]
+    into: str
+
+    def apply(self, project: Project) -> Project:
+        into = _brain(project, self.into)
+        images = [
+            path
+            for name in self.brains
+            if name != into and name in project.brains
+            for path in project.brains[name].images
+        ]
+        return move_images(project, images, into) if images else project
+
+
+class Remove(Strict):
+    """Take *images* out of the project (the files stay where they are)."""
+
+    op: Literal["remove"]
+    images: list[str]
+
+    def apply(self, project: Project) -> Project:
+        return remove_images(project, self.images)
+
+
+class Assign(Strict):
+    """Give brain *brain* to agent *agent* (made when new), with the agent's *model* and
+    *effort* when given."""
+
+    op: Literal["assign"]
+    brain: str
+    agent: str
+    model: str | None = None
+    effort: str | None = None
+
+    def apply(self, project: Project) -> Project:
+        project = assign(project, _brain(project, self.brain), self.agent)
+        return AgentSettings(
+            op="agent",
+            agent=self.agent,
+            settings=AgentChanges(model=self.model, effort=self.effort),
+        ).apply(project)
+
+
+class Unassign(Strict):
+    """Take brain *brain* off whichever agent registers it."""
+
+    op: Literal["unassign"]
+    brain: str
+
+    def apply(self, project: Project) -> Project:
+        return unassign(project, _brain(project, self.brain))
+
+
+class AgentChanges(Strict):
+    """An agent's settings to change; None leaves one as it is."""
+
+    model: str | None = None
+    effort: str | None = None
+
+
+class AgentSettings(Strict):
+    """Change agent *agent*'s model or effort (made when new)."""
+
+    op: Literal["agent"]
+    agent: str
+    settings: AgentChanges
+
+    def apply(self, project: Project) -> Project:
+        held = project.agents.get(self.agent, ProjectAgent())
+        updated = held.model_copy(update=self.settings.model_dump(exclude_none=True))
+        return project.model_copy(update={"agents": {**project.agents, self.agent: updated}})
+
+
+class RemoveAgent(Strict):
+    """Drop agent *agent*; its brains are left on no agent."""
+
+    op: Literal["remove_agent"]
+    agent: str
+
+    def apply(self, project: Project) -> Project:
+        return remove_agent(project, self.agent)
+
+
+class BrainFacts(Strict):
+    """Change the facts of brain *brain*, or of each of *brains*; None gives a fact back to the
+    project's. Each brain is checked as the project file checks it."""
+
+    op: Literal["facts"]
+    brain: str = ""
+    brains: list[str] | None = None
+    facts: dict[BrainFact, JsonValue]
+
+    def apply(self, project: Project) -> Project:
+        for name in [self.brain] if self.brains is None else self.brains:
+            held = project.brains[_brain(project, name)]
+            updated = ProjectBrain.model_validate({**held.model_dump(), **self.facts})
+            project = project.model_copy(update={"brains": {**project.brains, name: updated}})
+        return project
+
+
+class ProjectSettings(Strict):
+    """Change the project's settings, checked as the project file checks them."""
+
+    op: Literal["settings"]
+    settings: dict[ProjectSetting, JsonValue]
+
+    def apply(self, project: Project) -> Project:
+        return Project.model_validate({**project.model_dump(), **self.settings})
+
+
+ProjectEdit = Annotated[
+    AddImages
+    | MoveImages
+    | Unsort
+    | Order
+    | Rename
+    | Merge
+    | Remove
+    | Assign
+    | Unassign
+    | AgentSettings
+    | RemoveAgent
+    | BrainFacts
+    | ProjectSettings,
+    Field(discriminator="op"),
+]
+"""One edit of a project, as the window sends it and the ``langslice project`` commands make it
+(tagged by ``op``)."""
+EDITS: TypeAdapter[ProjectEdit] = TypeAdapter(ProjectEdit)
+
+
+def edited(project: Project, request: object) -> Project:
+    """*project* with the edit *request* (:data:`ProjectEdit`) applied; ``ValueError`` (a
+    ``ValidationError`` among them) for an edit that is malformed or does not apply."""
+    return EDITS.validate_python(request).apply(project)

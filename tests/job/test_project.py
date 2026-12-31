@@ -19,6 +19,7 @@ from langslice.job.project import (
     add_unsorted,
     assign,
     brain_spec,
+    edited,
     move_images,
     new_project,
     order_images,
@@ -29,15 +30,22 @@ from langslice.job.project import (
     remove_images,
     rename_brain,
     section_ids,
-    set_agent,
-    set_brain,
-    set_project,
     unassign,
     unassigned,
     unknown_pixel_sizes,
     unsort_images,
     write_project,
 )
+
+
+def set_brain(project: Project, brain: str, **facts: object) -> Project:
+    """*project* with brain *brain*'s facts changed, as ``set --brain`` changes them."""
+    return edited(project, {"op": "facts", "brain": brain, "facts": facts})
+
+
+def set_project(project: Project, **settings: object) -> Project:
+    """*project* with its settings changed, as ``set`` changes them."""
+    return edited(project, {"op": "settings", "settings": settings})
 
 
 def _touch(folder: Path, *names: str) -> list[str]:
@@ -202,16 +210,21 @@ def test_settings_facts_and_agents_change_through_their_functions(tmp_path: Path
     assert project.brains["B"].notes == "cut slightly with blade"
     project = set_brain(project, "B", atlas="whs_sd_rat_39um")
     assert set_brain(project, "B", atlas=None).brains["B"].atlas is None
-    project = set_agent(project, "agent-2", model="opus", effort="high")
+    project = edited(
+        project,
+        {"op": "agent", "agent": "agent-2", "settings": {"model": "opus", "effort": "high"}},
+    )
     assert project.agents["agent-2"].model == "opus" and project.agents["agent-2"].brains == []
-    with pytest.raises(ValueError, match="no setting"):
+    with pytest.raises(ValueError, match="settings.brains"):
         set_project(project, brains={})
-    with pytest.raises(ValueError, match="no fact"):
+    with pytest.raises(ValueError, match="facts.images"):
         set_brain(project, "A", images=[])
     with pytest.raises(ValueError):
         set_project(project, thickness_um="thick")
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="no brain C"):
         set_brain(project, "C", notes="x")
+    with pytest.raises(ValueError, match="does not match any of the expected tags"):
+        edited(project, {"op": "launch"})
     assert unassign(project, "A").agents["agent-1"].brains == []
     assert "agent-1" not in remove_agent(project, "agent-1").agents
 

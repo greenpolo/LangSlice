@@ -6,11 +6,8 @@ import argparse
 import json
 import logging
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-
-from pydantic import ValidationError
 
 from langslice.cli.converting import ConvertingLines
 from langslice.cli.job.envelope import Envelope, emit, stdout_to_stderr
@@ -152,9 +149,33 @@ def setting_value(key: str, text: str) -> object:
         return text
 
 
-def _set(project: Project, args: argparse.Namespace) -> Project:
-    """*project* with the ``KEY=VALUE`` settings ``set`` names: the project's, or with
-    ``--brain`` that brain's; each checked as the project file checks it."""
+def edit_request(command: str, args: argparse.Namespace) -> dict[str, object]:
+    """The project edit (:data:`~langslice.job.project.ProjectEdit`) a command's *args* ask
+    for; ``set`` takes ``KEY=VALUE`` settings, the project's or with ``--brain`` that brain's."""
+    match command:
+        case "add":
+            return {"op": "add", "paths": args.paths, "brain": args.brain}
+        case "move":
+            return {"op": "move", "images": args.images, "to": args.to}
+        case "order":
+            return {"op": "order", "brain": args.brain, "images": args.images}
+        case "rename":
+            return {"op": "rename", "brain": args.old, "to": args.new}
+        case "assign":
+            return {
+                "op": "assign",
+                "brain": args.brain,
+                "agent": args.agent,
+                "model": args.model or None,
+                "effort": args.effort or None,
+            }
+        case "set":
+            return _set_request(args)
+        case _:
+            raise ValueError(f"{command} edits nothing")
+
+
+def _set_request(args: argparse.Namespace) -> dict[str, object]:
     settings: dict[str, object] = {}
     for given in args.settings:
         key, equals, text = given.partition("=")
@@ -162,22 +183,11 @@ def _set(project: Project, args: argparse.Namespace) -> Project:
             raise ValueError(f"set takes KEY=VALUE settings; got {given!r}")
         settings[key] = setting_value(key, text)
     if args.brain:
-        return projects.set_brain(project, args.brain, **settings)
+        return {"op": "facts", "brain": args.brain, "facts": settings}
     brain_only = sorted(set(settings) & set(projects.BRAIN_FACTS) - set(projects.PROJECT_SETTINGS))
     if brain_only:
         raise ValueError(f"{', '.join(brain_only)}: a brain's setting; add --brain NAME")
-    return projects.set_project(project, **settings)
-
-
-def _assign(project: Project, args: argparse.Namespace) -> Project:
-    if args.brain not in project.brains:
-        raise KeyError(args.brain)
-    project = projects.assign(project, args.brain, args.agent)
-    extra = {key: getattr(args, key) for key in ("model", "effort") if getattr(args, key)}
-    if extra:
-        agent = project.agents[args.agent].model_copy(update=extra)
-        project = project.model_copy(update={"agents": {**project.agents, args.agent: agent}})
-    return project
+    return {"op": "settings", "settings": settings}
 
 
 def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict[str, Any]:
@@ -364,19 +374,10 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
         args.paths = found.images
         if found.skipped:
             warnings.append(f"Left out: {describe_skipped(found.skipped)}")
-    edits: dict[str, Callable[[], Project]] = {
-        "add": lambda: projects.add_images(project, args.paths, args.brain),
-        "move": lambda: projects.move_images(project, args.images, args.to),
-        "order": lambda: projects.order_images(project, args.brain, args.images),
-        "rename": lambda: projects.rename_brain(project, args.old, args.new),
-        "set": lambda: _set(project, args),
-        "assign": lambda: _assign(project, args),
-    }
     try:
-        changed = Project.model_validate_json(edits[command]().model_dump_json())
-    except KeyError as exc:
-        return Envelope.invalid(f"The project has no brain {exc}.")
-    except (ValueError, ValidationError) as exc:
+        changed = projects.edited(project, edit_request(command, args))
+        changed = Project.model_validate_json(changed.model_dump_json())
+    except ValueError as exc:
         return Envelope.invalid(str(exc))
     try:
         written = projects.write_project(where, changed)
