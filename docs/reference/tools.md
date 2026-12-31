@@ -208,7 +208,8 @@ edge. The pictures are the ones drawn in turn; a zoom's are drawn in turn.
 
 Draws a pixel box, or one atlas region, of an earlier picture again at the
 size of the picture, or at `resolution`. Writes nothing. A section or overlay picture is read
-again from the original image file, at the file's own resolution. A
+again from the original image file, at the file's own resolution; a made
+image, which exists at the working copy's size, is enlarged from it. A
 positioning picture is drawn from the working copies (the file reduced to at
 most 3072 pixels). Every zoom carries a dashed green grid labelled with the
 pixel numbers of the whole picture it was cut from; those numbers are the

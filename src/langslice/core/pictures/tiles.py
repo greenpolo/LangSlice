@@ -6,7 +6,8 @@ the image file's own pixels, so a slide is never read whole: each tile's pixels 
 the overlay's :class:`~langslice.core.pictures.frame.Frame` (the deformation included), read from
 the overlay itself while the tile is no finer than it, from the working copy while that is fine
 enough, and from the image file's own pyramid level beyond
-(:func:`~langslice.core.sections.native.section_pixels`).
+(:func:`~langslice.core.sections.native.section_pixels`), but for a made image, which is enlarged
+from the working copy.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import math
 import threading
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 import cv2
@@ -21,8 +23,9 @@ import numpy as np
 
 from langslice.core.geometry.affine import pixel_center_map
 from langslice.core.sections.native import (
+    ChannelLook,
+    channel_look,
     file_size,
-    section_look_gain,
     section_pixels,
     working_look,
 )
@@ -115,7 +118,6 @@ class SectionTiles:
         self._working_per_content = self.pyramid.file_px * work_w / file_w
         self._overlay = np.asarray(layers.section.convert("RGB"), dtype=np.uint8)
         self._working: np.ndarray | None = None
-        self._gain: np.ndarray | None = None
         self._shrunk: dict[int, np.ndarray] = {}
         self._lock = threading.Lock()
 
@@ -135,11 +137,11 @@ class SectionTiles:
         x = (fractions[:, 0] * work_w - 0.5).reshape(height, width)
         y = (fractions[:, 1] * work_h - 0.5).reshape(height, width)
         spacing = self._working_per_content / tile.enlarged
-        if spacing >= self.reach.working_px:
+        shown = self._shown
+        if spacing >= self.reach.working_px or shown is None:
             rgb, inside = self._from_working(x, y, spacing)
         else:
-            gain = self._look_gain()
-            found = section_pixels(self.ws, self.record, self.look, x, y, drawn=drawn, prior=gain)
+            found = section_pixels(self.ws, self.record, self.look, x, y, shown=shown)
             rgb, inside = found.rgb, found.inside
         out = np.empty((height, width, 3), dtype=np.uint8)
         out[...] = self.fill
@@ -154,13 +156,10 @@ class SectionTiles:
                 self._working = (np.clip(drawn, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
             return self._working
 
-    def _look_gain(self) -> np.ndarray:
-        """The look's one gain over the whole working copy, so neighbouring file tiles meet."""
-        drawn = self._working_look()
-        with self._lock:
-            if self._gain is None:
-                self._gain = section_look_gain(self.ws, self.record, drawn)
-            return self._gain
+    @cached_property
+    def _shown(self) -> ChannelLook | None:
+        """The look as the image file's pixels are drawn in it; None for a made image."""
+        return channel_look(self.ws, self.record, self.look)
 
     def _shrunk_working(self, step: int) -> np.ndarray:
         """The working look made *step* times smaller, kept."""

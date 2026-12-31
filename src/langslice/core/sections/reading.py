@@ -195,6 +195,33 @@ def _working_level(levels: list[Any], min_edge: int, yx: slice) -> Any:
     return chosen
 
 
+def _plain_level(handle: Any, min_edge: int) -> tuple[Any, int] | None:
+    """``(level, full width)``: the working level of an open TIFF whose first series is one 8- or
+    16-bit grey or colour image (``YX`` or ``YXS``); None for any other TIFF."""
+    if not handle.series:
+        return None
+    series = handle.series[0]
+    if series.axes not in ("YX", "YXS") or series.dtype not in (np.uint8, np.uint16):
+        return None
+    levels = list(series.levels)
+    chosen = _working_level(levels, min_edge, YX_AXES)
+    if len(chosen.shape) == 3 and chosen.shape[-1] not in (3, 4):
+        return None
+    return chosen, int(levels[0].shape[1])
+
+
+def _paged_level(handle: Any, min_edge: int) -> tuple[Any, int] | None:
+    """``(level, full width)``: the working level of an open TIFF whose first series is a pyramid
+    of planes (``CYX`` or the like); None for any other TIFF."""
+    series = handle.series[0] if handle.series else None
+    if series is None or len(series.axes) != 3 or not series.axes.endswith("YX"):
+        return None
+    levels = list(series.levels)
+    if len(levels) <= 1:
+        return None
+    return _working_level(levels, min_edge, PAGED_YX_AXES), int(levels[0].shape[-1])
+
+
 def _working_rgb(image: Image.Image, max_edge: int) -> Image.Image:
     """*image* as 8-bit RGB no longer than *max_edge*. A grey image is downsampled before it
     is made RGB, which gives the same pixels: each plane of its RGB copy is the grey one."""
@@ -215,18 +242,11 @@ def _read_tiff_level(path: str | Path, min_edge: int) -> tuple[Image.Image | Non
     import tifffile
 
     with tifffile.TiffFile(path) as handle:
-        if not handle.series:
+        found = _plain_level(handle, min_edge)
+        if found is None:
             return None, 0
-        series = handle.series[0]
-        axes = series.axes
-        if axes not in ("YX", "YXS") or series.dtype not in (np.uint8, np.uint16):
-            return None, 0
-        levels = list(series.levels)
-        full_width = int(levels[0].shape[1])
-        chosen = _working_level(levels, min_edge, YX_AXES)
+        chosen, full_width = found
         array = np.asarray(chosen.asarray())
-    if array.ndim == 3 and array.shape[-1] not in (3, 4):
-        return None, 0
     return _page_picture(array), full_width
 
 
@@ -365,16 +385,9 @@ def read_working_pages(
     pages: list[np.ndarray] = []
     full_width = 0
     with tifffile.TiffFile(path) as handle:
-        series = handle.series[0] if handle.series else None
-        levels = list(series.levels) if series is not None else []
-        if (
-            series is not None
-            and len(levels) > 1
-            and len(series.axes) == 3
-            and series.axes.endswith("YX")
-        ):
-            full_width = int(levels[0].shape[-1])
-            chosen = _working_level(levels, min_edge, PAGED_YX_AXES)
+        found = _paged_level(handle, min_edge)
+        if found is not None:
+            chosen, full_width = found
             pages = [_page_channel(plane) for plane in np.asarray(chosen.asarray())]
         else:
             for page in handle.pages:
@@ -441,18 +454,11 @@ def _tiff_level_size(path: str | Path, min_edge: int) -> tuple[tuple[int, int] |
     import tifffile
 
     with tifffile.TiffFile(path) as handle:
-        if not handle.series:
-            return None, 0
-        series = handle.series[0]
-        if series.axes not in ("YX", "YXS") or series.dtype not in (np.uint8, np.uint16):
-            return None, 0
-        levels = list(series.levels)
-        full_width = int(levels[0].shape[1])
-        chosen = _working_level(levels, min_edge, YX_AXES)
-        shape = tuple(int(v) for v in chosen.shape)
-    if len(shape) == 3 and shape[-1] not in (3, 4):
+        found = _plain_level(handle, min_edge)
+    if found is None:
         return None, 0
-    return (shape[1], shape[0]), full_width
+    chosen, full_width = found
+    return (int(chosen.shape[1]), int(chosen.shape[0])), full_width
 
 
 def _shrink_channel(channel: np.ndarray, max_edge: int) -> np.ndarray:
@@ -504,14 +510,6 @@ class IntensityRange:
     low: float
     high: float
 
-    def to_plane(self, value: float) -> float:
-        """A file intensity as a working-plane value (not clipped to 0..255)."""
-        return (float(value) - self.low) / (self.high - self.low) * 255.0
-
-    def to_file(self, value: Any) -> Any:
-        """Working-plane values as file intensities."""
-        return self.low + np.asarray(value, dtype=np.float64) / 255.0 * (self.high - self.low)
-
 
 def _intensity_range(dtype: np.dtype, low: float, high: float) -> IntensityRange:
     if not high > low:
@@ -554,31 +552,17 @@ def working_intensity_ranges(
             import tifffile
 
             with tifffile.TiffFile(path) as handle:
-                series = handle.series[0] if handle.series else None
-                if (
-                    series is not None
-                    and series.axes in ("YX", "YXS")
-                    and series.dtype in (np.uint8, np.uint16)
-                ):
-                    chosen = _working_level(list(series.levels), min_edge, YX_AXES)
-                    array = np.asarray(chosen.asarray())
-                    if array.ndim == 2 or array.shape[-1] in (3, 4):
-                        return [_array_range(array)]
+                found = _plain_level(handle, min_edge)
+                if found is not None:
+                    return [_array_range(np.asarray(found[0].asarray()))]
         with Image.open(path) as handle:
             return [_pil_range(handle)]
     import tifffile
 
     with tifffile.TiffFile(path) as handle:
-        series = handle.series[0] if handle.series else None
-        levels = list(series.levels) if series is not None else []
-        if (
-            series is not None
-            and len(levels) > 1
-            and len(series.axes) == 3
-            and series.axes.endswith("YX")
-        ):
-            chosen = _working_level(levels, min_edge, PAGED_YX_AXES)
-            return [_array_range(plane) for plane in np.asarray(chosen.asarray())]
+        found = _paged_level(handle, min_edge)
+        if found is not None:
+            return [_array_range(plane) for plane in np.asarray(found[0].asarray())]
         return [_array_range(np.asarray(page.asarray())) for page in handle.pages]
 
 
