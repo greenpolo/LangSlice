@@ -218,7 +218,7 @@ names another section image, is the file as read, in gray.
 | Key | Default | What it does |
 |---|---|---|
 | `image_folder` | (required) | The folder of section images. |
-| `images` | every image in `image_folder` | Each section's image file by section name, in section order: a project's brain lists its files where they are. |
+| `images` | every image in `image_folder` | Each section's image file by section name, in section order: a project's brain lists its files where they are. A slide's section is listed as its file in `converted/`; a working copy there stands for its slide scene, whose size, pixel size and full-resolution pixels the job reads ([Converted slides](file_formats.md#converted-slides-converted)). |
 | `job_dir` | `<images>/langslice` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
 | `resume` | on | Continue the job in the folder. Off: start over. |
 

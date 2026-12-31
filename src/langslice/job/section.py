@@ -23,6 +23,7 @@ from langslice.core.stack.stack import unknown_sections
 if TYPE_CHECKING:
     from langslice.core.geometry.registration import RegistrationResult
     from langslice.core.maps.section_maps import SectionFrame
+    from langslice.core.sections.native import Region
     from langslice.core.stack.affine import StoredAffine
     from langslice.core.stack.deformation import DeformationRef
     from langslice.job.picture import Picture
@@ -138,7 +139,8 @@ class Section:
 
     @property
     def file_size(self) -> tuple[int, int]:
-        """The image file's ``(width, height)`` in pixels."""
+        """The image file's full-resolution ``(width, height)`` in pixels (a slide section's
+        scene's, read with :meth:`read_region`)."""
         width, height = render_sizes(self._at.run.workspace, self.id).file_size
         return int(width), int(height)
 
@@ -282,6 +284,27 @@ class Section:
             raise RefusedError(str(exc)) from exc
         step = self.spacing_mm
         return Image.from_spacing(np.asarray(picture.convert("L"), np.float32), (step, step))
+
+    def read_region(self, box: Sequence[int], *, step: int = 1) -> Region:
+        """The file's own pixels in *box* ``(x0, y0, x1, y1)`` of :attr:`file_size`, in its sample
+        type, one per about *step* file pixels: ``pages`` holds ``(rows, cols, 3)`` for colour or
+        one ``(rows, cols)`` per channel (``origin``, ``stride``, ``downsample`` say where they
+        sit). A slide section is read from its slide; refused when the slide is gone."""
+        from langslice.core.sections.native import section_region
+
+        corners = [int(value) for value in box if isinstance(value, (int, np.integer))]
+        if len(corners) != 4 or len(list(box)) != 4:
+            raise RefusedError(f"box is four whole numbers (x0, y0, x1, y1); got {box!r}")
+        width, height = self.file_size
+        x0, y0, x1, y1 = corners
+        if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+            raise RefusedError(
+                f"box {tuple(corners)} is not inside the {width} x {height} px file "
+                "with x0 < x1 and y0 < y1"
+            )
+        if isinstance(step, bool) or not isinstance(step, int) or step < 1:
+            raise RefusedError(f"step must be a positive integer; got {step!r}")
+        return section_region(self._at.run.workspace, self.id, (x0, y0, x1, y1), step)
 
     @plain_numbers
     def raster(

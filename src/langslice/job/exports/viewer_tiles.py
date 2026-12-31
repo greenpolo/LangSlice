@@ -1,7 +1,8 @@
 """A section's image as the run viewer's deep-zoom pyramid of tiles in display pixels: level 0
-the file turned and flipped as LangSlice shows it, each level above half the one below. A block
-of ``2 ** block_levels`` level-0 tiles a side gives its tiles of the levels up to
-``block_levels``; the levels above come from the whole image at ``block_levels``."""
+the file turned and flipped as LangSlice shows it (a working copy's read from its slide), each
+level above half the one below. A block of ``2 ** block_levels`` level-0 tiles a side gives its
+tiles of the levels up to ``block_levels``; the levels above come from the whole image at
+``block_levels``."""
 
 from __future__ import annotations
 
@@ -19,12 +20,13 @@ from langslice.core.maps.section_maps import section_grid
 from langslice.core.sections.channels import intensity_ranges
 from langslice.core.sections.native import (
     MAX_READ_PIXELS,
+    read_original,
     read_region,
     window_planes,
     windowed,
 )
 from langslice.core.sections.reading import IntensityRange, page_count, read_pages
-from langslice.core.sections.reading import file_size as header_size
+from langslice.core.sections.slides import OriginalScene
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -111,6 +113,7 @@ class Source:
     is_windowed: bool = False
     decoded: list[np.ndarray] | None = field(default=None, repr=False)
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    original: OriginalScene | None = None
 
     @classmethod
     def open(cls, workspace: Workspace, section_id: str) -> Source:
@@ -118,10 +121,12 @@ class Source:
         path = workspace.image_path(section_id)
         names = tuple(workspace.channel_names(section_id))
         ranges = intensity_ranges(workspace, section_id)
-        if windowed(path):
-            size = read_region(path, (0, 0, 1, 1)).file_size
-            return cls(path, names, ranges, page_count(path), size, is_windowed=True)
-        return cls(path, names, ranges, page_count(path), header_size(path))
+        original = workspace.originals.get(section_id)
+        size = workspace.file_size(section_id)
+        is_windowed = original is not None or windowed(path)
+        return cls(
+            path, names, ranges, page_count(path), size, is_windowed=is_windowed, original=original
+        )
 
     def release(self) -> None:
         """Let a decoded file go."""
@@ -138,7 +143,11 @@ class Source:
         """The file pixels in *box* ``(x0, y0, x1, y1)``, ``(channels, rows, cols)``."""
         x0, y0, x1, y1 = box
         if self.is_windowed:
-            region = read_region(self.path, box, 1)
+            region = (
+                read_region(self.path, box, 1)
+                if self.original is None
+                else read_original(self.original, box, 1)
+            )
             if region.stride != 1 or region.downsample != 1.0:
                 raise ValueError(f"{self.path}: a window of {box} was not read at full resolution")
             pages = region.pages

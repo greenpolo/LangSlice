@@ -21,6 +21,7 @@ from PIL import Image
 from langslice.core.jsonable import Json, JsonObject
 from langslice.core.maps.section_maps import SWAP, section_frame
 from langslice.core.refusal import RefusedError
+from langslice.job.converting import full_copy
 from langslice.job.exports.placed import (
     AbbaFacts,
     ErrorUm,
@@ -545,7 +546,7 @@ def abba_slice(
     try:
         frame = section_frame(stack.state, stack.workspace, section)
         placement = abba_placement(frame, *angles)
-        path = Path(stack.workspace.image_path(section.id))
+        path = full_copy(stack.workspace.image_path(section.id))
         channels, rgb = image_channels(path)
         record = stack.warp(section)
         landmarks = (
@@ -553,7 +554,7 @@ def abba_slice(
             if record is None
             else world_landmarks(frame, record, placement.file_to_world, placement.native_to_world)
         )
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RefusedError) as exc:
         logger.warning("Not exported to ABBA: %s", section.id, exc_info=True)
         return Skipped(section.id, str(exc))
     item = AbbaSlice(
