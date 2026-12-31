@@ -30,7 +30,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
+  exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
   layers/               the layers a script left with job.add_layer (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
@@ -586,7 +586,7 @@ the image file's pixels.
   sheared gets a few markers (a grid of 2 steps along the long edge),
   which carry the shear exactly; one with neither gets none.
 
-### `<image folder>.abba` and `abba_export.json`
+### `<image folder>.abba`
 
 Written only on request, by the window's **Export ‣ ABBA project** or the library's `job.export("abba", landmarks=, warps=)` (`job/exports/abba.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
@@ -865,9 +865,8 @@ cutting angles, orientation and affine transforms. Tasks default to
 
 | Format | What is read |
 |---|---|
-| QuickNII / VisuAlign JSON or XML | Target atlas and each section's anchoring, dimensions and filename |
-| DeepSlice CSV, JSON or XML | Section anchorings and dimensions; CSV assumes the mouse target (also for jobs on `ccfv3augmented_mouse_25um`, read on the Allen grid) |
-| LangSlice `registration.json` | Each section's `pixel_to_atlas_um` and source image size |
+| QuickNII / VisuAlign JSON | Target atlas and each section's anchoring, dimensions and filename |
+| DeepSlice JSON | Section anchorings and dimensions |
 
 Matching tries the basename first, then the stem ignoring case, then the
 stem without a final `_sNNN` (the image copies a LangSlice export names),

@@ -256,8 +256,8 @@ def test_a_flat_stacks_maps_hold_each_sections_own_position(places: list[float])
 
 def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() -> None:
     """A flat stack at 0.124, 0.126 and 0.137 mm on the 50 um atlas, exported
-    to QuickNII and to registration.json and imported into a new job, holds
-    0.124, 0.126 and 0.137 mm again, its maps at those micrometres."""
+    to QuickNII and imported into a new job, holds 0.124, 0.126 and 0.137 mm
+    again, its maps at those micrometres."""
     with slab_job(tasks=["position", "transform"]) as job:
         placed = job.write(
             [
@@ -270,22 +270,15 @@ def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() 
             along = np.asarray(job.section_maps(name).coords, dtype=np.float64)[..., 0]
             assert np.allclose(along[np.isfinite(along)], mm * 1000.0, atol=1e-3, rtol=0)
         job.export("quicknii")
-        job.export("registration")
-        files = (
-            Path(job.folder, "exports", "quicknii.json"),
-            Path(job.folder, "registration.json"),
-        )
-        for file in files:
-            with slab_job(registration=file, tasks=["nonlinear"]) as again:
-                again.export("quicknii")
-                again.export("registration")
-                held = json.loads(
-                    Path(again.folder, "registration.json").read_text(encoding="utf-8")
-                )
-                read = {entry["id"]: entry for entry in held["sections"]}
-                for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True):
-                    plane = read[name]["parameters"]["plane"]
-                    assert plane["position_mm"] == pytest.approx(mm, abs=1e-6), file.name
-                    assert (plane["pitch_deg"], plane["yaw_deg"]) == (0.0, 0.0)
-                    along = np.asarray(again.section_maps(name).coords, dtype=np.float64)[..., 0]
-                    assert np.allclose(along[np.isfinite(along)], mm * 1000.0, atol=1e-3, rtol=0)
+        file = Path(job.folder, "exports", "quicknii.json")
+        with slab_job(registration=file, tasks=["nonlinear"]) as again:
+            again.export("quicknii")
+            again.export("registration")
+            held = json.loads(Path(again.folder, "registration.json").read_text(encoding="utf-8"))
+            read = {entry["id"]: entry for entry in held["sections"]}
+            for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True):
+                plane = read[name]["parameters"]["plane"]
+                assert plane["position_mm"] == pytest.approx(mm, abs=1e-6), file.name
+                assert (plane["pitch_deg"], plane["yaw_deg"]) == (0.0, 0.0)
+                along = np.asarray(again.section_maps(name).coords, dtype=np.float64)[..., 0]
+                assert np.allclose(along[np.isfinite(along)], mm * 1000.0, atol=1e-3, rtol=0)

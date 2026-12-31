@@ -42,7 +42,7 @@ from langslice.core.maps.tps_landmarks import Placed as PlacedPairs
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.exports.exporter import ExportGroup, Placed, Written, nothing_placed
 from langslice.runtime import executor
-from langslice.runtime.files import atomic_file, write_json_atomic
+from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame
@@ -885,14 +885,7 @@ def image_channels(path: Path) -> tuple[int, bool]:
     return 1, False
 
 
-EXPORT_RECORD = "abba_export.json"
 UM_PER_MM = 1000.0
-OPENING_NOTE = (
-    "Open in ABBA 0.25 with File > Load State on the Allen Brain Adult Mouse "
-    "Brain CCF 2017 (v3p1) atlas, started coronal. Each section opens from "
-    "its own image file; a warp is a BigWarp registration, editable with "
-    "Edit last registration."
-)
 
 
 @dataclass(frozen=True)
@@ -1127,24 +1120,10 @@ class Abba:
             )
         with atomic_file(target) as handle:
             handle.write(project_bytes(slices, *angles))
-        write_json_atomic(
-            str(target.parent / EXPORT_RECORD),
-            {
-                "project": target.name,
-                "rotation_x_rad": angles[0],
-                "rotation_y_rad": angles[1],
-                "sections": written,
-                "warped": facts["warped"],
-                "landmarks": self.landmarks,
-                "skipped": skipped,
-                "warp_error_um": errors,
-                "note": OPENING_NOTE,
-            },
-        )
         return Written(
             path=str(target),
             message=message,
-            files=[(str(target), "abba"), (str(target.parent / EXPORT_RECORD), "abba_record")],
+            files=[(str(target), "abba")],
             sections=written,
             skipped=skipped,
             seconds=time.perf_counter() - started,

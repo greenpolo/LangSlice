@@ -117,22 +117,6 @@ class RecoveredPlacement:
         """
         return decompose_affine(list(self.params), self.render_size)
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "position_mm": float(self.plane.position_mm),
-            "pitch_deg": float(self.plane.pitch_deg),
-            "yaw_deg": float(self.plane.yaw_deg),
-            "rotation_deg": self.rotation_deg,
-            "flip": self.flip,
-            "params": list(self.params),
-            "file_um_per_px": self.file_um_per_px,
-            "render_um_per_px": self.render_um_per_px,
-            "out_of_plane_um": self.out_of_plane_um,
-            "in_plane_error_px": self.in_plane_error_px,
-            "in_plane": self.in_plane(),
-            "render_size": list(self.render_size),
-        }
-
     def physical(self) -> dict[str, Any]:
         """The six numbers as the affine parameters every stored transform carries
         (:func:`langslice.core.geometry.calibration.physical_params`, rounded

@@ -93,7 +93,6 @@ def _registrations(
         format="quicknii-json",
         target=TARGET,
         aligner=None,
-        atlas=None,
         entries=[
             RegistrationEntry(
                 filename=answer.id,

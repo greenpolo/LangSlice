@@ -412,40 +412,32 @@ def placed_job(**kwargs: Any) -> Any:
 def test_a_registration_read_back_places_every_section_where_it_was(
     places: list[float], cut: tuple[float, float], turned: list[dict[str, Any]]
 ) -> None:
-    """b0ed7477 and 3fe87aa8: quicknii.json and registration.json, imported
-    into a new job, give every section its position, cutting angles,
-    orientation, six numbers and map again, whatever they were."""
+    """b0ed7477 and 3fe87aa8: quicknii.json, imported into a new job, gives
+    every section its position, cutting angles, orientation, six numbers and
+    map again, whatever they were."""
     with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
-        files = (
-            Path(job.folder, "exports", "quicknii.json"),
-            Path(job.folder, "registration.json"),
-        )
-        for file in files:
-            with placed_job(registration=file, tasks=["nonlinear"]) as again:
-                read = registration(again)
-            for name in SECTIONS:
-                before, after = written[name], read[name]
-                pixels = corners(before["image"]["size"]).T
-                there = np.asarray(before["pixel_to_atlas_um"]) @ pixels
-                assert np.allclose(
-                    np.asarray(after["pixel_to_atlas_um"]) @ pixels, there, atol=0.01
-                )
-                plane, plane_again = before["parameters"]["plane"], after["parameters"]["plane"]
-                moved = abs(plane_again["position_mm"] - plane["position_mm"])
-                assert moved <= 1e-5, (file.name, name)
-                assert abs(plane_again["pitch_deg"] - plane["pitch_deg"]) < 1e-4
-                assert abs(plane_again["yaw_deg"] - plane["yaw_deg"]) < 1e-4
-                turn, turn_again = (held["parameters"]["orientation"] for held in (before, after))
-                assert (turn_again["rotation_deg"], turn_again["flip"]) == (
-                    turn["rotation_deg"],
-                    turn["flip"],
-                ), (file.name, name)
-                six, six_again = (
-                    held["parameters"]["affine"]["params"] for held in (before, after)
-                )
-                assert np.allclose(six_again, six, atol=1e-5), (file.name, name)
+        file = Path(job.folder, "exports", "quicknii.json")
+        with placed_job(registration=file, tasks=["nonlinear"]) as again:
+            read = registration(again)
+        for name in SECTIONS:
+            before, after = written[name], read[name]
+            pixels = corners(before["image"]["size"]).T
+            there = np.asarray(before["pixel_to_atlas_um"]) @ pixels
+            assert np.allclose(np.asarray(after["pixel_to_atlas_um"]) @ pixels, there, atol=0.01)
+            plane, plane_again = before["parameters"]["plane"], after["parameters"]["plane"]
+            moved = abs(plane_again["position_mm"] - plane["position_mm"])
+            assert moved <= 1e-5, (file.name, name)
+            assert abs(plane_again["pitch_deg"] - plane["pitch_deg"]) < 1e-4
+            assert abs(plane_again["yaw_deg"] - plane["yaw_deg"]) < 1e-4
+            turn, turn_again = (held["parameters"]["orientation"] for held in (before, after))
+            assert (turn_again["rotation_deg"], turn_again["flip"]) == (
+                turn["rotation_deg"],
+                turn["flip"],
+            ), (file.name, name)
+            six, six_again = (held["parameters"]["affine"]["params"] for held in (before, after))
+            assert np.allclose(six_again, six, atol=1e-5), (file.name, name)
 
 
 def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map() -> None:

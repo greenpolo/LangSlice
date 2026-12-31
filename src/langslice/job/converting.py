@@ -342,7 +342,7 @@ def folder_images(
     """
     if not has_slides([os.fspath(image_folder)]):
         return {}
-    job_folder = locate_job_folder(image_folder, job_dir, register=False)
+    job_folder = locate_job_folder(image_folder, job_dir)
     found = section_images([os.fspath(image_folder)], job_folder / CONVERTED_DIR, progress=progress)
     if not found.images:
         raise ValueError(

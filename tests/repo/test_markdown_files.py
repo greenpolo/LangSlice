@@ -20,7 +20,7 @@ ALLOWED = (
     r"CONTRIBUTING\.md",
     r"(.+/)?(CLAUDE|AGENTS)\.md",
     r"docs/.+\.md",
-    r"(connectors|packaging|src/langslice/engines)/([^/]+/)?README\.md",
+    r"(connectors|packaging)/([^/]+/)?README\.md",
     r"(connectors/[^/]+/)?skills/[^/]+/SKILL\.md",
     r"connectors/[^/]+/agents/[^/]+\.md",
     r"src/langslice/engines/ENGINES\.md",

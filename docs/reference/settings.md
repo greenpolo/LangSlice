@@ -122,11 +122,10 @@ Default empty. Library `inputs=` (and the keywords `positions=`,
 Any other key is refused. What is supplied is a starting point: the agent may change it. Say
 what it should keep in [`facts`](#facts), with the reason.
 
-`registration=` (a project brain's `set --registration FILE`) fills `positions`, `angles`,
-`orientation` and `transforms` from a registration made elsewhere: QuickNII or
-VisuAlign JSON or XML, DeepSlice CSV, JSON or XML, or a LangSlice
-`registration.json`. It cannot be combined with those keys or with
-`transform.angles`. VisuAlign markers are not imported. See
+`registration=` (a project brain's `set --brain NAME registration=FILE`) fills `positions`, `angles`,
+`orientation` and `transforms` from a registration made elsewhere: the QUINT
+JSON that QuickNII, VisuAlign and DeepSlice write. It cannot be combined with
+those keys or with `transform.angles`. VisuAlign markers are not imported. See
 [importing a registration](file_formats.md#importing-a-registration).
 
 ### Cell maps

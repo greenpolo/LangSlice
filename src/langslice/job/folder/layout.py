@@ -6,6 +6,7 @@ is found without an id.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -73,36 +74,26 @@ def locate_job_folder(
     job_dir: str | os.PathLike[str] | None = None,
     *,
     emit: Callable[[str], None] | None = None,
-    register: bool = True,
 ) -> Path:
     """The job folder for a job on *image_folder*.
 
     *job_dir* given: exactly there. Otherwise ``<images>/langslice``, unless that cannot be
     created or written (a read-only image folder): then ``~/.langslice/jobs/<id>/``, the id
-    fixed by the image folder's path so a reopen finds it, said once through *emit* and, with
-    *register*, recorded in the id's index entry.
+    fixed by the image folder's path so a reopen finds it, said once through *emit*.
     """
-    from langslice.job.folder import index
-
     if job_dir:
         return Path(os.path.abspath(os.path.expanduser(os.fspath(job_dir))))
     images = Path(os.path.abspath(os.fspath(image_folder)))
     folder = job_folder_for(images)
     if writable(folder, images):
         return folder
-    root = index.default_root()
-    job_id = index.folder_id(images)
-    target = root / job_id
-    fallback = {"image_folder": str(images), "reason": f"{folder} cannot be created or written"}
+    job_id = hashlib.sha256(str(images).encode()).hexdigest()[:12]
+    target = Path.home() / ".langslice" / "jobs" / job_id
     if emit is not None:
         emit(
             f"[job] {folder} cannot be created or written; the job folder is {target} "
             f"(job id {job_id})"
         )
-    if register:
-        held = index.lookup(root, job_id)
-        if held is None or held.get("job_folder") != str(target) or "fallback" not in held:
-            index.register(root, job_id, target, fallback=fallback)
     return target
 
 
