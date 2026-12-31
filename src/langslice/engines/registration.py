@@ -291,22 +291,29 @@ class _Arguments:
 
 
 def _check_method(method: object) -> None:
-    """Refuse a *method* no fit could run, before any fit does: one with no ``register`` or no
-    ``parallel_fits``, or a method's class handed over in place of an instance of it."""
+    """Refuse a *method* no fit could run, before any fit does: one with no ``register``, a
+    ``parallel_fits`` that is not an int, or a method's class handed over in place of an
+    instance of it."""
     if isinstance(method, type):
         raise RefusedError(
             f"method is an instance such as {method.__name__}(); {method.__name__} is the class",
         )
     if callable(getattr(method, "register", None)) and isinstance(
-        getattr(method, "parallel_fits", None), int
+        getattr(method, "parallel_fits", 1), int
     ):
         return
     shown = repr(method) if isinstance(method, (str, int, float)) else type(method).__name__
     raise RefusedError(
-        "method is an object with register(fixed, moving, ...) and parallel_fits (an int), such "
-        "as langslice.ElastixAffineRegistration() or langslice.FireantsSyNRegistration(); "
-        f"got {shown}",
+        "method is an object with register(fixed, moving, ...) and optionally parallel_fits (an "
+        "int), such as langslice.ElastixAffineRegistration() or "
+        f"langslice.FireantsSyNRegistration(); got {shown}",
     )
+
+
+def parallel_fits(method: RegistrationMethod) -> int:
+    """How many sections *method* fits together on threads: its ``parallel_fits``, else one."""
+    held = getattr(method, "parallel_fits", 1)
+    return held if isinstance(held, int) else 1
 
 
 @dataclass(frozen=True)
@@ -336,7 +343,7 @@ def _ahead(
         method,
         pixels=int(np.prod(shape[:2])),
         fits=len(sections),
-        at_once=method.parallel_fits,
+        at_once=parallel_fits(method),
     )
 
     def run(short: RegistrationMethod) -> object:
@@ -366,8 +373,8 @@ def register(
     registrations not written. Every argument holds for every section; a setting of one
     section's own is a call of its own.
 
-    - *method*: any object with ``register(fixed, moving, ...)`` and ``parallel_fits`` (the fits
-      run together on threads), a solver of your own included.
+    - *method*: any object with ``register(fixed, moving, ...)``, a solver of your own included;
+      its ``parallel_fits``, where it has one, is how many fits run together on threads.
     - *fixed*: a section image's name, a list of names (stacked as channels), an ``Image`` in the
       section's millimetres or a fixed image grid array (channels last for several).
     - *moving*: an atlas image's name, ``annotation``, a volume on the atlas grid (each through
@@ -408,7 +415,7 @@ def register(
     def fit(section: Section) -> Registration:
         return arguments.registered(section, method)
 
-    made = fit_each(held, fit, at_once=method.parallel_fits, engine=name, facts=facts)
+    made = fit_each(held, fit, at_once=parallel_fits(method), engine=name, facts=facts)
     if ahead is not None and made and not made.failed:
         elapsed = time.monotonic() - begun
         estimates.observe(ahead.plan, elapsed)

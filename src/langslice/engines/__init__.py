@@ -6,7 +6,7 @@
 registration it gives the section (``section.registration_from(result)``). Nothing is prepared
 unless the caller makes the images it passes.
 
-A method is any object with ``register`` and ``parallel_fits``. LangSlice's own:
+A method is any object with ``register`` (and optionally ``parallel_fits``). LangSlice's own:
 
 - :class:`ElastixAffineRegistration`, :class:`ElastixBSplineRegistration`: Elastix's affine
   (or similarity or rigid) and B-spline, on the CPU.

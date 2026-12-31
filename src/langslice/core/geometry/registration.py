@@ -64,13 +64,9 @@ class RegistrationResult:
 
 
 class RegistrationMethod(Protocol):
-    """Anything with ``register`` and ``parallel_fits``: LangSlice's Elastix and FireANTs
-    methods, or an object of the caller's own."""
-
-    @property
-    def parallel_fits(self) -> int:
-        """How many sections a call fits together on threads."""
-        ...
+    """Anything with ``register``: LangSlice's Elastix and FireANTs methods, or an object of the
+    caller's own. An integer ``parallel_fits`` on it says how many sections a call fits together
+    on threads (one without it)."""
 
     def register(
         self,
