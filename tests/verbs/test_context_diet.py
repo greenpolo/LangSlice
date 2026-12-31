@@ -50,4 +50,3 @@ def test_set_landmarks_replaces_the_whole_list_and_answers_with_it_not_the_table
             job.set_landmarks(section=SECTION, delete=["L1"], view=False)
         cleared = job.set_landmarks(section=SECTION, delete=["all"], view=False)
         assert cleared["written"] and cleared["landmarks"] == []
-
