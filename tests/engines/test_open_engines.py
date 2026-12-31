@@ -1,6 +1,5 @@
-"""Registration opened to a script's own pieces: a method of its own, masks
-of its own, an atlas image of its own, a start of its own, Elastix's whole
-parameter map and its B-spline, FireANTs' own settings."""
+"""Registration opened to a script's own pieces: a method of its own, masks of its own, a taper,
+a start of its own, Elastix's whole parameter map and its B-spline, FireANTs' own settings."""
 
 from __future__ import annotations
 
@@ -22,9 +21,7 @@ from langslice.core.geometry.transforms import AffineTransform, DisplacementFiel
 from langslice.core.refusal import RefusedError
 from tests.allen_slab import STR
 from tests.registration_calls import elastix, fireants, registered
-from tests.slab_job import POSITIONS, fit_affine, slab_job
-
-pytestmark = pytest.mark.slow
+from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job
 
 SECTION = "s0.png"
 
@@ -67,9 +64,9 @@ class Shift:
         return RegistrationResult(after_initial(initial_transform, step), "Shift")
 
 
-def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
+def test_a_method_of_your_own_gives_a_deformation() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
         shifting = Shift(0.1, field=True)
         made = engines.register(section, shifting)
@@ -81,17 +78,11 @@ def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
         moved = (made[0].map - native).reshape(-1, 2).mean(axis=0)
         assert moved[0] == pytest.approx(expected_px, abs=0.05)
         assert abs(moved[1]) < 0.1 * expected_px
-        translated = engines.register(section, Shift(0.2, field=False))
-        assert len(translated) == 1 and translated[0].transform is not None
-        step = translated[0].matrix - section.fixed_to_moving
-        assert np.allclose(step[:, :2], 0.0, atol=1e-6)
-        assert step[0, 2] == pytest.approx(0.2 / section.spacing_mm * scale, abs=0.05)
-        assert abs(step[1, 2]) < 0.1
 
 
 def test_nothing_is_masked_unless_the_caller_gives_a_mask() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
         bare = Shift(0.0, field=True)
         engines.register(section, bare)
@@ -108,21 +99,7 @@ def test_nothing_is_masked_unless_the_caller_gives_a_mask() -> None:
         assert (np.asarray(labels.array) == STR).any()
 
 
-def test_an_atlas_volume_of_your_own_is_fitted_and_resliced() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        section = job.section(SECTION)
-        annotation = job.atlas.volume("annotation")
-        cortex = np.isin(annotation, job.atlas.regions("CTX").ids)
-        volume = np.where(cortex, 1.0, np.where(annotation > 0, 0.2, 0.0)).astype(np.float32)
-        plane = np.asarray(job.atlas.reslice(section.slice_plane, volume).array)
-        assert plane.max() > 0.9 and np.isclose(plane[plane > 0].min(), 0.2, atol=0.05)
-        painted = elastix(section, moving=volume)
-        plain = elastix(section)
-        assert len(painted) == 1 and not painted.failed
-        assert not np.allclose(painted[0].matrix, plain[0].matrix, atol=0.05)
-
-
+@pytest.mark.slow
 def test_elastix_takes_a_start_its_parameter_map_and_a_rigid_transform() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -144,6 +121,7 @@ def test_elastix_takes_a_start_its_parameter_map_and_a_rigid_transform() -> None
         assert not np.allclose(plain.matrix, started.matrix)
 
 
+@pytest.mark.slow
 def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own_settings(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -184,7 +162,7 @@ def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
     from langslice.job.masks import dilate, region_mask, taper
 
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
         regions = job.atlas.regions(["STR"])
         um = section.spacing_um

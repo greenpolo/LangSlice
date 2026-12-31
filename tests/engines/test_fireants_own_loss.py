@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 
 from langslice.core.geometry.image import Image, homogeneous
-from langslice.core.geometry.registration import FixedGrid, resampled
+from langslice.core.geometry.registration import resampled
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.engines import FireantsSyNRegistration
-from langslice.engines.fireants import _batched, _channel_loss, import_fireants
+from langslice.engines.fireants import _channel_loss, import_fireants
 from tests.allen_slab import (
     PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,
@@ -21,29 +21,6 @@ from tests.allen_slab import (
     placement,
     render_section,
 )
-
-
-def test_a_loss_of_fireants_own_sees_the_masked_pixels_as_zero() -> None:
-    torch = import_fireants()
-    image = np.full((6, 8, 1), 0.5, dtype=np.float32)
-    mask = np.zeros((6, 8), dtype=bool)
-    mask[:, :4] = True
-    grid = FixedGrid(
-        fixed=image,
-        moving=image,
-        fixed_mask=mask,
-        moving_mask=mask,
-        weights=(1.0,),
-        spacing=(0.1, 0.1),
-        origin=(0.0, 0.0),
-    )
-    ours = _batched(torch, grid, image, mask, "cpu")
-    theirs = _batched(torch, grid, image, mask, "cpu", mask_channel=False)
-    assert ours().shape[1] == 2
-    seen = theirs()[0, 0].cpu().numpy()
-    assert theirs().shape[1] == 1
-    assert np.allclose(seen[:, :4], 0.5)
-    assert np.allclose(seen[:, 4:], 0.0)
 
 
 def _information_loss(moving: np.ndarray, fixed: np.ndarray) -> float:

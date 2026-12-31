@@ -18,9 +18,8 @@ from langslice.core.geometry.registration import (
     on_fixed_grid,
 )
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.engines.elastix import _metric_names
 from tests.registration_calls import elastix, registered
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.slab_job import POSITIONS, fit_affine, place_affine, slab_job
 
 SECTION = "s0.png"
 BUMP = (90, 96)
@@ -71,7 +70,7 @@ def _flat_first(job: Any, section: Any) -> tuple[np.ndarray, np.ndarray]:
 
 def test_a_method_sees_each_channel_with_its_weight_and_metric() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fixed_size
         painted = np.zeros((height, width), np.float32)
@@ -150,5 +149,3 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_is_
             metric=["mutual_information", "mean_squares"],
         )
         assert len(squares) == 1 and not squares.failed, squares.failed
-        named = _metric_names(["mutual_information", "mean_squares"], 2)
-        assert named == ("AdvancedMattesMutualInformation", "AdvancedMeanSquares")

@@ -21,7 +21,9 @@ from langslice.core.sections.cells import (
     match_files,
     section_cells,
 )
-from langslice.verbs.handle import opened_behind
+from langslice.job.folder.opening import read_spec
+from langslice.verbs.jobs import create
+from tests.allen_slab import AllenSlab
 from tests.refusals import refused
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 from tests.vendored import recorded
@@ -170,13 +172,16 @@ def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
         tasks=["transform"],
         inputs={"cells": entries},
     ) as job:
-        ws = opened_behind(job).job.workspace
-        ids = list(POSITIONS)
-        channels = {channel.name: channel for channel in ws.settings.cell_channels}
-        xenium = section_cells(ws, channels["xenium"], name, ids)
-        merscope = section_cells(ws, channels["merscope"], name, ids)
-        stacked = section_cells(ws, channels["stack"], name, ids)
-        mask = section_cells(ws, channels["mask"], name, ids)
+        folder = Path(job.folder)
+    ws = create(
+        read_spec(folder), folder=folder, atlas_loader=lambda _name: AllenSlab()
+    ).job.workspace
+    ids = list(POSITIONS)
+    channels = {channel.name: channel for channel in ws.settings.cell_channels}
+    xenium = section_cells(ws, channels["xenium"], name, ids)
+    merscope = section_cells(ws, channels["merscope"], name, ids)
+    stacked = section_cells(ws, channels["stack"], name, ids)
+    mask = section_cells(ws, channels["mask"], name, ids)
     assert xenium is not None and merscope is not None and stacked is not None
     assert mask is not None
     np.testing.assert_allclose(xenium.xy_px, xy, atol=1e-6)
