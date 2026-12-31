@@ -21,14 +21,11 @@ def test_submit_removes_the_candidates_engine_calls_kept_and_leaves_scratch(imag
     ) as made:
         folder = Path(made.folder)
     job = create(read_spec(folder), folder=folder, atlas_loader=lambda _name: AllenSlab()).job
-    try:
-        kept = job.layout.partial_dir / "FireantsSyNRegistration-20261216-141048" / "00000.pkl"
-        kept.parent.mkdir(parents=True)
-        kept.write_bytes(b"x" * 1000)
-        note = job.layout.scratch_dir / "notes.md"
-        note.write_text("the third section is torn", encoding="utf-8")
-        submit(job, summary="done")
-        assert job.layout.logs_dir.is_dir() and not job.layout.partial_dir.exists()
-        assert note.read_text(encoding="utf-8") == "the third section is torn"
-    finally:
-        job.close()
+    kept = job.layout.partial_dir / "FireantsSyNRegistration-20261216-141048" / "00000.pkl"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"x" * 1000)
+    note = job.layout.scratch_dir / "notes.md"
+    note.write_text("the third section is torn", encoding="utf-8")
+    submit(job, summary="done")
+    assert job.layout.logs_dir.is_dir() and not job.layout.partial_dir.exists()
+    assert note.read_text(encoding="utf-8") == "the third section is torn"

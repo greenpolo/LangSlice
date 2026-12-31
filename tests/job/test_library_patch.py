@@ -67,11 +67,8 @@ def test_submit_writes_the_diff_of_the_copy_against_the_release(
     (root / "verbs" / "jobs.py").unlink()
     monkeypatch.setenv(ENV_VARIABLE, str(tmp_path / "library"))
     job = held_job(images)
-    try:
-        submit(job, summary="done")
-        patch = (job.layout.logs_dir / "library.patch").read_text(encoding="utf-8")
-    finally:
-        job.close()
+    submit(job, summary="done")
+    patch = (job.layout.logs_dir / "library.patch").read_text(encoding="utf-8")
     assert "b/langslice/core/refusal.py" in patch and "+AGENT_EDIT = 1" in patch
     assert "b/langslice/engines/agent_new.py" in patch
     assert "a/langslice/verbs/jobs.py" in patch
@@ -83,11 +80,8 @@ def test_submit_writes_an_empty_patch_for_an_untouched_copy(
     copy_of_release(tmp_path / "library")
     monkeypatch.setenv(ENV_VARIABLE, str(tmp_path / "library"))
     job = held_job(images)
-    try:
-        submit(job, summary="done")
-        assert (job.layout.logs_dir / "library.patch").read_text(encoding="utf-8") == ""
-    finally:
-        job.close()
+    submit(job, summary="done")
+    assert (job.layout.logs_dir / "library.patch").read_text(encoding="utf-8") == ""
 
 
 def test_submit_without_a_copy_writes_no_patch(
@@ -95,11 +89,8 @@ def test_submit_without_a_copy_writes_no_patch(
 ) -> None:
     monkeypatch.delenv(ENV_VARIABLE, raising=False)
     job = held_job(images)
-    try:
-        submit(job, summary="done")
-        assert not (job.layout.logs_dir / "library.patch").exists()
-    finally:
-        job.close()
+    submit(job, summary="done")
+    assert not (job.layout.logs_dir / "library.patch").exists()
 
 
 def test_a_broken_copy_never_fails_submit(
@@ -107,10 +98,7 @@ def test_a_broken_copy_never_fails_submit(
 ) -> None:
     monkeypatch.setenv(ENV_VARIABLE, str(tmp_path / "missing"))
     job = held_job(images)
-    try:
-        assert submit(job, summary="done").summary == "done"
-    finally:
-        job.close()
+    assert submit(job, summary="done").summary == "done"
 
 
 def test_a_submit_through_the_mcp_server_finds_the_copy_recorded_at_launch(
@@ -124,12 +112,9 @@ def test_a_submit_through_the_mcp_server_finds_the_copy_recorded_at_launch(
     changed.write_text(changed.read_text(encoding="utf-8") + "\nAGENT_EDIT = 1\n", encoding="utf-8")
     monkeypatch.delenv(ENV_VARIABLE, raising=False)
     job = held_job(images)
-    try:
-        record_copy(job.folder, tmp_path / "library")
-        submit(job, summary="done")
-        patch = (job.layout.logs_dir / "library.patch").read_text(encoding="utf-8")
-    finally:
-        job.close()
+    record_copy(job.folder, tmp_path / "library")
+    submit(job, summary="done")
+    patch = (job.layout.logs_dir / "library.patch").read_text(encoding="utf-8")
     assert "+AGENT_EDIT = 1" in patch
 
 

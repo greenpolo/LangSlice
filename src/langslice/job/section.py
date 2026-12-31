@@ -316,7 +316,7 @@ class Section:
                 )
             edge = int(long_edge)
         elif oriented:
-            edge = picture_edge(workspace)
+            edge = picture_edge()
         else:
             edge = max(workspace.working_size(record.id)[0])
 

@@ -42,7 +42,7 @@ def mark_damage(
         section,
         as_list(regions),
         note,
-        picture_edge=sized_edge(run.workspace),
+        picture_edge=sized_edge(),
     )
 
     result: dict[str, Any] = {

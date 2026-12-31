@@ -415,6 +415,7 @@ def params_registration(
     """The six normalized numbers *params* as the transform LangSlice stores, with the affine
     parameters about the section's pivot and its calibration.
     """
+    from langslice.core.atlas.planes import AtlasPlanes
     from langslice.core.geometry.affine import denormalized_affine
     from langslice.core.geometry.calibration import calibrate, physical_params
     from langslice.core.pictures.canvas import canvas_geometry
@@ -427,15 +428,10 @@ def params_registration(
     rendered = render_slice(workspace, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, source = calibrate(state, workspace, record, rendered)
     try:
-        geometry = canvas_geometry(
-            rendered.size,
-            um_per_px,
-            workspace.atlas,
-            record.position_mm,
-            state.plane,
-            record.pitch_deg,
-            record.yaw_deg,
+        planes = AtlasPlanes.at(
+            workspace.atlas, state.plane, record.position_mm, record.pitch_deg, record.yaw_deg
         )
+        geometry = canvas_geometry(rendered.size, um_per_px, planes)
     except ValueError as exc:
         raise RefusedError(f"{record.id}: {exc}") from exc
     in_section = denormalized_affine(values, rendered.size)

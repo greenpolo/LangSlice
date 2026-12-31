@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     from roifile import ImagejRoi
 
     from langslice.core.maps.section_maps import SectionFrame
+    from langslice.core.space import SpacedAtlas
     from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import SectionRecord
 
@@ -76,7 +77,7 @@ SPLINE_TOLERANCE_MM = 0.005
 MAX_SPLINE_ERROR_UM = 10.0
 
 
-def atlas_name(atlas: object) -> str:
+def atlas_name(atlas: SpacedAtlas) -> str:
     """The atlas as ABBA names a BrainGlobe atlas: ``<name>@<version>``."""
     facts = AtlasFacts.of(atlas)
     name = facts.name or "atlas"

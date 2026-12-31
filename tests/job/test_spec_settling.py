@@ -33,6 +33,7 @@ def test_an_old_job_file_opens_without_the_settings_that_are_gone() -> None:
         "image_folder": ".",
         "model": "gpt",
         "preprocess": "auto",
+        "image_resolution": "medium",
         "position": {"thickness_um": 40, "playbook": True, "notes": "start at the bulb"},
         "transform": {"notes": "left is notched", "hemisphere_cue": "a notch", "angles": True},
         "nonlinear": {"notes": ""},
@@ -41,7 +42,7 @@ def test_an_old_job_file_opens_without_the_settings_that_are_gone() -> None:
     opened = JobSpec.from_dict(old)
     assert opened.position.thickness_um == 40
     saved = opened.to_dict()
-    assert not {"nonlinear", "transform", "force_view"} & set(saved)
+    assert not {"nonlinear", "transform", "force_view", "image_resolution"} & set(saved)
     assert "notes" not in saved["position"]
 
 

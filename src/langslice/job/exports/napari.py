@@ -43,8 +43,8 @@ from langslice.core.atlas.detail import SIDES
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import section_frame, section_labels
-from langslice.core.sections.reading import file_size as header_size
 from langslice.core.sections.native import read_region
+from langslice.core.sections.reading import file_size as header_size
 from langslice.job.exports.placed import (
     NapariFacts,
     Placed,

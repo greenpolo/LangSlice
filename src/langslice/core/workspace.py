@@ -44,7 +44,6 @@ class ImageSettings:
     stack_pixel_size_um: float | None
     file_pixel_sizes_um: Mapping[str, float]
     channel_names: tuple[str, ...] | None
-    picture_level: str
     missing_transform: str
     cell_channels: tuple[CellChannel, ...] = ()
 

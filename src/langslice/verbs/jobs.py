@@ -57,7 +57,7 @@ class Opened:
         return self._tools
 
     def close(self) -> None:
-        self.job.close()
+        """Nothing to finish: every write is on disk when its call returns."""
 
 
 def open_folder(

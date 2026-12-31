@@ -77,12 +77,9 @@ A call over a limit is refused and nothing is done.
   pixels from its top-left corner. Picture size changes what is shown, never
   a fit or a stored transform. Image files are never modified. Every tool
   that can answer with a picture takes the same optional `resolution`, the
-  long edge in pixels (0, the default, is the job's size): `look`, `zoom`,
+  long edge in pixels (0, the default, is 1024 px): `look`, `zoom`,
   `mark_damage`, `landmark_triangulation`, every tool with a `view`
-  argument. It counts where the agent chooses the picture size (the job's
-  [`image_resolution`](settings.md#pictures) is `auto`); in a job of one
-  picture size the reply says under `resolution_note` that it was not used.
-  It is held for the call, so every picture the call draws takes it; a size
+  argument. It is held for the call, so every picture the call draws takes it; a size
   outside 128 px to the model's largest image is clamped and the reply says
   so under `resolution_note`. A picture made of two panels (`mark_damage`,
   `set_landmarks`) draws each panel at that size. `resolution` applies to
@@ -144,7 +141,7 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `warp` | `applied` | `applied` draws each section with its deformation, `none` with its linear placement only. |
 | `depth` | 6 | Atlas ontology depth whose region boundaries `borders` draws (0 is the root, as in BrainGlobe). |
 | `layers` | none | Layers left by scripts, or `["all"]`. |
-| `resolution` | 0 (job's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
+| `resolution` | 0 (1024 px) | Long edge in pixels. |
 | `sheet` | false | Tile the pictures into sheets of up to 16. Library only. |
 | `cutting_angles` | the stack's | `{"pitch_deg": number, "yaw_deg": number}`: draw `atlas` mode at `positions_mm`, or `planes` mode, at these angles instead of the stack's (the section's own in `planes`), writing nothing; either left out keeps the stack's. Refused for `atlas` with sections, and in the other modes. |
 
@@ -214,7 +211,7 @@ coordinates of a further zoom and of a landmark endpoint.
 | `box` | none | `[x0, y0, x1, y1]` pixels of the picture. |
 | `picture` | 0 (newest picture that is not a zoom) | The picture's number. |
 | `region` | none | One atlas region on an overlay: crops to it with a small margin and draws only its border. Give `box` or `region`, not both. |
-| `resolution` | 0 (the picture's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
+| `resolution` | 0 (the picture's size) | Long edge in pixels. |
 
 A zoom of a picture whose sections have changed since draws them as they
 were and says `stale`.
@@ -466,8 +463,7 @@ triangles are applied, as VisuAlign applies them, and reported. The warp is
 composed onto the current deformation; a later application replaces the
 earlier landmark warp.
 
-Arguments: `section` (required), `view` (default true), and `resolution` when
-the job's `image_resolution` is `auto`.
+Arguments: `section` (required), `view` (default true) and `resolution`.
 
 **Needs:** the pairs `set_landmarks` writes.
 

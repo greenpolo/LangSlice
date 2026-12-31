@@ -211,7 +211,7 @@ def pair_picture(
             sections=(record.id,),
             images=("preprocessed",) if role == "section" else (),
             atlas_layers=("template", "borders") if role == "atlas" else ("template",),
-            long_edge=picture_edge(ws),
+            long_edge=picture_edge(),
         )
         whole = look.look(ws, state, request, store=store)[0]
         point = _endpoint(frames_of(whole.recipe)[0], role, pair)

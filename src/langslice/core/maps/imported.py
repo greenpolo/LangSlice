@@ -206,9 +206,8 @@ def placement_from_pixel_map(
     def candidate(rotation: int, flip: bool) -> tuple[np.ndarray, tuple[int, int], Any]:
         render_size = (unturned[1], unturned[0]) if rotation % 180 == 90 else unturned
         if render_size not in geometries:
-            geometries[render_size] = canvas_geometry(
-                render_size, render_um, atlas, position, plane, pitch, yaw
-            )
+            planes = AtlasPlanes.at(atlas, plane, position, pitch, yaw)
+            geometries[render_size] = canvas_geometry(render_size, render_um, planes)
         geometry = geometries[render_size]
         plane_to_frame = geometry.plane_to_section_frame()
         file_to_render = orientation_matrix(unturned, rotation, flip) @ file_to_unturned

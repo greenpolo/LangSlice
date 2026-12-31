@@ -35,7 +35,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-_OPEN: dict[int, weakref.ref[Opened]] = {}
 _BEHIND: weakref.WeakKeyDictionary[JobHandle, Opened] = weakref.WeakKeyDictionary()
 
 
@@ -45,40 +44,12 @@ def opened_behind(handle: JobHandle) -> Opened:
 
 
 @functools.cache
-def _hook_exit() -> None:
-    """Close the jobs a script left open when the interpreter stops, once."""
-    from langslice.job.views import at_exit
-
-    at_exit(_close_open)
-
-
-@functools.cache
 def tell_crashes() -> None:
     """Once, have a crash in native code write where the script was to standard error."""
     if faulthandler.is_enabled():
         return
     with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
         faulthandler.enable()
-
-
-def _track(opened: Opened) -> None:
-    _hook_exit()
-    tell_crashes()
-    key = id(opened)
-    _OPEN[key] = weakref.ref(opened, lambda _ref: _OPEN.pop(key, None))
-
-
-def _close_open() -> None:
-    """Close every job a script left open, so its pictures are written."""
-    for ref in list(_OPEN.values()):
-        opened = ref()
-        if opened is None:
-            continue
-        try:
-            opened.close()
-        except Exception:
-            logger.warning("Could not close the job %s at exit", opened.job.folder, exc_info=True)
-    _OPEN.clear()
 
 
 class JobHandle:
@@ -119,7 +90,7 @@ class JobHandle:
         self._imported = imported
         self._parts: tuple[Reach, Atlas, Writes, Pictures] | None = None
         _BEHIND[self] = opened
-        _track(opened)
+        tell_crashes()
 
     @property
     def verbs(self) -> list[str]:
@@ -289,9 +260,8 @@ class JobHandle:
         )
 
     def close(self) -> None:
-        """Finish writing the job's pictures. The job stays usable; a script that exits without
-        closing has this done for it.
-        """
+        """Close the handle (a ``with`` block does). Nothing is pending: every write and picture
+        is on disk when its call returns, and the job stays usable."""
         self._opened.close()
 
     def __enter__(self) -> JobHandle:
@@ -316,8 +286,8 @@ def _named(value: Any) -> Any:
 
 
 def _method(opened: Opened, name: str) -> Callable[..., Reply]:
-    """Tool *name* as a handle method: sections as filenames, pictures flushed, a script's reply;
-    a refused call raises its ``RefusedError``."""
+    """Tool *name* as a handle method: sections as filenames, a script's reply; a refused call
+    raises its ``RefusedError``."""
 
     job = opened.job
     tools = opened.tools()
@@ -329,7 +299,6 @@ def _method(opened: Opened, name: str) -> Callable[..., Reply]:
             *(_named(value) for value in args),
             **{key: _named(value) for key, value in kwargs.items()},
         )
-        job.views.flush()
         return library_reply(job, reply)
 
     return method

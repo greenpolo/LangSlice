@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
+from langslice.core.pictures.sizes import AUTO_RESOLUTION
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.job import Job
@@ -26,7 +27,7 @@ class Run:
     spec: JobSpec
     max_view_edge: int
     submission: dict[str, Any]
-    level: str
+    level: str = AUTO_RESOLUTION
 
     @property
     def state(self) -> Stack:

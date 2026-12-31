@@ -1,4 +1,4 @@
-"""Picture sizes: the long edge of every picture the agent is shown, per level.
+"""Picture sizes: the long edge of every picture the agent is shown.
 
 The working frame fits are computed on is
 :data:`langslice.core.sections.renders.PREVIEW_LONG_EDGE`, never one of these.
@@ -10,33 +10,12 @@ import contextlib
 import contextvars
 import math
 from collections.abc import Iterator
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from langslice.core.workspace import Workspace
-
-PICTURE_EDGES: dict[str, tuple[int, int]] = {
-    "low": (256, 512),
-    "medium": (384, 768),
-    "high": (512, 1024),
-    "auto": (512, 1024),
-}
-AUTO_RESOLUTION = "auto"
+DEFAULT_EDGE_PX = 1024
+OPENING_EDGE_PX = 512
 MIN_RESOLUTION = 128
-
+AUTO_RESOLUTION = "auto"
 MAX_IMAGES_PER_CALL = 4
-
-
-def resolution_level(ctx: Workspace) -> str:
-    """The size level of this run's pictures: a key of :data:`PICTURE_EDGES`, else ``low``."""
-    level = ctx.settings.picture_level
-    return level if level in PICTURE_EDGES else "low"
-
-
-def opening_edge(ctx: Workspace) -> int:
-    """Long edge of each opening-strip tile at this run's level."""
-    return PICTURE_EDGES[resolution_level(ctx)][0]
-
 
 _ASKED_EDGE: contextvars.ContextVar[int | None] = contextvars.ContextVar(
     "langslice_asked_picture_edge", default=None
@@ -53,15 +32,10 @@ def asked_edge(edge: int | None) -> Iterator[None]:
         _ASKED_EDGE.reset(token)
 
 
-def picture_edge(ctx: Workspace, requested: int | None = None) -> int:
-    """Long edge of each later picture: the call's, else the level's, or *requested* at "auto"."""
-    held = _ASKED_EDGE.get()
-    if held:
-        return int(held)
-    level = resolution_level(ctx)
-    if level == AUTO_RESOLUTION and requested:
-        return int(requested)
-    return PICTURE_EDGES[level][1]
+def picture_edge(_workspace: object = None, requested: int | None = None) -> int:
+    """Long edge of a picture: the one its call asked for, else *requested*, else
+    :data:`DEFAULT_EDGE_PX`."""
+    return int(_ASKED_EDGE.get() or requested or DEFAULT_EDGE_PX)
 
 
 def clamp_resolution(value: float | str, max_edge: int) -> tuple[int | None, str]:

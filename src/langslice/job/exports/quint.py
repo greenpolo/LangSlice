@@ -375,7 +375,7 @@ def write_quint(stack: Placed, opens: Literal["quicknii", "visualign"]) -> Writt
     """Write both QUINT files and the placed sections' image copies in the exports folder,
     removing the copies an earlier export left; ``path`` is the file *opens* names. Refused
     when no section is placed."""
-    from langslice.core.pictures.layers import atlas_facts
+    from langslice.core.space import atlas_facts
 
     ids = [record.id for record in stack.state.in_order()]
     numbers = dict(zip(ids, section_numbers(ids), strict=True))

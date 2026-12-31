@@ -20,7 +20,6 @@ from langslice.core.pictures.opening import (
 )
 from langslice.core.pictures.picture import Picture, picture_of
 from langslice.job.job import Job
-from langslice.job.views import view_number
 from langslice.verbs.call_log import save_reply
 from langslice.verbs.lean import lean_reply
 from langslice.verbs.reply import (
@@ -104,8 +103,8 @@ def result_blocks(
 
 
 def _save_shrunk(job: Job, body: dict[str, Any], items: list[Item], fitted: list[Item]) -> None:
-    """Save each picture of *body* as the shrunk bytes the host gets (*fitted*, from *items*) and
-    point *body*'s picture numbers, its rows' included, at the saved copies."""
+    """Save each picture of *body* as the shrunk picture the host gets (*fitted*, from *items*)
+    and point *body*'s picture numbers at the saved copies."""
     refs = body.get("pictures") or []
     indexes = [i for i, item in enumerate(fitted) if isinstance(item, bytes)]
     replacements: dict[int, int] = {}
@@ -115,36 +114,31 @@ def _save_shrunk(job: Job, body: dict[str, Any], items: list[Item], fitted: list
             raise ValueError(f"Returned picture {ref['id']} is not saved")
         original, delivered = items[index], fitted[index]
         assert isinstance(original, bytes) and isinstance(delivered, bytes)
-        with (
-            Image.open(BytesIO(original)) as source,
-            Image.open(BytesIO(delivered)) as target,
-        ):
-            recipe = resized_recipe(old.recipe, source.size, target.size)
-        held = Picture.from_jpeg(
-            delivered,
+        with Image.open(BytesIO(original)) as source:
+            shrunk = _decoded(delivered)
+            recipe = resized_recipe(old.recipe, source.size, shrunk.size)
+        held = Picture(
+            shrunk,
             sections=old.sections,
             mode=old.mode,
             recipe=recipe,
             caption=old.caption or "",
             noted={"transport_source_picture": old.seq},
         )
-        names = job.views.save(
-            tool=old.tool,
-            pictures=[held],
-            arguments={"transport_source_picture": old.seq},
+        saved = job.views.write(
+            tool=old.tool, pictures=[held], arguments={"transport_source_picture": old.seq}
         )
-        replacements[old.seq] = view_number(names[0])
-
-    def picture_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [{**entry, "id": replacements.get(entry["id"], entry["id"])} for entry in entries]
-
+        replacements[old.seq] = saved[0].number or old.seq
     if refs:
-        body["pictures"] = picture_entries(refs)
-    if body.get("results"):
-        body["results"] = [
-            {**one, "pictures": picture_entries(one["pictures"])} if one.get("pictures") else one
-            for one in body["results"]
+        body["pictures"] = [
+            {**entry, "id": replacements.get(entry["id"], entry["id"])} for entry in refs
         ]
+
+
+def _decoded(data: bytes) -> Image.Image:
+    """The JPEG *data* as an RGB image."""
+    with Image.open(BytesIO(data)) as opened:
+        return opened.convert("RGB")
 
 
 PAGE_BYTES = REPLY_BYTES
@@ -166,22 +160,15 @@ def opening_pages(session: Session, quality: int = JPEG_QUALITY) -> list[list[Co
 
 
 def save_page(session: Session, page: int, blocks: list[ContentBlock]) -> list[str]:
-    """Save the page's pictures in the job folder, as the bytes the host got; return their paths."""
-    from langslice.job.views import PICTURE_FILE, captured
-
+    """Save the page's pictures in the job folder, as the host got them; return their paths."""
     pictures = [base64.b64decode(block.data) for block in blocks if isinstance(block, ImageContent)]
     try:
-        with captured() as saved:
-            session.job.views.save(
-                tool="show_stack",
-                arguments={"page": page},
-                pictures=[Picture.from_jpeg(data) for data in pictures],
-            )
-        return [str(item.folder / PICTURE_FILE) for item in saved]
-    except Exception:
-        logger.warning(
-            "Could not queue the pictures of show_stack page %s",
-            page,
-            exc_info=True,
+        saved = session.job.views.write(
+            tool="show_stack",
+            arguments={"page": page},
+            pictures=[Picture(_decoded(data)) for data in pictures],
         )
+    except OSError:
+        logger.warning("Could not save the pictures of show_stack page %s", page, exc_info=True)
         return []
+    return [str(picture.path) for picture in saved if picture.path is not None]

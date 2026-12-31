@@ -38,7 +38,7 @@ from langslice.job.host_inputs import (
 )
 from langslice.job.settings.spec import JobSpec
 from langslice.job.stack_files import StackFiles
-from langslice.job.views import DiscardedViews, ViewStore
+from langslice.job.views import ViewStore
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -83,9 +83,9 @@ class Job:
 
     Build one with :meth:`open` (resume or ingest, then the first save) or :meth:`load`;
     *files* are the folder's state files as they were read (None: none were, and the first
-    save writes every file). *persist* False: the job writes nothing at all. *views* is the
-    store of the pictures the model was shown (None makes one), *workspace* what the job's
-    sections and atlas are read through.
+    save writes every file). *persist* False: the job writes nothing at all, the pictures the
+    model was shown (:attr:`views`) included. *workspace* is what the job's sections and atlas
+    are read through.
 
     The job publishes one stack (:attr:`state`) and never changes it in place. A write block
     (:meth:`writing`, one thread at a time) works on its own copy and publishes it as it ends;
@@ -101,7 +101,6 @@ class Job:
         layout: JobLayout,
         files: StackFiles | None = None,
         persist: bool = True,
-        views: ViewStore | None = None,
         workspace: Workspace | None = None,
     ) -> None:
         self._published = state
@@ -111,7 +110,7 @@ class Job:
         self.host_damaged = frozenset(host_damaged_ids(spec))
         self.picture_cap: int | None = None
         self.files = files if files is not None else StackFiles(layout)
-        self.views: ViewStore = views if views is not None else ViewStore(layout)
+        self.views = ViewStore(layout, persist=persist)
         self.workspace = workspace
         self.deformations = record_store.RecordStore(layout.deformable_dir)
         self._lock = threading.RLock()
@@ -216,7 +215,6 @@ class Job:
             layout=layout,
             files=files,
             persist=persist,
-            views=None if persist else DiscardedViews(layout),
             workspace=workspace,
         )
 
@@ -358,10 +356,6 @@ class Job:
             if cleared:
                 self.commit()
         return cleared
-
-    def close(self) -> None:
-        """Finish the background writes (the pictures); the job stays usable."""
-        self.views.flush()
 
 
 def _finite(value: Any) -> bool:

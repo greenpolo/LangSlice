@@ -4,7 +4,7 @@ import contextlib
 import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, cast
+from typing import Any, Literal, Protocol, cast
 
 from brainglobe_space import AnatomicalSpace
 
@@ -88,6 +88,20 @@ def atlas_space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:
     with contextlib.suppress(TypeError):
         _context_cache[atlas] = context
     return context
+
+
+def atlas_facts(atlas: SpacedAtlas) -> dict[str, Any]:
+    """*atlas*'s name, version, orientation, shape and resolution, as plain JSON values."""
+    context = atlas_space_context(atlas)
+    metadata = getattr(atlas, "metadata", None)
+    version = metadata.get("version") if isinstance(metadata, dict) else None
+    return {
+        "name": context.atlas_name,
+        "version": None if version is None else str(version),
+        "orientation": context.orientation,
+        "shape": [int(v) for v in context.shape],
+        "resolution_um": [float(v) for v in context.resolution_um],
+    }
 
 
 def _space_context(atlas: SpacedAtlas) -> AtlasSpaceContext:

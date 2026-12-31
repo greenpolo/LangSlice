@@ -38,7 +38,6 @@ the job over and discards its work.
 | [`inputs`](#inputs) | none | What is already known per section |
 | [`position.*`](#position-settings) | | Section thickness, interval and start |
 | [`facts`](#facts) | none | Free-text facts for the agent |
-| [`image_resolution`](#pictures) | `auto` | The pictures the agent is shown |
 | [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
 
 ## Atlas and plane
@@ -205,11 +204,12 @@ its notes.
 
 ## Pictures
 
-| Key | Default | What it does |
-|---|---|---|
-| `image_resolution` | `auto` | Long edge of the pictures the agent is shown: `low` 256 px opening tiles and 512 px later pictures; `medium` 384 and 768; `high` 512 and 1024; `auto` opens at 512 and draws later pictures at 1024 unless the agent chooses each picture's size (`resolution`), from 128 px up to its model's largest image. |
+No setting chooses the pictures. The opening tiles are 512 px and later pictures 1024 px on
+their long edge, unless the agent chooses a picture's size (`resolution`), from 128 px up to
+its model's largest image. An older `job.json` may hold `image_resolution` or `force_view`;
+they are read past.
 
-None of these changes your image files or what the fits read. `preprocessed`,
+None of this changes your image files or what the fits read. `preprocessed`,
 the image the agent sees first and the one every fit reads unless the agent
 names another section image, is the file as read, in gray.
 

@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.geometry.affine import denormalized_affine, normalized_affine
 from langslice.core.pictures.canvas import CanvasGeometry, canvas_geometry
 from langslice.core.space import Plane
@@ -42,7 +43,8 @@ def linear_placement_matrix(
         raise ValueError("The written affine is singular") from exc
     if not np.isfinite(inverse).all():
         raise ValueError("The written affine cannot be inverted to finite coordinates")
-    geometry = canvas_geometry(image_size, um_per_px, atlas, position_mm, plane, pitch_deg, yaw_deg)
+    planes = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg)
+    geometry = canvas_geometry(image_size, um_per_px, planes)
     plane_to_render = inverse @ geometry.plane_to_section_frame()
     if not np.isfinite(plane_to_render).all():
         raise ValueError("Atlas placement produced non-finite coordinates")

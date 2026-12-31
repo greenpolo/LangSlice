@@ -65,7 +65,7 @@ plugin cannot set.
   without a prompt for each call.
 - No picture-size flag is needed: `langslice mcp` has none. Its pictures are
   drawn at Claude's sizes (opening strips within 1568 px; later pictures at
-  the job's `--image-resolution`, at most 2000 px), within the 2048 px Codex
+  1024 px unless the agent asks for another size, at most 2000 px), within the 2048 px Codex
   accepts.
 ## What is inside
 

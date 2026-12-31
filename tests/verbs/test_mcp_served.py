@@ -94,15 +94,15 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
             held.close()
 
 
-def test_brains_of_other_picture_sizes_share_one_tool_list_and_the_door_logs_its_calls(
+def test_two_brains_share_one_tool_list_and_the_door_logs_its_calls(
     images: Path,
 ) -> None:
     import langslice
 
     second = images.parent / "F39"
     shutil.copytree(images, second)
-    for folder, size in ((images, "medium"), (second, "auto")):
-        with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM, image_resolution=size):
+    for folder in (images, second):
+        with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM):
             pass
     sessions: dict[str, Session] = {}
     build = build_server(atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
@@ -115,9 +115,9 @@ def test_brains_of_other_picture_sizes_share_one_tool_list_and_the_door_logs_its
         assert "resolution" in after["look"].inputSchema["properties"]
         assert "sheet" not in after["look"].inputSchema["properties"]
         assert "sheet:" not in str(after["look"].description)
-        sized = {"brain": images.name, "mode": "atlas", "positions_mm": [0.1], "resolution": 512}
-        unused = json.loads(_text(anyio.run(build.call_tool, "look", sized)))
-        assert "was not used" in unused["resolution_note"]
+        sized = {"brain": images.name, "mode": "atlas", "positions_mm": [0.1], "resolution": 9000}
+        clamped = json.loads(_text(anyio.run(build.call_tool, "look", sized)))
+        assert "is outside 128.." in clamped["resolution_note"]
         anyio.run(build.call_tool, "show_stack", {"page": 1, "brain": images.name})
         events = (sessions[images.name].job.folder / "logs" / "events.jsonl").read_text(
             encoding="utf-8"
@@ -125,6 +125,11 @@ def test_brains_of_other_picture_sizes_share_one_tool_list_and_the_door_logs_its
         logged = [json.loads(line) for line in events.splitlines()]
         names = [line["name"] for line in logged if line["kind"] == "tool_end"]
         assert names[:2] == ["start_job", "look"]
+        folder = sessions[images.name].job.folder
+        looked = next(
+            line for line in logged if line["kind"] == "tool_end" and line["name"] == "look"
+        )
+        assert looked["views"] and all((folder / view).is_file() for view in looked["views"])
         assert "show_stack" in names
         assert all(line["door"] == "mcp" for line in logged if line["kind"].startswith("tool_"))
     finally:

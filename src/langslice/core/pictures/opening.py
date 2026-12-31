@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 
 from langslice.core.pictures.captions import angles_label, caption
 from langslice.core.pictures.scale import atlas_at, pair_scale, section_at
-from langslice.core.pictures.sizes import opening_edge
+from langslice.core.pictures.sizes import OPENING_EDGE_PX
 from langslice.core.stack.section import INITIAL, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -163,7 +163,7 @@ def opening_items(
     strip's encoded size: a strip that would pass it holds fewer sections instead of being shrunk.
     """
     edge, budget = limit
-    count, tile = strip_layout(edge, opening_edge(ctx))
+    count, tile = strip_layout(edge, OPENING_EDGE_PX)
     ordered = list(state.in_order())
 
     def column(record: SectionRecord) -> list[Image.Image]:

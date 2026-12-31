@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypeAlias
 
 import numpy as np
 from PIL import Image
@@ -18,6 +16,8 @@ if TYPE_CHECKING:
     from langslice.job.views import PictureRecord
 
 ARRAY_PERCENTILE = 99.5
+
+Tileable: TypeAlias = "Picture | Image.Image | np.ndarray"
 
 
 def array_tile(array: np.ndarray) -> Image.Image:
@@ -41,41 +41,22 @@ def array_tile(array: np.ndarray) -> Image.Image:
     return Image.fromarray(values).convert("RGB")
 
 
-def as_picture(item: Any) -> Picture:
+def as_picture(item: Tileable) -> Picture:
     """*item* as a :class:`Picture`: one as it is, a PIL image or an array
     (:func:`array_tile`) as a picture nothing more is known about."""
     return picture_of(item) or Picture(array_tile(np.asarray(item)))
 
 
-def saved(picture: Picture, name: str, folder: Path, caption: str | None) -> Picture:
-    """*picture* once the store saved it as *name* in *folder*."""
-    from langslice.job.views import PICTURE_FILE, view_number
-
-    return replace(
-        picture,
-        caption=picture.caption if caption is None else str(caption),
-        number=view_number(name),
-        path=folder / PICTURE_FILE,
-        saved_as=name,
-    )
-
-
 def saved_image(job: Job, record: PictureRecord) -> Image.Image | None:
-    """A saved picture's image: from memory (a dry run's newest), else its file; None when
-    neither holds it."""
+    """A saved picture's image read from its file; None when the file is missing or unreadable."""
     from langslice.job.views import PICTURE_FILE
 
+    path = job.layout.resolve(record.path) / PICTURE_FILE
     try:
-        if record.picture is not None:
-            return record.picture.image.convert("RGB")
-        if record.path:
-            path = Path(job.layout.resolve(record.path)) / PICTURE_FILE
-            if path.is_file():
-                with Image.open(path) as opened:
-                    return opened.convert("RGB")
+        with Image.open(path) as opened:
+            return opened.convert("RGB")
     except (OSError, ValueError):
         return None
-    return None
 
 
 def saved_picture(
@@ -90,7 +71,6 @@ def saved_picture(
     if record is None or not record.path:
         raise RefusedError(f"the job has no saved picture {number}")
     if image is None:
-        job.views.flush()
         image = saved_image(job, record)
         if image is None:
             raise RefusedError(f"picture {number} has no file")
@@ -98,37 +78,37 @@ def saved_picture(
     return Picture(
         image,
         caption=str(said or ""),
-        sections=tuple(record.sections),
+        sections=record.sections,
         mode=record.mode,
-        number=int(record.seq),
-        path=Path(job.layout.resolve(record.path)) / PICTURE_FILE,
-        saved_as=record.name,
+        number=record.seq,
+        path=job.layout.resolve(record.path) / PICTURE_FILE,
     )
 
 
 def reply_pictures(job: Job, entries: Sequence[object], media: Sequence[object]) -> list[Picture]:
     """The pictures of a tool's reply: *media* are the pictures it carried,
     *entries* its ``pictures`` list, which numbers them in the same order. A
-    picture the job did not save (a dry run) has no number or path."""
+    picture the job did not save has no number or path."""
     listed = [entry for entry in entries if isinstance(entry, dict)]
     images = [held.image for held in map(picture_of, media) if held is not None]
     out: list[Picture] = []
     for place, image in enumerate(images):
-        entry: dict[str, Any] = listed[place] if place < len(listed) else {}
-        number, caption = entry.get("id"), entry.get("caption")
+        entry: dict[str, object] = listed[place] if place < len(listed) else {}
+        number, said = entry.get("id"), entry.get("caption")
+        caption = None if said is None else str(said)
         if isinstance(number, int) and job.views.lookup(number) is not None:
             out.append(saved_picture(job, number, image=image, caption=caption))
         else:
-            out.append(Picture(image, caption=str(caption or "")))
+            out.append(Picture(image, caption=caption or ""))
     return out
 
 
 __all__ = [
     "Picture",
+    "Tileable",
     "array_tile",
     "as_picture",
     "reply_pictures",
-    "saved",
     "saved_image",
     "saved_picture",
 ]

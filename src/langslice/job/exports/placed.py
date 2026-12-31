@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from langslice.core.maps.section_maps import placement_problem
-from langslice.core.pictures.layers import atlas_facts
 from langslice.core.refusal import RefusedError
+from langslice.core.space import SpacedAtlas, atlas_facts
 from langslice.core.stack.record_store import applied
 from langslice.runtime import executor
 from langslice.runtime.machine import GIB, cpu_cores, free_memory_gib
@@ -154,7 +154,7 @@ class AtlasFacts:
     resolution_um: tuple[float, float, float]
 
     @classmethod
-    def of(cls, atlas: object) -> AtlasFacts:
+    def of(cls, atlas: SpacedAtlas) -> AtlasFacts:
         """The facts of a loaded atlas."""
         held: dict[str, Any] = atlas_facts(atlas)
         shape = [int(value) for value in held["shape"]]

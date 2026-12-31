@@ -9,8 +9,8 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, TypeGuard, get_args
 
 from langslice.core.refusal import RefusedError
-from langslice.job.exports.placed import Progress, Written, placed, quiet
 from langslice.core.stack.stack import named_section, named_sections
+from langslice.job.exports.placed import Progress, Written, placed, quiet
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps

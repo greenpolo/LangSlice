@@ -30,13 +30,21 @@ from langslice.core.stack.affine import StoredAffine
 from langslice.core.workspace import ImageSettings
 
 Task = Literal["position", "transform", "nonlinear"]
-ImageResolution = Literal["low", "medium", "high", "auto"]
 RETIRED_SETTINGS = frozenset(
-    {"model", "reasoning", "debrief", "preprocess", "nonlinear", "transform", "force_view"}
+    {
+        "model",
+        "reasoning",
+        "debrief",
+        "preprocess",
+        "nonlinear",
+        "transform",
+        "force_view",
+        "image_resolution",
+    }
 )
 """Settings an older ``job.json`` may hold that no longer exist: the built-in agent's, the
-choice of an enhanced opening image, the nonlinear and transform tasks' settings and the
-change tools' forced pictures."""
+choice of an enhanced opening image, the nonlinear and transform tasks' settings, the change
+tools' forced pictures and the picture size level."""
 RETIRED_TASK_SETTINGS: dict[str, frozenset[str]] = {"position": frozenset({"playbook", "notes"})}
 """Settings of a task an older ``job.json`` may hold that no longer exist: the positioning
 playbook and its notes."""
@@ -292,10 +300,6 @@ class JobSpec(Strict):
             "(AP for coronal, ML for sagittal, DV for horizontal)."
         ),
     ] = "coronal"
-    image_resolution: Annotated[
-        ImageResolution,
-        Field(description="Size of the pictures the agent is shown; auto lets it choose per call"),
-    ] = "auto"
     facts: Annotated[
         list[str],
         Field(description="A fact about this stack, passed to the agent verbatim (repeatable)"),
@@ -344,7 +348,6 @@ class JobSpec(Strict):
             stack_pixel_size_um=stack_um,
             file_pixel_sizes_um=file_um,
             channel_names=None if names is None else tuple(names),
-            picture_level=self.image_resolution,
             missing_transform=self.missing_transform(),
             cell_channels=cell_channels(self.inputs.cells),
         )
