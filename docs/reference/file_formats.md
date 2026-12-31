@@ -150,7 +150,9 @@ subpackages `core`, `job`, `engines` and `verbs` whole, and the package's
 `__path__` so the other subpackages load from there. The agent's Python
 (`env/`) puts `library/` first on its path and sets `LANGSLICE_LIBRARY` to it
 for the processes it starts; an edit in one agent's copy reaches no other
-agent and no later launch. Each brain's `logs/library_copy.json` names the
+agent and no later launch. An agent whose copy is still the release's sends its
+fits to the machine's engine service; once it edits the copy they run in its
+own process. Each brain's `logs/library_copy.json` names the
 copy of the agent last launched on it.
 
 Brain and agent names are folder names: letters, digits, spaces, `_`, `-` and

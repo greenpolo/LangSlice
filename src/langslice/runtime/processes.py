@@ -50,19 +50,21 @@ def library_copy() -> Path | None:
     return Path(given).resolve() if given else None
 
 
-def library_hash(copy: Path) -> str:
-    """The content of the library copy in *copy*, hashed: every ``.py`` file of its
-    ``langslice``, so identical copies hash alike and any edit hashes anew."""
-    package = copy / "langslice"
-    if not package.is_dir():
-        raise FileNotFoundError(f"{copy} holds no langslice folder")
-    digest = hashlib.sha256()
-    for path in sorted(package.rglob("*.py")):
-        digest.update(path.relative_to(package).as_posix().encode())
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
-    return digest.hexdigest()[:16]
+def copy_is_release(copy: Path) -> bool:
+    """Whether the library copy in *copy* holds the release's code: each subpackage it has holds
+    the release's ``.py`` files, byte for byte."""
+    mine = copy / "langslice"
+    release = Path(__file__).resolve().parents[1]
+    names = [path.name for path in mine.iterdir() if path.is_dir()] if mine.is_dir() else []
+    return _sources(mine, names) == _sources(release, names)
+
+
+def _sources(package: Path, names: Iterable[str]) -> dict[str, bytes]:
+    return {
+        path.relative_to(package).as_posix(): path.read_bytes()
+        for name in names
+        for path in (package / name).rglob("*.py")
+    }
 
 
 def module_command(module: str, *arguments: str) -> list[str]:

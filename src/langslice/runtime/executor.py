@@ -17,7 +17,6 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 from collections import OrderedDict, deque
 from collections.abc import Callable, Generator, Hashable, Iterable, Mapping
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
@@ -38,8 +37,8 @@ from langslice.runtime.processes import (
     LIBRARY_VARIABLE,
     build,
     child_environment,
+    copy_is_release,
     library_copy,
-    library_hash,
     module_command,
     start_detached,
 )
@@ -353,22 +352,20 @@ def _accept(listener: Listener, count: int, connections: list[Wire]) -> None:
             return
 
 
-def _run_payload(payload: Payload, turns_held: Turns, copy: Path | None) -> Outcome:
-    """Load a task and run it in its turns; a task that does not load is its error (naming the
-    copy's file that failed, in a library copy)."""
+def _run_payload(payload: Payload, turns_held: Turns) -> Outcome:
+    """Load a task and run it in its turns; a task that does not load is its error."""
     try:
         function, args, kwargs = pickle.loads(payload)
     except Exception as error:
         logger.exception("a task could not be loaded in LangSlice process %s", os.getpid())
-        return Raised(error if copy is None else _unloadable(error, copy))
+        return Raised(error)
     with slots.inside(turns_held.held), turns(turns_held.cost):
         return _outcome(function, args, kwargs)
 
 
 def _serve_worker(address: str) -> None:
     """A worker's life: connect, then load and run each task until the pipe closes, or until a
-    task loses the GPU context. A worker started with ``LANGSLICE_LIBRARY`` runs that copy."""
-    copy = _use_library_copy()
+    task loses the GPU context."""
     connection = Client(address, authkey=bytes.fromhex(os.environ.pop(KEY_VARIABLE)))
     while True:
         try:
@@ -376,7 +373,7 @@ def _serve_worker(address: str) -> None:
             payload = connection.recv_bytes()
         except (EOFError, OSError):
             return
-        reply = _run_payload(payload, turns_held, copy)
+        reply = _run_payload(payload, turns_held)
         if _lost_gpu(reply):
             _send_outcome(connection, reply)
             logger.error("worker %s lost its GPU context; it ends", os.getpid())
@@ -439,9 +436,7 @@ def run(
 
     Without *keep*, in the machine's engine service; where it is switched off, cannot start or
     dies, or the task cannot be pickled or imported there (a lambda, a script's own class), here.
-    A process running its own copy of the library (``LANGSLICE_LIBRARY``) has the service run the
-    task in a worker process of that copy; a copy that cannot load the task raises
-    :class:`LibraryCopyError`.
+    A process whose library copy (``LANGSLICE_LIBRARY``) differs from the release runs it here.
     With *keep*, in this process's kept worker processes of that name, which load a slow library
     once (here, one at a time, when the cores hold one worker). An error the task
     raises is raised here; a worker that died raises ``BrokenProcessPool``. Inside
@@ -459,11 +454,9 @@ def run(
         return value
     if keep is not None:
         return _in_kept(keep, cost, function, *args, **kwargs)
-    if not switched_on() or _failed_lately():
+    if _runs_here():
         with turns(cost):
             return function(*args, **kwargs)
-    copy = library_copy()
-    library = Release() if copy is None else Copy(copy)
     try:
         payload = ForkingPickler.dumps((function, args, kwargs))
     except (pickle.PicklingError, TypeError, AttributeError) as error:
@@ -485,7 +478,7 @@ def run(
     _FAILED_AT.clear()
     try:
         with contextlib.closing(connection):
-            connection.send(TaskHeader(os.getpid(), library, Turns(cost, slots.held())))
+            connection.send(TaskHeader(os.getpid(), Turns(cost, slots.held())))
             connection.send_bytes(payload)
             reply: Outcome = connection.recv()
     except (OSError, EOFError) as error:
@@ -530,7 +523,7 @@ def _in_turns(cost: Cost, function: Callable[[_T], _R], item: _T) -> _R:
 class _Service:
     """How the service starts, waits and ends.
 
-    It looks for idle kept objects and copy workers, and whether it has been idle for
+    It looks for idle kept objects, and whether it has been idle for
     *idle_exit_s*, every *check_s* (at most *keep_s*)."""
 
     start_timeout_s: float = 120.0
@@ -553,6 +546,15 @@ def folder() -> Path:
     """The folder of the service's address file, start lock and log."""
     given = os.environ.get(FOLDER_VARIABLE, "").strip()
     return Path(given) if given else Path.home() / ".cache" / "langslice" / "service"
+
+
+def _runs_here() -> bool:
+    """Whether :func:`run` runs its tasks in this process: the service is switched off or was
+    unreachable lately, or this process runs an edited library copy, whose code the service
+    does not hold."""
+    copy = library_copy()
+    edited = copy is not None and not copy_is_release(copy)
+    return not switched_on() or _failed_lately() or edited
 
 
 def switched_on() -> bool:
@@ -642,9 +644,8 @@ def _ready() -> None:
 def service_gpu() -> ServiceGpu | None:
     """What the engine service fits on, as its address file says, so that a process whose fits
     run there need not load torch or open the GPU to count them. A service is started when
-    there is none. None where :func:`run` runs a task in this process (the service is switched
-    off or cannot be reached)."""
-    if not switched_on() or _failed_lately():
+    there is none. None where :func:`run` runs a task in this process."""
+    if _runs_here():
         return None
     found = _read_gpu()
     if found is None:
@@ -706,60 +707,22 @@ def _start() -> subprocess.Popen[bytes]:
 
 
 @dataclass(frozen=True)
-class Release:
-    """The library LangSlice runs from."""
-
-
-@dataclass(frozen=True)
-class Copy:
-    """An agent's own copy of the library, in the folder *path*."""
-
-    path: Path
-
-
-Library = Release | Copy
-
-
-@dataclass(frozen=True)
 class TaskHeader:
-    """What a caller sends the service before its task's bytes: its process, the library the task
-    is of and its turns."""
+    """What a caller sends the service before its task's bytes: its process and its turns."""
 
     caller: int
-    library: Library
     turns: Turns
 
 
 @dataclass(frozen=True)
 class RunHere:
-    """A task of the release, read, for the service to run itself."""
+    """A caller's task, read, for the service to run."""
 
     connection: Wire
     function: Callable[..., Any]
     args: tuple[Any, ...]
     kwargs: dict[str, Any]
     turns: Turns
-
-
-@dataclass(frozen=True)
-class RunInCopy:
-    """A task of a library copy, left as bytes for a worker of the copy to read."""
-
-    connection: Wire
-    copy: Path
-    payload: bytes
-    turns: Turns
-
-
-ServiceTask = RunHere | RunInCopy
-
-
-@dataclass(frozen=True)
-class RawReply:
-    """A copy worker's reply as the bytes it sent, which the service does not read (its classes
-    may be the copy's own)."""
-
-    data: bytes
 
 
 @dataclass
@@ -832,15 +795,7 @@ def let_go_idle(now: float | None = None) -> int:
     return len(idle)
 
 
-def _answer(task: ServiceTask) -> Outcome | RawReply:
-    match task:
-        case RunHere(function=function, args=args, kwargs=kwargs, turns=held):
-            return _release_outcome(function, args, kwargs, held)
-        case RunInCopy(copy=copy, payload=payload, turns=held):
-            return _COPIES.run(copy, payload, held)
-
-
-def _work(tasks: FairQueue[ServiceTask], busy: list[int], lock: threading.Lock) -> None:
+def _work(tasks: FairQueue[RunHere], busy: list[int], lock: threading.Lock) -> None:
     """One of the service's threads: run the queue's tasks, one at a time."""
     while True:
         task = tasks.take()
@@ -849,11 +804,7 @@ def _work(tasks: FairQueue[ServiceTask], busy: list[int], lock: threading.Lock) 
         with lock:
             busy[0] += 1
         try:
-            reply = _answer(task)
-            if isinstance(reply, RawReply):
-                task.connection.send_bytes(reply.data)
-            else:
-                _send_outcome(task.connection, reply)
+            _send_outcome(task.connection, _release_outcome(task))
         except (OSError, EOFError):
             logger.info("a caller left before its engine-service task finished")
         finally:
@@ -877,11 +828,9 @@ UNREADABLE = (
 )
 
 
-def _release_outcome(
-    function: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any], held: Turns
-) -> Outcome:
-    with slots.inside(held.held), turns(held.cost):
-        result = _outcome(function, args, kwargs)
+def _release_outcome(task: RunHere) -> Outcome:
+    with slots.inside(task.turns.held), turns(task.turns.cost):
+        result = _outcome(task.function, task.args, task.kwargs)
     if _lost_gpu(result):
         _GPU_LOST.set()
     return result
@@ -890,22 +839,12 @@ def _release_outcome(
 _GPU_LOST = threading.Event()
 
 
-def _receive(connection: Wire, tasks: FairQueue[ServiceTask]) -> None:
-    """Read one caller's task and put it in its line.
-
-    A task of the release is read here; a task of a library copy stays bytes for the copy's
-    worker to read."""
+def _receive(connection: Wire, tasks: FairQueue[RunHere]) -> None:
+    """Read one caller's task and put it in its line."""
     try:
         header: TaskHeader = connection.recv()
-        payload = connection.recv_bytes()
-        match header.library:
-            case Release():
-                function, args, kwargs = pickle.loads(payload)
-                task: ServiceTask = RunHere(
-                    connection, function, tuple(args), dict(kwargs), header.turns
-                )
-            case Copy(path):
-                task = RunInCopy(connection, path, payload, header.turns)
+        function, args, kwargs = pickle.loads(connection.recv_bytes())
+        task = RunHere(connection, function, tuple(args), dict(kwargs), header.turns)
     except UNREADABLE as error:
         logger.warning("an engine-service task could not be read: %s", error)
         with contextlib.suppress(OSError):
@@ -913,165 +852,6 @@ def _receive(connection: Wire, tasks: FairQueue[ServiceTask]) -> None:
         connection.close()
         return
     tasks.put(header.caller, task)
-
-
-class LibraryCopyError(RuntimeError):
-    """A task an agent's own library copy could not load or run; it names the copy's file."""
-
-
-@dataclass(frozen=True)
-class _CopyLimits:
-    """The worker processes of library copies the service keeps between tasks.
-
-    Each holds what its copy imported (torch and the engines among them), so at most *warm* wait
-    for a next task, the least recently used retiring first, and one idle for *idle_s* retires;
-    a retiring worker is given *stop_s* to end before it is killed.
-    """
-
-    warm: int = 4
-    idle_s: float = 300.0
-    stop_s: float = 10.0
-
-
-COPY_WORKERS = _CopyLimits()
-
-
-class _CopyWorker:
-    """One worker process of the library copy *copy* as it hashed to *digest*."""
-
-    def __init__(self, copy: Path, digest: str) -> None:
-        self.copy = copy
-        self.digest = digest
-        self.used = time.monotonic()
-        (self.process,), (self.connection,) = _spawn(1, {LIBRARY_VARIABLE: str(copy)})
-        logger.info(
-            "library copy worker started: copy=%s hash=%s pid=%d",
-            copy,
-            digest[:12],
-            self.process.pid,
-        )
-
-    def ask(self, payload: bytes, held: Turns) -> bytes:
-        """Run a task in the worker; its reply as the bytes it sent."""
-        self.connection.send(held)
-        self.connection.send_bytes(payload)
-        return self.connection.recv_bytes()
-
-    def stop(self) -> None:
-        with contextlib.suppress(OSError):
-            self.connection.close()
-        try:
-            self.process.wait(COPY_WORKERS.stop_s)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
-        logger.info(
-            "library copy worker retired: copy=%s hash=%s pid=%d",
-            self.copy,
-            self.digest[:12],
-            self.process.pid,
-        )
-
-
-class _CopyPool:
-    """The service's workers of library copies, one per copy content at a time it is idle.
-
-    A copy whose files hash as before reuses an idle worker of that content, so identical copies
-    share one; a worker whose own copy has since hashed anew retires once its task is done.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._idle: list[_CopyWorker] = []
-        self._latest: dict[Path, str] = {}
-
-    def run(self, copy: Path, payload: bytes, held: Turns) -> Outcome | RawReply:
-        """Run a task of *copy* in one of its workers, which takes the task's turns itself."""
-        try:
-            worker = self._take(copy, library_hash(copy))
-        except OSError as error:
-            return Raised(LibraryCopyError(f"the library copy {copy} could not be run: {error}"))
-        try:
-            reply = worker.ask(payload, held)
-        except (OSError, EOFError):
-            worker.stop()
-            return Raised(BrokenProcessPool(f"the worker process of the library copy {copy} died"))
-        self._give_back(worker)
-        return RawReply(reply)
-
-    def _take(self, copy: Path, digest: str) -> _CopyWorker:
-        with self._lock:
-            self._latest[copy] = digest
-            retired = self._stale()
-            self._idle = [w for w in self._idle if w.process.poll() is None]
-            found = next((w for w in reversed(self._idle) if w.digest == digest), None)
-            if found is not None:
-                self._idle.remove(found)
-        for worker in retired:
-            worker.stop()
-        return found if found is not None else _CopyWorker(copy, digest)
-
-    def _give_back(self, worker: _CopyWorker) -> None:
-        with self._lock:
-            worker.used = time.monotonic()
-            self._idle.append(worker)
-            retired = self._stale()
-            while len(self._idle) > COPY_WORKERS.warm:
-                retired.append(self._idle.pop(0))
-        for old in retired:
-            old.stop()
-
-    def _stale(self) -> list[_CopyWorker]:
-        """Take out the idle workers whose copy has hashed anew since they started."""
-        stale = [w for w in self._idle if self._latest.get(w.copy) != w.digest]
-        self._idle = [w for w in self._idle if w not in stale]
-        return stale
-
-    def let_go_idle(self, now: float | None = None) -> int:
-        """Retire every worker idle for :data:`COPY_WORKERS` ``idle_s``; the count retired."""
-        moment = time.monotonic() if now is None else now
-        with self._lock:
-            retired = [w for w in self._idle if moment - w.used >= COPY_WORKERS.idle_s]
-            self._idle = [w for w in self._idle if w not in retired]
-        for worker in retired:
-            worker.stop()
-        return len(retired)
-
-    def stop_all(self) -> None:
-        with self._lock:
-            retired, self._idle = self._idle, []
-        for worker in retired:
-            worker.stop()
-
-
-_COPIES = _CopyPool()
-
-
-def _use_library_copy() -> Path | None:
-    """Put this process's library copy, if it runs one, before the release in ``langslice``'s
-    package path, so ``langslice.engines`` and the rest import from the copy and
-    ``langslice.runtime``, which a copy does not hold, from the release."""
-    copy = library_copy()
-    if copy is None:
-        return None
-    place = str(copy / "langslice")
-    package_path = sys.modules["langslice"].__path__
-    if place not in package_path:
-        package_path.insert(0, place)
-    return copy
-
-
-def _unloadable(error: BaseException, copy: Path) -> LibraryCopyError:
-    """The error of a task *copy* could not load, naming the copy's file that failed."""
-    package = copy / "langslice"
-    files = [frame.filename for frame in traceback.extract_tb(error.__traceback__)]
-    if isinstance(error, SyntaxError) and error.filename:
-        files.append(error.filename)
-    inside = [name for name in files if Path(name).resolve().is_relative_to(package)]
-    where = inside[-1] if inside else str(package)
-    return LibraryCopyError(
-        f"the library copy failed to load the task at {where}: {type(error).__name__}: {error}"
-    )
 
 
 def serve() -> None:
@@ -1083,7 +863,7 @@ def serve() -> None:
     folder().mkdir(parents=True, exist_ok=True)
     address = ServiceAddress(host=str(host), port=int(port), key=key.hex(), pid=os.getpid())
     _write_address(address)
-    tasks: FairQueue[ServiceTask] = FairQueue()
+    tasks: FairQueue[RunHere] = FairQueue()
     busy, lock = [0], threading.Lock()
     gpu = _gpu_here()
     with contextlib.suppress(OSError):
@@ -1107,14 +887,12 @@ def serve() -> None:
             _end_after_lost_gpu(busy, lock)
             break
         let_go_idle()
-        _COPIES.let_go_idle()
         with lock:
             working = busy[0] > 0 or len(tasks) > 0
         if working:
             last_task[0] = time.monotonic()
         elif time.monotonic() - last_task[0] >= SERVICE.idle_exit_s:
             break
-    _COPIES.stop_all()
     _withdraw_address()
     listener.close()
 
@@ -1142,8 +920,7 @@ def _end_after_lost_gpu(busy: list[int], lock: threading.Lock) -> None:
 
 
 def main(arguments: list[str]) -> None:
-    """``service`` serves the machine's engines; ``worker ADDRESS`` is one worker process (of the
-    library copy ``LANGSLICE_LIBRARY`` names, where it is set)."""
+    """``service`` serves the machine's engines; ``worker ADDRESS`` is one worker process."""
     match arguments:
         case ["service"]:
             serve()
