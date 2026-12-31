@@ -40,7 +40,6 @@ from langslice.mcp.budget import ANTIGRAVITY_JPEG_QUALITY, PictureBudget, is_ant
 from langslice.mcp.pages import opening_pages, result_blocks, save_page
 from langslice.mcp.stdio import protocol_input
 from langslice.verbs.arguments import normalize_arguments
-from langslice.verbs.descriptions.door_text import read_notes
 from langslice.verbs.events import EventLog, plain
 from langslice.verbs.jobs import Opened, create
 from langslice.verbs.tools import PICTURE_SIZE, SERVED, TOOLS, Tools, tools_for
@@ -87,11 +86,10 @@ def untitled(schema: object) -> Any:
 @dataclass
 class Session:
     """One open job as this door holds it: ``opened`` the job as every door opens it, ``tools``
-    the tools over it, and the door's own user notes and opening pages."""
+    the tools over it, and the door's own opening pages."""
 
     opened: Opened
     tools: Tools
-    notes: str = ""
     pages: list[list[ContentBlock]] = field(default_factory=list)
 
     @property
@@ -164,23 +162,11 @@ def opened_reply(
     ]
 
 
-def open_folder(
-    path: str,
-    spec_for: Callable[[str], JobSpec],
-    atlas_loader: Callable[[str], Any] | None,
-) -> Session:
-    """The job of the folder the host names: an image folder or its job folder.
-
-    A job made there opens as it stands; a folder without one gets its job from the job flags
-    (*spec_for*)."""
-    try:
-        folder = find(path)
-    except NoJob:
-        return open_job(create(spec_for(path), atlas_loader=atlas_loader, door="mcp"))
-    opened = create(read_spec(folder), folder=folder, atlas_loader=atlas_loader, door="mcp")
-    session = open_job(opened)
-    session.notes = read_notes(session.job.layout)
-    return session
+def open_folder(path: str, atlas_loader: Callable[[str], Any] | None) -> Session:
+    """The job of the folder the host names: an image folder or its job folder. ``NoJob``, saying
+    how to make one, for a folder without a job: a job is made before its agent starts."""
+    folder = find(path)
+    return open_job(create(read_spec(folder), folder=folder, atlas_loader=atlas_loader, door="mcp"))
 
 
 class Brains:
@@ -362,13 +348,11 @@ class Door:
 
     def __init__(
         self,
-        spec_for: Callable[[str], JobSpec],
         *,
         atlas_loader: Callable[[str], Any] | None = None,
         sessions: dict[str, Session] | None = None,
         harness: str = "",
     ) -> None:
-        self.spec_for = spec_for
         self.harness = harness
         self.atlas_loader = atlas_loader
         self.brains = Brains({} if sessions is None else sessions)
@@ -491,9 +475,10 @@ class Door:
         wanted = os.path.abspath(os.path.expanduser(image_folder))
         session = self.brains.named(wanted)
         if session is None:
-            session = await to_thread.run_sync(
-                partial(open_folder, wanted, self.spec_for, self.atlas_loader)
-            )
+            try:
+                session = await to_thread.run_sync(partial(open_folder, wanted, self.atlas_loader))
+            except NoJob as exc:
+                return refusal_blocks(RefusedError(str(exc)))
             self.install(session)
         name = next(key for key, held in self.brains.held.items() if held is session)
         log_door_call(
@@ -506,7 +491,6 @@ class Door:
 
 
 def build_server(
-    spec_for: Callable[[str], JobSpec],
     folder: str | None = None,
     *,
     atlas_loader: Callable[[str], Any] | None = None,
@@ -514,15 +498,13 @@ def build_server(
     harness: str = "",
 ) -> Door:
     """The door."""
-    door = Door(spec_for, atlas_loader=atlas_loader, sessions=sessions, harness=harness)
+    door = Door(atlas_loader=atlas_loader, sessions=sessions, harness=harness)
     if folder is not None:
-        door.install(
-            open_folder(os.path.abspath(os.path.expanduser(folder)), spec_for, atlas_loader)
-        )
+        door.install(open_folder(os.path.abspath(os.path.expanduser(folder)), atlas_loader))
     return door
 
 
-def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None, harness: str = "") -> None:
+def serve(folder: str | None = None, harness: str = "") -> None:
     """Run the server over stdio until the host disconnects.
 
     The protocol gets private duplicates of stdout and stdin
@@ -535,7 +517,7 @@ def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None, harness
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     with redirect_stdout(sys.stderr), protocol_input() as host_input:
         sessions: dict[str, Session] = {}
-        door = build_server(spec_for, folder, sessions=sessions, harness=harness)
+        door = build_server(folder, sessions=sessions, harness=harness)
         try:
             anyio.run(_run_stdio, door.server, wire, host_input)
         finally:

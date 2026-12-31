@@ -127,5 +127,5 @@ def with_registration(
     say = emit or logger.info
     for warning in imported.report["warnings"]:
         say(f"[registration] {warning}")
-    supplied = {**spec.inputs, **imported.inputs}
+    supplied = {**spec.inputs.to_json(), **imported.inputs.to_json()}
     return spec.with_changes(inputs=supplied), imported.report

@@ -33,10 +33,6 @@ class Run:
     def state(self) -> Stack:
         return self.job.state
 
-    def shows(self, view: bool) -> bool:
-        """Whether a change tool answers with its picture: *view*, or True when forced."""
-        return bool(view) or bool(self.spec.force_view)
-
     def rows(self) -> dict[str, Any]:
         """The whole status table, the cutting angles and the interval breaks."""
         table = stack_status(self.job)

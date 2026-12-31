@@ -16,7 +16,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`
+  job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute)
   stack.json            the truth for the whole stack: its image folder, atlas, plane,
                         interval and thickness, the settings as run (`spec`), interval breaks,
                         notes, `submitted`, `debrief`, and the section ids in discovered order

@@ -7,8 +7,7 @@ facts, the hemisphere cue) are never changed.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import cast
+from collections.abc import Sequence
 
 from langslice.core.atlas.images import (
     AUGMENTED_ATLAS,
@@ -100,7 +99,6 @@ CANVAS = (
     "- Sections are drawn at their physical size from their pixel size (scale "
     "1.0); a reply says so when a section has none."
 )
-HEMISPHERE_CUE = "- What marks a hemisphere, from the user: {cue}"
 USER_FACT = "- {fact}"
 
 CHANNELS_SHARED = "- Raw channels of every section's file: {names}."
@@ -184,12 +182,12 @@ def run_facts(
     facts = [
         RANGE.format(axis=axis, low=low, high=high, low_end=axis_ends[0], high_end=axis_ends[1]),
         *_interval_fact(state),
-        _angles_fact(state, supplied=bool(spec.inputs.get("angles"))),
+        _angles_fact(state, supplied=spec.inputs.angles is not None),
         *_section_facts(spec, state),
         *_change_facts(spec),
     ]
     if spec.has("transform"):
-        facts += _transform_facts(spec)
+        facts.append(CANVAS)
     facts += [USER_FACT.format(fact=fact.strip()) for fact in spec.facts if fact.strip()]
     return facts
 
@@ -224,7 +222,7 @@ def _section_facts(spec: JobSpec, state: Stack) -> list[str]:
     damaged = [s.id for s in ordered if s.damaged]
     if damaged:
         facts.append(DAMAGED.format(sections=", ".join(damaged)))
-    notes = cast("Mapping[str, str]", spec.inputs.get("damaged") or {})
+    notes = spec.inputs.damaged or {}
     noted = [s.id for s in ordered if s.id in notes]
     if noted:
         facts.append(NOTED.format(sections=", ".join(noted)))
@@ -238,14 +236,6 @@ def _change_facts(spec: JobSpec) -> list[str]:
     if spec.has("nonlinear"):
         return [*facts, TRANSFORMS_GIVEN]
     return [*facts, ORIENTATION_GIVEN]
-
-
-def _transform_facts(spec: JobSpec) -> list[str]:
-    facts: list[str] = [CANVAS]
-    cue = spec.transform.hemisphere_cue.strip()
-    if cue:
-        facts.append(HEMISPHERE_CUE.format(cue=cue))
-    return facts
 
 
 def channel_facts(

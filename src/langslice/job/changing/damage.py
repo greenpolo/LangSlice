@@ -43,8 +43,8 @@ class DamageRegions:
 
 def _user_note(job: Job, record: SectionRecord) -> str:
     """The note the host gave with its mark ("" for none, or no mark)."""
-    marks = job.spec.inputs.get("damaged") or {}
-    return str(marks.get(record.id) or "").strip() if record.id in job.host_damaged else ""
+    marks = job.spec.inputs.damaged or {}
+    return marks.get(record.id, "").strip() if record.id in job.host_damaged else ""
 
 
 def _joined_note(user: str, agent: str) -> str:

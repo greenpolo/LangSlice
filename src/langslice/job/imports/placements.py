@@ -30,6 +30,7 @@ from langslice.job.imports.readers import (
     RegistrationFile,
     read_registration,
 )
+from langslice.job.settings.spec import Inputs, read_inputs
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import RenderSizes
@@ -359,7 +360,7 @@ class RegistrationInputs:
     how each matched, what did not match, the refused sections, ``warnings``).
     """
 
-    inputs: dict[str, Any]
+    inputs: Inputs
     report: dict[str, Any]
 
 
@@ -490,4 +491,4 @@ def registration_inputs(
         "markers_imported": False,
         "warnings": warnings,
     }
-    return RegistrationInputs(inputs=inputs, report=report)
+    return RegistrationInputs(inputs=read_inputs(inputs), report=report)

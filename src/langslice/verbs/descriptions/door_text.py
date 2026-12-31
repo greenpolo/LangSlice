@@ -14,7 +14,7 @@ from pathlib import Path
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import status_text
-from langslice.job.folder.layout import JobLayout, read_job_file
+from langslice.job.folder.layout import JobLayout
 from langslice.job.review import read_comments, revised
 
 SCRIPTS = "Scripts:"
@@ -112,8 +112,6 @@ NO_RUN_NOTES = "- (none)"
 
 RECENT_NOTES = 12
 
-NOTES_KEY = "notes"
-
 
 def folder_slots(own: str | Path, brain: str | Path) -> dict[str, str]:
     """The path slots of the paragraph on scripts, in this system's separators: ``brain`` a
@@ -178,26 +176,6 @@ def status_and_notes(state: Stack) -> str:
     """
     recent = [f"- {note}" for note in state.notes[-RECENT_NOTES:]]
     return STATUS_TABLE.format(table=status_text(state), notes="\n".join(recent) or NO_RUN_NOTES)
-
-
-def read_notes(layout: JobLayout) -> str:
-    """Return the user's notes for the job in ``job.json``.
-
-    Parameters
-    ----------
-    layout
-        The job folder.
-
-    Returns
-    -------
-    str
-        Its ``notes``; empty when it has none or the file does not read.
-    """
-    try:
-        record = read_job_file(layout) or {}
-    except (OSError, ValueError):
-        return ""
-    return str(record.get(NOTES_KEY) or "")
 
 
 def opening_line(name: str) -> str:

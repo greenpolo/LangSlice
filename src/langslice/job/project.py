@@ -24,7 +24,6 @@ from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices,
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.core.sections.slides import slide_stem
 from langslice.core.space import Plane
-from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.section import WRITTEN
 from langslice.job.converting import converted_from
 from langslice.job.folder.recent import remember_project
@@ -35,6 +34,7 @@ from langslice.job.settings.spec import (
     PositionSpec,
     Strict,
     Task,
+    read_inputs,
 )
 from langslice.job.stack_files import stored_stack
 from langslice.runtime.files import write_json_atomic
@@ -607,19 +607,17 @@ def nothing_registered(folder: str | os.PathLike[str], brain: str) -> bool:
         return False
     if state is None:
         return True
-    inputs = state.spec.get("inputs")
-    supplied = inputs.get("transforms") if isinstance(inputs, dict) else None
-    given = cast("dict[str, Any]", supplied) if isinstance(supplied, dict) else {}
+    held = state.spec.get("inputs")
+    try:
+        given = read_inputs(cast("dict[str, Any]", held) if isinstance(held, dict) else {})
+    except ValueError:
+        return False
     for section in state.slices:
         if section.position_source == WRITTEN or section.deformation is not None:
             return False
-        if section.transform is None:
-            continue
-        held = given.get(section.id)
-        try:
-            if held is None or section.transform != StoredAffine.from_json(held):
-                return False
-        except ValueError:
+        if section.transform is not None and section.transform != (given.transforms or {}).get(
+            section.id
+        ):
             return False
     return True
 

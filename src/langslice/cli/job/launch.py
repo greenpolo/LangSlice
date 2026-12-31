@@ -79,16 +79,13 @@ def launch_prompt(
     opened in this order. *own* is the agent's own folder: its Python environment (made first when
     missing), scripts and scratch; for one brain its job folder. *notes* adds to each brain's
     notes, by its job folder's name. ``ImportError`` when the MCP package is missing; ``OSError`` or
-    ``subprocess.SubprocessError`` when the environment cannot be made; ``ValueError`` for a
+    ``subprocess.SubprocessError`` when the environment cannot be made; ``NoJob`` for a
     folder without a job. *library* is the agent's own copy of the library, when it has one
     (:func:`langslice.job.library_copy.make_copy`): the prompt then says so and each brain's job
     folder names it. The environment's path is written again either way, so its Python imports
     the copy when *own* holds one.
     """
     from langslice.mcp.server import Brains, open_folder
-
-    def no_job(path: str) -> Any:
-        raise ValueError(f"No LangSlice job in {path}")
 
     for part in (Path(own.folder) / "scripts", Path(own.folder) / "scratch"):
         part.mkdir(parents=True, exist_ok=True)
@@ -99,7 +96,7 @@ def launch_prompt(
         given_notes: dict[str, str] = {}
         for folder in folders:
             write_engine_notes(Path(folder))
-            name = brains.add(open_folder(str(folder), no_job, atlas_loader))
+            name = brains.add(open_folder(str(folder), atlas_loader))
             given_notes[name] = (notes or {}).get(Path(folder).name, "")
             if library is not None:
                 library_copy.record_copy(folder, Path(library).parent)
@@ -121,9 +118,8 @@ def launch_prompt(
         lines = [role, "", statement([(name, statement_facts(held)) for name, held in named]), ""]
         for name, session in named:
             lines.append(opening_line(name))
-            said = " ".join(part for part in (session.notes, given_notes[name]) if part.strip())
-            if said:
-                lines.append(BRAIN_NOTES.format(name=name, notes=said))
+            if given_notes[name].strip():
+                lines.append(BRAIN_NOTES.format(name=name, notes=given_notes[name]))
             lines += review_lines(name, session.job.layout, session.state)
             if not untouched(session.state):
                 lines += [BRAIN_STATUS.format(name=name), status_and_notes(session.state), ""]

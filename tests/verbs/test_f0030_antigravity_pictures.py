@@ -11,15 +11,10 @@ from mcp.types import ImageContent, TextContent
 
 import langslice
 import langslice.core.pictures.look as look_module
-from langslice.job.settings.spec import JobSpec
 from langslice.mcp.budget import is_antigravity
 from langslice.mcp.server import Session, build_server
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
-
-
-def no_new_job(folder: str) -> JobSpec:
-    raise AssertionError(f"a job was asked for {folder}")
 
 
 def pictures_of(
@@ -28,9 +23,7 @@ def pictures_of(
     with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM):
         pass
     sessions: dict[str, Session] = {}
-    server = build_server(
-        no_new_job, str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions
-    )
+    server = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     server.client = client
     real = look_module.picture_edge
 
@@ -89,10 +82,5 @@ def test_f0030_the_antigravity_plugin_starts_the_server_as_antigravity() -> None
     )
     args = config["mcpServers"]["mcp"]["args"]
     harness = args[args.index("--harness") + 1]
-    assert build_server(no_spec, harness=harness).antigravity
-    assert not build_server(no_spec).antigravity
-
-
-def no_spec(folder: str) -> Any:
-    """A spec maker the door never calls before a job is opened."""
-    raise AssertionError(folder)
+    assert build_server(harness=harness).antigravity
+    assert not build_server().antigravity

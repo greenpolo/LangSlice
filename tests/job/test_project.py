@@ -188,7 +188,7 @@ def test_a_brain_takes_the_project_defaults_it_does_not_set(tmp_path: Path) -> N
     spec = brain_spec(tmp_path / "p", project, "F38")
     assert spec.images == {"F38_s001.png": files[0]}
     assert spec.position.thickness_um == 50 and spec.position.interval_um == 250
-    assert spec.inputs == {"pixel_size_um": 1.5}
+    assert spec.inputs.to_json() == {"pixel_size_um": 1.5}
     assert spec.atlas == "whs_sd_rat_39um" and spec.tasks == ["position"]
     assert spec.job_dir == spec.image_folder == str((tmp_path / "p" / "brains" / "F38").resolve())
 
@@ -257,7 +257,7 @@ def test_a_brains_cell_maps_become_its_jobs_cells(tmp_path: Path) -> None:
     project = set_brain(project, "A", cells=[th])
     project = set_project(project, exports=["quint", "abba"])
     spec = brain_spec(tmp_path / "p", project, "A")
-    assert spec.inputs["cells"] == [
+    assert spec.inputs.cells == [
         {"channel": "TH", "units": "px", "marker": "dopamine", "table": table}
     ]
     assert problems(project) == []
@@ -276,7 +276,7 @@ def test_a_brain_whose_files_differ_gives_each_its_pixel_size(tmp_path: Path) ->
     project = Project(name="p", pixel_size_um=9.0, brains={"F38": ProjectBrain(images=files)})
     project = set_brain(project, "F38", pixel_size_um={"F38_s001.png": 3.3, "F38_s007.png": 4.0})
     spec = brain_spec(tmp_path / "p", project, "F38")
-    assert spec.inputs == {"pixel_size_um": {"F38_s001.png": 3.3, "F38_s007.png": 4.0}}
+    assert spec.inputs.pixel_size_um == {"F38_s001.png": 3.3, "F38_s007.png": 4.0}
 
 
 def test_pixel_sizes_naming_a_file_the_brain_lacks_are_a_problem(tmp_path: Path) -> None:

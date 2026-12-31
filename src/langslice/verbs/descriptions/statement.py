@@ -318,12 +318,6 @@ def _facts(facts: StatementFacts) -> list[str]:
     return shown
 
 
-def positions_on(spec: JobSpec) -> bool:
-    """Whether positions or cutting angles are asked: the Positioning task, or the
-    stack's cutting angles left to the agent (``transform.angles``)."""
-    return bool(spec.has("position") or (spec.has("transform") and spec.transform.angles))
-
-
 def _job(spec: JobSpec) -> list[str]:
     jobs: list[str] = []
     if spec.has("position"):
@@ -338,7 +332,7 @@ def _job(spec: JobSpec) -> list[str]:
 def _method(spec: JobSpec) -> list[str]:
     method = [look(), ENOUGH]
     fits = spec.has("transform") or spec.has("nonlinear")
-    if positions_on(spec):
+    if spec.has("position"):
         method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
     if spec.has("position"):
         method.append(READ_BY_EYE)

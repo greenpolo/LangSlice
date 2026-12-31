@@ -42,8 +42,8 @@ def test_a_job_is_settled_alike_however_it_is_made(tasks: list[str], facts: list
             "facts": facts,
         }
         assert JobSpec.model_validate(given_settings) == spec
-        assert JobSpec.model_validate({**given_settings, "tasks": tasks[::-1]}).active_tasks == (
-            spec.active_tasks
+        assert set(JobSpec.model_validate({**given_settings, "tasks": tasks[::-1]}).tasks) == set(
+            spec.tasks
         )
         saved = spec.model_dump()
         assert JobSpec.model_validate(saved) == spec

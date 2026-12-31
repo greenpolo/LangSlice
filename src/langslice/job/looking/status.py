@@ -59,9 +59,7 @@ def can_change(run: Run) -> list[str]:
     spec = run.spec
     out: list[str] = []
     if spec.has("position"):
-        out.append("positions (the order follows them)")
-    if spec.has("position") or (spec.has("transform") and spec.transform.angles):
-        out.append("cutting angles")
+        out += ["positions (the order follows them)", "cutting angles"]
     if spec.has("transform"):
         out += ["orientation and mirroring", "in-plane transforms"]
     out.append("damaged regions")
