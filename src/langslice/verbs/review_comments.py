@@ -16,7 +16,7 @@ def review_comments(run: Run) -> dict[str, Json | list[Image.Image]]:
     """Read human review comments left in the LangSlice window. Writes nothing.
 
     Comments stay "open" until the section changes ("revised"). Returns overlays with yellow
-    numbered boxes for open comments (plus box_px for zoom).
+    numbered boxes for open comments (plus box_px, look's zoom box on that overlay).
 
     Returns: ``status``, ``open`` (how many comments are open), ``comments`` (each comment's
       fields) and the pictures.

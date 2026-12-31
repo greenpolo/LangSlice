@@ -3,7 +3,7 @@
 ``stack.json`` holds what belongs to the whole stack (its atlas and cutting plane, interval
 breaks, notes, whether it was submitted) and the ids of its sections in discovered order;
 ``sections/<name>/section.json`` holds one section: its order, orientation, position, cutting
-angles, affine, deformation, damage, landmarks, layers and made images. Each file is replaced
+angles, affine, deformation, damage, landmarks and made images. Each file is replaced
 whole (a temporary file and a rename), so a reader never sees half of one, and a save writes
 only the files whose content changed: two processes that write different sections never
 overwrite each other, and of two that write the same section the later save stands.

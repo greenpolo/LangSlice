@@ -27,8 +27,6 @@ from langslice.verbs.tools import TOOLS
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
-    from langslice.core.pictures.section_layers import Layer
-    from langslice.core.stack.images import LayerRef
     from langslice.job.exports.placed import Progress, Written
 
 
@@ -60,10 +58,9 @@ class JobHandle:
     Each returns a :class:`~langslice.verbs.replies.Reply`: the tool's
     reply as a JSON-safe dict, with its pictures on ``reply.pictures``: each a
     :class:`~langslice.job.picture.Picture`, saved (``path`` is the file
-    to open, ``number`` what ``zoom`` takes, ``image`` the PIL image,
+    to open, ``number`` what ``set_landmarks`` names, ``image`` the PIL image,
     ``caption`` what it says; the folder beside ``path`` holds its
-    ``view.json`` and atlas layers). The tiles of a sheet are numbered under
-    ``reply["tiled"]``: ``job.pictures.saved(number)`` gives one. A refused call
+    ``view.json``). A refused call
     raises :class:`~langslice.core.refusal.RefusedError` (``.message``).
 
     The job's things, for a method of your own (each member with its own
@@ -75,7 +72,7 @@ class JobHandle:
     ``registration.picture()`` draws it and :meth:`write`
     writes registrations as one write.
 
-    The handle's own methods: :meth:`add_layer` (marks of your own on the pictures),
+    The handle's own methods:
     :meth:`close`, :meth:`section_maps` (a section's atlas coordinates and labels as arrays),
     :meth:`export` (the job in another program's format); and :attr:`verbs`, :attr:`folder`,
     :attr:`imported`. Its writes are recorded as ``script`` and logged as one
@@ -170,11 +167,6 @@ class JobHandle:
     def writing(self) -> AbstractContextManager[Writes]:
         """``with job.writing():`` makes the writes inside one save, as the block ends."""
         return self._held()[2].writing()
-
-    def add_layer(self, section: object, layer: Layer) -> LayerRef:
-        """Leave *layer* (a :class:`langslice.core.pictures.section_layers.Layer`) on *section*,
-        drawn by ``job.look(..., layers=[name])``; a layer of the same name replaces it."""
-        return self._held()[2].add_layer(section, layer)
 
     def section_maps(self, section: str, *, full_resolution: bool = False) -> SectionMaps:
         """One section's maps in memory, written nowhere: the arrays

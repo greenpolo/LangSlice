@@ -12,7 +12,6 @@ from typing import Literal, TypedDict
 from langslice.core.jsonable import JsonValue
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.images import LayerKind
 from langslice.core.stack.section import INITIAL, PositionSource, SectionRecord
 from langslice.core.stack.stack import Stack
 
@@ -56,15 +55,6 @@ class LandmarkCounts(TypedDict):
     stale: int
 
 
-class LayerRow(TypedDict):
-    """A layer a script left on the section."""
-
-    name: str
-    kind: LayerKind
-    frame: str
-    tool: str
-
-
 class StatusRow(TypedDict):
     """One section of the status table (see :func:`status_rows`)."""
 
@@ -82,7 +72,6 @@ class StatusRow(TypedDict):
     transform: AffineRow | None
     deformation: DeformationRow | None
     landmarks: LandmarkCounts | None
-    layers: list[LayerRow]
 
 
 def stack_angles_entry(state: Stack) -> Angles | Literal["per section"]:
@@ -136,7 +125,7 @@ def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> lis
     ``damage_by_user`` says the user gave the section one (*host_damaged*).
     ``cutting_angles_deg`` is the section's own when the sections' angles
     differ, else null. ``landmarks`` counts the section's pairs (null without
-    any); ``layers`` lists the layers scripts left on it.
+    any).
     """
     from langslice.core.geometry.landmarks import landmark_counts
 
@@ -163,10 +152,6 @@ def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> lis
                 "transform": _transform(section.transform),
                 "deformation": _deformation(section.deformation),
                 "landmarks": landmark_counts(state, section),
-                "layers": [
-                    {"name": ref.name, "kind": ref.kind, "frame": ref.frame, "tool": ref.tool}
-                    for ref in section.layers
-                ],
             }
         )
     return rows

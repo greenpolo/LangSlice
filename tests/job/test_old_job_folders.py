@@ -53,15 +53,14 @@ def read(path: Path) -> dict[str, Any]:
 
 def old_row(row: dict[str, Any]) -> dict[str, Any]:
     """A section's row as 0.3 and the format-11 files held it: its original index, its caveats,
-    its affine's mirrored and stale words, and no empty layers or images."""
+    its affine's mirrored and stale words, and no empty images."""
     held = {key: value for key, value in row.items() if key != "cutting_angles_deg"}
     held["index_original"] = held["index_corrected"]
     held["caveats"] = []
     if held.get("transform"):
         held["transform"] = {**held["transform"], "mirrored": False, "stale": False}
-    for key in ("layers", "images"):
-        if not held[key]:
-            del held[key]
+    if not held["images"]:
+        del held["images"]
     return held
 
 

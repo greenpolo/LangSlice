@@ -78,15 +78,3 @@ def position_sections(
         clamped=clamped,
         cutting_angles=None if angles is None else job.state.stack_angles,
     )
-
-
-SAME_POSITION_MM = 0.02
-
-
-def distinct_positions(values: Sequence[float]) -> list[float]:
-    """Return the positions *values* (mm) in order, each once (within :data:`SAME_POSITION_MM`)."""
-    out: list[float] = []
-    for value in values:
-        if all(abs(value - kept) > SAME_POSITION_MM for kept in out):
-            out.append(value)
-    return out

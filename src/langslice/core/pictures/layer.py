@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -46,22 +46,4 @@ class CasedLines:
         image.paste(Image.fromarray(pixels, mode="RGB"))
 
 
-@dataclass(frozen=True, eq=False)
-class Acronyms:
-    """Each region of *labels* named by *names* in *style*, with the borders when *borders*."""
-
-    labels: np.ndarray
-    names: Mapping[int, str]
-    style: Any = None
-    borders: bool = False
-
-    def paint(self, image: Image.Image, frame: Frame) -> None:
-        from langslice.core.pictures.acronyms import ACRONYMS, with_acronyms, with_borders
-
-        held = image.convert("RGB")
-        if self.borders:
-            held = with_borders(held, self.labels)
-        image.paste(with_acronyms(held, self.labels, self.names, self.style or ACRONYMS))
-
-
-__all__ = ["Acronyms", "CasedLines", "PaintLayer", "painted"]
+__all__ = ["CasedLines", "PaintLayer", "painted"]

@@ -35,7 +35,6 @@ EVENTS_FILE = "events.jsonl"
 LAUNCHES_DIR = "launches"
 TRACE_DIR = "trace"
 ENV_DIR = "env"
-LAYERS_DIR = "layers"
 DEFORMABLE_DIR = "deformable"
 SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
@@ -252,11 +251,6 @@ class JobLayout:
     def review_file(self) -> Path:
         """Return the review comments' file, ``review.json`` in the job folder."""
         return self.folder / REVIEW_FILE
-
-    @property
-    def layers_dir(self) -> Path:
-        """The folder of the layers a script leaves (:mod:`langslice.job.layer_store`)."""
-        return self.folder / LAYERS_DIR
 
     def _listed(self) -> list[str]:
         """The section names ``job.json`` lists (a project's brain), empty when it lists none."""

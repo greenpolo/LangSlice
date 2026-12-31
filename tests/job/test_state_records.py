@@ -14,13 +14,13 @@ from langslice.core.stack.deformation import (
     Spread,
     Step,
 )
-from langslice.core.stack.images import ImageRef, LayerRef, OpeningSource
+from langslice.core.stack.images import ImageRef, OpeningSource
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
+from langslice.core.stack.legacy import whole_stack
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 
 END = {"picture": 1, "registration_context": {"plane": "coronal"}, "geometry": {"size": [4, 4]}}
-LAYER = {"name": "n", "kind": "points", "frame": "f", "file": "f", "tool": "t", "call": "c"}
 
 
 def endpoint() -> Endpoint:
@@ -66,7 +66,6 @@ def full_section() -> SectionRecord:
             ),
         ),
         landmarks=Landmarks(next_id=2, pairs=(pair,)),
-        layers=[LayerRef(id="t/1", created="x", **LAYER)],
         images={"i": ImageRef(source=OpeningSource(look="plain"), file="f", digest="d", made="m")},
         angles=(1.5, 2),
     )
@@ -81,6 +80,12 @@ def test_every_part_survives_a_round_trip() -> None:
     assert isinstance(row["transform"]["params"][0], int)
     assert row["deformation"]["summary"]["flags"] == [{"code": "FOLDS", "fold_fraction": 0.01}]
     assert row["images"]["i"]["source"] == {"made_by": "opening", "look": "plain"}
+
+
+def test_an_old_rows_layers_are_dropped_as_it_is_read() -> None:
+    written = json.loads(json.dumps(Stack(slices=[full_section()]).to_json()))
+    written["slices"][0]["layers"] = [{"id": "script/1", "name": "n", "kind": "points"}]
+    assert Stack.from_json(whole_stack(written, None)) == Stack(slices=[full_section()])
 
 
 @pytest.mark.parametrize(

@@ -1,18 +1,18 @@
-"""The ``look`` tool: its arguments made one look, drawn and shown."""
+"""The ``look`` tool: its arguments made one request per picture, drawn and shown."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Literal
+from typing import Any, Literal
 
 from langslice.core.atlas.ontology import OVERLAY_DEPTH
-from langslice.core.pictures.options import Look
-from langslice.job.looking.look import look_pictures, requested_edge
+from langslice.core.jsonable import JsonValue
+from langslice.job.looking.look import LookMode, look_pictures, look_requests, requested_edge
 from langslice.job.run import Run, as_list, pictured
 from langslice.verbs.arguments import CuttingAngles, asked_angles
 
-LookMode = Literal["section", "atlas", "overlay", "positioning", "planes"]
 Warp = Literal["applied", "none"]
+DEFAULT_ATLAS_OPACITY = 0.5
 
 
 def look(
@@ -22,70 +22,86 @@ def look(
     positions_mm: Sequence[float] = (),
     images: Sequence[str] = (),
     atlas_layers: Sequence[str] = (),
-    atlas_opacity: float = 0.5,
+    atlas_opacity: float = DEFAULT_ATLAS_OPACITY,
     warp: Warp = "applied",
     resolution: int = 0,
-    layers: Sequence[str] = (),
     depth: int = OVERLAY_DEPTH,
-    sheet: bool = False,
     cutting_angles: CuttingAngles | None = None,
+    zoom: Sequence[float] = (),
+    region: str = "",
 ) -> dict[str, object]:
     """Draw pictures of sections and/or the atlas. Writes nothing.
 
-    Captions state positions, angles, scale, and section image; pictures are numbered for zoom
-    and job.set_landmarks.
+    Captions state positions, angles, scale, and section image; pictures are numbered for
+    job.set_landmarks.
 
     Args:
       mode: "section" (oriented whole image), "atlas" (at positions_mm, or named sections'
-        planes), "overlay" (registered section + atlas_layers), "positioning" (atlas above mm
-        ruler, sections below), "planes" (one section beside the atlas at each of positions_mm,
-        all at one scale, to choose its depth and angles).
+        planes), "overlay" (registered section + atlas_layers), "planes" (one section beside
+        the atlas at each of positions_mm, all at one scale, to choose its depth and angles).
       sections: Filenames (extension optional; empty=all).
-      positions_mm: Atlas mm along slicing axis ("atlas"/"positioning"/"planes", <=15 for
-        planes).
+      positions_mm: Atlas mm along slicing axis ("atlas"/"planes", <=15 for planes).
       images: Image name (gray), or <=6 raw channels (colour); empty="preprocessed".
       atlas_layers: Atlas images and/or "borders"; empty="borders" (overlay) or "template"
-        (atlas/positioning).
+        (atlas).
       atlas_opacity: 0-1 atlas opacity in "overlay".
       warp: "applied" (with deformation) or "none" (linear only).
       resolution: Long edge px (0=default).
-      layers: Layer names (see status) or ["all"], on section/overlay.
       depth: Atlas ontology depth for "borders" (0=root; larger=finer).
-      sheet: Tile pictures into sheets of up to 16 (each still saved and numbered; zoom on a
-        sheet zooms that tile's picture).
       cutting_angles: Preview tilt for "atlas" with positions_mm, or "planes" (omitted key keeps
         stack's or the section's).
+      zoom: [x0, y0, x1, y1] in pixels of this look's picture unzoomed (same mode, section or
+        position and resolution), from its top-left: that box drawn again at more detail, from
+        the image file where it can be. One section (atlas: one position). Zoom or region.
+      region: Atlas acronym/id on one overlay (descendants included; "X:left"/"X:right" = one
+        hemisphere of the animal; "X:shown_left"/"X:shown_right" or "X:shown_top"/
+        "X:shown_bottom" = that half as the picture shows it): its whole extent, only its
+        border drawn.
 
-    Returns: The pictures drawn: in a script all of them (with sheet, the sheets plus the tiled
-      list); over MCP up to 4, the rest in not_shown.
+    Returns: The pictures drawn: in a script all of them; over MCP up to 4, the rest in
+      not_shown.
     """
     edge, note = requested_edge(run, resolution)
-    request = Look(
-        mode=str(mode or "").strip().lower(),
-        sections=tuple(as_list(sections)),
-        positions_mm=tuple(as_list(positions_mm)),
-        images=tuple(as_list(images)),
-        atlas_layers=tuple(as_list(atlas_layers)) or None,
-        atlas_opacity=atlas_opacity,
-        warp=str(warp or "applied").strip().lower(),
-        long_edge=edge,
-        layers=tuple(as_list(layers)),
-        depth=depth,
-        cutting_angles=asked_angles(run.job.state, cutting_angles),
-    )
+    given: dict[str, Any] = {
+        "positions_mm": tuple(float(value) for value in as_list(positions_mm)),
+        "images": tuple(str(name) for name in as_list(images)),
+        "atlas_layers": tuple(str(name) for name in as_list(atlas_layers)),
+        "atlas_opacity": atlas_opacity,
+        "warp": warp,
+        "depth": depth,
+        "cutting_angles": asked_angles(run.job.state, cutting_angles),
+        "zoom": tuple(float(value) for value in as_list(zoom)),
+        "region": str(region or "").strip(),
+    }
+    defaults: dict[str, Any] = {
+        "positions_mm": (),
+        "images": (),
+        "atlas_layers": (),
+        "atlas_opacity": DEFAULT_ATLAS_OPACITY,
+        "warp": "applied",
+        "depth": OVERLAY_DEPTH,
+        "cutting_angles": None,
+        "zoom": (),
+        "region": "",
+    }
+    fields = {key: value for key, value in given.items() if value != defaults[key]}
+    names = [str(name) for name in as_list(sections)]
+    requests = look_requests(run.job, mode, names, {**fields, "long_edge": edge})
+    arguments: dict[str, JsonValue] = {"mode": mode, "sections": list(names)}
+    for key in ("positions_mm", "zoom"):
+        if key in fields:
+            arguments[key] = list(fields[key])
+    if "region" in fields:
+        arguments["region"] = fields["region"]
     looked = look_pictures(
         run.job,
         run.workspace,
-        request,
-        sheet_edge=int(run.max_view_edge) if sheet else None,
+        requests,
+        arguments,
+        zoom=fields.get("zoom", ()),
+        region=fields.get("region", ""),
     )
     reply: dict[str, object] = {"status": "ok"}
     if note:
         reply["resolution_note"] = note
-    if looked.layers:
-        reply["layers"] = looked.layers
-    reply = pictured(reply, looked)
-    if looked.sheets:
-        reply["tiled"] = reply["pictures"]
-        reply["pictures"] = looked.sheets
-    return reply
+    return pictured(reply, looked)

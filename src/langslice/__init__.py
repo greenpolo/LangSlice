@@ -22,13 +22,12 @@ Where everything is:
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
   tools, grouped, each a method with the agent tool's
   name and arguments (``help(job.look)``). The handle's own methods:
-  ``add_layer`` (marks of your own on the pictures), ``close``,
-  ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign, DMC-BrainMap, the
+  ``close``, ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign, DMC-BrainMap, the
   maps, ``registration.json``).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
   open a job, or make one from a folder of sections.
 - the types these give back (``langslice.Section``, ``langslice.Registration``,
-  ``langslice.Layer`` ...), the helpers a script takes from the library
+  ``langslice.Picture`` ...), the helpers a script takes from the library
   (``langslice.region_mask``, ``langslice.damage_mask``, ``langslice.gpu_turn``,
   ``langslice.map_folds``, ``langslice.retried_on_oom`` ...) and the refusal a call raises
   (``langslice.RefusedError``).
@@ -98,7 +97,6 @@ LIBRARY: dict[str, str] = {
     "ElastixBSplineRegistration": "langslice.engines",
     "FireantsSyNRegistration": "langslice.engines",
     "Image": "langslice.core.geometry.image",
-    "Layer": "langslice.core.pictures.section_layers",
     "Picture": "langslice.job.picture",
     "Registration": "langslice.job.registration",
     "RefusedError": "langslice.core.refusal",

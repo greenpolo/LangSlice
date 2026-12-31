@@ -114,7 +114,7 @@ fresh eyes**), `langslice project FOLDER launch` prints `result.review`: the
 reviewers' `model`, `effort` and `role` (`review`), the most `rounds` a brain
 gets, and `critique`, each brain's prompt for a reviewer that did not register
 it. That reviewer opens the brain with `start_job`, looks with `show_stack`,
-`look`, `zoom` and `status`, changes nothing, and answers with the problems,
+`look` and `status`, changes nothing, and answers with the problems,
 worst first. After the brain's agent fixes the worst one, a second reviewer
 judges each changed section from a blind pair, and only what the fix wins
 stays:

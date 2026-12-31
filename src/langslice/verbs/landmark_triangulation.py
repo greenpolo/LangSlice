@@ -33,11 +33,6 @@ def landmark_triangulation(
     if not view:
         return result
     shown = show_result(
-        run.job,
-        run.workspace,
-        "landmark_triangulation",
-        "overlay",
-        [applied.section],
-        resolution=edge,
+        run.job, run.workspace, "landmark_triangulation", [applied.section], resolution=edge
     )
     return pictured(result, shown)

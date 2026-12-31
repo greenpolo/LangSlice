@@ -13,8 +13,8 @@ from PIL import Image, ImageDraw
 from langslice.core.geometry.landmarks import landmark_warp, section_pairs, stale
 from langslice.core.jsonable import JsonObject
 from langslice.core.pictures.frame import Frame, frames_of
-from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
+from langslice.core.pictures.requests import AtlasRequest, SectionRequest
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.stack.landmarks import Pair
 from langslice.core.stack.section import SectionRecord
@@ -203,31 +203,31 @@ def pair_picture(
     """One crop per endpoint, retaining at least half the full anatomical extent."""
     from langslice.core.pictures import look
 
-    roles: tuple[Role, Role] = ("atlas", "section")
-    pictures = []
-    for role in roles:
-        request = Look(
-            mode=role,
-            sections=(record.id,),
-            images=("preprocessed",) if role == "section" else (),
-            atlas_layers=("template", "borders") if role == "atlas" else ("template",),
-            long_edge=picture_edge(),
-        )
-        whole = look.look(ws, state, request, store=store)[0]
+    edge = picture_edge()
+    requests: tuple[tuple[Role, AtlasRequest | SectionRequest], ...] = (
+        (
+            "atlas",
+            AtlasRequest(
+                position_mm=record.position_mm,
+                section=record.id,
+                atlas_layers=("template", "borders"),
+                long_edge=edge,
+            ),
+        ),
+        ("section", SectionRequest(section=record.id, images=("preprocessed",), long_edge=edge)),
+    )
+    pictures: list[Picture] = []
+    for role, request in requests:
+        whole = look.look(ws, state, request, store=store)
         point = _endpoint(frames_of(whole.recipe)[0], role, pair)
         width, height = (whole.recipe or {})["shown"]
         centre = point / np.array([width, height])
         lower = np.clip(centre - 0.3, 0, 0.4)
         upper = lower + 0.6
-        pictures.append(
-            look.look(
-                ws,
-                state,
-                Look.from_args({**request.args(), "zoom": [*lower, *upper]}),
-                store=store,
-            )[0]
-        )
-    for role, picture in zip(roles, pictures, strict=True):
+        window = (float(lower[0]), float(lower[1]), float(upper[0]), float(upper[1]))
+        zoomed = request.model_copy(update={"zoom": window})
+        pictures.append(look.look(ws, state, zoomed, store=store))
+    for (role, _request), picture in zip(requests, pictures, strict=True):
         point = _endpoint(frames_of(picture.recipe)[0], role, pair)
         glyph(picture.image, point, f"{pair.id} selected", role)
     left, right = pictures
@@ -248,9 +248,8 @@ def pair_picture(
     recipe = {
         "renderer": "landmark_pair",
         "frames": [frame.to_json() for frame in frames],
-        "registration_context": left.recipe["registration_context"],
+        "registration_context": (left.recipe or {})["registration_context"],
         "shown": list(image.size),
-        "state": left.recipe["state"],
     }
     from langslice.core.pictures.captions import caption
 

@@ -16,7 +16,7 @@ from pydantic import (
 
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.images import ImageRef, LayerRef
+from langslice.core.stack.images import ImageRef
 from langslice.core.stack.landmarks import Landmarks
 from langslice.core.stack.part import Flag, Number, Shape, Whole
 
@@ -102,9 +102,8 @@ class SectionRecord(Shape):
         The deformation it holds, on top of the linear placement it was fitted
         at; any change to position, orientation, cutting angles or affine
         clears it.
-    landmarks, layers, images
-        Its landmark pairs, the layers a script left on it and its made images by
-        name.
+    landmarks, images
+        Its landmark pairs and its made images by name.
     angles
         Its own cutting angles ``(pitch_deg, yaw_deg)``: the atlas plane every
         picture, fit and map of it is drawn at. Equal on every section of a
@@ -125,7 +124,6 @@ class SectionRecord(Shape):
     transform: StoredAffine | None = None
     deformation: DeformationRef | None = None
     landmarks: SectionLandmarks = None
-    layers: list[LayerRef] = Field(default_factory=list[LayerRef])
     images: dict[str, ImageRef] = Field(default_factory=dict[str, ImageRef])
     angles: CuttingAngles = Field(default=FLAT, alias="cutting_angles_deg")
 

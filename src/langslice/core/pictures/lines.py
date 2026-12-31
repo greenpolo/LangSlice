@@ -10,6 +10,7 @@ import math
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from langslice.core.atlas.borders import region_contours
 from langslice.core.atlas.regions import PlaneSides, RegionSet
@@ -243,3 +244,20 @@ def zoom_box(zoom: list[float] | None, size: tuple[int, int]) -> tuple[int, int,
     bx1 = int(np.clip(round(x1 * width), bx0 + 8, width))
     by1 = int(np.clip(round(y1 * height), by0 + 8, height))
     return (bx0, by0, bx1, by1)
+
+
+LABEL_BORDER_RGB = (255.0, 230.0, 60.0)
+LABEL_BORDER_ALPHA = 0.9
+
+
+def with_borders(image: Image.Image, labels: np.ndarray) -> Image.Image:
+    """A copy of *image* with the borders of *labels* (a label image of its size) in yellow: every
+    pixel whose right or lower neighbour holds another label."""
+    held = np.asarray(labels)
+    edge = np.zeros(held.shape, dtype=bool)
+    edge[:, :-1] |= held[:, :-1] != held[:, 1:]
+    edge[:-1, :] |= held[:-1, :] != held[1:, :]
+    pixels = np.asarray(image.convert("RGB"), dtype=np.float32).copy()
+    ink = np.asarray(LABEL_BORDER_RGB, dtype=np.float32)
+    pixels[edge] = pixels[edge] * (1.0 - LABEL_BORDER_ALPHA) + ink * LABEL_BORDER_ALPHA
+    return Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), mode="RGB")

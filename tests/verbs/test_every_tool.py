@@ -45,7 +45,7 @@ def sections_listed(job: Any, reply: dict[str, Any]) -> None:
 def pictures_saved(job: Any, reply: dict[str, Any]) -> None:
     assert reply["pictures"]
     for shown in reply["pictures"]:
-        assert job.pictures.saved(shown["id"]).path.is_file()
+        assert Path(shown["path"]).is_file()
 
 
 def damage_is(regions: tuple[str, ...]) -> Effect:
@@ -95,11 +95,14 @@ def looking() -> list[Call]:
             {"mode": "atlas", "positions_mm": [0.15], "atlas_layers": ["borders"]},
             pictures_saved,
         ),
-        ("look", {"mode": "positioning", "sections": SECTIONS}, pictures_saved),
-        ("look", {"mode": "overlay", "sections": SECTIONS, "sheet": True}, pictures_saved),
-        ("look", {"mode": "overlay", "sections": [FIRST]}, pictures_saved),
-        ("zoom", {"box": [30.0, 30.0, 110.0, 90.0]}, pictures_saved),
-        ("zoom", {"region": "root"}, pictures_saved),
+        ("look", {"mode": "planes", "sections": [FIRST], "positions_mm": [0.1]}, pictures_saved),
+        ("look", {"mode": "overlay", "sections": SECTIONS}, pictures_saved),
+        (
+            "look",
+            {"mode": "overlay", "sections": [FIRST], "zoom": [30.0, 30.0, 110.0, 90.0]},
+            pictures_saved,
+        ),
+        ("look", {"mode": "overlay", "sections": [FIRST], "region": "root"}, pictures_saved),
         (
             "mark_damage",
             {"section": FIRST, "regions": ["root"], "note": "tear"},
@@ -118,7 +121,7 @@ def files_written(job: Any, reply: dict[str, Any]) -> None:
 
 def overlay_without_warp(job: Any, reply: dict[str, Any]) -> None:
     assert "deformation drawn" not in reply["pictures"][0]["caption"]
-    assert job.pictures.saved(reply["pictures"][0]["id"]).path.is_file()
+    assert Path(reply["pictures"][0]["path"]).is_file()
 
 
 def no_comments(job: Any, reply: dict[str, Any]) -> None:

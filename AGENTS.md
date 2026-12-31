@@ -65,8 +65,7 @@ connector skills' generator.
   There is no text macro language and no `tool:option` switch.
 - A script (`langslice.open_job`) reads the job through `job.atlas`,
   `job.sections` and `job.section(name)`, makes changes as `Registration`s
-  (from a section) and writes job state only through `job.write` and
-  `job.add_layer`.
+  (from a section) and writes job state only through `job.write`.
 - A write sets the state's fields and saves the files of what it changed
   (`stack.json` and one `sections/<name>/section.json` per section,
   `job/stack_files.py`) once, as the outermost `Job.writing` block ends; there

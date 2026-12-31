@@ -36,7 +36,6 @@ from langslice.verbs.review_comments import review_comments
 from langslice.verbs.set_landmarks import set_landmarks
 from langslice.verbs.status import status
 from langslice.verbs.submit import submit
-from langslice.verbs.zoom import zoom
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +90,6 @@ TOOLS: dict[str, Tool] = {
     tool.name: tool
     for tool in (
         Tool(look),
-        Tool(zoom),
         Tool(status),
         Tool(review_comments),
         Tool(mark_damage, writes=True),
@@ -103,7 +101,7 @@ TOOLS: dict[str, Tool] = {
 }
 
 
-SERVED = ("look", "zoom", "status")
+SERVED = ("look", "status")
 """The tools the MCP door serves besides its own ``start_job`` and ``show_stack``: the reading
 tools. Every write is a script's."""
 

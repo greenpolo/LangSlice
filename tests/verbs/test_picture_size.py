@@ -17,7 +17,7 @@ from langslice.verbs.tools import PICTURE_SIZE, TOOLS
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 FIRST = next(iter(POSITIONS))
-ALWAYS_DRAW = {"look", "zoom", "mark_damage", "landmark_triangulation"}
+ALWAYS_DRAW = {"look", "mark_damage", "landmark_triangulation"}
 ASKED = 300
 
 
@@ -60,8 +60,9 @@ def test_tools_whose_bodies_never_name_the_size_draw_at_it(images: Path) -> None
         default = widths(job.look(mode="overlay", sections=[FIRST]))
         asked = widths(job.look(mode="overlay", sections=[FIRST], resolution=ASKED))
         marked = widths(job.mark_damage(section=FIRST, regions=["root"], resolution=ASKED))
-        picture = job.look(mode="overlay", sections=[FIRST])["pictures"][0]["id"]
-        zoomed = widths(job.zoom(box=[10, 10, 120, 120], picture=picture, resolution=ASKED))
+        zoomed = widths(
+            job.look(mode="overlay", sections=[FIRST], zoom=[10, 10, 120, 120], resolution=ASKED)
+        )
     assert asked == {ASKED}
     assert all(2 * ASKED <= width <= 2 * ASKED + ASKED // 10 for width in marked), marked
     assert zoomed == {ASKED}

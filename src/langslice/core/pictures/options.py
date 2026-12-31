@@ -1,9 +1,12 @@
-"""The one picture request, :class:`Look`."""
+"""How a picture draws the section and the atlas, :class:`Look`, as the canvas takes it.
+
+A ``look`` picture's request (:mod:`langslice.core.pictures.requests`) gives its own.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
-from typing import Any
+from dataclasses import dataclass
+from typing import Literal
 
 from langslice.core.atlas.images import atlas_images
 from langslice.core.atlas.ontology import OVERLAY_DEPTH
@@ -31,15 +34,7 @@ ATLAS_LAYER_DEFAULTS: dict[str, tuple[str, ...]] = {
     "section": (),
     "atlas": ("template",),
     "overlay": ("borders",),
-    "positioning": ("template",),
 }
-SPARSE_FIELDS = (
-    "region_only",
-    "layers",
-    "cutting_angles",
-    "border_color",
-    "border_thickness",
-)
 
 
 def zoom_fractions(
@@ -64,55 +59,24 @@ def zoom_fractions(
     )
 
 
-def _listed(value: Any) -> Any:
-    """Tuples (nested) as lists, for JSON."""
-    return [_listed(item) for item in value] if isinstance(value, tuple) else value
-
-
-def _tupled(value: Any) -> Any:
-    """Lists (nested) as tuples, as a request holds them."""
-    return tuple(_tupled(item) for item in value) if isinstance(value, list) else value
-
-
 @dataclass(frozen=True)
 class Look:
-    """One picture request."""
+    """How a picture draws: the section's *images*, the *atlas_layers* (None: *mode*'s own) and
+    their opacity, the deformation (*warp* ``none``: the linear placement alone), the
+    *highlight* regions (with *region_only*, alone), the lines' depth, colour and thickness."""
 
-    mode: str
+    mode: Literal["section", "atlas", "overlay"]
     sections: tuple[str, ...] = ()
-    positions_mm: tuple[float, ...] = ()
     images: tuple[str, ...] = ()
     atlas_layers: tuple[str, ...] | None = None
     atlas_opacity: float | None = None
     warp: str = "applied"
     long_edge: int | None = None
-    zoom: tuple[float, ...] = ()
-    part: int | None = None
     highlight: tuple[str, ...] = ()
     region_only: bool = False
-    layers: tuple[str, ...] = ()
     depth: int = OVERLAY_DEPTH
-    cutting_angles: tuple[float, float] | None = None
     border_color: str = AUTO_BORDER_COLOR
     border_thickness: float = DEFAULT_BORDER_THICKNESS
-
-    def args(self) -> dict[str, Any]:
-        """The request as a recipe's ``args`` (JSON); :data:`SPARSE_FIELDS` only if not default."""
-        return {
-            name.name: _listed(getattr(self, name.name))
-            for name in fields(self)
-            if name.name not in SPARSE_FIELDS or getattr(self, name.name) != name.default
-        }
-
-    @classmethod
-    def from_args(cls, args: dict[str, Any]) -> Look:
-        """The request a recipe's ``args`` hold."""
-        unknown = sorted(set(args) - set(cls.__dataclass_fields__))
-        if unknown:
-            raise RefusedError(
-                f"Unknown picture recipe key(s) {unknown} (views.jsonl)",
-            )
-        return cls(**{name: _tupled(value) for name, value in args.items()})
 
     def edge(self, ws: Workspace) -> int:
         """The long edge the pictures are drawn at."""

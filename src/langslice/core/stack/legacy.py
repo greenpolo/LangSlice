@@ -46,7 +46,6 @@ SECTION_KEYS = (
     "transform",
     "deformation",
     "landmarks",
-    "layers",
     "images",
     ANGLES_KEY,
 )
@@ -65,7 +64,6 @@ STEP_FACTS = ("method", "start", "note", "trace", "settings", "include", "exclud
 STEP_NAMES = {"fit_section": "section_image", "fit_atlas": "atlas_image"}
 ENDPOINT_KEYS = ("canonical_xy", "picture", "pixel_xy", "registration_context", "geometry")
 PAIR_KEYS = ("id", "atlas", "atlas_native_xy", "section", "section_fraction_xy", "plane")
-LAYER_KEYS = ("id", "name", "kind", "frame", "file", "tool", "call", "created")
 OLD_STORE = "warp.ome.zarr"
 OLD_FIELDS = {
     "field": "coordinateTransformations/field/s0",
@@ -126,7 +124,6 @@ def section_row(data: Mapping[str, Any], job_folder: Path | None) -> Row:
         }
     else:
         row.pop("landmarks", None)
-    row["layers"] = [_kept(_object(layer), LAYER_KEYS) for layer in row.get("layers") or []]
     row["images"] = {
         name: {**_object(entry), "source": _image_source(_object(_object(entry).get("source")))}
         for name, entry in _object(row.get("images")).items()

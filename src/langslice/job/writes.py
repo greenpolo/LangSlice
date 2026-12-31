@@ -1,5 +1,5 @@
-"""A script's writes (``job.write``, ``job.add_layer``): registrations, the
-stack's cutting angles and layers, through the operations the native tools use.
+"""A script's writes (``job.write``): registrations and the stack's cutting angles,
+through the operations the native tools use.
 A registration whose section changed since its digest is refused.
 """
 
@@ -13,15 +13,12 @@ from typing import TYPE_CHECKING, Any, Self, cast
 
 import numpy as np
 
-from langslice.core.pictures.section_layers import Layer
 from langslice.core.refusal import FAILED_STATUSES, RefusedError
 from langslice.core.stack.deformation import flag_words
-from langslice.core.stack.images import LayerRef
 from langslice.core.stack.part import Written
 from langslice.core.stack.stack import unknown_sections
-from langslice.job.caller import SCRIPT_CALLER
 from langslice.job.registration import Registration, Registrations, built_warps, is_stale
-from langslice.job.section import Reach, unorient_raster
+from langslice.job.section import Reach
 from langslice.job.stale import stale_refusal
 
 WRITE_REPR_REFUSALS = 3
@@ -86,7 +83,7 @@ class WriteResult:
 
 
 class Writes:
-    """Write registrations and layers, each one write."""
+    """Write registrations, each one write."""
 
     def __init__(self, reach: Reach) -> None:
         self._reach = reach
@@ -334,44 +331,6 @@ class Writes:
         if cleared:
             reply.details["deformation_cleared"] = cleared
         return reply
-
-    def add_layer(self, section: object, layer: Layer) -> LayerRef:
-        """Leave *layer* on the section so ``look`` can draw it (``layers=``) and ``status``
-        lists it. The layer's file goes under the job's ``layers/`` folder; the reference
-        joins the section's state, and putting an earlier registration back leaves it. A
-        layer of the same name replaces the earlier one.
-        """
-        outer = self._call.depth == 0
-        self._call.begin()
-        try:
-            ref = self._add_layer(section, layer)
-        finally:
-            if outer:
-                self._call.settle()
-        held = self._records.get(section)
-        self._script_event(property=["layer"], sections=[held.id], notes={}, layer=ref.name)
-        return ref
-
-    def _add_layer(self, section: object, layer: Layer) -> LayerRef:
-        from langslice.job.layer_store import register_layer
-
-        layer.check()
-        held = self._records.get(section)
-        job = self._run.job
-        if layer.frame == "oriented":
-            layer = replace(
-                layer,
-                frame="section_px",
-                raster=unorient_raster(np.asarray(layer.raster), held.rotation_deg, held.flip),
-            )
-        with self.writing():
-            record = self._run.state.by_id(held.id)
-            assert record is not None
-            ref = register_layer(
-                job.layout, record, SCRIPT_CALLER, self._call.id, layer, persist=job.persist
-            )
-            job.commit()
-        return next(held_ref for held_ref in record.layers if held_ref.id == ref["id"])
 
 
 def _refused_row(section_id: str, refusal: RefusedError) -> Written:

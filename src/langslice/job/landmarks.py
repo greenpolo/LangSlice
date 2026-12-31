@@ -14,7 +14,6 @@ from langslice.core.atlas.ontology import structure_table
 from langslice.core.geometry import landmarks as geometry
 from langslice.core.jsonable import JsonObject
 from langslice.core.pictures.frame import Frame, frames_of
-from langslice.core.pictures.grid import source_frame
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.core.stack.stack import named_section
@@ -45,14 +44,11 @@ def _span(low: float, high: float) -> str:
     return f"{int(np.floor(low))}-{int(np.ceil(high)) - 1}"
 
 
-def _content(seq: int, frames: Sequence[Frame], frame: Any = None) -> str:
+def _content(seq: int, frames: Sequence[Frame]) -> str:
     """Where picture *seq*'s image content lies, from its frames' bounds."""
     boxes = []
     for held in frames:
         x0, y0, x1, y1 = held.bounds
-        if frame is not None:
-            x0, y0 = frame.to_source([x0 - 0.5, y0 - 0.5]) + 0.5
-            x1, y1 = frame.to_source([x1 - 0.5, y1 - 0.5]) + 0.5
         text = f"x {_span(x0, x1)}, y {_span(y0, y1)}"
         if text not in boxes:
             boxes.append(text)
@@ -188,12 +184,9 @@ def _endpoint(
                 if (newest := job.views.latest(exclude_tool=None))
                 else ""
             )
-            + ". Use the picture number a look or zoom reply gave.",
+            + ". Use the picture number a look reply gave.",
         )
     recipe = picture.recipe or {}
-    frame = source_frame(recipe)
-    if frame is not None and np.isfinite([x, y]).all():
-        x, y = (float(v) for v in frame.to_picture([x, y]))
     every = frames_of(recipe)
     panels = [held for held in every if held.shown(role) == record.id]
     if not panels:
@@ -219,8 +212,7 @@ def _endpoint(
             picture=seq,
             message=(
                 f"{here}: the point {where} is outside the image content (in a caption/gutter, "
-                f"or off the picture); {_content(seq, panels, frame)}. Choose a point inside it "
-                "(on a zoom, the numbers its grid prints)."
+                f"or off the picture); {_content(seq, panels)}. Choose a point inside it."
             ),
         )
     panel = eligible[0]
@@ -357,10 +349,6 @@ def _refuse_outside(
         if target.any():
             row, col = int(nearest[0][r, c]), int(nearest[1][r, c])
             px, py = Frame.from_json(endpoint.geometry).from_native([float(col), float(row)])
-            picture = job.views.lookup(seq)
-            frame = source_frame((picture.recipe or {}) if picture is not None else None)
-            if frame is not None:
-                px, py = (float(v) for v in frame.to_source([px, py]))
             sentence += f"; the nearest point inside it is ({px:.0f}, {py:.0f}) in picture {seq}"
         sentences.append(sentence + ".")
     raise RefusedError(
