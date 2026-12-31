@@ -65,7 +65,7 @@ def script(text: str, folder: str) -> str:
         cwd=repo,
         check=False,
         timeout=300,
-        env={**os.environ, "PYTHONPATH": repo},
+        env={**os.environ, "PYTHONPATH": os.pathsep.join([str(Path(repo, "src")), repo])},
     )
     assert done.returncode == 0, done.stderr[-2000:]
     return done.stdout.strip()
