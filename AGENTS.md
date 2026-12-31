@@ -83,8 +83,12 @@ installation.
   when it is added (`job/converting.py`), and everything after reads that file.
 - Pictures are drawn from layers (`core/pictures/canvas.py` `PlacementLayers`,
   `placement_layers`) and every picture's pixels are placed through one
-  `Frame` (`core/pictures/frame.py`); `core/sections/tissue.py` is the one tissue
-  mask. The core returns a picture, never encodes one; the doors package it.
+  `Frame` (`core/pictures/frame.py`). The core returns a picture, never encodes
+  one; the doors package it.
+- LangSlice makes no tissue mask: a fit, search or start compares a mask only
+  where the caller passes one (`SectionMask`, or any bool or 0..1 array on the
+  section's fixed image grid), and only a method that needs one itself (the
+  EM weights of LDDMM) builds its own.
 - Judge image output by looking at it: open the raw output, describe what is
   anatomically right and wrong, and report a disagreement between the picture
   and a metric as a finding. Metrics are secondary diagnostics.

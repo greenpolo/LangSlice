@@ -121,7 +121,7 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
         Section: (
             "native_xy",
             "raster",
-            "tissue_mask",
+            "image",
             "fixed_size",
             "spacing_um",
             "to_atlas_um",

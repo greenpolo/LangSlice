@@ -154,8 +154,9 @@ def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
         fit_affine(job, list(POSITIONS))
         section = job.section("s1.png")
         width, height = section.fixed_size
-        pieces = SectionMask.pieces(section, min_area_mm2=0.05)
-        whole = SectionMask.tissue(section)
+        grey = section.image("preprocessed").array
+        whole = SectionMask.from_array(section, grey < 200.0)
+        pieces = SectionMask.pieces(section, whole, min_area_mm2=0.05)
         assert len(pieces) == 1 and pieces[0].section_id == section.id
         assert np.array_equal(pieces[0].weights > 0.5, whole.weights > 0.5)
         regions = job.atlas.regions(["CTX", "STR"])

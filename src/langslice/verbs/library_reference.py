@@ -46,7 +46,6 @@ SECTION = (
     "region_at",
     "transform_points",
     "coverage",
-    "tissue_mask",
     "fixed_space",
     "overlay",
     "initial_transform",
@@ -99,7 +98,7 @@ REGISTRATION = (
 )
 REGISTRATIONS = ("save", "load")
 SECTION_MASK = (
-    "tissue",
+    "from_array",
     "pieces",
     "from_regions",
     "from_polygon",
@@ -263,19 +262,25 @@ job.write(registrations, angles=model.angles)
 PIECE_EXAMPLE = """## Worked example: a piece of tissue fitted on its own
 
 A cerebellum cut free of the rest of a section, fitted to the atlas
-cerebellum alone and joined back to the body's warp. The section, the split
-width and the regions are this example's: `job.atlas.tree` gives this atlas's
+cerebellum alone and joined back to the body's warp. The section, the tissue
+threshold (tissue bright; `<` on a white slide), the split width and the
+regions are this example's: `job.atlas.tree` gives this atlas's
 acronyms. Look at the picture before writing it with `job.write([joined])`:
 the blended ground between pieces can fold, so compare its overlay with one
 whole-section warp's.
 
 ```python
+from scipy import ndimage
+from skimage import filters
+
 import langslice
 from langslice import AtlasMask, SectionMask
 
 job = langslice.open_job(r"{folder}")
 section = job.section("s017")
-body, loose = SectionMask.pieces(section, split_um=150)[:2]
+grey = section.image("preprocessed").array
+tissue = ndimage.binary_fill_holes(grey > filters.threshold_otsu(grey))
+body, loose = SectionMask.pieces(section, tissue, split_um=150)[:2]
 regions = job.atlas.regions(["CB"])
 start = section.initial_transform(regions, tissue=loose)
 prepared = (langslice.StainPreprocessing(),)
@@ -347,7 +352,9 @@ def library_text(folder: str) -> str:
         ),
         *group(
             "langslice.SectionMask (on the fixed image grid; reads as a bool array, "
-            "and a bool array does wherever a mask does)",
+            "and a bool or 0..1 array does wherever a mask does; LangSlice makes no "
+            "tissue mask: make one from `section.image(name).array` with numpy, scipy "
+            "or scikit-image)",
             SectionMask,
             SECTION_MASK,
         ),

@@ -119,7 +119,7 @@ displacement field from SimpleITK, an outside engine's answer) goes into the
 job from the job's own things. It reads through `job.atlas` (`planes`,
 `regions`, `find`, `partition`, `volume`), `job.sections`
 and `job.section(name)` (a section's facts, `fixed_size`, `spacing_um`,
-`frame`, `raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
+`frame`, `raster`, `image`, `plane`, `to_atlas_um`, ...); its result is
 a `Registration` the section makes (`placed_at`, `transform_from`,
 `deformation_from`, `fit`), which `registration.picture()` draws and
 `job.write([registration, ...])` writes; `job.pictures` tiles and saves pictures
@@ -486,15 +486,17 @@ writes nothing. Wherever a fit takes a mask it also takes a plain array on
 the same grid, so a mask made with scikit-image or scipy goes straight in.
 
 - `SectionMask` holds `weights`, float on the section's fixed image grid (`inside` is
-  the bool, `fraction` its share). Build one with `SectionMask.empty(section)`,
-  `full(section)`, `tissue(section, **cut)` (LangSlice's tissue cut, any of
-  `section.tissue_mask`'s arguments and settings),
+  the bool, `fraction` its share). LangSlice makes no tissue mask: make one
+  from the section's pixels (`section.image(name).array`, or
+  `section.raster(...)` at any size) with numpy, scipy or scikit-image, and
+  pass the array, or `SectionMask.from_array(section, array)`. Build one with
+  `SectionMask.empty(section)`, `full(section)`,
   `unobserved(section, edge_um=100)` (the band along the image's border, a
   crop or cut edge that says nothing about where the brain ends),
-  `seen_background(section, edge_um=100, tissue=None)` (off the tissue and off
+  `seen_background(section, tissue, edge_um=100)` (off your `tissue` and off
   that band: with the two before it, tissue, seen background and unobserved),
-  `pieces(section, min_area_mm2=0.5, split_um=0, tissue=None)` (the
-  tissue's separate pieces, largest first; `split_um` above 0 also splits
+  `pieces(section, tissue, min_area_mm2=0.5, split_um=0)` (your `tissue`'s
+  separate pieces, largest first; `split_um` above 0 also splits
   pieces joined by a bridge narrower than twice it: the tissue eroded by a
   disc of that radius, the cores left of at least `min_area_mm2` the pieces,
   every tissue pixel given to the nearest; to split along a line of your
@@ -523,24 +525,6 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
   painted until they match; `job.pictures.show` saves it.
 - `langslice.register(section, method, fixed_mask=..., moving_mask=...)` and
   `langslice.engines.spomialign(section, mask=...)` fit with them.
-
-### The tissue cut
-
-`section.tissue_mask(image="preprocessed", images=None, signal=None,
-grid="fixed", soft=False, threshold=0.5, **settings)` is LangSlice's tissue cut
-(`langslice.core.sections.tissue`) with any of its settings changed by name:
-`brightfield` (True or False skips the slide test), `debris` (False keeps
-every large piece), `fill_holes` (False keeps ventricles and tears out of the
-tissue), and every threshold of `SlideTest`, `Segmentation`, `DebrisRules`,
-`ScanEdgeRules` and `GlareFilter` (`floor_factor`, `grain_fraction`,
-`piece_fraction`, `part_fraction` ...; `RULES.settings()` lists each with its
-default). `images` cuts several raw channels drawn together; `signal` cuts a
-signal of your own (`(H, W)`, 0 to 255, tissue high: a cell density, a local
-contrast, a channel sum). No setting fits every stain: where the cut misses,
-change a setting, cut a signal of your own, or make the mask yourself and
-pass it on. No fit, search or start runs the cut on its own: a mask counts
-only where a script passes one (the window cuts its pictures' ground with it,
-for display).
 
 ### Engines over many sections and planes
 
@@ -605,7 +589,7 @@ opens no GPU of its own to count them.
 `langslice.map_folds(xy, mask=None)` measures a pixel map of your
 own (`fold_fraction`, where it turns over, as a deformation's record counts
 it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
-`raster`, `tissue_mask`, `native_xy`, `adjusted` and `placed_at` take numpy
+`raster`, `native_xy`, `adjusted` and `placed_at` take numpy
 numbers as plain ones, and `gpu_turn` takes a `torch.device`.
 `langslice.engines.spomialign(sections, fit="transform", rigid=False,
 mask=None, smoothness_um=150, matches=5000, max_match_shift_um=None,
@@ -1053,16 +1037,15 @@ transform maps fixed points to moving points (ITK's convention):
    working grid (the atlas read through the initial transform; a held warp, as
    `initial_transform="current"` gives, is read exactly, the method starts from its
    least-squares affine and `register` puts the rest of the warp back on the result);
-   `FootprintMasks(margin_um=200, damage_margin_um=100)` makes the masks from
-   the atlas footprint on that one grid (widened by `margin_um`; a given
-   section mask narrows the fixed one; a given atlas mask's left-out pixels,
-   widened by `damage_margin_um`, stay out of the moving one);
+   `FootprintMasks(margin_um=200)` makes the atlas footprint on that one grid,
+   widened by `margin_um`, the fixed and the moving mask where none was given
+   (a mask you give is kept as it is);
    `WindowFixedIntensity(percentiles=(1, 99))` stretches each section channel
    to 0 to 1 between those percentiles inside the fixed mask;
    `EdgeChannel(sigma_um=30, weight=1)` adds a gradient-magnitude channel
    after the first on both sides, at its own weight and the first channel's
    metric. `StainPreprocessing(spacing_um=20, margin_um=200,
-   damage_margin_um=100, edges=True, edge_sigma_um=30, edge_weight=1)` is
+   edges=True, edge_sigma_um=30, edge_weight=1)` is
    LangSlice's stain preparation, those six in that order
    (`StainPreprocessing().steps`); `.scaled(brain_scale)` sizes its distances
    to another brain. STalign's preparation, `StalignPreprocessing()`, is
@@ -1293,10 +1276,7 @@ preprocessed rasters at any physical scale or pixel size:
 `job.section(id).raster(image=None, um_per_px=, long_edge=, level=, raw=False,
 oriented=True)`, returning an `Image`: its RGB pixels and the affine placing
 them in the section's millimetres (the fixed image grid's pixel `i` at `i * spacing_mm`),
-which `transform_points` carries to every other coordinate space. Brightfield and
-darkfield tissue segmentation, every setting open: `job.section(id).tissue_mask(image="preprocessed",
-grid="fixed" | "working" | raster, soft=False, threshold=0.5, **settings)` (The
-tissue cut above). Fixed image grid
+which `transform_points` carries to every other coordinate space. Fixed image grid
 dimensions and scale: `section.fixed_size`, `section.spacing_um`,
 `section.spacing_mm`. A registration made
 elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`.

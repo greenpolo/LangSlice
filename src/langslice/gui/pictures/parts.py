@@ -17,8 +17,7 @@ from scipy.ndimage import binary_erosion
 from langslice.core.pictures.look import overlay_layers
 from langslice.core.pictures.options import Look
 from langslice.core.sections.damage import marked_area
-from langslice.core.sections.tissue import SLIDE
-from langslice.gui.pictures.drawing import PAGE, STAGE, BorderInk, Rgb, raw_channels
+from langslice.gui.pictures.drawing import PAGE, SLIDE, STAGE, BorderInk, Rgb, raw_channels
 
 if TYPE_CHECKING:
     import numpy.typing as npt

@@ -231,7 +231,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert job.status()["rows"] == before
 
 
-def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
+def test_raster_frames_fit_frame_maps_and_from_grid() -> None:
     with slab_job(
         positions=POSITIONS, orientation={SECTION: {"rotation_deg": 90, "flip": True}}
     ) as job:
@@ -239,7 +239,6 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         assert job.write([turned]).ok
         section = job.section(SECTION)
         frame = section
-        fit_w, fit_h = section.fixed_size
         assert section.spacing_um == pytest.approx(section.spacing_mm * 1000.0)
         assert section.spacing_um > 0.0
         assert section.affine is not None
@@ -276,28 +275,6 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             section.raster(long_edge=40, um_per_px=20.0)
         with refused(RefusalCode.BAD_ARGUMENT):
             section.raster(section.channels[0], images=[section.channels[0]])
-
-        tm_fit = section.tissue_mask()
-        tm_work = section.tissue_mask(grid="working")
-        tm_raster = section.tissue_mask(grid=r_small)
-        tm_soft = section.tissue_mask(soft=True)
-        assert tm_fit.dtype == np.bool_ and tm_fit.shape == (fit_h, fit_w)
-        assert tm_work.dtype == np.bool_ and tm_work.shape == r_raw.array.shape[:2]
-        assert tm_raster.dtype == np.bool_ and tm_raster.shape == r_small.array.shape[:2]
-        assert tm_soft.dtype == np.float32 and tm_soft.shape == (fit_h, fit_w)
-        assert np.array_equal(tm_fit, tm_soft >= 0.5)
-        centre_row, centre_col = fit_h // 2, fit_w // 2
-        assert tm_fit[centre_row, centre_col] and not tm_fit[0, 0] and not tm_fit[-1, -1]
-        assert 0.3 < tm_fit.mean() < 0.9
-        raster_rows, raster_cols = tm_raster.shape
-        assert tm_raster[raster_rows // 2, raster_cols // 2] and not tm_raster[0, 0]
-        assert 0.3 < tm_raster.mean() < 0.9
-        with pytest.raises(RefusedError) as bad_img:
-            section.tissue_mask(image="no_such_image")
-        assert bad_img.value.code == RefusalCode.NOT_FOUND
-        with pytest.raises(RefusedError) as bad_grid:
-            section.tissue_mask(grid="invalid")
-        assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
 
         moved = section.fixed_to_moving.copy()
         moved[0, 2] += 2.5
