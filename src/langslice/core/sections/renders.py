@@ -14,10 +14,7 @@ from PIL import Image, PngImagePlugin
 
 from langslice.core.sections import channels, images
 from langslice.core.sections.images import PREPROCESSED, SectionLook
-from langslice.core.sections.reading import (
-    prepared_size,
-    read_working_image,
-)
+from langslice.core.sections.reading import prepared_size
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
 from langslice.runtime.files import atomic_file
@@ -168,8 +165,11 @@ def _look_image(
         return image
 
     if look.get("file"):
-        image, _factor = read_working_image(ctx.image_path(record.id))
-        return framed(image.convert("RGB"))
+        names = images.raw_names(ctx, record.id)
+        if not images.colour_file(ctx, record.id):
+            return framed(_gray(images.raw_plane(ctx, record.id, names[0])))
+        planes = [Image.fromarray(images.raw_plane(ctx, record.id, name)) for name in names]
+        return framed(Image.merge("RGB", planes))
     if "overlay" in look:
         shown = [
             (str(name), np.asarray(images.raw_plane(ctx, record.id, str(name)), dtype=np.float32))

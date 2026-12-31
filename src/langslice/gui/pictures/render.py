@@ -537,8 +537,6 @@ def _stamp(path: Path) -> tuple[int, int] | None:
 
 def _trim(workspace: Workspace) -> None:
     """Keep the workspace's per-section caches short, oldest out."""
-    for name in _oldest(workspace.source_cache, KEPT_SOURCES):
-        del workspace.source_cache[name]
     for name in _oldest(workspace.channel_cache, KEPT_SOURCES):
         del workspace.channel_cache[name]
     for plane in _oldest(workspace.image_cache, KEPT_PLANES):

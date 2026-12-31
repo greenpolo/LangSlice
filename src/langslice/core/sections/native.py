@@ -6,7 +6,6 @@ import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import cv2
 import numpy as np
@@ -26,7 +25,10 @@ from langslice.core.sections.images import (
 )
 from langslice.core.sections.reading import (
     IntensityRange,
+    TiffSeries,
+    file_size,
     read_pages,
+    section_file,
 )
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
@@ -117,70 +119,42 @@ def _stride(pixels: int, step: int) -> int:
     return stride
 
 
-def _paged(handle: Any) -> bool | None:
-    """How :func:`read_region` cuts an open TIFF's first series: True for one plane per page,
-    False for one page (grey or colour), None when it cannot cut it and decodes it whole."""
-    if not handle.series:
-        return None
-    series = handle.series[0]
-    axes = series.axes
-    count = len(handle.pages)
-    if axes in ("YX", "YXS"):
-        return False
-    if len(axes) == 3 and axes.endswith("YX") and count > 1 and series.shape[0] == count:
-        return True
-    return None
-
-
 def windowed(path: str | Path) -> bool:
     """Whether :func:`read_region` reads *path* a window at a time (a TIFF whose first series
     it can cut, strips or tiles, at any pyramid level) rather than decoding it whole."""
-    if Path(path).suffix.lower() not in (".tif", ".tiff"):
-        return False
-    import tifffile
-
     try:
-        with tifffile.TiffFile(path) as handle:
-            return _paged(handle) is not None
+        return isinstance(section_file(path), TiffSeries)
     except IMAGE_FAILURES:
         return False
 
 
-def _read_tiff_region(
-    path: str | Path,
-    box: tuple[int, int, int, int],
-    step: int,
-) -> Region | None:
+def _read_tiff_region(path: str | Path, box: tuple[int, int, int, int], step: int) -> Region | None:
     import tifffile
     import zarr
 
+    found = section_file(path)
+    if not isinstance(found, TiffSeries):
+        return None
+    full = found.size
+    chosen, downsample = 0, 1.0
+    for index in range(len(found.shapes)):
+        ratio = full[0] / float(found.level_size(index)[0])
+        if ratio <= step + 1e-6 and ratio >= downsample:
+            chosen, downsample = index, ratio
+    x0, y0, x1, y1 = _clamped(box, full)
+    lx0, ly0 = int(math.floor(x0 / downsample)), int(math.floor(y0 / downsample))
+    lx1, ly1 = int(math.ceil(x1 / downsample)), int(math.ceil(y1 / downsample))
+    rest = max(1, int(step / downsample))
+    many = found.axes == "CYX"
+    stride = _stride((lx1 - lx0) * (ly1 - ly0) * (found.pages if many else 1), rest)
+    rows, cols = slice(ly0, ly1, stride), slice(lx0, lx1, stride)
     with tifffile.TiffFile(path) as handle:
-        many = _paged(handle)
-        if many is None:
-            return None
-        series = handle.series[0]
-        axes = series.axes
-        count = len(handle.pages)
-        levels = list(series.levels)
-        full = (int(series.shape[axes.index("X")]), int(series.shape[axes.index("Y")]))
-        chosen, downsample = 0, 1.0
-        for index, level in enumerate(levels):
-            ratio = full[0] / float(level.shape[axes.index("X")])
-            if ratio <= step + 1e-6 and ratio >= downsample:
-                chosen, downsample = index, ratio
-        x0, y0, x1, y1 = _clamped(box, full)
-        lx0, ly0 = int(math.floor(x0 / downsample)), int(math.floor(y0 / downsample))
-        lx1, ly1 = int(math.ceil(x1 / downsample)), int(math.ceil(y1 / downsample))
-        rest = max(1, int(step / downsample))
-        stride = _stride((lx1 - lx0) * (ly1 - ly0) * (count if many else 1), rest)
-        store = series.aszarr(level=chosen)
+        store = handle.series[0].aszarr(level=chosen)
         try:
-            array: Any = zarr.open(store, mode="r")
-            rows, cols = slice(ly0, ly1, stride), slice(lx0, lx1, stride)
+            array = zarr.open_array(store, mode="r")
             if many:
-                data = np.asarray(array[:, rows, cols])
-                pages = [np.asarray(plane) for plane in data]
-            elif axes == "YXS":
+                pages = [np.asarray(plane) for plane in np.asarray(array[:, rows, cols])]
+            elif found.axes == "YXS":
                 pages = [np.asarray(array[rows, cols, :])]
             else:
                 pages = [np.asarray(array[rows, cols])]
@@ -438,22 +412,6 @@ def framed_window(
     return image, found.enlarged
 
 
-def file_size(path: str) -> tuple[int, int]:
-    """The image file's full-resolution ``(width, height)``, from its header."""
-    if Path(path).suffix.lower() in (".tif", ".tiff"):
-        import tifffile
-
-        with tifffile.TiffFile(path) as handle:
-            if handle.series:
-                series = handle.series[0]
-                return (
-                    int(series.shape[series.axes.index("X")]),
-                    int(series.shape[series.axes.index("Y")]),
-                )
-    with Image.open(path) as handle:
-        return int(handle.size[0]), int(handle.size[1])
-
-
 def _spacing(px: np.ndarray, py: np.ndarray, inside: np.ndarray) -> float:
     """File pixels between neighbouring picture pixels (the median, along both picture axes)."""
     steps: list[np.ndarray] = []
@@ -472,7 +430,6 @@ __all__ = [
     "NativePixels",
     "Region",
     "channel_look",
-    "file_size",
     "framed_window",
     "read_region",
     "section_pixels",

@@ -54,12 +54,12 @@ needs the working copy's size, or the file pixels one of its pixels spans, asks
 `Workspace.working_size`, which reads them from the image file's header and
 decodes nothing.
 
-A workspace keeps in memory the working copies it read last and the channel
-planes it read last (`source_cache`, `channel_cache`), each within a sixteenth
-of this process's share of the machine's memory (`KeptImages`; the share is the
+A workspace keeps in memory the channel planes it read last
+(`channel_cache`), within a sixteenth of this process's share of the machine's
+memory (`KeptImages`; the share is the
 memory divided among the LangSlice processes that keep caches, 16 GB when the
 system does not say how much it has). The one read last is always kept, and a
-section dropped is read from its file again. The window keeps eight of each.
+section dropped is read from its file again. The window keeps eight.
 
 `verbs/tools.py` lists the tools (`TOOLS`), what each writes, the ones MCP
 serves (`SERVED`: the three that read) and the one wrapper every call goes

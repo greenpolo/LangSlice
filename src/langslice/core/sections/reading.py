@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Literal
 
 import numpy as np
 from PIL import Image
@@ -124,6 +125,110 @@ def _stretched(values: np.ndarray) -> np.ndarray:
 WORKING_MIN_EDGE = 1536
 WORKING_MAX_EDGE = 3072
 
+TiffAxes = Literal["YX", "YXS", "CYX"]
+
+
+@dataclass(frozen=True)
+class TiffSeries:
+    """The first series of a TIFF that is read a pyramid level or a window at a time.
+
+    *axes* ``YX`` or ``YXS`` is one grey or colour image; ``CYX`` is one plane per page (any
+    three axes ending in ``YX``, as many planes as pages). *shapes* are its pyramid levels'
+    shapes, the full resolution first; *pages* the file's page count.
+    """
+
+    axes: TiffAxes
+    dtype: np.dtype
+    shapes: tuple[tuple[int, ...], ...]
+    pages: int
+
+    def level_size(self, level: int) -> tuple[int, int]:
+        """``(width, height)`` of pyramid level *level*."""
+        shape = self.shapes[level]
+        return (shape[2], shape[1]) if self.axes == "CYX" else (shape[1], shape[0])
+
+    @property
+    def size(self) -> tuple[int, int]:
+        """The full resolution ``(width, height)``."""
+        return self.level_size(0)
+
+    def working_level(self, min_edge: int) -> int:
+        """The smallest pyramid level whose long side is at least *min_edge* (else the full one)."""
+        chosen = 0
+        for level in range(1, len(self.shapes)):
+            if max(self.level_size(level)) >= min_edge:
+                chosen = level
+        return chosen
+
+    @property
+    def plain(self) -> bool:
+        """Whether its working copy is read from a level: one 8- or 16-bit grey or colour image."""
+        if self.axes == "CYX" or self.dtype not in (np.uint8, np.uint16):
+            return False
+        return self.axes == "YX" or self.shapes[0][-1] in (3, 4)
+
+
+@dataclass(frozen=True)
+class WholeFile:
+    """Any other image file, decoded whole: a PNG, a JPEG, a TIFF whose series is not cut."""
+
+    size: tuple[int, int]
+    pages: int
+
+
+SectionFile = TiffSeries | WholeFile
+
+
+def _tiff_series(path: Path) -> TiffSeries | WholeFile:
+    import tifffile
+
+    with tifffile.TiffFile(path) as handle:
+        pages = len(handle.pages)
+        series = handle.series[0] if handle.series else None
+        if series is not None:
+            axes = series.axes
+            shapes = tuple(tuple(int(n) for n in level.shape) for level in series.levels)
+            if axes in ("YX", "YXS"):
+                return TiffSeries(axes, np.dtype(series.dtype), shapes, pages)
+            if len(axes) == 3 and axes.endswith("YX") and pages > 1 and shapes[0][0] == pages:
+                return TiffSeries("CYX", np.dtype(series.dtype), shapes, pages)
+            size = (int(series.shape[axes.index("X")]), int(series.shape[axes.index("Y")]))
+            return WholeFile(size, max(1, pages))
+    with Image.open(path) as image:
+        return WholeFile((int(image.size[0]), int(image.size[1])), max(1, pages))
+
+
+@functools.lru_cache(maxsize=1024)
+def _described(path: Path, _stamp: tuple[int, int]) -> SectionFile:
+    if path.suffix.lower() in (".tif", ".tiff"):
+        return _tiff_series(path)
+    with Image.open(path) as image:
+        return WholeFile((int(image.size[0]), int(image.size[1])), 1)
+
+
+def section_file(path: str | Path) -> SectionFile:
+    """What *path* holds, from its header (kept while the file's size and time stay)."""
+    held = Path(path)
+    info = held.stat()
+    return _described(held, (info.st_size, info.st_mtime_ns))
+
+
+def file_size(path: str | Path) -> tuple[int, int]:
+    """The image file's full-resolution ``(width, height)``, from its header."""
+    return section_file(path).size
+
+
+def page_count(path: str | Path) -> int:
+    """How many pages :func:`read_pages` would return, without decoding them."""
+    return section_file(path).pages
+
+
+def _level_array(path: str | Path, level: int) -> np.ndarray:
+    import tifffile
+
+    with tifffile.TiffFile(path) as handle:
+        return np.asarray(handle.series[0].levels[level].asarray())
+
 
 def read_working_image(
     path: str | Path,
@@ -132,68 +237,51 @@ def read_working_image(
 ) -> tuple[Image.Image, float]:
     """``(8-bit RGB image, file pixels per image pixel)`` for one section file.
 
-    A scan is read at its smallest pyramid level at least *min_edge* long, a
-    JPEG through PIL's draft decode; what is longer than *max_edge* is downsampled.
+    A plain TIFF (:attr:`TiffSeries.plain`) is read at its smallest pyramid level at least
+    *min_edge* long, a JPEG through PIL's draft decode; what is longer than *max_edge* is
+    downsampled.
     """
-    image: Image.Image | None = None
-    full_width = 0
-    if Path(path).suffix.lower() in (".tif", ".tiff"):
-        image, full_width = _read_tiff_level(path, min_edge)
-    if image is None:
-        with Image.open(path) as handle:
-            full_width = handle.size[0]
-            if handle.format == "JPEG":
-                handle.draft("RGB", (max_edge, max_edge))
-            handle.load()
-            image = _working_rgb(handle, max_edge)
-            if image is handle:
-                image = handle.copy()
-    else:
-        image = _working_rgb(image, max_edge)
+    found = section_file(path)
+    if isinstance(found, TiffSeries) and found.plain:
+        level = _level_array(path, found.working_level(min_edge))
+        image = _working_rgb(_page_picture(level), max_edge)
+        return image, found.size[0] / float(image.width)
+    with Image.open(path) as handle:
+        full_width = handle.size[0]
+        if handle.format == "JPEG":
+            handle.draft("RGB", (max_edge, max_edge))
+        handle.load()
+        image = _working_rgb(handle, max_edge)
+        if image is handle:
+            image = handle.copy()
     return image, full_width / float(image.width)
 
 
-YX_AXES = slice(0, 2)
-PAGED_YX_AXES = slice(-2, None)
+def working_size(
+    path: str | Path,
+    *,
+    min_edge: int = WORKING_MIN_EDGE,
+    max_edge: int = WORKING_MAX_EDGE,
+) -> tuple[tuple[int, int], float] | None:
+    """``((width, height), file pixels per working pixel)`` :func:`read_working_image` would give.
 
-
-def _working_level(levels: list[Any], min_edge: int, yx: slice) -> Any:
-    """The smallest pyramid level whose long side (its *yx* axes) is at least *min_edge*.
-
-    *levels* run from the full image down; the full image when no smaller one is long enough.
+    Read from the header of a TIFF, PNG or JPEG; None for anything else.
     """
-    chosen = levels[0]
-    for level in levels[1:]:
-        if max(level.shape[yx]) >= min_edge:
-            chosen = level
-    return chosen
-
-
-def _plain_level(handle: Any, min_edge: int) -> tuple[Any, int] | None:
-    """``(level, full width)``: the working level of an open TIFF whose first series is one 8- or
-    16-bit grey or colour image (``YX`` or ``YXS``); None for any other TIFF."""
-    if not handle.series:
+    try:
+        found = section_file(path)
+        if isinstance(found, TiffSeries) and found.plain:
+            size = found.level_size(found.working_level(min_edge))
+        else:
+            with Image.open(path) as handle:
+                if handle.format == "JPEG":
+                    handle.draft("RGB", (max_edge, max_edge))
+                size = (int(handle.size[0]), int(handle.size[1]))
+    except IMAGE_FAILURES:
         return None
-    series = handle.series[0]
-    if series.axes not in ("YX", "YXS") or series.dtype not in (np.uint8, np.uint16):
-        return None
-    levels = list(series.levels)
-    chosen = _working_level(levels, min_edge, YX_AXES)
-    if len(chosen.shape) == 3 and chosen.shape[-1] not in (3, 4):
-        return None
-    return chosen, int(levels[0].shape[1])
-
-
-def _paged_level(handle: Any, min_edge: int) -> tuple[Any, int] | None:
-    """``(level, full width)``: the working level of an open TIFF whose first series is a pyramid
-    of planes (``CYX`` or the like); None for any other TIFF."""
-    series = handle.series[0] if handle.series else None
-    if series is None or len(series.axes) != 3 or not series.axes.endswith("YX"):
-        return None
-    levels = list(series.levels)
-    if len(levels) <= 1:
-        return None
-    return _working_level(levels, min_edge, PAGED_YX_AXES), int(levels[0].shape[-1])
+    if max(size) > max_edge:
+        scale = max_edge / float(max(size))
+        size = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
+    return size, found.size[0] / float(size[0])
 
 
 def _working_rgb(image: Image.Image, max_edge: int) -> Image.Image:
@@ -211,19 +299,6 @@ def _within(image: Image.Image, max_edge: int) -> Image.Image:
     return image.resize(size, _RESAMPLE_LANCZOS, reducing_gap=3.0)
 
 
-def _read_tiff_level(path: str | Path, min_edge: int) -> tuple[Image.Image | None, int]:
-    """The smallest plain YX / YXS pyramid level at least *min_edge* long."""
-    import tifffile
-
-    with tifffile.TiffFile(path) as handle:
-        found = _plain_level(handle, min_edge)
-        if found is None:
-            return None, 0
-        chosen, full_width = found
-        array = np.asarray(chosen.asarray())
-    return _page_picture(array), full_width
-
-
 def read_pages(path: str | Path) -> list[np.ndarray]:
     """Every page of an image file: one array per page of a multi-page TIFF, else one."""
     if Path(path).suffix.lower() in (".tif", ".tiff"):
@@ -237,23 +312,6 @@ def read_pages(path: str | Path) -> list[np.ndarray]:
         return [np.asarray(handle)]
 
 
-def page_count(path: str | Path) -> int:
-    """How many pages :func:`read_pages` would return, without decoding them."""
-    if Path(path).suffix.lower() in (".tif", ".tiff"):
-        import tifffile
-
-        with tifffile.TiffFile(path) as handle:
-            count = len(handle.pages)
-        if count:
-            return count
-    return 1
-
-
-def _page_image(page: np.ndarray) -> Image.Image:
-    """One page as 8-bit RGB."""
-    return normalize_image(_page_picture(page))
-
-
 def _page_picture(page: np.ndarray) -> Image.Image:
     """One page as an 8-bit grey, RGB or RGBA image."""
     array = np.asarray(page)
@@ -261,29 +319,17 @@ def _page_picture(page: np.ndarray) -> Image.Image:
         array = array.astype(np.uint8) * 255
     if array.ndim == 3 and array.shape[-1] == 1:
         array = array[..., 0]
-    return Image.fromarray(_page_8bit(array))
-
-
-def _page_8bit(array: np.ndarray) -> np.ndarray:
-    """A grey ``(rows, cols)`` or colour ``(rows, cols, 3 or 4)`` page as 8-bit."""
-    if array.ndim == 3:
-        if array.shape[-1] not in (3, 4):
-            raise ValueError(f"Unsupported page shape {array.shape}")
-    elif array.ndim != 2:
+    if array.ndim not in (2, 3) or (array.ndim == 3 and array.shape[-1] not in (3, 4)):
         raise ValueError(f"Unsupported page shape {array.shape}")
-    return array if array.dtype == np.uint8 else _stretched(array)
+    return Image.fromarray(array if array.dtype == np.uint8 else _stretched(array))
 
 
 def _page_channel(page: np.ndarray) -> np.ndarray:
     """One page as one 8-bit channel (a colour page as its luminance)."""
-    array = np.asarray(page)
-    if array.ndim == 3 and array.shape[-1] in (3, 4):
-        return np.asarray(_page_image(array).convert("L"), dtype=np.uint8)
-    if array.dtype == np.bool_:
-        array = array.astype(np.uint8) * 255
-    if array.ndim == 3 and array.shape[-1] == 1:
-        array = array[..., 0]
-    return _page_8bit(array)
+    picture = _page_picture(page)
+    if picture.mode != "L":
+        picture = normalize_image(picture).convert("L")
+    return np.asarray(picture, dtype=np.uint8)
 
 
 def read_working_pages(
@@ -293,93 +339,26 @@ def read_working_pages(
 ) -> tuple[list[np.ndarray], float]:
     """``(pages, file pixels per page pixel)`` of one section file, working size.
 
-    A single-page file gives :func:`read_working_image`'s RGB array. A
-    multi-page file gives one 8-bit 2D array per page, read from a pyramidal
-    series' smallest level at least *min_edge* long, else decoded page by page
-    and downsampled to *max_edge*.
+    A single-page file gives :func:`read_working_image`'s RGB array. A multi-page file gives
+    one 8-bit 2D array per page, read from a ``CYX`` pyramid's smallest level at least
+    *min_edge* long, else decoded page by page and downsampled to *max_edge*.
     """
-    if page_count(path) <= 1:
+    found = section_file(path)
+    if found.pages <= 1:
         image, factor = read_working_image(path, min_edge, max_edge)
         return [np.asarray(image)], factor
-    import tifffile
+    if isinstance(found, TiffSeries) and found.axes == "CYX" and len(found.shapes) > 1:
+        level = _level_array(path, found.working_level(min_edge))
+        pages = [_page_channel(plane) for plane in level]
+    else:
+        import tifffile
 
-    pages: list[np.ndarray] = []
-    full_width = 0
-    with tifffile.TiffFile(path) as handle:
-        found = _paged_level(handle, min_edge)
-        if found is not None:
-            chosen, full_width = found
-            pages = [_page_channel(plane) for plane in np.asarray(chosen.asarray())]
-        else:
-            for page in handle.pages:
-                channel = _page_channel(np.asarray(page.asarray()))
-                full_width = full_width or int(channel.shape[1])
-                pages.append(_shrink_channel(channel, max_edge))
-    return pages, full_width / float(pages[0].shape[1])
-
-
-def working_size(
-    path: str | Path,
-    *,
-    min_edge: int = WORKING_MIN_EDGE,
-    max_edge: int = WORKING_MAX_EDGE,
-) -> tuple[tuple[int, int], float] | None:
-    """``((width, height), file pixels per working pixel)`` :func:`read_working_image` would give.
-
-    Read from the header of a TIFF, PNG or JPEG; None for anything else.
-    """
-    try:
-        size, full_width = _decoded_size(path, min_edge, max_edge)
-    except IMAGE_FAILURES:
-        return None
-    if max(size) > max_edge:
-        scale = max_edge / float(max(size))
-        size = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
-    return size, full_width / float(size[0])
-
-
-def decoded_pixels(
-    path: str | Path,
-    *,
-    min_edge: int = WORKING_MIN_EDGE,
-    max_edge: int = WORKING_MAX_EDGE,
-) -> int | None:
-    """How many pixels :func:`read_working_image` decodes of *path* before it downsamples them:
-    a pyramid level's, a JPEG's at its draft scale, else the whole file's. Read from the header
-    of a TIFF, PNG or JPEG; None for anything else.
-    """
-    try:
-        (width, height), _full_width = _decoded_size(path, min_edge, max_edge)
-    except IMAGE_FAILURES:
-        return None
-    return width * height
-
-
-def _decoded_size(path: str | Path, min_edge: int, max_edge: int) -> tuple[tuple[int, int], int]:
-    """``((width, height), full width)`` of what :func:`read_working_image` decodes of *path*."""
-    size: tuple[int, int] | None = None
-    full_width = 0
-    if Path(path).suffix.lower() in (".tif", ".tiff"):
-        size, full_width = _tiff_level_size(path, min_edge)
-    if size is None:
-        with Image.open(path) as handle:
-            full_width = handle.size[0]
-            if handle.format == "JPEG":
-                handle.draft("RGB", (max_edge, max_edge))
-            size = (int(handle.size[0]), int(handle.size[1]))
-    return size, full_width
-
-
-def _tiff_level_size(path: str | Path, min_edge: int) -> tuple[tuple[int, int] | None, int]:
-    """``(size, full width)`` of the level :func:`_read_tiff_level` picks, from the header."""
-    import tifffile
-
-    with tifffile.TiffFile(path) as handle:
-        found = _plain_level(handle, min_edge)
-    if found is None:
-        return None, 0
-    chosen, full_width = found
-    return (int(chosen.shape[1]), int(chosen.shape[0])), full_width
+        with tifffile.TiffFile(path) as handle:
+            pages = [
+                _shrink_channel(_page_channel(np.asarray(page.asarray())), max_edge)
+                for page in handle.pages
+            ]
+    return pages, found.size[0] / float(pages[0].shape[1])
 
 
 def _shrink_channel(channel: np.ndarray, max_edge: int) -> np.ndarray:
@@ -408,7 +387,7 @@ def channel_planes(
         array = np.asarray(pages[0])
         if array.ndim == 2:
             return ("gray",), [_page_channel(array)]
-        rgb = np.asarray(_page_image(array), dtype=np.uint8)
+        rgb = np.asarray(normalize_image(_page_picture(array)), dtype=np.uint8)
         planes = [np.ascontiguousarray(rgb[..., index]) for index in range(3)]
         if np.array_equal(planes[0], planes[1]) and np.array_equal(planes[1], planes[2]):
             return ("gray",), [planes[0]]
@@ -468,22 +447,19 @@ def working_intensity_ranges(
     It decodes the level or page the working copy is drawn from, so callers
     cache it. A single-page file gives one range, shared by its colour planes.
     """
-    if page_count(path) <= 1:
-        if Path(path).suffix.lower() in (".tif", ".tiff"):
-            import tifffile
-
-            with tifffile.TiffFile(path) as handle:
-                found = _plain_level(handle, min_edge)
-                if found is not None:
-                    return [_array_range(np.asarray(found[0].asarray()))]
+    found = section_file(path)
+    if isinstance(found, TiffSeries):
+        if found.pages <= 1 and found.plain:
+            return [_array_range(_level_array(path, found.working_level(min_edge)))]
+        if found.pages > 1 and found.axes == "CYX" and len(found.shapes) > 1:
+            level = _level_array(path, found.working_level(min_edge))
+            return [_array_range(plane) for plane in level]
+    if found.pages <= 1:
         with Image.open(path) as handle:
             return [_pil_range(handle)]
     import tifffile
 
     with tifffile.TiffFile(path) as handle:
-        found = _paged_level(handle, min_edge)
-        if found is not None:
-            return [_array_range(plane) for plane in np.asarray(found[0].asarray())]
         return [_array_range(np.asarray(page.asarray())) for page in handle.pages]
 
 
