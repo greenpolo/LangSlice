@@ -1,7 +1,7 @@
 """A job's atlas regions as ImageJ ROI sets, one per section, for Fiji's ROI Manager.
 
 ``exports/fiji/<name>.zip`` (``<name>`` as for ``sections/<name>/``) holds the section's
-regions traced per hemisphere (:mod:`langslice.job.exports.region_outlines`), on the pixels
+regions traced per hemisphere (:mod:`langslice.job.exports.outlines`), on the pixels
 of its image file at full resolution. Each region of each hemisphere is one ROI
 named ``Left: <acronym>`` or ``Right: <acronym>``, outlined in the atlas colour, listed after
 the region above it (``root`` first) so a region and its subregions are both there to measure.
@@ -23,6 +23,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 from roifile import ROI_OPTIONS, ROI_TYPE, ImagejRoi
 
+from langslice.job.exports.outlines import (
+    Polygon,
+    RegionOutline,
+    outline_cost,
+    section_outlines,
+)
 from langslice.job.exports.placed import (
     FijiFacts,
     Placed,
@@ -30,12 +36,6 @@ from langslice.job.exports.placed import (
     each_section,
     placed_records,
     split,
-)
-from langslice.job.exports.region_outlines import (
-    Polygon,
-    RegionOutline,
-    outline_cost,
-    section_outlines,
 )
 from langslice.runtime.files import atomic_file
 

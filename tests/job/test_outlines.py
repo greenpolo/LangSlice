@@ -1,29 +1,11 @@
-"""The outlines the QuPath and Fiji exports write: how their coordinates are rounded and how a
-mask becomes closed rings in file pixels."""
+"""The outlines the QuPath and Fiji exports write: how a mask becomes closed rings in file
+pixels."""
 
 from __future__ import annotations
 
 import numpy as np
 
-from langslice.job.exports.region_outlines import rings, rounded
-
-
-def test_coordinates_round_as_python_rounds_them() -> None:
-    """Vector rounding agrees with ``round(value, 2)`` on every value, the values on and next
-    to a halfway point included, where float arithmetic alone would pick the other side."""
-    generator = np.random.default_rng(0)
-    steps = np.arange(0, 20000) * 0.005
-    values = np.concatenate(
-        [
-            generator.random(50000) * 5000.0,
-            steps,
-            np.nextafter(steps, np.inf),
-            np.nextafter(steps, -np.inf),
-            np.array([2.675, 1.005, 0.285, 1.115, 8.325, 0.125, 0.375]),
-        ]
-    )
-    expected = np.array([round(float(value), 2) for value in values])
-    assert np.array_equal(rounded(values), expected)
+from langslice.job.exports.outlines import rings
 
 
 def test_a_mask_becomes_closed_rings_in_file_pixels() -> None:

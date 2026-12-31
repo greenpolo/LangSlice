@@ -1,7 +1,7 @@
 """A job's atlas regions in a QuPath project, as ABBA writes them, for QuPath's ABBA extension.
 
 Each placed section's regions are traced on its working copy over both hemispheres at once
-(:mod:`langslice.job.exports.region_outlines`) and written in the pixels of its image file at
+(:mod:`langslice.job.exports.outlines`) and written in the pixels of its image file at
 full resolution (QuPath's coordinates: x right, y down from the top left corner), so they land
 on the image QuPath opens. A section converted from a QuPath project's image
 (:mod:`langslice.job.converting`) goes back into that project, beside the image's own data;
@@ -45,6 +45,7 @@ from langslice.core.maps.section_maps import section_frame
 from langslice.job.converting import converted_from
 from langslice.job.exports.abba import world_landmarks
 from langslice.job.exports.fiji import outline_roi, write_roi_set
+from langslice.job.exports.outlines import SectionOutlines, outline_cost, section_outlines
 from langslice.job.exports.placed import (
     UM_PER_MM,
     AtlasFacts,
@@ -57,7 +58,6 @@ from langslice.job.exports.placed import (
     placed_records,
     split,
 )
-from langslice.job.exports.region_outlines import SectionOutlines, outline_cost, section_outlines
 from langslice.job.imports.qupath import QUPATH_PROJECT_FILE, uri_path
 from langslice.runtime.files import atomic_file, write_json_atomic
 

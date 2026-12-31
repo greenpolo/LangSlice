@@ -4,7 +4,7 @@ The zip holds ``run.json`` (the job, its atlas, the detail levels, the layers, t
 each section), and per section, in stack order (``sections/000/``, ``001/`` ...), a thumbnail,
 the image file at its own resolution as a deep-zoom pyramid of JPEG tiles
 (:mod:`~langslice.job.exports.viewer_tiles`) and, for a placed section, its atlas region
-borders as vector rings (:mod:`~langslice.job.exports.viewer_borders`). Everything of a section
+borders as vector rings (:mod:`~langslice.job.exports.outlines`). Everything of a section
 is in its display pixels: the image file turned and flipped as LangSlice shows it. The layers
 are the registration as it stands (``final``), the same without its warp (``linear``, for a
 section with a warp) and the registration of each other job of the same images named in
@@ -33,6 +33,7 @@ import cv2
 import numpy as np
 
 from langslice import __version__
+from langslice.core.atlas.detail import RING_UNIT_PX, DetailLevel, detail_levels, region_table
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import SectionFrame, placement_problem, section_frame
@@ -42,15 +43,8 @@ from langslice.core.sections.channels import auto_limits, channel_colors
 from langslice.core.sections.reading import RGB_CHANNEL_NAMES
 from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.section import SectionRecord
+from langslice.job.exports.outlines import Traced, label_grid, trace
 from langslice.job.exports.placed import Placed, Skipped, ViewerFacts, Written, sections_cost
-from langslice.job.exports.viewer_borders import (
-    OUTLINES,
-    DetailLevel,
-    Traced,
-    detail_levels,
-    label_grid,
-    trace,
-)
 from langslice.job.exports.viewer_tiles import (
     TILING,
     Block,
@@ -477,7 +471,7 @@ def _build_section(
         left[key] = traced.left
         drawn |= traced.drawn
     borders_json = json.dumps(
-        {"unit": OUTLINES.unit, "layers": traced_layers, "left": left}, separators=(",", ":")
+        {"unit": RING_UNIT_PX, "layers": traced_layers, "left": left}, separators=(",", ":")
     ).encode("ascii")
     return _SectionBuilt(
         entries,
@@ -523,7 +517,7 @@ def _write_section_parallel(
             drawn |= traced.drawn
         archive.put_json(
             f"sections/{plan.key}/borders.json",
-            {"unit": OUTLINES.unit, "layers": traced_layers, "left": left},
+            {"unit": RING_UNIT_PX, "layers": traced_layers, "left": left},
         )
 
 
@@ -671,21 +665,3 @@ def _look(planes: np.ndarray, channels: list[dict[str, Any]], rgb: bool) -> np.n
         stretched = np.clip((plane - low) / max(high - low, 1e-6), 0.0, 1.0)
         total += stretched[None] * np.asarray(channel["color"], dtype=np.float32)[:, None, None]
     return as_bytes(total)
-
-
-def region_table(ontology: Ontology, drawn: Iterable[int]) -> dict[str, list[Any]]:
-    """``run.json``'s regions: every id drawn and every region above it."""
-    held: set[int] = set()
-    for sid in drawn:
-        held.add(sid)
-        held.update(ontology.ancestors(sid))
-    return {
-        str(sid): [
-            ontology.acronym[sid],
-            ontology.name[sid],
-            list(ontology.colour[sid]),
-            int(ontology.parent.get(sid, 0)),
-            int(ontology.depth[sid]),
-        ]
-        for sid in sorted(held)
-    }

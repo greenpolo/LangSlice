@@ -39,6 +39,7 @@ import cv2
 import numpy as np
 
 import langslice
+from langslice.core.atlas.detail import SIDES
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import section_frame, section_labels
@@ -53,7 +54,6 @@ from langslice.job.exports.placed import (
     sections_cost,
     split,
 )
-from langslice.job.exports.region_outlines import SIDES
 from langslice.runtime.files import remove_tree
 
 if TYPE_CHECKING:

@@ -18,9 +18,10 @@ import numpy as np
 import tifffile
 from PIL import Image
 
+from langslice.core.atlas.detail import detail_levels
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.sections.native import windowed
-from langslice.job.exports.viewer_borders import detail_levels, mask_rings, ring_points
+from langslice.job.exports.outlines import mask_rings, ring_points
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, jobs_on, slab_job, write_sections
 
