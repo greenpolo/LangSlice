@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -60,11 +60,12 @@ from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
+    from langslice.core.sections.native import NativePixels
     from langslice.core.stack.record_store import RecordStore
 
 WORKING_MARGIN = 0.12
 
-SectionDetail = Callable[[np.ndarray, np.ndarray], "tuple[np.ndarray, np.ndarray, float] | None"]
+SectionDetail = Callable[[np.ndarray, np.ndarray], "NativePixels | None"]
 
 
 @dataclass(frozen=True)
@@ -287,7 +288,7 @@ def compose_view(layers: PlacementLayers) -> Image.Image:
     return caption(image, layers.caption, min_width=layers.caption_width)
 
 
-def affine_parameter_words(params: Any, sep: str = "  ") -> str:
+def affine_parameter_words(params: Mapping[str, Any], sep: str = "  ") -> str:
     """An in-plane transform's affine parameters for a caption (``rot 0.3  scale 0.990/1.086  shift
     ...``)."""
     parts = [
@@ -321,9 +322,8 @@ def _detailed_screen(
     found = detail(sx, sy)
     if found is None:
         return None
-    rgb, inside, enlarged = found
-    screen[inside] = rgb[inside]
-    return screen, float(enlarged)
+    screen[found.inside] = found.rgb[found.inside]
+    return screen, float(found.enlarged)
 
 
 def _blend_screen(
@@ -359,7 +359,7 @@ def canvas_label(label: str, look: Look, ws: Workspace, record: SectionRecord) -
 def _shown_render(
     ws: Workspace,
     record: SectionRecord,
-    section: Any,
+    section: Image.Image,
     um_per_px: float,
     look: Look,
     edge: int,
@@ -678,7 +678,7 @@ def _file_detail(
     """A zoom's section pixels read from the image file, or None when it cannot be read."""
     from langslice.core.sections import native
 
-    def detail(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
+    def detail(x: np.ndarray, y: np.ndarray) -> NativePixels | None:
         try:
             if warp_record is not None:
                 from langslice.core.stack.record_fields import warp_source_points
@@ -701,7 +701,7 @@ def _file_detail(
                 exc_info=True,
             )
             return None
-        return found.rgb, found.inside, found.enlarged
+        return found
 
     return detail
 

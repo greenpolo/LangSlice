@@ -206,15 +206,6 @@ class Frame:
         x0, y0, x1, y1 = box
         return self.resampled(pixel_center_map(size, (x1 - x0, y1 - y0), (x0, y0)), size)
 
-    def pixel_to_atlas_um(self, atlas: Any) -> np.ndarray:
-        """3x3: picture pixel ``[row, col, 1]`` -> atlas micrometres."""
-        view = self._atlas()
-        swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-        shift = np.eye(3)
-        shift[:2, 2] = (-self.origin[1], -self.origin[0])
-        to_native = swap @ view.grid.affine @ swap @ shift
-        return view.on(atlas).pixel_to_um("row_col") @ to_native
-
     def native_layer(self, grid: np.ndarray, picture_size: tuple[int, int]) -> np.ndarray:
         """*grid* (a value per native plane pixel) at every pixel of a picture; zero off-plane."""
         width, height = picture_size
