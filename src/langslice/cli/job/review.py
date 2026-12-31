@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from langslice.cli.job.envelope import Envelope, JobParser
+from langslice.cli.job.envelope import Artifact, Envelope, JobParser, Ok, failure
 from langslice.core.refusal import RefusedError
+from langslice.job.changing.put_back import NotPutBack, PutBack
 from langslice.job.changing.put_back import put_back as put_sections_back
 from langslice.job.looking.compare import blind_pairs, save_snapshot
 from langslice.verbs.descriptions.review import judge_prompt
@@ -27,11 +28,7 @@ def snapshot(opened: Opened, rest: list[str]) -> Envelope:
     """``snapshot``: the brain as it stands, saved to a file in ``scratch/review/``."""
     JobParser(prog="langslice job FOLDER snapshot", add_help=False).parse_args(rest)
     path = save_snapshot(opened.job)
-    folder = opened.job.folder
-    return Envelope(
-        result={"snapshot": str(path)},
-        next=[f"langslice job {folder} compare {path}"],
-    )
+    return Ok(result={"snapshot": str(path)})
 
 
 def compare(opened: Opened, rest: list[str]) -> Envelope:
@@ -50,12 +47,10 @@ def compare(opened: Opened, rest: list[str]) -> Envelope:
         "unchanged": compared.same,
     }
     warnings = [f"{section}: not drawn: {why}" for section, why in compared.failed.items()]
-    artifacts = [
-        {"path": str(path), "kind": "picture"} for p in compared.pairs for path in (p.a, p.b)
-    ]
+    artifacts = tuple(Artifact(str(path), "picture") for p in compared.pairs for path in (p.a, p.b))
     if not compared.pairs:
         warnings.append("No section changed since the snapshot: there is nothing to compare.")
-    return Envelope(result=result, artifacts=artifacts, warnings=warnings)
+    return Ok(result=result, artifacts=artifacts, warnings=tuple(warnings))
 
 
 def put_back(opened: Opened, rest: list[str]) -> Envelope:
@@ -64,10 +59,18 @@ def put_back(opened: Opened, rest: list[str]) -> Envelope:
     parser.add_argument("snapshot")
     parser.add_argument("sections", nargs="+")
     args = parser.parse_args(rest)
-    rows = put_sections_back(opened.job, args.snapshot, args.sections)
-    failed = [row for row in rows if row.get("status") != "ok"]
-    warnings = [f"{row['id']}: {row.get('message') or row.get('error')}" for row in failed]
-    return Envelope(result={"results": rows}, warnings=warnings)
+    rows: list[dict[str, object]] = []
+    warnings: list[str] = []
+    for row in put_sections_back(opened.job, args.snapshot, args.sections):
+        match row:
+            case PutBack(id=section, unchanged=False):
+                rows.append({"id": section, "status": "ok"})
+            case PutBack(id=section):
+                rows.append({"id": section, "status": "ok", "unchanged": True})
+            case NotPutBack(id=section, refusal=refusal):
+                rows.append(refusal.payload(section_id=section))
+                warnings.append(f"{section}: {refusal.message}")
+    return Ok(result={"results": rows}, warnings=tuple(warnings))
 
 
 COMMANDS: dict[str, Callable[[Opened, list[str]], Envelope]] = {
@@ -83,4 +86,4 @@ def run(opened: Opened, name: str, rest: list[str]) -> Envelope:
         return COMMANDS[name](opened, rest)
     except RefusedError as refusal:
         facts = {k: v for k, v in refusal.facts.items() if k != "message"}
-        return Envelope.failure(refusal.message, result=facts or None)
+        return failure(refusal.message, result=facts or None)

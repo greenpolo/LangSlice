@@ -51,7 +51,7 @@ def set_landmarks(
       resolution: Long edge px (0=default).
     """
     job, workspace = run.job, run.workspace
-    if run.shows(view) and len(pairs) > MAX_PAIR_PICTURES:
+    if view and len(pairs) > MAX_PAIR_PICTURES:
         raise RefusedError(
             f"You sent {len(pairs)} pairs with view true, and a call draws one "
             "picture per pair for at most four. Nothing was written. Send "
@@ -62,7 +62,7 @@ def set_landmarks(
         job, workspace, section, cast("Sequence[dict[str, Any]]", pairs), delete
     )
     result = edited.reply()
-    if not run.shows(view) or not edited.changed:
+    if not view or not edited.changed:
         return result
 
     record = job.state.by_id(edited.section)

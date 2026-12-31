@@ -80,7 +80,7 @@ def mark_damage(
                 raise sides
         by_user = record.id in job.host_damaged
         agent = str(note or "").strip() if names else ""
-        user = str((job.spec.inputs.get("damaged") or {}).get(record.id) or "").strip()
+        user = (job.spec.inputs.damaged or {}).get(record.id, "").strip()
         joined = "; ".join(dict.fromkeys(text for text in (user, agent) if text))
         after = (names, joined if by_user else agent)
         written = after != (list(record.damaged_regions), record.damage_note)

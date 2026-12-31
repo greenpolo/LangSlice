@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image
 
 from langslice.cli.job.calls import execute
-from langslice.cli.job.envelope import EXIT_REFUSED
+from langslice.cli.job.envelope import EXIT_REFUSED, Failed
 from tests.placing import adjusted
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -20,11 +20,11 @@ def test_compare_draws_only_the_changed_section_as_an_unlabelled_pair() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION, OTHER])
         taken = execute(str(job.folder), "snapshot", [])
-        assert taken.ok, taken.error
+        assert taken.ok, taken
         snapshot = taken.result["snapshot"]
         assert job.write([adjusted(job.section(SECTION), shift_mm=(0.3, 0.0))]).ok
         compared = execute(str(job.folder), "compare", [snapshot])
-        assert compared.ok, compared.error
+        assert compared.ok, compared
         pairs = compared.result["pairs"]
         assert [pair["section"] for pair in pairs] == [SECTION]
         assert OTHER in compared.result["unchanged"]
@@ -48,7 +48,7 @@ def test_put_back_returns_the_transform_and_the_position_the_snapshot_held() -> 
         assert job.write([moved]).ok
         assert job.write([job.section(SECTION).placed_at(position + 0.2)]).ok
         back = execute(str(job.folder), "put-back", [snapshot, SECTION])
-        assert back.ok, back.error
+        assert back.ok, back
         assert back.result["results"] == [{"id": SECTION, "status": "ok"}]
         assert job.section(SECTION).affine == affine
         assert abs(job.section(SECTION).position_mm - position) < 1e-9
@@ -60,4 +60,4 @@ def test_put_back_refuses_a_snapshot_that_is_not_there() -> None:
     with slab_job(positions=POSITIONS) as job:
         missing = str(Path(job.folder) / "scratch" / "review" / "none.json")
         refused = execute(str(job.folder), "put-back", [missing, SECTION])
-        assert refused.error is not None and refused.exit == EXIT_REFUSED
+        assert isinstance(refused, Failed) and refused.exit == EXIT_REFUSED

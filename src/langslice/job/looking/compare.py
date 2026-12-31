@@ -13,7 +13,7 @@ import random
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
@@ -52,7 +52,7 @@ class Pair:
     section: str
     a: Path
     b: Path
-    now: str
+    now: Literal["A", "B"]
 
 
 @dataclass(frozen=True)

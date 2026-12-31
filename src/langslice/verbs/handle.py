@@ -409,7 +409,7 @@ def create_job(
     *angles* (``{"pitch": deg, "yaw": deg}`` for the whole stack, or
     ``{filename: {"pitch": deg, "yaw": deg}}`` for each section its own; a
     section the per-section form does not name is flat:
-    :func:`langslice.job.settings.spec.supplied_angles`) and *pixel_size_um*
+    :class:`langslice.job.settings.spec.Inputs`) and *pixel_size_um*
     (one number, or ``{filename: um}``); *inputs*
     takes any other key of ``JobSpec.inputs``. *tasks* None: every task, except
     ``position`` when *positions* names every section and ``transform`` when

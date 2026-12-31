@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.frame import Frame
@@ -24,8 +24,7 @@ if TYPE_CHECKING:
     from langslice.job.job import Job
 
 REVIEW_TOOL = "review_comments"
-OPEN = "open"
-REVISED = "revised"
+CommentState = Literal["open", "revised"]
 
 
 @dataclass(frozen=True)
@@ -36,7 +35,7 @@ class ReviewRow:
     section: str
     comment: str
     box: list[float]
-    state: str
+    state: CommentState
     picture: int | None = None
     box_px: list[int] | None = None
 
@@ -57,13 +56,13 @@ class _Picture:
     boxes: dict[str, list[int]]
 
 
-def review_pictures(job: Job, workspace: Workspace, *, long_edge: int | None = None) -> Reviewed:
+def review_pictures(job: Job, workspace: Workspace) -> Reviewed:
     """Read the job's review comments and draw the open ones.
 
-    Returns each comment with its state (:data:`OPEN`: the section is as it was when the person
-    commented; :data:`REVISED`: it has changed since) and, per section with open comments, the
-    ``look`` overlay with its boxes outlined, numbered by comment. *long_edge*: None is the
-    run's size. At most ``Job.picture_cap`` pictures; the rest ``not_shown``.
+    Returns each comment with its state (``open``: the section is as it was when the person
+    commented; ``revised``: it has changed since) and, per section with open comments, the
+    ``look`` overlay with its boxes outlined, numbered by comment, at the run's size. At most
+    ``Job.picture_cap`` pictures; the rest ``not_shown``.
     """
     state = job.state
     comments = read_comments(job.layout)
@@ -75,7 +74,7 @@ def review_pictures(job: Job, workspace: Workspace, *, long_edge: int | None = N
     if not open_by_section:
         return Reviewed(rows=rows)
     pictures = [
-        _outlined(job, workspace, state, section, marked, long_edge)
+        _outlined(job, workspace, state, section, marked)
         for section, marked in open_by_section.items()
     ]
     return _saved(job, workspace, rows, pictures)
@@ -87,11 +86,10 @@ def _outlined(
     state: Stack,
     section: str,
     marked: list[Comment],
-    long_edge: int | None,
 ) -> _Picture:
     record = state.by_id(section)
     assert record is not None
-    request = Look(mode="overlay", sections=(section,), long_edge=long_edge)
+    request = Look(mode="overlay", sections=(section,))
     picture = looks.look(workspace, state, request, store=job.deformations)[0]
     width, height = cast("list[int]", (picture.recipe or {})["shown"])
     boxes = [(f"#{c.id}", _corners(c.box)) for c in marked]
@@ -129,13 +127,12 @@ def _numbered(row: ReviewRow, number: tuple[int, list[int]] | None) -> ReviewRow
 
 
 def _row(comment: Comment, is_open: bool) -> ReviewRow:
-    state = OPEN if is_open else REVISED
     return ReviewRow(
         id=comment.id,
         section=comment.section,
         comment=comment.text,
         box=comment.box,
-        state=state,
+        state="open" if is_open else "revised",
     )
 
 

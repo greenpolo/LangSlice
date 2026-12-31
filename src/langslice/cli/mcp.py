@@ -23,11 +23,6 @@ def add_mcp_parser(
 
 
 def run_mcp(args: argparse.Namespace) -> None:
-    from langslice.cli.converting import ConvertingLines
-    from langslice.job.settings.spec import JobSpec
     from langslice.mcp.server import serve
 
-    serve(
-        lambda folder: JobSpec.make(folder, progress=ConvertingLines()),
-        harness=args.harness,
-    )
+    serve(harness=args.harness)

@@ -115,9 +115,7 @@ A call over a limit is refused and nothing is done.
   and span. A fit's reply reports its engine numbers at the job's
   scale (`core/atlas/brain_size.py`).
 - **`view`.** Every tool that changes the registration returns a picture of
-  the result unless called with `view` false. A job with
-  [`force_view`](settings.md#pictures) does not offer `view`, so the
-  pictures always come.
+  the result unless called with `view` false.
 - **Saving.** Every write saves the state files of what it changed once, as
   the call ends: `stack.json` and each changed section's `section.json`.
 - **Calls side by side.** Calls the agent makes together run side by

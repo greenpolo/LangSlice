@@ -16,7 +16,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`
+  job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute)
   stack.json            the truth for the whole stack: its atlas, plane, interval breaks,
                         notes, `submitted`, and the section ids in discovered order
                         (`sections`)
@@ -40,7 +40,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
                         door, every agent CLI command, a script_write line per write a script landed,
                         a script's script_start and script_end),
-                        replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
+                        replies/<n>_<verb>.json (each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
                         library.patch (written at submit for an agent with its own copy of the
                         library, the one LANGSLICE_LIBRARY or library_copy.json names: the unified
@@ -48,9 +48,9 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         library_copy.json (the copy of the agent last launched on the brain),
                         env.lock, held while env/ is made
   cache/renders/        the sections' 512 px renders (the size every picture and fit starts from), named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
-  trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
-  env/                  the job's own Python environment (`langslice job FOLDER env`), removed when the harness session that submitted the job ends
-  scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds;
+  trace/                a coding agent's session copied in by its harness plugin (<harness>_<session>.jsonl)
+  env/                  the job's own Python environment (`langslice job FOLDER env`)
+  scripts/, scratch/    a coding agent's own files;
                         scratch/review/ the fresh-eyes review's snapshots and blind pairs
   AGENTS.md, CLAUDE.md  the reference card for coding agents (CLAUDE.md imports AGENTS.md)
   ENGINES.md            what each engine is for, what its paper and LangSlice's tests found (written by launch)
@@ -411,7 +411,7 @@ follow the job through it.
 | `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `views`, `failed`, `status` |
-| `call` | an agent CLI command or a script run with `langslice job FOLDER python`, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
+| `call` | an agent CLI command or a script run with `langslice job FOLDER python`, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `message` when it failed, the count of `warnings`, `artifacts`) |
 | `work_start` | an engine call starts, from a script or a tool (`langslice.job.activity`) | `call`, `engine`, `work` (`fit`), `sections` (this brain's), `total` (candidates), `argv0` |
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |

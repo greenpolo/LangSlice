@@ -7,7 +7,7 @@ import logging
 import sys
 from typing import Any
 
-from langslice.cli.job.envelope import Envelope, emit
+from langslice.cli.job.envelope import Ok, emit
 from langslice.job.folder.window import current_view
 
 
@@ -31,4 +31,4 @@ def shown() -> dict[str, Any]:
 def run(_args: argparse.Namespace) -> int:
     """``langslice window``: the window's view as one envelope on stdout; the exit code."""
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
-    return emit(Envelope(result=shown()))
+    return emit(Ok(result=shown()))

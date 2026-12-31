@@ -14,7 +14,6 @@ import anyio
 from mcp.types import ImageContent, TextContent
 
 import langslice
-from langslice.job.settings.spec import JobSpec
 from langslice.mcp.server import Session, build_server
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, state_json
@@ -39,10 +38,6 @@ from tests.allen_slab import allen_slab
 with langslice.open_job({folder!r}, atlas_loader=allen_slab) as job:
     print(job.submit(summary="Registered.", notes=[], interval_breaks=[])["status"])
 """
-
-
-def no_new_job(folder: str) -> JobSpec:
-    raise AssertionError(f"a job was asked for {folder}")
 
 
 def called(server: Any, name: str, arguments: dict[str, Any]) -> list[Any]:
@@ -75,9 +70,7 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
     with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, tasks=["position", "transform"]):
         pass
     sessions: dict[str, Session] = {}
-    server = build_server(
-        no_new_job, str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions
-    )
+    server = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
         folder = str(next(iter(sessions.values())).job.folder)
         opened = called(server, "start_job", {"image_folder": str(images)})

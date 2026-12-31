@@ -9,16 +9,10 @@ from pathlib import Path
 
 import anyio
 
-from langslice.job.settings.spec import JobSpec
 from langslice.mcp.server import Session, build_server
 from langslice.verbs.tools import SERVED
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM
-
-
-def no_new_job(folder: str) -> JobSpec:
-    """The job exists already: the server never makes one here."""
-    raise AssertionError(f"a job was asked for {folder}")
 
 
 def test_mcp_lists_only_the_looking_tools(images: Path) -> None:
@@ -27,9 +21,7 @@ def test_mcp_lists_only_the_looking_tools(images: Path) -> None:
     with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM):
         pass
     sessions: dict[str, Session] = {}
-    build = build_server(
-        no_new_job, str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions
-    )
+    build = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
         listed = {tool.name for tool in anyio.run(build.list_tools)}
         assert listed == {"start_job", "show_stack", *SERVED}
@@ -54,7 +46,7 @@ def test_one_server_holds_two_brains_and_each_call_names_one(images: Path) -> No
         with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM):
             pass
     sessions: dict[str, Session] = {}
-    build = build_server(no_new_job, atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
+    build = build_server(atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
         first_reply = anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
         assert f"Brain {images.name} opened" in _text(first_reply)
@@ -83,9 +75,7 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
     with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM):
         pass
     sessions: dict[str, Session] = {}
-    build = build_server(
-        no_new_job, str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions
-    )
+    build = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
         with pytest.raises(ToolFailed, match="Error executing tool look: 1 validation error"):
             anyio.run(build.call_tool, "look", {})
@@ -115,7 +105,7 @@ def test_brains_of_other_picture_sizes_share_one_tool_list_and_the_door_logs_its
         with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM, image_resolution=size):
             pass
     sessions: dict[str, Session] = {}
-    build = build_server(no_new_job, atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
+    build = build_server(atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
         before = {tool.name: tool for tool in anyio.run(build.list_tools)}
         anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
@@ -143,7 +133,7 @@ def test_brains_of_other_picture_sizes_share_one_tool_list_and_the_door_logs_its
 
 
 def test_f0049_every_tool_is_listed_before_start_job_and_refused_naming_it() -> None:
-    build = build_server(no_new_job, atlas_loader=lambda _name: AllenSlab(), sessions={})
+    build = build_server(atlas_loader=lambda _name: AllenSlab(), sessions={})
     listed = {tool.name for tool in anyio.run(build.list_tools)}
     assert listed == {"start_job", "show_stack", *SERVED}
     for name, arguments in (
@@ -153,3 +143,14 @@ def test_f0049_every_tool_is_listed_before_start_job_and_refused_naming_it() -> 
     ):
         refused = json.loads(_text(anyio.run(build.call_tool, name, arguments)))
         assert "start_job" in refused["message"]
+
+
+def test_start_job_on_a_folder_without_a_job_is_refused_saying_how_to_make_one(
+    images: Path,
+) -> None:
+    build = build_server(atlas_loader=lambda _name: AllenSlab(), sessions={})
+    refused = json.loads(
+        _text(anyio.run(build.call_tool, "start_job", {"image_folder": str(images)}))
+    )
+    assert "No LangSlice job" in refused["message"] and "create_job" in refused["message"]
+    assert not (images / "langslice").exists()

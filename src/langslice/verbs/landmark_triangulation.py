@@ -30,7 +30,7 @@ def landmark_triangulation(
     result = applied.reply()
     if note:
         result["resolution_note"] = note
-    if not run.shows(view):
+    if not view:
         return result
     shown = show_result(
         run.job,
