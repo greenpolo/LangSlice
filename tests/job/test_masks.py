@@ -17,7 +17,7 @@ from tests.slab_job import POSITIONS, fit_affine, slab_job
 SECTION = "s0.png"
 
 
-def test_section_masks_are_checked_and_widened() -> None:
+def test_section_masks_are_checked_widened_and_split_into_pieces() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         width, height = section.fixed_size
@@ -37,6 +37,16 @@ def test_section_masks_are_checked_and_widened() -> None:
             mask_weights(np.zeros((3, 3)), section)
         with pytest.raises(RefusedError, match="a section mask is a"):
             mask_weights(object(), section)
+        radius = min(width, height) // 6
+        left = (cols - width // 3) ** 2 + (rows - height // 2) ** 2 <= radius**2
+        right = (cols - 2 * width // 3) ** 2 + (rows - height // 2) ** 2 <= radius**2
+        bridge = (abs(rows - height // 2) <= 1) & (cols > width // 3) & (cols < 2 * width // 3)
+        tissue = (left | right | bridge).astype(np.float32)
+        least = 0.2 * float(left.sum()) * section.spacing_mm**2
+        assert len(pieces(section, tissue=tissue, min_area_mm2=least)) == 1
+        split = pieces(section, tissue=tissue, min_area_mm2=least, split_um=4 * um)
+        together = np.sum([piece.astype(int) for piece in split], axis=0)
+        assert len(split) == 2 and together.max() == 1 and np.array_equal(together > 0, tissue > 0)
 
 
 @pytest.mark.slow
@@ -105,10 +115,7 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
         left_half[:, : width // 2] = True
         held = _fixed_mask(left_half, section)
         assert held is not None
-        weights = np.asarray(held.array)
-        assert (
-            weights[height // 2, width // 4] == 1.0 and weights[height // 2, 3 * width // 4] == 0.0
-        )
+        assert np.array_equal(np.asarray(held.array) > 0.5, left_half)
         assert _fixed_mask(None, section) is None
         rows, cols = section.plane.grid_shape
         middle = np.zeros((rows, cols), bool)
@@ -118,28 +125,6 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
         assert _moving_mask(None, section, True) is None
         with pytest.raises(RefusedError, match="moving_mask is a bool array"):
             _moving_mask(np.ones((1, 1), bool), section, True)
-
-
-def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissue_pixel() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        section = job.sections[0]
-        width, height = section.fixed_size
-        y, x = np.mgrid[0:height, 0:width]
-        radius = min(width, height) // 6
-        left = (x - width // 3) ** 2 + (y - height // 2) ** 2 <= radius**2
-        right = (x - 2 * width // 3) ** 2 + (y - height // 2) ** 2 <= radius**2
-        bridge = (abs(y - height // 2) <= 1) & (x > width // 3) & (x < 2 * width // 3)
-        tissue = (left | right | bridge).astype(np.float32)
-        area_mm2 = float(left.sum()) * section.spacing_mm**2
-        least = 0.2 * area_mm2
-        joined = pieces(section, tissue=tissue, min_area_mm2=least)
-        assert len(joined) == 1
-        split = pieces(
-            section, tissue=tissue, min_area_mm2=least, split_um=4000 * section.spacing_mm
-        )
-        assert len(split) == 2
-        together = np.sum([piece.astype(int) for piece in split], axis=0)
-        assert together.max() == 1 and np.array_equal(together > 0, tissue > 0)
 
 
 @pytest.mark.slow

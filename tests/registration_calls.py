@@ -17,9 +17,9 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import (
     RegistrationMethod,
     channels,
-    collapsed,
     resampled,
 )
+from langslice.core.geometry.transforms import as_affine
 from langslice.core.refusal import RefusedError
 from langslice.engines import (
     ElastixAffineRegistration,
@@ -109,7 +109,7 @@ def prepared(
     initial = initial_transform
     if initial is None or isinstance(initial, Registration):
         initial = section.transform(plane, initial_transform=initial)
-    linear = collapsed(initial)
+    linear = as_affine(initial)
     if linear is None:
         raise RefusedError("the tests' preparation reads the moving image through an affine")
     on_working = resampled(native.with_array(_stacked(scaled)), linear, working)

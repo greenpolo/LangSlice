@@ -172,7 +172,7 @@ def damage_picture(
     )
     section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, _source = calibrate(state, ws, record, section)
-    params, kind = stored_placement(record, section)
+    params, kind = stored_placement(ws, state, record, section, um_per_px)
     warp = current_warp(store, state, record) if store is not None else None
     label = f"{record.id} damage"
     shown = canvas_layers(

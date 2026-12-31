@@ -49,26 +49,14 @@ def mark_damage(
     *,
     picture_edge: int | None = None,
 ) -> DamageRegions:
-    """Set *section*'s marked regions to *regions*, with *note*; one write.
-
-    *regions* are atlas region entries (acronyms or ids, ``"<acronym>:left"`` for one side),
-    checked against the atlas and stored normalized. They replace the section's regions; empty
-    clears them and the agent's note. A note the host gave stays first, the agent's after it,
-    and clearing leaves the host's note. The same mark again writes nothing (``written`` False).
-
-    With *picture_edge* (its long edge), the result carries the picture of the marked regions on
-    the section and on the atlas; a picture that fails is ``render_failed``, the write standing.
-
-    Refused (nothing written): no such section or region; regions not a list, or a side that
-    does not exist; a side on a sagittal stack, or
-    a side the section's placement does not have: ``left``/``right`` where its midline runs
-    horizontally, ``top``/``bottom`` where it runs vertically), and the other side refusals of
-    :func:`langslice.core.atlas.regions.plane_sides`.
+    """Set *section*'s marked regions to *regions* (atlas acronyms or ids, ``"<acronym>:left"``
+    for one side; empty clears them) with *note*, as one write; a host's note stays first.
+    With *picture_edge* the result carries the marked regions' picture (``render_failed`` when
+    it fails, the write standing). Refused, nothing written, for an unknown section, region or
+    side, or a side the section's placement does not have.
     """
     if isinstance(regions, (str, bytes)) or not isinstance(regions, Sequence):
-        raise RefusedError(
-            message="regions must be a list of acronyms or ids",
-        )
+        raise RefusedError("regions must be a list of acronyms or ids")
     names = checked_entries(workspace.atlas, regions, job.state.plane)
 
     with job.writing():
@@ -87,20 +75,13 @@ def mark_damage(
         if written:
             record.damaged_regions, record.damage_note = list(after[0]), after[1]
             job.commit()
-        marked = list(record.damaged_regions)
-        kept_note = record.damage_note
-        damaged = record.damaged
     drawn: list[Picture] = []
     failed: str | None = None
-    if picture_edge is not None and marked:
+    if picture_edge is not None and record.damaged_regions:
         try:
             drawn = [
                 damage_picture(
-                    workspace,
-                    state,
-                    record,
-                    store=job.deformations,
-                    long_edge=picture_edge,
+                    workspace, state, record, store=job.deformations, long_edge=picture_edge
                 )
             ]
         except RefusedError as refusal:
@@ -109,9 +90,9 @@ def mark_damage(
             failed = f"{exc}; check the section file opens, then try again."
     return DamageRegions(
         id=record.id,
-        regions=marked,
-        note=kept_note,
-        damaged=damaged,
+        regions=list(record.damaged_regions),
+        note=record.damage_note,
+        damaged=record.damaged,
         by_user=by_user,
         written=written,
         pictures=drawn,

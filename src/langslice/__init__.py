@@ -113,7 +113,6 @@ LIBRARY: dict[str, str] = {
     "pieces": "langslice.job.masks",
     "pieces_deformation": "langslice.job.masks",
     "register": "langslice.engines",
-    "resample": "langslice.core.geometry.transforms",
     "retried_on_oom": "langslice.runtime.slots",
 }
 """The names ``langslice.<name>`` loads on first use, each with its module."""

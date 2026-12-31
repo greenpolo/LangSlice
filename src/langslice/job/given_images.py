@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from langslice.core.geometry.image import Image
-from langslice.core.geometry.transforms import AffineTransform, resample
 from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
@@ -27,32 +26,26 @@ or an array on the plane's native pixels (channels last)."""
 
 
 def fixed_image_from(value: FixedGiven, section: Section) -> Image:
-    """*value* as a fixed image of *section*, in its millimetres: an ``Image`` as it is, a section
-    image's name, a list of names stacked as channels, or an array on the fixed image grid
-    (refused for another shape)."""
+    """*value* as a fixed image of *section*, in its millimetres (an ``Image`` as it is)."""
     if isinstance(value, Image):
         return value
     if isinstance(value, str):
         return section.image(value)
     if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
-        first = section.image(str(value[0]))
-        layers = [first.array, *(section.image(str(name)).array for name in value[1:])]
-        return first.with_array(np.stack(layers, axis=-1))
+        layers = [section.image(str(name)) for name in value]
+        return layers[0].with_array(np.stack([layer.array for layer in layers], axis=-1))
     array = np.asarray(value)
-    step = section.spacing_mm
     width, height = section.fixed_size
     if array.shape[:2] != (height, width):
         raise RefusedError(
             f"a fixed array is on the fixed image grid, ({height}, {width}); got {array.shape}",
         )
-    return Image.from_spacing(array, (step, step))
+    return Image.from_spacing(array, (section.spacing_mm, section.spacing_mm))
 
 
 def moving_image_from(value: MovingGiven, section: Section, plane: SlicePlane) -> Image:
     """*value* as a moving image at *plane*, in atlas micrometres: an ``Image`` as it is, an
-    array on the plane's native pixels (``job.atlas.reslice(plane)``'s shape, channels last
-    allowed) placed as that reslice is, else ``job.atlas.reslice(plane, value)`` (an atlas
-    image's name, ``annotation`` or a volume on the atlas grid)."""
+    array on the plane's native pixels, else ``job.atlas.reslice(plane, value)``."""
     from langslice.job.atlas import Atlas
 
     if isinstance(value, Image):
@@ -73,26 +66,25 @@ def moving_image_from(value: MovingGiven, section: Section, plane: SlicePlane) -
 
 
 def fixed_on_grid(value: FixedGiven, section: Section) -> Image:
-    """:func:`fixed_image_from` on the section's fixed image grid: an ``Image`` on another grid of
-    the section's millimetres is resampled onto it (linearly, 0 off it)."""
+    """:func:`fixed_image_from`, refused for an ``Image`` off the section's fixed image grid."""
     image = fixed_image_from(value, section)
     width, height = section.fixed_size
     step = section.spacing_mm
-    grid = Image.grid((height, width), np.diag([step, step, 1.0]))
-    if image.shape == grid.shape and np.allclose(image.affine, grid.affine):
-        return image
-    return resample(image, AffineTransform.identity(2), grid)
+    grid = np.diag([step, step, 1.0])
+    on_grid = image.affine.shape == (3, 3) and np.allclose(image.affine, grid)
+    if image.shape[:2] != (height, width) or not on_grid:
+        raise RefusedError(f"the fixed image is on the fixed image grid, ({height}, {width})")
+    return image
 
 
 def moving_on_plane(value: MovingGiven, section: Section, plane: SlicePlane) -> Image:
-    """:func:`moving_image_from` on *plane*'s native pixels: an ``Image`` on another grid of the
-    atlas's micrometres is resampled onto them (linearly, 0 off it)."""
+    """:func:`moving_image_from`, refused for an ``Image`` off *plane*'s native pixels."""
     from langslice.job.atlas import Atlas
 
     image = moving_image_from(value, section, plane)
     if not isinstance(value, Image):
         return image
     grid = Atlas(section.reach.run, section.reach.records).reslice(plane, "annotation")
-    if image.shape[:2] == grid.shape[:2] and np.allclose(image.affine, grid.affine):
-        return image
-    return resample(image, AffineTransform.identity(3), grid)
+    if image.shape[:2] != grid.shape[:2] or not np.allclose(image.affine, grid.affine):
+        raise RefusedError(f"the moving image is on the plane's native pixels {grid.shape[:2]}")
+    return image

@@ -1,11 +1,7 @@
-"""Transforms and resampling, ITK's: a transform maps FIXED points to MOVING
-points.
+"""Transforms, ITK's: a transform maps FIXED points to MOVING points.
 
-The section is the fixed image and the atlas the moving one: a transform takes
-a point of the section to the atlas point it shows, and :func:`resample` reads
-the moving image at the transformed points of the reference grid. Points are
-``(..., n)`` in any number of axes. ``outer @ inner`` is ``outer`` after
-``inner``; two affines compose into one.
+The section is the fixed image and the atlas the moving one. Points are ``(..., n)``;
+``outer @ inner`` is ``outer`` after ``inner``, and two affines compose into one.
 """
 
 from __future__ import annotations
@@ -16,9 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 
-from langslice.core.geometry.image import Image, Order, homogeneous
-
-RESAMPLE_BLOCK_ROWS = 256
+from langslice.core.geometry.image import Image, homogeneous
 
 
 class Transform(ABC):
@@ -30,8 +24,7 @@ class Transform(ABC):
 
     @abstractmethod
     def inverse(self) -> Transform:
-        """Moving points back to fixed points; ``ValueError`` when there is
-        no inverse."""
+        """Moving points back to fixed points; ``ValueError`` when there is no inverse."""
 
     def __matmul__(self, inner: Transform) -> Transform:
         return CompositeTransform((inner, self))
@@ -39,18 +32,19 @@ class Transform(ABC):
 
 @dataclass(frozen=True, eq=False)
 class AffineTransform(Transform):
-    """``matrix``, ``(m + 1, n + 1)`` on homogeneous points: ``m > n`` embeds
-    (a plane's pixels into the 3-D atlas), and its inverse is the
-    least-squares projection back."""
+    """``matrix``, ``(m + 1, n + 1)`` on homogeneous points: ``m > n`` embeds (a plane's pixels
+    into the 3-D atlas), and its inverse is the least-squares projection back."""
 
     matrix: np.ndarray
 
     def __post_init__(self) -> None:
         held = np.asarray(self.matrix, dtype=np.float64)
-        if held.ndim != 2 or held.shape[0] < 2 or held.shape[1] < 2:
-            raise ValueError("an affine is an (m + 1, n + 1) matrix")
-        if not np.array_equal(held[-1], np.eye(held.shape[1])[-1]):
-            raise ValueError("an affine's last row is [0, ..., 0, 1]")
+        if (
+            held.ndim != 2
+            or min(held.shape) < 2
+            or not np.array_equal(held[-1], np.eye(held.shape[-1])[-1])
+        ):
+            raise ValueError("an affine is an (m + 1, n + 1) matrix with last row [0, ..., 1]")
         object.__setattr__(self, "matrix", held)
 
     @classmethod
@@ -78,21 +72,19 @@ class AffineTransform(Transform):
 
 @dataclass(frozen=True, eq=False)
 class DisplacementField(Transform):
-    """``p + field(p)``: ``field`` is an :class:`Image` whose pixels are
-    physical displacements (``(*shape, d)`` on a ``d``-axis grid), read
-    linearly, the nearest edge displacement carried on past the edge.
-    ``inverse_field`` is the field of the inverse on its own grid (None: no
-    inverse is known)."""
+    """``p + field(p)``: ``field`` is an :class:`Image` of physical displacements (``(*shape,
+    d)`` on a ``d``-axis grid), read linearly, the edge carried on past it; ``inverse_field``
+    the inverse's field (None: none known)."""
 
     field: Image
     inverse_field: Image | None = None
 
     def __post_init__(self) -> None:
         for held in (self.field, self.inverse_field):
-            if held is None:
-                continue
-            dims = held.dimension
-            if held.physical_dimension != dims or np.shape(held.array) != (*held.shape, dims):
+            dims = None if held is None else held.dimension
+            if held is not None and (
+                held.physical_dimension != dims or np.shape(held.array) != (*held.shape, dims)
+            ):
                 raise ValueError("a displacement field holds a d-vector on a d-axis grid")
 
     def transform_points(self, points: npt.ArrayLike) -> np.ndarray:
@@ -107,8 +99,7 @@ class DisplacementField(Transform):
 
 @dataclass(frozen=True, eq=False)
 class CompositeTransform(Transform):
-    """``transforms`` applied first to last (``CompositeTransform((a, b))`` is
-    ``b @ a``)."""
+    """``transforms`` applied first to last (``CompositeTransform((a, b))`` is ``b @ a``)."""
 
     transforms: tuple[Transform, ...]
 
@@ -127,24 +118,22 @@ class CompositeTransform(Transform):
     def inverse(self) -> CompositeTransform:
         return CompositeTransform(tuple(step.inverse() for step in reversed(self.transforms)))
 
+    def collapsed(self) -> AffineTransform | None:
+        """The steps as one affine when every step is one; else None."""
+        affines = [step for step in self.transforms if isinstance(step, AffineTransform)]
+        if not affines or len(affines) != len(self.transforms):
+            return None
+        product = affines[0]
+        for step in affines[1:]:
+            product = AffineTransform(step.matrix @ product.matrix)
+        return product
 
-def resample(
-    moving: Image,
-    transform: Transform,
-    reference: Image,
-    *,
-    order: Order = 1,
-    fill: float | None = 0.0,
-) -> Image:
-    """*moving* read at *transform* of every pixel of *reference*, on
-    *reference*'s grid (:meth:`Image.values`: *order* 0 gathers labels
-    exactly, 1 is linear; *fill* off *moving*'s grid)."""
-    blocks = []
-    for start in range(0, reference.shape[0], RESAMPLE_BLOCK_ROWS):
-        index = reference.index_grid(start, start + RESAMPLE_BLOCK_ROWS)
-        points = transform.transform_points(reference.index_to_physical(index))
-        blocks.append(moving.values_at(points, order=order, fill=fill))
-    return reference.with_array(np.concatenate(blocks, axis=0))
+
+def as_affine(transform: Transform) -> AffineTransform | None:
+    """*transform* as one affine when it is one or a composite of affines; else None."""
+    if isinstance(transform, AffineTransform):
+        return transform
+    return transform.collapsed() if isinstance(transform, CompositeTransform) else None
 
 
 def _points(points: npt.ArrayLike, dimension: int) -> np.ndarray:

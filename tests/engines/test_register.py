@@ -155,7 +155,8 @@ def test_a_held_warp_is_a_start_and_a_scripts_own_transform_is_a_result() -> Non
         own = section.registration_from(placement)
         result = section.registration_from(RegistrationResult(placement, "script"))
         assert own.transform is not None and result.transform is not None
-        assert np.allclose(own.transform.params, result.transform.params)
+        own_mm, result_mm = own.transform.fraction_to_plane_mm, result.transform.fraction_to_plane_mm
+        assert np.allclose(own_mm, result_mm)
         assert own.transform.kind == "script"
         with pytest.raises(RefusedError, match="result is a RegistrationResult"):
             section.registration_from(np.eye(3))

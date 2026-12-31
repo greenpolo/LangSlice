@@ -39,19 +39,6 @@ def _ellipses(height: int, width: int) -> tuple[np.ndarray, np.ndarray, list[tup
     return left < 1, right < 1, centres
 
 
-def test_one_piece_with_one_affine_is_that_affine_and_its_inverse() -> None:
-    height, width = 120, 160
-    inside = np.zeros((height, width), dtype=bool)
-    inside[30:90, 40:120] = True
-    stretched = np.array([[1.1, 0.05, 4.0], [0.0, 0.95, -3.0], [0.0, 0.0, 1.0]])
-    affine = _turned(93.0, (80.0, 60.0)) @ stretched
-    flow = Polyaffine.of([inside], [affine])
-    grid = _grid(height, width)
-    expected = grid @ affine[:2, :2].T + affine[:2, 2]
-    assert np.allclose(flow.carry(grid), expected, atol=1e-9)
-    assert np.allclose(flow.carry(expected, inverse=True), grid, atol=1e-9)
-
-
 def test_pieces_turned_5_and_93_degrees_hold_their_affines_never_fold_and_invert() -> None:
     height, width = 300, 400
     left, right, centres = _ellipses(height, width)
@@ -67,6 +54,10 @@ def test_pieces_turned_5_and_93_degrees_hold_their_affines_never_fold_and_invert
     assert determinant.min() > 0
     back = flow.carry(grid, inverse=True)
     assert np.abs(flow.carry(back) - grid).max() < 1.0
+    alone = Polyaffine.of([left], affines[:1])
+    own = grid @ affines[0][:2, :2].T + affines[0][:2, 2]
+    assert np.allclose(alone.carry(grid), own, atol=1e-9)
+    assert np.allclose(alone.carry(own, inverse=True), grid, atol=1e-9)
 
 
 def test_a_section_s_pieces_turned_apart_are_one_warp_with_no_fold_and_no_flag() -> None:

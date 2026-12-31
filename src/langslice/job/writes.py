@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,17 +35,16 @@ if TYPE_CHECKING:
     from langslice.job.section import Reach
 
 WRITE_REPR_REFUSALS = 3
-"""How many refused rows a printed :class:`WriteResult` names; ``.reply()`` holds them all."""
+"""How many refused rows a printed :class:`WriteResult` names."""
 
 Row = dict[str, Any]
 
 
 @dataclass
 class WriteResult:
-    """What a write did: ``rows``, one per registration asked in the order given, ``status``
-    ``ok`` or ``error`` with its ``message``; ``written`` the ids written; ``details`` the
-    stack's ``angles`` and the deformations the write cleared. A write refused whole raises
-    ``RefusedError`` and writes nothing."""
+    """What a write did: ``rows``, one per registration in order (``status`` ``ok``, or an error
+    with its ``message``), ``written`` the ids written and ``details`` the stack's ``angles``
+    and the deformations cleared."""
 
     written: list[str] = field(default_factory=list[str])
     rows: list[Row] = field(default_factory=list[Row])
@@ -85,33 +84,25 @@ class Writes:
         self._run = reach.run
 
     @contextlib.contextmanager
-    def writing(self) -> Iterator[Self]:
-        """Hold the job's write block around several writes: the state files they change are
-        saved once, as the block ends."""
+    def writing(self) -> Generator[Self]:
+        """Hold the job's write block around several writes, saved once as it ends."""
         with self._run.job.writing():
             yield self
 
     def write(
-        self, registrations: Sequence[Registration], *, angles: Sequence[float] | None = None
+        self, registrations: Sequence[object], *, angles: Sequence[float] | None = None
     ) -> WriteResult:
-        """Write *registrations* as one write: ``job.write``.
-
-        The positions land first (clamped into the atlas range and reported; the stack then
-        runs in their order), then the cutting angles, the transforms and the deformations (a
-        later change to a section's placement clears its deformation). *angles* ``(pitch_deg,
-        yaw_deg)`` sets one plane for every section. A registration held at a candidate plane
-        writes that plane too: its position, unless the call moves that section itself, and
-        its angles for that section alone (refused on its row when *angles* differ).
-
-        One row per registration, in order: ``ok``, or why it was not written (its section
-        changed since its digest, no such section). A deformation that raised flags says
-        ``flagged`` on its row. A batch an engine returned adds a row with the first refusal of
-        each section it holds no registration for. Refused whole, nothing written: an entry
-        that is not a registration, a registration of another job's section.
-        """
-        asked = list(registrations)
-        for at, item in enumerate(asked):
-            if not isinstance(item, REGISTRATIONS):
+        """Write *registrations* as one write (``job.write``): positions first (clamped, the
+        stack then in their order), then cutting angles (*angles* one plane for every
+        section), transforms and deformations; a candidate plane is written with its
+        registration. One row per registration, ``ok`` or why not; an engine's batch adds a row
+        per section it made nothing for. Refused whole for an entry that is not a registration
+        or is another job's."""
+        asked: list[Registration] = []
+        for at, item in enumerate(registrations):
+            if isinstance(item, REGISTRATIONS):
+                asked.append(item)
+            else:
                 raise RefusedError(
                     f"entry {at} is a {type(item).__name__}, which a write cannot hold: a write "
                     "takes registrations (section.placed_at, transform_from, deformation_from, "
@@ -204,7 +195,7 @@ class Writes:
     def _write_fields(
         self, asked: list[Registration], warps: list[tuple[int, MappedWarp]], result: WriteResult
     ) -> None:
-        """Write the built *warps* (by their place in *asked*) in one go, each on its row."""
+        """Write the built *warps* in one go, each on its row."""
         from langslice.job.changing.warps import apply_warps
 
         answers = apply_warps(self._run.job, [warp for _at, warp in warps])
@@ -222,8 +213,7 @@ class Writes:
 def _built(
     fields: list[int], asked: list[Registration], rows: list[Row]
 ) -> list[tuple[int, MappedWarp]]:
-    """The records of the fields at *fields*, built on threads; a field that cannot be built
-    gets its refusal on its row."""
+    """The records of the fields at *fields*, built on threads; a refusal goes on its row."""
 
     def built(at: int) -> MappedWarp | RefusedError:
         held = asked[at]
@@ -268,8 +258,7 @@ def _moves(asked: list[Registration], open_rows: list[int]) -> dict[str, float]:
 
 
 def _failed_alone(given: object, asked: Sequence[Registration]) -> list[Failed]:
-    """The first failed candidate of each section of *given* (an engine's batch) that has no
-    registration among *asked*."""
+    """The first failed candidate of each section of an engine's batch with no registration."""
     if not isinstance(given, Registrations):
         return []
     named = {item.id for item in asked}

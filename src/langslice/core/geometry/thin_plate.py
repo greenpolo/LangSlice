@@ -44,21 +44,8 @@ def _kernel(squared: FloatArray) -> FloatArray:
 
 
 class ThinPlateKernel:
-    """Fit an exact interpolating 2D TPS on rows of physical [x, y].
-
-    Parameters
-    ----------
-    source, target
-        N-by-2 landmarks the spline maps from and to.
-    max_points
-        The most landmarks accepted.
-
-    Raises
-    ------
-    ValueError
-        When the landmarks are too few or too many, repeated, collinear, or
-        ill-conditioned.
-    """
+    """An exact interpolating 2D thin-plate spline from N-by-2 *source* to *target* landmarks
+    (4 to *max_points*); ``ValueError`` for repeated, collinear or ill-conditioned ones."""
 
     def __init__(self, source: ArrayLike, target: ArrayLike, *, max_points: int) -> None:
         source_mm, target_mm = _points(source), _points(target)
@@ -120,15 +107,11 @@ class ThinPlateKernel:
         return np.concatenate([each(points[start : start + CHUNK]) for start in starts])
 
     def forward(self, points_mm: ArrayLike) -> FloatArray:
-        """Map N-by-2 physical source points to target points, in bounded memory
-        blocks.
-        """
+        """N-by-2 source points mapped to target points."""
         return self._chunked(self._forward, points_mm) * self.scale + self.origin
 
     def jacobian(self, points_mm: ArrayLike) -> FloatArray:
-        """Derivatives of the spline at N-by-2 physical source points: N-by-2-by-2
-        (output coordinate, input coordinate).
-        """
+        """The spline's derivatives at N-by-2 points: N-by-2-by-2 (output, input axis)."""
         return self._chunked(self._jacobian, points_mm)
 
 

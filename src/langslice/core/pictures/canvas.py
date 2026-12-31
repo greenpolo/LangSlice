@@ -562,13 +562,25 @@ def transform_words(
     return words + (" + deformation" if warp else "")
 
 
-def stored_placement(section: SectionRecord, rendered: Image.Image) -> tuple[np.ndarray, str]:
-    """``(2x3 matrix on *rendered*, kind)`` of the section's in-plane transform (identity
-    without one)."""
+def stored_placement(
+    ws: Workspace, state: Stack, section: SectionRecord, rendered: Image.Image, um_per_px: float
+) -> tuple[np.ndarray, str]:
+    """``(2x3 matrix on *rendered*, kind)`` of the section's in-plane transform on the canvas at
+    *um_per_px* (identity without one)."""
+    from langslice.core.geometry.linear_placement import grid_to_plane
+
     transform = section.transform
-    if transform is not None and len(transform.params) == 6:
-        return (denormalized_affine(transform.params, rendered.size), transform.kind or "stored")
-    return np.eye(3)[:2], "identity"
+    kind = "stored" if transform is None else transform.kind or "stored"
+    if transform is not None and transform.params is not None and len(transform.params) == 6:
+        return denormalized_affine(transform.params, rendered.size), kind
+    if transform is None or transform.fraction_to_plane_mm is None:
+        return np.eye(3)[:2], "identity"
+    planes = AtlasPlanes.at(
+        ws.atlas, state.plane, section.position_mm, section.pitch_deg, section.yaw_deg
+    )
+    frame = canvas_geometry(rendered.size, um_per_px, planes).plane_to_section_frame()
+    to_plane = grid_to_plane(transform.fraction_to_plane_mm, rendered.size, planes)
+    return (frame @ to_plane)[:2], kind
 
 
 def current_warp(
@@ -606,7 +618,7 @@ def placement_layers(
     ``none``, its applied deformation from *store*; and the facts its caption says."""
     section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, source = calibrate(state, ws, record, section)
-    params, kind = stored_placement(record, section)
+    params, kind = stored_placement(ws, state, record, section, um_per_px)
     turns = (f" turned {record.rotation_deg}" if record.rotation_deg else "") + (
         " flipped" if record.flip else ""
     )

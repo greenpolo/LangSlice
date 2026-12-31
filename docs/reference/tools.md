@@ -211,7 +211,9 @@ gives, else `ch1`, `ch2`, and so on), never edited. `preprocessed` is the
 file as read, in gray (a colour file's luminance, else its first channel),
 computed from the working copy and never written, and is the image every fit
 and `look` read by default. An image a script computes goes to
-a fit as an array or an `Image` (`register`'s `fixed`), not by name.
+a fit as an array or an `Image` (`register`'s `fixed`), not by name; an
+`Image` is on the section's fixed image grid (a moving one on the plane's
+native pixels), and one on another grid is refused.
 
 `job.section(name).cell_density(channel, kernel_um=60)` draws one of the job's
 cell channels ([cell maps](settings.md#cell-maps)) as a density on the

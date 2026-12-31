@@ -1,22 +1,17 @@
-"""A deformation's fields: sampled, composed and read for drawing.
-
-A field is ``(rows, cols, 2)`` ``(dx, dy)`` millimetres on a section grid (pixel ``(x, y)`` at
-``(x, y) * mm_per_px``): the forward field carries a section point to the placed atlas, the
-inverse field a placed-atlas point back to the section.
-"""
+"""A deformation's fields, ``(rows, cols, 2)`` ``(dx, dy)`` millimetres on a section grid: the
+forward field carries a section point to the placed atlas, the inverse field back."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol, cast
 
 import cv2
 import numpy as np
 from PIL import Image
-from scipy import ndimage
 from scipy.spatial import KDTree
 
+from langslice.core.geometry.image import map_coordinates
 from langslice.core.geometry.triangulation import PiecewiseAffine
 
 
@@ -33,21 +28,12 @@ class Warp(Protocol):
     def section_size(self) -> tuple[int, int]: ...
 
 
-_map_coordinates = cast("Callable[..., np.ndarray]", ndimage.map_coordinates)
-
-
 @dataclass(frozen=True)
 class BeyondGrid:
-    """How a placed point outside the section grid finds the section point a warp carries there.
-
-    The stored inverse field covers the section grid only, so a piece the warp moves past the
-    grid's edge has no inverse there. Its source is found from the forward field instead: the
-    nearest forward target among section points ``sampled`` at most per side starts a fixed-point
-    search ``p = q - forward(p)`` of ``iterations`` steps, and a source whose forward image lands
-    more than ``tolerance_px`` from the point, or that falls off the grid, is no tissue's.
-    ``nowhere`` is the coordinate such a point gets: far off any render, so every reader treats it
-    as outside the section.
-    """
+    """How a placed point off the section grid (where the stored inverse does not reach) finds
+    its source: from the nearest forward target among at most *sampled* points a side, a
+    fixed-point search ``p = q - forward(p)`` of *iterations*; a miss over *tolerance_px* or
+    off the grid is no tissue's and gets *nowhere*."""
 
     sampled: int = 256
     iterations: int = 30
@@ -58,8 +44,7 @@ class BeyondGrid:
 BEYOND_GRID = BeyondGrid()
 
 REMAP_ROW = 1024
-"""Points per row when scattered points are read through OpenCV, whose maps must stay under
-32767 on a side."""
+"""Points per row when scattered points are read through OpenCV (maps under 32767 a side)."""
 
 
 def _resized(field_mm: np.ndarray, size: tuple[int, int]) -> np.ndarray:
@@ -82,26 +67,25 @@ def _resized(field_mm: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 def mesh_fields(
     mesh: PiecewiseAffine, section_size: tuple[int, int], mm_per_px: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """A triangle mesh's forward field (section to placed atlas; NaN outside the mesh) and
-    inverse at every section pixel centre, float64 millimetres."""
+    """A triangle mesh's forward field (NaN outside it) and inverse at every section pixel
+    centre, float64 millimetres."""
     xx, yy = _pixel_centres(section_size)
     points = np.stack([xx, yy], -1)
     return (mesh.map(points) - points) * mm_per_px, (mesh.inverse(points) - points) * mm_per_px
 
 
 def sample_field(field_mm: np.ndarray, coordinates_px: np.ndarray) -> np.ndarray:
-    """A field read bilinearly at pixel ``(x, y)`` positions ``(..., 2)`` of its own grid (the
-    nearest edge value beyond the edge), float32."""
+    """A field read bilinearly at pixel ``(x, y)`` positions ``(..., 2)``, the edge held past
+    it, float32."""
     rows, cols = coordinates_px[..., 1], coordinates_px[..., 0]
     channels = [
-        _map_coordinates(field_mm[..., k], [rows, cols], order=1, mode="nearest") for k in range(2)
+        map_coordinates(field_mm[..., k], [rows, cols], order=1, mode="nearest") for k in range(2)
     ]
     return np.stack(channels, axis=-1).astype(np.float32)
 
 
 def compose_forward(step_mm: np.ndarray, previous_mm: np.ndarray, mm_per_px: float) -> np.ndarray:
-    """A step's forward field composed onto the record it was fitted on: section point p goes to
-    p + w(p), then on by the previous field there."""
+    """A step's forward field composed onto the previous one: p goes to p + w(p), then on."""
     height, width, _ = cast("tuple[int, int, int]", step_mm.shape)
     xx, yy = _pixel_centres((width, height))
     moved = np.stack([xx + step_mm[..., 0] / mm_per_px, yy + step_mm[..., 1] / mm_per_px], -1)
@@ -109,30 +93,17 @@ def compose_forward(step_mm: np.ndarray, previous_mm: np.ndarray, mm_per_px: flo
 
 
 def compose_inverse(
-    step_inverse_mm: np.ndarray,
-    previous_inverse_mm: np.ndarray,
-    mm_per_px: float,
+    step_inverse_mm: np.ndarray, previous_inverse_mm: np.ndarray, mm_per_px: float
 ) -> np.ndarray:
-    """A step's inverse field composed after the previous record's inverse: placed point q goes
-    to q + v_prev(q), then on by the step's inverse there."""
-    height, width, _ = cast("tuple[int, int, int]", step_inverse_mm.shape)
-    xx, yy = _pixel_centres((width, height))
-    back = np.stack(
-        [
-            xx + previous_inverse_mm[..., 0] / mm_per_px,
-            yy + previous_inverse_mm[..., 1] / mm_per_px,
-        ],
-        axis=-1,
-    )
-    return previous_inverse_mm + sample_field(step_inverse_mm, back)
+    """A step's inverse field composed after the previous inverse: q to q + v_prev(q), then on."""
+    return compose_forward(previous_inverse_mm, step_inverse_mm, mm_per_px)
 
 
 def remap_field(
     field_mm: np.ndarray, map_x: np.ndarray, map_y: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """A field's ``x`` and ``y`` components read at pixel ``map_x``, ``map_y`` (float32 arrays of
-    one shape; the nearest edge value beyond the edge), float32: :func:`cv2.remap`, bilinear, the
-    arithmetic the pictures use."""
+    """A field's ``x`` and ``y`` components read bilinearly at pixels ``map_x``, ``map_y`` by
+    :func:`cv2.remap`, the edge held past it, float32."""
     dx, dy = (
         cv2.remap(
             np.ascontiguousarray(field_mm[..., axis], dtype=np.float32),
@@ -152,12 +123,10 @@ def warp_section_image(
     padding: tuple[int, int, int, int] = (0, 0, 0, 0),
     fill: tuple[int, int, int] = (0, 0, 0),
 ) -> Image.Image:
-    """The section resampled into its placed-atlas frame by the record's residual warp: pixel q
-    of the result shows section point ``q + inverse_field(q)``, so the result drawn under the
-    linear placement shows the full registration. *image* is the section on the record's frame
-    at any size. *padding* ``(left, top, right, bottom)`` widens the result past the section's
-    edges (:func:`warp_padding` says how far the warp carries tissue), its pixel ``(left, top)``
-    being the section's ``(0, 0)``; a pixel no tissue reaches there is *fill*."""
+    """The section *image* (any size) resampled by the record's residual warp, so that drawn
+    under the linear placement it shows the full registration; *padding* ``(left, top, right,
+    bottom)`` widens it past the section's edges (:func:`warp_padding`), *fill* where no tissue
+    reaches."""
     width, height = image.size
     left, top, right, bottom = (int(v) for v in padding)
     yy, xx = np.indices((height + top + bottom, width + left + right), dtype=np.float64)
@@ -180,11 +149,9 @@ def warp_source_points(
     x: np.ndarray,
     y: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The section points :func:`warp_section_image` shows at points ``(x, y)`` of its result
-    for a render of *size*: ``q + inverse_field(q)`` on the section grid (pixels of that render,
-    centres at integers). Beyond the grid, where the stored inverse does not reach, the forward
-    field is inverted there (:class:`BeyondGrid`), so tissue the warp moves past the grid's edge
-    is found; a point no tissue reaches comes back at ``BEYOND_GRID.nowhere``."""
+    """The section points :func:`warp_section_image` shows at ``(x, y)`` of its result for a
+    render of *size*: ``q + inverse_field(q)``, and past the grid the forward field inverted
+    (:class:`BeyondGrid`); ``BEYOND_GRID.nowhere`` where no tissue reaches."""
     inverse, mm = _inverse_pixels(record, size)
     qx = np.asarray(x, dtype=np.float64)
     qy = np.asarray(y, dtype=np.float64)
@@ -198,8 +165,8 @@ def warp_source_points(
 
 
 def warp_padding(record: Warp, size: tuple[int, int]) -> tuple[int, int, int, int]:
-    """``(left, top, right, bottom)``: how many pixels past each edge of a render of *size* the
-    record's warp carries section points."""
+    """``(left, top, right, bottom)``: how far past each edge of a render of *size* the warp
+    carries section points, in pixels."""
     forward = _resized(record.field_mm, size)
     _inverse, mm = _inverse_pixels(record, size)
     xx, yy = _pixel_centres(size)
@@ -251,8 +218,8 @@ def _sources_beyond(
 
 
 def _field_at(field_mm: np.ndarray, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """*field_mm* read at the points ``(x, y)`` (any shape), as :func:`remap_field` reads it,
-    in rows of :data:`REMAP_ROW` points (OpenCV maps stay under its size limit)."""
+    """*field_mm* read at the points ``(x, y)`` as :func:`remap_field` reads it, in rows of
+    :data:`REMAP_ROW` points."""
     shape = np.shape(x)
     count = int(np.size(x))
     rows = max(1, -(-count // REMAP_ROW))

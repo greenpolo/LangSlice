@@ -281,10 +281,18 @@ Each section:
 
 ### A section's registration in `section.json`
 
-Affine `params` are `[a,b,tx,c,d,ty]` on the oriented section render:
-`x' = a*x + b*y + tx`, `y' = c*x + d*y + ty`, with x normalized by width
-and y by height. `physical` records rotation, scales, shear, translations
-in millimetres and pivot. A residual's `record` is its folder relative to
+A transform LangSlice writes holds `fraction_to_plane_mm`, the 2x3 map
+(QuickNII's anchoring) from fractions of the oriented section (0 to 1
+across its width and height, pixel centres half a pixel in) to millimetres
+of the native atlas plane (pixel `(0, 0)` of the plane's grid at 0): it is
+absolute, so moving the section along the slicing axis does not re-centre
+it and a new pixel size does not rescale it. A host's transform, and one a
+folder made before, holds `params` instead, `[a,b,tx,c,d,ty]` on the
+oriented section render (`x' = a*x + b*y + tx`, `y' = c*x + d*y + ty`, x
+normalized by width and y by height) relative to a canvas centred on the
+anatomy of the section's plane at its pixel size; it is read so and stays
+as it is until the section is given a new transform. `physical` records
+rotation, scales, shear, translations in millimetres and pivot. A residual's `record` is its folder relative to
 the job folder ([deformation records](#deformation-records-sectionsnamedeformablekey));
 coordinate maps include that deformation as well as the affine.
 Each of its `steps` says how a step was made: a native fit's `method`

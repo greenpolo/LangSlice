@@ -39,12 +39,10 @@ class NotPutBack:
 def put_back(
     job: Job, snapshot_path: str | Path, sections: Sequence[str]
 ) -> list[PutBack | NotPutBack]:
-    """Put each of *sections* back as the snapshot at *snapshot_path* held it (position, cutting
-    angles, orientation, transform and deformation) as ONE write; the stack then runs in the
-    order of the positions. One row per section; a section the snapshot does not hold, or
-    whose deformation is no longer in the job folder, is a :class:`NotPutBack` and the others
-    are written. Refused, nothing written: no section, one named twice, or no such section.
-    """
+    """Put each of *sections* back as the snapshot at *snapshot_path* held it (position, angles,
+    orientation, transform, deformation) as one write, the stack then in position order. A
+    section the snapshot cannot put back is a :class:`NotPutBack`; refused whole for no
+    section, one named twice, or an unknown one."""
     if not sections:
         raise RefusedError("Name the sections to put back.")
     snapshot = read_snapshot(snapshot_path, job.layout.folder)
@@ -72,14 +70,13 @@ def put_back(
             rows.append(PutBack(record.id, unchanged=not changed))
         if written:
             order_by_position(job)
-        if written:
             job.commit()
         return rows
 
 
 def _held(job: Job, section: str, held: SectionRecord | None) -> SectionRecord:
-    """*held*, the snapshot's *section*, where it can be put back: Refused when the
-    snapshot holds no such section, refused when its deformation left the job folder."""
+    """*held*, the snapshot's *section*; refused when it is not there or its deformation left
+    the job folder."""
     if held is None:
         raise RefusedError(f"The snapshot holds no section {section}.")
     deformation = held.deformation

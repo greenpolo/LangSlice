@@ -261,7 +261,15 @@ def deepslice(
         for name, plane in planes.items():
             one = reach.section(name).placed_at(plane.position_mm)
             if name in params:
-                one = params_registration(reach, reach.records.get(name), params[name], note=NOTE)
+                record = reach.records.get(name)
+                one = params_registration(
+                    reach,
+                    record,
+                    params[name],
+                    note=NOTE,
+                    position_mm=plane.position_mm,
+                    angles=plane.angles,
+                )
             made.append(one.at(position_mm=plane.position_mm, angles=plane.angles))
     failed: list[Failed] = []
     for answer in sorted(answers, key=lambda answer: answer.id):

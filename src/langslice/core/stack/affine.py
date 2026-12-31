@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Self
+
+from pydantic import model_validator
+
 from langslice.core.jsonable import JsonValue
 from langslice.core.stack.part import Number, Part, Point, omitted
 
@@ -36,34 +40,50 @@ class Calibration(Part):
     source: str
 
 
+Row3 = tuple[Number, Number, Number]
+
+
 class StoredAffine(Part):
     """Hold a section's in-plane affine, whatever made it.
 
-    *kind* says what made it (``elastix``, ``interactive``, ``host``, ``imported``, a script's
-    label; None for a host's transform that does not say); *params* are the six normalized
-    numbers ``[a, b, tx, c, d, ty]``; *physical* the same affine as affine parameters (None when
-    supplied as numbers only), measured at *calibration*; *note* the maker's note.
+    *kind* says what made it (``elastix``, ``host``, ``imported``, a script's label; None for a
+    host's that does not say); *fraction_to_plane_mm* the 2x3 from fractions of the oriented
+    section to millimetres of the native atlas plane (QuickNII's anchoring), or *params* six
+    numbers ``[a, b, tx, c, d, ty]`` on the canvas centred on the plane's anatomy (a host's and
+    0.3's); *physical* the affine as parameters at *calibration*; *note* the maker's note.
     """
 
     kind: str | None = omitted()
-    params: tuple[Number, ...]
+    fraction_to_plane_mm: tuple[Row3, Row3] | None = omitted()
+    params: tuple[Number, ...] | None = omitted()
     physical: PhysicalAffine | None = omitted()
     calibration: Calibration | None = omitted()
     note: str | None = omitted()
 
+    @model_validator(mode="after")
+    def _one_form(self) -> Self:
+        if (self.fraction_to_plane_mm is None) == (self.params is None):
+            raise ValueError("a transform holds fraction_to_plane_mm or six params, one of them")
+        return self
+
     @property
     def mirrored(self) -> bool:
         """Whether the 2 x 2 part has a negative determinant."""
-        if len(self.params) != 6:
+        if self.fraction_to_plane_mm is not None:
+            (a, b, _tx), (c, d, _ty) = self.fraction_to_plane_mm
+        elif self.params is not None and len(self.params) == 6:
+            a, b, _tx, c, d, _ty = self.params
+        else:
             return False
-        a, b, _tx, c, d, _ty = (float(v) for v in self.params)
-        return a * d - b * c < 0
+        return float(a) * float(d) - float(b) * float(c) < 0
 
 
 def placement_fields(affine: StoredAffine | None) -> dict[str, JsonValue]:
-    """What of *affine* a linear placement's key is made of: its ``params`` and
-    ``calibration`` (null where unset)."""
+    """What of *affine* a linear placement's key is made of: its anchoring, else its ``params``
+    and ``calibration`` (null where unset)."""
     if affine is None:
         return {"params": None, "calibration": None}
     form = affine.to_json()
+    if affine.fraction_to_plane_mm is not None:
+        return {"fraction_to_plane_mm": form["fraction_to_plane_mm"]}
     return {"params": form["params"], "calibration": form.get("calibration")}

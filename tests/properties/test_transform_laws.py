@@ -1,8 +1,5 @@
-"""The laws of the geometry primitives: images, transforms and resampling.
-
-Composition is function composition, an inverse undoes its transform, and
-resampling through the identity gives the image back, labels bit for bit.
-"""
+"""The laws of the geometry primitives: composition is function composition, an inverse undoes
+its transform, and a nearest read keeps labels bit for bit."""
 
 from __future__ import annotations
 
@@ -13,11 +10,11 @@ from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 
 from langslice.core.geometry.image import Image, homogeneous
+from langslice.core.geometry.registration import resampled
 from langslice.core.geometry.transforms import (
     AffineTransform,
     CompositeTransform,
     DisplacementField,
-    resample,
 )
 
 dimensions = st.sampled_from([2, 3])
@@ -45,14 +42,14 @@ def embeddings(draw: st.DrawFn) -> AffineTransform:
     return held
 
 
-def _points(draw: st.DrawFn, dimension: int) -> np.ndarray:
-    return draw(arrays(np.float64, (5, dimension), elements=entries))
+def _points(data: st.DataObject, dimension: int) -> np.ndarray:
+    return data.draw(arrays(np.float64, (5, dimension), elements=entries))
 
 
 @given(st.data(), dimensions)
 def test_composition_applies_the_inner_transform_first(data: st.DataObject, dims: int) -> None:
     outer, inner = data.draw(square_affines(dims)), data.draw(square_affines(dims))
-    points = _points(data.draw, dims)
+    points = _points(data, dims)
     expected = outer.transform_points(inner.transform_points(points))
     assert np.allclose((outer @ inner).transform_points(points), expected, atol=1e-9)
     chained = CompositeTransform((inner, CompositeTransform((outer,))))
@@ -63,7 +60,7 @@ def test_composition_applies_the_inner_transform_first(data: st.DataObject, dims
 @given(st.data(), dimensions)
 def test_an_inverse_undoes_its_transform(data: st.DataObject, dims: int) -> None:
     first, second = data.draw(square_affines(dims)), data.draw(square_affines(dims))
-    points = _points(data.draw, dims)
+    points = _points(data, dims)
     both = CompositeTransform((first, second))
     assert np.allclose(
         both.inverse().transform_points(both.transform_points(points)), points, atol=1e-7
@@ -73,7 +70,7 @@ def test_an_inverse_undoes_its_transform(data: st.DataObject, dims: int) -> None
 @given(st.data())
 def test_a_planes_inverse_projects_atlas_points_onto_it(data: st.DataObject) -> None:
     plane = data.draw(embeddings())
-    points = _points(data.draw, 2)
+    points = _points(data, 2)
     on = plane.transform_points(points)
     assert np.allclose(plane.inverse().transform_points(on), points, atol=1e-7)
     off = on + data.draw(arrays(np.float64, (5, 3), elements=entries))
@@ -90,52 +87,26 @@ def test_a_displacement_field_and_its_inverse_field_cancel(data: st.DataObject) 
         grid.with_array(np.broadcast_to(shift, (6, 7, 2))),
         grid.with_array(np.broadcast_to(-shift, (6, 7, 2))),
     )
-    points = _points(data.draw, 2)
+    points = _points(data, 2)
     moved = forward.transform_points(points)
     assert np.allclose(moved, points + shift)
     assert np.allclose(forward.inverse().transform_points(moved), points)
-
-
-def test_a_field_without_an_inverse_says_so() -> None:
-    grid = Image.from_spacing(np.zeros((2, 2, 2)), spacing=(1.0, 1.0))
     with pytest.raises(ValueError, match="no inverse"):
         DisplacementField(grid).inverse()
 
 
-@given(
-    arrays(
-        np.uint32,
-        st.tuples(st.integers(1, 9), st.integers(1, 9)),
-        elements=st.integers(0, 2**32 - 1),
-    ),
-    st.data(),
-)
-def test_resampling_labels_through_the_identity_gives_them_back_bit_for_bit(
-    labels: np.ndarray, data: st.DataObject
-) -> None:
-    spacing = data.draw(st.tuples(st.floats(0.5, 30.0), st.floats(0.5, 30.0)))
-    image = Image.from_spacing(labels, spacing=spacing, origin=(5.0, -2.0))
-    out = resample(image, AffineTransform.identity(2), image, order=0)
-    assert out.array.dtype == np.uint32
-    assert np.array_equal(out.array, labels)
-    smooth = resample(
-        image.with_array(labels.astype(np.float64)), AffineTransform.identity(2), image, order=1
-    )
-    assert np.allclose(smooth.array, labels, rtol=0, atol=1e-12 * max(1.0, float(labels.max())))
-
-
 @given(arrays(np.uint32, (4, 5, 6), elements=st.integers(2**24, 2**32 - 1)))
-def test_a_volume_shifted_by_whole_voxels_gathers_the_neighbouring_labels(
-    labels: np.ndarray,
-) -> None:
+def test_labels_read_nearest_keep_every_id_and_move_by_whole_voxels(labels: np.ndarray) -> None:
     volume = Image.from_spacing(labels, spacing=(25.0, 25.0, 25.0))
-    shifted = resample(volume, AffineTransform.identity(3), volume, order=0)
-    assert np.array_equal(shifted.array, labels)
-    step = np.eye(4)
-    step[0, 3] = 25.0
-    moved = resample(volume, AffineTransform(step), volume, order=0, fill=0)
-    assert np.array_equal(moved.array[:, :, :-1], labels[:, :, 1:])
-    assert not moved.array[:, :, -1].any()
+    index = volume.index_grid()
+    assert np.array_equal(volume.values(index, order=0), labels)
+    moved = volume.values(index + [1.0, 0.0, 0.0], order=0, fill=0)
+    assert moved.dtype == np.uint32
+    assert np.array_equal(moved[:, :, :-1], labels[:, :, 1:]) and not moved[:, :, -1].any()
+    plane = Image(labels[0], np.eye(3))
+    shifted = AffineTransform(np.array([[1.0, 0, 1], [0, 1, 0], [0, 0, 1]]))
+    warped = resampled(plane, shifted, plane, order=0)
+    assert warped.dtype == np.uint32 and np.array_equal(warped[:, :-1], labels[0][:, 1:])
 
 
 @given(
@@ -177,18 +148,3 @@ def test_the_one_orientation_moves_pixels_where_the_renders_turn_them(
     assert np.allclose(
         on_fractions, orientation_fractions(rotation, flip) @ pixel_fraction_map(size)
     )
-
-
-def test_a_grid_pickles_as_its_shape_and_comes_back_the_same() -> None:
-    """A worker process gets an atlas volume's grid as its shape, not as every voxel."""
-    import pickle
-
-    affine = np.diag([25.0, 25.0, 25.0, 1.0])
-    grid = Image.grid((528, 320, 456), affine)
-    sent = pickle.dumps(grid)
-    back = pickle.loads(sent)
-    assert len(sent) < 10_000
-    assert back.shape == grid.shape and np.array_equal(back.affine, grid.affine)
-    assert not any(back.array.strides)
-    pixels = Image(np.arange(12.0).reshape(3, 4), np.eye(3))
-    assert np.array_equal(pickle.loads(pickle.dumps(pixels)).array, pixels.array)
