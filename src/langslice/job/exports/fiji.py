@@ -13,49 +13,19 @@ from roifile import ROI_OPTIONS, ROI_TYPE, ImagejRoi
 
 from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.job.converting import full_copy
-from langslice.job.exports.outlines import (
-    Polygon,
-    RegionOutline,
-    outline_cost,
-    section_outlines,
-)
-from langslice.job.exports.placed import (
-    FijiFacts,
-    Placed,
-    Written,
-    each_section,
-    placed_records,
-    split,
-)
+from langslice.job.exports.outlines import Polygon, outline_cost, section_outlines
+from langslice.job.exports.placed import FijiFacts, Placed, Written, each_section, placed_records
 from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
 
-FIJI_FOLDER = "fiji"
 PATH_MOVE, PATH_LINE, PATH_CLOSE = 0.0, 1.0, 4.0
 
 
-def _colour(rgb: tuple[int, int, int]) -> bytes:
-    """An opaque ImageJ colour (ARGB, the file's byte order)."""
-    return bytes((255, *rgb))
-
-
-def _path(polygons: list[Polygon]) -> np.ndarray:
-    """*polygons* as an ImageJ composite ROI's path: move, lines and close per ring."""
-    steps: list[np.ndarray] = []
-    for polygon in polygons:
-        for ring in polygon:
-            moves = np.full(len(ring) - 1, PATH_LINE)
-            moves[0] = PATH_MOVE
-            steps.append(np.column_stack([moves, ring[:-1]]).ravel())
-            steps.append(np.array([PATH_CLOSE]))
-    return np.concatenate(steps).astype(np.float32)
-
-
 def outline_roi(polygons: list[Polygon], name: str, colour: tuple[int, int, int]) -> ImagejRoi:
-    """*polygons* (file pixels) as one ImageJ ROI named *name*, outlined in *colour*: a
-    polygon ROI for one piece without holes, else a composite ROI of its pieces and holes."""
+    """*polygons* (file pixels) as one ImageJ ROI named *name*, outlined in *colour*: a polygon
+    ROI for one piece without holes, else a composite ROI of its pieces and holes."""
     if len(polygons) == 1 and len(polygons[0]) == 1:
         roi = ImagejRoi.frompoints(polygons[0][0][:-1], name=name)
         roi.roitype = ROI_TYPE.POLYGON
@@ -63,29 +33,18 @@ def outline_roi(polygons: list[Polygon], name: str, colour: tuple[int, int, int]
     else:
         roi = ImagejRoi(name=name)
         roi.roitype = ROI_TYPE.RECT
-        roi.multi_coordinates = _path(polygons)
+        steps: list[np.ndarray] = []
+        for ring in (ring for polygon in polygons for ring in polygon):
+            moves = np.full(len(ring) - 1, PATH_LINE)
+            moves[0] = PATH_MOVE
+            steps += [np.column_stack([moves, ring[:-1]]).ravel(), np.array([PATH_CLOSE])]
+        roi.multi_coordinates = np.concatenate(steps).astype(np.float32)
         roi.shape_roi_size = len(roi.multi_coordinates)
         points = np.concatenate([ring for polygon in polygons for ring in polygon])
         low, high = np.floor(points.min(axis=0)), np.ceil(points.max(axis=0))
         roi.left, roi.top = int(low[0]), int(low[1])
         roi.right, roi.bottom = int(high[0]), int(high[1])
-    roi.stroke_color = _colour(colour)
-    return roi
-
-
-def region_roi(region: RegionOutline) -> ImagejRoi:
-    """One region of one hemisphere as an ImageJ ROI with its properties."""
-    roi = outline_roi(region.polygons, region.label, region.colour)
-    roi.props = "".join(
-        f"{key}: {value}\n"
-        for key, value in (
-            ("id", region.region_id),
-            ("parent_id", region.parent_id),
-            ("acronym", region.acronym),
-            ("name", region.name),
-            ("hemisphere", region.side and SIDE_NAMES[region.side]),
-        )
-    )
+    roi.stroke_color = bytes((255, *colour))
     return roi
 
 
@@ -103,30 +62,36 @@ def write_roi_set(path: Path, rois: list[ImagejRoi]) -> int:
 
 
 def write_fiji(stack: Placed, sections: Sequence[str]) -> Written:
-    """Write the ROI sets of the placed sections among *sections* (every one when empty);
-    refused when none is placed."""
+    """Write the ROI sets of the placed sections among *sections* (every one when empty), each
+    region of each hemisphere one ROI with its properties; refused when none is placed."""
     records, skipped = placed_records(stack, sections)
-    folder = stack.out / FIJI_FOLDER
-    layout = stack.job.layout
+    folder = stack.out / "fiji"
 
     def write_set(record: SectionRecord) -> tuple[Path, int, Path]:
         image = full_copy(stack.workspace.image_path(record.id))
-        outlines = section_outlines(stack, record, split=True)
-        path = folder / f"{layout.section_name(record.id)}.zip"
-        rois = [region_roi(region) for region in outlines.walk()]
+        rois: list[ImagejRoi] = []
+        for region in section_outlines(stack, record, split=True).regions:
+            side = SIDE_NAMES[region.side] if region.side else ""
+            roi = outline_roi(region.polygons, f"{side}: {region.acronym}", region.colour)
+            properties = (
+                ("id", region.region_id),
+                ("parent_id", region.parent_id),
+                ("acronym", region.acronym),
+                ("name", region.name),
+                ("hemisphere", side or None),
+            )
+            roi.props = "".join(f"{key}: {value}\n" for key, value in properties)
+            rois.append(roi)
+        path = folder / f"{stack.job.layout.section_name(record.id)}.zip"
         return path, write_roi_set(path, rois), image
 
-    done, failed = split(
-        records, each_section(stack, records, write_set, outline_cost(stack, records))
-    )
-    paths = [path for _record, (path, _count, _image) in done]
-    images = {path: image for _record, (path, _count, image) in done}
+    done, failed = each_section(stack, records, write_set, outline_cost(stack, records))
     regions = sum(count for _record, (_path, count, _image) in done)
     return Written(
         path=folder,
         message=f"{len(done)} sections, {regions} regions",
-        files=paths,
+        files=[path for _record, (path, _count, _image) in done],
         sections=[record.id for record, _outcome in done],
         skipped=[*skipped, *failed],
-        facts=FijiFacts(images=images),
+        facts=FijiFacts(images={path: image for _record, (path, _count, image) in done}),
     )

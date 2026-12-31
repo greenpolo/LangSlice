@@ -1,13 +1,11 @@
-"""A job's linear registrations as a DMC-BrainMap project."""
+"""A job's linear registrations as a DMC-BrainMap animal folder, its arithmetic as DMC's own."""
 
 from __future__ import annotations
 
-import logging
 import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,10 +25,7 @@ from langslice.runtime.files import write_json_atomic
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
-    from langslice.core.stack.stack import Stack
-    from langslice.core.workspace import Workspace
-
-logger = logging.getLogger(__name__)
+    from langslice.runtime.files import Json
 
 DMC_CHANNEL = "dapi"
 DMC_BREGMA: dict[str, tuple[int, int, int]] = {
@@ -38,27 +33,14 @@ DMC_BREGMA: dict[str, tuple[int, int, int]] = {
     "whs_sd_rat_39um": (371, 72, 266),
     "azba_zfish_4um": (360, 0, 335),
 }
-DMC_AXES = frozenset({"ap", "si", "rl"})
+AXIS_NAMES = {"a": "ap", "p": "pa", "s": "si", "i": "is", "r": "rl", "l": "lr"}
+NORMAL_AXIS = {"coronal": "ap", "horizontal": "si", "sagittal": "rl"}
 MIN_PAIRS = 5
 PAIR_GRIDS = (5, 9, 17)
 DEPTH_GRID = 33
 DECIMALS = 4
 ANGLE_MARGIN = 0.01
-SECTION_COST = executor.Cost(cpu=0)
-
-_AXIS_NAMES: dict[str, str] = {
-    "a": "ap",
-    "p": "pa",
-    "s": "si",
-    "i": "is",
-    "r": "rl",
-    "l": "lr",
-}
-_NORMAL_AXIS: dict[str, str] = {
-    "coronal": "ap",
-    "horizontal": "si",
-    "sagittal": "rl",
-}
+IMAGE_SUFFIX = "_downsampled.tif"
 
 
 @dataclass(frozen=True)
@@ -80,55 +62,33 @@ class DmcFrame:
     x: DmcAxis
     y: DmcAxis
     z: DmcAxis
-    bregma: tuple[int, int, int]
-
-    @property
-    def z_bregma(self) -> int:
-        """The bregma voxel along the plane's normal axis."""
-        return self.bregma[self.z.index]
+    z_bregma: int
 
 
 def dmc_frame(
-    atlas: str,
-    orientation: str,
-    shape: Sequence[int],
-    resolution_um: Sequence[float],
-    plane: str,
+    atlas: str, orientation: str, shape: Sequence[int], resolution_um: Sequence[float], plane: str
 ) -> DmcFrame:
-    """Build DMC's frame of an atlas cut in *plane*, as DMC builds it."""
-    names = tuple(_AXIS_NAMES[letter] for letter in orientation)
-    if frozenset(names) != DMC_AXES:
+    """DMC's frame of an atlas cut in *plane*, as DMC builds it, with its bregma voxel."""
+    names = [AXIS_NAMES[letter] for letter in orientation]
+    if set(names) != {"ap", "si", "rl"}:
         raise ValueError(
             f"DMC-BrainMap reads only atlases whose axes run ap, si and rl; "
             f"{atlas} has {', '.join(names)}"
         )
-
-    normal = names.index(_NORMAL_AXIS[plane])
+    normal = names.index(NORMAL_AXIS[plane])
     rows, cols = (i for i in range(3) if i != normal)
     axes = [DmcAxis(names[i], i, int(shape[i]), float(resolution_um[i])) for i in range(3)]
-    return DmcFrame(
-        atlas=atlas,
-        plane=plane,
-        x=axes[cols],
-        y=axes[rows],
-        z=axes[normal],
-        bregma=dmc_bregma(atlas, names, shape),
-    )
-
-
-def dmc_bregma(atlas: str, names: Sequence[str], shape: Sequence[int]) -> tuple[int, int, int]:
-    """Give the bregma voxel DMC uses for an atlas."""
-    if atlas in DMC_BREGMA:
-        return DMC_BREGMA[atlas]
-    vertical = list(names).index("si")
-    halves = [int(int(size) / 2) for size in shape]
-    halves[vertical] = 0
-    return halves[0], halves[1], halves[2]
+    halves = [
+        0 if name == "si" else int(int(size) / 2) for name, size in zip(names, shape, strict=True)
+    ]
+    bregma = DMC_BREGMA.get(atlas, (halves[0], halves[1], halves[2]))
+    return DmcFrame(atlas, plane, axes[cols], axes[rows], axes[normal], bregma[normal])
 
 
 @dataclass(frozen=True)
 class DmcPlacement:
-    """One section's registration in DMC's terms: dot pairs, whole-voxel shifts, centre voxel."""
+    """One section's registration in DMC's terms: angles and position, the whole-voxel shifts
+    and centre voxel they stand for, and the dot pairs (atlas plane, resized image)."""
 
     x_angle_deg: float
     y_angle_deg: float
@@ -139,82 +99,22 @@ class DmcPlacement:
     atlas_dots: list[list[float]]
     sample_dots: list[list[float]]
 
-    def location(self) -> list[float]:
-        """``atlasLocation``'s entry: ``[x_angle_deg, y_angle_deg, z_mm]``."""
-        return [self.x_angle_deg, self.y_angle_deg, self.z_mm]
-
-
-def dmc_placement(
-    pixel_to_atlas_um: np.ndarray,
-    file_size: tuple[int, int],
-    frame: DmcFrame,
-) -> DmcPlacement:
-    """Write a section's linear map as DMC's plane and point pairs."""
-    width, height = int(file_size[0]), int(file_size[1])
-    size_x, size_y = frame.x.size, frame.y.size
-    voxels = _voxel_map(pixel_to_atlas_um, frame)
-
-    in_plane = voxels[:2, :2]
-    if abs(float(np.linalg.det(in_plane))) < 1e-9:
-        raise ValueError("the section's plane contains the atlas plane's normal")
-    slopes = voxels[2, :2] @ np.linalg.inv(in_plane)
-    slope_x, slope_y = float(slopes[0]), float(slopes[1])
-    x_shift = int(round(slope_x * (size_x / 2 - 1)))
-    y_shift = int(round(slope_y * size_y / 2))
-    x_angle = _shift_angle(x_shift, size_x)
-    y_angle = _shift_angle(y_shift, size_y)
-
-    depth_x, depth_y, depth = _points(voxels, width, height, DEPTH_GRID, frame)
-    if depth.size == 0:
-        raise ValueError("the section does not reach DMC's atlas plane")
-    z_voxel = _best_centre(depth_x, depth_y, depth, x_shift, y_shift, frame)
-    _check_inside(z_voxel, x_shift, y_shift, frame)
-
-    atlas_dots, sample_dots = _pairs(voxels, width, height, frame)
-    return DmcPlacement(
-        x_angle_deg=x_angle,
-        y_angle_deg=y_angle,
-        z_mm=_z_mm(z_voxel, frame),
-        z_voxel=z_voxel,
-        x_shift=x_shift,
-        y_shift=y_shift,
-        atlas_dots=atlas_dots,
-        sample_dots=sample_dots,
-    )
-
-
-def _voxel_map(pixel_to_atlas_um: np.ndarray, frame: DmcFrame) -> np.ndarray:
-    """Map file pixels ``[col, row, 1]`` to DMC's voxels (3x3)."""
-    matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
-    return np.stack(
-        [matrix[axis.index, [1, 0, 2]] / axis.resolution_um for axis in (frame.x, frame.y, frame.z)]
-    )
-
-
-def _project(voxels: np.ndarray, cols: np.ndarray, rows: np.ndarray) -> list[np.ndarray]:
-    """Map file pixels to DMC's continuous voxel x, y and depth."""
-    points = np.stack([cols, rows, np.ones(cols.size)])
-    return list(voxels @ points)
-
 
 def _shift_angle(shift: int, size: int) -> float:
-    """Give the angle whose ``int(tan(angle) * size / 2)`` is *shift*."""
+    """The angle whose ``int(tan(angle) * size / 2)`` is *shift*."""
     if shift == 0:
         return 0.0
-    target = shift + math.copysign(ANGLE_MARGIN, shift)
-    angle = round(math.degrees(math.atan(target / (size / 2))), 6)
+    angle = round(
+        math.degrees(math.atan((shift + math.copysign(ANGLE_MARGIN, shift)) / (size / 2))), 6
+    )
     assert int(math.tan(math.radians(angle)) * (size / 2)) == shift
     return angle
 
 
 def dmc_depth(
-    z_voxel: int,
-    x_shift: int,
-    y_shift: int,
-    frame: DmcFrame,
-    xy: tuple[np.ndarray, np.ndarray],
+    z_voxel: int, x_shift: int, y_shift: int, frame: DmcFrame, xy: tuple[np.ndarray, np.ndarray]
 ) -> np.ndarray:
-    """Give DMC's plane depth at atlas-plane pixels, before truncation."""
+    """DMC's plane depth at atlas-plane pixels *xy*, before truncation."""
     grid_x, grid_y = xy
     if x_shift == 0 and y_shift == 0:
         return np.full(np.shape(grid_x), float(z_voxel))
@@ -228,100 +128,95 @@ def dmc_depth(
     return across / normal_z + z_voxel
 
 
-def _points(
-    voxels: np.ndarray, width: int, height: int, n: int, frame: DmcFrame
+def _sampled(
+    voxels: np.ndarray, size: tuple[int, int], n: int, frame: DmcFrame
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Sample the file on an n x n grid of pixels on DMC's atlas plane."""
-    cols, rows = np.meshgrid(np.linspace(0.0, width - 1.0, n), np.linspace(0.0, height - 1.0, n))
-    x, y, z = _project(voxels, cols.ravel(), rows.ravel())
-    inside = _on_plane(x + 0.5, y + 0.5, frame)
-    return x[inside], y[inside], z[inside]
+    """An *n* x *n* grid of file pixels ``[col, row]``, their DMC voxels and whether each lies on
+    DMC's atlas plane (its own check)."""
+    cols, rows = np.meshgrid(np.linspace(0.0, size[0] - 1.0, n), np.linspace(0.0, size[1] - 1.0, n))
+    pixels = np.stack([cols.ravel(), rows.ravel()], axis=1)
+    x, y, z = voxels @ np.stack([pixels[:, 0], pixels[:, 1], np.ones(len(pixels))])
+    inside = (x + 0.5 >= 0) & (x + 0.5 <= frame.x.size - 1)
+    inside &= (y + 0.5 >= 0) & (y + 0.5 <= frame.y.size - 1)
+    return pixels, np.stack([x, y, z], axis=1), inside
 
 
-def _on_plane(x: np.ndarray, y: np.ndarray, frame: DmcFrame) -> np.ndarray:
-    """Mark the DMC coordinates on its atlas plane (its own check)."""
-    inside_x = (x >= 0) & (x <= frame.x.size - 1)
-    return inside_x & (y >= 0) & (y <= frame.y.size - 1)
-
-
-def _best_centre(
-    x: np.ndarray,
-    y: np.ndarray,
-    depth: np.ndarray,
-    x_shift: int,
-    y_shift: int,
-    frame: DmcFrame,
-) -> int:
-    """Choose the centre voxel whose DMC depths best match *depth*."""
+def dmc_placement(
+    pixel_to_atlas_um: np.ndarray, file_size: tuple[int, int], frame: DmcFrame
+) -> DmcPlacement:
+    """A section's linear map *pixel_to_atlas_um* as DMC's plane and point pairs."""
+    width, height = int(file_size[0]), int(file_size[1])
+    matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
+    voxels = np.stack(
+        [matrix[axis.index, [1, 0, 2]] / axis.resolution_um for axis in (frame.x, frame.y, frame.z)]
+    )
+    in_plane = voxels[:2, :2]
+    if abs(float(np.linalg.det(in_plane))) < 1e-9:
+        raise ValueError("the section's plane contains the atlas plane's normal")
+    slope_x, slope_y = (float(v) for v in voxels[2, :2] @ np.linalg.inv(in_plane))
+    x_shift = int(round(slope_x * (frame.x.size / 2 - 1)))
+    y_shift = int(round(slope_y * frame.y.size / 2))
+    _pixels, points, inside = _sampled(voxels, (width, height), DEPTH_GRID, frame)
+    if not inside.any():
+        raise ValueError("the section does not reach DMC's atlas plane")
+    x, y, depth = points[inside].T
     grid = (np.floor(x + 0.5), np.floor(y + 0.5))
-    tilt = dmc_depth(0, x_shift, y_shift, frame, grid)
-    middle = int(round(float(np.mean(depth - tilt))))
+    middle = int(round(float(np.mean(depth - dmc_depth(0, x_shift, y_shift, frame, grid)))))
     candidates = range(middle - 2, middle + 3)
-    errors = [
+    misses = [
         float(np.mean(np.abs(np.trunc(dmc_depth(z, x_shift, y_shift, frame, grid)) - depth)))
         for z in candidates
     ]
-    return candidates[int(np.argmin(errors))]
-
-
-def _check_inside(z_voxel: int, x_shift: int, y_shift: int, frame: DmcFrame) -> None:
-    """Refuse a plane DMC refuses."""
-    corners_x = np.array([0.0, frame.x.size - 1.0, 0.0, frame.x.size - 1.0])
-    corners_y = np.array([0.0, 0.0, frame.y.size - 1.0, frame.y.size - 1.0])
-    depth = dmc_depth(z_voxel, x_shift, y_shift, frame, (corners_x, corners_y))
-    if np.any(depth < 0) or np.any(depth >= frame.z.size):
+    z_voxel = candidates[int(np.argmin(misses))]
+    far_x, far_y = frame.x.size - 1.0, frame.y.size - 1.0
+    corners = (np.array([0.0, far_x, 0.0, far_x]), np.array([0.0, 0.0, far_y, far_y]))
+    corner_depth = dmc_depth(z_voxel, x_shift, y_shift, frame, corners)
+    if np.any(corner_depth < 0) or np.any(corner_depth >= frame.z.size):
         raise ValueError(
             "at its cutting angles the plane leaves the atlas volume at a "
             "corner of DMC-BrainMap's atlas plane, which DMC-BrainMap refuses"
         )
+    atlas_dots, sample_dots = _pairs(voxels, (width, height), frame)
+    resolution = frame.z.resolution_um
+    z_mm = round((frame.z_bregma - z_voxel) * resolution / 1000.0, dmc_decimals(resolution))
+    return DmcPlacement(
+        _shift_angle(x_shift, frame.x.size),
+        _shift_angle(y_shift, frame.y.size),
+        0.0 if z_mm == 0 else z_mm,
+        z_voxel,
+        x_shift,
+        y_shift,
+        atlas_dots,
+        sample_dots,
+    )
 
 
 def _pairs(
-    voxels: np.ndarray, width: int, height: int, frame: DmcFrame
+    voxels: np.ndarray, size: tuple[int, int], frame: DmcFrame
 ) -> tuple[list[list[float]], list[list[float]]]:
-    """Give point pairs (atlas plane, resized image) of the linear map."""
-    size_x, size_y = frame.x.size, frame.y.size
-    scale_x = (size_x - 1) / max(width - 1, 1)
-    scale_y = (size_y - 1) / max(height - 1, 1)
+    """Point pairs (atlas plane, resized image) of the linear map, on the first grid of
+    :data:`PAIR_GRIDS` with enough points not on one line."""
+    scale = np.array(
+        [(frame.x.size - 1) / max(size[0] - 1, 1), (frame.y.size - 1) / max(size[1] - 1, 1)]
+    )
     for n in PAIR_GRIDS:
-        cols, rows = np.meshgrid(
-            np.linspace(0.0, width - 1.0, n), np.linspace(0.0, height - 1.0, n)
-        )
-        cols, rows = cols.ravel(), rows.ravel()
-        x, y, _depth = _project(voxels, cols, rows)
-        inside = _on_plane(x + 0.5, y + 0.5, frame)
-        if np.count_nonzero(inside) < MIN_PAIRS or not _spread(cols[inside], rows[inside]):
+        pixels, points, inside = _sampled(voxels, size, n, frame)
+        on = pixels[inside]
+        if (
+            len(on) < MIN_PAIRS
+            or np.linalg.matrix_rank(np.column_stack([on, np.ones(len(on))])) < 3
+        ):
             continue
-        atlas = np.stack([x[inside] + 0.5, y[inside] + 0.5], axis=1)
-        sample = np.stack(
-            [cols[inside] * scale_x + 0.5, rows[inside] * scale_y + 0.5],
-            axis=1,
-        )
-        return (
-            np.round(atlas, DECIMALS).tolist(),
-            np.round(sample, DECIMALS).tolist(),
-        )
+        atlas = np.round(points[inside, :2] + 0.5, DECIMALS)
+        sample = np.round(on * scale + 0.5, DECIMALS)
+        return atlas.tolist(), sample.tolist()
     raise ValueError(
         f"fewer than {MIN_PAIRS} points of the section fall on DMC-BrainMap's atlas plane"
     )
 
 
-def _spread(cols: np.ndarray, rows: np.ndarray) -> bool:
-    """Check that points span an area (not all on one line)."""
-    points = np.stack([cols, rows, np.ones(cols.size)], axis=1)
-    return int(np.linalg.matrix_rank(points)) == 3
-
-
-def _z_mm(z_voxel: int, frame: DmcFrame) -> float:
-    """``atlasLocation``'s ``z_mm`` for a centre voxel, as DMC writes it."""
-    resolution = frame.z.resolution_um
-    millimetres = (frame.z_bregma - z_voxel) * resolution / 1000.0
-    value = round(millimetres, dmc_decimals(resolution))
-    return 0.0 if value == 0 else value
-
-
 def dmc_decimals(resolution_um: float) -> int:
-    """Give the decimals DMC writes a millimetre position with."""
+    """The decimals DMC writes a millimetre position with."""
     step = resolution_um / 1000.0
     decimals = 2
     while abs(round(step, decimals) - step) >= 0.01 * step:
@@ -330,27 +225,14 @@ def dmc_decimals(resolution_um: float) -> int:
 
 
 def natural_key(name: str) -> tuple[str | int, ...]:
-    """A filename's natural sort key, as ``natsort.natsorted`` orders.
-
-    The text and the runs of digits in turn, text first (empty when the name starts with a
-    digit), the digits as numbers.
-    """
-    key: list[str | int] = []
-    for i, part in enumerate(re.split(r"(\d+)", name)):
-        if i % 2:
-            key.append(int(part))
-        else:
-            key.append(part)
-    return tuple(key)
-
-
-DMC_FOLDER = "dmc_brainmap"
-IMAGE_SUFFIX = "_downsampled.tif"
+    """A filename's natural sort key, as ``natsort.natsorted`` orders: text and digit runs in
+    turn, the digits as numbers."""
+    return tuple(int(part) if i % 2 else part for i, part in enumerate(re.split(r"(\d+)", name)))
 
 
 @dataclass(frozen=True)
 class _Row:
-    """One section's image file and registration."""
+    """One section's image file and registration, or why it has none."""
 
     section: str
     filename: str
@@ -359,43 +241,16 @@ class _Row:
     reason: str
 
 
-def _warped(state: Stack) -> list[str]:
-    """List the sections that hold an applied deformation."""
-    return [section.id for section in state.in_order() if applied(state, section) is not None]
-
-
-def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
-    """Give DMC's frame of the job's atlas and plane."""
-    context = atlas_space_context(workspace.atlas)
-    try:
-        return dmc_frame(
-            context.atlas_name,
-            context.orientation,
-            context.shape,
-            context.resolution_um,
-            state.plane,
-        )
-    except ValueError as error:
-        raise RefusedError(str(error)) from error
-
-
-def _row(
-    state: Stack,
-    workspace: Workspace,
-    frame: DmcFrame,
-    section: SectionRecord,
-) -> _Row:
-    """Read a section's resized image and registration, or why it has none."""
-    siblings = [other.id for other in state.slices]
-    filename = section_dirname(section.id, siblings) + IMAGE_SUFFIX
+def _row(stack: Placed, frame: DmcFrame, section: SectionRecord) -> _Row:
+    """A section's image resized to DMC's atlas plane and its registration, or why not."""
+    state, workspace = stack.state, stack.workspace
+    filename = section_dirname(section.id, [other.id for other in state.slices]) + IMAGE_SUFFIX
     try:
         plane = image_plane(workspace, section, PREPROCESSED)
     except (OSError, ValueError) as error:
-        reason = f"image not written: {error}"
-        return _Row(section.id, filename, None, None, reason)
-    resized = Image.fromarray(plane).resize((frame.x.size, frame.y.size), Image.Resampling.BILINEAR)
-    image = np.asarray(resized, dtype=np.uint8)
-
+        return _Row(section.id, filename, None, None, f"image not written: {error}")
+    size = (frame.x.size, frame.y.size)
+    image = np.asarray(Image.fromarray(plane).resize(size, Image.Resampling.BILINEAR), np.uint8)
     problem = placement_problem(state, section)
     if problem is not None:
         return _Row(section.id, filename, image, None, problem)
@@ -407,39 +262,57 @@ def _row(
     return _Row(section.id, filename, image, placement, "")
 
 
-def _write_registration(path: Path, rows: list[_Row], names: list[str]) -> None:
-    """Write SHARPy-track's ``registration.json``."""
-    location: dict[str, list[float]] = {}
-    atlas_dots: dict[str, list[list[float]]] = {}
-    sample_dots: dict[str, list[list[float]]] = {}
-    image_names: dict[str, str] = {}
+def write_dmc_brainmap(stack: Placed) -> Written:
+    """Write ``exports/dmc_brainmap/<animal>/``: each section's image resized to DMC's atlas
+    plane in ``sharpy_track/dapi/`` and its linear registration in that folder's
+    ``registration.json``. Refused for an atlas whose axes DMC cannot read."""
+    state, workspace = stack.state, stack.workspace
+    context = atlas_space_context(workspace.atlas)
+    try:
+        frame = dmc_frame(
+            context.atlas_name,
+            context.orientation,
+            context.shape,
+            context.resolution_um,
+            state.plane,
+        )
+    except ValueError as error:
+        raise RefusedError(str(error)) from error
+    animal = Path(workspace.image_folder).name or "animal"
+    folder = stack.out / "dmc_brainmap" / animal
+    channel_folder = folder / "sharpy_track" / DMC_CHANNEL
+    rows = executor.map(
+        lambda record: _row(stack, frame, record), state.in_order(), cost=executor.Cost(cpu=0)
+    )
+    names = sorted([row.filename for row in rows if row.image is not None], key=natural_key)
+    channel_folder.mkdir(parents=True, exist_ok=True)
+    for path in channel_folder.glob("*.tif"):
+        if path.name not in names:
+            path.unlink()
+    registration: dict[str, dict[str, Json]] = {
+        "atlasLocation": {},
+        "atlasDots": {},
+        "sampleDots": {},
+        "imgName": {},
+    }
     for row in rows:
         if row.image is None:
             continue
+        tifffile.imwrite(channel_folder / row.filename, row.image)
         key = str(names.index(row.filename))
-        image_names[key] = row.filename
-        if row.placement is None:
-            continue
-        location[key] = row.placement.location()
-        atlas_dots[key] = row.placement.atlas_dots
-        sample_dots[key] = row.placement.sample_dots
-    document = {
-        "atlasLocation": location,
-        "atlasDots": atlas_dots,
-        "sampleDots": sample_dots,
-        "imgName": image_names,
-    }
-    write_json_atomic(str(path), document, indent=None)
-
-
-def _write_params(path: Path, frame: DmcFrame, animal: str) -> None:
-    """Write DMC's ``params.json``: the animal, channel and atlas frame."""
+        registration["imgName"][key] = row.filename
+        if row.placement is not None:
+            held = row.placement
+            registration["atlasLocation"][key] = [held.x_angle_deg, held.y_angle_deg, held.z_mm]
+            registration["atlasDots"][key] = held.atlas_dots
+            registration["sampleDots"][key] = held.sample_dots
+    write_json_atomic(str(channel_folder / "registration.json"), registration, indent=None)
     xyz = {
         key: [axis.name, axis.size, axis.resolution_um]
-        for key, axis in (("x", frame.x), ("y", frame.y), ("z", frame.z))
+        for key, axis in zip("xyz", (frame.x, frame.y, frame.z), strict=True)
     }
-    document = {
-        "general": {"animal_id": animal, "chans_imaged": [DMC_CHANNEL]},
+    params = {
+        "general": {"animal_id": folder.name, "chans_imaged": [DMC_CHANNEL]},
         "atlas_info": {
             "atlas": frame.atlas,
             "orientation": frame.plane,
@@ -447,32 +320,9 @@ def _write_params(path: Path, frame: DmcFrame, animal: str) -> None:
             "xyz_dict": xyz,
         },
     }
-    write_json_atomic(str(path), document)
-
-
-def write_dmc_brainmap(stack: Placed) -> Written:
-    """Write the DMC-BrainMap animal folder ``exports/dmc_brainmap/<animal>/``: each section's
-    registered image resized to DMC's atlas plane in ``sharpy_track/dapi/``, its linear
-    registration in that folder's ``registration.json``. Refused for an atlas whose axes DMC
-    cannot read."""
-    state, workspace = stack.state, stack.workspace
-    frame = _frame(state, workspace)
-    animal = Path(workspace.image_folder).name or "animal"
-    folder = stack.out / DMC_FOLDER / animal
-    channel_folder = folder / "sharpy_track" / DMC_CHANNEL
-    logger.info("Writing %d sections for DMC-BrainMap", len(state.slices))
-    rows = executor.map(partial(_row, state, workspace, frame), state.in_order(), cost=SECTION_COST)
-    names = sorted([row.filename for row in rows if row.image is not None], key=natural_key)
-    channel_folder.mkdir(parents=True, exist_ok=True)
-    for path in channel_folder.glob("*.tif"):
-        if path.name not in names:
-            path.unlink()
-    for row in rows:
-        if row.image is not None:
-            tifffile.imwrite(channel_folder / row.filename, row.image)
-    _write_registration(channel_folder / "registration.json", rows, names)
-    _write_params(folder / "params.json", frame, folder.name)
+    write_json_atomic(str(folder / "params.json"), params)
     registered = [row.section for row in rows if row.placement is not None]
+    warped = [section.id for section in state.in_order() if applied(state, section) is not None]
     return Written(
         path=folder,
         message=f"{len(registered)} sections",
@@ -483,5 +333,5 @@ def write_dmc_brainmap(stack: Placed) -> Written:
         ],
         sections=registered,
         skipped=[Skipped(row.section, row.reason) for row in rows if row.reason],
-        facts=DmcFacts(warps_left_out=_warped(state)),
+        facts=DmcFacts(warps_left_out=warped),
     )

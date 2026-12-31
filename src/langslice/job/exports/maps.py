@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -25,28 +25,14 @@ from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame
-    from langslice.core.sections.cells import SectionCells
     from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import SectionRecord
     from langslice.core.workspace import Workspace
 
-COORDS_FILE = "coords.tif"
-LABELS_FILE = "labels.tif"
-LABELS_FIJI_FILE = "labels_fiji.tif"
-LABELS_CSV_FILE = "labels.csv"
-RESIDUAL_FILE = "residual.tif"
 CELLS_FILE = "cells_ccf.csv"
 CELLS_COLUMNS = (
-    "channel",
-    "marker",
-    "cell",
-    "x_px",
-    "y_px",
-    "axis0_um",
-    "axis1_um",
-    "axis2_um",
-    "region_id",
-    "acronym",
+    *("channel", "marker", "cell", "x_px", "y_px"),
+    *("axis0_um", "axis1_um", "axis2_um", "region_id", "acronym"),
 )
 
 
@@ -107,32 +93,61 @@ def tile_boxes(
     ]
 
 
-def fill_tiles(fill: Callable[[tuple[int, int, int, int]], None], width: int, height: int) -> None:
-    """*fill* on every tile of a *width* by *height* grid, a band of rows per thread."""
-
-    def band(rows: slice) -> None:
-        for box in tile_boxes(width, height, rows):
-            fill(box)
-
-    in_bands(band, (height, width))
-
-
 class GridSampler:
     """A section's grid of *size* ``(width, height)`` moved tile by tile to native atlas-plane
     pixels, through *warp* when given."""
 
     def __init__(self, frame: SectionFrame, warp: DeformableRecord | None, size: tuple[int, int]):
-        width, height = int(size[0]), int(size[1])
-        self.grid = frame.grid((width, height))
+        self.grid = frame.grid((int(size[0]), int(size[1])))
         self.to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(
             self.grid.affine
         )
-        self.cols = np.arange(width, dtype=np.float64)
-        self.rows = np.arange(height, dtype=np.float64)
 
     def native(self, r0: int, r1: int, c0: int, c1: int) -> np.ndarray:
         """Native atlas-plane points ``(r1 - r0, c1 - c0, 2)`` of the tile ``[r0:r1, c0:c1]``."""
         return self.to_native.transform_points(self.grid.index_grid(r0, r1)[:, c0:c1])
+
+
+def _sampled(
+    frame: SectionFrame,
+    warp: DeformableRecord | None,
+    size: tuple[int, int],
+    atlas: object | None,
+    coords: np.ndarray | None,
+    residual: np.ndarray | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The labels of the grid of *size* and, with *atlas*, its left hemisphere; *coords* and
+    *residual* filled when given, a band of rows per thread."""
+    width, height = size
+    sampler = GridSampler(frame, warp, size)
+    back = None
+    if residual is not None:
+        back = (frame.to_native() @ AffineTransform(sampler.grid.affine)).inverse()
+    resolution = np.asarray(frame.atlas.resolution_um, dtype=np.float64)
+    labels = np.empty((height, width), dtype=np.uint32)
+    left = np.zeros((height, width), dtype=bool)
+
+    def fill(r0: int, r1: int, c0: int, c1: int) -> None:
+        native = sampler.native(r0, r1, c0, c1)
+        um, labels[r0:r1, c0:c1] = frame.place(native)
+        if coords is not None:
+            coords[r0:r1, c0:c1] = um
+        if back is not None and residual is not None:
+            moved = back.transform_points(native)
+            moved[..., 0] -= np.arange(c0, c1, dtype=np.float64)[None]
+            moved[..., 1] -= np.arange(r0, r1, dtype=np.float64)[:, None]
+            residual[r0:r1, c0:c1] = moved[..., ::-1].astype(np.float32)
+        inside = labels[r0:r1, c0:c1] > 0
+        if atlas is not None and inside.any():
+            voxels = np.divide(um[inside].astype(np.float32), resolution, dtype=np.float64).T
+            left[r0:r1, c0:c1][inside] = left_of_voxels(atlas, voxels)
+
+    def band(rows: slice) -> None:
+        for box in tile_boxes(width, height, rows):
+            fill(*box)
+
+    in_bands(band, (height, width))
+    return labels, left
 
 
 def section_labels(
@@ -145,25 +160,9 @@ def section_labels(
     """The section's labels and hemispheres on its working copy, or on the file resized to
     *size* ``(width, height)``, without holding its coordinates."""
     width, height = (int(n) for n in (size or frame.working_size))
-    sampler = GridSampler(frame, warp, (width, height))
-    resolution = np.asarray(frame.atlas.resolution_um, dtype=np.float64)
-    labels = np.empty((height, width), dtype=np.uint32)
-    left = np.zeros((height, width), dtype=bool)
-
-    def fill(box: tuple[int, int, int, int]) -> None:
-        r0, r1, c0, c1 = box
-        um, ids = frame.place(sampler.native(r0, r1, c0, c1))
-        labels[r0:r1, c0:c1] = ids
-        inside = ids > 0
-        if inside.any():
-            points = um[inside].astype(np.float32)
-            voxels = np.divide(points, resolution, dtype=np.float64).T
-            left[r0:r1, c0:c1][inside] = left_of_voxels(workspace.atlas, voxels)
-
-    fill_tiles(fill, width, height)
-    return SectionLabels(
-        frame.section_id, (width, height), frame.grid_um_per_px((width, height)), labels, left
-    )
+    labels, left = _sampled(frame, warp, (width, height), workspace.atlas, None, None)
+    um_per_px = frame.grid_um_per_px((width, height))
+    return SectionLabels(frame.section_id, (width, height), um_per_px, labels, left)
 
 
 def section_maps(
@@ -171,27 +170,9 @@ def section_maps(
 ) -> SectionMaps:
     """The section's maps on its working copy, or with *full_resolution* on the file's pixels."""
     width, height = frame.file_size if full_resolution else frame.working_size
-    sampler = GridSampler(frame, warp, (width, height))
-    back = (
-        None
-        if warp is None
-        else (frame.to_native() @ AffineTransform(sampler.grid.affine)).inverse()
-    )
     coords = np.empty((height, width, 3), dtype=np.float32)
-    labels = np.empty((height, width), dtype=np.uint32)
-    residual = None if back is None else np.empty((height, width, 2), dtype=np.float32)
-
-    def fill(box: tuple[int, int, int, int]) -> None:
-        r0, r1, c0, c1 = box
-        native = sampler.native(r0, r1, c0, c1)
-        coords[r0:r1, c0:c1], labels[r0:r1, c0:c1] = frame.place(native)
-        if residual is not None and back is not None:
-            moved = back.transform_points(native)
-            moved[..., 0] -= sampler.cols[None, c0:c1]
-            moved[..., 1] -= sampler.rows[r0:r1, None]
-            residual[r0:r1, c0:c1] = moved[..., ::-1].astype(np.float32)
-
-    fill_tiles(fill, width, height)
+    residual = None if warp is None else np.empty((height, width, 2), dtype=np.float32)
+    labels, _left = _sampled(frame, warp, (width, height), None, coords, residual)
     return SectionMaps(
         section_id=frame.section_id,
         grid_size=(width, height),
@@ -216,7 +197,7 @@ def placed_maps(stack: Placed, record: SectionRecord, *, full_resolution: bool) 
 
 def _float_channels(
     path: Path, planes: np.ndarray, names: Iterable[str], um_per_px: float, info: dict[str, Any]
-) -> None:
+) -> Path:
     """An ImageJ hyperstack of float32 channels in micrometres, *info* as JSON in its Info."""
     data = np.ascontiguousarray(planes, dtype=np.float32)
     ranges: list[float] = []
@@ -225,20 +206,16 @@ def _float_channels(
         low = float(plane.min(where=finite, initial=np.inf)) if finite.any() else 0.0
         high = float(plane.max(where=finite, initial=-np.inf)) if finite.any() else 1.0
         ranges += [low, high if high > low else low + 1.0]
+    metadata = {"axes": "CYX", "unit": "um", "Labels": list(names), "Ranges": tuple(ranges)}
     tifffile.imwrite(
         path,
         data,
         imagej=True,
         compression="zlib",
         resolution=(1.0 / um_per_px, 1.0 / um_per_px),
-        metadata={
-            "axes": "CYX",
-            "unit": "um",
-            "Labels": list(names),
-            "Ranges": tuple(ranges),
-            "Info": json.dumps(info),
-        },
+        metadata={**metadata, "Info": json.dumps(info)},
     )
+    return path
 
 
 def _labels(
@@ -261,8 +238,9 @@ def _labels(
         rgb = entry.get("rgb_triplet") or (255, 255, 255)
         acronym, name = str(entry.get("acronym", uid)), str(entry.get("name", uid))
         table.append((index + 1, uid, acronym, name, int(rgb[0]), int(rgb[1]), int(rgb[2])))
+    files = [folder / "labels.tif", folder / "labels_fiji.tif", folder / "labels.csv"]
     tifffile.imwrite(
-        folder / LABELS_FILE,
+        files[0],
         labels.astype(np.uint32),
         compression="zlib",
         predictor=True,
@@ -272,7 +250,7 @@ def _labels(
     for index, _uid, _acronym, _name, red, green, blue in table[:255]:
         lut[:, index] = (red, green, blue)
     tifffile.imwrite(
-        folder / LABELS_FIJI_FILE,
+        files[1],
         dense,
         imagej=True,
         compression="zlib",
@@ -286,16 +264,14 @@ def _labels(
             "Info": json.dumps({**info, "index": "labels.csv: index -> atlas id"}),
         },
     )
-    with (folder / LABELS_CSV_FILE).open("w", encoding="utf-8", newline="") as handle:
+    with files[2].open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["index", "id", "acronym", "name", "r", "g", "b"])
         writer.writerows(table)
-    return [folder / LABELS_FILE, folder / LABELS_FIJI_FILE, folder / LABELS_CSV_FILE]
+    return files
 
 
-def _maps_files(
-    folder: Path, maps: SectionMaps, atlas: object, deformation_record: str | None
-) -> list[Path]:
+def _maps_files(folder: Path, maps: SectionMaps, atlas: object, record: str | None) -> list[Path]:
     """One section's map files in *folder*, removing a residual no longer there."""
     folder.mkdir(parents=True, exist_ok=True)
     info = {
@@ -306,51 +282,41 @@ def _maps_files(
         "pixel_to_atlas_um": maps.pixel_to_atlas_um.tolist(),
         "written_by": f"LangSlice {langslice.__version__}",
     }
-    _float_channels(
-        folder / COORDS_FILE,
+    coords = _float_channels(
+        folder / "coords.tif",
         np.moveaxis(maps.coords, -1, 0),
         ("axis0_um", "axis1_um", "axis2_um"),
         maps.um_per_px,
         {**info, "content": "atlas micrometres per pixel, NaN outside the atlas"},
     )
     labels_info = {**info, "content": "atlas ids per pixel, 0 outside the atlas"}
-    labels = _labels(folder, maps.labels, atlas, maps.um_per_px, labels_info)
-    files = [folder / COORDS_FILE, *labels]
-    residual_path = folder / RESIDUAL_FILE
+    files = [coords, *_labels(folder, maps.labels, atlas, maps.um_per_px, labels_info)]
     if maps.residual is None:
-        residual_path.unlink(missing_ok=True)
+        (folder / "residual.tif").unlink(missing_ok=True)
         return files
-    _float_channels(
-        residual_path,
+    content = "displacement (drow, dcol) in grid pixels: "
+    content += "atlas_um = pixel_to_atlas_um @ [row + drow, col + dcol, 1]"
+    residual = _float_channels(
+        folder / "residual.tif",
         np.moveaxis(maps.residual, -1, 0),
         ("d_row_px", "d_col_px"),
         maps.um_per_px,
-        {
-            **info,
-            "content": "displacement (drow, dcol) in grid pixels: "
-            "atlas_um = pixel_to_atlas_um @ [row + drow, col + dcol, 1]",
-            "deformation_record": deformation_record,
-        },
+        {**info, "content": content, "deformation_record": record},
     )
-    return [*files, residual_path]
+    return [*files, residual]
 
 
-@dataclass(frozen=True)
-class PlacedCells:
-    """One channel's cells of one section and each one's atlas point and region."""
-
-    cells: SectionCells
-    atlas_um: np.ndarray
-    region_ids: np.ndarray
-
-
-def _placed_cells(
+def _cells_file(
     stack: Placed, record: SectionRecord, frame: SectionFrame, warp: DeformableRecord | None
-) -> tuple[list[PlacedCells], list[Skipped]]:
-    """Each cell channel's cells placed in the atlas, and each channel left unread."""
+) -> tuple[list[Path], list[Skipped]]:
+    """``cells_ccf.csv`` of one section with each cell's atlas point and region (an earlier one
+    removed when it has no cells), and the cell channels left unread."""
     ids = [section.id for section in stack.state.slices]
-    out: list[PlacedCells] = []
     unread: list[Skipped] = []
+    rows: list[list[object]] = []
+    read = False
+    table = structure_table(stack.workspace.atlas)
+    to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(frame.grid().affine)
     for channel in stack.workspace.settings.cell_channels:
         try:
             cells = section_cells(stack.workspace, channel, record.id, ids)
@@ -359,59 +325,36 @@ def _placed_cells(
             continue
         if cells is None:
             continue
-        to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(frame.grid().affine)
+        read = True
         um, regions = frame.place(to_native.transform_points(cells.xy_px[:, :2]))
-        out.append(PlacedCells(cells, um, regions))
-    return out, unread
-
-
-def _cells_file(folder: Path, placed: Sequence[PlacedCells], atlas: object) -> list[Path]:
-    """``cells_ccf.csv`` of one section, or none (an earlier one removed) without cells."""
-    path = folder / CELLS_FILE
-    if not placed:
-        path.unlink(missing_ok=True)
-        return []
-    folder.mkdir(parents=True, exist_ok=True)
-    table = structure_table(atlas)
-    with atomic_file(path, "w") as text:
-        writer = csv.writer(text, lineterminator="\n")
-        writer.writerow(CELLS_COLUMNS)
-        for held in placed:
-            for index in range(held.cells.count):
-                uid = int(held.region_ids[index])
-                um = (round(float(v), 2) if np.isfinite(v) else "" for v in held.atlas_um[index])
-                writer.writerow(
-                    [
-                        held.cells.channel.name,
-                        held.cells.channel.marker or "",
-                        int(held.cells.rows[index]),
-                        round(float(held.cells.xy_px[index, 0]), 3),
-                        round(float(held.cells.xy_px[index, 1]), 3),
-                        *um,
-                        uid,
-                        str(table.get(uid, {}).get("acronym", "")) if uid else "",
-                    ]
-                )
-    return [path]
-
-
-def _write_section(
-    stack: Placed, record: SectionRecord, full_resolution: bool
-) -> tuple[list[Path], list[Skipped]]:
-    """One section's maps and cells written; the files and the cell channels left out."""
-    workspace = stack.workspace
+        for index in range(cells.count):
+            uid = int(regions[index])
+            rows.append(
+                [
+                    cells.channel.name,
+                    cells.channel.marker or "",
+                    int(cells.rows[index]),
+                    round(float(cells.xy_px[index, 0]), 3),
+                    round(float(cells.xy_px[index, 1]), 3),
+                    *(round(float(v), 2) if np.isfinite(v) else "" for v in um[index]),
+                    uid,
+                    str(table.get(uid, {}).get("acronym", "")) if uid else "",
+                ]
+            )
     folder = stack.job.layout.section_dir(record.id)
-    frame = section_frame(stack.state, workspace, record)
-    warp = stack.warp(record)
-    maps = section_maps(frame, warp, full_resolution=full_resolution)
-    cells, cells_skipped = _placed_cells(stack, record, frame, warp)
+    path = folder / CELLS_FILE
+    if not read:
+        path.unlink(missing_ok=True)
+        return [], unread
     try:
-        files = _cells_file(folder, cells, workspace.atlas)
+        folder.mkdir(parents=True, exist_ok=True)
+        with atomic_file(path, "w") as text:
+            writer = csv.writer(text, lineterminator="\n")
+            writer.writerow(CELLS_COLUMNS)
+            writer.writerows(rows)
     except OSError as exc:
-        files = []
-        cells_skipped.append(Skipped(record.id, str(exc)))
-    files += _maps_files(folder, maps, workspace.atlas, stack.stored(record))
-    return files, cells_skipped
+        return [], [*unread, Skipped(record.id, str(exc))]
+    return [path], unread
 
 
 def write_maps(stack: Placed, sections: Sequence[str], full_resolution: bool) -> Written:
@@ -424,13 +367,16 @@ def write_maps(stack: Placed, sections: Sequence[str], full_resolution: bool) ->
     stack.progress(0, len(ready))
     for count, record in enumerate(ready, start=1):
         try:
-            written, unplaced = _write_section(stack, record, full_resolution)
+            frame = section_frame(stack.state, stack.workspace, record)
+            warp = stack.warp(record)
+            maps = section_maps(frame, warp, full_resolution=full_resolution)
+            cells, unread = _cells_file(stack, record, frame, warp)
+            folder = stack.job.layout.section_dir(record.id)
+            files += cells + _maps_files(folder, maps, stack.workspace.atlas, stack.stored(record))
+            cells_skipped += unread
+            done.append(record.id)
         except (OSError, ValueError) as exc:
             skipped.append(Skipped(record.id, str(exc)))
-        else:
-            files += written
-            cells_skipped += unplaced
-            done.append(record.id)
         stack.progress(count, len(ready))
     return Written(
         path=stack.job.layout.sections_dir,

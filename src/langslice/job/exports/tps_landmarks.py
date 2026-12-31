@@ -4,7 +4,6 @@ grown greedily where the spline errs most until it is within a tolerance of the 
 
 from __future__ import annotations
 
-import logging
 import math
 from dataclasses import dataclass
 from functools import cached_property
@@ -22,23 +21,17 @@ if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.deformable_record import DeformableRecord
 
-logger = logging.getLogger(__name__)
-
 FloatArray = NDArray[np.float64]
 BoolArray = NDArray[np.bool_]
 
 
 @dataclass(frozen=True)
 class Growth:
-    """How the pairs are placed, in steps of the search lattice (``search_side`` steps along
-    the file's long edge): at most ``max_points``, starting from ``start_points`` (then
-    ``small_start_points``) over the tissue widened by ``start_margin``, with a
-    ``frame_side``-square frame outside it; pairs kept ``min_gap_steps`` apart, a round's
-    ``batch`` of new pairs ``batch_gap_steps`` apart; folds checked on a ``local_side``-square
-    lattice ``local_span`` gaps around each new pair, near ones within ``near_gaps``, the cells
-    refined by the stretch up to ``max_refine``, and pairs within ``block_gaps`` of a fold
-    dropped; points whose Jacobian is under ``watch_fraction`` of the median always checked;
-    the tissue is the region when it holds ``min_region_fraction`` of the file."""
+    """Pair placement in steps of a search lattice (``search_side`` steps on the long edge): at
+    most ``max_points`` grown from ``start_points`` (then ``small_start_points``) over the
+    tissue widened by ``start_margin`` and a ``frame_side`` frame outside it; pairs
+    ``min_gap_steps`` apart, a round's ``batch`` ``batch_gap_steps`` apart; folds checked on a
+    ``local_side`` lattice ``local_span`` gaps around new pairs, refined up to ``max_refine``."""
 
     max_points: int = 33 * 33
     start_points: int = 17 * 17
@@ -86,18 +79,6 @@ class WarpLandmarks:
 
 
 @dataclass(frozen=True)
-class Samples:
-    """File points with their exact pairs, whether each is in the region that matters, and the
-    deformation's derivative there (target by source)."""
-
-    points_px: FloatArray
-    source_mm: FloatArray
-    target_mm: FloatArray
-    in_region: BoolArray
-    stretch: FloatArray
-
-
-@dataclass(frozen=True)
 class Pairs:
     """Landmark pairs: file points, their ``source_mm`` before the map and ``target_mm`` after."""
 
@@ -119,6 +100,15 @@ class Pairs:
 
 
 @dataclass(frozen=True)
+class Samples(Pairs):
+    """Lattice pairs, whether each is in the region that matters, and the deformation's
+    derivative there (target by source)."""
+
+    in_region: BoolArray
+    stretch: FloatArray
+
+
+@dataclass(frozen=True)
 class _WorldMap:
     """The deformation as world-millimetre pairs of file points."""
 
@@ -127,23 +117,18 @@ class _WorldMap:
     file_to_world: FloatArray
     native_to_world: FloatArray
 
-    def pairs(self, points_px: FloatArray) -> tuple[FloatArray, FloatArray]:
-        native = self.warped_native(points_px)
-        return _apply(self.file_to_world, points_px), _apply(self.native_to_world, native)
-
-    def pairs_at(self, points_px: FloatArray) -> Pairs:
-        source, target = self.pairs(points_px)
-        return Pairs(points_px, source, target)
-
     @cached_property
     def file_to_native(self) -> Transform:
         """File pixels to native atlas-plane pixels through the deformation, built once."""
-        return self.frame.to_native(self.record, with_inverse=False) @ AffineTransform(
-            self.frame.grid().affine
-        )
+        to_native = self.frame.to_native(self.record, with_inverse=False)
+        return to_native @ AffineTransform(self.frame.grid().affine)
 
-    def warped_native(self, points_px: FloatArray) -> FloatArray:
-        return self.file_to_native.transform_points(points_px)
+    def pairs(self, points_px: FloatArray) -> tuple[FloatArray, FloatArray]:
+        native = self.file_to_native.transform_points(points_px)
+        return _apply(self.file_to_world, points_px), _apply(self.native_to_world, native)
+
+    def pairs_at(self, points_px: FloatArray) -> Pairs:
+        return Pairs(points_px, *self.pairs(points_px))
 
     def stretch(self, points_px: FloatArray) -> FloatArray:
         """The deformation's target differentiated by its source (central differences)."""
@@ -174,7 +159,8 @@ class _WorldMap:
         inside = (column >= 0) & (column < fixed_size[0]) & (row >= 0) & (row < fixed_size[1])
         on_footprint = np.zeros(len(points_px), dtype=bool)
         on_footprint[inside] = footprint[row[inside], column[inside]]
-        labels = self.frame.plane.values(self.warped_native(points_px), order=0, fill=0)
+        native = self.file_to_native.transform_points(points_px)
+        labels = self.frame.plane.values(native, order=0, fill=0)
         return on_footprint | (np.asarray(labels).reshape(-1) != 0)
 
 
@@ -198,23 +184,25 @@ def world_landmarks(
     step_px = max(frame.file_size) / GROWTH.search_side
     search, region = _samples(exact, step_px, step_px)
     probes, _ = _samples(exact, 2.0 * step_px, step_px, region=region)
-    pairs = _adaptive(exact, search, step_px, tolerance_mm) or _even_grid(exact, search)
+    pairs: Pairs | None = None
+    for count in (GROWTH.start_points, GROWTH.small_start_points):
+        start = exact.pairs_at(_start(frame.file_size, search, count))
+        pairs = refine(start, exact, search, step_px, tolerance_mm)
+        if pairs is not None:
+            break
+    if pairs is None:
+        pairs = _even_grid(exact, search)
     error = accuracy(pullback(pairs.source_mm, pairs.target_mm), probes)
-    logger.info(
-        "ABBA warp of %s: %d pairs over the %s, %.1f um from the deformation at the median, "
-        "%.1f um at 99%% and %.1f um at most",
-        frame.section_id,
-        len(pairs.source_mm),
-        region,
-        error.median_mm * 1000,
-        error.p99_mm * 1000,
-        error.max_mm * 1000,
-    )
     return WarpLandmarks(pairs.source_mm, pairs.target_mm, error)
 
 
 def _apply(matrix: FloatArray, points: FloatArray) -> FloatArray:
     return points @ matrix[:2, :2].T + matrix[:2, 2]
+
+
+def _lattice(xs: np.ndarray, ys: np.ndarray) -> FloatArray:
+    grid_x, grid_y = np.meshgrid(xs, ys)
+    return np.column_stack((grid_x.ravel(), grid_y.ravel())).astype(np.float64)
 
 
 def _samples(
@@ -223,71 +211,48 @@ def _samples(
     """The deformation on a lattice of file points, and the region: the atlas overlap when it
     holds enough of the file, else the whole file."""
     size = exact.frame.file_size
-    xs = np.arange(-0.5 + first_px, size[0] - 0.5, step_px)
-    ys = np.arange(-0.5 + first_px, size[1] - 0.5, step_px)
-    grid_x, grid_y = np.meshgrid(xs, ys)
-    points = np.column_stack((grid_x.ravel(), grid_y.ravel())).astype(np.float64)
-    source, target = exact.pairs(points)
+    points = _lattice(
+        np.arange(-0.5 + first_px, size[0] - 0.5, step_px),
+        np.arange(-0.5 + first_px, size[1] - 0.5, step_px),
+    )
     overlap = exact.in_overlap(points)
     if region is None:
         enough = float(np.mean(overlap)) >= GROWTH.min_region_fraction
         region = "atlas overlap" if enough else "whole snapshot"
     inside = overlap if region == "atlas overlap" else np.ones(len(points), dtype=bool)
+    source, target = exact.pairs(points)
     return Samples(points, source, target, inside, exact.stretch(points)), region
-
-
-def _adaptive(
-    exact: _WorldMap, search: Samples, step_px: float, tolerance_mm: float
-) -> Pairs | None:
-    """The pairs grown from the first start whose spline does not fold."""
-    for count in (GROWTH.start_points, GROWTH.small_start_points):
-        start = _start(exact.frame.file_size, search, count)
-        grown = refine(exact.pairs_at(start), exact, search, step_px, tolerance_mm)
-        if grown is not None:
-            return grown
-    return None
 
 
 def _start(size: tuple[int, int], search: Samples, count: int) -> FloatArray:
     """The start's file points: an even grid over the region and a frame outside it."""
     inside = search.points_px[search.in_region]
-    x_low, x_high = _padded(inside[:, 0], size[0])
-    y_low, y_high = _padded(inside[:, 1], size[1])
+    spans: list[tuple[float, float]] = []
+    for axis in (0, 1):
+        low, high = float(np.min(inside[:, axis])), float(np.max(inside[:, axis]))
+        margin = GROWTH.start_margin * (high - low)
+        spans.append((max(low - margin, -0.5), min(high + margin, size[axis] - 0.5)))
+    (x_low, x_high), (y_low, y_high) = spans
     width, height = x_high - x_low, y_high - y_low
     columns = max(2, round(math.sqrt(count * width / height)))
     rows = max(2, round(count / columns))
-    box = _even((x_low, x_high), (y_low, y_high), columns, rows)
+    box = _lattice(np.linspace(x_low, x_high, columns), np.linspace(y_low, y_high, rows))
     spacing = max(width / (columns - 1), height / (rows - 1))
-    frame = _even(*_snapshot(size), GROWTH.frame_side, GROWTH.frame_side)
+    frame = _even(size, GROWTH.frame_side)
     outside_x = np.maximum(x_low - frame[:, 0], frame[:, 0] - x_high)
     outside_y = np.maximum(y_low - frame[:, 1], frame[:, 1] - y_high)
     return np.vstack((box, frame[np.maximum(outside_x, outside_y) > spacing]))
 
 
-def _padded(values: FloatArray, length: int) -> tuple[float, float]:
-    low, high = float(np.min(values)), float(np.max(values))
-    margin = GROWTH.start_margin * (high - low)
-    return max(low - margin, -0.5), min(high + margin, length - 0.5)
-
-
-def _snapshot(size: tuple[int, int]) -> tuple[tuple[float, float], tuple[float, float]]:
-    return (-0.5, size[0] - 0.5), (-0.5, size[1] - 0.5)
-
-
-def _even(
-    x_span: tuple[float, float], y_span: tuple[float, float], columns: int, rows: int
-) -> FloatArray:
-    grid_x, grid_y = np.meshgrid(
-        np.linspace(x_span[0], x_span[1], columns), np.linspace(y_span[0], y_span[1], rows)
-    )
-    return np.column_stack((grid_x.ravel(), grid_y.ravel())).astype(np.float64)
+def _even(size: tuple[int, int], side: int) -> FloatArray:
+    """A *side* by *side* grid over the whole file."""
+    return _lattice(np.linspace(-0.5, size[0] - 0.5, side), np.linspace(-0.5, size[1] - 0.5, side))
 
 
 def _even_grid(exact: _WorldMap, search: Samples) -> Pairs:
     """The largest even grid over the file whose spline does not fold."""
-    snapshot = _snapshot(exact.frame.file_size)
     for side in GROWTH.grid_sides:
-        grid = exact.pairs_at(_even(*snapshot, side, side))
+        grid = exact.pairs_at(_even(exact.frame.file_size, side))
         try:
             kernel = pullback(grid.source_mm, grid.target_mm)
         except ValueError:
@@ -401,9 +366,9 @@ def _around(points_px: FloatArray, stretch: FloatArray, gap_px: float) -> FloatA
     lattices: list[FloatArray] = [np.empty((0, 2))]
     for factor in cast("list[int]", np.unique(factors).tolist()):
         span = GROWTH.local_span * gap_px
-        square = _square(np.linspace(-span, span, (GROWTH.local_side - 1) * factor + 1))
+        offsets = np.linspace(-span, span, (GROWTH.local_side - 1) * factor + 1)
         centres = points_px[factors == factor]
-        lattices.append((centres[:, None, :] + square[None]).reshape(-1, 2))
+        lattices.append((centres[:, None, :] + _lattice(offsets, offsets)[None]).reshape(-1, 2))
     return np.vstack(lattices)
 
 
@@ -412,9 +377,9 @@ def _refined(exact: _WorldMap, search: Samples, step_px: float) -> Pairs:
     factors = _refinement(search.stretch)
     lattices = [search.points_px[factors == 1]]
     for factor in cast("list[int]", np.unique(factors[factors > 1]).tolist()):
-        square = _square(((np.arange(factor) + 0.5) / factor - 0.5) * step_px)
+        offsets = ((np.arange(factor) + 0.5) / factor - 0.5) * step_px
         centres = search.points_px[factors == factor]
-        lattices.append((centres[:, None, :] + square[None]).reshape(-1, 2))
+        lattices.append((centres[:, None, :] + _lattice(offsets, offsets)[None]).reshape(-1, 2))
     return exact.pairs_at(np.vstack(lattices))
 
 
@@ -431,9 +396,9 @@ def _refinement(stretch: FloatArray) -> NDArray[np.int64]:
     return np.clip(factors, 1, GROWTH.max_refine).astype(np.int64)
 
 
-def _square(offsets: FloatArray) -> FloatArray:
-    grid_x, grid_y = np.meshgrid(offsets, offsets)
-    return np.column_stack((grid_x.ravel(), grid_y.ravel()))
+def _nearest(points_px: FloatArray, centres_px: FloatArray) -> FloatArray:
+    found = cast("tuple[FloatArray, object]", KDTree(centres_px).query(points_px))
+    return np.asarray(found[0], dtype=np.float64)
 
 
 def _near(candidates_px: FloatArray, centres_px: FloatArray, radius_px: float) -> BoolArray:
@@ -441,11 +406,6 @@ def _near(candidates_px: FloatArray, centres_px: FloatArray, radius_px: float) -
     if len(centres_px) == 0:
         return np.zeros(len(candidates_px), dtype=bool)
     return _nearest(candidates_px, centres_px) <= radius_px
-
-
-def _nearest(points_px: FloatArray, centres_px: FloatArray) -> FloatArray:
-    distances, _index = KDTree(centres_px).query(points_px)
-    return np.asarray(distances, dtype=np.float64)
 
 
 def _batch(
@@ -500,7 +460,5 @@ def accuracy(kernel: ThinPlateKernel, probes: Samples) -> ErrorStats:
     if len(atlas) == 0:
         return ErrorStats(0.0, 0.0, 0.0)
     return ErrorStats(
-        median_mm=float(np.percentile(atlas, 50)),
-        p99_mm=float(np.percentile(atlas, 99)),
-        max_mm=float(np.max(atlas)),
+        float(np.percentile(atlas, 50)), float(np.percentile(atlas, 99)), float(np.max(atlas))
     )

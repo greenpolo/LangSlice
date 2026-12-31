@@ -26,38 +26,14 @@ from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, jobs_on, slab_job, write_se
 ENLARGE = 4
 TILE = 512
 OVERLAP = 1
-RUN_KEYS = {
-    "format",
-    "version",
-    "title",
-    "created",
-    "langslice",
-    "atlas",
-    "plane",
-    "tile",
-    "image",
-    "levels",
-    "layers",
-    "regions",
-    "sections",
-}
-SECTION_KEYS = {
-    "key",
-    "id",
-    "file",
-    "size",
-    "levels",
-    "um_per_px",
-    "position_mm",
-    "pitch_deg",
-    "yaw_deg",
-    "rotation_deg",
-    "flip",
-    "stage",
-    "layers",
-    "damage",
-    "channel_limits",
-}
+RUN_KEYS = set(
+    "format version title created langslice atlas plane tile image levels layers regions"
+    " sections".split()
+)
+SECTION_KEYS = set(
+    "key id file size levels um_per_px position_mm pitch_deg yaw_deg rotation_deg flip stage"
+    " layers damage channel_limits".split()
+)
 TURNED = {
     "s0.png": {"rotation_deg": 0, "flip": False},
     "s1.png": {"rotation_deg": 90, "flip": False},
@@ -144,16 +120,12 @@ def even_odd(rings: list[list[float]], size: tuple[int, int]) -> np.ndarray:
 
 
 def shown(labels: np.ndarray, rotation_deg: int, flip: bool) -> np.ndarray:
-    """A file-oriented array as LangSlice shows the section: a counter-clockwise quarter turn
-    per 90 degrees (PIL's), then a left-right flip."""
+    """A file-oriented array as LangSlice shows the section."""
     turned = np.rot90(labels, rotation_deg // 90)
     return np.fliplr(turned) if flip else turned
 
 
-def test_the_zip_holds_each_section_s_pyramid_and_borders_in_display_pixels() -> None:
-    """Tiles cover each level as the level math says, with their overlap; borders lie on the
-    image, neighbouring regions share their points, and a turned or flipped section's rings
-    cover the same pixels as LangSlice's label map shown the same way."""
+def test_the_zip_holds_each_section_s_own_pixels_and_borders_in_display_pixels() -> None:
     orientation = {**TURNED, **FLIPPED}
     with job_of(
         enlarged,
@@ -209,6 +181,9 @@ def test_the_zip_holds_each_section_s_pyramid_and_borders_in_display_pixels() ->
                         tile = decoded(archive, f"sections/{key}/tiles/{level}/{col}_{row}_0.jpg")
                         assert tile.shape == (tile_extent(height, row), tile_extent(width, col))
             assert max(decoded(archive, f"sections/{key}/thumb.jpg").shape[:2]) == 384
+            grey = shown(np.asarray(Image.open(image_of(job, entry["id"])))[..., 0], **turn)
+            tile = decoded(archive, f"sections/{key}/tiles/0/0_0_0.jpg").astype(np.float32)
+            assert np.abs(tile - grey[: tile.shape[0], : tile.shape[1]]).mean() < 2.0
             borders = json.loads(archive.read(f"sections/{key}/borders.json"))
             assert list(borders["layers"]) == ["final"] and borders["left"]["final"]
             assert len(borders["layers"]["final"]) == len(run["levels"])
@@ -246,24 +221,7 @@ def test_the_zip_holds_each_section_s_pyramid_and_borders_in_display_pixels() ->
             assert len(overlaps) >= 3 and np.mean(overlaps) > 0.9
 
 
-def test_level_zero_tiles_are_the_file_s_own_pixels_shown_as_langslice_shows_them() -> None:
-    """A turned section's first tile holds the file's pixels turned, at full resolution."""
-    with job_of(
-        enlarged, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM / ENLARGE, orientation=TURNED
-    ) as job:
-        archive, run = read_zip(job.export("viewer", sections=["s1.png"]).path)
-        (entry,) = run["sections"]
-        grey = np.asarray(Image.open(image_of(job, "s1.png")))[..., 0]
-        expected = shown(grey, 90, False)
-        tile = decoded(archive, "sections/000/tiles/0/0_0_0.jpg").astype(np.float32)
-        rows, cols = tile.shape
-        assert np.abs(tile - expected[:rows, :cols]).mean() < 2.0
-        assert tuple(entry["size"]) == (grey.shape[0], grey.shape[1])
-
-
 def test_a_warp_adds_the_linear_layer_and_another_job_a_layer_of_its_own() -> None:
-    """A warped section has borders with and without its warp; a job of the same images given
-    in compare adds its own borders, labelled with its name."""
     with slab_job(positions=POSITIONS) as job:
         import langslice
 
@@ -301,8 +259,6 @@ def test_a_warp_adds_the_linear_layer_and_another_job_a_layer_of_its_own() -> No
 
 
 def test_many_channels_are_read_window_by_window() -> None:
-    """Tiled 16-bit TIFFs of two channels are channels mode, one greyscale tile per channel,
-    each channel's file intensities stretched as its working plane."""
     positions = {Path(name).with_suffix(".tif").name: mm for name, mm in POSITIONS.items()}
     with job_of(two_channel_tiffs, positions=positions, pixel_size_um=PIXEL_SIZE_UM) as job:
         path = image_of(job, "s0.tif")

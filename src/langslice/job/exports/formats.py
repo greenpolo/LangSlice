@@ -6,15 +6,23 @@ import contextlib
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal, TypeGuard, get_args
+from typing import TYPE_CHECKING, Literal, get_args
 
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import named_section, named_sections
+from langslice.job.exports.abba import write_abba
+from langslice.job.exports.dmc_brainmap import write_dmc_brainmap
+from langslice.job.exports.fiji import write_fiji
+from langslice.job.exports.maps import SectionMaps, placed_maps, write_maps
+from langslice.job.exports.napari import write_napari
 from langslice.job.exports.placed import Progress, Written, placed, quiet
+from langslice.job.exports.quint import write_quint
+from langslice.job.exports.qupath import write_qupath
+from langslice.job.exports.registration import write_registration
+from langslice.job.exports.viewer import write_viewer
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
-    from langslice.job.exports.maps import SectionMaps
     from langslice.job.job import Job
 
 Format = Literal[
@@ -124,11 +132,6 @@ GROUPS: dict[Group, str] = {
 """The Export panel's groups, in order, with their headings."""
 
 
-def is_format(name: str) -> TypeGuard[Format]:
-    """Whether *name* is one of :data:`FORMATS`."""
-    return name in FORMATS
-
-
 def export(
     job: Job,
     workspace: Workspace,
@@ -141,48 +144,32 @@ def export(
 ) -> Written:
     """Write *job*'s registration as *fmt* from the stack as it stands (see
     ``JobHandle.export``); refused for an unknown format or section, and by the format."""
-    if not is_format(fmt):
-        raise RefusedError(f"LangSlice cannot export {fmt!r}; the formats: {', '.join(FORMATS)}")
     started = time.perf_counter()
     stack = placed(job, workspace, progress)
     ids = tuple(record.id for record in named_sections(stack.state, sections))
     match fmt:
         case "abba":
-            from langslice.job.exports.abba import write_abba
-
             written = write_abba(stack)
         case "quicknii" | "visualign" | "pynutil":
-            from langslice.job.exports.quint import write_quint
-
             written = write_quint(stack, "quicknii" if fmt == "quicknii" else "visualign")
         case "qupath":
-            from langslice.job.exports.qupath import write_qupath
-
             written = write_qupath(stack, ids)
         case "fiji":
-            from langslice.job.exports.fiji import write_fiji
-
             written = write_fiji(stack, ids)
         case "napari":
-            from langslice.job.exports.napari import write_napari
-
             written = write_napari(stack, ids)
         case "dmc_brainmap":
-            from langslice.job.exports.dmc_brainmap import write_dmc_brainmap
-
             written = write_dmc_brainmap(stack)
         case "viewer":
-            from langslice.job.exports.viewer import write_viewer
-
             written = write_viewer(stack, ids, compare)
         case "maps":
-            from langslice.job.exports.maps import write_maps
-
             written = write_maps(stack, ids, full_resolution)
         case "registration":
-            from langslice.job.exports.registration import write_registration
-
             written = write_registration(stack)
+        case _:
+            raise RefusedError(
+                f"LangSlice cannot export {fmt!r}; the formats: {', '.join(FORMATS)}"
+            )
     return replace(written, seconds=time.perf_counter() - started)
 
 
@@ -200,7 +187,5 @@ def section_maps(
     job: Job, workspace: Workspace, section: str, *, full_resolution: bool = False
 ) -> SectionMaps:
     """One section's maps in memory, from the stack as it stands; refused for an unknown name."""
-    from langslice.job.exports.maps import placed_maps
-
     stack = placed(job, workspace)
     return placed_maps(stack, named_section(stack.state, section), full_resolution=full_resolution)

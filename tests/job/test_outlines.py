@@ -9,8 +9,6 @@ from langslice.job.exports.outlines import rings
 
 
 def test_a_mask_becomes_closed_rings_in_file_pixels() -> None:
-    """A square with a square hole is one polygon: the outer ring, then the hole, each ring a
-    closed array of pixel centres scaled to the file with the window's origin added."""
     mask = np.zeros((12, 12), dtype=bool)
     mask[1:11, 1:11] = True
     mask[4:8, 4:8] = False

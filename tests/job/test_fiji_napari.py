@@ -34,10 +34,6 @@ def napari_store(folder: Path, name: str) -> Any:
 
 
 def test_fiji_and_napari_hold_each_sections_regions_on_its_image_pixels() -> None:
-    """Every placed section gets a ROI set named ``<side>: <acronym>`` whose ROIs cover their
-    regions of the section's full-resolution maps, and an OME-Zarr whose image is the file's
-    pixels and whose label image is, value for value, the maps' atlas ids and the side the
-    ROI set gives each region."""
     with slab_job(positions=POSITIONS) as job:
         fiji = job.export("fiji")
         napari = job.export("napari")
@@ -88,8 +84,6 @@ def test_fiji_and_napari_hold_each_sections_regions_on_its_image_pixels() -> Non
 
 
 def test_the_export_panel_groups_every_listed_format() -> None:
-    """``GET exports`` lists each format with a group once, under its group's heading, adjust
-    first; PyNutil names the VisuAlign file."""
     from langslice.gui.forms.export import MENU, export_menu
 
     groups = export_menu()
