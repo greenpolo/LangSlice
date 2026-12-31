@@ -59,8 +59,8 @@ machine's measurements.
 
 Measured on 2026-12-17 on dev b1e27149, the Elastix affine's CPU row again on dev
 1100c4aa (Intel Core Ultra 9 285K, 24 cores, 127 GB RAM, RTX 5090 32 GB). The fits ran in the calling process on the rat sections of Kondo F23, one at a time, with
-no other job on the machine. The library is still being optimized, so check `machine` and time a
-section yourself when it matters.
+no other job on the machine. The library is still being optimized, so time a section yourself
+when it matters.
 
 How the columns were measured:
 - Seconds per section are steady-state, after the first call has loaded its model and code.
@@ -83,8 +83,8 @@ Reading it:
   - Elastix, FireANTs and DeepSlice run at seconds a section.
   - SPOmiAlign at half a minute to a minute; it needs about 10 GB of RAM.
 - **On a small GPU:** SPOmiAlign needs about 6 GB of GPU memory. FireANTs fits in 1 GB.
-- **On a large GPU:** the engine service runs several fits at once (`machine` shows the GPU
-  slots), so one call over many sections costs less than many calls.
+- **On a large GPU:** the engine service runs several fits at once (the launch prompt says
+  how many), so one call over many sections costs less than many calls.
 - **Threads:** the Elastix affine, FireANTs and SPOmiAlign were 1.2 to 4.4 times slower on 4
   threads than on 24.
 - **DeepSlice** runs only on the Allen mouse atlas cut coronally; LangSlice refuses it on any
