@@ -51,7 +51,7 @@ def adjusted(
         translate_x_mm=float(shift_mm[0]),
         translate_y_mm=float(shift_mm[1]),
         size=(int(size[0]), int(size[1])),
-        um_per_px=section.spacing_um,
+        um_per_px=section.spacing_mm * 1000.0,
         shear=float(shear),
     )
     moved = np.vstack([moved_by, [0.0, 0.0, 1.0]]) @ np.vstack(

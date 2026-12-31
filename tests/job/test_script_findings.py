@@ -29,7 +29,6 @@ from tests.registration_calls import elastix
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job
 
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "langslice"
-RETURNED_TO_SCRIPTS = (Section,)
 COPY_CALLS = {"replace", "dataclasses.replace"}
 
 
@@ -108,9 +107,15 @@ def undocumented_fields(classes: tuple[type, ...]) -> list[str]:
 
 def test_every_object_a_script_gets_back_documents_its_fields() -> None:
     missing = undocumented_fields(
-        (*RETURNED_TO_SCRIPTS, AtlasPlanes, RegionSet, Region, PlaneSides, Picture, *REGISTRATIONS)
+        (AtlasPlanes, RegionSet, Region, PlaneSides, Picture, *REGISTRATIONS)
     )
     assert not missing, "Say what each field holds in its class docstring:\n" + "\n".join(missing)
+    bare = [
+        name
+        for name, held in vars(Section).items()
+        if isinstance(held, property) and not name.startswith("_") and not held.__doc__
+    ]
+    assert not bare, f"Say what each Section property holds: {bare}"
 
 
 def test_a_field_named_only_inside_another_word_is_not_documented() -> None:

@@ -100,6 +100,7 @@ def test_deformations_written_together_each_land_or_say_why_not() -> None:
 def test_a_candidate_plane_is_written_with_its_registration() -> None:
     with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         section = job.section(FIRST)
+        before = section.angles
         here = from_params(section, TURNED)
         there = here.at(position_mm=0.17, angles=(4.0, 0.0))
         assert here.position_mm is None and there.position_mm == 0.17
@@ -110,7 +111,7 @@ def test_a_candidate_plane_is_written_with_its_registration() -> None:
         assert job.write([there]).ok
         now = job.section(FIRST)
         assert now.position_mm == pytest.approx(0.17) and now.angles == (4.0, 0.0)
-        assert job.section(SECOND).angles == section.angles
+        assert job.section(SECOND).angles == before
         with refused(match="s0.png's"):
             job.section(SECOND).overlay(there)
 

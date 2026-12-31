@@ -202,8 +202,8 @@ def test_raster_frames_and_fit_frame_maps() -> None:
         assert job.write([turned]).ok
         section = job.section(SECTION)
         frame = section
-        assert section.spacing_um == pytest.approx(section.spacing_mm * 1000.0)
-        assert section.spacing_um > 0.0
+        spacing_um = section.spacing_mm * 1000.0
+        assert spacing_um > 0.0
         assert section.affine is not None
 
         strided = frame.native_xy(stride=2)
@@ -214,15 +214,13 @@ def test_raster_frames_and_fit_frame_maps() -> None:
             frame.native_xy(stride=0)
 
         r_small = section.raster(long_edge=40)
-        r_um = section.raster(um_per_px=frame.spacing_um * 2.0)
-        r_raw = section.raster(raw=True, oriented=False)
-        r_chan = section.raster(section.channels[0], oriented=False)
+        r_um = section.raster(um_per_px=spacing_um * 2.0)
+        r_chan = section.raster(section.channels[0], long_edge=max(section.file_size))
         assert max(r_small.array.shape[:2]) == 40
-        assert r_um.spacing[0] * 1000.0 == pytest.approx(frame.spacing_um * 2.0, rel=0.02)
-        assert r_raw.array.shape[:2] == (section.file_size[1], section.file_size[0])
-        assert r_chan.array.shape[:2] == r_raw.array.shape[:2]
+        assert r_um.spacing[0] * 1000.0 == pytest.approx(spacing_um * 2.0, rel=0.02)
+        assert sorted(r_chan.array.shape[:2]) == sorted(section.file_size)
         corners = np.array([[0.0, 0.0], [10.0, 5.0], [3.0, 30.0]])
-        for held in (r_small, r_um, r_raw, r_chan):
+        for held in (r_small, r_um, r_chan):
             there = section.transform_points(corners, src=held, dst="fixed")
             assert np.allclose(
                 section.transform_points(there, src="fixed", dst=held), corners, atol=1e-9
@@ -230,7 +228,7 @@ def test_raster_frames_and_fit_frame_maps() -> None:
         assert np.allclose(
             section.transform_points(corners, src="fixed", dst="file"),
             section.transform_points(
-                section.transform_points(corners, src="fixed", dst=r_raw), src=r_raw, dst="file"
+                section.transform_points(corners, src="fixed", dst=r_chan), src=r_chan, dst="file"
             ),
             atol=1e-9,
         )
