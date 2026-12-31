@@ -1,6 +1,5 @@
 """What a script gives as a registration's fixed or moving image: a name, an ``Image``, or an
-array, read the one way every call reads them (``register``, the named engines,
-``section.fixed_space``)."""
+array, read the one way every call reads them (``register`` and the named engines)."""
 
 from __future__ import annotations
 

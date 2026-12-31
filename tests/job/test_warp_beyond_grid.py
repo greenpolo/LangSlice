@@ -22,9 +22,8 @@ PULL_PX = 40.0
 
 def test_a_piece_pushed_past_the_grid_edge_is_drawn_where_the_warp_puts_it() -> None:
     with slab_job(positions=POSITIONS) as job:
-        assert job.write(
-            [job.section(SECTION).fixed_space(size=32).registration(affine=np.eye(3))]
-        ).ok
+        placed = job.section(SECTION)
+        assert job.write([placed.transform_from(placed.fixed_to_moving)]).ok
         section = job.section(SECTION)
         width, height = section.fixed_size
         xs, ys = np.meshgrid(np.arange(width, dtype=np.float64), np.arange(height))
