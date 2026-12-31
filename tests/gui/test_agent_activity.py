@@ -36,7 +36,7 @@ def test_calls_are_sorted_into_what_the_window_animates() -> None:
     )
     assert agent_doing("Write", "", "C:/a/scripts/fit.py", "").title == "Writing a script"
     assert engine_doing("FireantsSyNRegistration").activity == "warp"
-    assert engine_doing("stackfit.search_depths").title == "Searching each section's depth"
+    assert engine_doing("deepslice").title == "Placing sections with DeepSlice"
 
 
 def _line(record: dict[str, object]) -> str:

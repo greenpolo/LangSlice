@@ -8,8 +8,8 @@ docs) and resolves against the live package and classes each
 ``langslice.<dotted.name>``, each ``from langslice... import ...``, each
 attribute of a variable the text uses for a library object (:data:`ROOTS`:
 ``job.``, ``job.section(...).``, ``section.``, ``s.``, ``job.atlas.``,
-``c.`` and ``ctx.`` ...), each attribute of a class ``langslice``,
-``langslice.engines`` or ``langslice.engines.stackfit`` exports
+``c.`` and ``ctx.`` ...), each attribute of a class ``langslice`` or
+``langslice.engines`` exports
 (``SectionMask.pieces``), and the keywords of each such call written with
 its parentheses (``register(fixed_mask=...)``). ``job.<tool>`` resolves
 against the tool table.
@@ -38,7 +38,6 @@ import pytest
 import langslice
 from langslice import engines
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.engines import stackfit
 from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.registration import Registration, Registrations
@@ -63,7 +62,6 @@ NOT_API = frozenset({"atlas.orientation"})
 ROOTS: dict[str, object] = {
     "langslice": langslice,
     "engines": engines,
-    "stackfit": stackfit,
     "job": JobHandle,
     "job.section()": Section,
     "section": Section,
@@ -79,7 +77,6 @@ EXPORTED: dict[str, object] = {
     for module, names in (
         (langslice, langslice.LIBRARY),
         (engines, engines.__all__),
-        (stackfit, [name for name in dir(stackfit) if name[:1].isupper()]),
     )
     for name in names
     if name[:1].isupper()

@@ -22,19 +22,8 @@ ENGINE_TITLES = {
     "FireantsSyNRegistration": ("warp", "Warping sections with FireANTs"),
     "FireantsGreedyRegistration": ("warp", "Warping sections with FireANTs"),
     "FireantsAffineRegistration": ("fit", "Fitting sections in plane with FireANTs"),
-    "LDDMMRegistration": ("warp", "Warping sections with LDDMM"),
-    "stalign": ("warp", "Warping sections with STalign"),
-    "stalign_plane": ("search", "Finding each section's plane with STalign"),
-    "stalign_3d": ("warp", "Fitting the atlas to the sections in 3D with STalign"),
     "spomialign": ("fit", "Fitting sections with SPOmiAlign"),
-    "emlddmm": ("warp", "Fitting the whole stack with emlddmm"),
-    "emlddmm_plane": ("search", "Finding the stack's plane with emlddmm"),
-    "StackLDDMMRegistration": ("warp", "Fitting the whole stack with LDDMM"),
     "deepslice": ("search", "Placing sections with DeepSlice"),
-    "stackfit.search_depths": ("search", "Searching each section's depth"),
-    "stackfit.search_angles": ("search", "Comparing cutting angles"),
-    "stackfit.refine_stack": ("search", "Refining the stack's angles and depths"),
-    "stackfit.fit_at_planes": ("fit", "Fitting sections at candidate planes"),
 }
 
 

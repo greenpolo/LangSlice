@@ -144,15 +144,6 @@ ENGINES = (
     "planes_near",
     "matched_fraction",
 )
-STACKFIT = (
-    "StackImages",
-    "StackPlacement",
-    "losses",
-    "fit_at_planes",
-    "refine_stack",
-    "SearchSettings",
-    "CandidateFits",
-)
 FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "registration")
 IMAGE = ("size", "spacing", "values_at", "with_array")
 TRANSFORMS = ("AffineTransform", "DisplacementField", "CompositeTransform", "resample")
@@ -215,48 +206,6 @@ job.write(registrations)
 """
 
 
-STACK_FIT_EXAMPLE = """## Worked example: a whole stack fitted in your own code
-
-Every section's position, the stack's cutting angles and every in-plane
-affine moved together by an optimiser of your own, against an atlas image
-painted with each region's mean stain where the sections lie now. A white
-slide's tissue is dark in its image and bright in `images.stain`, so its
-means are turned over; on a dark-field section leave them as they are. The
-loss, its weights and the steps are this example's.
-
-```python
-import torch
-import langslice
-from langslice.engines import stackfit
-from langslice.engines.stackfit import losses
-
-job = langslice.open_job(r"{folder}")
-sections = sorted(job.sections, key=lambda section: section.position_mm)
-means, _counts = job.atlas.region_means(sections)
-job.atlas.add_image("painted", regions={region: 1.0 - mean for region, mean in means.items()})
-sampler = job.atlas.sampler(images=("painted",))
-images = stackfit.StackImages.read(sections, um_per_px=50.0, device=sampler.device)
-model = stackfit.StackPlacement(sections, device=sampler.device)
-optimiser = torch.optim.Adam([
-    {"params": [model.start_mm, model.spacing_mm, model.offset_mm, model.angles_deg], "lr": 0.01},
-    {"params": [model.matrix], "lr": 0.002},
-    {"params": [model.shift], "lr": 0.5},
-])
-compared = images.tissue * images.valid
-for step in range(200):
-    optimiser.zero_grad()
-    atlas = sampler(model.points(images.fit_xy))["painted"][:, None]
-    loss = (1.0 - losses.correlation(images.stain, atlas, compared)).sum()
-    loss = loss + model.drift().sum() + 10.0 * model.offset_mm.square().sum()
-    loss.backward()
-    optimiser.step()
-registrations = model.registrations()
-print(job.pictures.show(registrations[-1].picture())[0].path)
-job.write(registrations, angles=model.angles)
-```
-"""
-
-
 PIECE_EXAMPLE = """## Worked example: a piece of tissue fitted on its own
 
 A cerebellum cut free of the rest of a section, fitted to the atlas
@@ -306,7 +255,6 @@ def library_text(folder: str) -> str:
     from langslice import engines
     from langslice.core.geometry import transforms
     from langslice.core.geometry.image import Image
-    from langslice.engines import stackfit
     from langslice.job.atlas import Atlas
     from langslice.job.fixed_space import FixedSpace
     from langslice.job.masks import AtlasMask, SectionMask
@@ -353,19 +301,16 @@ def library_text(folder: str) -> str:
         ),
         *group("langslice.AtlasMask (a mask on the atlas plane)", AtlasMask, ATLAS_MASK),
         *group("langslice.engines", engines, ENGINES),
-        *group("langslice.engines.stackfit (searches over a whole stack)", stackfit, STACKFIT),
         *group(
             "langslice.Image (pixels and `affine`; use it as an array: `image < 5`, `image[y, x]`)",
             Image,
             IMAGE,
         ),
         *group("Transforms (RegistrationResult.transform)", transforms, TRANSFORMS),
-        "The loss terms are in `langslice.engines.stackfit.losses`, the single preparation "
-        "steps in `langslice.engines.stain`.",
+        "The single preparation steps are in `langslice.engines.stain`.",
         "",
     ]
     lines.append(OWN_FIT_EXAMPLE.replace("{folder}", folder))
-    lines.append(STACK_FIT_EXAMPLE.replace("{folder}", folder))
     lines.append(PIECE_EXAMPLE.replace("{folder}", folder))
     return "\n".join(lines).rstrip() + "\n"
 

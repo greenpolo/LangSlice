@@ -433,7 +433,7 @@ follow the job through it.
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `views`, `failed`, `status` |
 | `call` | an agent CLI command or a script run with `langslice job FOLDER python`, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
-| `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.job.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
+| `work_start` | an engine call starts, from a script or a tool (`langslice.job.activity`) | `call`, `engine`, `work` (`fit`), `sections` (this brain's), `total` (candidates), `argv0` |
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
 

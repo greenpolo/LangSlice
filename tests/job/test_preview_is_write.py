@@ -1,6 +1,5 @@
-"""What is written is what was looked at: a candidate's plane goes with it, a
-search's answers carry the sections as it read them, ok means every row, and
-a saved batch keeps its job."""
+"""What is written is what was looked at: a candidate's plane goes with it, ok
+means every row, and a saved batch keeps its job."""
 
 from __future__ import annotations
 
@@ -11,7 +10,6 @@ import pytest
 
 from langslice import Registrations
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines import stackfit
 from tests.registration_calls import elastix
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
@@ -35,21 +33,6 @@ def test_a_candidate_writes_its_plane_its_section_alone_taking_its_angles() -> N
             [job.section("s1.png").placed_at(0.15).at(angles=(2.0, 0.0))], angles=(0.0, 0.0)
         )
         assert clash.failed()[0]["error"] == RefusalCode.PRECONDITION
-
-
-def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, list(POSITIONS))
-        sections = job.sections
-        sampler = job.atlas.sampler(device="cpu", images=("template",))
-        images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        moved = sections[0].fixed_to_moving.copy()
-        moved[:, 2] += [4.0, 0.0]
-        assert job.write([sections[0].transform_from(moved)]).ok
-        fits = stackfit.fit_at_planes(sections, images, sampler, positions_mm=[0.15])
-        written = job.write(fits.registrations())
-        assert not written.ok
-        assert {row["id"] for row in written.failed()} == {sections[0].id}
 
 
 def test_a_saved_batch_keeps_its_job(tmp_path: Path) -> None:

@@ -25,13 +25,12 @@ SCRIPT_PYTHON = (
 SCRIPT_LIBRARY = (
     '- `langslice.open_job(r"{brain}")` opens a job in a script, every tool a method of '
     "it. `{library_doc}` documents every class and function a script uses (the fits, the "
-    "other engines, the stack searches, masks and pieces), one line each: read it first, then "
+    "other engines, masks and pieces), one line each: read it first, then "
     "`help(name)` when you need a name's arguments. `{engines_doc}` says what each engine is "
     "built for, what its paper and LangSlice's tests found it does well and badly, and how long "
     "it takes. The engines are optional: a fit you write yourself, in torch or any other "
-    "package, is as much a route, and the atlas planes, the sampler, atlas images painted from "
-    "region values (`job.atlas.add_image`, `job.atlas.region_means`) and "
-    "`stackfit.StackPlacement` are there for it."
+    "package, is as much a route, and the atlas planes, the sampler and atlas images painted from "
+    "region values (`job.atlas.add_image`, `job.atlas.region_means`) are there for it."
 )
 SCRIPT_OWN_LIBRARY = (
     "- The library in `{library}` was built and extended by agents doing this same task before "
@@ -50,16 +49,6 @@ SCRIPT_PICTURES = (
 SCRIPT_OPEN = (
     "- Nothing masks or preprocesses unless you ask, and each step is a call of its own: when "
     "one fails, change that step, not the pipeline."
-)
-SCRIPT_REFINE = (
-    "- `stackfit.refine_stack` moves a placement that is already roughly "
-    "right, every section together: from agents' finished placements of five stained brains it "
-    "brought the median section nearer the curators' on four (481 to 244 um on one) in under a "
-    "minute and moved it away on one (319 to 374 um), so compare its pictures with the start's "
-    "before you write it. From the same rough starts, fitting the sections together rather than "
-    "one by one was nearer on three of the five (347 to 250 um on one) and level on two. An "
-    "atlas image painted from region values (`SearchSettings.image`) helped one of the five and "
-    "tilted another about 15 degrees."
 )
 SCRIPT_WAIT = (
     "- Run a long script in your shell's background mode and keep reading sections; an engine "
@@ -156,7 +145,6 @@ def scripting(*, several: bool, library: bool = False) -> str:
             SCRIPT_WRITES,
             SCRIPT_PICTURES,
             SCRIPT_OPEN,
-            SCRIPT_REFINE,
             SCRIPT_WAIT,
             SCRIPT_MACHINE,
             SCRIPT_AGENT_FILES if several else SCRIPT_FILES,

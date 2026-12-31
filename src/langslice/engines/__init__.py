@@ -23,9 +23,8 @@ the method); :func:`register` says it before every call and refuses one estimate
 an hour unless it runs inside :func:`allow_long_fits`.
 
 The other engines are one call each, registrations back, nothing written: :func:`spomialign` and
-:func:`deepslice`; :func:`spomialign_matches` is SPOmiAlign's
-matching alone, matches back for any fit. :mod:`.stackfit` holds torch pieces for fitting a
-whole stack at once. :func:`deepslice` runs the ``deepslice`` package (DeepSlice 1.3.1).
+:func:`deepslice`; :func:`spomialign_matches` is SPOmiAlign's matching alone, matches back
+for any fit. :func:`deepslice` runs the ``deepslice`` package (DeepSlice 1.3.1).
 ``help(langslice.engines.<name>)`` gives one call's arguments.
 """
 

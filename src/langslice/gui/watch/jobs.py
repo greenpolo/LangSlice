@@ -516,11 +516,6 @@ class JobWatcher:
             "at": record.get("at"),
             "total": record.get("total"),
             "done": record.get("done"),
-            "candidates": {
-                name: record[name]
-                for name in ("positions", "from_mm", "to_mm", "angles")
-                if name in record
-            },
             "script": str(record.get("argv0") or ""),
             "views": [],
             "args": {},
