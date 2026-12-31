@@ -88,25 +88,6 @@ def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> Non
         assert [section.position_mm for section in job.sections] == pytest.approx(TRUTH_MM)
 
 
-def test_the_ordered_choice_keeps_the_order_and_the_spacing() -> None:
-    positions = np.array([1.0, 2.0, 3.0, 4.0])
-    cost = np.array(
-        [
-            [0.0, 1.0, 1.0, 1.0],
-            [1.0, 1.0, 1.0, 0.0],
-            [1.0, 1.0, 0.9, 1.0],
-            [1.0, 1.0, 1.0, 0.0],
-        ]
-    )
-    free = stackfit.ordered_choice(cost, positions)
-    assert free.tolist() == [0, 1, 2, 3]
-    assert (np.diff(positions[free]) > 0).all()
-    spaced = stackfit.ordered_choice(cost[:2], positions, spacing_mm=1.0, spacing_weight=10.0)
-    assert spaced.tolist() == [0, 1]
-    falling = cost[[1, 0]]
-    assert stackfit.ordered_choice(falling, positions, descending=True).tolist() == [3, 0]
-
-
 def plane_counts(acronym: str, columns: slice = slice(None)) -> np.ndarray:
     """The voxels of *acronym* on each coronal plane of the slab, within *columns*."""
     return np.array(
@@ -217,47 +198,6 @@ def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended(
             assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
-@pytest.mark.slow
-def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, list(POSITIONS))
-        sections = sorted(job.sections, key=lambda s: s.position_mm)
-        sampler = job.atlas.sampler(images=("template",))
-        images = stackfit.StackImages.read(sections, um_per_px=50.0, device=sampler.device)
-        found = stackfit.search_depths(
-            sections,
-            images,
-            sampler,
-            positions_mm=[0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8],
-            settings=replace(SEARCH, iterations=40),
-            search=stackfit.DepthSearchSettings(scales=(0.9, 1.0, 1.1)),
-        )
-        assert found.scale in found.scales
-        assert found.scale == pytest.approx(1.0)
-        assert len(found.scales) == len(found.totals) == len(found.fits)
-        assert found.totals[found.scales.index(found.scale)] == min(found.totals)
-        assert np.allclose(found.positions_mm, TRUTH_MM, atol=1e-4)
-        registrations = found.registrations()
-        assert len(registrations) == 2 * len(sections)
-        assert [registration.position_mm for registration in registrations[::2]] == pytest.approx(
-            TRUTH_MM
-        )
-
-
-def test_a_step_size_for_each_gap_picks_the_candidates_one_gap_apart() -> None:
-    steps = stackfit.ordered_choice(np.zeros((3, 4)), [0.0, 1.0, 2.0, 3.0], spacing_mm=[1.0, 2.0])
-    assert steps.tolist() == [0, 1, 3]
-    falling = stackfit.ordered_choice(
-        np.zeros((3, 4)), [0.0, 1.0, 2.0, 3.0], spacing_mm=[2.0, 1.0], descending=True
-    )
-    assert falling.tolist() == [3, 1, 0]
-
-
-def test_candidates_that_cannot_be_put_in_order_are_refused() -> None:
-    with pytest.raises(ValueError, match="no candidates put the sections in order"):
-        stackfit.ordered_choice(np.zeros((2, 1)), [1.0])
-
-
 def ellipse(
     section_size: tuple[int, int], centre: tuple[float, float], axes: tuple[float, float]
 ) -> np.ndarray:
@@ -312,35 +252,6 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
             section.initial_transform(["CTX"], tissue=np.zeros_like(flat))
         assert empty.value.code == RefusalCode.PRECONDITION
         assert "tissue is empty" in str(empty.value)
-
-
-@pytest.mark.slow
-def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_path() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, list(POSITIONS))
-        sections = sorted(job.sections, key=lambda s: s.position_mm)
-        sampler = job.atlas.sampler(images=("template",), device="cpu")
-        images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        search = stackfit.DepthSearchSettings(scales=(0.9, 1.1), angle_window_mm=0.3)
-        options = {
-            "positions_mm": [0.6, 0.8, 1.0, 1.2, 1.4],
-            "settings": replace(SEARCH, iterations=20),
-            "search": search,
-        }
-        angles = [(-4.0, 3.0), (0.0, 0.0), (4.0, -3.0)]
-        swept = stackfit.search_angles(sections, images, sampler, angles=angles, **options)
-        assert swept.angles == angles and len(swept.searches) == 3 and swept.reference == 1
-        assert swept.best == swept.reference == 1
-        assert swept.totals[1] < 0.25 * min(swept.totals[0], swept.totals[2])
-        alone = stackfit.search_depths(sections, images, sampler, **options)
-        path = alone.positions_mm
-        assert np.allclose(path, TRUTH_MM, atol=1e-4)
-        for (pitch, yaw), found in zip(angles, swept.searches, strict=True):
-            assert round(alone.scale, 4) in found.scales
-            fits = found.kept
-            far = np.abs(fits.positions_mm - path[:, None]) > search.angle_window_mm + 1e-9
-            assert np.isinf(fits.loss[far]).all() and np.isfinite(fits.loss[~far]).all()
-            assert np.allclose(fits.pitch_deg, pitch) and np.allclose(fits.yaw_deg, yaw)
 
 
 @pytest.mark.slow
@@ -484,78 +395,6 @@ def test_the_default_reference_is_the_default_metric_and_its_gradient(
         assert torch.allclose(found_grads[1], expected_grads[1], atol=1e-10)
 
 
-def test_ordered_slack_is_zero_on_the_best_path_and_the_extra_cost_elsewhere() -> None:
-    generator = np.random.default_rng(4)
-    cost = generator.random((5, 6))
-    positions = np.arange(6.0)
-    options = {"spacing_mm": 1.0, "spacing_weight": 0.5}
-    chosen = stackfit.ordered_choice(cost, positions, **options)
-    slack = stackfit.ordered_slack(cost, positions, **options)
-    assert np.allclose(slack[np.arange(5), chosen], 0.0)
-    assert (slack >= -1e-9).all()
-    for i, k in [(0, 0), (2, 4), (4, 5)]:
-        if not np.isfinite(slack[i, k]):
-            continue
-        forced = cost.copy()
-        forced[i] = np.inf
-        forced[i, k] = cost[i, k]
-        path = stackfit.ordered_choice(forced, positions, **options)
-        steps = np.diff(positions[path])
-        total = cost[np.arange(5), path].sum() + 0.5 * np.square(steps - 1.0).sum()
-        best_steps = np.diff(positions[chosen])
-        best = cost[np.arange(5), chosen].sum() + 0.5 * np.square(best_steps - 1.0).sum()
-        assert np.isclose(slack[i, k], total - best)
-
-
-@pytest.mark.slow
-def test_two_pass_search_refits_near_the_coarse_path_and_extends_the_sizes() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, list(POSITIONS))
-        sections = sorted(job.sections, key=lambda s: s.position_mm)
-        sampler = job.atlas.sampler(images=("template",), device="cpu")
-        images = stackfit.StackImages.read(sections, um_per_px=25.0)
-        candidates = [0.0, 0.05, 0.1, 0.15, 0.2, 0.25]
-        search = stackfit.DepthSearchSettings(
-            scales=(0.6, 0.7), coarse_um=50.0, window_mm=0.05, slack_floor=0.0, slack=0.0
-        )
-        found = stackfit.search_depths(
-            sections,
-            images,
-            sampler,
-            positions_mm=candidates,
-            settings=replace(SEARCH, iterations=20),
-            search=search,
-        )
-        assert found.coarse_scales and max(found.coarse_scales) > 0.7
-        assert set(found.scales) <= set(found.coarse_scales)
-        assert np.all(np.diff(found.positions_mm) > 0)
-        loss = found.kept.loss
-        assert (
-            np.isinf(loss).any() and np.isfinite(loss[np.arange(len(sections)), found.choice]).all()
-        )
-        single = stackfit.search_depths(
-            sections,
-            images,
-            sampler,
-            positions_mm=candidates,
-            settings=replace(SEARCH, iterations=20),
-            search=replace(search, coarse_um=None),
-        )
-        assert not single.coarse_scales and np.isfinite(single.kept.loss).all()
-
-
-def test_the_ordered_cost_counts_the_spacing_the_choice_makes() -> None:
-    cost = np.array([[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]])
-    positions = np.array([0.0, 1.0, 3.0])
-    options = {"spacing_mm": 1.0, "spacing_weight": 2.0}
-    choice = stackfit.ordered_choice(cost, positions, **options)
-    found = stackfit.ordered_cost(cost, positions, choice, **options)
-    steps = np.diff(positions[choice])
-    expected = cost[np.arange(3), choice].sum() + 2.0 * np.square(steps - 1.0).sum()
-    assert np.isclose(found, expected)
-    assert stackfit.ordered_cost(cost, positions, [2, 1, 0]) == np.inf
-
-
 @pytest.mark.slow
 def test_a_fit_started_from_earlier_fits_keeps_them_and_a_zero_map_starts_on_the_centre() -> None:
     """A warm start keeps each earlier map's turn, stretch and the tissue point
@@ -688,57 +527,6 @@ def test_one_depth_with_several_pitches_is_one_candidate_per_pitch() -> None:
         assert yawed.loss.shape == (3, 2)
         assert np.allclose(yawed.positions_mm, [[0.1, 0.15]] * 3)
         assert np.allclose(yawed.yaw_deg, 3.0) and np.allclose(yawed.pitch_deg, 0.0)
-
-
-def test_the_pooled_paths_weigh_a_broad_valley_over_a_sharp_minimum() -> None:
-    positions = np.arange(7.0)
-    sharp = np.ones((3, 7))
-    broad = np.ones((3, 7))
-    for i in range(3):
-        sharp[i, 2 * i + 1] = 0.0
-        broad[i, 2 * i : 2 * i + 3] = 0.03
-    options = {"spacing_mm": 1.0, "spacing_weight": 0.0}
-    hard = [stackfit.ordered_pool(cost, positions, tau=0.0, **options) for cost in (sharp, broad)]
-    soft = [stackfit.ordered_pool(cost, positions, tau=0.2, **options) for cost in (sharp, broad)]
-    assert hard[0].free_energy < hard[1].free_energy
-    assert soft[1].free_energy < soft[0].free_energy
-    for pooled, cost in zip(soft, (sharp, broad), strict=True):
-        assert np.allclose(pooled.marginals.sum(axis=1), 1.0)
-        choice = stackfit.ordered_choice(cost, positions, **options)
-        assert pooled.free_energy <= stackfit.ordered_cost(cost, positions, choice, **options)
-    assert np.allclose(hard[0].expected_mm, [1.0, 3.0, 5.0])
-    assert (soft[1].spread_mm > 0).all() and np.allclose(hard[1].spread_mm, 0.0)
-    near_zero = stackfit.ordered_pool(sharp, positions, tau=1e-4, **options)
-    assert np.isclose(near_zero.free_energy, hard[0].free_energy, atol=1e-3)
-
-
-@pytest.mark.slow
-def test_a_depth_search_reports_its_close_sizes_and_keeps_every_choice() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, list(POSITIONS))
-        sections = sorted(job.sections, key=lambda s: s.position_mm)
-        sampler = job.atlas.sampler(images=("template",), device="cpu")
-        images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        search = stackfit.DepthSearchSettings(
-            scales=(0.98, 1.0, 1.02),
-            extend=0,
-            coarse_um=None,
-            tie_per_section=1.0,
-            tie_z=1e9,
-            pool_tau=0.01,
-        )
-        found = stackfit.search_depths(
-            sections,
-            images,
-            sampler,
-            positions_mm=[0.0, 0.1, 0.2, 0.25],
-            settings=replace(SEARCH, iterations=20),
-            search=search,
-        )
-        assert len(found.choices) == len(found.scales)
-        assert found.choice.tolist() == found.choices[found.scales.index(found.scale)].tolist()
-        assert {tie.label for tie in found.ties} == set(found.scales) - {found.scale}
-        assert all(tie.extra >= 0 for tie in found.ties)
 
 
 @pytest.mark.slow

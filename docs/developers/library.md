@@ -226,7 +226,7 @@ gives a first in-plane transform from the section's shape: its centre on
 the centre of `regions` on the section's plane (region names or a
 `RegionSet`; None, the whole brain), its size matched by spread (the root mean
 square distance from the centre) or held at `size` times the physical size
-(`search_depths`' `scale`), turned so the long axes agree; a start for
+(`SearchSettings.scale`), turned so the long axes agree; a start for
 Elastix or FireANTs' affine, or for a piece placed on its own regions. The
 shape is `tissue` when given (a mask, a piece); without it no tissue is cut
 and the shape is the preprocessed image's brightness over its ground
@@ -854,82 +854,22 @@ job.write(model.registrations(), angles=model.angles)
   mirrored placement and, with `weight=images.valid`, leaves a stack's
   padding out. Each gives one value per section but
   `intensity_matched`, which gives the images.
-- The stack searches below (`search_depths`, `search_angles`) score how
-  much each section looks like the atlas image over the whole axis or many
-  angles, so they place sections imaged like it and not stained histology.
-  `refine_stack` moves a placement already roughly right: from agents'
+- `refine_stack` moves a placement already roughly right: from agents'
   finished placements of five stained brains (December 2026) it brought the
   median section nearer the curators' on four and moved it away on one;
   from rough starts, one call over the whole stack was nearer than one call
-  per section on three of five and level on two. December
-  2026, at the true angles over the whole axis: on four Allen two-photon
-  brains against the Allen two-photon template the median section landed
-  19 to 51 um from Allen's placement and 86 to 97% of sections scored best
-  within 0.3 mm of their own depth; on ten stained series (DAB, DAPI) the
-  median section landed 68 to 320 um from the curators', with whole-stack
-  shifts up to 0.27 mm, and 9 to 79% of sections scored best within 0.3 mm.
-  A 3-degree tilt raised the loss a median 0.029 per section on the
-  two-photon brains and 0.0038 on the stained series.
-- `search_depths(sections, images, sampler, positions_mm=, pitch_deg=,
-  yaw_deg=, spacing_mm=)` finds where each section of a stack lies: every
-  section is fitted at every candidate position at a few stack sizes (the
-  tissue's size over its physical size, held hard), one candidate per section
-  is kept in cutting order, and the size whose choice costs least is the
-  stack's. Images finer than 100 um per pixel get two passes: every
-  candidate on images read again at 100 um (`DepthSearchSettings.coarse_um`),
-  then the best size and its neighbours at the images' own pixel size, each
-  only at the candidates its coarse ordered path could still take (within
-  `window_mm` of the path, or a small `ordered_slack`), each pair starting
-  from its coarse fit. Sizes compare by `ordered_cost`, the image cost and
-  the spacing prior's together. When the best size is
-  the first or last tried, the sizes go on further that way (`extend`). It
-  returns `DepthSearch` (`scale`, `positions_mm`, `totals` per size, `fits`,
-  where a candidate the coarse pass ruled out keeps an infinite loss,
-  `coarse_scales`, `coarse_totals`, `registrations()`). `spacing_mm` is one
-  number or one per step (a gap between section numbers is a wider step).
-  `DepthSearchSettings` holds the sizes, the weights and the two passes;
-  `coarse_um=None` fits every candidate at the images' own pixel size.
-  `positions_mm` is `(D,)` for every section or `(n, D)`, each section its
-  own: candidates around a placement read from the anatomy cost a fraction
-  of the whole axis, since the search fits every candidate it is given.
-  Up to `most_close_sizes` other coarse sizes within `size_slack` per
-  section (at least `size_slack_floor`) of the best go on to the fine pass
-  too, beside the best and its two neighbours, so a tie on coarse images is decided at the images'
-  own pixel size. `DepthSearch.choices` holds every size's ordered choice
-  and `DepthSearch.ties` (`AngleSearch.ties` for angle pairs) the sizes that
-  come close to the kept one as `Tie`s: how much more each costs, per
-  section, the paired z of the sections' differences (within 2 of 0 the
-  sections do not tell the two apart), the share of sections it fits better, and the
-  median distance between the two paths. A tie with paths a few tenths of a
-  millimetre apart is one to settle by looking at both. With
-  `pool_tau` above 0, sizes and angles compare by the free energy of all
-  their ordered paths instead of the least one's cost
-  (`ordered_pool(cost, positions_mm, tau=)`, which also gives each
-  candidate's share of the paths' weight and each section's expected depth
-  and its spread); the chosen path stays the least one.
-- `search_angles(sections, images, sampler, positions_mm=, angles=[(pitch,
-  yaw), ...], spacing_mm=)` runs `search_depths` once, at the pair nearest
-  the middle of `angles` (`AngleSearch.reference`), then fits every pair,
-  that one too, in one batched pass at the images' own pixel size, only at
-  the candidates within `DepthSearchSettings.angle_window_mm` of that path,
-  each starting from the map found there, at its size and one `refine_step`
-  either side (a pair's size goes on further while its best is the last
-  tried). Pairs compare by `ordered_cost`, the image cost and the spacing
-  prior's together. It returns `AngleSearch`
-  (`searches`, one `DepthSearch` per pair, `totals`, `best`, `reference`,
-  `kept`): a sweep of angles costs about one depth search. To search one
-  pair's depths over every candidate, call `search_depths` at it.
+  per section on three of five and level on two.
 - `refine_stack(sections, images, sampler, initial_transform=, spacing_mm=,
   seeds_deg=, hold=)` refines the stack's pitch and yaw, its size, every
   section's position and every section's in-plane map together, in one
-  gradient descent over the whole stack, from one placement: `initial_transform=` a
-  `DepthSearch`, an `AngleSearch`, an earlier `StackRefinement`, or None for
-  the job's own placement (`positions_mm=`, `angles=` and `affine=`, the
-  `(n, 2, 3)` in-plane maps a search or an earlier refinement found,
+  gradient descent over the whole stack, from one placement: `initial_transform=` an
+  earlier `StackRefinement`, or None for the job's own placement
+  (`positions_mm=`, `angles=` and `affine=`, the `(n, 2, 3)` in-plane maps
+  `fit_at_planes` or an earlier refinement found,
   replace the start's; a refinement moves each section's map a little and
   does not find one, so from the job's own placement a section with no
   in-plane transform is refused unless `affine=` gives its map). Every section's gradient pulls on the same two angles, and
-  nothing is held to a grid step. The total is the depth search's: each
+  nothing is held to a grid step. The total is each
   section's loss and priors (rotation, stretch and shear from where it
   started, its log size off the stack's) and the spacing prior. A descent
   finds the well nearest its start: `seeds_deg` (offsets from the start's
@@ -973,7 +913,7 @@ job.write(model.registrations(), angles=model.angles)
   pair's, instead of the tissue's centre on the brain's (`"brain"`, the
   default): a half brain, a patch or a section already lined up keeps where
   it lies. A free size per section lets a section
-  shrink onto a smaller plane; `search_depths` is the way to find depths.
+  shrink onto a smaller plane.
   Each pair's pixel goes to the atlas through one affine per pair, read by
   `sampler.at_grid` (`sampler.to_grid` maps atlas micrometres to its grid);
   with the default metric each descent step on a GPU is one CUDA graph launch,
@@ -990,10 +930,6 @@ job.write(model.registrations(), angles=model.angles)
   error (`[stackfit] <what>: batch 2/5, step 60/120, 41 s so far, about 63 s
   left`, at most every 20 s, and a `done` line), so a slow search can be
   told from a stuck one.
-  `ordered_choice(fits.loss, fits.positions_mm, spacing_mm=)` picks one
-  candidate per section with the positions in cutting order;
-  `ordered_slack(...)` (same arguments) gives, per candidate, how much more
-  the best ordered path through it costs than the best path.
 - `job.atlas.extents(regions, pitch_deg=, yaw_deg=)` gives where each region
   begins and ends along the slicing axis at those angles (`"HF:left"` counts
   one side); `section.coverage(regions, tissue=)` how much of each region's

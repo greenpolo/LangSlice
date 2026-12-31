@@ -24,7 +24,6 @@ PAST_RUN_LESSONS = (
     "small losses (a frayed edge, a nick) move no fit",
     "marking a region that is mostly there makes the fit worse",
     "often where whole-section warps, B-splines included, cannot",
-    "half an hour or more",
     "Zoom in on those structures and align them",
     "Rohlfing 2012",
     "Registration matches images, so the atlas a fit compares should look like the section",

@@ -907,7 +907,7 @@ class Section:
         the section's centre on the centre of *regions* on the section's atlas plane (a
         ``RegionSet``, region names, or None for the whole brain), its size matched to
         theirs by spread, or held at *size* times its physical size when given
-        (``search_depths``' ``scale``), and turned so the two shapes' long axes agree (the
+        (``SearchSettings.scale``), and turned so the two shapes' long axes agree (the
         smaller of the two turns that do; none when either shape is near round, or *turn*
         is False). A start for Elastix or FireANTs' affine where the identity lies too far
         off, and for a piece of tissue placed on its own regions (``regions=["Cx:left"]``,

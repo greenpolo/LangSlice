@@ -146,13 +146,9 @@ STACKFIT = (
     "StackImages",
     "StackPlacement",
     "losses",
-    "search_depths",
     "fit_at_planes",
-    "search_angles",
     "refine_stack",
     "SearchSettings",
-    "DepthSearch",
-    "AngleSearch",
     "CandidateFits",
 )
 FIXED_SPACE = ("shape", "spacing_mm", "origin_mm", "mask", "transformed_points", "registration")

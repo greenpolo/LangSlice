@@ -98,33 +98,21 @@ def test_what_is_held_does_not_move() -> None:
         )
 
 
-def test_a_refinement_starts_from_a_depth_search() -> None:
+def test_a_refinement_starts_from_an_earlier_one() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        search = stackfit.search_depths(
-            sections,
-            images,
-            sampler,
-            positions_mm=[0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6],
-            settings=replace(stackfit.SEARCH, iterations=30),
-            search=stackfit.DepthSearchSettings(scales=(1.0,), extend=0),
-        )
+        found = stackfit.refine_stack(sections, images, sampler, refine=QUICK)
         untouched = stackfit.refine_stack(
-            sections, images, sampler, initial_transform=search, refine=replace(QUICK, iterations=0)
+            sections, images, sampler, initial_transform=found, refine=replace(QUICK, iterations=0)
         )
-        assert np.allclose(untouched.positions_mm[0], search.positions_mm, atol=1e-6)
-        found = stackfit.refine_stack(
-            sections, images, sampler, initial_transform=search, refine=QUICK
-        )
-        assert np.allclose(search.positions_mm, POSITIONS_MM, atol=1e-4)
-        assert np.allclose(found.positions_mm[0], search.positions_mm, atol=DEPTH_TOLERANCE_MM)
+        assert np.allclose(untouched.positions_mm[0], found.positions_mm[found.best], atol=1e-6)
         again = stackfit.refine_stack(
             sections, images, sampler, initial_transform=found, refine=QUICK
         )
-        assert again.totals[0] <= found.totals[0] + 1e-3
+        assert again.totals[0] <= found.totals[found.best] + 1e-3
 
 
 def test_bad_inputs_are_refused() -> None:
@@ -202,24 +190,24 @@ def test_a_refinement_starts_from_given_maps_and_refuses_sections_with_none() ->
             stackfit.refine_stack(unplaced, images, sampler, refine=QUICK)
         assert bare.value.code is RefusalCode.PRECONDITION
         assert "affine=" in str(bare.value) and unplaced[0].id in str(bare.value)
-        search = stackfit.search_depths(
+        fits = stackfit.fit_at_planes(
             unplaced,
             images,
             sampler,
-            positions_mm=[0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6],
+            positions_mm=np.array([s.position_mm for s in unplaced])[:, None],
             settings=replace(stackfit.SEARCH, iterations=30),
-            search=stackfit.DepthSearchSettings(scales=(1.0,), extend=0),
         )
-        maps = search.kept.affine[np.arange(3), search.choice]
+        maps = fits.affine[:, 0]
         still = replace(QUICK, iterations=0, probe_deg=0.0)
         kept = stackfit.refine_stack(
-            unplaced, images, sampler, positions_mm=search.positions_mm, affine=maps, refine=still
-        )
-        from_search = stackfit.refine_stack(
-            unplaced, images, sampler, initial_transform=search, refine=still
+            unplaced,
+            images,
+            sampler,
+            positions_mm=fits.positions_mm[:, 0],
+            affine=maps,
+            refine=still,
         )
         assert np.allclose(kept.affine[0], maps, atol=1e-3)
-        assert np.allclose(kept.totals, from_search.totals, atol=1e-4)
         with pytest.raises(RefusedError) as shaped:
             stackfit.refine_stack(unplaced, images, sampler, affine=maps[:2], refine=QUICK)
         assert shaped.value.code is RefusalCode.BAD_ARGUMENT

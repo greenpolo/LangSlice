@@ -15,8 +15,6 @@ from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.engines.stackfit.search import (
     SEARCH,
-    AngleSearch,
-    DepthSearch,
     PairImages,
     PairMetric,
     SearchSettings,
@@ -49,12 +47,12 @@ class RefineSettings:
     (radians), log size off the stack's, stretch and shear, and *rate_shift_px*
     (fixed image grid pixels) for its shift.
 
-    The total a seed is judged by is the depth search's: each section's loss
+    The total a seed is judged by is each section's loss
     plus *keep_shape* times its squared rotation, stretch and shear from
     where it started, *keep_size* times the square of its log size off the
     stack's (sections of one brain shrank or swelled together), and
     *spacing_weight* times the squared relative error of each step between
-    neighbours from the spacing (:func:`~.search.ordered_cost`). A batch of
+    neighbours from the spacing. A batch of
     pairs takes as many as fit in one GPU fit's share of memory at
     *bytes_per_pair_pixel*; a larger stack runs in several batches per step.
     With a tissue mask given, a section whose mask covers less than
@@ -180,7 +178,7 @@ class StackRefinement:
         return made
 
 
-Start = DepthSearch | AngleSearch | StackRefinement | None
+Start = StackRefinement | None
 
 
 @dataclass(frozen=True)
@@ -214,7 +212,7 @@ def refine_stack(
 ) -> StackRefinement:
     """Refine the stack's pitch and yaw, its size, every section's position
     and every section's in-plane map together, nothing written.
-    Its loss is the searches' (:func:`~.search.search_depths`). On stained
+    Each section's loss is the one :func:`~.search.fit_at_planes` descends. On stained
     series (December 2026): from the curators' own placement of ten it moved
     the median section 30 to 152 um away; from agents' finished placements of
     five it brought the median section nearer the curators' on four (481 to
@@ -225,22 +223,20 @@ def refine_stack(
     Parameters
     ----------
     sections, images, sampler
-        As :func:`~.search.search_depths` takes them, in cutting order.
+        As :func:`~.search.fit_at_planes` takes them, in cutting order.
     initial_transform
-        The initial transform: a :class:`~.search.DepthSearch` (its kept size's
-        choice), an :class:`~.search.AngleSearch` (its best pair's), an
-        earlier :class:`StackRefinement` (its best seed), or None for the
-        job's own placement of the sections.
+        The initial transform: an earlier :class:`StackRefinement` (its best
+        seed), or None for the job's own placement of the sections.
     positions_mm, angles
         ``(n,)`` positions and one ``(pitch, yaw)`` that replace the initial transform's.
     affine
         ``(n, 2, 3)`` in-plane maps (fixed image grid pixels to native atlas pixels)
-        that replace the initial transform's: the ``affine`` a search or an earlier
-        refinement found, kept in a file by another script. A refinement
+        that replace the initial transform's: the ``affine`` a
+        :class:`~.search.CandidateFits` or an earlier refinement found, kept in a
+        file by another script. A refinement
         moves each map a little from where it starts and does not find one:
         from the job's own placement, a section with no in-plane transform
-        yet is refused (``PRECONDITION``) unless its map is given here. Start
-        from the maps the search found with its depths and angles: started
+        yet is refused (``PRECONDITION``) unless its map is given here: started
         from an unplaced job's maps, a test descent ended 5 degrees of pitch
         off.
     spacing_mm
@@ -366,24 +362,7 @@ def _start_batch(
     instead."""
     n = len(sections)
     ids = [section.id for section in sections]
-    if isinstance(initial_transform, AngleSearch):
-        initial_transform = initial_transform.kept
-    if isinstance(initial_transform, DepthSearch):
-        fits = initial_transform.kept
-        if [section.id for section in fits.sections] != ids:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "the search was of other sections")
-        rows = np.arange(n)
-        held = _StartBatch(
-            fits.positions_mm[rows, initial_transform.choice].astype(np.float64),
-            np.array(
-                [
-                    float(np.mean(fits.pitch_deg[rows, initial_transform.choice])),
-                    float(np.mean(fits.yaw_deg[rows, initial_transform.choice])),
-                ]
-            ),
-            fits.affine[rows, initial_transform.choice].astype(np.float64),
-        )
-    elif isinstance(initial_transform, StackRefinement):
+    if isinstance(initial_transform, StackRefinement):
         if [section.id for section in initial_transform.sections] != ids:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "the refinement was of other sections")
         held = _StartBatch(
@@ -397,16 +376,15 @@ def _start_batch(
             raise RefusedError(
                 RefusalCode.PRECONDITION,
                 f"{', '.join(unplaced[:5])} have no position: write positions first, "
-                "pass positions_mm, or start from a search",
+                "or pass positions_mm",
             )
         bare = [section.id for section in sections if section.affine is None]
         if bare and affine is None:
             raise RefusedError(
                 RefusalCode.PRECONDITION,
                 f"{', '.join(bare[:5])} have no in-plane transform: a refinement moves each "
-                "section's map a little and does not find one. Start from a search "
-                "(initial_transform=), "
-                "give the maps it found (affine=), or write the transforms first",
+                "section's map a little and does not find one. Give maps "
+                "(affine=, such as fit_at_planes' affine) or write the transforms first",
             )
         held = _StartBatch(
             np.array([float(section.position_mm or 0.0) for section in sections]),

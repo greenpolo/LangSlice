@@ -51,12 +51,8 @@ SCRIPT_OPEN = (
     "- Nothing masks or preprocesses unless you ask, and each step is a call of its own: when "
     "one fails, change that step, not the pipeline."
 )
-SCRIPT_SEARCHES = (
-    "- The stack searches over the whole axis or many angles (`stackfit.search_depths`, "
-    "`search_angles`) place sections imaged like the atlas image, such as two-photon sections "
-    "against a two-photon template; on stained sections they did not set depths or angles "
-    "(December 2026 tests). One costs sections times positions times angles on the shared GPU, "
-    "half an hour or more. `stackfit.refine_stack` moves a placement that is already roughly "
+SCRIPT_REFINE = (
+    "- `stackfit.refine_stack` moves a placement that is already roughly "
     "right, every section together: from agents' finished placements of five stained brains it "
     "brought the median section nearer the curators' on four (481 to 244 um on one) in under a "
     "minute and moved it away on one (319 to 374 um), so compare its pictures with the start's "
@@ -160,7 +156,7 @@ def scripting(*, several: bool, library: bool = False) -> str:
             SCRIPT_WRITES,
             SCRIPT_PICTURES,
             SCRIPT_OPEN,
-            SCRIPT_SEARCHES,
+            SCRIPT_REFINE,
             SCRIPT_WAIT,
             SCRIPT_MACHINE,
             SCRIPT_AGENT_FILES if several else SCRIPT_FILES,

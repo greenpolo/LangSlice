@@ -18,7 +18,6 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.engines import stackfit
 from tests.allen_plates import allen_job, allen_positions, error_um, plates
 from tests.registration_calls import elastix, fireants_affine
 
@@ -35,8 +34,6 @@ class Reached:
 
     worst_plate_um: float = 400.0
     middle_plate_um: float = 190.0
-    depth_search_worst_mm: float = 0.85
-    depth_search_middle_mm: float = 0.35
     plane_fit_depth_um: float = 220.0
 
 
@@ -76,21 +73,6 @@ def test_a_plate_fits_its_own_plane_better_than_planes_away(job: Any) -> None:
             error_um(job, plate, registration)["median_um"] for registration in made
         )
         assert own < before and own < after, (plate.name, before, own, after)
-
-
-def test_the_depth_search_finds_the_plates_from_the_opening_placement() -> None:
-    with allen_job(angles=ALLEN_ANGLES) as opened:
-        sections = sorted(opened.sections, key=lambda section: section.id)
-        sampler = opened.atlas.sampler(images=("template",))
-        images = stackfit.StackImages.read(sections, um_per_px=50.0, device=sampler.device)
-        found = stackfit.search_depths(
-            sections, images, sampler, positions_mm=list(np.arange(1.0, 12.01, 0.2))
-        )
-        truth = [allen_positions()[section.id] for section in sections]
-        off_mm = np.abs(np.asarray(found.positions_mm, dtype=np.float64) - truth)
-        assert off_mm.max() < REACHED.depth_search_worst_mm
-        assert float(np.median(off_mm)) < REACHED.depth_search_middle_mm
-        assert list(found.positions_mm) == sorted(found.positions_mm)
 
 
 def test_stalign_3d_keeps_a_plate_near_allens_plane(job: Any) -> None:
