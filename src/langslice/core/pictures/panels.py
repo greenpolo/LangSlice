@@ -9,9 +9,7 @@ from dataclasses import replace
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.borders import (
-    region_outlines,
-)
+from langslice.core.atlas.borders import region_outlines
 from langslice.core.atlas.images import TEMPLATE
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.sampling import ANNOTATION
@@ -38,22 +36,10 @@ logger = logging.getLogger(__name__)
 ATLAS_IMAGE_PERCENTILE = 99.5
 
 
-def _image_plane(
-    ctx: Workspace,
-    state: Stack,
-    kind: str,
-    position_mm: float,
-    labels: np.ndarray,
-    angles: Angles,
-) -> np.ndarray:
-    """The atlas image *kind* on the native plane grid, percentile-stretched to 0..1."""
-
-    values = np.asarray(
-        AtlasPlanes.at(ctx.atlas, state.plane, position_mm, angles[0], angles[1]).sample(
-            kind, order=1
-        ),
-        dtype=np.float32,
-    )
+def _image_plane(planes: AtlasPlanes, kind: str, labels: np.ndarray) -> np.ndarray:
+    """The atlas image *kind* on the native plane grid of *labels*, percentile-stretched to
+    0..1."""
+    values = np.asarray(planes.sample(kind, order=1), dtype=np.float32)
     if values.shape != labels.shape:
         values = np.asarray(
             Image.fromarray(values, mode="F").resize(
@@ -80,19 +66,16 @@ def atlas_image_picture(
     images = tuple(kind for kind in kinds if kind != BORDERS)
     if images == (TEMPLATE,):
         return None
-    plane = state.plane
-    pitch, yaw = plane_angles(state, angles)
-    labels = np.asarray(
-        AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw).sample(ANNOTATION)
-    )
+    planes = AtlasPlanes.at(ctx.atlas, state.plane, position_mm, *plane_angles(state, angles))
+    labels = np.asarray(planes.sample(ANNOTATION))
     shape = labels.shape
     if not images:
         return Image.new("L", (shape[1], shape[0]), 0)
 
     def gray(kind: str) -> np.ndarray:
         if kind != TEMPLATE:
-            return _image_plane(ctx, state, kind, position_mm, labels, (pitch, yaw))
-        reference = template_picture(AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw))
+            return _image_plane(planes, kind, labels)
+        reference = template_picture(planes)
         if reference.size != (shape[1], shape[0]):
             reference = reference.resize((shape[1], shape[0]), Image.Resampling.BILINEAR)
         return np.asarray(reference.convert("L"), dtype=np.float32) / 255.0
@@ -182,14 +165,13 @@ def framed_atlas(
         whole = atlas_plane(ctx, state, position_mm, frame=True, angles=(pitch, yaw))
         return whole.cropped(sized(whole.image))
     plane = state.plane
-    labels = np.asarray(
-        AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw).sample(ANNOTATION)
-    )
+    planes = AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw)
+    labels = np.asarray(planes.sample(ANNOTATION))
     picture = atlas_image_picture(
         ctx, state, look.atlas_channels(ctx), position_mm, angles=(pitch, yaw)
     )
     if picture is None:
-        picture = template_picture(AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw))
+        picture = template_picture(planes)
     native = (labels.shape[1], labels.shape[0])
     if picture.size != native:
         picture = picture.resize(native, Image.Resampling.BILINEAR)
