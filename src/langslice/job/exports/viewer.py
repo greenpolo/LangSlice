@@ -41,7 +41,7 @@ from langslice.core.stack.section import SectionRecord
 from langslice.job.exports.outlines import label_grid, trace
 from langslice.job.exports.placed import Placed, Skipped, ViewerFacts, Written, sections_cost
 from langslice.job.folder.layout import JOB_DIRNAME
-from langslice.job.folder.opening import NoJob, context, find, read_spec
+from langslice.job.folder.opening import NoJobError, context, find, read_spec
 from langslice.job.project import safe_name
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file
@@ -361,7 +361,7 @@ def compared(placed: Placed, folder: str, number: int) -> Layer:
     try:
         found = find(folder)
         spec = read_spec(found)
-    except NoJob as exc:
+    except NoJobError as exc:
         raise RefusedError(f"compare: {exc}") from exc
     held = placed.workspace
 

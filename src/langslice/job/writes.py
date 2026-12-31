@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Self
 import numpy as np
 
 from langslice.core.refusal import RefusedError
+from langslice.core.stack import record_store
 from langslice.core.stack.deformation import flag_words
 from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.job.folder.events import ScriptWrite
@@ -170,8 +171,9 @@ class Writes:
                 job.commit()
             self._warp(warps, rows, result)
             if any(not isinstance(asked[at], FieldFit) for at in open_rows) or tilt is not None:
-                cleared = job.clear_stale_deformations()
+                cleared = record_store.clear_stale(job.state)
                 if cleared:
+                    job.commit()
                     result.details["deformation_cleared"] = cleared
         return result
 

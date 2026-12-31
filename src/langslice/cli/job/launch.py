@@ -54,7 +54,7 @@ def launch_prompt(
     *own* is the agent's own folder: its Python environment (made when missing), scripts and
     scratch. *notes* add to each brain's notes, by its job folder's name. *library* is the
     agent's own copy of the library, which the prompt names and each brain's job records.
-    ``NoJob`` for a folder without a job; ``OSError`` or ``SubprocessError`` when the
+    ``NoJobError`` for a folder without a job; ``OSError`` or ``SubprocessError`` when the
     environment cannot be made."""
     for part in ("scripts", "scratch"):
         (Path(own.folder) / part).mkdir(parents=True, exist_ok=True)

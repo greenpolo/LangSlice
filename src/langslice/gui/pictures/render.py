@@ -47,7 +47,7 @@ from langslice.gui.pictures.tiles import (
     tiled_section,
 )
 from langslice.job.folder.layout import JOB_FILE
-from langslice.job.folder.opening import NoJob
+from langslice.job.folder.opening import NoJobError
 from langslice.verbs.handle import open_folder
 
 if TYPE_CHECKING:
@@ -467,7 +467,7 @@ def _open_job(
     unreadable."""
     try:
         job = open_folder(folder, persist=False, atlas_loader=atlas_loader).job
-    except (NoJob, OSError, ValueError) as exc:
+    except (NoJobError, OSError, ValueError) as exc:
         raise RenderError(str(exc)) from exc
     spec, layout, workspace = job.spec, job.layout, job.workspace
     assert workspace is not None

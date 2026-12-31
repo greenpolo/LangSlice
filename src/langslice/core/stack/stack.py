@@ -15,7 +15,7 @@ from pydantic import Field
 from langslice.core.refusal import RefusedError
 from langslice.core.space import Plane
 from langslice.core.stack.part import Flag, Shape, Whole
-from langslice.core.stack.section import FLAT, Angles, MixedAngles, SectionRecord
+from langslice.core.stack.section import FLAT, Angles, MixedAnglesError, SectionRecord
 
 NAMES_LISTED = 8
 
@@ -100,11 +100,11 @@ class Stack(Shape):
 
     @property
     def stack_angles(self) -> Angles:
-        """The one ``(pitch, yaw)`` every section shares (flat when empty); :class:`MixedAngles`
+        """The one ``(pitch, yaw)`` every section shares (flat when empty); :class:`MixedAnglesError`
         when they differ."""
         planes = {section.angles for section in self.slices}
         if len(planes) > 1:
-            raise MixedAngles(
+            raise MixedAnglesError(
                 "The sections of this stack have different cutting angles; "
                 "read each section's own (SectionRecord.angles)."
             )

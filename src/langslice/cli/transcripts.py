@@ -110,7 +110,7 @@ def _nested(value: object) -> Iterator[object]:
 def job_folders(records: list[object], cwd: Path) -> list[Path]:
     """The job folders a transcript's records (a line that is not JSON as its text) name in
     commands, scripts and ``start_job`` calls, in the order first named."""
-    from langslice.job.folder.opening import NoJob, find
+    from langslice.job.folder.opening import NoJobError, find
 
     values = [value for record in records for value in _nested(record)]
     said = "\n".join(value for value in values if isinstance(value, str))
@@ -133,7 +133,7 @@ def job_folders(records: list[object], cwd: Path) -> list[Path]:
         path = Path(name).expanduser()
         try:
             folder = Path(find(path if path.is_absolute() else cwd / path))
-        except (NoJob, OSError, ValueError):
+        except (NoJobError, OSError, ValueError):
             continue
         if folder not in found:
             found.append(folder)

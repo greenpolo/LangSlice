@@ -124,20 +124,15 @@ def region_flags(
     jac_sum = np.bincount(index_warped[valid], weights=jacobian[valid], minlength=len(ids))
     index_placed = joined(lambda rows: np.searchsorted(ids, placed[rows]), shape)
     placed_count = np.bincount(index_placed[placed != 0], minlength=len(ids))
-    vanished: list[str] = []
-    folded: list[str] = []
-    for k, uid in enumerate(int(i) for i in ids):
-        if uid in excluded or placed_count[k] < min_area_px:
-            continue
-        if count[k] == 0:
-            vanished.append(acronyms[uid])
-        elif jac_sum[k] <= 0:
-            folded.append(acronyms[uid])
+    shown = [k for k, uid in enumerate(ids) if int(uid) not in excluded]
+    shown = [k for k in shown if placed_count[k] >= min_area_px]
+    vanished = tuple(acronyms[int(ids[k])] for k in shown if count[k] == 0)
+    folded = tuple(acronyms[int(ids[k])] for k in shown if count[k] != 0 and jac_sum[k] <= 0)
     flags: list[FitFlag] = []
     if vanished:
-        flags.append(RegionFlag(code="REGION_VANISHED", regions=tuple(vanished)))
+        flags.append(RegionFlag(code="REGION_VANISHED", regions=vanished))
     if folded:
-        flags.append(RegionFlag(code="REGION_FOLDED", regions=tuple(folded)))
+        flags.append(RegionFlag(code="REGION_FOLDED", regions=folded))
     return flags
 
 
@@ -157,8 +152,7 @@ class FitReport(Part):
 
 
 class PlacementFacts(Part):
-    """A record's linear placement: the plane, the section grid's spacing and the native atlas
-    plane to section grid matrix."""
+    """A record's linear placement: the plane, its matrix to the section grid and its spacing."""
 
     position_mm: float
     plane: Plane
@@ -189,8 +183,7 @@ class PlacementFacts(Part):
 
 
 class RecordFile(Shape):
-    """``record.json``: the placement, the method, how the inverse was made, the report and
-    what the maker recorded (*facts*)."""
+    """``record.json``: placement, method, how the inverse was made, report, the maker's facts."""
 
     version: Literal[4] = RECORD_VERSION
     placement: PlacementFacts
@@ -253,18 +246,9 @@ class DeformableRecord:
                 footprint = np.asarray(arrays["footprint"], dtype=bool)
         except (OSError, KeyError, ValidationError) as exc:
             raise ValueError(f"{directory / RECORD_FILE}: {exc}") from exc
-        placement, mm_per_px = held.placement.placement()
-        return cls(
-            placement,
-            mm_per_px,
-            forward,
-            inverse,
-            footprint,
-            held.report,
-            held.method,
-            held.inverse_source,
-            held.facts,
-        )
+        placed = held.placement.placement()
+        made = (held.report, held.method, held.inverse_source, held.facts)
+        return cls(*placed, forward, inverse, footprint, *made)
 
 
 def read_record_json(directory: Path) -> dict[str, JsonValue]:
@@ -389,20 +373,14 @@ def landmark_record(
             or not math.isclose(previous.mm_per_px, mm, rel_tol=1e-12)
             or not previous.placement.same(placement)
         ):
-            raise ValueError(
-                "A sequential step must use its previous record's section and placement"
-            )
+            raise ValueError("A step on another must keep its section grid and placement")
         total = compose_forward(total, previous.field_mm, mm)
         inverse = compose_inverse(inverse, previous.inverse_field_mm, mm)
         below = previous.inverse_source.removeprefix("composed: ")
         inverse_source = f"composed: {below} then {inverse_source}"
     total, inverse = at_storage_precision(total), at_storage_precision(inverse)
-    footprint, report = _report(
-        atlas, placement, mm, (total, inverse), damage=damage, added_mm=None
-    )
-    return DeformableRecord(
-        placement, mm, total, inverse, footprint, report, method, inverse_source, facts
-    )
+    report = _report(atlas, placement, mm, (total, inverse), damage=damage, added_mm=None)
+    return DeformableRecord(placement, mm, total, inverse, *report, method, inverse_source, facts)
 
 
 def _residual_px(placement: Placement, mm_per_px: float, native_xy: np.ndarray) -> np.ndarray:
@@ -443,8 +421,8 @@ def record_from_map(
     damage: np.ndarray | None = None,
 ) -> DeformableRecord:
     """The record of a full map *native_xy* ``(H, W, 2)`` (each fixed image grid pixel's native
-    atlas pixel), its inverse *inverse_xy* (each centre's grid point the map carries to where
-    the placement puts it) or else a fixed-point inversion."""
+    atlas pixel) and its inverse *inverse_xy* (else a fixed-point inversion); DISPLACEMENT_OUTSIZED
+    counts what it adds to *base_field_mm*."""
     mm = float(frame.spacing_mm)
     forward_px = _residual_px(frame.placement, mm, native_xy)
     if inverse_xy is None:

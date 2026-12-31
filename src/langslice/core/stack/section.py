@@ -54,7 +54,7 @@ SectionLandmarks = Annotated[
 ]
 
 
-class MixedAngles(ValueError):
+class MixedAnglesError(ValueError):
     """The sections have different cutting angles, so none is stack-wide."""
 
 

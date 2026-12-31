@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
 
 
-class NoJob(LookupError):
+class NoJobError(LookupError):
     """The folder holds no job (and is no image folder with one beside it)."""
 
 
@@ -39,7 +39,7 @@ def context(
     originals = {name: original_scene(path) for name, path in spec.images.items()}
     return Workspace(
         settings=spec.image_settings(),
-        image_folder=os.path.abspath(spec.image_folder),
+        image_folder=os.path.normpath(Path(spec.image_folder).absolute()),
         images=dict(spec.images),
         originals={name: scene for name, scene in originals.items() if scene is not None},
         job_folder=str(Path(job_folder)),
@@ -49,12 +49,12 @@ def context(
 
 
 def find(path: str | os.PathLike[str]) -> Path:
-    """The job folder *path* names (itself, or ``<path>/langslice``); ``NoJob`` otherwise."""
-    given = Path(os.path.abspath(os.path.expanduser(os.fspath(path))))
+    """The job folder *path* names (itself, or ``<path>/langslice``); ``NoJobError`` otherwise."""
+    given = Path(os.path.normpath(Path(path).expanduser().absolute()))
     for folder in (given, job_folder_for(given)):
         if (folder / JOB_FILE).is_file() and holds_state(folder):
             return folder
-    raise NoJob(
+    raise NoJobError(
         f"No LangSlice job in {given} (neither a job folder nor an image folder "
         "with one beside it). Create the job first: `langslice.create_job(IMAGE_FOLDER)` or "
         "`langslice project`; a job made with job_dir elsewhere is named by its own folder."
@@ -63,14 +63,14 @@ def find(path: str | os.PathLike[str]) -> Path:
 
 def read_spec(job_folder: Path) -> JobSpec:
     """The job's spec from its ``job.json``, as a resume, settings this LangSlice no longer has
-    left out; ``NoJob``, saying how to reattach the job, when its images are gone."""
+    left out; ``NoJobError``, saying how to reattach the job, when its images are gone."""
     record = read_job_file(JobLayout(job_folder)) or {}
     data = {k: v for k, v in dict(record.get("spec") or {}).items() if k in JobSpec.model_fields}
     if not data:
-        raise NoJob(f"{job_folder / 'job.json'} holds no job settings")
+        raise NoJobError(f"{job_folder / 'job.json'} holds no job settings")
     images = held_image_folder(job_folder, record)
     if images is None or not images.is_dir():
-        raise NoJob(
+        raise NoJobError(
             f"The images of the job in {job_folder} are not in {images} any more. If they "
             "moved, reattach the job from their new folder: "
             f"langslice.create_job(NEW_IMAGE_FOLDER, job_dir={str(job_folder)!r}) with the "
