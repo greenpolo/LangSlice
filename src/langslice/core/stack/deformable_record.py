@@ -102,10 +102,10 @@ def outsized_flag(
 
 
 def region_flags(
+    atlas: BrainAtlas,
     jacobian: np.ndarray,
     warped: np.ndarray,
     placed: np.ndarray,
-    acronyms: dict[int, str],
     *,
     min_area_px: float,
     excluded: frozenset[int],
@@ -117,6 +117,7 @@ def region_flags(
     seen = in_bands(lambda rows: np.union1d(warped[rows], placed[rows]), shape)
     ids = np.unique(np.concatenate(seen))
     ids = ids[ids != 0]
+    acronyms = structure_acronyms(atlas, ids)
     index_warped = joined(lambda rows: np.searchsorted(ids, warped[rows]), shape)
     valid = warped != 0
     count = np.bincount(index_warped[valid], minlength=len(ids))
@@ -129,36 +130,15 @@ def region_flags(
         if uid in excluded or placed_count[k] < min_area_px:
             continue
         if count[k] == 0:
-            vanished.append(acronyms.get(uid, str(uid)))
+            vanished.append(acronyms[uid])
         elif jac_sum[k] <= 0:
-            folded.append(acronyms.get(uid, str(uid)))
+            folded.append(acronyms[uid])
     flags: list[FitFlag] = []
     if vanished:
         flags.append(RegionFlag(code="REGION_VANISHED", regions=tuple(vanished)))
     if folded:
         flags.append(RegionFlag(code="REGION_FOLDED", regions=tuple(folded)))
     return flags
-
-
-def diagnose(
-    field_mm: np.ndarray,
-    mm_per_px: float,
-    footprint: np.ndarray,
-    *,
-    regions: list[FitFlag],
-    scale: float = 1.0,
-    base_field_mm: np.ndarray | None = None,
-) -> tuple[float, list[FitFlag]]:
-    """``(fold fraction, flags)`` of *field_mm* over *footprint*: *regions*, FOLDS, and
-    DISPLACEMENT_OUTSIZED on what it adds to *base_field_mm* (the linear placement without)."""
-    in_tissue = jacobian_determinant(field_mm, mm_per_px)[footprint]
-    fold_fraction = float(np.mean(in_tissue <= 0)) if in_tissue.size else 0.0
-    flags = list(regions)
-    if fold_fraction > FLAG_LIMITS.fold_fraction:
-        flags.append(FoldsFlag(fold_fraction=round(fold_fraction, 5)))
-    added = field_mm if base_field_mm is None else field_mm - base_field_mm
-    outsized = outsized_flag(added, mm_per_px, footprint, scale)
-    return fold_fraction, flags if outsized is None else [*flags, outsized]
 
 
 class InverseGap(Part):
@@ -312,8 +292,8 @@ def _labels_at(
     def band(rows: slice) -> np.ndarray:
         yy, xx = _pixels(shape[1], rows)
         if offset_px is not None:
-            xx = xx + offset_px[rows, :, 0]
-            yy = yy + offset_px[rows, :, 1]
+            xx += offset_px[rows, :, 0]
+            yy += offset_px[rows, :, 1]
         x, y = (to_plane[k, 0] * xx + to_plane[k, 1] * yy + to_plane[k, 2] for k in range(2))
         ix, iy = np.rint(x).astype(np.int64), np.rint(y).astype(np.int64)
         inside = (ix >= 0) & (ix < width) & (iy >= 0) & (iy < height)
@@ -324,80 +304,102 @@ def _labels_at(
     return joined(band, shape)
 
 
-def deformation_record(
+def _report(
     atlas: BrainAtlas,
     placement: Placement,
     mm_per_px: float,
-    forward_mm: np.ndarray,
-    inverse_mm: np.ndarray,
+    fields_mm: tuple[np.ndarray, np.ndarray],
+    *,
+    damage: np.ndarray | None,
+    added_mm: np.ndarray | None,
+) -> tuple[np.ndarray, FitReport]:
+    """The footprint of the whole fields *fields_mm* (forward, inverse) over *placement* (the
+    pixels carried into the annotated atlas but not into *damage*) and their report, which
+    counts DISPLACEMENT_OUTSIZED on *added_mm* (None: not counted)."""
+    total, inverse = fields_mm
+    shape = (total.shape[0], total.shape[1])
+    if min(placement.on(atlas).grid_shape) < 2:
+        raise ValueError("Atlas plane is too small to fit")
+    native = placement.on(atlas).sample(ANNOTATION)
+    to_plane = placement.pixels_to_plane(mm_per_px)
+    offset = joined(lambda rows: total[rows] / mm_per_px, shape)
+    warped = _labels_at(native, to_plane, offset, shape)
+    footprint = warped != 0
+    excluded: frozenset[int] = frozenset()
+    if damage is not None and damage.any():
+        footprint &= _labels_at(damage.astype(np.uint8), to_plane, offset, shape) == 0
+        excluded = frozenset(int(i) for i in np.unique(native[damage]) if i != 0)
+    scale = brain_scale(atlas)
+    jacobian = jacobian_determinant(total, mm_per_px)
+    placed = _labels_at(native, to_plane, None, shape)
+    min_area_px = FLAG_LIMITS.min_region_area_mm2 * scale**2 / mm_per_px**2
+    flags = region_flags(
+        atlas, jacobian, warped, placed, min_area_px=min_area_px, excluded=excluded
+    )
+    in_tissue = jacobian[footprint]
+    fold_fraction = float(np.mean(in_tissue <= 0)) if in_tissue.size else 0.0
+    if fold_fraction > FLAG_LIMITS.fold_fraction:
+        flags.append(FoldsFlag(fold_fraction=round(fold_fraction, 5)))
+    outsized = None if added_mm is None else outsized_flag(added_mm, mm_per_px, footprint, scale)
+    if outsized is not None:
+        flags.append(outsized)
+    gap = _inverse_gap(total, inverse, offset, footprint)
+    return footprint, FitReport(
+        fold_fraction=fold_fraction, flags=tuple(flags), inverse_consistency_mm=gap
+    )
+
+
+def _inverse_gap(
+    total: np.ndarray, inverse: np.ndarray, offset_px: np.ndarray, footprint: np.ndarray
+) -> InverseGap:
+    """How far *inverse* misses undoing *total* (moving pixels by *offset_px*) over
+    *footprint*, millimetres."""
+    width = total.shape[1]
+
+    def disagreement(rows: slice) -> np.ndarray:
+        yy, xx = _pixels(width, rows)
+        moved = np.stack([xx + offset_px[rows, :, 0], yy + offset_px[rows, :, 1]], -1)
+        gap = total[rows] + sample_field(inverse, moved)
+        return np.linalg.norm(gap, axis=-1)[footprint[rows]]
+
+    error = joined(disagreement, (footprint.shape[0], footprint.shape[1]))
+    if not error.size:
+        return InverseGap(p99=0.0, max=0.0)
+    return InverseGap(p99=float(np.percentile(error, 99)), max=float(error.max()))
+
+
+def landmark_record(
+    atlas: BrainAtlas,
+    frame: SectionFrame,
+    fields_mm: tuple[np.ndarray, np.ndarray],
     *,
     method: str,
     inverse_source: str,
     facts: dict[str, JsonValue],
-    previous: DeformableRecord | None = None,
-    landmark_warp: bool = False,
-    base_field_mm: np.ndarray | None = None,
-    damage: np.ndarray | None = None,
+    previous: DeformableRecord | None,
+    damage: np.ndarray | None,
 ) -> DeformableRecord:
-    """The record of a step's fields over *placement*, composed onto *previous* when given.
-
-    The footprint is the pixels carried into the annotated atlas but not into *damage*.
-    DISPLACEMENT_OUTSIZED counts what it adds to *base_field_mm* (nothing for a *landmark_warp*).
-    """
-    forward = np.asarray(forward_mm).astype(np.float32)
-    height, width = forward.shape[:2]
-    mm = float(mm_per_px)
-    if previous is not None and (
-        previous.section_size != (width, height)
-        or not math.isclose(previous.mm_per_px, mm, rel_tol=1e-12)
-        or not previous.placement.same(placement)
-    ):
-        raise ValueError("A sequential step must use its previous record's section and placement")
-    if min(placement.on(atlas).grid_shape) < 2:
-        raise ValueError("Atlas plane is too small to fit")
-    native = placement.on(atlas).sample(ANNOTATION)
-    total, inverse = forward, np.asarray(inverse_mm).astype(np.float32)
+    """A landmark warp's record: *fields_mm* (forward, inverse) over *frame*'s placement,
+    composed onto *previous* when given; it counts no DISPLACEMENT_OUTSIZED."""
+    placement, mm = frame.placement, float(frame.spacing_mm)
+    total, inverse = (np.asarray(field_mm).astype(np.float32) for field_mm in fields_mm)
     if previous is not None:
-        total = compose_forward(forward, previous.field_mm, mm)
+        if (
+            previous.section_size != (total.shape[1], total.shape[0])
+            or not math.isclose(previous.mm_per_px, mm, rel_tol=1e-12)
+            or not previous.placement.same(placement)
+        ):
+            raise ValueError(
+                "A sequential step must use its previous record's section and placement"
+            )
+        total = compose_forward(total, previous.field_mm, mm)
         inverse = compose_inverse(inverse, previous.inverse_field_mm, mm)
         below = previous.inverse_source.removeprefix("composed: ")
         inverse_source = f"composed: {below} then {inverse_source}"
     total, inverse = at_storage_precision(total), at_storage_precision(inverse)
-    to_plane = placement.pixels_to_plane(mm)
-    offset = joined(lambda rows: total[rows] / mm, (height, width))
-    warped = _labels_at(native, to_plane, offset, (height, width))
-    footprint = warped != 0
-    excluded: frozenset[int] = frozenset()
-    if damage is not None and damage.any():
-        footprint &= _labels_at(damage.astype(np.uint8), to_plane, offset, (height, width)) == 0
-        excluded = frozenset(int(i) for i in np.unique(native[damage]) if i != 0)
-    scale = brain_scale(atlas)
-    acronyms = {int(k): v for k, v in structure_acronyms(atlas, np.unique(native)).items()}
-    regions = region_flags(
-        jacobian_determinant(total, mm),
-        warped,
-        _labels_at(native, to_plane, None, (height, width)),
-        acronyms,
-        min_area_px=FLAG_LIMITS.min_region_area_mm2 * scale**2 / mm**2,
-        excluded=excluded,
+    footprint, report = _report(
+        atlas, placement, mm, (total, inverse), damage=damage, added_mm=None
     )
-    base = total if landmark_warp else base_field_mm
-    fold_fraction, flags = diagnose(
-        total, mm, footprint, regions=regions, scale=scale, base_field_mm=base
-    )
-
-    def disagreement(rows: slice) -> np.ndarray:
-        yy, xx = _pixels(width, rows)
-        moved = np.stack([xx + offset[rows, :, 0], yy + offset[rows, :, 1]], -1)
-        gap = total[rows] + sample_field(inverse, moved)
-        return np.linalg.norm(gap, axis=-1)[footprint[rows]]
-
-    error = joined(disagreement, (height, width))
-    gap = InverseGap(
-        p99=float(np.percentile(error, 99)) if error.size else 0.0,
-        max=float(error.max()) if error.size else 0.0,
-    )
-    report = FitReport(fold_fraction=fold_fraction, flags=tuple(flags), inverse_consistency_mm=gap)
     return DeformableRecord(
         placement, mm, total, inverse, footprint, report, method, inverse_source, facts
     )
@@ -452,15 +454,8 @@ def record_from_map(
         yy, xx = np.indices(forward_px.shape[:2], dtype=np.float64)
         inverse_px = np.asarray(inverse_xy, dtype=np.float64) - np.stack([xx, yy], axis=-1)
         source = "the inverse the map's method supplied"
-    return deformation_record(
-        atlas,
-        frame.placement,
-        mm,
-        forward_px * mm,
-        inverse_px * mm,
-        method=method,
-        inverse_source=source,
-        facts=facts,
-        base_field_mm=base_field_mm,
-        damage=damage,
-    )
+    total = at_storage_precision(np.asarray(forward_px * mm).astype(np.float32))
+    inverse = at_storage_precision(np.asarray(inverse_px * mm).astype(np.float32))
+    added = total if base_field_mm is None else total - base_field_mm
+    report = _report(atlas, frame.placement, mm, (total, inverse), damage=damage, added_mm=added)
+    return DeformableRecord(frame.placement, mm, total, inverse, *report, method, source, facts)
