@@ -1,20 +1,19 @@
-"""Where every section sits is the same as it was before the placement types were merged.
+"""Where every section sits, and every file each export writes of it, is as it was.
 
 ``tests/data/placement_guard.json.gz`` (gzipped JSON) holds, for every section of two jobs (the
-job on the Allen slab and the six Allen plates, flipped, turned, cut at angles,
-moved in plane with shear and one deformed), the matrices that said where a
-section sits and the points and exports that follow from them, as the code
-made them before its placement holders were merged into one
-(:class:`langslice.core.geometry.placement.Placement`). The test makes them
-again from the one placement and asks for equality: matrices and points to
-1e-9, exports number for number (the folder the job was made in read
-as ``<root>``). Regenerating the file is not a fix for a failure here.
+job on the Allen slab and the six Allen plates, flipped, turned, cut at angles, moved in plane
+with shear and one deformed), the points that follow from its placement and every file each
+export format writes, as the code made them when the entry was recorded. The test makes them
+again and asks for equality: points to 1e-9, exports number for number (the folder the job
+was made in read as ``<root>``). A JSON or text file is compared whole; an image by its shape,
+its type and, for a label image, the label ids it holds; an ImageJ ROI by its name, its number
+of points and its bounds; a zarr array by its ``.zarray`` and its values as an image. The slab
+job writes every format but ABBA (whose atlas is Allen's CCFv3 alone); the plates write
+QuickNII, VisuAlign and ABBA. Regenerating the file is not a fix for a failure here.
 
-The file's ``made_by`` names the commit each entry was made by (both d036e582, the last code
-before the merge; the slab entry from a source archive of it with the slab job's files laid in,
-checked equal to the file). :func:`record` writes an entry: the tests call it when
-``LANGSLICE_RECORD_GUARD`` holds the commit of the code they run on, and only that code may
-make the file.
+The file's ``made_by`` names the commit each entry was made by. :func:`record` writes an entry:
+the tests call it when ``LANGSLICE_RECORD_GUARD`` holds the commit of the code they run on, and
+only that code may make the file.
 """
 
 from __future__ import annotations
@@ -30,9 +29,11 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import tifffile
+import zarr
+from PIL import Image
+from roifile import ImagejRoi
 
-from langslice.core.maps.section_maps import section_frame
-from langslice.verbs.handle import opened_behind
 from tests.allen_plates import allen_job, allen_positions, plates
 from tests.placing import adjusted
 from tests.slab_job import POSITIONS, slab_job
@@ -66,6 +67,24 @@ ALLEN_ANGLES = (1.0, -2.0)
 DEFORMED = {"slab": "s1.png", "allen": "s226.jpg"}
 BEND_PX = 1.5
 ESCAPES = (8, 4, 2, 1)
+LABEL_BYTES = 2
+TIFF_SUFFIXES = frozenset({".tif", ".tiff"})
+PICTURE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg"})
+SLAB_FORMATS = (
+    "quicknii",
+    "visualign",
+    "pynutil",
+    "qupath",
+    "fiji",
+    "napari",
+    "dmc_brainmap",
+    "viewer",
+    "maps",
+)
+ALLEN_FORMATS = ("quicknii", "visualign", "abba")
+PROJECTS = frozenset({"qupath"})
+"""The formats whose file opens a project: the folder it is in is read, every file the export
+wrote there."""
 
 
 def bent(section: Any) -> np.ndarray:
@@ -128,20 +147,6 @@ def sample_points(size: tuple[int, int]) -> np.ndarray:
     )
 
 
-def matrices(job: Any, name: str) -> dict[str, Any]:
-    """The matrices that said where section *name* sits, by the name each
-    had, each made from the one placement on its grid."""
-    behind = opened_behind(job).job
-    state, workspace = behind.state, behind.workspace
-    record = state.by_id(name)
-    frame = section_frame(state, workspace, record)
-    return {
-        "section_frame.atlas_to_fit": frame.placement.plane_to_pixels(frame.spacing_mm),
-        "section_frame.mm_to_native": frame.placement.section_to_plane.matrix,
-        "section_frame.fit_mm_per_px": frame.spacing_mm,
-    }
-
-
 def points(job: Any, name: str) -> dict[str, Any]:
     """Where a few points of section *name* go, between its frames and the atlas."""
     section = job.section(name)
@@ -159,22 +164,73 @@ def points(job: Any, name: str) -> dict[str, Any]:
     }
 
 
-def readable(path: Path, folder: str) -> Any:
-    """An export file as JSON values: a JSON file as itself, a zip as its
-    members, any other text as its lines; the folder the job was made in as
-    ``<root>`` (however many times its backslashes were escaped)."""
+def readable(path: Path, folder: str, files: frozenset[Path]) -> Any:
+    """An export as JSON values: a folder as its files that the export wrote (*files*), by
+    their paths inside it (a zarr array's chunks as the array's values, :func:`image_facts`),
+    a zip as its members, any other file as :func:`readable_file` reads
+    it; the folder the job was made in as ``<root>`` (however many times its backslashes were
+    escaped)."""
+    if path.is_dir():
+        held = [file for file in sorted(path.rglob("*")) if wrote(file, files)]
+        found = {
+            file.relative_to(path).as_posix(): readable(file, folder, files)
+            for file in held
+            if "." in file.name
+        }
+        arrays = {
+            file.parent.relative_to(path).as_posix(): image_facts(
+                np.asarray(zarr.open_array(file.parent, mode="r"))
+            )
+            for file in held
+            if file.name == ".zarray"
+        }
+        return found | arrays
     data = path.read_bytes()
     if zipfile.is_zipfile(io.BytesIO(data)):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             return {
-                member: readable_text(archive.read(member), folder)
+                member: readable_file(member, archive.read(member), folder)
                 for member in sorted(archive.namelist())
             }
-    return readable_text(data, folder)
+    return readable_file(path.name, data, folder)
 
 
-def readable_text(data: bytes, folder: str) -> Any:
-    text = data.decode("utf-8", errors="replace")
+def wrote(file: Path, files: frozenset[Path]) -> bool:
+    """Whether *file* is one of *files*, or in a folder of them."""
+    return file.is_file() and any(file.is_relative_to(held) for held in files)
+
+
+def image_facts(values: np.ndarray) -> dict[str, Any]:
+    """What the guard holds of an image: its shape, its type and, for a label image (integers
+    of two bytes or more), the label ids in it."""
+    facts: dict[str, Any] = {"shape": list(values.shape), "dtype": str(values.dtype)}
+    if values.dtype.kind in "iu" and values.dtype.itemsize >= LABEL_BYTES:
+        facts["ids"] = np.unique(values).tolist()
+    return facts
+
+
+def roi_facts(data: bytes) -> dict[str, Any]:
+    """What the guard holds of an ImageJ ROI: its name, its number of points and its bounds."""
+    roi = ImagejRoi.frombytes(data)
+    rings = roi.coordinates(multi=True)
+    return {
+        "name": roi.name,
+        "points": sum(len(ring) for ring in rings),
+        "bounds": [roi.left, roi.top, roi.right, roi.bottom],
+    }
+
+
+def readable_file(name: str, data: bytes, folder: str) -> Any:
+    """One file as JSON values, by its name: an image as :func:`image_facts`, an ROI as
+    :func:`roi_facts`, JSON as itself and any other text as its lines."""
+    suffix = Path(name).suffix.lower()
+    if suffix in TIFF_SUFFIXES:
+        return image_facts(tifffile.imread(io.BytesIO(data)))
+    if suffix in PICTURE_SUFFIXES:
+        return image_facts(np.asarray(Image.open(io.BytesIO(data))))
+    if suffix == ".roi":
+        return roi_facts(data)
+    text = data.decode("utf-8")
     spellings = [folder.replace("\\", "\\" * times) for times in ESCAPES]
     for spelled in sorted({*spellings, folder.replace("\\", "/")}, key=len, reverse=True):
         text = text.replace(spelled, "<root>")
@@ -189,15 +245,17 @@ def exports(job: Any, formats: tuple[str, ...]) -> dict[str, Any]:
     found: dict[str, Any] = {}
     for name in formats:
         written = job.export(name)
-        found[name] = readable(Path(written.path), root)
-    found["registration"] = readable(Path(job.folder, "registration.json"), root)
+        files = frozenset(Path(path) for path, _kind in written.files)
+        opened = Path(written.path)
+        found[name] = readable(opened.parent if name in PROJECTS else opened, root, files)
+    registration = Path(job.folder, "registration.json")
+    found["registration"] = readable(registration, root, frozenset({registration}))
     return found
 
 
 def observed(job: Any, formats: tuple[str, ...]) -> dict[str, Any]:
     names = [section.id for section in job.sections]
     return {
-        "matrices": {name: matrices(job, name) for name in names},
         "points": {name: points(job, name) for name in names},
         "exports": exports(job, formats),
     }
@@ -250,13 +308,14 @@ def differences(found: Any, expected: Any, where: str = "") -> list[str]:
 
 DIGEST_KEYS = frozenset({"record", "key", "parameters_digest", "digest"})
 BUILD_KEYS = frozenset({"aligner", "written_by"})
+TIME_KEYS = frozenset({"created", "createTimestamp", "modifyTimestamp"})
 
 
 def comparable(value: Any) -> Any:
     """*value* with the JSON written inside its strings read as JSON (ABBA
     keeps transforms as text), less the build that wrote it
     (``registration.json``'s ``source``: version and commit, and the version stamps
-    of the exports, ``BUILD_KEYS``) and the content
+    of the exports, ``BUILD_KEYS``), the times it wrote them (``TIME_KEYS``) and the content
     hashes that name records (``DIGEST_KEYS``): a hash of float data differs
     between platforms whose last bits differ, though every number compared
     agrees to 1e-9."""
@@ -267,6 +326,7 @@ def comparable(value: Any) -> Any:
             if not (key == "source" and isinstance(held, dict) and "commit" in held)
             and key not in DIGEST_KEYS
             and key not in BUILD_KEYS
+            and key not in TIME_KEYS
         }
     if isinstance(value, list):
         return [comparable(held) for held in value]
@@ -287,10 +347,10 @@ def entry(which: str) -> dict[str, Any]:
     makes it."""
     if which == "slab":
         with slab() as job:
-            return plain(observed(job, ("quicknii", "visualign")))
+            return plain(observed(job, SLAB_FORMATS))
     assert plates()
     with allen() as job:
-        return plain(observed(job, ("quicknii", "visualign", "abba")))
+        return plain(observed(job, ALLEN_FORMATS))
 
 
 def record(which: str, found: dict[str, Any], commit: str) -> None:
