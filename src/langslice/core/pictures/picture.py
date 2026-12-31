@@ -7,7 +7,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import numpy as np
 from PIL import Image
 from pydantic import JsonValue
 
@@ -21,10 +20,9 @@ TOOL_MEDIA_PARTS_KEY = "images"
 
 @dataclass(frozen=True, eq=False)
 class Picture:
-    """One picture: ``image`` with its caption bands and ``caption`` in words; what it shows
-    (``sections``, ``mode``, ``recipe``, ``frame`` where its content's pixels are, ``parts``
-    its drawn layers); ``noted`` what the saved index records besides; ``number`` and ``path``
-    (its ``view.jpg``) once the job saved it."""
+    """One picture: ``image`` with its caption bands, ``caption`` in words, the ``sections`` and
+    ``mode`` it shows, the ``recipe`` it was drawn from, the ``frame`` of its pixels, what the
+    saved index records besides (``noted``), and ``number`` and ``path`` once the job saved it."""
 
     image: Image.Image
     caption: str = ""
@@ -32,7 +30,6 @@ class Picture:
     mode: str | None = None
     recipe: Recipe | None = None
     frame: Frame | None = field(default=None, repr=False)
-    parts: dict[str, np.ndarray] = field(default_factory=dict[str, np.ndarray], repr=False)
     noted: dict[str, JsonValue] = field(default_factory=dict[str, JsonValue], repr=False)
     number: int | None = None
     path: Path | None = None

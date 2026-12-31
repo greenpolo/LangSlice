@@ -48,7 +48,7 @@ def pictures_of(
                 recipe=Recipe(renderer=SNAPSHOT_RENDERER, unwritten=unwritten),
             )
         if not framed:
-            shown = replace(shown, frame=None, parts={})
+            shown = replace(shown, frame=None)
         made.append(shown.unsaved())
     return made
 

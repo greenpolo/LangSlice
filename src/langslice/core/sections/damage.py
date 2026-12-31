@@ -221,7 +221,6 @@ def damage_picture(
         long_edge=long_edge,
         highlight=tuple(entries),
     )
-    position = float(record.position_mm)
     section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, _source = calibrate(state, ws, record, section)
     params, kind = stored_placement(record, section)
@@ -232,7 +231,6 @@ def damage_picture(
         record,
         section,
         um_per_px,
-        position,
         params,
         look,
         mode="overlay",
@@ -251,7 +249,6 @@ def damage_picture(
         record,
         section,
         um_per_px,
-        position,
         params,
         atlas_look,
         mode="template",

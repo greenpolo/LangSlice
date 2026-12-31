@@ -22,7 +22,7 @@ from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.pictures.canvas import (
     OverlayFacts,
     PlacementLayers,
-    compose_canvas,
+    compose_view,
     placement_layers,
 )
 from langslice.core.pictures.captions import angles_label, caption, view_angles_label
@@ -288,7 +288,6 @@ def _overlay_picture(
         zoom_px=_zoom_pixels(window, base) if base is not None else (),
         store=store,
     )
-    placed = compose_canvas(canvas, "overlay")
     frame = canvas.frame
     um = canvas.um_per_px
     _short, full = image_words(ws, record, names, picked)
@@ -308,7 +307,7 @@ def _overlay_picture(
         f"{um:.1f} um/px{uncalibrated}; {full}; atlas {atlas_words}"
         + (f";{FROM_FILE}" if canvas.from_file is not None else "")
     )
-    image = placed.image
+    image = compose_view(canvas)
     Landmarks(state, record, canvas.warp).paint(image, frame)
     return Picture(
         image=image,
@@ -317,7 +316,6 @@ def _overlay_picture(
         sections=(record.id,),
         mode="overlay",
         frame=frame,
-        parts=placed.parts,
     )
 
 
