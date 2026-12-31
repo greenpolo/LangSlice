@@ -3,9 +3,9 @@
 :class:`~langslice.core.atlas.planes.AtlasPlanes` is the one place a plane
 through the atlas is derived. These tests hold that a batch of planes reads
 what each plane reads alone, that points read what scipy reads at the voxel
-indices the plane's own map gives them, on the CPU and with torch, that a
-flat plane on the voxel grid is that voxel plane, and that hemispheres and
-areas follow the atlas's axes.
+indices the plane's own map gives them, that a flat plane on the voxel grid
+is that voxel plane, and that hemispheres and regions follow the atlas's
+axes.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ import numpy as np
 import pytest
 from scipy.ndimage import map_coordinates
 
-from langslice.core.atlas import planes as planes_module
 from langslice.core.atlas.load import voxel_plane
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane, plane_axes
 from langslice.core.atlas.regions import RegionSet
@@ -189,50 +188,19 @@ def test_the_left_hemisphere_follows_the_atlas_axes(orientation: str, left_is_hi
     assert np.array_equal(planes.left_hemisphere(xy), left)
 
 
-def test_areas_count_a_regions_pixels_on_each_plane() -> None:
+def test_regions_cover_their_labelled_pixels_on_each_plane() -> None:
     held = atlas()
     planes = AtlasPlanes.at(held, "coronal", [0.12, 0.3], [0.0, 8.0])
-    areas = planes.areas_mm2(Halves())
-    assert areas.shape == (2, 2)
-    x_um, y_um = planes.px_um
+    covered = planes.sample(Halves(), order=0)
+    assert covered.shape == (2, 2, *planes.grid_shape)
     for k in range(2):
         labelled = planes[k].sample(ANNOTATION) > 0
         left = planes[k].left_hemisphere()
-        assert np.isclose(areas[k, 0], labelled.sum() * x_um * y_um / 1e6)
-        assert np.isclose(areas[k, 1], (labelled & left).sum() * x_um * y_um / 1e6)
-    covered = planes.sample(Halves(), order=0)
-    assert covered.shape == (2, 2, *planes.grid_shape)
-    assert np.allclose(covered.sum(axis=(-1, -2)) * x_um * y_um / 1e6, areas)
+        assert np.array_equal(covered[k, 0] > 0, labelled)
+        assert np.array_equal(covered[k, 1] > 0, labelled & left)
     soft = planes.sample(Halves(), xy=scattered(planes, 50))
     assert soft.shape == (2, 2, 50) and soft.min() >= 0.0 and soft.max() <= 1.0 + 1e-6
     assert (soft[:, 1] <= soft[:, 0] + 1e-6).all()
-
-
-def test_torch_reads_what_the_cpu_reads_and_carries_gradients() -> None:
-    torch = pytest.importorskip("torch")
-    held = AllenSlab()
-    planes = AtlasPlanes.at(held, "coronal", [0.1, 0.16], [0.0, 5.0], 2.0)
-    xy = scattered(planes, 200)
-    devices = ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
-    for device in devices:
-        tensor = torch.as_tensor(xy, dtype=torch.float64, device=device)
-        for what in ("template", ANNOTATION):
-            on_device = planes.sample(what, xy=tensor)
-            assert torch.is_tensor(on_device) and on_device.device.type == device
-            assert np.allclose(
-                on_device.cpu().numpy(), planes.sample(what, xy=xy), atol=1e-4, rtol=0
-            )
-        covered = planes.sample(Halves(), xy=tensor)
-        assert np.allclose(covered.cpu().numpy(), planes.sample(Halves(), xy=xy), atol=1e-5)
-        moved = tensor.clone().requires_grad_(True)
-        planes.sample("template", xy=moved).sum().backward()
-        assert moved.grad is not None and bool(torch.isfinite(moved.grad).all())
-        assert float(moved.grad.abs().sum()) > 0.0
-    if "cuda" in devices:
-        whole = planes.sample("template", device="cuda")
-        assert isinstance(whole, np.ndarray)
-        assert np.allclose(whole, planes.sample("template"), atol=1e-4, rtol=0)
-        assert np.array_equal(planes.sample(ANNOTATION, device="cuda"), planes.sample(ANNOTATION))
 
 
 def test_a_placement_is_stored_and_put_back_on_the_atlas() -> None:
@@ -262,10 +230,7 @@ def test_a_placement_is_stored_and_put_back_on_the_atlas() -> None:
         placement_from_json({**stored, "plane": "oblique"})
 
 
-def test_plane_masks_apply_sides_and_chunked_areas_match_cpu(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    torch = pytest.importorskip("torch")
+def test_plane_masks_apply_sides() -> None:
     held = AllenSlab()
     planes = AtlasPlanes.at(held, "coronal", [0.1, 0.14, 0.18], [0.0, 4.0, -3.0], 2.0)
     names = ["CTX:left", "STR:right", "CTX"]
@@ -289,30 +254,12 @@ def test_plane_masks_apply_sides_and_chunked_areas_match_cpu(
     assert empty_union.shape == (3, *planes.grid_shape) and not empty_union.any()
 
     xy = scattered(planes, 80)
-    xy_tensor = torch.as_tensor(xy, dtype=torch.float64, device="cpu")
-    t_masks = planes.masks(names, xy=xy_tensor)
-    t_union = planes.mask(names, xy=xy_tensor)
-    assert torch.is_tensor(t_masks) and t_masks.dtype == torch.bool
-    assert torch.is_tensor(t_union) and t_union.dtype == torch.bool
-    assert np.array_equal(t_masks.cpu().numpy(), planes.masks(names, xy=xy))
-    assert np.array_equal(t_union.cpu().numpy(), planes.mask(names, xy=xy))
+    on_points = planes.masks(names, xy=xy)
+    assert on_points.shape == (3, 3, 80)
+    assert np.array_equal(planes.mask(names, xy=xy), on_points.any(axis=1))
 
     with pytest.raises(ValueError, match="picture"):
         planes.masks(["CTX:shown_left"])
-    with pytest.raises(ValueError, match="picture"):
-        planes.areas_mm2(["CTX:shown_left"])
-
-    cpu_areas = planes.areas_mm2(names)
-    assert cpu_areas.shape == (3, 3)
-    assert np.allclose(cpu_areas, planes.areas_mm2(resolved))
-    assert planes.areas_mm2([]).shape == (3, 0)
-
-    monkeypatch.setattr(planes_module, "DEVICE_CHUNK_POINTS", int(np.prod(planes.grid_shape)))
-    chunked_areas = planes.areas_mm2(names, device="cpu:0")
-    assert np.allclose(chunked_areas, cpu_areas, atol=1e-10)
-    if torch.cuda.is_available():
-        gpu_areas = planes.areas_mm2(names, device="cuda")
-        assert np.allclose(gpu_areas, cpu_areas, atol=1e-10)
 
 
 def test_planes_take_section_objects_and_names() -> None:

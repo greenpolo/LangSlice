@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-import os
 import sys
-import time
 from collections.abc import Iterator, Sequence
 from functools import lru_cache
 from pathlib import Path
@@ -42,57 +40,32 @@ def canonicalize_atlas_name(name: str) -> str:
 def load_atlas(name: str) -> HeldAtlas:
     """Load and cache a BrainGlobe atlas; the first call downloads if needed.
 
-    The atlas comes as LangSlice holds it (:class:`~langslice.core.atlas.held.HeldAtlas`). Within
-    :data:`LATEST_CHECK_S` of BrainGlobe's check for a newer version (or with that check
-    skipped) it is read from the facts kept in the atlas cache, without importing
-    ``brainglobe_atlasapi``; else BrainGlobe loads it and its facts are kept for the next process.
+    The atlas comes as LangSlice holds it (:class:`~langslice.core.atlas.held.HeldAtlas`): read
+    from the facts kept in the atlas cache, without importing ``brainglobe_atlasapi``, when they
+    are there; else BrainGlobe loads it and its facts are kept for the next process. BrainGlobe
+    is never asked to check the network for a newer version (``brainglobe update`` installs one).
     """
     atlas_name = canonicalize_atlas_name(name)
-    skip_latest = os.environ.get("LANGSLICE_ATLAS_SKIP_LATEST_CHECK") not in (None, "", "0")
-    checked_lately = not skip_latest and _checked_lately(atlas_name)
-    if skip_latest or checked_lately:
-        kept = remembered(atlas_name)
-        if kept is not None:
-            return HeldAtlas(
-                kept, lambda: _brainglobe(atlas_name, check_latest=False), whole_volume
-            )
+    kept = remembered(atlas_name)
+    if kept is not None:
+        return HeldAtlas(kept, lambda: _brainglobe(atlas_name), whole_volume)
     try:
-        if skip_latest:
-            _require_local(atlas_name)
-        atlas = _brainglobe(atlas_name, check_latest=not (skip_latest or checked_lately))
+        atlas = _brainglobe(atlas_name)
     except Exception as exc:
         raise ValueError(f"Atlas '{atlas_name}' not found or failed to load: {exc}") from exc
-    if not skip_latest and not checked_lately:
-        _mark_checked(atlas_name)
     facts = facts_of(atlas)
     source = _source(atlas)
     if source is not None:
         remember(facts, source)
-    return HeldAtlas(
-        facts, lambda: _brainglobe(atlas_name, check_latest=False), whole_volume, made=atlas
-    )
+    return HeldAtlas(facts, lambda: _brainglobe(atlas_name), whole_volume, made=atlas)
 
 
-def _require_local(atlas_name: str) -> None:
-    """``FileNotFoundError`` when BrainGlobe's folder holds no copy of *atlas_name*."""
-    from brainglobe_atlasapi import config as bg_config
-
-    bg_dir = bg_config.get_brainglobe_dir()
-    if not (
-        list(bg_dir.glob(f"{atlas_name}_v*"))
-        or list(bg_dir.glob(f"brainglobe-atlasapi/atlases/{atlas_name}/*/manifest.json"))
-    ):
-        raise FileNotFoundError(
-            f"atlas not present in local cache {bg_dir} (offline mode; GIN download skipped)"
-        )
-
-
-def _brainglobe(atlas_name: str, *, check_latest: bool) -> Any:
+def _brainglobe(atlas_name: str) -> Any:
     """BrainGlobe's own object of *atlas_name* (:func:`shared_loader`), made by one process at a
-    time; *check_latest* lets BrainGlobe ask the network for a newer version."""
+    time, without asking the network for a newer version."""
     loader = shared_loader()
     with contextlib.redirect_stdout(sys.stderr), atlas_lock(atlas_name):
-        return loader(atlas_name) if check_latest else loader(atlas_name, check_latest=False)
+        return loader(atlas_name, check_latest=False)
 
 
 def _source(atlas: Any) -> Source | None:
@@ -157,37 +130,6 @@ def shared_loader() -> type:
         (BrainGlobeLoader,),
         {name: shared(name) for name in SHARED_VOLUMES},
     )
-
-
-LATEST_CHECK_S = 24 * 3600.0
-"""How long BrainGlobe's check for a newer atlas version holds: a process
-that opens the atlas within it reads the local copy without asking the
-network, so a script starts without a round trip and works offline."""
-
-
-def _check_mark(atlas_name: str) -> Path | None:
-    from langslice.core.atlas.disk_cache import cache_root
-
-    root = cache_root()
-    return None if root is None else root / "latest-checked" / atlas_name
-
-
-def _checked_lately(atlas_name: str) -> bool:
-    """Whether BrainGlobe checked this atlas for a newer version lately and a local copy exists."""
-    mark = _check_mark(atlas_name)
-    try:
-        return mark is not None and time.time() - mark.stat().st_mtime < LATEST_CHECK_S
-    except OSError:
-        return False
-
-
-def _mark_checked(atlas_name: str) -> None:
-    mark = _check_mark(atlas_name)
-    if mark is None:
-        return
-    with contextlib.suppress(OSError):
-        mark.parent.mkdir(parents=True, exist_ok=True)
-        mark.touch()
 
 
 def _resolution_mm_for_plane(atlas: _AtlasLike, plane: Plane) -> float:

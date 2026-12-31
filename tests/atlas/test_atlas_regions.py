@@ -105,15 +105,6 @@ def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
         assert np.array_equal(regions.masks(labels, placed)[0], left)
     covered = TILTED.sample(regions, order=0)
     assert np.array_equal(covered[0] > 0, left) and np.array_equal(covered[2] > 0, both)
-    areas = TILTED.areas_mm2(regions)
-    assert np.isclose(areas[0] + areas[1], areas[2]) and areas[0] > 0
-    merged = RegionSet.of(ATLAS, ["CTX:left", "STR:left"]).merged("forebrain")
-    assert merged.names == ("forebrain:left",)
-    forebrain = sorted({*ids_of("CTX").tolist(), *ids_of("STR").tolist()})
-    assert merged.entries[0].ids.tolist() == forebrain
-    assert merged.ids.tolist() == forebrain
-    with pytest.raises(ValueError, match="same side"):
-        regions.merged()
 
 
 def test_a_pictures_halves_follow_the_placement() -> None:

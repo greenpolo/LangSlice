@@ -42,11 +42,7 @@ print(json.dumps({
 
 
 def opened(cache: Path) -> dict[str, object]:
-    env = {
-        **os.environ,
-        "LANGSLICE_ATLAS_CACHE": str(cache),
-        "LANGSLICE_ATLAS_SKIP_LATEST_CHECK": "1",
-    }
+    env = {**os.environ, "LANGSLICE_ATLAS_CACHE": str(cache)}
     result = subprocess.run(
         [sys.executable, "-c", SCRIPT, ATLAS_NAME],
         capture_output=True,

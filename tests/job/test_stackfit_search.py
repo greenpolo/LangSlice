@@ -1,6 +1,6 @@
-"""``langslice.engines.stackfit`` search pieces: class shares from the sampler,
-the stain a class map explains, every section fitted at candidate planes at
-once, and one candidate per section chosen in cutting order."""
+"""``langslice.engines.stackfit`` search pieces: the stain a class map explains,
+every section fitted at candidate planes at once, and one candidate per section
+chosen in cutting order."""
 
 from __future__ import annotations
 
@@ -11,34 +11,16 @@ import numpy as np
 import pytest
 import torch
 
-from langslice.core.atlas.extent import EXTENT_SHARE
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
 from langslice.engines.stackfit.search import SEARCH
-from tests.allen_slab import PLANES, VOXEL_MM, in_region, plane_labels, plane_of
+from tests.allen_slab import in_region, plane_labels, plane_of
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 TRUTH_MM = list(POSITIONS.values())
 MIDLINE_COLUMN = 114
 """The slab's midline in native columns: the atlas is ``asr``, so a column past it is on the
 animal's left."""
-
-
-def test_class_shares_are_the_regions_under_the_points() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        classes = job.atlas.regions(["STR", "TH"])
-        sampler = job.atlas.sampler(device="cpu", classes=classes)
-        plane = job.atlas.planes(1.0)
-        y, x = np.mgrid[10:150:5, 10:220:5]
-        xy = np.stack([x, y], axis=-1).astype(np.float64)
-        labels = plane.sample("annotation", xy=xy)
-        shares = sampler(torch.as_tensor(plane.points_um(xy), dtype=torch.float32)).classes
-        assert shares is not None and shares.shape == (*labels.shape, 2)
-        for k, name in enumerate(["STR", "TH"]):
-            members = np.isin(labels, job.atlas.regions(name).ids)
-            assert members.any()
-            assert float(shares[..., k].numpy()[members].mean()) > 0.9
-            assert float(shares[..., k].numpy()[~members].mean()) < 0.1
 
 
 def test_a_stain_made_of_the_classes_is_explained_and_noise_is_not() -> None:
@@ -86,45 +68,6 @@ def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> Non
         written = job.write(fits.registrations(), angles=(0.0, 0.0))
         assert written.ok
         assert [section.position_mm for section in job.sections] == pytest.approx(TRUTH_MM)
-
-
-def plane_counts(acronym: str, columns: slice = slice(None)) -> np.ndarray:
-    """The voxels of *acronym* on each coronal plane of the slab, within *columns*."""
-    return np.array(
-        [int(in_region(plane_labels(i)[:, columns], acronym).sum()) for i in range(PLANES)]
-    )
-
-
-def filled_mm(counts: np.ndarray) -> tuple[float, float]:
-    """The first and last plane holding at least 1% of the fullest plane's voxels."""
-    kept = np.nonzero(counts >= EXTENT_SHARE * counts.max())[0]
-    return kept[0] * VOXEL_MM, kept[-1] * VOXEL_MM
-
-
-def test_region_extents_are_the_first_and_last_planes_that_cut_them() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        extents = job.atlas.extents(["STR", "TH", "CTX:left", "CTX:right"])
-        for extent, acronym in zip(extents[:2], ["STR", "TH"], strict=True):
-            counts = plane_counts(acronym)
-            assert extent.voxels == counts.sum()
-            assert (extent.first_mm, extent.last_mm) == pytest.approx(filled_mm(counts), abs=1e-6)
-        assert extents[1].first_mm > 0.4 and extents[1].first_mm - extents[0].first_mm > 0.4
-        for extent in extents[2:]:
-            assert extent.voxels > 0
-            assert extent.first_mm <= extent.last_mm
-        left_columns, right_columns = slice(MIDLINE_COLUMN, 228), slice(0, MIDLINE_COLUMN)
-        sided = job.atlas.extents(["TH:left", "TH:right", "CB:left", "CB"])
-        for extent, columns in zip(sided[:2], [left_columns, right_columns], strict=True):
-            counts = plane_counts("TH", columns)
-            assert extent.voxels == counts.sum()
-            assert (extent.first_mm, extent.last_mm) == pytest.approx(filled_mm(counts), abs=1e-6)
-        assert sided[0].voxels + sided[1].voxels == extents[1].voxels
-        assert sided[0].voxels != sided[1].voxels
-        for absent in sided[2:]:
-            assert absent.voxels == 0 and np.isnan(absent.first_mm) and np.isnan(absent.last_mm)
-        tilted = job.atlas.extents("TH", pitch_deg=10.0)[0]
-        assert tilted.voxels == extents[1].voxels
-        assert tilted.last_mm - tilted.first_mm > extents[1].last_mm - extents[1].first_mm
 
 
 @pytest.mark.slow

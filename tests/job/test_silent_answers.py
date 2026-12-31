@@ -1,7 +1,7 @@
 """Answers that must not change without a word: the caller's tissue at every
 resolution, region ids through a prepared fit, the best of several starts
-whatever the batch, a loss weight given in the settings, merged regions'
-members, and atlas masks at a candidate plane."""
+whatever the batch, a loss weight given in the settings, and atlas masks at a
+candidate plane."""
 
 from __future__ import annotations
 
@@ -148,18 +148,6 @@ def test_the_best_start_and_the_settings_weight_hold_whatever_the_batch() -> Non
             settings=replace(SEARCH, iterations=20, turns_deg=(0.0, 90.0)),
         ).loss
         assert np.allclose(other_order, losses[0])
-
-
-def test_merged_regions_keep_their_members_through_unions_and_classes() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        atlas = job.atlas
-        both = atlas.regions(["STR", "TH"]).merged("deep")
-        joined = both | atlas.regions("HY")
-        assert set(joined.ids.tolist()) >= set(atlas.regions(["STR", "TH", "HY"]).ids.tolist())
-        labels = np.array([atlas.regions(name).ids[0] for name in ("STR", "TH", "HY", "CTX")])
-        member = joined.member_of(labels)
-        assert member.tolist() == [1, 1, 2, 0]
-        assert (joined - both).names == atlas.regions("HY").names
 
 
 @pytest.mark.slow

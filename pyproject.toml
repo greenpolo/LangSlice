@@ -142,7 +142,7 @@ include = ["langslice*"]
 
 [tool.setuptools.package-data]
 langslice = [
-    "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
+    "core/atlas/*.json",
     "gui/static/*",
     "job/exports/*.html",
     "engines/ENGINES.md",

@@ -60,21 +60,6 @@ def test_gradients_reach_every_part_of_the_placement() -> None:
             assert float(part.grad.abs().sum()) > 0.0
 
 
-def test_the_sampler_reads_what_the_plane_samples() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        sampler = job.atlas.sampler(device="cpu", regions=["STR"])
-        plane = job.atlas.planes(0.15)
-        y, x = np.mgrid[20:100:7, 20:140:9]
-        xy = np.stack([x, y], axis=-1).astype(np.float64)
-        points = torch.as_tensor(plane.points_um(xy), dtype=torch.float32)
-        assert np.array_equal(sampler.labels(points).numpy(), plane.sample("annotation", xy=xy))
-        read = sampler(points)
-        inside_striatum = np.isin(plane.sample("annotation", xy=xy), job.atlas.regions("STR").ids)
-        assert inside_striatum.any()
-        assert np.allclose(read.distance("STR").numpy()[inside_striatum], 0.0, atol=1e-3)
-        assert (read.distance("STR").numpy()[~inside_striatum] > 0).all()
-
-
 @pytest.mark.parametrize("um", [None, 100.0, 150.0])
 def test_a_sampler_built_in_thin_slabs_holds_what_one_built_whole_holds(
     monkeypatch: pytest.MonkeyPatch, um: float | None
@@ -91,8 +76,6 @@ def test_a_sampler_built_in_thin_slabs_holds_what_one_built_whole_holds(
             return job.atlas.sampler(
                 device="cpu",
                 images=("template",),
-                regions=["STR"],
-                classes=job.atlas.regions(["STR", "TH"]),
                 exclude="TH",
                 um=um,
             )
@@ -100,13 +83,9 @@ def test_a_sampler_built_in_thin_slabs_holds_what_one_built_whole_holds(
         whole, thin = build(1 << 40), build(1)
         assert whole.shape == thin.shape
         read, again = whole(points), thin(points)
-        assert read.classes is not None and again.classes is not None
         assert float(read.inside.max()) > 0.9 and float(read["template"].max()) > 0.1
         assert torch.equal(read["template"], again["template"])
         assert torch.equal(read.inside, again.inside)
-        assert torch.equal(read.classes, again.classes)
-        assert torch.equal(read.distance("STR"), again.distance("STR"))
-        assert torch.equal(whole.labels(points), thin.labels(points))
 
 
 @pytest.mark.slow
@@ -228,7 +207,7 @@ def test_planes_exclude_reads_regions_as_outside() -> None:
         assert np.allclose(none(points).inside.numpy(), seen.inside.numpy())
         far = ~np.isin(
             plane.sample("annotation", xy=xy),
-            job.atlas.regions("STR").merged().ids,
+            job.atlas.regions("STR").ids,
         )
         assert np.allclose(
             left["template"].numpy()[far][::50], seen["template"].numpy()[far][::50], atol=0.2

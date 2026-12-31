@@ -17,7 +17,6 @@ from langslice.core.space import Plane
 from langslice.job.section import Records
 
 if TYPE_CHECKING:
-    from langslice.core.atlas.extent import RegionExtent
     from langslice.job.run import Run
 
 
@@ -92,29 +91,21 @@ class Atlas:
         each other) for many; or the planes *sections* (filenames) are placed on now.
         Nothing is written.
 
-        What planes give (``help(planes)``): ``planes.sample(what, xy=None, order=1,
-        device="cpu")`` reads ``"annotation"`` (ids), an atlas image (``"template"``,
-        ``"nissl"``), :meth:`regions` (how much of each point each covers) or a volume of
-        your own, on every pixel of the native grid or at native pixels ``xy``, on the CPU
-        or a GPU, with a torch ``xy`` differentiably; ``planes.masks(regions)`` and
-        ``planes.mask(regions)`` boolean region masks with sides applied;
-        ``planes.areas_mm2(regions, device="cpu")`` each region's area per plane;
+        What planes give (``help(planes)``): ``planes.sample(what, xy=None, order=1)``
+        reads ``"annotation"`` (ids), an atlas image (``"template"``, ``"nissl"``),
+        :meth:`regions` (how much of each point each covers) or a volume of your own, on
+        every pixel of the native grid or at native pixels ``xy``; ``planes.masks(regions)``
+        and ``planes.mask(regions)`` boolean region masks with sides applied;
         ``planes.slice_planes()`` each plane's position and angles;
         ``planes.pixel_to_um()`` the native pixels in atlas micrometres;
-        ``planes.left_hemisphere()`` the animal's left.
+        ``planes.points_um(xy)`` native pixels as atlas micrometres (what :meth:`sampler`
+        reads on the GPU, differentiably); ``planes.left_hemisphere()`` the animal's left.
 
-        Three shapes of use::
-
-            depths = np.arange(2.5, 15.0, 0.1)
-            table = job.atlas.planes(depths[:, None], pitch_deg=np.array([0, 5, 10])[None, :])
-            mm2 = table.areas_mm2(job.atlas.regions(["HF:left", "CPu:left"]))   # (125, 3, 2)
+        For example::
 
             section = job.section("s14.png")
             here = job.atlas.planes(8.2, pitch_deg=-11)
             labels = here.sample("annotation", xy=section.native_xy(M))   # the atlas on the section
-
-            many = job.atlas.planes(positions, pitch_deg=pitches)   # (B,)
-            values = many.sample("template", xy=xy, xy_per_plane=True, device="cuda")
 
         ``RefusedError`` ``BAD_ARGUMENT`` for values that are not finite, or for both or
         neither of *position_mm* and *sections*.
@@ -145,12 +136,11 @@ class Atlas:
         sorted 1-D ``int64`` union of all entries' ids and ``regions.entries`` holds each
         entry's ``ids``; ``regions.mask(labels)`` and ``regions.masks(labels)`` the pixels
         of a label map they cover (pass ``regions.sides_on(planes)`` or
-        ``left_hemisphere=...`` for one-sided entries); ``regions.merged()`` their union
-        as one region; ``planes.sample(regions)``, ``planes.masks(regions)``,
-        ``planes.mask(regions)`` and ``planes.areas_mm2(regions)`` read them on atlas
-        planes. ``RefusedError`` ``NOT_FOUND`` for a name the atlas does not have (listing
-        closest structures; :meth:`find` searches its names), ``BAD_ARGUMENT`` for an
-        unknown side.
+        ``left_hemisphere=...`` for one-sided entries); ``planes.sample(regions)``,
+        ``planes.masks(regions)`` and ``planes.mask(regions)`` read them on atlas planes;
+        :attr:`tree` walks the hierarchy. ``RefusedError`` ``NOT_FOUND`` for a name the
+        atlas does not have (listing closest structures; :meth:`find` searches its names),
+        ``BAD_ARGUMENT`` for an unknown side.
         """
         items: list[str | int] = [entries] if isinstance(entries, (str, int)) else list(entries)
         try:
@@ -168,8 +158,7 @@ class Atlas:
         """The regions whose id, acronym or name matches *text*, best match
         first (an id, an exact acronym, part of an acronym, the start of a
         name, then any part of a name), at most *limit*, as a
-        :class:`~langslice.core.atlas.regions.RegionSet` to walk on
-        (``.children()``, ``.ancestors()``, ``.cover()``...). With *section*
+        :class:`~langslice.core.atlas.regions.RegionSet`. With *section*
         (a filename or a ``Section``), only the regions its current atlas plane
         shows, themselves or below them."""
         from langslice.core.atlas.search import grep_structures, plane_structure_ids
@@ -187,23 +176,6 @@ class Atlas:
         )
         kept = [int(row["id"]) for row in rows if present is None or row["in_section"]]
         return RegionSet.of(atlas, []).of_ids((sid, None) for sid in kept)
-
-    def partition(self, partition: str) -> RegionSet:
-        """A partition the atlas publishes of the whole brain, as a
-        :class:`~langslice.core.atlas.regions.RegionSet`: ``"major_divisions"`` or
-        ``"summary_structures"`` (Allen's lists and the same for the Kim and SilvaLab
-        mouse atlases). ``RefusedError`` ``NOT_FOUND`` names the atlases that publish one
-        when this one does not; ``regions.at_depth(n)``, ``.leaves()`` and ``.cover()``
-        make a partition of your own.
-        """
-        atlas = self._run.workspace.atlas
-        empty = RegionSet.of(atlas, [])
-        try:
-            listed = empty.ontology.partition(partition)
-        except RefusedError as exc:
-            details = {k: v for k, v in exc.facts.items() if k != "message"}
-            raise RefusedError(RefusalCode.NOT_FOUND, exc.message or str(exc), **details) from exc
-        return empty.of_ids((sid, None) for sid in listed)
 
     def volume(self, kind: str = "template", *, um: float | None = None) -> np.ndarray:
         """The atlas's whole volume *kind* (``annotation`` or one of :attr:`images`) on its
@@ -267,8 +239,7 @@ class Atlas:
         """The atlas's region hierarchy
         (:class:`~langslice.core.atlas.ontology.Ontology`): ``parent``,
         ``depth``, ``acronym``, ``name`` and ``colour`` by region id, and
-        ``children(id)``, ``descendants(id)``, ``ancestors(id)``,
-        ``leaves(id)``, ``at_depth(id, depth)``."""
+        ``children(id)``, ``descendants(id)``, ``ancestors(id)``."""
         from langslice.core.atlas.ontology import ontology_of
 
         return ontology_of(self._run.workspace.atlas)
@@ -405,22 +376,17 @@ class Atlas:
         self,
         *,
         images: Sequence[str] = ("template",),
-        regions: Sequence[str] = (),
         device: Any = None,
         um: float | None = None,
-        classes: RegionSet | None = None,
         exclude: RegionSet | str | Iterable[str] = (),
     ) -> Any:
         """The atlas as a differentiable function of 3-D points
         (:class:`langslice.engines.stackfit.AtlasSampler`): *images* read in
-        ``[0, 1]``-ish, ``inside`` the brain, the distance in millimetres to
-        each region of *regions*, and with *classes* (a region set, one class
-        per entry, such as :meth:`partition`) each point's share of each class,
-        at any torch tensor of atlas micrometres, on *device* (the GPU when
-        torch sees one). *um* averages the volumes to about that many
-        micrometres per voxel first. *exclude* (a region set, or names as
-        :meth:`regions` takes them; both sides of each) reads those regions as
-        outside the brain: ``inside`` 0 and the images 0 there, so tissue every
+        ``[0, 1]``-ish and ``inside`` the brain, at any torch tensor of atlas
+        micrometres, on *device* (the GPU when torch sees one). *um* averages the
+        volumes to about that many micrometres per voxel first. *exclude* (a region
+        set, or names as :meth:`regions` takes them; both sides of each) reads those
+        regions as outside the brain: ``inside`` 0 and the images 0 there, so tissue every
         section lacks (a removed olfactory bulb) does not pull a plane search."""
         import torch
 
@@ -438,46 +404,14 @@ class Atlas:
         return AtlasSampler(
             atlas,
             images=images,
-            regions=regions,
             device=chosen,
             um=um,
-            find_regions=lambda name: [int(i) for i in self.regions(name).ids],
             read_image=lambda name: atlas_volume(atlas, name),
-            classes=classes,
             exclude=[
                 int(i)
                 for i in (exclude if isinstance(exclude, RegionSet) else self.regions(exclude)).ids
             ],
         )
-
-    def extents(
-        self,
-        regions: RegionSet | str | Iterable[str],
-        *,
-        pitch_deg: float = 0.0,
-        yaw_deg: float = 0.0,
-    ) -> list[RegionExtent]:
-        """Where each region begins and ends along the slicing axis at cutting angles
-        *pitch_deg* and *yaw_deg*: the position of the first and the last plane that cuts
-        it (:class:`~langslice.core.atlas.extent.RegionExtent`, in the stack's positions),
-        one per entry of *regions* (a region set, or names as :meth:`regions` takes them;
-        ``"HF:left"`` counts one side). Comparing where a section first shows a structure
-        with these says where it was cut; the two sides of one structure differ with the
-        yaw.
-        """
-        from langslice.core.atlas.extent import region_extents
-
-        held = regions if isinstance(regions, RegionSet) else self.regions(regions)
-        try:
-            return region_extents(
-                self._run.workspace.atlas,
-                self._run.state.plane,
-                held,
-                pitch_deg=float(pitch_deg),
-                yaw_deg=float(yaw_deg),
-            )
-        except ValueError as exc:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
     def placement_of(
         self, normal_um: Sequence[float], point_um: Sequence[float]

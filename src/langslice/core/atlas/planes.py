@@ -24,15 +24,11 @@ from langslice.core.atlas.sampling import (
     atlas_key,
     compact_annotation,
     corner_weights,
-    device_volume,
     filtered_volume,
     gather_voxels,
     image_volume,
     inside_volume,
-    nearest_voxels,
     sample_points,
-    sample_points_on_device,
-    unsigned_index,
 )
 from langslice.core.space import (
     AtlasSpaceContext,
@@ -42,18 +38,15 @@ from langslice.core.space import (
     slice_axis_index,
 )
 from langslice.runtime.machine import memory_scaled
-from langslice.runtime.slots import gpu_turn
 
 if TYPE_CHECKING:
     from langslice.core.atlas.regions import RegionSet
 
 PixelOrder = Literal["xy", "row_col"]
-CPU = "cpu"
 LEFT = "left"
 RIGHT = "right"
 HEMISPHERES: tuple[str, str] = (LEFT, RIGHT)
 ANNOTATION_PLANE_CACHE_BASE = 256
-DEVICE_CHUNK_POINTS = 1 << 23
 _annotation_plane_cache: OrderedDict[tuple[Any, ...], np.ndarray] = OrderedDict()
 _annotation_plane_lock = threading.RLock()
 
@@ -84,11 +77,6 @@ def build_rotation_matrix(
         Rotation.from_euler(letters, [pitch_deg, yaw_deg], degrees=True).as_matrix(),
         dtype=np.float64,
     )
-
-
-def is_tensor(value: Any) -> bool:
-    """Whether *value* is a torch tensor, told without importing torch."""
-    return type(value).__module__.split(".")[0] == "torch"
 
 
 @dataclass(frozen=True)
@@ -396,9 +384,8 @@ class AtlasPlanes:
         xy: Any = None,
         *,
         order: int = 1,
-        device: str = CPU,
         xy_per_plane: bool = False,
-    ) -> Any:
+    ) -> np.ndarray:
         """What the atlas holds on the planes.
 
         Parameters
@@ -409,22 +396,16 @@ class AtlasPlanes:
             ``nissl`` for its Nissl image where it has one, else its
             template): float32. A :class:`~langslice.core.atlas.regions.RegionSet`:
             how much of each point each region covers, ``(*batch, R, ...)``
-            float32. A 3-D array or torch tensor on the atlas's grid: a volume
-            of the caller's own.
+            float32. A 3-D array on the atlas's grid: a volume of the caller's
+            own.
         xy
             None: every pixel of the native grid, ``(*batch, rows, columns)``.
             Else native pixels ``[x, y]`` to sample at, ``(..., 2)``, the same
-            points on every plane; the result is ``(*batch, ...)``. A torch
-            tensor is sampled with torch on its device and the result is a
-            tensor, differentiable in *xy* at *order* 1.
+            points on every plane; the result is ``(*batch, ...)``.
         order
-            The interpolation: 0 nearest, 1 linear, 3 cubic spline (images on
-            the CPU only). Ids ignore it. For regions, 0 is in or out and 1
-            the linear mix of the eight voxels around the point.
-        device
-            ``cpu``, or a torch device such as ``cuda``: the work is done
-            there with torch (a GPU takes a slot of the machine's GPU queue
-            for the call) and comes back as numpy unless *xy* was a tensor.
+            The interpolation: 0 nearest, 1 linear, 3 cubic spline (images
+            only). Ids ignore it. For regions, 0 is in or out and 1 the
+            linear mix of the eight voxels around the point.
         xy_per_plane
             True when *xy* is ``(*batch, ..., 2)``: each plane has points of
             its own (a candidate transform per plane).
@@ -437,8 +418,6 @@ class AtlasPlanes:
         outside the volume.
         """
         source = self._source(what)
-        if is_tensor(xy) or device != CPU:
-            return self._sample_on_device(source, xy, order, device, xy_per_plane)
         if xy is None:
             return self._batched(
                 [
@@ -461,7 +440,7 @@ class AtlasPlanes:
             if what == ANNOTATION:
                 return "ids", None
             return "image", resolve_image(self.atlas, what)
-        if isinstance(what, np.ndarray) or is_tensor(what):
+        if isinstance(what, np.ndarray):
             if tuple(what.shape) != tuple(self.space.shape):
                 raise ValueError("a volume of your own has the atlas volume's shape")
             return "volume", what
@@ -505,15 +484,13 @@ class AtlasPlanes:
         *,
         xy: Any = None,
         xy_per_plane: bool = False,
-        device: str = CPU,
-    ) -> Any:
+    ) -> np.ndarray:
         """``(*batch, R, *grid_or_points)`` bool: per-region membership masks with
         each entry's hemisphere side applied.
 
         *regions* is a :class:`~langslice.core.atlas.regions.RegionSet` or
-        region names/ids resolved against this atlas. *xy*, *xy_per_plane* and
-        *device* work as in :meth:`sample` (a bool torch tensor when *xy* is a
-        tensor, else a numpy array).
+        region names/ids resolved against this atlas. *xy* and *xy_per_plane*
+        work as in :meth:`sample`.
         """
         resolved = self._resolve_regions(regions)
         if len(resolved.sides) == 0:
@@ -521,16 +498,9 @@ class AtlasPlanes:
             if xy is None:
                 target = self.grid_shape
             else:
-                xy_shape = tuple(xy.shape) if is_tensor(xy) else tuple(np.asarray(xy).shape)
-                target = self._per_plane(xy_shape, xy_per_plane)
-            if xy is not None and is_tensor(xy):
-                import torch
-
-                return torch.zeros(
-                    (*self.batch_shape, 0, *target), dtype=torch.bool, device=xy.device
-                )
+                target = self._per_plane(tuple(np.asarray(xy).shape), xy_per_plane)
             return np.zeros((*self.batch_shape, 0, *target), dtype=bool)
-        sampled = self.sample(resolved, xy=xy, order=0, device=device, xy_per_plane=xy_per_plane)
+        sampled = self.sample(resolved, xy=xy, order=0, xy_per_plane=xy_per_plane)
         return sampled > 0
 
     def mask(
@@ -539,20 +509,14 @@ class AtlasPlanes:
         *,
         xy: Any = None,
         xy_per_plane: bool = False,
-        device: str = CPU,
-    ) -> Any:
+    ) -> np.ndarray:
         """``(*batch, *grid_or_points)`` bool: union mask across all entries
         of *regions* with each entry's hemisphere side applied (:meth:`masks`)."""
-        per_region = self.masks(regions, xy=xy, xy_per_plane=xy_per_plane, device=device)
-        axis = len(self.batch_shape)
-        if is_tensor(per_region):
-            return per_region.any(dim=axis)
-        return np.asarray(per_region.any(axis=axis), dtype=bool)
+        per_region = self.masks(regions, xy=xy, xy_per_plane=xy_per_plane)
+        return np.asarray(per_region.any(axis=len(self.batch_shape)), dtype=bool)
 
-    def _index_plane(
-        self, basis: _Basis, placement: tuple[float, float, float], *, cache: bool = True
-    ) -> np.ndarray:
-        """One plane's dense annotation indices on the native grid, the latest kept if *cache*."""
+    def _index_plane(self, basis: _Basis, placement: tuple[float, float, float]) -> np.ndarray:
+        """One plane's dense annotation indices on the native grid, the latest kept."""
         _ids, index_volume = compact_annotation(self.atlas)
         if basis.on_voxel_plane is not None:
             return np.asarray(
@@ -573,11 +537,10 @@ class AtlasPlanes:
             index = np.ascontiguousarray(
                 sample_points(index_volume, self._grid_coords(basis), order=0, prefilter=False)
             )
-            if cache:
-                with _annotation_plane_lock:
-                    _annotation_plane_cache[key] = index
-                    while len(_annotation_plane_cache) > memory_scaled(ANNOTATION_PLANE_CACHE_BASE):
-                        _annotation_plane_cache.popitem(last=False)
+            with _annotation_plane_lock:
+                _annotation_plane_cache[key] = index
+                while len(_annotation_plane_cache) > memory_scaled(ANNOTATION_PLANE_CACHE_BASE):
+                    _annotation_plane_cache.popitem(last=False)
         return index
 
     def _values(self, source: tuple[str, Any], coords: np.ndarray, order: int) -> np.ndarray:
@@ -623,126 +586,6 @@ class AtlasPlanes:
                 if side is not None:
                     covered[row] *= left if side == LEFT else ~left
         return covered
-
-    def _sample_on_device(
-        self, source: tuple[str, Any], xy: Any, order: int, device: str, per_plane: bool
-    ) -> Any:
-        """:meth:`sample` with torch, in chunks of at most :data:`DEVICE_CHUNK_POINTS` points."""
-        import torch
-
-        kind, held = source
-        as_tensor = is_tensor(xy)
-        where = xy.device if as_tensor else torch.device(device)
-        dtype = xy.dtype if as_tensor else torch.float64
-        if xy is None:
-            rows, columns = self.grid_shape
-            grid_y, grid_x = torch.meshgrid(
-                torch.arange(rows, dtype=dtype, device=where),
-                torch.arange(columns, dtype=dtype, device=where),
-                indexing="ij",
-            )
-            xy = torch.stack([grid_x, grid_y], dim=-1)
-        elif not as_tensor:
-            xy = torch.as_tensor(np.asarray(xy, dtype=np.float64), dtype=dtype, device=where)
-        bases = [self._basis(*placement) for placement in self._placements()]
-        shape = self._per_plane(tuple(xy.shape), per_plane)
-        if per_plane:
-            points = xy.reshape(len(bases), *shape, 2)
-        else:
-            points = xy.broadcast_to((len(bases), *xy.shape))
-        size = max(1, int(np.prod(shape))) if shape else 1
-        step = max(1, DEVICE_CHUNK_POINTS // size)
-        normal_axis = plane_axes(self.atlas, self.plane)[0]
-        centres = np.stack([basis.centre for basis in bases])
-        for row, basis in enumerate(bases):
-            if basis.on_voxel_plane is not None:
-                centres[row, normal_axis] = float(basis.on_voxel_plane)
-        frame = [
-            torch.as_tensor(values, dtype=dtype, device=where)
-            for values in (
-                centres,
-                np.stack([basis.step_row for basis in bases]),
-                np.stack([basis.step_col for basis in bases]),
-            )
-        ]
-        height, width = self._raw_shape()
-        parts = []
-        with gpu_turn(str(where)):
-            for start in range(0, len(bases), step):
-                chunk = points[start : start + step]
-                down, across = (
-                    (chunk[..., 0], chunk[..., 1])
-                    if shown_transposed(self.plane)
-                    else (chunk[..., 1], chunk[..., 0])
-                )
-                rows_off = down - (height - 1) / 2.0
-                cols_off = across - (width - 1) / 2.0
-                spread = (slice(start, start + step), *([None] * len(shape)))
-                coords = torch.stack(
-                    [
-                        frame[0][:, axis][spread]
-                        + rows_off * frame[1][:, axis][spread]
-                        + cols_off * frame[2][:, axis][spread]
-                        for axis in range(3)
-                    ]
-                )
-                parts.append(self._device_values(kind, held, coords, order, where))
-        values = torch.cat(parts, dim=1 if kind == "regions" else 0)
-        if kind == "regions":
-            count = int(values.shape[0])
-            values = values.movedim(0, 1).reshape(*self.batch_shape, count, *shape)
-        else:
-            values = values.reshape(*self.batch_shape, *shape)
-        if as_tensor:
-            return values
-        result = values.detach().cpu().numpy()
-        return result if kind == "ids" else result.astype(np.float32)
-
-    def _device_values(self, kind: str, held: Any, coords: Any, order: int, where: Any) -> Any:
-        """*kind* at index coordinates *coords* (``(3, planes, ...)`` tensor)."""
-        import torch
-
-        if kind in ("ids", "regions"):
-            ids, _index = compact_annotation(self.atlas)
-            volume = device_volume(self.atlas, ANNOTATION, str(where))
-            if kind == "ids":
-                near = unsigned_index(nearest_voxels(volume, coords))
-                return torch.as_tensor(ids.astype(np.int64), device=where)[near]
-            member = torch.as_tensor(
-                held.membership(ids).astype(np.float32), dtype=coords.dtype, device=where
-            )
-            if order == 0:
-                covered = member[unsigned_index(nearest_voxels(volume, coords))]
-            else:
-                covered = torch.zeros(
-                    (*coords.shape[1:], member.shape[1]), dtype=coords.dtype, device=where
-                )
-                for index, weight in corner_weights(coords):
-                    near = unsigned_index(gather_voxels(volume, index))
-                    covered = covered + weight[..., None] * member[near]
-                covered = covered * inside_volume(volume.shape, coords)[..., None]
-            covered = covered.movedim(-1, 0)
-            if any(held.sides):
-                left = torch.as_tensor(
-                    self.left_of_voxels(coords.detach().cpu().numpy()),
-                    dtype=coords.dtype,
-                    device=where,
-                )
-                scale = torch.stack(
-                    [
-                        torch.ones_like(left)
-                        if side is None
-                        else (left if side == LEFT else 1.0 - left)
-                        for side in held.sides
-                    ]
-                )
-                covered = covered * scale
-            return covered
-        if kind == "volume":
-            volume = held if is_tensor(held) else torch.as_tensor(np.asarray(held), device=where)
-        else:
-            volume = device_volume(self.atlas, held, str(where))
-        return sample_points_on_device(volume, coords, order=order)
 
     def left_hemisphere(self, xy: Any = None, *, xy_per_plane: bool = False) -> np.ndarray:
         """Which points lie in the animal's left hemisphere: ``(*batch, rows,
@@ -816,149 +659,6 @@ class AtlasPlanes:
         to its left, so the left hemisphere holds the larger indices."""
         context = self.space
         return str(context.space.origin[context.ml_axis_index]) == "r"
-
-    def areas_mm2(self, regions: Any, *, device: str = CPU) -> np.ndarray:
-        """``(*batch, R)``: the area each of *regions* (descendants and side
-        included) covers on each plane, in square millimetres.
-
-        *regions* is a :class:`~langslice.core.atlas.regions.RegionSet` or
-        region names/ids resolved against this atlas. *device* defaults to
-        ``cpu``; a torch device (such as ``cuda``) runs in memory-bounded
-        chunks under :func:`~langslice.runtime.slots.gpu_turn`.
-        """
-        resolved = self._resolve_regions(regions)
-        if any(side not in (None, *HEMISPHERES) for side in resolved.sides):
-            raise ValueError(
-                "a side of the picture needs a placed section; on a plane alone name "
-                f"a hemisphere ({LEFT} or {RIGHT})"
-            )
-        n_regions = len(resolved.sides)
-        total_planes = int(np.prod(self.batch_shape))
-        if n_regions == 0 or total_planes == 0:
-            return np.zeros((*self.batch_shape, n_regions), dtype=np.float64)
-        if str(device) != CPU:
-            return self._areas_mm2_on_device(resolved, str(device))
-        ids, _index = compact_annotation(self.atlas)
-        member = resolved.membership(ids).astype(np.float64)
-        x_um, y_um = self.px_um
-        pixel_mm2 = x_um * y_um / 1e6
-        keep_cached = total_planes <= memory_scaled(ANNOTATION_PLANE_CACHE_BASE)
-        areas = []
-        for placement in self._placements():
-            basis = self._basis(*placement)
-            index = np.asarray(self._index_plane(basis, placement, cache=keep_cached))
-            counts: dict[str | None, np.ndarray] = {
-                None: np.bincount(index.ravel(), minlength=len(ids))
-            }
-            if any(resolved.sides):
-                left = self.left_of_voxels(self._grid_coords(basis))
-                counts[LEFT] = np.bincount(index[left], minlength=len(ids))
-                counts[RIGHT] = counts[None] - counts[LEFT]
-            areas.append(
-                np.array(
-                    [
-                        float(counts[side] @ member[:, column]) * pixel_mm2
-                        for column, side in enumerate(resolved.sides)
-                    ]
-                )
-            )
-        return self._batched(areas)
-
-    def _areas_mm2_on_device(self, resolved: Any, device: str) -> np.ndarray:
-        import torch
-
-        where = torch.device(device)
-        ids, _index = compact_annotation(self.atlas)
-        n_ids = len(ids)
-        member = torch.as_tensor(
-            resolved.membership(ids).astype(np.float64), dtype=torch.float64, device=where
-        )
-        x_um, y_um = self.px_um
-        pixel_mm2 = x_um * y_um / 1e6
-        rows, columns = self.grid_shape
-        height, width = self._raw_shape()
-        bases = [self._basis(*placement) for placement in self._placements()]
-        step = max(1, DEVICE_CHUNK_POINTS // max(1, rows * columns))
-        normal_axis = plane_axes(self.atlas, self.plane)[0]
-        centres = np.stack([basis.centre for basis in bases])
-        for row, basis in enumerate(bases):
-            if basis.on_voxel_plane is not None:
-                centres[row, normal_axis] = float(basis.on_voxel_plane)
-        centres_t = torch.as_tensor(centres, dtype=torch.float64, device=where)
-        step_row_t = torch.as_tensor(
-            np.stack([basis.step_row for basis in bases]), dtype=torch.float64, device=where
-        )
-        step_col_t = torch.as_tensor(
-            np.stack([basis.step_col for basis in bases]), dtype=torch.float64, device=where
-        )
-        grid_y, grid_x = torch.meshgrid(
-            torch.arange(rows, dtype=torch.float64, device=where),
-            torch.arange(columns, dtype=torch.float64, device=where),
-            indexing="ij",
-        )
-        down, across = (grid_x, grid_y) if shown_transposed(self.plane) else (grid_y, grid_x)
-        rows_off = down - (height - 1) / 2.0
-        cols_off = across - (width - 1) / 2.0
-        needs_sides = any(resolved.sides)
-        context = self.space
-        ml_axis = context.ml_axis_index
-        ml_count = context.shape[ml_axis]
-        symmetric = self.splits_at_midline
-        midline = round(ml_count / 2) - 0.5
-        parts: list[np.ndarray] = []
-        with gpu_turn(str(where)):
-            volume = device_volume(self.atlas, ANNOTATION, str(where))
-            for start in range(0, len(bases), step):
-                stop = min(start + step, len(bases))
-                chunk_len = stop - start
-                spread = (slice(start, stop), None, None)
-                coords = torch.stack(
-                    [
-                        centres_t[:, axis][spread]
-                        + rows_off * step_row_t[:, axis][spread]
-                        + cols_off * step_col_t[:, axis][spread]
-                        for axis in range(3)
-                    ]
-                )
-                near = unsigned_index(nearest_voxels(volume, coords))
-                offsets = (
-                    torch.arange(chunk_len, dtype=torch.int64, device=where)[:, None, None] * n_ids
-                )
-                flat_all = (near + offsets).reshape(-1)
-                all_counts = (
-                    torch.bincount(flat_all, minlength=chunk_len * n_ids)
-                    .reshape(chunk_len, n_ids)
-                    .to(torch.float64)
-                )
-                all_areas = all_counts @ member
-                if needs_sides:
-                    if symmetric:
-                        high = coords[ml_axis] >= midline
-                        left_mask = high if self.left_is_high_index else ~high
-                    else:
-                        left_mask = torch.as_tensor(
-                            self.left_of_voxels(coords.detach().cpu().numpy()),
-                            dtype=torch.bool,
-                            device=where,
-                        )
-                    flat_left = (near + offsets)[left_mask]
-                    left_counts = (
-                        torch.bincount(flat_left, minlength=chunk_len * n_ids)
-                        .reshape(chunk_len, n_ids)
-                        .to(torch.float64)
-                    )
-                    left_areas = left_counts @ member
-                    right_areas = all_areas - left_areas
-                    chunk_areas = all_areas.clone()
-                    for column, side in enumerate(resolved.sides):
-                        if side == LEFT:
-                            chunk_areas[:, column] = left_areas[:, column]
-                        elif side == RIGHT:
-                            chunk_areas[:, column] = right_areas[:, column]
-                else:
-                    chunk_areas = all_areas
-                parts.append((chunk_areas * pixel_mm2).detach().cpu().numpy())
-        return np.concatenate(parts, axis=0).reshape(*self.batch_shape, len(resolved.sides))
 
 
 def _gathered(volume: np.ndarray, coords: np.ndarray) -> np.ndarray:

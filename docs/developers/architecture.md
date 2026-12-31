@@ -130,17 +130,17 @@ stack and off every `langslice job` call that draws a tilted plane. Planes
 sampled from the cache are identical to planes sampled without it.
 
 The cache also keeps the atlas brain's volume (from which `brain_scale` is
-read), so opening a job does not read the whole annotation, and a mark of
-when BrainGlobe last checked each atlas for a newer version: within a day of
-that check a process opens its local copy without asking the network. With
+read), so opening a job does not read the whole annotation. BrainGlobe never
+checks for a newer version: a process opens its local copy without asking the
+network. With
 those and the bytecode below, `open_job` on a mouse job takes about 2 s
 instead of 5 s on the lab PC.
 
 The cache keeps each atlas's facts as well (`facts/<atlas>.json`: its name,
 orientation, resolution, shape and metadata, its region table without the
 meshes, and the names of its additional reference images), written by the
-process that loads the atlas through BrainGlobe. Within a day of BrainGlobe's
-check for a newer version a process opens the atlas from those facts and the
+process that loads the atlas through BrainGlobe. While the atlas's source
+files are unchanged a process opens the atlas from those facts and the
 cached volumes (`core/atlas/held.py`, `HeldAtlas`) without importing
 `brainglobe_atlasapi`, which takes about 1.5 s and 100 MB off every process
 that opens an atlas. The facts are read only while BrainGlobe's configuration

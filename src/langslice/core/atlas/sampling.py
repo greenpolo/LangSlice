@@ -1,11 +1,10 @@
-"""Atlas volumes ready to sample, and the two samplers that read them."""
+"""Atlas volumes ready to sample, and the sampler that reads them."""
 
 from __future__ import annotations
 
 import os
 import threading
 import weakref
-from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, cast
 
@@ -20,7 +19,7 @@ from langslice.core.atlas.disk_cache import (
     unique_values,
 )
 from langslice.core.atlas.images import atlas_volume, image_token
-from langslice.runtime.machine import gpu_scaled, io_threads, memory_scaled
+from langslice.runtime.machine import io_threads, memory_scaled
 
 ANNOTATION = "annotation"
 
@@ -28,15 +27,12 @@ _volume_cache: dict[tuple[Any, ...], np.ndarray] = {}
 _filtered_cache: dict[tuple[Any, ...], np.ndarray] = {}
 _peak_cache: dict[tuple[Any, ...], float] = {}
 _annotation_index_cache: dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray]] = {}
-_device_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
 VOLUME_CACHE_BASE = 8
 FILTERED_CACHE_BASE = 4
-DEVICE_CACHE_BASE = 3
 ANNOTATION_INDEX_CACHE_BASE = 2
 _volume_lock = threading.RLock()
 _filtered_lock = threading.RLock()
 _annotation_lock = threading.RLock()
-_device_lock = threading.RLock()
 
 
 def atlas_key(
@@ -229,65 +225,16 @@ def sample_points(
     return np.concatenate(list(_sample_pool().map(band, bands)), axis=0)
 
 
-def nearest_index(coords: Any) -> Any:
+def nearest_index(coords: np.ndarray) -> np.ndarray:
     """The voxel each index coordinate of *coords* reads by nearest neighbour, as
-    scipy's order-0 sampling picks it (``floor(c + 0.5)``); numpy in, numpy
-    out, torch in, torch out.
+    scipy's order-0 sampling picks it (``floor(c + 0.5)``).
     """
-    if isinstance(coords, np.ndarray):
-        return np.floor(coords + 0.5).astype(np.int64)
-    import torch
-
-    return torch.floor(coords + 0.5).to(torch.int64)
+    return np.floor(coords + 0.5).astype(np.int64)
 
 
-def device_volume(atlas: Any, kind: str, device: str) -> Any:
-    """The atlas volume *kind* as a torch tensor on *device*, cached per atlas
-    (least recently used dropped): an image as float32, ``annotation`` as its
-    dense indices (:func:`compact_annotation`), 16-bit while they fit.
-    """
-    import torch
-
-    key = atlas_key(
-        cast("dict[Any, Any]", _device_cache),
-        _device_lock,
-        atlas,
-        kind,
-        str(device),
-        image_token(atlas, kind),
-    )
-    with _device_lock:
-        hit = _device_cache.get(key)
-        if hit is not None:
-            _device_cache.move_to_end(key)
-            return hit
-        if kind == ANNOTATION:
-            index = np.asarray(compact_annotation(atlas)[1])
-            signed = np.int16 if index.dtype == np.uint16 else np.int32
-            hit = torch.from_numpy(np.ascontiguousarray(index).view(signed).copy()).to(device)
-        else:
-            hit = torch.from_numpy(np.array(image_volume(atlas, kind))).to(device)
-        _device_cache[key] = hit
-        while len(_device_cache) > gpu_scaled(DEVICE_CACHE_BASE):
-            _device_cache.popitem(last=False)
-    return hit
-
-
-def unsigned_index(values: Any) -> Any:
-    """Dense annotation indices read from :func:`device_volume` as whole numbers
-    from 0: the 16-bit ones are stored signed, so they are widened and their
-    sign bit put back.
-    """
-    import torch
-
-    wide = values.to(torch.int64)
-    return wide & 0xFFFF if values.dtype == torch.int16 else wide
-
-
-def corner_weights(coords: Any) -> list[tuple[tuple[Any, Any, Any], Any]]:
-    """The eight voxels around each index coordinate of *coords* (``(3, ...)``,
-    numpy or torch) and the weight linear interpolation gives each: ``[((i, j,
-    k), weight), ...]``. A torch weight is differentiable in *coords*.
+def corner_weights(coords: np.ndarray) -> list[tuple[tuple[Any, Any, Any], Any]]:
+    """The eight voxels around each index coordinate of *coords* (``(3, ...)``)
+    and the weight linear interpolation gives each: ``[((i, j, k), weight), ...]``.
     """
     base = nearest_index(coords - 0.5)
     along = [coords[axis] - base[axis] for axis in range(3)]
@@ -313,48 +260,10 @@ def inside_volume(shape: Any, coords: Any) -> Any:
     return inside
 
 
-def gather_voxels(volume: Any, index: Any) -> Any:
-    """The voxels of *volume* (a 3-D numpy array or torch tensor) at
-    whole-number *index* (three arrays of one shape), zero outside it."""
+def gather_voxels(volume: np.ndarray, index: Any) -> np.ndarray:
+    """The voxels of the 3-D *volume* at whole-number *index* (three arrays of
+    one shape), zero outside it."""
     shape = volume.shape
     inside = inside_volume(shape, index)
-    if isinstance(volume, np.ndarray):
-        held = [np.clip(index[axis], 0, shape[axis] - 1) for axis in range(3)]
-        return np.where(inside, volume[held[0], held[1], held[2]], 0)
-    import torch
-
-    flat = (
-        index[0].clamp(0, shape[0] - 1) * (shape[1] * shape[2])
-        + index[1].clamp(0, shape[1] - 1) * shape[2]
-        + index[2].clamp(0, shape[2] - 1)
-    )
-    values = volume.reshape(-1)[flat.reshape(-1)].reshape(flat.shape)
-    return torch.where(inside, values, torch.zeros((), dtype=values.dtype, device=values.device))
-
-
-def nearest_voxels(volume: Any, coords: Any) -> Any:
-    """The voxel of *volume* (a 3-D torch tensor) nearest each index coordinate of
-    *coords* (``(3, ...)``), zero outside the volume.
-    """
-    import torch
-
-    values = gather_voxels(volume, nearest_index(coords))
-    return torch.where(inside_volume(volume.shape, coords), values, torch.zeros_like(values))
-
-
-def sample_points_on_device(volume: Any, coords: Any, *, order: int) -> Any:
-    """*volume* (a 3-D torch tensor) at index coordinates *coords* (``(3, ...)``
-    tensor on its device), the values :func:`sample_points` reads: *order* 0
-    the nearest voxel, 1 linear between the eight around the point and
-    differentiable in *coords*; zero outside the volume.
-    """
-    import torch
-
-    if order == 0:
-        return nearest_voxels(volume, coords)
-    if order != 1:
-        raise ValueError("torch sampling is nearest (order 0) or linear (order 1)")
-    total = torch.zeros(coords.shape[1:], dtype=coords.dtype, device=coords.device)
-    for index, weight in corner_weights(coords):
-        total = total + weight * gather_voxels(volume, index).to(coords.dtype)
-    return torch.where(inside_volume(volume.shape, coords), total, torch.zeros_like(total))
+    held = [np.clip(index[axis], 0, shape[axis] - 1) for axis in range(3)]
+    return np.where(inside, volume[held[0], held[1], held[2]], 0)

@@ -44,31 +44,16 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert atlas.regions("striatum").acronyms == ("STR",)
         assert atlas.regions("Lateral Ventricle").acronyms == ("VL",)
         root = atlas.regions("root")
-        assert root.depths == (0,) and root.parents().names == ()
-        assert "VS" in root.children() and atlas.regions("VL").parents().names == ("VS",)
-        ventricles = atlas.regions("VS").descendants()
-        assert ventricles.names == ("VL", "V3", "AQ", "V4", "c", "SEZ", "chpl", "V4r")
-        assert atlas.regions("VL").ancestors().names == ("VS", "root")
-        assert atlas.regions("VL").leaves().names == ("SEZ", "chpl")
-        assert atlas.regions(["SEZ", "chpl"]).cover().names == ("VL",)
-        leaves = atlas.regions("VS").leaves()
-        assert leaves.names == ("V3", "AQ", "c", "SEZ", "chpl", "V4r")
-        assert atlas.regions(list(leaves.names)).cover().names == ("VS",)
-        assert (root.children() - atlas.regions("VS")).names == tuple(
-            name for name in root.children().names if name != "VS"
-        )
-        labels = np.array([[0, int(atlas.regions("VL").entries[0].root)]])
-        assert atlas.regions("VS").partition_of(labels).tolist() == [
-            [0, int(atlas.regions("VS").entries[0].root)]
-        ]
+        assert root.depths == (0,)
+        vs, vl = atlas.regions("VS").entries[0].root, atlas.regions("VL").entries[0].root
+        assert vs in atlas.tree.children(root.entries[0].root)
+        assert atlas.tree.ancestors(vl) == (vs, root.entries[0].root)
+        labels = np.array([[0, int(vl)]])
+        assert atlas.regions(["VS", "VL"]).member_of(labels).tolist() == [[0, 2]]
         with pytest.raises(RefusedError) as bad_structure:
             atlas.regions("ctz")
         assert bad_structure.value.code == RefusalCode.NOT_FOUND
         assert "CTX" in str(bad_structure.value)
-        with pytest.raises(RefusedError) as no_partition:
-            atlas.partition("summary_structures")
-        assert no_partition.value.code == RefusalCode.NOT_FOUND
-        assert "allen_mouse_25um" in str(no_partition.value)
         in_sec = atlas.find("ctx", section=SECTION)
         assert in_sec.names == ("CTX", "CTXpl", "CTXsp")
         assert atlas.find("ctx", section=section).names == in_sec.names
@@ -99,15 +84,14 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         table = atlas.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
         regions = atlas.regions(["CTX", "CTX:left", "STR"])
         assert isinstance(regions, RegionSet)
-        areas = table.areas_mm2(regions)
-        assert areas.shape == (3, 2, 3) and (areas[..., 1] < areas[..., 0]).all()
-        striatum = atlas.regions(["STR", "STR:left", "STR:right"])
-        voxel_mm2 = 0.05**2
-        for depth_mm, expected in ((0.5, (15.1875, 7.6025, 7.585)), (1.5, (7.67, 3.8325, 3.8375))):
-            sided = np.asarray(atlas.planes(depth_mm).areas_mm2(striatum))
-            full = int(in_region(plane_labels(round(depth_mm / 0.05)), "STR").sum()) * voxel_mm2
-            assert sided.tolist() == pytest.approx(list(expected))
-            assert sided[0] == pytest.approx(full)
+        masks = table.masks(regions)
+        assert masks.shape == (3, 2, 3, *table.grid_shape)
+        assert (
+            masks[..., 1, :, :].sum(axis=(-1, -2)) < masks[..., 0, :, :].sum(axis=(-1, -2))
+        ).all()
+        for depth_mm in (0.5, 1.5):
+            striatum = atlas.planes(depth_mm).mask(atlas.regions("STR"))
+            assert np.array_equal(striatum, in_region(plane_labels(round(depth_mm / 0.05)), "STR"))
         with pytest.raises(RefusedError) as unknown:
             atlas.regions(["Nope"])
         assert unknown.value.code == RefusalCode.NOT_FOUND
