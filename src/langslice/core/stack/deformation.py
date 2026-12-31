@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import operator
 from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue
@@ -13,18 +14,16 @@ FitStart = Literal["linear", "current"]
 SHOWN_REGIONS = 3
 
 
-def _empty(value: object) -> bool:
-    return not value
-
-
 class Step(Part):
     """One step of a deformation: its *method*, *start*, *settings* (by the tools' names) and
     the maker's *note*."""
 
     method: str
     start: FitStart = "linear"
-    settings: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue], exclude_if=_empty)
-    note: str = Field(default="", exclude_if=_empty)
+    settings: dict[str, JsonValue] = Field(
+        default_factory=dict[str, JsonValue], exclude_if=operator.not_
+    )
+    note: str = Field(default="", exclude_if=operator.not_)
 
 
 class Spread(Part):
@@ -67,9 +66,9 @@ class FitSummary(Part):
     step's change), its fold fraction and its flags."""
 
     displacement_mm: Spread
-    step_displacement_mm: Spread | None = Field(default=None, exclude_if=_empty)
+    step_displacement_mm: Spread | None = Field(default=None, exclude_if=operator.not_)
     fold_fraction: float
-    flags: tuple[FitFlag, ...] = Field(default=(), exclude_if=_empty)
+    flags: tuple[FitFlag, ...] = Field(default=(), exclude_if=operator.not_)
 
 
 def flag_words(summary: FitSummary) -> str:
@@ -101,7 +100,7 @@ class LandmarkWarp(Part):
     """What a landmark warp was built from: its pairs' *revision* and its *folds*."""
 
     revision: str
-    folds: Folds | None = Field(default=None, exclude_if=_empty)
+    folds: Folds | None = Field(default=None, exclude_if=operator.not_)
 
 
 class DeformationRef(Part):
@@ -115,4 +114,4 @@ class DeformationRef(Part):
     records: tuple[str, ...] = ()
     summary: FitSummary | None = None
     inverse_source: str = ""
-    landmark: LandmarkWarp | None = Field(default=None, exclude_if=_empty)
+    landmark: LandmarkWarp | None = Field(default=None, exclude_if=operator.not_)

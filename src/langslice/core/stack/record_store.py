@@ -119,27 +119,24 @@ class RecordStore:
 
     def directory(self, section_id: str, key: str) -> Path:
         """The folder the record of *key* for *section_id* is saved in."""
-        return Path(self.folder_of(section_id)) / folder_name(key)
+        return self.folder_of(section_id) / folder_name(key)
 
     def get(self, section_id: str, key: str) -> DeformableRecord | None:
-        """The record saved under *key*, None when none is; refused for one that cannot be
-        read."""
+        """The record saved under *key*, None when none is; refused when unreadable."""
         with self._lock:
             record = self.cache.get(key)
-        if record is None:
-            folder = self.directory(section_id, key)
-            if not (folder / RECORD_FILE).exists():
-                return None
+        folder = self.directory(section_id, key)
+        if record is None and (folder / RECORD_FILE).exists():
             try:
                 record = read_record(folder)
             except ValueError as exc:
                 raise RefusedError(
                     f"{section_id}'s deformation cannot be read ({exc}); nothing was drawn or "
-                    "fitted from it. Write the section a new deformation, or a new placement, "
-                    "which clears it.",
+                    f"fitted from it. {PUT_BACK}",
                     id=section_id,
                 ) from exc
-        self.put(key, record)
+        if record is not None:
+            self.put(key, record)
         return record
 
     def put(self, key: str, record: DeformableRecord) -> None:
@@ -163,12 +160,12 @@ class RecordStore:
         return None if held is None else self.get(section.id, held.key)
 
     def applied_record(self, state: Stack, section: SectionRecord) -> DeformableRecord | None:
-        """:meth:`current`, refused too when the applied record is not saved (what an export
-        must not skip)."""
-        record = self.current(state, section)
-        if record is None and applied(state, section) is not None:
+        """:meth:`current`, refused too when the applied record is not saved."""
+        held = applied(state, section)
+        record = None if held is None else self.get(section.id, held.key)
+        if held is not None and record is None:
             raise RefusedError(
-                f"{section.id}: its applied deformation record cannot be read", id=section.id
+                f"{section.id}: its deformation record cannot be read", id=section.id
             )
         return record
 
@@ -198,9 +195,10 @@ def summary(record: DeformableRecord, previous: DeformableRecord | None) -> FitS
 def reference(
     key: str,
     linear: str,
-    record: DeformableRecord,
     step: Step,
     numbers: FitSummary,
+    *,
+    inverse_source: str,
     previous: DeformationRef | None = None,
 ) -> DeformationRef:
     """What ``SectionRecord.deformation`` holds for an applied record; a *step* that starts on
@@ -212,5 +210,5 @@ def reference(
         steps=(step,) if below is None else (*below.steps, step),
         records=(folder_name(key),) if below is None else (folder_name(key), *below.records),
         summary=numbers,
-        inverse_source=record.inverse_source,
+        inverse_source=inverse_source,
     )

@@ -6,7 +6,6 @@ import contextlib
 import hashlib
 import json
 import logging
-import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
@@ -114,7 +113,7 @@ class Workspace:
 
     def image_path(self, slice_id: str) -> str:
         """The file of a section: the job's listed one, else its name in the image folder."""
-        return self.images.get(slice_id) or os.path.join(self.image_folder, slice_id)
+        return self.images.get(slice_id) or str(Path(self.image_folder) / slice_id)
 
     def file_size(self, slice_id: str) -> tuple[int, int]:
         """The section's full-resolution ``(width, height)``: its slide scene's, else its file's."""
@@ -138,26 +137,16 @@ class Workspace:
 
     def kept_file(self, slice_id: str, what: object, suffix: str) -> Path | None:
         """The file keeping *what* (JSON-able) of *slice_id*; None without a job folder or image."""
-        if self.job_folder is None:
-            return None
         try:
-            held = os.stat(self.image_path(slice_id))
+            held = Path(self.image_path(slice_id)).stat()
         except OSError:
             return None
-        named = json.dumps(
-            [
-                KEPT_FILES.version,
-                slice_id,
-                what,
-                held.st_size,
-                held.st_mtime_ns,
-                repr(self.settings.channel_names),
-            ],
-            sort_keys=True,
-            default=str,
-        )
-        digest = hashlib.sha256(named.encode("utf-8")).hexdigest()[:32]
-        return Path(self.job_folder) / KEPT_FILES.folder / f"{digest}{suffix}"
+        if self.job_folder is None:
+            return None
+        names = repr(self.settings.channel_names)
+        named = [KEPT_FILES.version, slice_id, what, held.st_size, held.st_mtime_ns, names]
+        digest = hashlib.sha256(json.dumps(named, sort_keys=True, default=str).encode()).hexdigest()
+        return Path(self.job_folder) / KEPT_FILES.folder / f"{digest[:32]}{suffix}"
 
     def channel_names(self, slice_id: str) -> tuple[str, ...]:
         """A section's raw channel names, from the kept file when an earlier process read them."""

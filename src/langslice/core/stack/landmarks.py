@@ -12,7 +12,6 @@ from langslice.core.stack.part import Number, Part, Point, Whole, omitted
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
     from langslice.core.stack.stack import Stack
-    from langslice.core.stack.status import LandmarkCounts
 
 
 class _Point(Part):
@@ -88,11 +87,3 @@ class Landmarks(Part):
 def stale(state: Stack, section: SectionRecord, pair: Pair) -> bool:
     """Whether *pair* was placed against another atlas plane than *section*'s now."""
     return pair.plane != PairPlane.of(state, section)
-
-
-def landmark_counts(state: Stack, section: SectionRecord) -> LandmarkCounts | None:
-    """``{"total", "stale"}`` of the section's pairs; None when it has none."""
-    pairs = section.pairs
-    if not pairs:
-        return None
-    return {"total": len(pairs), "stale": sum(stale(state, section, pair) for pair in pairs)}

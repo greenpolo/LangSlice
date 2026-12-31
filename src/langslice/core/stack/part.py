@@ -24,8 +24,8 @@ Number = Annotated[StrictInt | StrictFloat, BeforeValidator(plain)]
 Point = tuple[Number, Number]
 
 
-def omitted() -> Any:
-    """A field, default None, that the JSON leaves out while it is None."""
+def omitted() -> None:
+    """A field defaulting to None that the JSON leaves out while it is None."""
     return Field(default=None, exclude_if=lambda value: value is None)
 
 

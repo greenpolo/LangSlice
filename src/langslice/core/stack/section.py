@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     BeforeValidator,
@@ -40,7 +40,7 @@ def _angles_in(value: object) -> object:
     return value
 
 
-def _landmarks_out(value: Landmarks | None, handler: SerializerFunctionWrapHandler) -> Any:
+def _landmarks_out(value: Landmarks | None, handler: SerializerFunctionWrapHandler) -> object:
     return {} if value is None else handler(value)
 
 

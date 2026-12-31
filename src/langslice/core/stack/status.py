@@ -1,5 +1,5 @@
-"""The status table: one row per section, as data every write answers with and ``status``
-returns, and as text for the opening and the job statement (:func:`status_text`)."""
+"""The status table: one row per section, as data ``status`` returns, and as text for the
+opening and the job statement (:func:`status_text`)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Literal, TypedDict
 from langslice.core.jsonable import JsonValue
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.landmarks import landmark_counts
+from langslice.core.stack.landmarks import stale
 from langslice.core.stack.section import INITIAL, PositionSource, SectionRecord
 from langslice.core.stack.stack import Stack
 
@@ -72,10 +72,6 @@ class StatusRow(TypedDict):
     landmarks: LandmarkCounts | None
 
 
-def _angles(section: SectionRecord) -> Angles:
-    return {"pitch": section.angles[0], "yaw": section.angles[1]}
-
-
 def stack_angles_entry(state: Stack) -> Angles | Literal["per section"]:
     """A status reply's ``cutting_angles_deg``: the stack's angles, or :data:`PER_SECTION`."""
     if state.mixed_angles:
@@ -102,23 +98,29 @@ def _transform(transform: StoredAffine | None) -> AffineRow | None:
 def _deformation(deformation: DeformationRef | None) -> DeformationRow | None:
     if deformation is None:
         return None
-    if not deformation.steps:
-        return {"method": "unknown", "steps": [], "settings": {}}
-    last = deformation.steps[-1]
     steps = [step.method for step in deformation.steps]
-    return {"method": last.method, "steps": steps, "settings": dict(last.settings)}
+    last = deformation.steps[-1] if deformation.steps else None
+    method, settings = ("unknown", {}) if last is None else (last.method, dict(last.settings))
+    return {"method": method, "steps": steps, "settings": settings}
+
+
+def _landmarks(state: Stack, section: SectionRecord) -> LandmarkCounts | None:
+    pairs = section.pairs
+    if not pairs:
+        return None
+    return {"total": len(pairs), "stale": sum(stale(state, section, pair) for pair in pairs)}
 
 
 def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> list[StatusRow]:
-    """One row per section in corrected order, data only: ``position_source`` says who set
-    the position, ``delta_to_next_mm`` is the signed gap to the next (null for the last),
-    ``damage_by_user`` that the user gave the section damage (*host_damaged*), and
-    ``cutting_angles_deg`` its own angles when the sections' differ (else null)."""
+    """One row per section in corrected order: ``position_source`` says who set the position,
+    ``delta_to_next_mm`` is the signed gap to the next (null for the last), ``damage_by_user``
+    that the user gave the section damage (*host_damaged*), and ``cutting_angles_deg`` its own
+    angles when the sections' differ (else null)."""
     ordered = state.in_order()
     mixed = state.mixed_angles
     rows: list[StatusRow] = []
-    for index, section in enumerate(ordered):
-        after = ordered[index + 1] if index + 1 < len(ordered) else None
+    for section, after in zip(ordered, [*ordered[1:], None], strict=True):
+        pitch, yaw = section.angles
         rows.append(
             {
                 "id": section.id,
@@ -129,14 +131,14 @@ def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> lis
                 ),
                 "flip": section.flip,
                 "rotation_deg": section.rotation_deg,
-                "cutting_angles_deg": _angles(section) if mixed else None,
+                "cutting_angles_deg": {"pitch": pitch, "yaw": yaw} if mixed else None,
                 "damaged": section.damaged,
                 "damaged_regions": list(section.damaged_regions),
                 "damage_note": section.damage_note,
                 "damage_by_user": section.id in host_damaged,
                 "transform": _transform(section.transform),
                 "deformation": _deformation(section.deformation),
-                "landmarks": landmark_counts(state, section),
+                "landmarks": _landmarks(state, section),
             }
         )
     return rows
@@ -144,16 +146,13 @@ def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> lis
 
 def status_text(state: Stack) -> str:
     """The status rows as one line per section."""
-    lines = [
-        "filename  position_mm  delta_to_next_mm  flags  "
-        "transform(kind, mirrored)  deformation(methods)"
-    ]
+    lines = ["filename  position_mm  delta_to_next_mm  flags  transform(kind, mirrored)  "]
+    lines[0] += "deformation(methods)"
     for row in status_rows(state):
-        position = f"{row['position_mm']:.3f} mm"
-        if row["position_source"] == INITIAL:
-            position += " (initial)"
+        initial = " (initial)" if row["position_source"] == INITIAL else ""
         delta = row["delta_to_next_mm"]
-        line = f"{row['id']}  {position}  {'-' if delta is None else f'{delta:.3f}'}"
+        line = f"{row['id']}  {row['position_mm']:.3f} mm{initial}  "
+        line += "-" if delta is None else f"{delta:.3f}"
         flags = _flags(row)
         if flags:
             line += f"  [{'; '.join(flags)}]"
@@ -171,15 +170,12 @@ def status_text(state: Stack) -> str:
 
 def _flags(row: StatusRow) -> list[str]:
     """A row's flags: flipped, rotated and damage (``damaged [CTX:left, OB]: torn``)."""
-    flags: list[str] = []
-    if row["flip"]:
-        flags.append("flipped")
+    flags = ["flipped"] if row["flip"] else []
     if row["rotation_deg"]:
         flags.append(f"rotated {row['rotation_deg']}")
-    note = row["damage_note"]
+    note, regions = row["damage_note"], row["damaged_regions"]
+    head = "damaged" + (f" [{', '.join(regions)}]" if regions else "")
     if row["damaged"]:
-        regions = row["damaged_regions"]
-        head = "damaged" + (f" [{', '.join(regions)}]" if regions else "")
         flags.append(f"{head}: {note}" if note else head)
     elif note:
         flags.append(f"damage note: {note}")

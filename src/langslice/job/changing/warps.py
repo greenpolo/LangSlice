@@ -202,9 +202,9 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> list[FitSummary | Refu
             record.deformation = record_store.reference(
                 warp.key,
                 warp.linear_key,
-                warp.record,
                 warp.step,
                 warp.numbers,
+                inverse_source=warp.record.inverse_source,
                 previous=record.deformation if warp.parent_key is not None else None,
             )
             answers.append(warp.numbers)
