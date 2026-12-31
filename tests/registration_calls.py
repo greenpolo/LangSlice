@@ -1,6 +1,6 @@
-"""The registrations the tests run: LangSlice's methods on the sections with each image's
-intensities brought to 0..1, resampled to a pixel size and with an edge channel, as a script
-writes them."""
+"""The registrations the tests run: LangSlice's methods on the sections equalized by CLAHE as
+the opening image was, with each image's intensities brought to 0..1, resampled to a pixel size
+and with an edge channel, as a script writes them."""
 
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ COARSE_ITERATIONS = (80, 50, 25)
 EDGE_SIGMA_UM = 30.0
 MOVING_TOP_PERCENTILE = 99.5
 FIXED_WINDOW_PERCENTILES = (1.0, 99.0)
+CLAHE_CLIP = 4.0
+CLAHE_TILES = (8, 8)
 
 
 def _scale(sections: Any) -> float:
@@ -56,6 +58,19 @@ def scale_moving(inputs: RegistrationInputs) -> RegistrationInputs:
     return replace(inputs, moving=inputs.moving.with_array(_stacked(layers)))
 
 
+def equalize_fixed(inputs: RegistrationInputs) -> RegistrationInputs:
+    """Each fixed channel through OpenCV's CLAHE (clip 4 on 8x8 tiles) on its 0..255 range."""
+    values = channels(inputs.fixed)
+    clahe = cv2.createCLAHE(clipLimit=CLAHE_CLIP, tileGridSize=CLAHE_TILES)
+    layers = []
+    for k in range(values.shape[-1]):
+        layer = values[..., k]
+        top = float(layer.max()) or 1.0
+        grey = np.clip(layer / top * 255.0, 0, 255).astype(np.uint8)
+        layers.append(clahe.apply(grey).astype(np.float32))
+    return replace(inputs, fixed=inputs.fixed.with_array(_stacked(layers)))
+
+
 def window_fixed(inputs: RegistrationInputs) -> RegistrationInputs:
     """Each fixed channel stretched to 0..1 between its window percentiles, clipped."""
     values = channels(inputs.fixed)
@@ -68,10 +83,10 @@ def window_fixed(inputs: RegistrationInputs) -> RegistrationInputs:
 
 
 def stain(sections: Any, *, edges: bool = True, spacing_um: float = 20.0) -> tuple[Preprocess, ...]:
-    """The sections with their intensities on 0..1, resampled to *spacing_um*, with an edge
-    channel, at their brain size."""
+    """The sections equalized by CLAHE, with their intensities on 0..1, resampled to
+    *spacing_um*, with an edge channel, at their brain size."""
     scale = _scale(sections)
-    steps = (scale_moving, ResampleToSpacing(spacing_um * scale), window_fixed)
+    steps = (equalize_fixed, scale_moving, ResampleToSpacing(spacing_um * scale), window_fixed)
     return (*steps, EdgeChannel(EDGE_SIGMA_UM * scale)) if edges else steps
 
 
