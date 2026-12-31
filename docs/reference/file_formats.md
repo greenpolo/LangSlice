@@ -48,7 +48,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         diff of its core, job, engines and verbs against the release),
                         library_copy.json (the copy of the agent last launched on the brain),
                         env.lock, held while env/ is made
-  cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
+  cache/renders/        the sections' 512 px renders (the size every picture and fit starts from), named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
   trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
   env/                  the job's own Python environment (`langslice job FOLDER env`), removed when the harness session that submitted the job ends
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds;
