@@ -1,7 +1,6 @@
 """What four agents registering the Kondo rat brains stumbled on stays fixed.
 
-``from langslice.engines import Registrations`` failed in every run, under a
-``LIBRARY.md`` heading that called the class what the engines return; a
+``from langslice.engines import Registrations`` failed in every run; a
 tool's method refused the ``Section`` the engines had just been given; a
 stack search on the processor ended with exit 139 (an access violation) and
 an empty log; a script stopped by a refusal printed nothing a loop watching
@@ -11,8 +10,6 @@ its log for ``Error`` could find.
 from __future__ import annotations
 
 import faulthandler
-import importlib
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,7 +19,6 @@ import pytest
 import langslice
 from langslice.core.refusal import RefusedError
 from langslice.verbs import handle as handle_job
-from langslice.verbs.library_reference import library_text
 from tests.slab_job import POSITIONS, slab_job
 
 
@@ -31,23 +27,6 @@ def test_what_the_engines_return_is_imported_from_the_engines() -> None:
 
     assert Registrations is langslice.Registrations
     assert Registration is langslice.Registration
-
-
-def test_every_import_path_library_md_gives_a_class_heading_imports(tmp_path: Path) -> None:
-    text = library_text(str(tmp_path))
-    headings = [line for line in text.splitlines() if line.startswith("## ")]
-    paths = [
-        path
-        for heading in headings
-        for path in re.findall(r"langslice(?:\.\w+)+", heading)
-        if path.rsplit(".", 1)[-1][0].isupper()
-    ]
-    assert "langslice.Registrations" in paths and "langslice.Registration" in paths
-    for path in paths:
-        module, name = path.rsplit(".", 1)
-        assert hasattr(importlib.import_module(module), name), path
-    engines = text.split("## langslice.engines\n", 1)[1].split("\n## ", 1)[0]
-    assert "- `register(...)`" in engines
 
 
 def test_opening_a_job_has_a_native_crash_say_where_the_script_was(

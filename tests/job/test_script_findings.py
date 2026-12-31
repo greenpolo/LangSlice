@@ -17,9 +17,8 @@ from pathlib import Path
 import pytest
 
 import langslice
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
-from langslice.core.refusal import RefusalCode
 from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
 from langslice.job.registration import Registration
@@ -126,15 +125,13 @@ def test_a_field_named_only_inside_another_word_is_not_documented() -> None:
     assert undocumented_fields((Held,)) == ["Held.id", "Held.side"]
 
 
-def test_one_opening_page_is_not_a_range() -> None:
-    assert "through" not in opening_line("F38", 1)
-    assert "page=3" in opening_line("F38", 3)
+def test_the_opening_line_leaves_the_page_count_to_start_job() -> None:
+    line = opening_line("F38")
+    assert 'show_stack(brain="F38", page=1)' in line and "start_job" in line
 
 
 def test_writing_only_cutting_angles_says_so(images: Path) -> None:
-    with langslice.create_job(
-        images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", tasks=["position"]
-    ) as job:
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, tasks=["position"]) as job:
         reply = job.write([], angles=(1.0, 0.0))
         held = job.status()["cutting_angles_deg"]
     assert reply.ok, reply
@@ -143,13 +140,11 @@ def test_writing_only_cutting_angles_says_so(images: Path) -> None:
 
 
 def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None:
-    with langslice.create_job(
-        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"
-    ) as job:
+    with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
         before = job.status()["cutting_angles_deg"]
         tilted = {"pitch_deg": 4.0, "yaw_deg": -3.0}
         looked = job.look(mode="atlas", positions_mm=[0.15], cutting_angles=tilted)
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             job.look(mode="overlay", cutting_angles=tilted)
         after = job.status()["cutting_angles_deg"]
     assert looked["status"] == "ok", looked
@@ -158,15 +153,13 @@ def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None
 
 
 def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path) -> None:
-    with langslice.create_job(
-        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"
-    ) as job:
+    with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
         name = job.sections[0].id
         tilted = {"pitch_deg": 2.0, "yaw_deg": 0.0}
         looked = job.look(
             mode="planes", sections=[name], positions_mm=[0.05, 0.15], cutting_angles=tilted
         )
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             job.look(mode="planes", sections=[], positions_mm=[0.05])
         drawn = job.pictures.planes(name, positions_mm=[0.05, 0.1], angles=[(0, 0), (3, 0)])
     assert looked["status"] == "ok", looked
@@ -196,29 +189,27 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         images,
         positions=POSITIONS,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         tasks=["transform"],
     ) as job:
         section = next(iter(POSITIONS))
         before = job.status()["rows"]
         candidate = POSITIONS[section] + 0.05
-        registration = elastix(job.section(section), at=candidate)[0]
+        own = job.section(section).slice_plane
+        at = SlicePlane(candidate, own.pitch_deg, own.yaw_deg)
+        registration = elastix(job.section(section), at=at)[0]
         picture = registration.picture()
         after = job.status()["rows"]
     assert registration.transform is not None and registration.at_position_mm == candidate
     assert registration.transform.fit is not None
-    assert registration.transform.fit["position_mm"] == candidate
     assert picture.image.width > 0
     assert before == after
 
 
 def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
-    from langslice.verbs.descriptions.render import declaration
+    from langslice.verbs.tools import TOOLS
 
-    looked = declaration("look")
-    assert "pictures are numbered" in looked.doc
-    assert "<1 brightens" in declaration("make_image").doc
-    assert "take effect on the next fit" in declaration("mark_damage").doc
+    assert "pictures are numbered" in TOOLS["look"].doc
+    assert "take effect on the next fit" in TOOLS["mark_damage"].doc
 
 
 def test_a_position_past_the_atlas_is_clamped_and_the_reply_says_from_where() -> None:

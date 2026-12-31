@@ -10,8 +10,10 @@ against it. The tissue is real: stain, folds, and a brain that is not the
 average the atlas is.
 
 The atlas (``allen_mouse_25um``) is read from BrainGlobe's folder on this
-machine and never downloaded by a test: where it is not installed the test
-is skipped, saying so.
+machine and never downloaded by a test: :func:`atlas_or_skip` skips, by
+name, where it is not installed. What LangSlice derives from it once
+(``ATLAS_CACHE``) is kept in the machine's temporary folder, apart from the
+user's own cache.
 """
 
 from __future__ import annotations
@@ -28,10 +30,11 @@ from typing import Any
 from unittest import mock
 
 import numpy as np
+import pytest
 from PIL import Image
 
-from tests.real_brain import ATLAS_CACHE, ATLAS_NAME, atlas_or_skip
-
+ATLAS_NAME = "allen_mouse_25um"
+ATLAS_CACHE = Path(tempfile.gettempdir()) / "langslice-test-atlas-cache"
 FOLDER = Path(__file__).resolve().parent / "data" / "allen"
 BACKGROUND_GREY = 225
 SCORED_EVERY_PX = 8
@@ -70,6 +73,19 @@ class Plate:
         ]
         shown = grey[ys, xs] < BACKGROUND_GREY
         return np.stack([xs[shown], ys[shown]], axis=-1).astype(np.float64)
+
+
+@cache
+def atlas_or_skip() -> Any:
+    """The real atlas as BrainGlobe holds it on this machine; the test is
+    skipped, saying so, where it is not installed."""
+    from brainglobe_atlasapi import BrainGlobeAtlas
+    from brainglobe_atlasapi.list_atlases import get_downloaded_atlases
+
+    if ATLAS_NAME not in get_downloaded_atlases():
+        pytest.skip(f"{ATLAS_NAME} is not installed on this machine: the real-atlas tests need it")
+
+    return BrainGlobeAtlas(ATLAS_NAME, check_latest=False)
 
 
 @cache
@@ -125,7 +141,7 @@ def error_um(job: Any, plate: Plate, registration: Any = None) -> dict[str, floa
     truth = plate.atlas_um(pixels)
     section = job.section(plate.name)
     found = np.asarray(
-        section.to_atlas_um(pixels, grid="file")
+        section.transform_points(pixels, src="file", dst="atlas_um")
         if registration is None
         else section.transform_points(
             pixels, src="file", dst="atlas_um", registration=registration

@@ -43,8 +43,6 @@ class ImageSettings:
 
     atlas: str
     plane: Plane
-    preprocess: str
-    supplied_pixel_size: object
     stack_pixel_size_um: float | None
     file_pixel_sizes_um: Mapping[str, float]
     channel_names: tuple[str, ...] | None
@@ -211,7 +209,6 @@ class Workspace:
                 what,
                 held.st_size,
                 held.st_mtime_ns,
-                settings.preprocess,
                 repr(settings.channel_names),
             ],
             sort_keys=True,

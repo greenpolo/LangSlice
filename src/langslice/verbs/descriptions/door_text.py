@@ -4,9 +4,7 @@ The launch prompt of an agent given one brain or several is one text: the role l
 statement (:mod:`~langslice.verbs.descriptions.statement`), then for each brain its opening
 pictures (:func:`opening_line`), its notes, its open review comments and, once it has been
 worked on, its status table with the recent run notes (:func:`status_and_notes`); then the MCP
-tools, the paragraph on scripts (:func:`scripting`) and the person's instructions. The ADK
-agent's first message has the statement and the user's notes, then the opening pictures, then
-the status table, as parts of their own.
+tools, the paragraph on scripts (:func:`scripting`) and the person's instructions.
 """
 
 from __future__ import annotations
@@ -26,14 +24,13 @@ SCRIPT_PYTHON = (
 )
 SCRIPT_LIBRARY = (
     '- `langslice.open_job(r"{brain}")` opens a job in a script, every tool a method of '
-    "it. `{library_doc}` documents every class and function a script uses (the fits, the "
-    "other engines, the stack searches, masks and pieces), one line each: read it first, then "
-    "`help(name)` when you need a name's arguments. `{engines_doc}` says what each engine is "
+    "it. `help(langslice)` says where to find every class and function a script uses (the fits, "
+    "the other engines, masks and pieces), and `help(name)` gives a name's arguments; "
+    "`{brain_card}` ends with worked examples. `{engines_doc}` says what each engine is "
     "built for, what its paper and LangSlice's tests found it does well and badly, and how long "
     "it takes. The engines are optional: a fit you write yourself, in torch or any other "
-    "package, is as much a route, and the atlas planes, the sampler, atlas images painted from "
-    "region values (`job.atlas.add_image`, `job.atlas.region_means`) and "
-    "`stackfit.StackPlacement` are there for it."
+    "package, is as much a route, and the atlas planes, the sampler and atlas images painted from "
+    "region values (`job.atlas.add_image`, `job.atlas.region_means`) are there for it."
 )
 SCRIPT_OWN_LIBRARY = (
     "- The library in `{library}` was built and extended by agents doing this same task before "
@@ -53,20 +50,6 @@ SCRIPT_OPEN = (
     "- Nothing masks or preprocesses unless you ask, and each step is a call of its own: when "
     "one fails, change that step, not the pipeline."
 )
-SCRIPT_SEARCHES = (
-    "- The stack searches over the whole axis or many angles (`stackfit.search_depths`, "
-    "`search_angles`) place sections imaged like the atlas image, such as two-photon sections "
-    "against a two-photon template; on stained sections they did not set depths or angles "
-    "(December 2026 tests). One costs sections times positions times angles on the shared GPU, "
-    "half an hour or more. `stackfit.refine_stack` moves a placement that is already roughly "
-    "right, every section together: from agents' finished placements of five stained brains it "
-    "brought the median section nearer the curators' on four (481 to 244 um on one) in under a "
-    "minute and moved it away on one (319 to 374 um), so compare its pictures with the start's "
-    "before you write it. From the same rough starts, fitting the sections together rather than "
-    "one by one was nearer on three of the five (347 to 250 um on one) and level on two. An "
-    "atlas image painted from region values (`SearchSettings.image`) helped one of the five and "
-    "tilted another about 15 degrees."
-)
 SCRIPT_WAIT = (
     "- Run a long script in your shell's background mode and keep reading sections; an engine "
     "call over several sections prints a line as each one ends."
@@ -75,7 +58,7 @@ SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service the machine's "
     "agents share, up to {slots} fits on the GPU at once: one call over many sections costs "
     "less than many calls. Wrap torch work of your own in `with langslice.gpu_turn(device):`. "
-    "Elastix runs on the CPU and is quick; FireANTs, STalign, emlddmm and SPOmiAlign run on "
+    "Elastix runs on the CPU and is quick; FireANTs and SPOmiAlign run on "
     "torch and take many times longer without a GPU."
 )
 SCRIPT_FILES = (
@@ -88,10 +71,9 @@ BRAINS_ROLE = (
     'start_job(image_folder="<its folder>").'
 )
 OPENING_BRAIN = (
-    'Opening pictures of {name}: show_stack(brain="{name}", page=1) '
-    'through show_stack(brain="{name}", page={pages}).'
+    'Opening pictures of {name}: show_stack(brain="{name}", page=1) and the pages after it that '
+    "start_job names."
 )
-OPENING_BRAIN_PAGE = 'Opening pictures of {name}: show_stack(brain="{name}", page=1).'
 MCP_SERVED = (
     'Your MCP tools are {served}; pass brain="<name>" to every one but start_job. '
     "Every other tool named here is a method of a brain's job in your scripts "
@@ -115,26 +97,6 @@ SCRIPT_AGENT_FILES = (
     "shared by all your brains; each brain's folder holds its job files (its AGENTS.md "
     "describes them)."
 )
-AGENT_SCRIPT_PYTHON = (
-    "- Your `python` tool runs a script of yours against this job, and you are not limited to "
-    "LangSlice's tools: use whatever you judge best, from your own code to any published "
-    "method LangSlice's packages give you, beside the tools or in place of one. The reply has "
-    "the script's exit code, the end of what it printed and every picture it saved with "
-    "`job.pictures.show`."
-)
-AGENT_SCRIPTING = "\n".join(
-    (
-        SCRIPTS,
-        AGENT_SCRIPT_PYTHON,
-        SCRIPT_LIBRARY,
-        SCRIPT_WRITES,
-        SCRIPT_OPEN,
-        SCRIPT_SEARCHES,
-        SCRIPT_MACHINE,
-        SCRIPT_FILES,
-    )
-)
-USER_NOTES = "User notes:"
 REVIEW_OPEN = (
     "A person reviewed the registration of {name} in the LangSlice window and left "
     "{comments} on {sections}. `job.review_comments()` in a script shows each with the box it "
@@ -155,12 +117,12 @@ NOTES_KEY = "notes"
 
 def folder_slots(own: str | Path, brain: str | Path) -> dict[str, str]:
     """The path slots of the paragraph on scripts, in this system's separators: ``brain`` a
-    brain's job folder, ``library_doc`` its LIBRARY.md, ``engines_doc`` its ENGINES.md, and the
+    brain's job folder, ``brain_card`` its AGENTS.md, ``engines_doc`` its ENGINES.md, and the
     agent's own folder *own*'s ``scripts``, ``scratch`` and ``card`` (AGENTS.md)."""
     folder = Path(own)
     return {
         "brain": str(brain),
-        "library_doc": str(Path(brain) / "LIBRARY.md"),
+        "brain_card": str(Path(brain) / "AGENTS.md"),
         "engines_doc": str(Path(brain) / "ENGINES.md"),
         "scripts": str(folder / "scripts"),
         "scratch": str(folder / "scratch"),
@@ -182,7 +144,6 @@ def scripting(*, several: bool, library: bool = False) -> str:
             SCRIPT_WRITES,
             SCRIPT_PICTURES,
             SCRIPT_OPEN,
-            SCRIPT_SEARCHES,
             SCRIPT_WAIT,
             SCRIPT_MACHINE,
             SCRIPT_AGENT_FILES if several else SCRIPT_FILES,
@@ -213,29 +174,10 @@ def status_and_notes(state: Stack) -> str:
     Returns
     -------
     str
-        What the ADK agent's first message ends with, and every other
-        door's statement.
+        What every door's statement ends with.
     """
     recent = [f"- {note}" for note in state.notes[-RECENT_NOTES:]]
     return STATUS_TABLE.format(table=status_text(state), notes="\n".join(recent) or NO_RUN_NOTES)
-
-
-def user_notes_lines(notes: str) -> list[str]:
-    """Return the user's notes as statement lines.
-
-    Parameters
-    ----------
-    notes
-        The user's notes for the job.
-
-    Returns
-    -------
-    list of str
-        A blank line, the heading and the notes; none when they are empty.
-    """
-    if not notes.strip():
-        return []
-    return ["", USER_NOTES, notes]
 
 
 def read_notes(layout: JobLayout) -> str:
@@ -258,10 +200,10 @@ def read_notes(layout: JobLayout) -> str:
     return str(record.get(NOTES_KEY) or "")
 
 
-def opening_line(name: str, pages: int) -> str:
-    """Return the launch prompt's line on brain *name*'s opening: its ``show_stack`` pages."""
-    template = OPENING_BRAIN_PAGE if pages == 1 else OPENING_BRAIN
-    return template.format(name=name, pages=pages)
+def opening_line(name: str) -> str:
+    """Return the launch prompt's line on brain *name*'s opening: its ``show_stack`` pages, which
+    ``start_job``'s reply counts."""
+    return OPENING_BRAIN.format(name=name)
 
 
 def review_lines(name: str, layout: JobLayout, state: Stack) -> list[str]:

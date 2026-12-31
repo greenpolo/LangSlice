@@ -3,7 +3,7 @@
 Writes, damage marks and a refused write are called on three sections in
 drawn orders, with few distinct values so that states come back and writes
 to one section interleave with writes to the others. A model that is a plain
-dictionary of what each section holds says what ``state.json`` must hold
+dictionary of what each section holds says what the state files must hold
 after every call. Proof level: model checking
 on drawn orders; the orders that matter are fixed as examples.
 """
@@ -18,9 +18,9 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import langslice
-from langslice.core.refusal import RefusalCode
+from tests.placing import adjusted
 from tests.refusals import refused
-from tests.slab_job import POSITIONS, counted_saves, slab_job
+from tests.slab_job import POSITIONS, counted_saves, slab_job, state_json
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -69,7 +69,7 @@ def read(job: Any, name: str) -> Any:
 
 
 def held_on_disk(job: Any) -> dict[str, tuple[float, float | None, bool]]:
-    rows = {row["id"]: row for row in read(job, "state.json")["slices"]}
+    rows = {row["id"]: row for row in state_json(job.folder)["slices"]}
     return {
         name: (
             rows[name]["position_mm"],
@@ -96,7 +96,7 @@ def derived(job: Any) -> str:
 
 
 def all_states(job: Any) -> str:
-    state = read(job, "state.json")
+    state = state_json(job.folder)
     return json.dumps(
         {"sections": state["slices"], "angles": state["cutting_angles_deg"]}, sort_keys=True
     )
@@ -108,7 +108,7 @@ def all_states(job: Any) -> str:
 def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
     walk: list[tuple[str, str, int]],
 ) -> None:
-    """Invariants: after every call ``state.json`` holds what the model says
+    """Invariants: after every call the state files hold what the model says
     (each section's position, in-plane turn and damage); a write that changes a
     section saves the state once, and a refused one changes nothing, saves
     nothing and is told its code (so does a damage mark that changes nothing);
@@ -127,8 +127,8 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
                     assert job.write([job.section(name).placed_at(PLACES[name][which])]).ok
                 elif kind == "turn":
                     model.rotation[name] = TURNS[which]
-                    moved = job.section(name).adjusted(
-                        rotate_deg=TURNS[which], initial_transform="identity"
+                    moved = adjusted(
+                        job.section(name), rotate_deg=TURNS[which], initial_transform="identity"
                     )
                     assert job.write([moved]).ok
                 elif kind == "damage":
@@ -140,7 +140,7 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
                     assert marked["status"] == OK, marked
                 else:
                     accepted = False
-                    with refused(RefusalCode.BAD_ARGUMENT):
+                    with refused():
                         job.write(
                             [job.section(name).placed_at(PLACES[name][0])],
                             angles=(float("nan"), 0.0),

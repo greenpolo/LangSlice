@@ -14,8 +14,8 @@ told.
 
 ## Install
 
-LangSlice must be installed first (the conda environment of
-`environment.yml`). Antigravity must then find `langslice` on the PATH it reads from the login shell (`$SHELL -ilc`;
+LangSlice must be installed first (the conda environment named
+`langslice`, [install guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)). Antigravity must then find `langslice` on the PATH it reads from the login shell (`$SHELL -ilc`;
 on Windows, the user and system environment variables): the plugin's MCP
 server runs `langslice mcp`, the skills run `langslice job`, and
 the plugin's hook runs `langslice`. The `setup` skill (below) puts them
@@ -77,7 +77,7 @@ The agent is `mainAgent` and `subagent`: the main session starts one with
 folder, with the launch prompt as its message:
 
 ```bash
-cd /data/brains/M04/langslice     # the job folder (made by `langslice job ... init`)
+cd /data/brains/M04/langslice     # the job folder (made by `langslice project ... prepare`)
 agy -p "$(langslice job . launch | jq -r .result.prompt)" \
   --agent register --output-format stream-json \
   > run.jsonl

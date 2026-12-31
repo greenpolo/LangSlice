@@ -14,7 +14,7 @@ from langslice.core.geometry.registration import RegistrationResult, after_initi
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
 from langslice.core.geometry.unfolding import folds
 from langslice.core.geometry.unfolding import unfold as unfold_points
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.given_images import fixed_image_from, moving_image_from
 
 if TYPE_CHECKING:
@@ -32,7 +32,7 @@ class FixedSpace:
     space through the initial transform (the section's linear placement, or with its
     deformation: ``initial_transform="current"``), each a float32 ``(H, W)`` array by name;
     ``labels`` holds the atlas's label image resampled the same way (int64 region ids).
-    ``mask(m)`` resamples any ``SectionMask`` or ``AtlasMask`` into the space, and
+    ``mask(m)`` resamples a section mask into the space, ``atlas_mask(m)`` a native-plane one, and
     ``job.atlas.regions(names).mask(space.labels)`` gives regions by name. The space is the
     reference image ``reference``: ``spacing_mm`` and ``origin_mm`` in the section's
     millimetres; ``section.transform_points(xy, src=space.reference, dst=...)`` takes its
@@ -77,19 +77,20 @@ class FixedSpace:
         return (float(origin[0]), float(origin[1]))
 
     def mask(self, mask: Any) -> np.ndarray:
-        """*mask* resampled into the space, bool ``(H, W)``: a ``SectionMask`` of the section
-        (pieces, regions, a polygon, a mask of your own), a fixed image grid array, or an
-        ``AtlasMask`` (``AtlasMask.damage(section)``,
-        ``AtlasMask.from_regions(job.atlas.regions([...]))``), the atlas one through the initial
-        transform as ``moving`` is."""
-        from langslice.job.masks import AtlasMask, as_section_mask
+        """*mask* (a section mask on the fixed image grid: a piece, regions, a mask of your own)
+        resampled into the space, bool ``(H, W)``."""
+        from langslice.job.masks import mask_on
 
-        if isinstance(mask, AtlasMask):
-            native = np.asarray(mask.on(self.section), dtype=np.float32)
-            plane = _resliced(self.section, self.plane, "annotation").with_array(native)
-            on_space = resampled(plane, self.initial_transform, self.reference, order=0)
-            return np.asarray(on_space).astype(bool)
-        return np.asarray(as_section_mask(mask, self.section).on(self.reference)) >= 0.5
+        return mask_on(mask, self.section, self.reference) >= 0.5
+
+    def atlas_mask(self, mask: Any) -> np.ndarray:
+        """*mask* (a bool array on the section's own native atlas plane: ``damage_mask(section)``,
+        ``section.plane.mask(job.atlas.regions([...]))``) resampled into the space through the
+        initial transform as ``moving`` is, bool ``(H, W)``."""
+        native = np.asarray(mask, dtype=np.float32)
+        plane = _resliced(self.section, self.plane, "annotation").with_array(native)
+        on_space = resampled(plane, self.initial_transform, self.reference, order=0)
+        return np.asarray(on_space).astype(bool)
 
     def transformed_points(self, affine: Any = None, displacement_field: Any = None) -> np.ndarray:
         """Where every pixel of the space samples the moving image, ``(H, W, 2)`` pixels
@@ -106,7 +107,6 @@ class FixedSpace:
                 matrix = matrix[:2]
             if matrix.shape != (2, 3) or not np.all(np.isfinite(matrix)):
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     f"affine is a finite 2x3 matrix in pixels of the space; got {matrix.shape}",
                 )
             points = points @ matrix[:, :2].T + matrix[:, 2]
@@ -114,7 +114,6 @@ class FixedSpace:
             field = np.asarray(displacement_field, dtype=np.float64)
             if field.shape != (height, width, 2) or not np.all(np.isfinite(field)):
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     f"displacement_field is finite ({height}, {width}, 2), (dx, dy) in pixels "
                     f"of the space; got {field.shape}",
                 )
@@ -143,11 +142,11 @@ class FixedSpace:
         5% of the median; without it a folding field is kept as it is. *taper* weighs the
         registration against the initial transform as ``register(taper=)`` does. *method*, *note*
         and *settings* (JSON values: what your registration ran with) are kept in the record.
-        ``BAD_ARGUMENT`` for neither argument or arrays of another shape; ``STALE_INPUT`` at write
+        Refused for neither argument or arrays of another shape; refused at write
         when the section changed since the space was made.
         """
         if affine is None and displacement_field is None:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "give affine, displacement_field or both")
+            raise RefusedError("give affine, displacement_field or both")
         points = self.transformed_points(affine, displacement_field)
         unfolded_sigma = None
         if unfold and displacement_field is not None and folds(points):
@@ -207,25 +206,21 @@ def _reference(section: Section, size: int | None, square: bool, box: Any = None
     else:
         corners = np.asarray(box, dtype=np.float64)
         if corners.shape != (4,) or not np.all(np.isfinite(corners)):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, "box is (x0, y0, x1, y1) in fixed image pixels"
-            )
+            raise RefusedError("box is (x0, y0, x1, y1) in fixed image pixels")
         x0, y0, x1, y1 = (float(v) for v in corners)
         if x1 - x0 < 2 or y1 - y0 < 2:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"box is at least 2 pixels each way; got {tuple(box)}"
-            )
+            raise RefusedError(f"box is at least 2 pixels each way; got {tuple(box)}")
     across, down = x1 - x0, y1 - y0
     centre = np.array([(x0 + x1 - 1.0) * step / 2.0, (y0 + y1 - 1.0) * step / 2.0])
     if size is None:
         if square:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "square needs a size")
+            raise RefusedError("square needs a size")
         spacing = step
         columns, rows = max(1, round(across)), max(1, round(down))
     else:
         count = int(size)
         if count < 8:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, f"size is 8 pixels or more; got {size}")
+            raise RefusedError(f"size is 8 pixels or more; got {size}")
         spacing = step * max(across, down) / count
         columns = count if square else max(1, round(across * step / spacing))
         rows = count if square else max(1, round(down * step / spacing))
@@ -262,7 +257,6 @@ def _keyed(given: Any, side: str) -> dict[str, Any]:
     held = list(given)
     if not all(isinstance(name, str) for name in held):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"{side} is a list of image names, or {{key: image}} for images of your own",
         )
     return {name: name for name in held}
@@ -283,7 +277,6 @@ def make_fixed_space(
 
     if initial_transform not in (None, "linear", "current"):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "initial_transform is None (the linear placement) or 'current' (with the deformation)",
         )
     current = initial_transform == "current"

@@ -8,22 +8,18 @@ work:") and the facts of this run that no tool call shows sooner. One builder
 facts go in the opening sentence; several share what they have in common and each brain's
 own facts follow. Each tool is described once, by its own description
 (:mod:`~langslice.verbs.descriptions.render`): the statement neither lists
-nor describes the tools. ``position.playbook`` adds a step-by-step
-positioning method for models that do not find one on their own. It names
-no atlas region and no absolute position, only kinds of structure as
-examples: the same text runs against every BrainGlobe atlas, species and
-plane.
+nor describes the tools. It names no atlas region and no absolute position,
+only kinds of structure as examples: the same text runs against every
+BrainGlobe atlas, species and plane.
 
 :data:`STATEMENT` is the whole statement with its slots, its run facts from
 :mod:`~langslice.verbs.descriptions.run_facts`. Every door says the same
 statement and adds only what it must say differently
-(:mod:`~langslice.verbs.descriptions.door_text`): the ADK agent the user's
-notes, with the opening pictures and the status table as parts of their own;
-the launch prompt (``langslice job FOLDER launch``, ``langslice project
-FOLDER launch``) each brain's ``show_stack`` pages, notes and status.
+(:mod:`~langslice.verbs.descriptions.door_text`): the launch prompt
+(``langslice job FOLDER launch``, ``langslice project FOLDER launch``) each brain's
+``show_stack`` pages, notes and status.
 
-The ADK agent's system prompt is :data:`SYSTEM_PROMPT`, the same for every
-job. The user's own words are never changed.
+The user's own words are never changed.
 """
 
 from __future__ import annotations
@@ -47,20 +43,12 @@ from langslice.verbs.descriptions.run_facts import (
     section_channels,
 )
 
-SYSTEM_PROMPT = (
-    "You are an expert neuroanatomist registering one brain with LangSlice: "
-    "a stack of histology sections from one brain, placed in a BrainGlobe "
-    "atlas. The first message gives the job: what to do, the tools, and the "
-    "facts about this stack and atlas. Work the job with the tools and "
-    "finish with `submit`."
-)
-
 STATEMENT = """\
 {opening}
 
 {goal}
 
-Your job{each}: {job}.{task_notes}
+Your job{each}: {job}.
 
 How to work:
 {method}
@@ -99,13 +87,6 @@ JOB_TRANSFORM_AND_ORIENTATION = (
 )
 JOB_SOME_DEFORMATIONS = "warp a section onto the atlas where that improves on its linear alignment"
 JOB_REVIEW = "review the stack"
-
-TASK_NOTE_TITLES: dict[str, str] = {
-    "position": "Positioning",
-    "transform": "In-plane alignment",
-    "nonlinear": "Nonlinear deformation",
-}
-TASK_NOTES = "{title} notes from the user:"
 
 ENOUGH = (
     "- Stop refining a section once its visible structures lie on their atlas regions: a change "
@@ -166,7 +147,7 @@ DAMAGE = (
     "atlas onto what is left and pulls the surviving tissue into the gap. `mark_damage` the "
     "lost regions before the first fit, since marking later does not undo a pulled fit; every "
     "fit made after marking leaves them out, and a fit of your own takes "
-    "`AtlasMask.damage(section)`. "
+    "`langslice.damage_mask(section)`. "
     "Generally a coarse mark (a whole region on one side) does as well as the lost "
     "subregions, small losses (a frayed edge, a nick) move no fit, and marking a region that "
     "is mostly there makes the fit worse. A moved but intact piece, a tear or a hole is not a "
@@ -181,33 +162,13 @@ LANDMARKS = (
 PIECES = (
     "- A piece of tissue that came off whole (a cut-off cerebellum, a drifted hippocampus) can "
     "be fitted on its own against its own regions and joined back with "
-    "`section.pieces_deformation` (LIBRARY.md ends with the example)."
+    "`section.pieces_deformation` (the job folder's AGENTS.md ends with the example)."
 )
 NARRATE = (
     "- Before each step, write one plain sentence on what you are about to do, to which "
     "sections and why, without tool names: a scientist who does not know the tools follows "
     "the run by these sentences."
 )
-
-
-def playbook() -> list[str]:
-    """The step-by-step positioning method."""
-    return [
-        "- Start from the opening stack and identify anatomical progression, "
-        "possible interleaved series, missing sections and uncertain "
-        "orientations. Form initial position hypotheses from the anatomy.",
-        "- Use `look` in mode positioning to compare sections "
-        "with candidate atlas positions and their neighbours. "
-        "Use section or atlas views and `zoom` when you need more detail.",
-        "- Write supported placements (`section.placed_at` through `job.write`), in groups that "
-        "you can assess together. Revisit uncertain sections as their neighbours "
-        "become clearer; the nominal interval informs the search but does not "
-        "replace anatomical evidence.",
-        "- Review the whole stack in positioning mode after "
-        "changes. Check both sides of an apparent gap before reporting an "
-        "interval break. Complete the enabled alignment and deformation tasks "
-        "before submitting.",
-    ]
 
 
 @dataclass(frozen=True)
@@ -313,7 +274,6 @@ def statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
             goal=GOAL,
             each=FOR_EACH_BRAIN if several else "",
             job="; ".join(_job(first.spec)) or JOB_REVIEW,
-            task_notes=_block(task_notes(first.spec)),
             method="\n".join(_method(first.spec)),
             of_every=OF_EVERY_BRAIN if several else "",
             facts="\n".join(shared_facts),
@@ -385,8 +345,6 @@ def _method(spec: JobSpec) -> list[str]:
         method.append(ANGLES_BY_EYE)
     if spec.has("transform"):
         method.append(TURNED)
-    if spec.has("position") and spec.position.playbook:
-        method += playbook()
     method += [DAMAGE, LANDMARKS]
     if spec.has("nonlinear"):
         method.append(PIECES)
@@ -397,33 +355,3 @@ def _method(spec: JobSpec) -> list[str]:
 def _block(lines: Sequence[str]) -> str:
     """Return ``lines`` each after a line break: a block that follows text."""
     return "".join(f"\n{line}" for line in lines)
-
-
-def task_notes(spec: JobSpec) -> list[str]:
-    """Return the user's notes for each task that is on, under its name.
-
-    Parameters
-    ----------
-    spec
-        The job's settings, which hold each task's ``notes``.
-
-    Returns
-    -------
-    list of str
-        Per task with a note, a blank line, its heading and one ``- `` line
-        per non-empty line of the note, verbatim.
-    """
-    notes = {
-        "position": spec.position.notes,
-        "transform": spec.transform.notes,
-        "nonlinear": spec.nonlinear.notes,
-    }
-    lines: list[str] = []
-    for task, title in TASK_NOTE_TITLES.items():
-        if not spec.has(task):
-            continue
-        body = [line.strip() for line in notes[task].splitlines() if line.strip()]
-        if body:
-            lines += ["", TASK_NOTES.format(title=title)]
-            lines += [f"- {line}" for line in body]
-    return lines

@@ -20,15 +20,12 @@ from langslice.core.maps.imported import (
 )
 from langslice.core.maps.section_maps import SWAP
 from langslice.job.exports.quint import (
-    anchoring_from_pixel_map,
     from_target_grid,
     quicknii_points_to_atlas_um,
     quicknii_target,
-    to_target_grid,
 )
 from langslice.job.imports.matching import match_sections
 from langslice.job.imports.readers import (
-    DEEPSLICE_DEFAULT_TARGET,
     RegistrationEntry,
     RegistrationFile,
     read_registration,
@@ -95,21 +92,6 @@ class ImportedPlacement:
             "note": f"imported from {self.source_filename}",
         }
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "section_id": self.section_id,
-            "source_filename": self.source_filename,
-            "match": self.match,
-            "nr": self.nr,
-            **self.placement.to_dict(),
-            "pixel_size_um": self.pixel_size_um,
-            "pixel_size_source": self.pixel_size_source,
-            "pixel_to_atlas_um": self.pixel_to_atlas_um.tolist(),
-            "markers": self.markers,
-            "markers_raw": self.markers_raw,
-            "problems": list(self.problems),
-        }
-
 
 @dataclass(frozen=True)
 class ImportResult:
@@ -128,21 +110,6 @@ class ImportResult:
     pixel_size_um: float | None
     pixel_size_source: str
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "path": self.source.path,
-            "format": self.source.format,
-            "target": self.source.target,
-            "aligner": self.source.aligner,
-            "notes": list(self.source.notes),
-            "placements": [placement.to_dict() for placement in self.placements],
-            "unmatched": list(self.unmatched),
-            "missing": list(self.missing),
-            "refused": dict(self.refused),
-            "pixel_size_um": self.pixel_size_um,
-            "pixel_size_source": self.pixel_size_source,
-        }
-
 
 def _fraction_map_from_anchoring(
     anchoring: Sequence[float],
@@ -152,15 +119,6 @@ def _fraction_map_from_anchoring(
     o, u, v = (np.asarray(anchoring[i : i + 3], dtype=np.float64) for i in (0, 3, 6))
     corner, right, down = quicknii_points_to_atlas_um(np.stack([o, o + u, o + v]), atlas)
     return np.column_stack([down - corner, right - corner, corner])
-
-
-def _fraction_map_from_pixels(
-    pixel_to_atlas_um: np.ndarray,
-    size: tuple[int, int],
-) -> np.ndarray:
-    width, height = float(size[0]), float(size[1])
-    to_pixels = np.array([[height, 0.0, -0.5], [0.0, width, -0.5], [0.0, 0.0, 1.0]])
-    return np.asarray(pixel_to_atlas_um, dtype=np.float64) @ to_pixels
 
 
 def pixel_map_on(fraction_map: np.ndarray, size: tuple[int, int]) -> np.ndarray:
@@ -173,40 +131,18 @@ def pixel_map_on(fraction_map: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 
 
 def _entry_fraction_map(
-    source: RegistrationFile, entry: RegistrationEntry, atlas: dict[str, Any], target: str | None
+    entry: RegistrationEntry, atlas: dict[str, Any], target: str | None
 ) -> np.ndarray:
     """The entry as a fraction map in the job atlas's micrometres; ``ValueError`` if unreadable."""
     job_target = quicknii_target(str(atlas["name"]))
-    if entry.pixel_to_atlas_um is not None:
-        if entry.size is None:
-            raise ValueError("registration.json gives no image size")
-        held = source.atlas or {}
-        if held.get("name") == atlas["name"]:
-            return _fraction_map_from_pixels(entry.pixel_to_atlas_um, entry.size)
-        if not all(key in held for key in ("name", "orientation", "shape", "resolution_um")):
-            raise ValueError("registration.json does not describe its atlas")
-        held_target = quicknii_target(str(held["name"]))
-        if held_target != job_target:
-            raise ValueError(
-                f"registered to {held['name']}, which has no common QuickNII "
-                f"target with the job's atlas {atlas['name']}"
-            )
-        vector = to_target_grid(
-            anchoring_from_pixel_map(entry.pixel_to_atlas_um, entry.size[0], entry.size[1], held),
-            str(held["name"]),
-            held["resolution_um"],
+    if entry.anchoring is None:
+        raise ValueError(entry.problem or "no anchoring")
+    if target is not None and target != job_target:
+        raise ValueError(
+            f"registered to the target {target}; the job's atlas "
+            f"{atlas['name']} is exported to {job_target}"
         )
-        anchoring: Sequence[float] = vector.to_list()
-    else:
-        if entry.anchoring is None:
-            raise ValueError(entry.problem or "no anchoring")
-        if target is not None and target != job_target:
-            raise ValueError(
-                f"registered to the target {target}; the job's atlas "
-                f"{atlas['name']} is exported to {job_target}"
-            )
-        anchoring = entry.anchoring
-    on_grid = from_target_grid(anchoring, str(atlas["name"]), atlas["resolution_um"])
+    on_grid = from_target_grid(entry.anchoring, str(atlas["name"]), atlas["resolution_um"])
     return _fraction_map_from_anchoring(on_grid, atlas)
 
 
@@ -219,13 +155,6 @@ def _scaled_markers(
     sx = file_size[0] / float(entry.size[0])
     sy = file_size[1] / float(entry.size[1])
     return [[m[0] * sx, m[1] * sy, m[2] * sx, m[3] * sy] for m in entry.markers]
-
-
-def _file_target(source: RegistrationFile) -> str | None:
-    """The QuickNII target *source* was registered to (a DeepSlice CSV names none: DeepSlice's)."""
-    if source.target:
-        return source.target
-    return DEEPSLICE_DEFAULT_TARGET if source.format == "deepslice-csv" else None
 
 
 @dataclass(frozen=True)
@@ -297,7 +226,7 @@ def import_placements(
     atlas_object = workspace.atlas
     atlas = atlas_facts(atlas_object)
     plane = workspace.settings.plane
-    file_target = _file_target(held)
+    file_target = held.target or None
 
     refused: dict[str, str] = {}
     prepared: list[_Prepared] = []
@@ -305,7 +234,7 @@ def import_placements(
         entry = held.entries[index]
         problems: list[str] = []
         try:
-            fractions = _entry_fraction_map(held, entry, atlas, file_target)
+            fractions = _entry_fraction_map(entry, atlas, file_target)
             sizes = render_sizes(workspace, section_id)
         except (OSError, ValueError) as exc:
             refused[section_id] = str(exc)
@@ -427,13 +356,11 @@ class RegistrationInputs:
     :data:`~langslice.core.maps.imported.ANGLE_EPSILON_DEG`; else per section), ``orientation``,
     ``transforms`` and, when neither the caller nor the files give a pixel size,
     ``pixel_size_um``. ``report`` is what the caller is told (the file, the sections placed and
-    how each matched, what did not match, the refused sections, ``warnings``); ``result`` the
-    full :class:`ImportResult`.
+    how each matched, what did not match, the refused sections, ``warnings``).
     """
 
     inputs: dict[str, Any]
     report: dict[str, Any]
-    result: ImportResult
 
 
 def _plural(count: int, one: str, many: str) -> str:
@@ -455,7 +382,9 @@ def registration_inputs(
 
     held = source if isinstance(source, RegistrationFile) else read_registration(source)
     result = import_placements(held, workspace)
-    host_size = bool(workspace.settings.supplied_pixel_size)
+    host_size = workspace.settings.stack_pixel_size_um is not None or bool(
+        workspace.settings.file_pixel_sizes_um
+    )
     pixel_size: float | None = None
     overridden: list[str] = []
     if (
@@ -468,7 +397,6 @@ def registration_inputs(
         if overridden:
             fixed = replace(
                 workspace.settings,
-                supplied_pixel_size=pixel_size,
                 stack_pixel_size_um=pixel_size,
                 file_pixel_sizes_um={},
             )
@@ -511,7 +439,7 @@ def registration_inputs(
     if pixel_size is not None:
         inputs["pixel_size_um"] = pixel_size
 
-    warnings: list[str] = list(held.notes)
+    warnings: list[str] = []
     if result.unmatched:
         warnings.append(
             f"{_plural(len(result.unmatched), 'entry', 'entries')} in the file match no "
@@ -539,7 +467,7 @@ def registration_inputs(
     report = {
         "path": held.path,
         "format": held.format,
-        "target": _file_target(held),
+        "target": held.target or None,
         "aligner": held.aligner,
         "sections": [
             {
@@ -562,4 +490,4 @@ def registration_inputs(
         "markers_imported": False,
         "warnings": warnings,
     }
-    return RegistrationInputs(inputs=inputs, report=report, result=result)
+    return RegistrationInputs(inputs=inputs, report=report)

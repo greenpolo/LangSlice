@@ -18,7 +18,6 @@ from typing import Any
 import pytest
 
 import langslice
-from langslice.job.masks import AtlasMask
 from tests.registration_calls import fireants
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 
@@ -49,20 +48,6 @@ def pictures_saved(job: Any, reply: dict[str, Any]) -> None:
         assert job.pictures.saved(shown["id"]).path.is_file()
 
 
-def image_made(job: Any, reply: dict[str, Any]) -> None:
-    assert "inv" in reply["section_images"]
-    assert all("inv" in job.section(name).image_names for name in SECTIONS)
-
-
-def image_made_for_one(job: Any, reply: dict[str, Any]) -> None:
-    assert "soft" in job.section(FIRST).image_names
-    assert "soft" not in job.section(SECTIONS[1]).image_names
-
-
-def image_deleted(job: Any, reply: dict[str, Any]) -> None:
-    assert all("soft" not in job.section(name).image_names for name in SECTIONS)
-
-
 def damage_is(regions: tuple[str, ...]) -> Effect:
     def check(job: Any, reply: dict[str, Any]) -> None:
         assert tuple(job.section(FIRST).damaged_regions) == regions
@@ -74,7 +59,7 @@ def damage_is(regions: tuple[str, ...]) -> Effect:
 
 def landmarks_are(*ids: str) -> Effect:
     def check(job: Any, reply: dict[str, Any]) -> None:
-        assert reply["counts"]["total"] == len(ids)
+        assert [pair["id"] for pair in reply["landmarks"]] == list(ids)
         assert row(job, FIRST)["landmarks"]["total"] == len(ids)
 
     return check
@@ -82,7 +67,7 @@ def landmarks_are(*ids: str) -> Effect:
 
 def triangulated(job: Any, reply: dict[str, Any]) -> None:
     assert row(job, FIRST)["deformation"]["method"] == "landmark_triangulation"
-    assert row(job, FIRST)["landmarks"]["warp"] == "matches the pairs"
+    assert row(job, FIRST)["landmarks"] == {"total": 3, "stale": 0}
 
 
 def pairs(picture: int) -> list[dict[str, Any]]:
@@ -116,13 +101,6 @@ def looking() -> list[Call]:
         ("look", {"mode": "overlay", "sections": [FIRST]}, pictures_saved),
         ("zoom", {"box": [30.0, 30.0, 110.0, 90.0]}, pictures_saved),
         ("zoom", {"region": "root"}, pictures_saved),
-        ("make_image", {"name": "inv", "invert": True, "clahe_clip": 2.0}, image_made),
-        (
-            "make_image",
-            {"name": "soft", "gamma": 0.5, "sections": [FIRST], "view": False},
-            image_made_for_one,
-        ),
-        ("make_image", {"name": "soft", "delete": True}, image_deleted),
         (
             "mark_damage",
             {"section": FIRST, "regions": ["root"], "note": "tear"},
@@ -144,10 +122,6 @@ def overlay_without_warp(job: Any, reply: dict[str, Any]) -> None:
     assert job.pictures.saved(reply["pictures"][0]["id"]).path.is_file()
 
 
-def overlay_of_registration(job: Any, reply: dict[str, Any]) -> None:
-    assert reply["pictures"] and job.pictures.saved(reply["pictures"][0]["id"]).path.is_file()
-
-
 def no_comments(job: Any, reply: dict[str, Any]) -> None:
     assert reply["comments"] == [] and reply["open"] == 0
 
@@ -158,11 +132,6 @@ def after_fits() -> list[Call]:
             "look",
             {"mode": "overlay", "sections": [FIRST], "warp": "none"},
             overlay_without_warp,
-        ),
-        (
-            "look",
-            {"mode": "overlay", "sections": [FIRST], "registrations": {FIRST: 1}},
-            overlay_of_registration,
         ),
         ("review_comments", {}, no_comments),
         ("export_maps", {"sections": [FIRST]}, files_written),
@@ -184,7 +153,6 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
     with langslice.create_job(
         images,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         tasks=["position", "transform", "nonlinear"],
     ) as job:
         placed = job.write(
@@ -197,8 +165,10 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
         run(job, looking(), called)
         fit_affine(job, SECTIONS)
         assert all(job.section(name).affine is not None for name in SECTIONS)
-        fit_affine(job, [FIRST], fixed="inv")
-        fit_affine(job, [FIRST], moving_mask=AtlasMask.from_regions(job.atlas.regions(["root"])))
+        own = job.section(FIRST).image()
+        fit_affine(job, [FIRST], fixed=own.with_array(255.0 - own.array))
+        root = job.section(FIRST).plane.mask(job.atlas.regions(["root"]))
+        fit_affine(job, [FIRST], moving_mask=root)
         warped = job.write(fireants([job.section(name) for name in SECTIONS]))
         assert warped.ok, warped
         assert all(job.section(name).deformation is not None for name in SECTIONS)
@@ -212,8 +182,8 @@ def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
             ("landmark_triangulation", {"section": FIRST}, triangulated),
             (
                 "set_landmarks",
-                {"section": FIRST, "delete": ["L1"], "view": False},
-                landmarks_are("L2", "L3"),
+                {"section": FIRST, "pairs": pairs(picture)[1:], "view": False},
+                landmarks_are("L1", "L2"),
             ),
         ]
         run(job, landmarks, called)

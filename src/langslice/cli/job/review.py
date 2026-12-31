@@ -11,8 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from langslice.cli.job.envelope import Envelope
-from langslice.cli.job.parsers import JobParser
+from langslice.cli.job.envelope import Envelope, JobParser
 from langslice.core.refusal import RefusedError
 from langslice.job.changing.put_back import put_back as put_sections_back
 from langslice.job.looking.compare import blind_pairs, save_snapshot
@@ -84,4 +83,4 @@ def run(opened: Opened, name: str, rest: list[str]) -> Envelope:
         return COMMANDS[name](opened, rest)
     except RefusedError as refusal:
         facts = {k: v for k, v in refusal.facts.items() if k != "message"}
-        return Envelope.failure(refusal.code, refusal.message, result=facts or None)
+        return Envelope.failure(refusal.message, result=facts or None)

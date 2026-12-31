@@ -67,7 +67,6 @@ def test_opening_a_job_folder_deletes_nothing_in_it() -> None:
             assert again.section(SECTION).deformation is not None
         with langslice.create_job(
             folder.parent,
-            preprocess="none",
             positions=POSITIONS,
             tasks=["transform", "nonlinear"],
             pixel_size_um=PIXEL_SIZE_UM,

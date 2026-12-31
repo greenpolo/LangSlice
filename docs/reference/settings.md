@@ -7,38 +7,26 @@ change, and which tools it gets. They are saved in the job folder's
 
 You usually do not type these settings. Tell your agent what you know ("the
 sections are 40 µm thick, one in every six was kept, don't touch the
-positions"), and it sets them when it creates the job with
-`langslice job FOLDER init`. Each setting has one name, and every place it
-can be given spells it from that name:
+positions"), and it sets them in the project (`langslice project FOLDER set`,
+or the LangSlice window), from which each brain's job is made. Each setting has
+one name, and every place it can be given spells it from that name:
 
 - **`job.json`**: the name, under `spec` (`position.thickness_um` is
   `spec.position.thickness_um`).
-- **Flag**: the option of `langslice job FOLDER init` and of
-  `langslice linear run` (`langslice job FOLDER schema init` lists init's with
-  their help). `linear run` also takes
-  `--model`, `--reasoning` and `--no-debrief`, which `init` does not. It is the name with `.` and `_` written `-`
-  (`--position-thickness-um`); a key of `inputs` drops the `inputs.`
-  (`--positions`); a setting that is on unless turned off takes `--no-` and
-  its name (`--no-debrief`). The cutting angles are the one exception:
-  `--pitch` and `--yaw`, or `--section-angles`.
 - **Library**: the keyword of `langslice.create_job`: the name, with a task
   section's keys given in that section's mapping
   (`position={"thickness_um": 40}`).
 
 Every setting is defined once, as a field of `JobSpec`
 (`job/settings/spec.py`): its type, default, checks and one-line
-description. The flags, their help, `langslice job FOLDER schema init`, the
-library's keywords and the LangSlice window's form are all read from those
-fields, so a setting has the same default on every door: the commands, MCP,
-the agent CLI's `init` and the library. Every door makes a new job's spec
-with `JobSpec.make`, which also picks the default tasks and reads the
-supplied inputs (a transform as six numbers or a dictionary, the cutting
-angles in either form).
+description, so a setting has the same default on every door: projects, MCP
+and the library. Every door makes a new job's spec with `JobSpec.make`, which
+also picks the default tasks and reads the supplied inputs (a transform as six
+numbers or a dictionary, the cutting angles in either form).
 
-A job already in the folder is continued with its saved settings. `init` with
-other settings is refused with `STALE_INPUT`, and other supplied
-`inputs` with `STALE_INPUT`; `--no-resume` starts the job over
-and discards its work.
+A job already in the folder is continued with its saved settings; other
+supplied `inputs` are refused, and `resume=False` starts
+the job over and discards its work.
 
 ## Summary
 
@@ -48,12 +36,10 @@ and discards its work.
 | [`plane`](#plane) | `coronal` | Cutting plane |
 | [`tasks`](#tasks) | all three, minus what `inputs` settles | What the agent does |
 | [`inputs`](#inputs) | none | What is already known per section |
-| [`position.*`](#position-settings) | | Section thickness, interval and start, guidance, notes |
-| [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, notes |
-| [`nonlinear.*`](#nonlinear-settings) | | Notes |
+| [`position.*`](#position-settings) | | Section thickness, interval and start |
+| [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles |
 | [`facts`](#facts) | none | Free-text facts for the agent |
-| [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
-| [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
+| [`image_resolution`, `force_view`](#pictures) | `auto`, off | The pictures the agent is shown |
 | [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
 | [`notes`](#notes) | none | Saved in `job.json` beside the spec |
 
@@ -61,7 +47,7 @@ and discards its work.
 
 ### `atlas`
 
-Default `allen_mouse_25um`. Flag `--atlas`; library `atlas=`.
+Default `allen_mouse_25um`. Library `atlas=`.
 
 The name of a [BrainGlobe atlas](https://brainglobe.info/documentation/brainglobe-atlasapi/usage/atlas-details.html).
 It downloads on first use. Coronal sections of the Allen mouse atlas are the
@@ -72,8 +58,7 @@ front, with a Nissl template.
 
 ### `plane`
 
-Default `coronal`. Flag `--plane coronal|sagittal|horizontal`; library
-`plane=`.
+Default `coronal` (or `sagittal`, `horizontal`). Library `plane=`.
 
 The plane the sections were cut in. Positions are read along the axis normal
 to it: anterior-posterior for coronal, medial-lateral for sagittal,
@@ -85,13 +70,12 @@ coronal.
 ### `tasks`
 
 Default: every task is on unless the job's [`inputs`](#inputs) already
-supply its answer for every section. Flag `--tasks position,transform,nonlinear`;
-library `tasks=`.
+supply its answer for every section. Library `tasks=`.
 
 | Task | The agent writes | How |
 |---|---|---|
 | `position` (Positioning) | each section's position and the stack's cutting angles | a script: `section.placed_at`, `job.write(..., angles=)` |
-| `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | a script: `section.adjusted`, `section.transform_from`, `langslice.register` |
+| `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | a script: `section.transform_from`, `langslice.register` |
 | `nonlinear` (Nonlinear) | each section's deformation on top of its linear placement | a script (`langslice.register` and the other engines), or the tools `set_landmarks` and `landmark_triangulation` |
 
 A task left out takes its answer from [`inputs`](#inputs), and the job
@@ -105,7 +89,7 @@ without a transform (`NO_TRANSFORM_LINEAR_OFF`).
 
 One rule gives the default on every door: `position` is off when
 `inputs.positions` names every section, `transform` is off when
-`inputs.transforms` names every section, and with `--registration` (an
+`inputs.transforms` names every section, and with `registration=` (an
 imported registration, which supplies every section's position and
 transform) only `nonlinear` is on. `nonlinear` is never settled by what a
 host supplies. Naming `tasks` yourself overrides the rule.
@@ -119,31 +103,28 @@ linear placement. Leave out `position` when the positions are known, and
 ### `inputs`
 
 Default empty. Library `inputs=` (and the keywords `positions=`,
-`transforms=`, `angles=`, `orientation=`, `pixel_size_um=`). Each key has its
-own flag:
+`transforms=`, `angles=`, `orientation=`, `pixel_size_um=`):
 
-| Key | Flag | Content |
-|---|---|---|
-| `positions` | `--positions JSON` | `{filename: mm}`: atlas millimetres along the slicing axis. |
-| `order` | `--order JSON` | `[filename, ...]`: the stack's order; sections it does not name follow. |
-| `angles` | `--pitch`, `--yaw`, or `--section-angles JSON` | `{"pitch": deg, "yaw": deg}` for the whole stack, or `{filename: {"pitch": deg, "yaw": deg}}` per section (a section not named is flat). Not both forms. |
-| `orientation` | `--orientation JSON` | `{filename: {"flip": true or false, "rotation_deg": 0, 90, 180 or 270}}`. |
-| `transforms` | `--transforms JSON` | `{filename: transform}`: in-plane transforms. In the library, six numbers `[a, b, tx, c, d, ty]` or a transform record. |
-| `damaged` | `--damaged JSON` | `{filename: note}`: notes for the agent. A note excludes no region from the fits; marked regions do in the calls that read them (`damaged_regions`, or the agent's `mark_damage`). |
-| `damaged_regions` | `--damaged-regions JSON` | `{filename: [region, ...]}`: the section's damage marks, as `mark_damage` takes them (every fit leaves them out): atlas acronyms or ids, each optionally one hemisphere of the animal (`"<acronym>:left"`, `"root:right"`) or one half of the section's picture (`"<acronym>:shown_left"`). Checked when the job opens: an unknown region, an unknown side, a side on a sagittal job, or a half of the picture the section's placement does not have is refused. |
-| `pixel_size_um` | `--pixel-size-um UM or JSON` | Micrometres per pixel: one number for every file, or `{filename: um}`; a file the mapping does not name reads its own TIFF or OME tags. |
-| `channel_names` | (hosts only) | One name per page of a multi-page image. |
-| `cells` | `--cells JSON` | Cell maps: the cells a segmentation found, `[{channel, ...}, ...]`, one entry per channel (see [cell maps](#cell-maps)). |
+| Key | Content |
+|---|---|
+| `positions` | `{filename: mm}`: atlas millimetres along the slicing axis. |
+| `order` | `[filename, ...]`: the stack's order; sections it does not name follow. |
+| `angles` | `{"pitch": deg, "yaw": deg}` for the whole stack, or `{filename: {"pitch": deg, "yaw": deg}}` per section (a section not named is flat). Not both forms. |
+| `orientation` | `{filename: {"flip": true or false, "rotation_deg": 0, 90, 180 or 270}}`. |
+| `transforms` | `{filename: transform}`: in-plane transforms. In the library, six numbers `[a, b, tx, c, d, ty]` or a transform record. |
+| `damaged` | `{filename: note}`: notes for the agent. A note excludes no region from the fits; marked regions do in the calls that read them (`damaged_regions`, or the agent's `mark_damage`). |
+| `damaged_regions` | `{filename: [region, ...]}`: the section's damage marks, as `mark_damage` takes them (every fit leaves them out): atlas acronyms or ids, each optionally one hemisphere of the animal (`"<acronym>:left"`, `"root:right"`) or one half of the section's picture (`"<acronym>:shown_left"`). Checked when the job opens: an unknown region, an unknown side, a side on a sagittal job, or a half of the picture the section's placement does not have is refused. |
+| `pixel_size_um` | Micrometres per pixel: one number for every file, or `{filename: um}`; a file the mapping does not name reads its own TIFF or OME tags. |
+| `channel_names` | One name per page of a multi-page image. |
+| `cells` | Cell maps: the cells a segmentation found, `[{channel, ...}, ...]`, one entry per channel (see [cell maps](#cell-maps)). |
 
-Flags marked JSON take inline JSON or the path of a JSON file. Any other key is
-refused. What is supplied is a starting point: the agent may change it. Say
+Any other key is refused. What is supplied is a starting point: the agent may change it. Say
 what it should keep in [`facts`](#facts), with the reason.
 
-`--registration FILE` (library `registration=`) fills `positions`, `angles`,
-`orientation` and `transforms` from a registration made elsewhere: QuickNII or
-VisuAlign JSON or XML, DeepSlice CSV, JSON or XML, or a LangSlice
-`registration.json`. It cannot be combined with those keys or with
-`--transform-angles`. VisuAlign markers are not imported. See
+`registration=` (a project brain's `set --brain NAME registration=FILE`) fills `positions`, `angles`,
+`orientation` and `transforms` from a registration made elsewhere: the QUINT
+JSON that QuickNII, VisuAlign and DeepSlice write. It cannot be combined with
+those keys or with `transform.angles`. VisuAlign markers are not imported. See
 [importing a registration](file_formats.md#importing-a-registration).
 
 ### Cell maps
@@ -152,7 +133,7 @@ Each entry of `inputs.cells` is one channel of cells:
 
 | Key | Content |
 |---|---|
-| `channel` | The channel's name (1-26 letters, digits, `_` or `-`, starting with a letter or digit), as `make_image`'s `cells` names it. |
+| `channel` | The channel's name (1-26 letters, digits, `_` or `-`, starting with a letter or digit), as `section.cell_density` names it. |
 | `marker` | Optional: what the channel marks, in your words (`"TH: dopamine neurons"`); the agent is told it. |
 | `files` | `{filename: file}`: each section's file. |
 | `folder` | A folder of files, each matched to the section image whose name shares its leading words (split at `_`, `-`, `.` and spaces), all of them or all but the section's last (`s01_dapi.tif` and `s01_cells.csv`). |
@@ -174,24 +155,16 @@ the section file's micrometres per pixel, and that is all; pixels (given, or
 from the transform) are scaled from an image of `pixel_size_um` to the section
 file's.
 
-Nothing is drawn from the cells when the job opens. The agent (or a script)
-makes a section image from them with [`make_image`](tools.md#make_image)'s
-`cells` (`{channel: weight}`) and `cell_kernel_um`: each channel's density, a
-Gaussian of that width around each cell on the working copy (default 60 um,
-STalign's own `rasterize` kernel; 2 to 1000 um; 2 working pixels on a section
-with no pixel size), scaled so its top 0.1% saturates, then
-weighted and blended as images are (no CLAHE by default). At the defaults
-the image is the one STalign makes from the same cells. The image has
-the name the call gives it; `look` draws it and the fits read it by that name
-(`section_image` of every engine in `langslice.engines`, or one of
-`extra_images` of `stalign` and `emlddmm`). One call per channel keeps channels apart as separate
-`extra_images`; one call with several weighted channels makes one blended
-image. The job statement lists the channels and their markers.
-`export_maps` writes every cell with its atlas position and region
-(`cells_ccf.csv`, [file formats](file_formats.md#per-section-maps-sectionsname))
-and marks a channel that a fit of the section's current registration read,
-traced through the recipes of the images the fit read: those cells pulled the
-borders onto themselves, so counting them by region is circular.
+Nothing is drawn from the cells when the job opens. A script draws a
+channel's density with `job.section(name).cell_density(channel, kernel_um=60)`
+([section images](tools.md#section-images)): a Gaussian of that width around
+each cell on the working copy (default 60 um, STalign's own `rasterize`
+kernel; 2 working pixels on a section with no pixel size), scaled so its top
+0.1% saturates, on the section's fixed image grid. A fit takes it as its fixed
+image (`register`'s `fixed`, or `section_image` of `spomialign`), alone or
+stacked as a channel beside a stain. The job statement lists the channels and
+their markers. `export_maps` writes every cell with its atlas position and
+region (`cells_ccf.csv`, [file formats](file_formats.md#per-section-maps-sectionsname)).
 
 Supply `pixel_size_um` when the image files carry no pixel size in their
 TIFF or OME tags. Without one, a section's scale comes from its width mapped
@@ -201,7 +174,7 @@ know them, so the agent starts from them.
 
 ### `facts`
 
-Default none. Flag `--facts TEXT` (repeatable); library `facts=[...]`.
+Default none. Library `facts=[...]`.
 
 Free-form facts about the stack, one line each, passed to the agent
 verbatim. Use them for what no other setting holds: the stain, the strain,
@@ -213,13 +186,11 @@ given: we checked it on the slides.").
 
 ### `position` settings
 
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `position.thickness_um` | not supplied | `--position-thickness-um` | Section thickness, a whole number of µm. |
-| `position.interval_um` | not supplied | `--position-interval-um` | Distance between consecutive sections in the stack, a whole number of µm; also the spacing of the sections' initial positions. |
-| `position.start_mm` | centred | `--position-start-mm` | The first section's initial position along the cutting axis, in atlas mm from the volume's origin edge. |
-| `position.playbook` | off | `--position-playbook` | Adds positioning guidance to the job statement: compare candidate planes and regions, write supported placements, revisit uncertainty, review the stack. |
-| `position.notes` | empty | `--position-notes TEXT` | Your notes for this task, shown to the agent with it. |
+| Key | Default | What it does |
+|---|---|---|
+| `position.thickness_um` | not supplied | Section thickness, a whole number of µm. |
+| `position.interval_um` | not supplied | Distance between consecutive sections in the stack, a whole number of µm; also the spacing of the sections' initial positions. |
+| `position.start_mm` | centred | The first section's initial position along the cutting axis, in atlas mm from the volume's origin edge. |
 
 Every section starts at an initial position, as ABBA places a new stack: the
 first at `start_mm`, each next one (in the stack's order) `interval_um`
@@ -234,63 +205,39 @@ its notes.
 
 ### `transform` settings
 
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `transform.hemisphere_cue` | empty | `--transform-hemisphere-cue TEXT` | What marks a hemisphere in these sections (a notch, an injection), shown where the agent may mirror sections. |
-| `transform.angles` | off | `--transform-angles` | Lets the agent set the stack's cutting angles when Positioning is off (`job.write([], angles=...)` only). |
-| `transform.notes` | empty | `--transform-notes TEXT` | Your notes for this task. |
+| Key | Default | What it does |
+|---|---|---|
+| `transform.hemisphere_cue` | empty | What marks a hemisphere in these sections (a notch, an injection), shown where the agent may mirror sections. |
+| `transform.angles` | off | Lets the agent set the stack's cutting angles when Positioning is off (`job.write([], angles=...)` only). |
 
 Give a hemisphere cue whenever the sections carry one: without a visible
 mark, a mirrored section can be told only from an oblique cutting angle.
 
-### `nonlinear` settings
-
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `nonlinear.notes` | empty | `--nonlinear-notes TEXT` | Your notes for this task. |
-
-The agent gives a section a deformation where it improves on the linear
-placement.
-
 ## Pictures
 
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `image_resolution` | `auto` | `--image-resolution` | Long edge of the pictures the agent is shown: `low` 256 px opening tiles and 512 px later pictures; `medium` 384 and 768; `high` 512 and 1024; `auto` opens at 512 and draws later pictures at 1024 unless the agent chooses each picture's size (`resolution`), from 128 px up to its model's largest image. |
-| `preprocess` | `auto` | `--preprocess auto|none` | How each section's `preprocessed` image is made: `auto` blends the channels with local contrast enhancement; `none` takes the file as read, in gray. |
-| `force_view` | off | `--force-view` | The tools that change the registration always return their picture: their `view` argument is not offered. |
+| Key | Default | What it does |
+|---|---|---|
+| `image_resolution` | `auto` | Long edge of the pictures the agent is shown: `low` 256 px opening tiles and 512 px later pictures; `medium` 384 and 768; `high` 512 and 1024; `auto` opens at 512 and draws later pictures at 1024 unless the agent chooses each picture's size (`resolution`), from 128 px up to its model's largest image. |
+| `force_view` | off | The tools that change the registration always return their picture: their `view` argument is not offered. |
 
-None of these changes your image files. Picture size changes only what the
-agent sees. `preprocessed` is the image the agent sees first
-and the one every fit reads unless the agent names
-another section image, so `preprocess` changes what the
-fits read too.
-
-## Built-in agent
-
-These apply to `langslice linear run` only. With a coding-agent app, the app
-chooses the model.
-
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `model` | `gpt-6.1-sol`, or the model saved in `~/.langslice/settings.json` | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
-| `reasoning` | the provider's, or the effort saved with that model | `--reasoning low|medium|high|xhigh|max` | Reasoning effort, for models that expose one. |
-| `debrief` | on | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
+None of these changes your image files or what the fits read. `preprocessed`,
+the image the agent sees first and the one every fit reads unless the agent
+names another section image, is the file as read, in gray.
 
 ## Folders
 
-| Key | Default | Flag | What it does |
-|---|---|---|---|
-| `image_folder` | (required) | the folder argument | The folder of section images. |
-| `images` | every image in `image_folder` | (a project's brain) | Each section's image file by section name, in section order: a project's brain lists its files where they are. |
-| `job_dir` | `<images>/langslice` | `--job-dir PATH` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
-| `resume` | on | `--no-resume` | Continue the job in the folder. Off: start over. |
+| Key | Default | What it does |
+|---|---|---|
+| `image_folder` | (required) | The folder of section images. |
+| `images` | every image in `image_folder` | Each section's image file by section name, in section order: a project's brain lists its files where they are. |
+| `job_dir` | `<images>/langslice` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
+| `resume` | on | Continue the job in the folder. Off: start over. |
 
 ## Notes
 
 `notes` in `job.json` sits beside the spec rather than in it: your notes for
-the job, given to the registration agent by every door (`--notes TEXT`,
-`init` only).
+the job (a project brain's `notes`), given to the registration agent by
+every door.
 
 ## The machine
 
@@ -305,5 +252,5 @@ settings.
 | `OPENBLAS_NUM_THREADS` | `1`, set when LangSlice is imported | The threads of numpy's and SciPy's OpenBLAS. LangSlice fits sections on threads, and on Windows OpenBLAS crashes the process when several threads run its threaded routines at once; a count you set yourself is kept. |
 | `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. A fit that leaves CUDA unusable in the service (an illegal instruction or memory access, not running out of memory) ends that service, and the next fit starts a fresh one. |
 | `LANGSLICE_SERVICE_FOLDER` | `~/.cache/langslice/service` | The engine service's address, start lock and log. |
-| `LANGSLICE_ESTIMATES` | `on` | `off` stops `langslice.engines.register` from estimating each call (a short trial of the method, or an earlier one kept in `~/.cache/langslice/estimates.json`) and from refusing one estimated at more than an hour. |
+| `LANGSLICE_ESTIMATES` | `on` | `off` stops `langslice.engines.register` from estimating each call (a short trial of the method, or an earlier one kept in `~/.cache/langslice/estimates.json`) and from warning of one estimated at more than an hour. |
 | `LANGSLICE_LIBRARY` | unset | The folder holding a process's own copy of the library (its `langslice/`). The one engine service runs that process's fits in a worker process of the copy, which takes the fit's slots itself: one worker per copy content, shared by identical copies, a fresh one after an edit; at most four wait idle, each for up to five minutes. A copy that cannot load a fit fails it with the copy's file named. |

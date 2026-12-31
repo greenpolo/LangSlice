@@ -1,4 +1,4 @@
-"""The window's pictures of a section alone and of the atlas, from the core's renders."""
+"""The window's pictures of a section alone, from the core's renders, and its looks."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Protocol
 
 from PIL import Image
 
-from langslice.core.pictures.look import atlas_image
 from langslice.core.pictures.options import MAX_OVERLAY_CHANNELS
 from langslice.core.sections.channels import colour_page
 from langslice.core.sections.images import raw_names
@@ -16,7 +15,6 @@ from langslice.core.sections.renders import render_slice
 if TYPE_CHECKING:
     from langslice.core.stack.record_store import RecordStore
     from langslice.core.stack.section import SectionRecord
-    from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
 Rgb = tuple[int, int, int]
@@ -101,8 +99,3 @@ def render_channels(
 def draw_thumb(opened: Opened, section: SectionRecord, edge: int) -> Image.Image:
     """The section alone, oriented, from its raw channels."""
     return render_channels(opened, section, edge, raw_channels(opened, section))
-
-
-def draw_atlas(opened: Opened, state: Stack, position_mm: float, edge: int) -> Image.Image:
-    """The atlas template at *position_mm*, at the stack's view angles."""
-    return atlas_image(opened.workspace, state, position_mm, edge)

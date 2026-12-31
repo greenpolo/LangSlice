@@ -8,7 +8,7 @@ prefix_rule(
     decision = "allow",
     justification = "LangSlice job commands may run without a prompt",
     match = ["langslice job /data/M04 status", "langslice job C:/data/M04 status", "langslice job /data/M04 schema"],
-    not_match = ["langslice linear run /data/M04", "langslice gui /data/M04", "python3 -c print(1)"],
+    not_match = ["langslice gui /data/M04", "python3 -c print(1)"],
 )
 
 prefix_rule(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from langslice.core.refusal import RefusalCode
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -12,7 +11,7 @@ def test_f0009_refusal_names_where_the_point_lands_and_the_bound_it_breaks() -> 
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [section])
         picture = job.look(mode="overlay", sections=[section])["pictures"][0]["id"]
-        with refused(RefusalCode.BAD_ARGUMENT) as refusal:
+        with refused() as refusal:
             job.set_landmarks(
                 section=section,
                 pairs=[

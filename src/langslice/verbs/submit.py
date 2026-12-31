@@ -2,27 +2,27 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import Any
 
-from langslice.job.run import as_list
-from langslice.job.submit import submit
-
-if TYPE_CHECKING:
-    from langslice.job.run import Run
+from langslice.job.run import Run, as_list
+from langslice.job.submit import submit as submitted
 
 
-def submit_tool(
+def submit(
     run: Run,
     summary: str,
-    notes: list[str],
-    interval_breaks: list[str],
-    *,
-    tool_context: Any = None,
+    notes: Sequence[str],
+    interval_breaks: Sequence[str],
 ) -> dict[str, Any]:
-    """End the run and answer with ``status`` and every section's row, the cutting angles and the
-    interval breaks.
+    """End the run. Call once, last.
+
+    Args:
+      summary: 1-2 sentences on what you did.
+      notes: Short observations to keep.
+      interval_breaks: Filenames of sections AFTER a genuine spacing gap (empty if none).
     """
-    done = submit(
+    done = submitted(
         run.job,
         summary=summary,
         notes=as_list(notes),
@@ -36,6 +36,4 @@ def submit_tool(
             "interval_breaks": done.interval_breaks,
         }
     )
-    if tool_context is not None:
-        tool_context.actions.escalate = True
     return {"status": "ok", **run.rows()}

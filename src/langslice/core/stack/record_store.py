@@ -22,7 +22,7 @@ from PIL import Image
 
 from langslice.core.geometry.linear_placement import digest
 from langslice.core.jsonable import JsonObject
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections import images
 from langslice.core.stack.affine import affine_fields
 from langslice.core.stack.deformable_record import DeformableRecord, displacement_in
@@ -133,7 +133,7 @@ class RecordStore:
     def get(self, section_id: str, key: str) -> DeformableRecord | None:
         """Return the record saved under *key* for *section_id*, None when none is saved.
 
-        Refused ``IO_ERROR`` when one is saved that cannot be read (a format
+        Refused when one is saved that cannot be read (a format
         this version does not read, its files gone).
         """
         record = self.cache.get(key)
@@ -144,7 +144,6 @@ class RecordStore:
                     record = DeformableRecord.load(folder)
                 except ValueError as exc:
                     raise RefusedError(
-                        RefusalCode.IO_ERROR,
                         f"{section_id}'s deformation cannot be read ({exc}); "
                         "nothing was drawn or fitted from it. Write the section a "
                         "new deformation, or a new placement, which clears it.",
@@ -175,17 +174,16 @@ class RecordStore:
 
     def current(self, state: Stack, section: SectionRecord) -> DeformableRecord | None:
         """The section's applied record, when it still sits on its placement (:func:`applied`)
-        and is saved; ``IO_ERROR`` for one saved that cannot be read."""
+        and is saved; refused for one saved that cannot be read."""
         held = applied(state, section)
         return None if held is None else self.get(section.id, held.key)
 
     def applied_record(self, state: Stack, section: SectionRecord) -> DeformableRecord | None:
-        """:meth:`current`, but ``IO_ERROR`` when the section names a record that is not saved
+        """:meth:`current`, but refused when the section names a record that is not saved
         either: what an export or a point carried through the registration must not skip."""
         record = self.current(state, section)
         if record is None and applied(state, section) is not None:
             raise RefusedError(
-                RefusalCode.IO_ERROR,
                 f"{section.id}: its applied deformation record cannot be read",
                 id=section.id,
             )

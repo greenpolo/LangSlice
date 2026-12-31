@@ -28,10 +28,7 @@ classifiers = [
 # Python 3.11 only: FireANTs 1.5.0 pins SimpleITK 2.2.1, whose wheels stop at 3.11.
 requires-python = ">=3.11,<3.12"
 dependencies = [
-    "google-genai",
-    "google-adk",
     "pydantic>=2",
-    "litellm>=1.83.3",
     "brainglobe-atlasapi>=3.0.1",
     # pandas 3.1 breaks BrainGlobe's atlas loading ("cannot safely cast
     # non-equivalent int64 to uint16" reading structures.csv, 2026-10-22, with
@@ -41,8 +38,9 @@ dependencies = [
     "numpy",
     "opencv-python-headless",
     "scipy",
-    # Marching squares (skimage.measure.find_contours) traces the run viewer's region borders
-    # (langslice.job.exports.viewer_borders), so neighbouring regions share one line.
+    # A script makes its own tissue masks: the worked examples in the job
+    # folder's card (langslice.verbs.library_reference) threshold with
+    # skimage.filters.
     "scikit-image",
     # Sets numpy's and SciPy's OpenBLAS, already loaded, to one thread when LangSlice is imported
     # (langslice/__init__.py): several Python threads in its threaded
@@ -60,9 +58,8 @@ dependencies = [
     # tifffile's zarr store; a deformation record's arrays are an OME-Zarr
     # store (langslice.core.stack.ome_warp).
     "zarr>=3",
-    "python-dotenv",
     "itk-elastix",
-    # The deformable engine (langslice.core.stack): fireants_syn fits
+    # The deformable engine (langslice.engines.fireants): FireantsSyNRegistration fits
     # with FireANTs' SyN on torch (on the GPU when
     # torch sees one). FireANTs 1.5.0 is the newest release on PyPI, and PyPI
     # refuses a package whose dependency is a URL; its SGD optimizer composes
@@ -79,8 +76,6 @@ dependencies = [
     # The machine monitor (langslice.runtime.monitor): processors, memory,
     # disks and processes.
     "psutil>=6",
-    # HDF5 reading.
-    "h5py>=3.11",
     # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",
     # The engines run in LangSlice's process (langslice.engines). DeepSlice
@@ -92,10 +87,6 @@ dependencies = [
     # The LangSlice window as a desktop app of its own (gui/app.py):
     # pywebview shows the page in the system's web view.
     "pywebview>=6.1",
-    # Claude agent models via an Anthropic API key (``anthropic-api/<model>``,
-    # providers/anthropic_api.py, on ADK's AnthropicLlm).
-    "anthropic>=1.13",
-    "httpx2",
     # Slides, converted to OME-TIFF sections when images are added
     # (langslice.core.sections.slides): bioio and its readers of CZI (GPL-3,
     # through aicspylibczi), ND2, LIF, OME-TIFF and OME-Zarr; Bio-Formats for
@@ -120,15 +111,13 @@ langslice = "langslice.cli:main"
 dev = [
     "pytest",
     "pytest-xdist",
-    # The symbolic proofs (tests/invariants).
-    "sympy>=1.12",
     # The property tests (tests/properties).
     "hypothesis>=6.100",
     # Pinned: a new version can report or format differently.
     "ruff==0.17.3",
     # Pinned: a new version can report differently.
     "basedpyright==1.39.10",
-    # The layer contracts below (tests/repo/test_import_layers.py runs them).
+    # The layer contracts below (`lint-imports` checks them).
     "import-linter>=2.1",
     # The docs build (docs/conf.py, `sphinx-build -W docs <out>`).
     "sphinx>=7.3",
@@ -150,17 +139,17 @@ include = ["langslice*"]
 
 [tool.setuptools.package-data]
 langslice = [
-    "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
+    "core/atlas/*.json",
     "gui/static/*",
     "job/exports/*.html",
     "engines/ENGINES.md",
 ]
 
 # The layered core's dependency rule (docs/developers/architecture.md): each
-# layer imports only the layers below it. tests/repo/test_import_layers.py runs
-# `lint-imports`. Imports under `if TYPE_CHECKING:` are left out: a type
-# named in an annotation is not a dependency at run time. No contract has
-# `ignore_imports`: a violation is fixed by moving code, never listed.
+# layer imports only the layers below it; `lint-imports` checks it. Imports
+# under `if TYPE_CHECKING:` are left out: a type named in an annotation is not
+# a dependency at run time. No contract has `ignore_imports`: a violation is
+# fixed by moving code, never listed.
 [tool.importlinter]
 root_package = "langslice"
 exclude_type_checking_imports = true
@@ -168,12 +157,12 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layers: cli > mcp | agent | gui > verbs > engines > job > core > runtime"
+name = "Layers: cli > mcp | gui > verbs > engines > job > core > runtime"
 type = "layers"
 containers = ["langslice"]
 layers = [
     "cli",
-    "mcp | agent | gui",
+    "mcp | gui",
     "verbs",
     "engines",
     "job",
@@ -182,23 +171,13 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-id = "no-models-below-the-doors"
-name = "engines, job, core and runtime import no provider, agent framework or model client"
+id = "no-mcp-below-the-doors"
+name = "engines, job, core and runtime import no MCP SDK"
 type = "forbidden"
 source_modules = [
     "langslice.runtime", "langslice.core", "langslice.job", "langslice.engines",
 ]
-forbidden_modules = ["langslice.providers", "google", "litellm", "openai", "mcp"]
-
-[[tool.importlinter.contracts]]
-id = "providers-import-core-only"
-name = "providers import nothing of a job, an engine, a verb or a door"
-type = "forbidden"
-source_modules = ["langslice.providers"]
-forbidden_modules = [
-    "langslice.job", "langslice.engines", "langslice.verbs", "langslice.mcp",
-    "langslice.agent", "langslice.gui", "langslice.cli",
-]
+forbidden_modules = ["mcp"]
 
 [[tool.importlinter.contracts]]
 id = "labels-are-the-windows"

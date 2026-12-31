@@ -22,12 +22,18 @@ from langslice.core.atlas.regions import UNSIDED_PLANE, split_side
 from langslice.core.sections.cells import cell_channels
 from langslice.core.space import Plane, as_plane
 from langslice.core.workspace import ImageSettings
-from langslice.job.settings.walk import Cli, Holds
 
 Task = Literal["position", "transform", "nonlinear"]
-Preprocess = Literal["auto", "none"]
 ImageResolution = Literal["low", "medium", "high", "auto"]
-Reasoning = Literal["low", "medium", "high", "xhigh", "max"]
+RETIRED_SETTINGS = frozenset({"model", "reasoning", "debrief", "preprocess", "nonlinear"})
+"""Settings an older ``job.json`` may hold that no longer exist: the built-in agent's, the
+choice of an enhanced opening image and the nonlinear task's notes."""
+RETIRED_TASK_SETTINGS: dict[str, frozenset[str]] = {
+    "position": frozenset({"playbook", "notes"}),
+    "transform": frozenset({"notes"}),
+}
+"""Settings of a task an older ``job.json`` may hold that no longer exist: the positioning
+playbook and each task's notes."""
 
 ALL_TASKS: tuple[Task, ...] = get_args(Task)
 
@@ -41,7 +47,7 @@ NO_TRANSFORM = "A written affine transform is required: give the section a trans
 NO_TRANSFORM_LINEAR_OFF = (
     "A written affine transform is required, and Linear is off for this job, "
     "so nothing here writes one. Supply the in-plane transforms with the job "
-    "(inputs.transforms; --transforms on `langslice job FOLDER init`), or "
+    "(inputs.transforms), or "
     "switch Linear on (task transform) and write the section's transform first."
 )
 """What a fit says of a section with no written transform when Linear is off."""
@@ -72,7 +78,7 @@ def supplied_angles(
 ) -> tuple[tuple[float, float] | None, dict[str, tuple[float, float]]]:
     """``inputs.angles`` read: ``(stack, per_section)``.
 
-    Stack-wide, ``{"pitch": deg, "yaw": deg}`` (the CLI's ``--pitch``/``--yaw``): every section
+    Stack-wide, ``{"pitch": deg, "yaw": deg}``: every section
     gets that plane, returned as ``((pitch, yaw), {})``. Per section,
     ``{filename: {"pitch": deg, "yaw": deg}, ...}``: returned as
     ``(None, {filename: (pitch, yaw)})``; a section it does not name keeps the flat plane. A
@@ -168,7 +174,6 @@ class PositionSpec(Strict):
     thickness_um: Annotated[
         int | None,
         Field(gt=0, description="Known section thickness in microns; omit if unknown"),
-        Cli(metavar="UM"),
     ] = None
     interval_um: Annotated[
         int | None,
@@ -177,7 +182,6 @@ class PositionSpec(Strict):
             description="Known section interval in microns: the spacing of the "
             "sections' initial positions; omit to spread them over the atlas",
         ),
-        Cli(metavar="UM"),
     ] = None
     start_mm: Annotated[
         int | float | None,
@@ -185,25 +189,7 @@ class PositionSpec(Strict):
             description="The first section's initial atlas position in mm; omit to "
             "centre the stack in the atlas"
         ),
-        Cli(metavar="MM"),
     ] = None
-    playbook: Annotated[
-        bool,
-        Field(
-            description="Add optional positioning guidance: compare candidate planes "
-            "and regions, write supported placements, revisit uncertainty and "
-            "review the stack"
-        ),
-        Cli(),
-    ] = False
-    notes: Annotated[
-        str,
-        Field(
-            description="The user's notes for the position task, shown to the agent "
-            "with the task (one line each; PositionSpec.notes)"
-        ),
-        Cli(metavar="TEXT"),
-    ] = ""
 
     @field_validator("start_mm")
     @classmethod
@@ -219,35 +205,11 @@ class TransformSpec(Strict):
     hemisphere_cue: Annotated[
         str,
         Field(description="What marks a hemisphere in these sections (a notch, an injection...)"),
-        Cli(metavar="TEXT"),
     ] = ""
     angles: Annotated[
         bool,
         Field(description="Let the agent set the cutting angles"),
-        Cli(),
     ] = False
-    notes: Annotated[
-        str,
-        Field(
-            description="The user's notes for the transform task, shown to the agent "
-            "with the task (one line each; TransformSpec.notes)"
-        ),
-        Cli(metavar="TEXT"),
-    ] = ""
-
-
-class NonlinearSpec(Strict):
-    """Settings of the ``nonlinear`` task: a deformation per section on top of
-    its linear placement, fitted to the stain."""
-
-    notes: Annotated[
-        str,
-        Field(
-            description="The user's notes for the nonlinear task, shown to the agent "
-            "with the task (one line each; NonlinearSpec.notes)"
-        ),
-        Cli(metavar="TEXT"),
-    ] = ""
 
 
 class Inputs(Strict):
@@ -260,7 +222,6 @@ class Inputs(Strict):
     order: Annotated[
         Any,
         Field(description="Host-supplied order: a JSON file path or inline JSON list of filenames"),
-        Cli(kind="json", metavar="JSON"),
     ] = None
     positions: Annotated[
         Any,
@@ -268,13 +229,12 @@ class Inputs(Strict):
             description="Host-supplied positions: a JSON file path or inline JSON mapping "
             "filename -> mm"
         ),
-        Cli(kind="json", metavar="JSON"),
     ] = None
     angles: Annotated[
         Any,
         Field(
             description="Host-given cutting angles: {pitch, yaw} degrees for the whole stack "
-            "(--pitch, --yaw), or {filename: {pitch, yaw}} per section (--section-angles)"
+            "or {filename: {pitch, yaw}} per section"
         ),
     ] = None
     orientation: Annotated[
@@ -283,7 +243,6 @@ class Inputs(Strict):
             description="Host-supplied orientation: JSON file or inline mapping of "
             'filenames to {"flip": true|false, "rotation_deg": 0|90|180|270}'
         ),
-        Cli(kind="json", metavar="JSON"),
     ] = None
     transforms: Annotated[
         Any,
@@ -291,7 +250,6 @@ class Inputs(Strict):
             description="Host-supplied calibrated linear transforms: JSON file or "
             "inline mapping of filenames to saved transform records"
         ),
-        Cli(kind="json", metavar="JSON"),
     ] = None
     damaged: Annotated[
         Any,
@@ -300,7 +258,6 @@ class Inputs(Strict):
             "filenames to notes; notes alone do not exclude atlas regions from "
             "fits"
         ),
-        Cli(kind="json", metavar="JSON"),
     ] = None
     damaged_regions: Annotated[
         Any,
@@ -309,7 +266,6 @@ class Inputs(Strict):
             'atlas region entries ("CTX", "root:right": a hemisphere of the '
             "animal), as mark_damage takes them"
         ),
-        Cli(kind="json", metavar="JSON"),
     ] = None
     pixel_size_um: Annotated[
         Any,
@@ -319,7 +275,6 @@ class Inputs(Strict):
             "micrometres per pixel. Default (and for a file the mapping does not "
             "name): read from each file's TIFF/OME tags"
         ),
-        Cli(kind="json", metavar="UM|JSON"),
     ] = None
     channel_names: Annotated[
         Any,
@@ -332,11 +287,10 @@ class Inputs(Strict):
             '{"channel": name, "marker": what it marks, and its cells by "files" '
             '({filename: table or label mask}), "folder" (matched to the sections by '
             'name) or "table" (one table, rows named by "section_column"); optional '
-            '"columns", "units" (px|um), "pixel_size_um", "transform"}. make_image '
-            "draws a channel's cells as an image (its cells recipe); export_maps places "
+            '"columns", "units" (px|um), "pixel_size_um", "transform"}. Section.cell_density '
+            "draws a channel's cells as an image; export_maps places "
             "every cell in the atlas (cells_ccf.csv)"
         ),
-        Cli(kind="json", metavar="JSON"),
     ] = None
 
 
@@ -360,93 +314,56 @@ class JobSpec(Strict):
     tasks: Annotated[
         list[Task],
         Field(
-            description="Comma-separated subset of position,transform,nonlinear: "
+            description="A subset of position, transform and nonlinear: "
             "position places and orders the sections, transform aligns them "
             "in-plane, nonlinear deforms each linearly aligned section. A task left "
-            "out takes its answer from the flags that supply it (--positions, "
-            "--transforms ...). Default: all three, except a task the supplied "
-            "answers already settle: position when --positions names every "
-            "section, transform when --transforms does, and with --registration "
-            "only nonlinear (the imported linear registration kept as it is)"
+            "out takes its answer from the inputs that supply it (inputs.positions, "
+            "inputs.transforms ...). Default: all three, except a task the supplied "
+            "answers already settle: position when inputs.positions names every "
+            "section, transform when inputs.transforms does, and with a registration "
+            "file only nonlinear (the imported linear registration kept as it is)"
         ),
-        Cli(kind="csv", deferred=True),
     ] = Field(default_factory=lambda: list(ALL_TASKS))
-    atlas: Annotated[str, Field(description="BrainGlobe atlas name"), Cli()] = DEFAULT_ATLAS
+    atlas: Annotated[str, Field(description="BrainGlobe atlas name")] = DEFAULT_ATLAS
     plane: Annotated[
         Plane,
         Field(
             description="Slicing plane (normal axis). Position is interpreted along this axis "
             "(AP for coronal, ML for sagittal, DV for horizontal)."
         ),
-        Cli(),
     ] = "coronal"
-    preprocess: Annotated[
-        Preprocess,
-        Field(
-            description="How each section's preprocessed image is made: auto blends the "
-            "channels with local contrast enhancement, none takes the file as "
-            "read, in gray. It is the image the agent sees first "
-            "and the one every fit reads unless the agent "
-            "names another section image. The image files are never modified"
-        ),
-        Cli(),
-    ] = "auto"
     image_resolution: Annotated[
         ImageResolution,
         Field(description="Size of the pictures the agent is shown; auto lets it choose per call"),
-        Cli(),
     ] = "auto"
     facts: Annotated[
         list[str],
         Field(description="A fact about this stack, passed to the agent verbatim (repeatable)"),
-        Cli(kind="repeat", metavar="TEXT"),
     ] = Field(default_factory=list)
     inputs: Annotated[
         dict[str, Any],
         Field(description="What the host already knows per section (the keys of Inputs)"),
-        Holds(Inputs),
     ] = Field(default_factory=dict)
     job_dir: Annotated[
         str | None,
         Field(
-            description="Put the job folder (checkpoint, section histories, pictures, "
+            description="Put the job folder (state files, section histories, pictures, "
             "results) here instead of <image_folder>/langslice. A folder holding "
             "the job of another image folder is refused"
         ),
-        Cli(metavar="PATH"),
     ] = None
     position: PositionSpec = Field(default_factory=PositionSpec)
     transform: TransformSpec = Field(default_factory=TransformSpec)
-    nonlinear: NonlinearSpec = Field(default_factory=NonlinearSpec)
-    model: Annotated[
-        str | None,
-        Field(description="Model name for the agent session"),
-        Cli(group="session"),
-    ] = None
-    reasoning: Annotated[
-        Reasoning | None,
-        Field(
-            description="Reasoning effort for models that expose one. Default: the provider's own"
-        ),
-        Cli(group="session"),
-    ] = None
-    debrief: Annotated[
-        bool,
-        Field(description="Skip the post-submit debrief question (what tools the agent missed)"),
-        Cli(group="session"),
-    ] = True
     force_view: Annotated[
         bool,
         Field(
             description="The change and fitting tools always return their picture: "
             "their view argument is not offered (JobSpec.force_view)"
         ),
-        Cli(),
     ] = False
     resume: Annotated[
         bool,
-        Field(description="Ignore any existing checkpoint and start over"),
-        Cli(group="resume"),
+        Field(description="Ignore any existing state and start over"),
     ] = True
 
     @field_validator("inputs", mode="before")
@@ -492,8 +409,7 @@ class JobSpec(Strict):
     def image_settings(self) -> ImageSettings:
         """Return the settings of this job the core reads (:class:`ImageSettings`)."""
         inputs: dict[str, object] = self.inputs
-        supplied = inputs.get("pixel_size_um")
-        stack_um, file_um = supplied_pixel_sizes(supplied)
+        stack_um, file_um = supplied_pixel_sizes(inputs.get("pixel_size_um"))
         names = inputs.get("channel_names")
         channel_names = None
         if isinstance(names, list):
@@ -502,8 +418,6 @@ class JobSpec(Strict):
         return ImageSettings(
             atlas=self.atlas,
             plane=as_plane(self.plane),
-            preprocess=self.preprocess,
-            supplied_pixel_size=supplied,
             stack_pixel_size_um=stack_um,
             file_pixel_sizes_um=file_um,
             channel_names=channel_names,
@@ -540,9 +454,20 @@ class JobSpec(Strict):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> JobSpec:
-        """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence."""
+        """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence.
+
+        Settings that no longer exist (:data:`RETIRED_SETTINGS`, :data:`RETIRED_TASK_SETTINGS`),
+        which older job folders still hold, are read past."""
+        kept = {key: value for key, value in data.items() if key not in RETIRED_SETTINGS}
+        for task, retired in RETIRED_TASK_SETTINGS.items():
+            held = kept.get(task)
+            if isinstance(held, dict):
+                task_settings = cast("dict[str, Any]", held)
+                kept[task] = {
+                    key: value for key, value in task_settings.items() if key not in retired
+                }
         try:
-            return cls.model_validate(data)
+            return cls.model_validate(kept)
         except ValidationError as exc:
             problems = exc.errors()
             unknown = sorted(
@@ -619,7 +544,7 @@ class JobSpec(Strict):
         if registration and made.transform.angles:
             raise ValueError(
                 "A registration file supplies every section's cutting angles; it cannot be "
-                "combined with transform.angles (--transform-angles)"
+                "combined with transform.angles"
             )
         return made
 

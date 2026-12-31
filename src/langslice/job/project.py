@@ -14,7 +14,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Self, TypeVar
+from typing import Any, Literal, Self, TypeVar, cast
 
 from filelock import FileLock
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -27,7 +27,6 @@ from langslice.core.space import Plane
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.section import WRITTEN
 from langslice.job.converting import converted_from
-from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.recent import remember_project
 from langslice.job.settings.spec import (
     ALL_TASKS,
@@ -37,7 +36,7 @@ from langslice.job.settings.spec import (
     Strict,
     Task,
 )
-from langslice.job.state_file import read_checkpoint
+from langslice.job.stack_files import stored_stack
 from langslice.runtime.files import write_json_atomic
 
 PROJECT_FILE = "langslice-project.json"
@@ -46,9 +45,8 @@ BRAINS_DIR = "brains"
 AGENTS_DIR = "agents"
 PROJECT_FORMAT = 1
 SEARCH_OFF = (
-    "Do not run searches for sections' positions or cutting angles (search_depths, "
-    "search_angles, planes_near, stalign_plane, emlddmm_plane or a search of your own): place "
-    "every section's position and angles by eye."
+    "Do not run searches for sections' positions or cutting angles: place every section's "
+    "position and angles by eye."
 )
 _Model = TypeVar("_Model", bound=BaseModel)
 PROJECT_SETTINGS = (
@@ -132,8 +130,8 @@ class ProjectCells(Strict):
 class ProjectBrain(Strict):
     """One brain: its image files in section order, and what differs from the project.
 
-    ``registration`` is a file to start this brain from (QuickNII, VisuAlign,
-    DeepSlice or LangSlice's own); ``stain`` and ``notes`` reach its agent as
+    ``registration`` is a file to start this brain from (the QuickNII,
+    VisuAlign or DeepSlice JSON); ``stain`` and ``notes`` reach its agent as
     facts about the brain; ``cells`` are its cell maps, one per channel.
     """
 
@@ -289,8 +287,7 @@ def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
     Its instructions start with :data:`SEARCH_OFF`: GPU searches for positions and angles
     cost the shared GPU half an hour or more and do not set them on stained histology, so a
     project starts with them off, and the person turns them on by deleting the line (the
-    window's **Position and angle search** box). ``fit_at_planes`` over a few planes the agent
-    chose is a comparison, not a search, and the line leaves it allowed.
+    window's **Position and angle search** box).
     """
     where = Path(folder).expanduser().resolve()
     if project_file(where).exists():
@@ -601,32 +598,26 @@ def unknown_pixel_sizes(project: Project) -> dict[str, list[str]]:
 
 def nothing_registered(folder: str | os.PathLike[str], brain: str) -> bool:
     """Whether brain *brain*'s job folder holds no registration yet, so remaking it from the
-    project's settings loses no work: by its ``state.json``, no section holds a written
+    project's settings loses no work: by its state files, no section holds a written
     position, a deformation, or a transform other than the one its inputs supplied. A folder
     without a state holds none; one whose state does not read is taken to hold work."""
-    layout = JobLayout(brain_folder(Path(folder).resolve(), brain))
     try:
-        read = read_checkpoint(str(layout.state_file))
+        state = stored_stack(brain_folder(Path(folder).resolve(), brain))
     except (OSError, ValueError):
         return False
-    if read is None:
+    if state is None:
         return True
-    spec = read.fields.get("spec")
-    inputs = spec.get("inputs") if isinstance(spec, dict) else None
+    inputs = state.spec.get("inputs")
     supplied = inputs.get("transforms") if isinstance(inputs, dict) else None
-    given = supplied if isinstance(supplied, dict) else {}
-    rows = read.fields.get("slices")
-    for row in rows if isinstance(rows, list) else []:
-        if not isinstance(row, dict):
-            continue
-        if row.get("position_source") == WRITTEN or row.get("deformation"):
+    given = cast("dict[str, Any]", supplied) if isinstance(supplied, dict) else {}
+    for section in state.slices:
+        if section.position_source == WRITTEN or section.deformation is not None:
             return False
-        transform = row.get("transform")
-        if not transform:
+        if section.transform is None:
             continue
-        held = given.get(row.get("id"))
+        held = given.get(section.id)
         try:
-            if held is None or StoredAffine.from_json(transform) != StoredAffine.from_json(held):
+            if held is None or section.transform != StoredAffine.from_json(held):
                 return False
         except ValueError:
             return False

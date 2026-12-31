@@ -22,7 +22,7 @@ from langslice.core.geometry.triangulation import (
 )
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.maps.section_maps import section_frame
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack import record_store
 from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
@@ -91,11 +91,12 @@ def _degenerate_words(exc: DegenerateMesh, names: Sequence[str]) -> str:
     if exc.repeated:
         return (
             f"Pairs with the same section point cannot be triangulated ({groups}). "
-            "Move one section endpoint of each group, or delete one pair, then apply again."
+            "Move one section endpoint of each group, or leave one pair out, then apply again."
         )
     return (
         f"The section points of {groups} lie on one line, a zero-area triangle. "
-        "Move one of those section endpoints off the line, or delete one pair, then apply again."
+        "Move one of those section endpoints off the line, or leave one pair out, then apply "
+        "again."
     )
 
 
@@ -138,20 +139,18 @@ def _require_applicable(job: Job, record: SectionRecord) -> tuple[Pair, ...]:
     pairs = geometry.section_pairs(record)
     if len(pairs) < 3:
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             message=f"{record.id} has {len(pairs)} saved pair(s); at least "
-            "three corresponding pairs are required (set_landmarks adds them); add pairs, "
+            "three corresponding pairs are required (set_landmarks writes them); add pairs, "
             "then apply again.",
         )
     stale_ids = [pair.id for pair in pairs if geometry.stale(job.state, record, pair)]
     if stale_ids:
         raise RefusedError(
-            RefusalCode.STALE_INPUT,
             pairs=stale_ids,
             message=f"Pairs {', '.join(stale_ids)} were placed against an "
             f"earlier atlas plane of {record.id}. Draw its current atlas "
-            "plane with look, then re-place their atlas endpoints with set_landmarks "
-            "(the pair id and an atlas endpoint), or delete them.",
+            "plane with look, then send the section's pairs again with set_landmarks, "
+            "their atlas endpoints placed on that plane.",
         )
     return pairs
 
@@ -167,7 +166,6 @@ def _mesh(
         return visualign_mesh(source, target, size=size)
     except DegenerateMesh as exc:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             pairs=sorted({names[i - 4] for group in exc.vertices for i in group if i >= 4}),
             message=_degenerate_words(exc, names),
         ) from exc
@@ -257,7 +255,6 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             current = None
         if held is not None and current is None:
             raise RefusedError(
-                RefusalCode.IO_ERROR,
                 message="The current deformation cannot be read; write the section a new one "
                 "first.",
             )
@@ -320,7 +317,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         )
         result.stored_step = step
     except (ValueError, OSError) as exc:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
+        raise RefusedError(message=str(exc)) from exc
     key = digest(
         {
             "landmarks": revision,

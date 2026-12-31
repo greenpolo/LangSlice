@@ -1,7 +1,6 @@
-"""The writes of a script's context (``ctx.writes``): registrations, the stack's cutting
-angles, damage marks, made images and layers, through the operations the native
-tools use. A registration whose section changed since its digest is refused
-(``STALE_INPUT``).
+"""A script's writes (``job.write``, ``job.add_layer``): registrations, the
+stack's cutting angles and layers, through the operations the native tools use.
+A registration whose section changed since its digest is refused.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Self, cast
 import numpy as np
 
 from langslice.core.pictures.section_layers import Layer
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import FAILED_STATUSES, RefusedError
 from langslice.core.stack import record_store
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.part import Written
@@ -25,16 +24,10 @@ from langslice.job.registration import Registration, Registrations, built_warps,
 from langslice.job.section import Reach, unorient_raster
 from langslice.job.stale import stale_refusal
 
-LUMINANCE = np.array([0.299, 0.587, 0.114])
-"""ITU-R 601-2 luma weights of R, G and B, as PIL's ``convert("L")`` reads an RGB picture: an
-RGB image handed to :meth:`Writes.add_image` becomes these grey levels."""
-
 WRITE_REPR_REFUSALS = 3
 """How many refused rows a printed :class:`WriteResult` names; ``.reply()`` holds them all."""
 
 if TYPE_CHECKING:
-    from langslice.core.geometry.image import Image
-    from langslice.core.stack.section import SectionRecord
     from langslice.job.changing.warps import WarpApplied
     from langslice.job.registration import Failed
 
@@ -42,8 +35,8 @@ if TYPE_CHECKING:
 @dataclass
 class WriteResult:
     """What a write did: ``rows`` has one row per registration (or section) asked, in the
-    order given, ``status`` ``ok`` or ``error`` with the code (``STALE_INPUT``, ``NOT_FOUND``,
-    ...), and ``written`` the ids written (one write). :attr:`ok` is True only when every row
+    order given, ``status`` ``ok`` or ``error`` with its ``message``, and ``written`` the ids
+    written (one write). :attr:`ok` is True only when every row
     was written; :meth:`failed` lists the rows that were not. A write refused whole raises
     ``RefusedError`` and writes nothing.
     """
@@ -64,22 +57,21 @@ class WriteResult:
     def refusal(self, section: str) -> RefusedError:
         """Why *section* was not written, as the error to raise.
 
-        Its row's code and words; ``PRECONDITION`` when its row names no reason.
+        Its row's words; a refusal that says so when its row names no reason.
         """
-        code: object = RefusalCode.PRECONDITION
-        words: object = ""
+        words: object = f"{section} was not written"
         rows = cast("list[dict[str, object]]", self.rows)
         for row in rows:
-            if row.get("id") == section and "error" in row:
-                code, words = row["error"], row.get("message", "")
-        return RefusedError(str(code), str(words))
+            if row.get("id") == section and _refused(row):
+                words = row.get("message", words)
+        return RefusedError(str(words))
 
     def __repr__(self) -> str:
         """How many were written and not, with the first few refusals; :meth:`reply` gives
         every row."""
         failed = self.failed()
         shown = [
-            f"{row.get('id')}: {row.get('error')} {row.get('message', '')}".rstrip()
+            f"{row.get('id')}: {row.get('message', '')}".rstrip()
             for row in failed[:WRITE_REPR_REFUSALS]
         ]
         more = len(failed) - len(shown)
@@ -94,7 +86,7 @@ class WriteResult:
 
 
 class Writes:
-    """Write registrations, damage marks, made images and layers, each one write: ``ctx.writes``."""
+    """Write registrations and layers, each one write."""
 
     def __init__(self, reach: Reach) -> None:
         self._reach = reach
@@ -102,68 +94,11 @@ class Writes:
         self._call = reach.call
         self._records = reach.records
 
-    def add_image(self, section: object, name: str, array: Any, note: str = "") -> dict[str, Any]:
-        """Register *array* as the section's made image *name*, made by this script (*note*
-        says how; it is recorded as the image's source).
-
-        *array* is an :class:`~langslice.core.geometry.image.Image` of the section's
-        (``section.image(...)``, ``section.raster(...)``, or one of your own placed in the
-        section's millimetres) with grey levels 0..255, or RGB (read as luminance): it is
-        read onto the section's working grid, the edge pixel carried past its edge. Or a
-        ``(H, W)`` array on that working grid in the image FILE's orientation, before the
-        section's quarter turn and flip, as ``ctx.section(...).raster(name, oriented=False)``
-        gives it (never an oriented ``raster()``'s array: a flipped section's oriented
-        pixels handed back here would be a mirror image): ``uint8``, or floats from 0 to 1.
-        Saved as ``sections/<stem>/images/<name>.png``, one write; every fit and ``look``
-        can then read it by name. Returns its entry (``source``, ``file``, ``digest``).
-        ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's name, another shape or
-        values (floats past 0..1 in an array: divide by 255, or pass the ``Image``).
-        """
-        from langslice.core.geometry.image import Image
-        from langslice.job.changing import images as ops_images
-
-        record = self._records.get(section)
-        given: object = array
-        if isinstance(array, Image):
-            given = self._working_grey(record, array)
-        with self.writing():
-            live = self._run.state.by_id(record.id) or record
-            return ops_images.add_image(
-                self._run.job, self._run.workspace, live, str(name), given, note
-            )
-
-    def _working_grey(self, record: SectionRecord, image: Image) -> np.ndarray:
-        """*image*'s grey levels read at every pixel of *record*'s working grid, ``uint8``."""
-        from langslice.core.geometry.coordinate_space import CoordinateSpace
-        from langslice.job.section import section_of
-
-        pixels = np.asarray(image.array)
-        if image.dimension != 2 or pixels.ndim not in (2, 3):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                f"an image to add is 2-D, grey or RGB; got an Image of shape {pixels.shape}",
-            )
-        if np.shape(image.affine) != (3, 3):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                "an Image to add is placed in the section's millimetres, as section.image() "
-                "is; this one is placed in a 3-D space (an atlas reslice?). Resample it onto "
-                "section.image()'s grid first.",
-            )
-        grey = image if pixels.ndim == 2 else image.with_array(pixels[..., :3] @ LUMINANCE)
-        (width, height), _factor = self._run.workspace.working_size(record.id)
-        y, x = np.mgrid[0:height, 0:width].astype(np.float64)
-        index = section_of(self._reach, record).transform_points(
-            np.stack([x, y], axis=-1), src=CoordinateSpace.WORKING, dst=grey
-        )
-        levels = grey.values(index, order=1, fill=None)
-        return np.rint(np.clip(levels, 0.0, 255.0)).astype(np.uint8)
-
     @contextlib.contextmanager
     def writing(self) -> Iterator[Self]:
-        """Hold the job's write lock around several writes: ``state.json`` is saved once, as the
-        block ends. A long computation runs first and applies inside: a registration whose section
-        changed since its digest is refused.
+        """Hold the job's write block around several writes: the state files they change are
+        saved once, as the block ends. A long computation runs first and applies inside: a
+        registration whose section changed since its digest is refused.
         """
         job = self._run.job
         call = self._call
@@ -240,11 +175,11 @@ class Writes:
         section already, and its cutting angles for that section alone, so what is written
         is what its picture showed. Sections may hold angles of their own (a brain cut in
         two blocks); *angles* sets one plane for every section instead, and a registration made
-        at other angles than those is refused on its row (``PRECONDITION``).
+        at other angles than those is refused on its row.
 
         The answer has one row per registration, in the order given: ``ok``, or why that
-        registration was not written while the others were: ``STALE_INPUT`` (the section
-        changed since the registration's digest), ``NOT_FOUND``, ``PRECONDITION``. A
+        registration was not written while the others were (its section changed since the
+        registration's digest, no such section, a section not ready for it). A
         deformation that raised flags says ``flagged`` on its row, its codes in one line
         (their numbers are ``Registration.summary``'s ``flags``). A call refused whole raises
         ``RefusedError``, nothing written: angles given with the positions of only some
@@ -276,7 +211,6 @@ class Writes:
         )
         if foreign:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"registrations of another job's sections ({', '.join(foreign)}): "
                 "write each with its own job's write",
             )
@@ -352,7 +286,7 @@ class Writes:
             if angles is None:
                 for at in open_rows:
                     turned = _new_angles(registrations[at])
-                    if turned is None or "error" in rows[at]:
+                    if turned is None or _refused(rows[at]):
                         continue
                     name = registrations[at].id
                     record = job.state.by_id(name)
@@ -364,7 +298,7 @@ class Writes:
                     rows[at] = {**rows[at], "id": name, "status": "ok", "angles": list(turned)}
             for at in open_rows:
                 transform = registrations[at].transform
-                if transform is None or "error" in rows[at]:
+                if transform is None or _refused(rows[at]):
                     continue
                 name = registrations[at].id
                 record = job.state.by_id(name)
@@ -381,7 +315,7 @@ class Writes:
             bent = [
                 at
                 for at in open_rows
-                if registrations[at].full_map is not None and "error" not in rows[at]
+                if registrations[at].full_map is not None and not _refused(rows[at])
             ]
             built = built_warps([registrations[at] for at in bent])
             for at, made in zip(bent, built, strict=True):
@@ -400,58 +334,6 @@ class Writes:
         if cleared:
             reply.details["deformation_cleared"] = cleared
         return reply
-
-    def mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
-        """Mark atlas regions a section has lost (``rows``: ``{"id", "regions", "note"?}``;
-        empty regions clear the marks), as ``mark_damage`` does.
-        """
-        return self._logged(
-            ["damage"],
-            lambda: self._mark_damage(rows),
-            lambda result: {
-                str(row.get("id")): str(row.get("note"))
-                for row in rows
-                if row.get("note") and str(row.get("id")) in result.written
-            },
-        )
-
-    def _mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
-        from langslice.job.changing import damage
-
-        job, workspace = self._run.job, self._run.workspace
-        with self.writing():
-            state = self._run.state
-            out: list[dict[str, Any]] = []
-            written: list[str] = []
-            for row in rows:
-                record = state.resolve(row.get("id"))
-                if record is None:
-                    ref = str(row.get("id"))
-                    out.append(unknown_sections(state, [ref]).payload(section_id=ref))
-                    continue
-                name = record.id
-                try:
-                    done = damage.mark_damage(
-                        job,
-                        workspace,
-                        name,
-                        list(row.get("regions") or ()),
-                        str(row.get("note") or ""),
-                    )
-                except RefusedError as refusal:
-                    out.append(refusal.payload(section_id=name))
-                    continue
-                out.append(
-                    {
-                        "id": name,
-                        "status": "ok",
-                        "regions": list(done.regions),
-                        "written": done.written,
-                    }
-                )
-                if done.written:
-                    written.append(name)
-        return WriteResult(written=written, rows=out)
 
     def add_layer(self, section: object, layer: Layer) -> LayerRef:
         """Leave *layer* on the section so ``look`` can draw it (``layers=``) and ``status``
@@ -492,6 +374,11 @@ class Writes:
         return next(held_ref for held_ref in record.layers if held_ref.id == ref["id"])
 
 
+def _refused(row: Mapping[str, object]) -> bool:
+    """Whether a reply row says its section was refused."""
+    return row.get("status") in FAILED_STATUSES
+
+
 def _warp_row(applied: WarpApplied) -> Written:
     if applied.refusal is not None:
         return refused_row(applied.id, applied.refusal)
@@ -503,12 +390,11 @@ def _warp_row(applied: WarpApplied) -> Written:
 
 
 def _refuse_unwritable(asked: Sequence[object]) -> None:
-    """Refuse a write (``BAD_ARGUMENT``) holding an entry that is not a registration: such an entry
+    """Refuse a write holding an entry that is not a registration: such an entry
     would be written as nothing."""
     for at, item in enumerate(asked):
         if not isinstance(item, Registration):
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"entry {at} is a {type(item).__name__}, which a write cannot hold: a write takes "
                 "registrations (section.placed_at, transform_from, deformation_from, "
                 "registration_from, an engine's Registrations); nothing was written",
@@ -569,7 +455,6 @@ def _new_angles(registration: Registration) -> tuple[float, float] | None:
 def _angles_refusal(registration: Registration) -> RefusedError:
     pitch, yaw = registration.at_angles or (0.0, 0.0)
     return RefusedError(
-        RefusalCode.PRECONDITION,
         f"{registration.id}'s registration was made at pitch {pitch:g}, yaw {yaw:g}, not at the "
         "angles this write gives every section: write it in a call without angles=, "
         "where its section takes its own angles",

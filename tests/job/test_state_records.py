@@ -11,7 +11,7 @@ from langslice.core.stack.images import ImageRef, LayerRef
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
-from langslice.job.state_file import stack_from_json, stack_to_json
+from langslice.job.stack_files import stack_from_json, stack_to_json
 
 END = {"picture": 1, "registration_context": {"plane": "coronal"}, "geometry": {"size": [4, 4]}}
 LAYER = {"name": "n", "kind": "points", "frame": "f", "file": "f", "tool": "t", "call": "c"}

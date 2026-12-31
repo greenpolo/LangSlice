@@ -9,7 +9,7 @@ import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from langslice.job.folder.layout import JobLayout
@@ -86,15 +86,14 @@ def session_end(hook: dict[str, Any], harness: str) -> list[Path]:
 
 
 def job_submitted(layout: JobLayout) -> bool:
-    """Tell whether the job's checkpoint (``state.json``) says it is submitted."""
+    """Tell whether the job's state says it is submitted."""
+    from langslice.job.stack_files import stored_stack
+
     try:
-        text = layout.state_file.read_text(encoding="utf-8")
-        state = cast("object", json.loads(text))
+        state = stored_stack(layout.folder)
     except (OSError, ValueError):
         return False
-    if not isinstance(state, dict):
-        return False
-    return cast("dict[str, object]", state).get("submitted") is True
+    return state is not None and state.submitted
 
 
 def transcript_path(hook: dict[str, Any]) -> Path | None:

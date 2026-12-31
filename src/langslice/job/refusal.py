@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, cast
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.part import Written
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.stack import (
@@ -26,12 +26,12 @@ PUT_BACK = (
 
 
 def unknown_sections(state: Stack, refs: object) -> RefusedError:
-    """``NOT_FOUND`` for *refs* that name no section, with the valid filenames."""
-    return RefusedError(RefusalCode.NOT_FOUND, **state_unknown_sections(state, refs))
+    """Refused for *refs* that name no section, with the valid filenames."""
+    return RefusedError(**state_unknown_sections(state, refs))
 
 
 def named_section(state: Stack, ref: object) -> SectionRecord:
-    """The section *ref* names, else ``NOT_FOUND`` (:func:`unknown_sections`)."""
+    """The section *ref* names, else refused (:func:`unknown_sections`)."""
     record = state.resolve(ref)
     if record is None:
         raise unknown_sections(state, [str(ref)])
@@ -41,7 +41,7 @@ def named_section(state: Stack, ref: object) -> SectionRecord:
 def named_sections(
     state: Stack, refs: Iterable[object], *, unique: bool = True
 ) -> list[SectionRecord]:
-    """The sections *refs* name, in order; ``NOT_FOUND`` naming every unknown ref."""
+    """The sections *refs* name, in order; refused naming every unknown ref."""
     found: list[SectionRecord] = []
     unknown: list[str] = []
     for ref in refs:
@@ -56,7 +56,7 @@ def named_sections(
 
 
 def refused_row(section_id: str, refusal: RefusedError) -> Written:
-    """A refused section's row in a per-section answer: ``id``, ``status``, ``error``, facts."""
+    """A refused section's row in a per-section answer: ``id``, ``status``, ``message``, facts."""
     if "id" in refusal.facts:
         return cast("Written", refusal.payload())
     return cast("Written", refusal.payload(section_id=section_id))

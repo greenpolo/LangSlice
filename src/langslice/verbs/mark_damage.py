@@ -2,23 +2,41 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.sizes import picture_edge as sized_edge
-from langslice.job.changing.damage import mark_damage
-from langslice.job.run import as_list
-
-if TYPE_CHECKING:
-    from langslice.job.run import Run
+from langslice.job.changing.damage import mark_damage as marked
+from langslice.job.run import Run, as_list
 
 
-def mark_damage_tool(run: Run, section: str, regions: list[str], note: str) -> dict[str, Any]:
-    """Write the damage marks of *section* and answer: its regions and note after the call, the row
-    the write changed, and the picture of the marked regions on the section and on the atlas.
+def mark_damage(
+    run: Run, section: str, regions: Sequence[str], note: str = "", resolution: int = 0
+) -> dict[str, Any]:
+    """Mark atlas regions missing or folded over other tissue. Every fit leaves marked regions
+    out (deepslice leaves the section out of its vote); register takes damage=False to compare
+    them. A fit of your own takes the same marks as langslice.damage_mask(section, planes), on
+    any plane.
+
+    Marks move with registration and take effect on the next fit (leaving current transform and
+    deformation unchanged). Mark only large missing or folded regions (never fitted); not small
+    tears, holes, low contrast, or intact shifted tissue (use landmarks for displaced pieces).
+    One write.
+
+    Args:
+      section: Filename.
+      regions: Acronyms/names/ids (descendants included; "X:left"/"X:right" = one hemisphere of
+        the animal, on either side of the picture as the placement turns it;
+        "X:shown_left"/"X:shown_right" or "X:shown_top"/"X:shown_bottom" = that half as the
+        section's picture shows it). Replaces marks; empty clears.
+      note: Damage note (user note stays first).
+      resolution: Long edge px (0=default).
+
+    Returns: Side-by-side shaded section and atlas preview.
     """
-    done = mark_damage(
+    done = marked(
         run.job,
         run.workspace,
         section,

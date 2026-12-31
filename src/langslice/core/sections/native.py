@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,18 +16,25 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import orientation_fractions, pixel_fraction_map, turned
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.frame import Frame, Rendered, section_view
-from langslice.core.sections.images import SectionLook
-from langslice.core.sections.reading import IntensityRange, read_pages
+from langslice.core.sections.images import (
+    OPENING_SOURCE,
+    PREPROCESSED,
+    SectionLook,
+    entry_of,
+    raw_plane,
+)
+from langslice.core.sections.reading import (
+    RGB_CHANNEL_NAMES,
+    IntensityRange,
+    page_count,
+    read_pages,
+)
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace
-from langslice.runtime.machine import io_threads
 
 logger = logging.getLogger(__name__)
 
-FIT_RADIUS = 4
-FIT_EPS = 1e-3
-MARGIN = 3 * FIT_RADIUS
-SOLVE_BAND_PIXELS = 1 << 14
+READ_MARGIN = 1
 MAX_READ_PIXELS = 48_000_000
 
 _ROTATIONS = {
@@ -221,126 +227,66 @@ def window_planes(
     return planes
 
 
-def _box(image: np.ndarray, radius: int) -> np.ndarray:
-    size = 2 * radius + 1
-    return cv2.boxFilter(
-        np.ascontiguousarray(image, dtype=np.float32),
-        -1,
-        (size, size),
-        normalize=True,
-        borderType=cv2.BORDER_REFLECT,
-    )
+LUMINANCE = (0.299, 0.587, 0.114)
+"""The weights of red, green and blue in a colour page's grey (PIL's ``L``), the opening image."""
 
 
-def look_gain(target: np.ndarray, guide: np.ndarray) -> np.ndarray:
-    """``(k, 3)``: the one gain on *guide* (the k raw channels) that best gives *target*."""
-    k = guide.shape[-1]
-    g = guide.reshape(-1, k).astype(np.float64)
-    t = target.reshape(-1, target.shape[-1]).astype(np.float64)
-    g_mean, t_mean = g.mean(axis=0), t.mean(axis=0)
-    cov_all = np.cov(g, rowvar=False).reshape(k, k) + 1e-6 * np.eye(k)
-    cross_all = ((g - g_mean).T @ (t - t_mean)) / max(len(g) - 1, 1)
-    return np.linalg.solve(cov_all, cross_all)
+@dataclass(frozen=True)
+class ChannelLook:
+    """A look as a sum over the section's raw channels, so the image file's own pixels can be
+    drawn in it: channel ``i`` (a working-plane value, 0 to 255) stretched from ``low[i]`` to
+    ``high[i]`` and added in ``colour[i]`` (RGB, 0 to 255), the sum clipped to 255."""
+
+    low: np.ndarray
+    high: np.ndarray
+    colour: np.ndarray
+
+    def rgb(self, values: np.ndarray) -> np.ndarray:
+        """``(..., 3)`` uint8 of *values* ``(..., k)``, the raw channels 0..1."""
+        stretched = np.clip((values * 255.0 - self.low) / (self.high - self.low), 0.0, 1.0)
+        return (np.clip(stretched @ self.colour, 0.0, 255.0) + 0.5).astype(np.uint8)
 
 
-def _eliminated(matrix: np.ndarray, right: np.ndarray) -> np.ndarray:
-    """:func:`solve_positive_definite` of one band of rows; numpy's own solve when a pivot of
-    the band is not positive, so its matrices are not all positive definite."""
-    k = matrix.shape[-1]
-    upper = {(i, j): matrix[..., i, j].astype(np.float64) for i in range(k) for j in range(i, k)}
-    rest = [right[..., i, :].astype(np.float64) for i in range(k)]
-    for j in range(k):
-        if not np.all(upper[j, j] > 0.0):
-            return np.linalg.solve(matrix, right)
-        for i in range(j + 1, k):
-            factor = upper[j, i] / upper[j, j]
-            for column in range(i, k):
-                upper[i, column] -= factor * upper[j, column]
-            rest[i] -= factor[..., None] * rest[j]
-    found: list[np.ndarray] = []
-    for i in reversed(range(k)):
-        for column, known in zip(range(k - 1, i, -1), found, strict=True):
-            rest[i] -= upper[i, column][..., None] * known
-        found.append(rest[i] / upper[i, i][..., None])
-    return np.stack(found[::-1], axis=-2).astype(np.float32)
+def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> ChannelLook | None:
+    """*look* of *record* as a :class:`ChannelLook`: a raw channel, raw channels in their colours,
+    the file's own colours or the opening ``preprocessed`` image; None for a made image, which
+    exists at the working copy's size only."""
+    from langslice.core.sections.channels import auto_limits, channel_colors
 
-
-def solve_positive_definite(matrix: np.ndarray, right: np.ndarray) -> np.ndarray:
-    """``np.linalg.solve(matrix, right)`` where every pixel's *matrix* is symmetric positive
-    definite: ``(rows, cols, k, k)`` and ``(rows, cols, k, d)`` float32 give ``(rows, cols, k, d)``
-    float32.
-
-    numpy solves float32 systems in float64 and rounds the answer, with one LAPACK call per
-    pixel. This eliminates every pixel of a band of rows at once, in float64 too and without
-    pivoting, which a positive definite matrix does not need. A band is about
-    ``SOLVE_BAND_PIXELS`` pixels, whose planes a core's cache holds, and the bands are solved on
-    the threads the machine opens images with. The two float64 answers agree to about 1e-14 of
-    the largest, so the float32 values are numpy's, but for the few that lie that close to
-    halfway between two float32 values: the next float32 then, mostly among values near zero.
-    """
-    rows, cols = matrix.shape[:2]
-    step = max(1, SOLVE_BAND_PIXELS // max(cols, 1))
-    bands = [slice(start, min(start + step, rows)) for start in range(0, rows, step)]
-
-    def band(at: slice) -> np.ndarray:
-        return _eliminated(matrix[at], right[at])
-
-    threads = min(io_threads(), len(bands))
-    if threads < 2:
-        solved = [band(at) for at in bands]
+    names = [str(name) for name in ws.channel_names(record.id)]
+    count = len(names)
+    low = np.zeros(count, dtype=np.float32)
+    high = np.full(count, 255.0, dtype=np.float32)
+    colour = np.zeros((count, 3), dtype=np.float32)
+    coloured = tuple(names) == RGB_CHANNEL_NAMES and page_count(ws.image_path(record.id)) == 1
+    if look is not None and look.get("file"):
+        if coloured:
+            colour[...] = np.eye(3) * 255.0
+        else:
+            colour[0] = 255.0
+        return ChannelLook(low, high, colour)
+    if look is not None and "overlay" in look:
+        shown = [str(name) for name in look["overlay"]]
+        planes = [raw_plane(ws, record.id, name).astype(np.float32) for name in shown]
+        for (name, _word, rgb), (lo, hi) in zip(
+            channel_colors(shown), auto_limits(planes), strict=True
+        ):
+            index = names.index(name)
+            low[index], high[index] = lo, hi if hi > lo else lo + 1.0
+            colour[index] += np.asarray(rgb, dtype=np.float32)
+        return ChannelLook(low, high, colour)
+    name = PREPROCESSED if look is None else str(look.get("image"))
+    if name in names:
+        colour[names.index(name)] = 255.0
+        return ChannelLook(low, high, colour)
+    entry = entry_of(record, name)
+    if name != PREPROCESSED or (entry is not None and dict(entry.source) != OPENING_SOURCE):
+        return None
+    if coloured:
+        colour[...] = np.asarray(LUMINANCE, dtype=np.float32)[:, None] * 255.0
     else:
-        with ThreadPoolExecutor(threads, thread_name_prefix="look-fit") as pool:
-            solved = list(pool.map(band, bands))
-    if not solved:
-        return np.empty(right.shape, dtype=np.float32)
-    return np.concatenate(solved, axis=0)
-
-
-def fit_look(
-    target: np.ndarray,
-    guide: np.ndarray,
-    *,
-    radius: int = FIT_RADIUS,
-    eps: float = FIT_EPS,
-    prior: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """``(offset (rows, cols, 3), gain (rows, cols, k, 3))`` of a colour guided filter.
-
-    *target* (the look, ``0..1``) is fitted as an offset plus a gain on *guide*
-    (the k raw channels), regularized towards *prior*, by default the gain fitted
-    over the whole region (:func:`look_gain`), so a flat window keeps the
-    region's contrast.
-    """
-    rows, cols, k = guide.shape
-    if prior is None:
-        prior = look_gain(target, guide)
-
-    mean_g = np.stack([_box(guide[..., i], radius) for i in range(k)], axis=-1)
-    mean_t = np.stack([_box(target[..., c], radius) for c in range(target.shape[2])], axis=-1)
-    cov = np.empty((rows, cols, k, k), dtype=np.float32)
-    for i in range(k):
-        for j in range(i, k):
-            value = _box(guide[..., i] * guide[..., j], radius) - mean_g[..., i] * mean_g[..., j]
-            cov[..., i, j] = value
-            cov[..., j, i] = value
-    cross = np.empty((rows, cols, k, target.shape[2]), dtype=np.float32)
-    for i in range(k):
-        for c in range(target.shape[2]):
-            cross[..., i, c] = (
-                _box(guide[..., i] * target[..., c], radius) - mean_g[..., i] * mean_t[..., c]
-            )
-    eye = np.eye(k, dtype=np.float32)
-    gain = solve_positive_definite(cov + eps * eye, cross + eps * prior.astype(np.float32))
-    offset = mean_t - np.einsum("rck,rckd->rcd", mean_g, gain)
-    gain = np.stack(
-        [
-            np.stack([_box(gain[..., i, c], radius) for c in range(gain.shape[3])], axis=-1)
-            for i in range(k)
-        ],
-        axis=-2,
-    )
-    offset = np.stack([_box(offset[..., c], radius) for c in range(offset.shape[2])], axis=-1)
-    return offset.astype(np.float32), gain.astype(np.float32)
+        colour[0] = 255.0
+    return ChannelLook(low, high, colour)
 
 
 def working_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> np.ndarray:
@@ -353,17 +299,6 @@ def working_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> np.
     if flat.size != size:
         flat = flat.resize(size, Image.Resampling.BILINEAR)
     return np.asarray(flat, dtype=np.float32) / 255.0
-
-
-def section_look_gain(ws: Workspace, record: SectionRecord, drawn: np.ndarray) -> np.ndarray:
-    """:func:`look_gain` over the whole working copy, *drawn* its :func:`working_look`."""
-    size, _factor = ws.working_size(record.id)
-    _names, planes = ws.section_channels(record.id)
-    guide = np.stack([_at_size(np.asarray(plane), size) for plane in planes], axis=-1)
-    target = np.asarray(drawn, dtype=np.float32)
-    if drawn.dtype == np.uint8:
-        target = target / 255.0
-    return look_gain(target, guide.astype(np.float32) / 255.0)
 
 
 @dataclass(frozen=True)
@@ -382,58 +317,55 @@ def section_pixels(
     x: np.ndarray,
     y: np.ndarray,
     *,
-    drawn: np.ndarray | None = None,
-    prior: np.ndarray | None = None,
+    shown: ChannelLook | None = None,
 ) -> NativePixels:
     """The section's pixels at working-copy points ``(x, y)`` (arrays of the picture's shape).
 
     Points are on the working copy before turn and flip, pixel centres at
     integers; the pixels are read from the file at its own resolution, shown
-    in *look*. *drawn* is :func:`working_look` of the same look when the caller
-    holds it already; *prior* is the look's gain (:func:`section_look_gain`)
-    when windows read apart must meet without a seam.
+    in *look* (*shown* its :func:`channel_look` when the caller holds it
+    already). A made image has no pixels finer than its file, so it is
+    enlarged from the working copy.
     """
-    from langslice.core.sections.channels import intensity_ranges
-
     (width, height), _factor = ws.working_size(record.id)
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     inside = (x >= -0.5) & (x <= width - 0.5) & (y >= -0.5) & (y <= height - 0.5)
     if not inside.any():
         return NativePixels(np.zeros((*x.shape, 3), dtype=np.uint8), inside, 1.0)
-    bx0 = max(0, int(math.floor(x[inside].min())) - MARGIN)
-    by0 = max(0, int(math.floor(y[inside].min())) - MARGIN)
-    bx1 = min(width, int(math.ceil(x[inside].max())) + MARGIN + 1)
-    by1 = min(height, int(math.ceil(y[inside].max())) + MARGIN + 1)
-
-    names, planes = ws.section_channels(record.id)
-    guide = (
-        np.stack(
-            [_at_size(np.asarray(plane), (width, height))[by0:by1, bx0:bx1] for plane in planes],
-            axis=-1,
-        ).astype(np.float32)
-        / 255.0
-    )
-    whole = working_look(ws, record, look) if drawn is None else drawn
-    target = np.asarray(whole[by0:by1, bx0:bx1], dtype=np.float32)
-    if whole.dtype == np.uint8:
-        target = target / 255.0
-    offset, gain = fit_look(target, guide, prior=prior)
-
     path = ws.image_path(record.id)
     file_w, file_h = file_size(path)
     fx, fy = file_w / float(width), file_h / float(height)
     px, py = (x + 0.5) * fx - 0.5, (y + 0.5) * fy - 0.5
     spacing = _spacing(px, py, inside)
-    step = max(1, int(math.floor(spacing)))
+    enlarged = 1.0 / max(spacing, 1e-9)
+    if shown is None:
+        shown = channel_look(ws, record, look)
+    if shown is None:
+        drawn = cv2.remap(
+            working_look(ws, record, look),
+            x.astype(np.float32),
+            y.astype(np.float32),
+            cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
+        rgb = (np.clip(drawn, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        return NativePixels(rgb=rgb, inside=inside, enlarged=enlarged)
+    from langslice.core.sections.channels import intensity_ranges
+
+    bx0 = max(0, int(math.floor(x[inside].min())) - READ_MARGIN)
+    by0 = max(0, int(math.floor(y[inside].min())) - READ_MARGIN)
+    bx1 = min(width, int(math.ceil(x[inside].max())) + READ_MARGIN + 1)
+    by1 = min(height, int(math.ceil(y[inside].max())) + READ_MARGIN + 1)
     box = (
         int(math.floor(bx0 * fx)) - 2,
         int(math.floor(by0 * fy)) - 2,
         int(math.ceil(bx1 * fx)) + 2,
         int(math.ceil(by1 * fy)) + 2,
     )
-    region = read_region(path, box, step)
-    raw = window_planes(region.pages, tuple(names), intensity_ranges(ws, record.id))
+    region = read_region(path, box, max(1, int(math.floor(spacing))))
+    names = tuple(ws.channel_names(record.id))
+    raw = window_planes(region.pages, names, intensity_ranges(ws, record.id))
     rx, ry = region.to_read(px, py)
     shrink = spacing / (region.downsample * region.stride)
     if shrink > 1.5:
@@ -456,25 +388,7 @@ def section_pixels(
         ],
         axis=-1,
     )
-
-    wx, wy = (x - bx0).astype(np.float32), (y - by0).astype(np.float32)
-
-    def at_points(values: np.ndarray) -> np.ndarray:
-        return cv2.remap(
-            np.ascontiguousarray(values, dtype=np.float32),
-            wx,
-            wy,
-            cv2.INTER_LINEAR,
-            borderMode=cv2.BORDER_REPLICATE,
-        )
-
-    k = guide.shape[2]
-    out = np.stack([at_points(offset[..., c]) for c in range(3)], axis=-1)
-    for i in range(k):
-        for c in range(3):
-            out[..., c] += at_points(gain[..., i, c]) * fine[..., i]
-    rgb = (np.clip(out, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
-    return NativePixels(rgb=rgb, inside=inside, enlarged=1.0 / max(spacing, 1e-9))
+    return NativePixels(rgb=shown.rgb(fine), inside=inside, enlarged=enlarged)
 
 
 def framed_window(
@@ -525,12 +439,6 @@ def framed_window(
     return image, found.enlarged
 
 
-def _at_size(plane: np.ndarray, size: tuple[int, int]) -> np.ndarray:
-    if (plane.shape[1], plane.shape[0]) == size:
-        return plane
-    return np.asarray(Image.fromarray(plane).resize(size, Image.Resampling.LANCZOS))
-
-
 def file_size(path: str) -> tuple[int, int]:
     """The image file's full-resolution ``(width, height)``, from its header."""
     if Path(path).suffix.lower() in (".tif", ".tiff"):
@@ -561,18 +469,14 @@ def _spacing(px: np.ndarray, py: np.ndarray, inside: np.ndarray) -> float:
 
 
 __all__ = [
-    "FIT_EPS",
-    "FIT_RADIUS",
+    "ChannelLook",
     "NativePixels",
     "Region",
+    "channel_look",
     "file_size",
-    "fit_look",
     "framed_window",
-    "look_gain",
     "read_region",
-    "section_look_gain",
     "section_pixels",
-    "solve_positive_definite",
     "unorient",
     "window_planes",
     "windowed",

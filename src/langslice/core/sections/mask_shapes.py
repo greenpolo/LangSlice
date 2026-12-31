@@ -6,9 +6,7 @@ the caller carries points onto the grid first and turns micrometres into pixels.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 import cv2
 import numpy as np
@@ -26,50 +24,6 @@ class Hatch:
 
 
 HATCH = Hatch()
-
-
-def polygon_mask(shape: tuple[int, int], points: np.ndarray) -> np.ndarray:
-    """``(rows, cols)`` bool: inside the polygon of ``(N, 2)`` ``[x, y]`` pixel vertices."""
-    vertices = np.asarray(points, dtype=np.float64).reshape(-1, 2)
-    if len(vertices) < 3 or not np.isfinite(vertices).all():
-        raise ValueError("a polygon needs at least three finite [x, y] vertices")
-    canvas = np.zeros(shape, dtype=np.uint8)
-    cv2.fillPoly(canvas, [np.round(vertices).astype(np.int32)], 1)
-    return canvas > 0
-
-
-def strokes_of(strokes: Any) -> list[np.ndarray]:
-    """Brush strokes as a list of ``(N, 2)`` ``[x, y]`` arrays: one array is one stroke."""
-    held = np.asarray(strokes, dtype=object) if isinstance(strokes, list) else strokes
-    if isinstance(held, np.ndarray) and held.dtype != object:
-        values = np.asarray(held, dtype=np.float64)
-        if values.ndim == 2 and values.shape[1] == 2:
-            return [values]
-        if values.ndim == 3 and values.shape[2] == 2:
-            return list(values)
-    out = [np.asarray(stroke, dtype=np.float64).reshape(-1, 2) for stroke in strokes]
-    if not out:
-        raise ValueError("give at least one stroke of (N, 2) [x, y] points")
-    return out
-
-
-def brush_mask(
-    shape: tuple[int, int], strokes: Sequence[np.ndarray], radius_px: float
-) -> np.ndarray:
-    """``(rows, cols)`` bool: pixels within *radius_px* of a stroke (one point is a dab)."""
-    if not np.isfinite(radius_px) or radius_px <= 0:
-        raise ValueError("the brush radius is a positive distance")
-    canvas = np.zeros(shape, dtype=np.uint8)
-    radius = max(1, int(round(radius_px)))
-    for stroke in strokes:
-        points = np.round(np.asarray(stroke, dtype=np.float64)).astype(np.int32)
-        if not len(points):
-            continue
-        for x, y in points:
-            cv2.circle(canvas, (int(x), int(y)), radius, 1, thickness=-1)
-        if len(points) > 1:
-            cv2.polylines(canvas, [points], isClosed=False, color=1, thickness=2 * radius + 1)
-    return canvas > 0
 
 
 def disk(radius_px: float) -> np.ndarray:

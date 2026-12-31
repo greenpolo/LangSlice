@@ -12,24 +12,28 @@ import numpy as np
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.geometry.image import Image
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.engines import blocks
 from langslice.engines.candidates import (
     NO_MASK,
     SCRIPT_MASK,
-    candidate_planes,
     fit_each,
     for_section,
     section_mask,
     sections_of,
 )
-from langslice.engines.channels import named
 from langslice.engines.devices import AUTO, fits_on_gpu
 from langslice.engines.pixels import sample_pixels
 from langslice.engines.spomialign_fit import engine, matching
 from langslice.engines.spomialign_fit.canvas import Pair, pair_inputs
 from langslice.job.given_images import picked
-from langslice.job.registration import Failed, Registration, Registrations, digest_now
+from langslice.job.registration import (
+    Failed,
+    Registration,
+    Registrations,
+    digest_now,
+    map_registration,
+)
 from langslice.job.section import Section
 from langslice.runtime import executor
 
@@ -91,8 +95,8 @@ def _match(matches: int, device: str, pair: Pair) -> tuple[np.ndarray, np.ndarra
 
 
 def _load(device: str) -> None:
-    """Load the matcher where :func:`_run` will use it; ``ENGINE_UNAVAILABLE`` when its weights
-    are missing and cannot be downloaded, ``FIT_FAILED`` for any other failure."""
+    """Load the matcher where :func:`_run` will use it; refused when its weights
+    are missing and cannot be downloaded, or for any other failure."""
     absent = matching.weights_missing()
     try:
         executor.run(engine.load, device, cost=executor.Cost(cpu=0))
@@ -100,7 +104,6 @@ def _load(device: str) -> None:
         missing = [name for name in matching.weights_missing() if name in absent]
         if missing:
             raise RefusedError(
-                RefusalCode.ENGINE_UNAVAILABLE,
                 "SPOmiAlign's matcher weights are not in torch's "
                 "hub cache and could not be downloaded: "
                 + ", ".join(matching.WEIGHTS[name] for name in missing)
@@ -112,9 +115,7 @@ def _load(device: str) -> None:
 def _did_not_run(error: BaseException) -> RefusedError:
     """The refusal of a run that ended in *error*."""
     first = str(error).strip().splitlines()[:1] or ["no message"]
-    return RefusedError(
-        RefusalCode.FIT_FAILED, f"SPOmiAlign did not run: {type(error).__name__}: {first[0]}"
-    )
+    return RefusedError(f"SPOmiAlign did not run: {type(error).__name__}: {first[0]}")
 
 
 def _to_native(pair: Pair, canvas_xy: np.ndarray) -> np.ndarray:
@@ -151,12 +152,10 @@ def _refusal(section: Section, mode: str) -> RefusedError | None:
     """Why the engine *mode* cannot start on this section, before the engine runs."""
     if section.affine is None:
         return RefusedError(
-            RefusalCode.PRECONDITION,
             "SPOmiAlign starts from the section's placement: give it a transform first",
         )
-    if mode != engine.WARP and section.context().section(section.id).deformation:
+    if mode != engine.WARP and section.reach.section(section.id).deformation:
         return RefusedError(
-            RefusalCode.PRECONDITION,
             "this fit would write a new transform, which clears the "
             'section\'s deformation; fit "warp" to build on it',
         )
@@ -236,7 +235,7 @@ def _on_grid(ready: _Ready, given: Any) -> tuple[np.ndarray, np.ndarray]:
     section_xy = np.asarray(given[0], dtype=np.float64)
     atlas_um = np.asarray(given[1], dtype=np.float64)
     if pair.on_grid:
-        under = ready.section.from_atlas_um(atlas_um, grid="fixed")
+        under = ready.section.transform_points(atlas_um, src="atlas_um", dst="fixed")
     else:
         under = ready.plane.physical_to_index(atlas_um)
     fixed_px = ready.section.transform_points(section_xy, src="file", dst="fixed")
@@ -249,13 +248,12 @@ def _check_matching(initial_transform: str, max_match_shift_um: float | None, ma
     """Refuse a start, a shift limit or a count of matches the matching cannot take."""
     if initial_transform not in STARTS:
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             f"initial_transform is one of {', '.join(STARTS)}; got {initial_transform!r}",
         )
     if max_match_shift_um is not None and not float(max_match_shift_um) > 0:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "max_match_shift_um is above 0, or None")
+        raise RefusedError("max_match_shift_um is above 0, or None")
     if int(matches) < engine.MIN_MATCHES:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"matches is at least {engine.MIN_MATCHES}")
+        raise RefusedError(f"matches is at least {engine.MIN_MATCHES}")
 
 
 def spomialign_matches(
@@ -278,8 +276,7 @@ def spomialign_matches(
     The matches are the ones :func:`spomialign` fits with the same arguments: the first *matches*
     that *mask*, the marked damage and *max_match_shift_um* leave. Filter, weigh or add to them
     and fit them with ``spomialign(..., landmarks=)``, or give the first two entries to another
-    fit (STalign's ``landmarks=`` reads a third entry as each pair's spread in micrometres, not a
-    certainty). *initial_transform* ``"current"`` matches through the section's deformation,
+    fit. *initial_transform* ``"current"`` matches through the section's deformation,
     ``"linear"`` on its linear placement alone; the other arguments are :func:`spomialign`'s.
     """
     _check_matching(initial_transform, max_match_shift_um, matches)
@@ -332,8 +329,8 @@ def spomialign(
       fixed image grid array or an ``Image`` in the section's millimetres, 0..255 as
       ``section.image`` gives, one grey channel; an atlas-grid volume or an ``Image`` in atlas
       micrometres), or a dict of them by section id or a callable ``f(section, plane)``.
-    - *mask*: a ``SectionMask``, a fixed image grid array or a dict of them by section id; matches
-      outside it are dropped.
+    - *mask*: a fixed image grid array (bool, or weights in 0..1) or a dict of them by section id;
+      matches outside it are dropped.
     - *matches*: how many of the most confident matches are fitted.
     - *landmarks*: ``{section id: (section_xy, atlas_um)}``, a section's own matches (``(n, 2)``
       image file pixels and ``(n, 3)`` atlas micrometres, one row per pair, most confident first;
@@ -358,19 +355,16 @@ def spomialign(
     held = sections_of(sections)
     own = dict(landmarks or {})
     if fit not in FITS:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}"
-        )
+        raise RefusedError(f"fit is one of {', '.join(FITS)}; got {fit!r}")
     if rigid and fit != "transform":
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             "rigid fits the transform alone: SPOmiAlign's warp "
             "follows an affine or the registration the section holds; give fit "
             '"transform" with rigid, or leave rigid false',
         )
     _check_matching(initial_transform, max_match_shift_um, matches)
     if not float(smoothness_um) > 0:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "smoothness_um is above 0")
+        raise RefusedError("smoothness_um is above 0")
     mode = engine.WARP if fit == "warp" else engine.RIGID if rigid else engine.AFFINE
     window = (float(atlas_window[0]), float(atlas_window[1]))
     shift_um = None if max_match_shift_um is None else float(max_match_shift_um)
@@ -398,8 +392,8 @@ def spomialign(
     settings = {
         "fit": fit,
         "rigid": bool(rigid),
-        "section_image": named(section_image),
-        "atlas_image": named(atlas_image),
+        "section_image": blocks.named(section_image),
+        "atlas_image": blocks.named(atlas_image),
         "mask": NO_MASK if all(masks[section.id] is None for section in able) else SCRIPT_MASK,
         "smoothness_um": float(smoothness_um),
         "matches": int(matches),
@@ -408,7 +402,7 @@ def spomialign(
         "atlas_window": list(window),
     }
 
-    def fitted(section: Section, _position_mm: float | None, _angles: Any) -> Registration:
+    def fitted(section: Section) -> Registration:
         plane = section.slice_plane
         ready = _ready(
             section,
@@ -432,7 +426,7 @@ def spomialign(
             )
             note = f"SPOmiAlign {mode} on the script's own matches, {got.pairs} pairs"
         if got.error or got.matrix is None or (mode == engine.WARP and got.residual is None):
-            raise RefusedError(RefusalCode.FIT_FAILED, got.error or "no fit")
+            raise RefusedError(got.error or "no fit")
         if mode == engine.WARP:
             matcher = MATCHER if given is None else OWN_MATCHES
             return _warp_registration(
@@ -443,7 +437,7 @@ def spomialign(
     if any(section.id not in own for section in able):
         _load(device)
     at_once = SECTIONS_AT_ONCE if fits_on_gpu(device) else 1
-    made = fit_each(able, candidate_planes(None), fitted, at_once=at_once, engine="spomialign")
+    made = fit_each(able, fitted, at_once=at_once, engine="spomialign")
     return Registrations(made, [*refused, *made.failed])
 
 
@@ -468,12 +462,15 @@ def _warp_registration(
     """The section's deformation SPOmiAlign fitted, as a registration not written."""
     assert got.matrix is not None and got.residual is not None
     native = _full_map(ready.section, ready.pair, got.matrix, got.residual)
-    return ready.section.deformation_from(
+    section = ready.section
+    return map_registration(
+        section.reach,
+        section.reach.records.get(section.id),
         native,
         digest=ready.digest,
         note=note,
         meta={"inputs": ready.inputs, "estimated": None},
-        initial_transform="current" if ready.pair.on_grid else "linear",
+        start="current" if ready.pair.on_grid else "linear",
         settings=settings,
         engine_settings={"matcher": matcher, "mode": engine.WARP, "matches": matches},
         engine_version=ENGINE_VERSION,

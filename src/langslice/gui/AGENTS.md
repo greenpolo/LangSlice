@@ -9,7 +9,7 @@ the activity log on demand; Review & export shows one section at a time, deep-zo
 with its atlas borders, takes review comments and writes the exports. The page is a React app in `web/`
 built into `static/` (fixed names, no inline script or style, so the content
 policy stays `'self'`); the build is committed, so installing LangSlice needs no
-Node. The user's page is `docs/developers/gui.md`.
+Node. How the window works is in `docs/developers/gui.md`.
 
 ## Layout
 
@@ -50,7 +50,7 @@ Node. The user's page is `docs/developers/gui.md`.
 
 ## Rules
 
-- The window is a separate process from every run (the built-in agent, an MCP
+- The window is a separate process from every run (an MCP
   server, the agent CLI's calls, a benchmark subprocess). It learns everything
   by watching project files and job folders' files: no socket, no relay, no
   import of a run. It
@@ -100,7 +100,7 @@ Node. The user's page is `docs/developers/gui.md`.
   (`static/tokens.css`). Motion values live in `web/src/ui/motion.ts` and
   `tokens.css` and are the same family.
 - Pictures are read through the page's polled store (`web/src/data/run.ts`): the job
-  list every 2 s, the shown job every 300 ms, its positioning strip at most
+  list every 2 s, the shown job every 300 ms, its slide ground at most
   every 1.5 s. Projects through `web/src/data/projects.ts`: the list every
   2 s, the chosen project every 0.8 s (only its version while unchanged), its
   run every 1.5 s. Do not add a second channel.

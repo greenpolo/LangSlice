@@ -1,10 +1,9 @@
-"""Cell maps: the cells a host segmented, read in each shape, drawn as section images,
-fitted as extra channels and exported with the circularity they carry."""
+"""Cell maps: the cells a host segmented, read in each shape, drawn as a density on a section's
+fixed image grid, fitted on and exported with their atlas regions."""
 
 from __future__ import annotations
 
 import csv
-import json
 from pathlib import Path
 
 import numpy as np
@@ -14,17 +13,14 @@ from PIL import Image
 
 import langslice
 from langslice.core.geometry.image import Image as GridImage
-from langslice.core.refusal import RefusalCode
 from langslice.core.sections.cells import (
     cell_channels,
     cell_density,
     density_plane,
-    fitting_channels,
     mask_centroids,
     match_files,
     section_cells,
 )
-from langslice.engines import emlddmm, stalign
 from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
@@ -169,7 +165,6 @@ def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
         images,
         positions=POSITIONS,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         tasks=["transform"],
         inputs={"cells": entries},
     ) as job:
@@ -195,92 +190,45 @@ def open_with_cells(images: Path, **settings: object) -> langslice.JobHandle:
         images,
         positions=POSITIONS,
         pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
         inputs={"cells": entries},
         **settings,
     )
 
 
-def made_from_cells(job: langslice.JobHandle, name: str = "density") -> None:
-    made = job.make_image(name=name, cells={"nuclei": 1}, cell_kernel_um=30.0, view=False)
-    assert made["status"] == "ok", made
-    assert made["recipe"]["cells"] == {"nuclei": 1.0}
-    assert made["recipe"]["cell_kernel_um"] == 30.0
-    assert "clahe_clip" not in made["recipe"] or not made["recipe"]["clahe_clip"]
-
-
-def test_make_image_draws_cell_maps_as_a_named_image(images: Path) -> None:
+def test_a_sections_cell_density_is_a_fixed_image_brightest_where_its_cells_are(
+    images: Path,
+) -> None:
     with open_with_cells(images, tasks=["transform"]) as job:
-        before = job.status()
-        made_from_cells(job)
-        looked = job.look(mode="section", sections=["s0.png"], images=["density"])
-        assert looked["status"] == "ok", looked
-        mixed = job.make_image(name="mixed", weights={"density": 1, "gray": 1}, view=False)
-        assert mixed["status"] == "ok", mixed
-        with refused(RefusalCode.IO_ERROR, "no cell channel 'TH'"):
-            job.make_image(name="bad", cells={"TH": 1}, view=False)
-        with refused(RefusalCode.BAD_ARGUMENT, "no image weights"):
-            job.make_image(name="bad", cells={"nuclei": 1}, weights={"gray": 1}, view=False)
-        with refused(RefusalCode.BAD_ARGUMENT, "cell_kernel_um"):
-            job.make_image(name="bad", cell_kernel_um=5000.0, cells={"nuclei": 1}, view=False)
-    assert "density" not in json.dumps(before["result"] if "result" in before else before)
+        section = job.section("s0.png")
+        density = section.cell_density("nuclei", kernel_um=30.0)
+        stain = section.image()
+        with refused("no cell channel 'TH'"):
+            section.cell_density("TH")
+        with refused("kernel_um"):
+            section.cell_density("nuclei", kernel_um=0.0)
+    assert density.shape == stain.shape
+    np.testing.assert_allclose(density.affine, stain.affine)
+    assert density.array.dtype == np.float32
+    assert 0.0 <= float(density.array.min()) and float(density.array.max()) <= 255.0
+    height, width = density.shape
+    row, col = np.unravel_index(int(np.argmax(density.array)), density.shape)
+    assert 0.2 * height < row < 0.8 * height and 0.2 * width < col < 0.8 * width
+    assert float(density.array[0, 0]) < 1.0
 
 
 @pytest.mark.slow
-def test_stalign_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
-    with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
-        fit_affine(job, ["s1.png"])
-        made_from_cells(job)
-        found = stalign([job.section("s1.png")], extra_images=["density"], iterations=20)
-        assert not found.failed, found.failed
-        written = job.write(found)
-        assert written.ok, written
-        section = opened_behind(job).job.state.by_id("s1.png")
-        assert section is not None
-        assert fitting_channels(
-            section, opened_behind(job).job.workspace.settings.cell_channels
-        ) == ["nuclei"]
-        with refused(RefusalCode.BAD_ARGUMENT):
-            stalign([job.section("s1.png")], section_image="density", extra_images=["density"])
-
-
-@pytest.mark.slow
-def test_emlddmm_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
-    with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
-        fit_affine(job, list(POSITIONS))
-        made_from_cells(job)
-        found = emlddmm(
-            [job.section(name) for name in POSITIONS],
-            50.0,
-            extra_images=["density"],
-            iterations=4,
-        )
-        assert not found.failed, found.failed
-        written = job.write(found)
-        assert written.ok, written
-        channels = opened_behind(job).job.workspace.settings.cell_channels
-        for name in POSITIONS:
-            section = opened_behind(job).job.state.by_id(name)
-            assert section is not None
-            assert fitting_channels(section, channels) == ["nuclei"], name
-
-
-@pytest.mark.slow
-def test_export_traces_a_fit_image_back_to_its_cell_channels(images: Path) -> None:
+def test_a_fit_takes_a_cell_density_and_the_export_places_every_cell(images: Path) -> None:
     with open_with_cells(images, tasks=["transform"]) as job:
-        made_from_cells(job)
-        mixed = job.make_image(name="mixed", weights={"density": 1, "gray": 1}, view=False)
-        assert mixed["status"] == "ok", mixed
         fit_affine(job, ["s0.png"])
-        fit_affine(job, ["s1.png"], fixed="mixed")
+        density = job.section("s1.png").cell_density("nuclei", kernel_um=30.0)
+        fit_affine(job, ["s1.png"], fixed=density)
         exported = job.export_maps(sections=["s0.png", "s1.png"])
         assert exported["status"] == "ok", exported
         folder = Path(job.folder)
-    assert exported["circular"] == [{"id": "s1.png", "channels": ["nuclei"]}]
-    assert "not independent" in exported["circular_note"]
-    for name, fitted_on in (("s0", "false"), ("s1", "true")):
+    assert "circular" not in exported
+    for name in ("s0", "s1"):
         rows = list(csv.DictReader((folder / "sections" / name / "cells_ccf.csv").open()))
         assert len(rows) == CELLS_PER_SECTION
-        assert {row["fitted_on"] for row in rows} == {fitted_on}
+        assert "fitted_on" not in rows[0]
         assert all(row["channel"] == "nuclei" for row in rows)
         assert sum(1 for row in rows if row["region_id"] != "0") > CELLS_PER_SECTION // 2

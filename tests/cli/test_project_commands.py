@@ -29,9 +29,9 @@ def test_the_main_agent_builds_and_prepares_a_project(tmp_path: Path) -> None:
     _result(call(folder, "new", []))
     made = _result(call(folder, "add", [str(scans), "--brain", "F1"]))
     assert made["unassigned"] == ["F1"]
-    _result(call(folder, "set", ["--thickness-um", "40", "--instructions", "Keep it calm."]))
-    _result(call(folder, "set", ["--brain", "F1", "--stain", "DAPI"]))
-    _result(call(folder, "set", ["--programs", "codex"]))
+    _result(call(folder, "set", ["thickness_um=40", "instructions=Keep it calm."]))
+    _result(call(folder, "set", ["--brain", "F1", "stain=DAPI"]))
+    _result(call(folder, "set", ['programs=["codex"]']))
     shown = _result(call(folder, "assign", ["F1", "--agent", "agent-1", "--model", "opus"]))
     assert shown["unassigned"] == [] and shown["problems"] == []
     project = read_project(folder)
@@ -40,7 +40,7 @@ def test_the_main_agent_builds_and_prepares_a_project(tmp_path: Path) -> None:
     assert project.programs == ["codex"]
     prepared = _result(call(folder, "prepare", [], atlas_loader=lambda _name: AllenSlab()))
     assert prepared["brains"]["F1"]["sections"] == 3 and prepared["failed"] == {}
-    assert (Path(folder) / "brains" / "F1" / "state.json").is_file()
+    assert (Path(folder) / "brains" / "F1" / "stack.json").is_file()
 
 
 def test_a_brain_prepared_before_its_pixel_size_is_remade_until_it_holds_work(
@@ -54,7 +54,7 @@ def test_a_brain_prepared_before_its_pixel_size_is_remade_until_it_holds_work(
     atlas = {"atlas_loader": lambda _name: AllenSlab()}
     first = _result(call(folder, "prepare", [], **atlas))
     assert first["brains"]["F1"]["remade"] is False
-    _result(call(folder, "set", ["--pixel-size-um", "5.6"]))
+    _result(call(folder, "set", ["pixel_size_um=5.6"]))
     again = _result(call(folder, "prepare", [], **atlas))
     assert again["brains"]["F1"]["remade"] is True and again["failed"] == {}
     brain = Path(folder) / "brains" / "F1"
@@ -63,7 +63,7 @@ def test_a_brain_prepared_before_its_pixel_size_is_remade_until_it_holds_work(
         placed = job.write([job.section(name).transform_from(TRUE_PLACEMENT) for name in POSITIONS])
         assert placed.ok, placed
     assert not nothing_registered(folder, "F1")
-    _result(call(folder, "set", ["--pixel-size-um", "2.8"]))
+    _result(call(folder, "set", ["pixel_size_um=2.8"]))
     kept = _result(call(folder, "prepare", [], **atlas))
     assert "pixel_size_um differ" in kept["failed"]["F1"]
 
@@ -74,11 +74,9 @@ def test_refusals_say_what_to_do(tmp_path: Path) -> None:
     assert not missing["ok"] and "project" in missing["error"]["message"]
     call(folder, "new", [])
     unknown = call(folder, "assign", ["F9", "--agent", "agent-1"]).to_dict()
-    assert unknown["error"]["code"] == "NOT_FOUND"
-    per_brain = call(folder, "set", ["--stain", "DAPI"]).to_dict()
-    assert (
-        per_brain["error"]["code"] == "BAD_ARGUMENT" and "--brain" in per_brain["error"]["message"]
-    )
+    assert "F9" in unknown["error"]["message"]
+    per_brain = call(folder, "set", ["stain=DAPI"]).to_dict()
+    assert not per_brain["ok"] and "--brain" in per_brain["error"]["message"]
 
 
 def test_a_slide_added_to_a_project_is_one_brain_of_its_scenes(tmp_path: Path) -> None:
@@ -114,20 +112,22 @@ def test_the_fresh_eyes_review_is_set_on_and_off_and_launches_a_critique_per_bra
     _result(call(folder, "new", []))
     _result(call(folder, "add", [str(scans), "--brain", "F1"]))
     assert read_project(folder).review is None
-    _result(call(folder, "set", ["--review", "sonnet", "--review-effort", "low"]))
+    _result(call(folder, "set", ['review={"model": "sonnet", "effort": "low"}']))
     review = read_project(folder).review
     assert review is not None and (review.model, review.effort, review.rounds) == (
         "sonnet",
         "low",
         2,
     )
-    _result(call(folder, "set", ["--review-rounds", "1"]))
+    _result(call(folder, "set", ['review={"model": "sonnet", "effort": "low", "rounds": 1}']))
     launched = review_launch(Path(folder), read_project(folder))
     assert launched["model"] == "sonnet" and launched["rounds"] == 1
     assert launched["role"] == "review" and set(launched["critique"]) == {"F1"}
     prompt = launched["critique"]["F1"]
     assert "start_job(image_folder=" in prompt and "brains" in prompt and "change nothing" in prompt
-    _result(call(folder, "set", ["--review", "off"]))
+    _result(call(folder, "set", ["review=null"]))
     assert read_project(folder).review is None
-    refused = call(folder, "set", ["--review-effort", "high"]).to_dict()
-    assert not refused["ok"] and "--review MODEL" in refused["error"]["message"]
+    refused = call(folder, "set", ["review"]).to_dict()
+    assert not refused["ok"] and "KEY=VALUE" in refused["error"]["message"]
+    unknown_setting = call(folder, "set", ["reviews=null"]).to_dict()
+    assert not unknown_setting["ok"] and "reviews" in unknown_setting["error"]["message"]

@@ -2,20 +2,18 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from langslice.core.sections import images as section_images
 from langslice.job.looking.status import can_change, raw_channels
+from langslice.job.run import Run
 from langslice.verbs.descriptions.door_text import untouched
 
-if TYPE_CHECKING:
-    from langslice.job.run import Run
 
+def status(run: Run) -> dict[str, object]:
+    """Return stack state (sections, transforms, deformations, damage, images, angles, what the
+    run asks you to change). Writes nothing.
 
-def status_tool(run: Run) -> dict[str, object]:
-    """Describe the stack and the run: the status rows (one line while nothing is
-    placed), the cutting angles and interval breaks, the raw channels, the section images and what
-    the run asks the agent to change.
+    A section's id is its filename, the same in status, look, zoom and job.submit. While nothing is
+    placed, the reply says so in one line instead of listing every row.
     """
     job = run.job
     reply: dict[str, object] = {"status": "ok", **run.rows()}
@@ -24,6 +22,6 @@ def status_tool(run: Run) -> dict[str, object]:
         del reply["rows"]
         reply["note"] = f"{count} sections, none placed yet (all at their starting positions)."
     reply["raw_channels"] = raw_channels(run)
-    reply["section_images"] = section_images.summary(job.state, run.workspace.settings)
+    reply["section_images"] = section_images.summary(job.state)
     reply["can_change"] = can_change(run)
     return reply

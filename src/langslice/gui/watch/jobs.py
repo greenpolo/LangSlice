@@ -14,7 +14,7 @@ from typing import Any, cast
 
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.stack.stack import Stack
-from langslice.core.stack.status import stack_angles_entry, status_rows
+from langslice.core.stack.status import status_rows
 from langslice.gui.labels import label as tool_title
 from langslice.gui.pictures.render import render_key
 from langslice.gui.watch.codex import CodexWords, session_roots
@@ -34,12 +34,11 @@ from langslice.job.folder.layout import (
     JOB_DIRNAME,
     JOB_FILE,
     LOGS_DIR,
-    STATE_FILE,
     VIEWS_DIR,
     VIEWS_INDEX,
     held_image_folder,
 )
-from langslice.job.state_file import viewer_stack
+from langslice.job.stack_files import StackReader, stack_from_json
 from langslice.runtime.processes import process_alive
 
 POLL_S = 0.25
@@ -49,13 +48,9 @@ MAX_RECENT = 40
 PICTURE = "view.jpg"
 MAX_TEXT = 60_000
 MAX_ARGS = 2048
-HOST_DOORS = frozenset({"mcp", "cli"})
 _SAID_KINDS = {
     "session",
     "model",
-    "summary",
-    "error",
-    "spend",
     "agent_call",
     "agent_call_end",
     "agent_seen",
@@ -262,15 +257,12 @@ class JobWatcher:
         self.codex = CodexWords(session_roots(f))
         self.scripts: dict[str, dict[str, Any]] = {}
         self.alive_checked = 0.0
-        self.state = _Whole(f / STATE_FILE)
+        self.state = StackReader(f)
         self.job = _Whole(f / JOB_FILE)
         self.items: list[dict[str, Any]] = []
         self.pictures: dict[int, Picture] = {}
         self.open_tools: dict[str, dict[str, Any]] = {}
         self.session: dict[str, Any] = {}
-        self.summary: dict[str, Any] | None = None
-        self.session_failed = False
-        self.builtin_agent = False
         self.door: str | None = None
         self.state_version = 0
         self.rows: list[dict[str, Any]] = []
@@ -298,11 +290,7 @@ class JobWatcher:
             self._reset()
             self._poll()
             return
-        said = (
-            []
-            if self.builtin_agent or any(e.get("kind") == "session" for e in events)
-            else self._said()
-        )
+        said = self._said()
         for _, _, source, record in _in_time_order(said, events):
             (self._add_said if source == "said" else self._add_event)(record)
         for record in views:
@@ -406,13 +394,6 @@ class JobWatcher:
         at = record.get("at")
         if record.get("door"):
             self.door = str(record["door"])
-        if kind in ("tool_start", "tool_end", "model", "script_write", "work_start", "work_step"):
-            self.session_failed = False
-            self.summary = None
-        if kind == "call":
-            self.session_failed = False
-        if kind in ("tool_start", "tool_end", "call") and record.get("door") in HOST_DOORS:
-            self.builtin_agent = False
         if kind in ("tool_start", "tool_end"):
             if kind == "tool_end":
                 self.calls_ended += 1
@@ -475,8 +456,6 @@ class JobWatcher:
             self._add_work(record)
             if kind == "work_start":
                 self._follow_write(record)
-        elif kind in _SAID_KINDS:
-            self._add_said(record)
         elif kind == "work_step":
             key = str(record.get("call") or "")
             if key in self.open_tools:
@@ -536,11 +515,6 @@ class JobWatcher:
             "at": record.get("at"),
             "total": record.get("total"),
             "done": record.get("done"),
-            "candidates": {
-                name: record[name]
-                for name in ("positions", "from_mm", "to_mm", "angles")
-                if name in record
-            },
             "script": str(record.get("argv0") or ""),
             "views": [],
             "args": {},
@@ -661,7 +635,7 @@ class JobWatcher:
         return [str(name) for name in named] if isinstance(named, list) else []
 
     def _add_said(self, record: dict[str, Any]) -> None:
-        """What an agent said or how its session went."""
+        """What an agent said in its transcript, or that its session started."""
         kind = record.get("kind")
         if kind not in _SAID_KINDS:
             return
@@ -687,9 +661,6 @@ class JobWatcher:
             return
         at = record.get("at")
         if kind == "session":
-            self.builtin_agent = record.get("door") == "agent"
-            self.session_failed = False
-            self.summary = None
             self.session = {"model": shown_model(record.get("model")), "agent": record.get("agent")}
             self._append(
                 {
@@ -704,38 +675,6 @@ class JobWatcher:
                 self._append({"kind": "reasoning", "at": at, "text": _short(record["thought"])})
             if record.get("text"):
                 self._append({"kind": "agent", "at": at, "text": _short(record["text"])})
-        elif kind == "summary":
-            self.summary = record
-            submitted = bool(record.get("submitted"))
-            self._append(
-                {
-                    "kind": "note",
-                    "at": at,
-                    "text": "Registration submitted"
-                    if submitted
-                    else "The agent stopped before submitting",
-                }
-            )
-        elif kind == "error":
-            self.session_failed = True
-            self._append(
-                {
-                    "kind": "note",
-                    "at": at,
-                    "error": True,
-                    "text": _short(
-                        str(
-                            record.get("message")
-                            or record.get("error")
-                            or "The agent session failed"
-                        ),
-                        2000,
-                    ),
-                }
-            )
-        elif kind == "spend" and (record.get("text") or record.get("message")):
-            said = record.get("text") or record.get("message")
-            self._append({"kind": "note", "at": at, "text": _short(str(said), 500)})
 
     def _follow(self, focus: Focus | None, started: float | None) -> None:
         """Take *focus* as the agent's, joined to its batch of reads; None keeps it as it was."""
@@ -794,29 +733,22 @@ class JobWatcher:
         )
 
     def _rows(self) -> None:
-        """The sections table from ``state.json``."""
+        """The sections table from the job's state files."""
         data = self.state.value
         self.rows, self.stack = [], None
         if not isinstance(data, dict):
             return
         try:
             fields = cast("dict[str, Any]", data)
-            state = viewer_stack(fields)
+            state = stack_from_json(fields)
             ids = {r.id for r in state.slices}
-            for order, row in enumerate(status_rows(state), 1):
-                angles = row.get("cutting_angles_deg") or (
-                    stack_angles_entry(state) if not state.mixed_angles else None
-                )
+            for row in status_rows(state):
                 key = render_key(state, row["id"]) if row["id"] in ids else None
                 self.rows.append(
                     {
-                        "order": order,
                         "id": row["id"],
                         "position_mm": row.get("position_mm"),
                         "position_source": row.get("position_source"),
-                        "angles": angles,
-                        "flip": row.get("flip"),
-                        "rotation_deg": row.get("rotation_deg"),
                         "transform": (row.get("transform") or {}).get("kind"),
                         "deformation": (row.get("deformation") or {}).get("method"),
                         "damaged": bool(row.get("damaged")),
@@ -831,7 +763,7 @@ class JobWatcher:
                 (s for s in slices if isinstance(s, dict)),
                 key=lambda s: (s.get("index_corrected") is None, s.get("index_corrected") or 0),
             )
-            for order, s in enumerate(ordered, 1):
+            for s in ordered:
                 position = cast("JsonObject", s).get("position_mm")
                 transform = _dict(s.get("transform"))
                 deformation = _dict(s.get("deformation"))
@@ -842,12 +774,8 @@ class JobWatcher:
                     method = last.get("method") or "deformation"
                 self.rows.append(
                     {
-                        "order": order,
                         "id": s.get("id"),
                         "position_mm": _number(position),
-                        "angles": s.get("cutting_angles_deg") or data.get("cutting_angles_deg"),
-                        "flip": s.get("flip"),
-                        "rotation_deg": s.get("rotation_deg"),
                         "transform": transform.get("kind"),
                         "deformation": method,
                         "damaged": bool(s.get("damaged_regions") or s.get("damaged")),
@@ -856,7 +784,7 @@ class JobWatcher:
                 )
 
     def peek(self) -> None:
-        """Read only ``job.json`` and ``state.json``, without tailing the logs."""
+        """Read only ``job.json`` and the state files, without tailing the logs."""
         with self._lock:
             self.job.read()
             if self.state.read():
@@ -873,11 +801,10 @@ class JobWatcher:
 
     def last_change(self) -> float:
         """When any of the job's files last changed (seconds since the epoch)."""
-        latest = 0.0
+        latest = self.state.changed_at()
         for path in (
             self.events.path,
             self.views.path,
-            self.state.path,
             self.job.path,
         ):
             try:
@@ -896,7 +823,7 @@ class JobWatcher:
     def progress(self) -> dict[str, int]:
         """How far the registration is, in sections: ``sections``, ``placed``, ``aligned``,
         ``warped`` and ``checked`` (shown in a picture the agent looked at). It reads
-        ``state.json`` only, never the agent's logs or transcript, so listing every job stays
+        the state files only, never the agent's logs or transcript, so listing every job stays
         cheap; what the agent looked at counts as of the job's last poll."""
         with self._lock:
             if self.rows_stale:
@@ -972,10 +899,6 @@ class JobWatcher:
         quiet_s = self.clock() - latest
         if state.get("submitted"):
             word = "Submitted"
-        elif self.session_failed or (
-            self.summary is not None and not self.summary.get("submitted")
-        ):
-            word = "Failed"
         elif self.open_tools or quiet_s < RECENT_S:
             word = "Running"
         elif latest and quiet_s >= IDLE_S:
@@ -986,8 +909,6 @@ class JobWatcher:
             sentence = "Registration complete."
         elif word == "Idle":
             sentence = f"No activity for {_duration(quiet_s)}."
-        elif word == "Failed":
-            sentence = "Registration stopped. Check the activity log for details."
         elif self.open_tools:
             item = list(self.open_tools.values())[-1]
             sentence = str(item.get("title") or item["label"])

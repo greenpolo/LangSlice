@@ -65,7 +65,6 @@ def served() -> Iterator[Served]:
             small.resize(size, Image.Resampling.BICUBIC).save(path)
         with langslice.create_job(
             folder,
-            preprocess="none",
             tasks=["position", "transform", "nonlinear"],
             pixel_size_um=PIXEL_SIZE_UM / ENLARGED,
         ) as job:

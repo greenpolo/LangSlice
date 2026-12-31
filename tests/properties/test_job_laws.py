@@ -20,7 +20,8 @@ from hypothesis import strategies as st
 import langslice
 from langslice.job import review
 from langslice.job.folder.layout import JobLayout
-from tests.slab_job import POSITIONS, registered, slab_job
+from tests.placing import adjusted
+from tests.slab_job import POSITIONS, registered, slab_job, state_json
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -33,8 +34,8 @@ places = st.floats(min_value=0.02, max_value=0.23).map(lambda value: round(value
 
 
 def outcome(result: Any) -> str:
-    """``ok``, or the refusal code of a write's first refused row."""
-    return next((str(row["error"]) for row in result.rows if "error" in row), OK)
+    """``ok``, or the refusal message of a write's first refused row."""
+    return next((str(row["message"]) for row in result.rows if row["status"] != OK), OK)
 
 
 def turned(job: Any, section: str, turn: dict[str, Any]) -> Any:
@@ -43,7 +44,8 @@ def turned(job: Any, section: str, turn: dict[str, Any]) -> Any:
     flip = -1.0 if turn.get("flip") else 1.0
     return job.write(
         [
-            job.section(section).adjusted(
+            adjusted(
+                job.section(section),
                 rotate_deg=turn.get("rotation_deg", 0.0),
                 scale=(flip * turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
                 shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),
@@ -79,7 +81,7 @@ def test_an_identity_deformation_moves_no_point(turn: dict[str, Any]) -> None:
         moved = turned(job, section, turn)
         assert outcome(moved) == OK, moved
         before = np.asarray(job.section_maps(section).coords, dtype=float)
-        frame = job.context.section(section)
+        frame = job.section(section)
         width, height = frame.fixed_size
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
@@ -157,7 +159,7 @@ def test_a_note_in_any_script_survives_the_job_folder(text: str) -> None:
         job.close()
         with langslice.open_job(folder) as again:
             assert again.status()["status"] == OK
-            state = json.loads(Path(folder, "state.json").read_text(encoding="utf-8"))
+            state = state_json(folder)
     row = next(row for row in state["slices"] if row["id"] == section)
     assert text.strip() in json.dumps(row, ensure_ascii=False)
 

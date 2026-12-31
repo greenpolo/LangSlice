@@ -10,7 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.runtime import executor
 from langslice.runtime.machine import GIB, cpu_cores, machine_memory_gib, sharers
 
@@ -143,17 +143,20 @@ def sections_cost(section_bytes: int) -> executor.Cost:
 
 
 def placed(job: Job, workspace: Workspace, progress: Progress = quiet) -> Placed:
-    """The job's stack as it stands, copied under the lock (after a sync)."""
+    """The job's stack as it stands, copied in a write block (after a sync)."""
     with job.writing():
         state = copy.deepcopy(job.state)
     return Placed(job, workspace, state, progress)
 
 
-def nothing_placed(skipped: list[dict[str, str]] | None = None) -> RefusedError:
-    """``PRECONDITION``: no section has a placement to write."""
+class NothingPlaced(RefusedError):
+    """No section has a placement to write: a format that has nothing to write."""
+
+
+def nothing_placed(skipped: list[dict[str, str]] | None = None) -> NothingPlaced:
+    """The refusal of a format with no section placed to write; *skipped* says why each was not."""
     facts: dict[str, Any] = {} if skipped is None else {"skipped": skipped}
-    return RefusedError(
-        RefusalCode.PRECONDITION,
+    return NothingPlaced(
         "no section has a placement to write; each skipped section's reason is under "
         "skipped: place the section first",
         **facts,

@@ -68,9 +68,8 @@ NOT_SAVED = "The comment could not be saved in the job folder."
 PARTS_ONLY = "A section's overlay is served in parts: part= tissue, borders, marks or regions."
 _PICTURE = re.compile(r"jobs/(\d+)/picture/(\d+)")
 _SEEN = re.compile(r"jobs/(\d+)/seen/(\d+)")
-_STRIP = re.compile(r"jobs/(\d+)/strip")
+_GROUND = re.compile(r"jobs/(\d+)/ground")
 _RENDER = re.compile(r"jobs/(\d+)/render/(overlay|thumb)/([^/]+)")
-_ATLAS = re.compile(r"jobs/(\d+)/render/atlas/(\d+)")
 _EXPORT = re.compile(r"jobs/(\d+)/export(/reveal)?")
 _TILED = re.compile(r"jobs/(\d+)/tiles/([^/]+)")
 _TILE = re.compile(r"jobs/(\d+)/tiles/([^/]+)/(\d+)/(\d+)_(\d+)\.jpg")
@@ -142,9 +141,8 @@ class GuiServer:
             (_SNAPSHOT, self._snapshot),
             (_PICTURE, self._picture),
             (_SEEN, self._seen),
-            (_STRIP, self._strip),
+            (_GROUND, self._ground),
             (_RENDER, self._render),
-            (_ATLAS, self._atlas),
             (_EXPORT, self._export_state),
             (_TILE, self._tile),
             (_OUTLINES, self._outlines),
@@ -376,11 +374,12 @@ class GuiServer:
             return 404
         return seen.data, seen.media_type
 
-    def _strip(
+    def _ground(
         self, watcher: JobWatcher, _match: re.Match[str], _query: dict[str, list[str]]
     ) -> Answer:
+        """The job's slide ground, which the window takes for its own."""
         try:
-            return self._json(asdict(self._renderer(watcher).strip()))
+            return self._json({"ground": self._renderer(watcher).ground()})
         except RenderError as exc:
             return self._error(exc, 409)
 
@@ -405,13 +404,6 @@ class GuiServer:
             regions=tuple(r for r in query.get("regions", [""])[0].split(",") if r),
         )
         return self._drawn(draw, CUTOUT_TYPE)
-
-    def _atlas(
-        self, watcher: JobWatcher, match: re.Match[str], query: dict[str, list[str]]
-    ) -> Answer:
-        renderer = self._renderer(watcher)
-        edge = edge_px(_int(query, "edge", DEFAULT_EDGE_PX))
-        return self._drawn(partial(renderer.atlas_thumb, int(match[2]), edge))
 
     def _tiled(
         self, watcher: JobWatcher, match: re.Match[str], _query: dict[str, list[str]]

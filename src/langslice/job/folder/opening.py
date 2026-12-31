@@ -10,13 +10,15 @@ from typing import Any
 from langslice.core.workspace import Workspace
 from langslice.job.folder.layout import (
     JOB_FILE,
-    STATE_FILE,
     JobLayout,
     held_image_folder,
     job_folder_for,
     read_job_file,
 )
 from langslice.job.settings.spec import JobSpec
+from langslice.job.stack_files import holds_state
+
+SETTINGS = frozenset(JobSpec.model_fields)
 
 
 class NoJob(LookupError):
@@ -50,29 +52,31 @@ def find(path: str | os.PathLike[str]) -> Path:
     """
     given = Path(os.path.abspath(os.path.expanduser(os.fspath(path))))
     for folder in (given, job_folder_for(given)):
-        if (folder / JOB_FILE).is_file() and (folder / STATE_FILE).is_file():
+        if (folder / JOB_FILE).is_file() and holds_state(folder):
             return folder
     raise NoJob(
         f"No LangSlice job in {given} (neither a job folder nor an image folder "
-        "with one beside it). Create the job first: `langslice job IMAGE_FOLDER init`; a job "
-        "made with init --job-dir is named by its own folder."
+        "with one beside it). Create the job first: `langslice.create_job(IMAGE_FOLDER)` or "
+        "`langslice project`; a job made with job_dir elsewhere is named by its own folder."
     )
 
 
 def read_spec(job_folder: Path) -> JobSpec:
     """The job's spec as its ``job.json`` holds it, opened as a resume, its image folder resolved
     from the job folder; ``NoJob``, with how to reattach the job, when the images are gone.
+    A setting an older LangSlice wrote that this one no longer has is left out.
     """
     record = read_job_file(JobLayout(job_folder)) or {}
-    data = dict(record.get("spec") or {})
+    data = {key: value for key, value in dict(record.get("spec") or {}).items() if key in SETTINGS}
     if not data:
         raise NoJob(f"{job_folder / 'job.json'} holds no job settings")
     images = held_image_folder(job_folder, record)
     if images is None or not images.is_dir():
         raise NoJob(
             f"The images of the job in {job_folder} are not in {images} any more. If they "
-            "moved, reattach the job from their new folder: langslice job NEW_IMAGE_FOLDER "
-            f"init --job-dir {job_folder} (or move the job folder back beside them, as "
+            "moved, reattach the job from their new folder: "
+            f"langslice.create_job(NEW_IMAGE_FOLDER, job_dir={str(job_folder)!r}) with the "
+            "settings of its job.json (or move the job folder back beside them, as "
             "<images>/langslice)."
         )
     data["image_folder"] = str(images)

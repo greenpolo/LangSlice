@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from langslice.core.geometry.polyaffine import Polyaffine
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.deformable_record import jacobian_determinant
 from langslice.core.stack.flags import FitFlag
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -123,6 +123,5 @@ def test_a_piece_carried_by_a_map_of_its_own_keeps_that_map_and_bad_moves_are_re
             ([(whole, mirrored)], "mirrors"),
             ([(np.zeros_like(whole), turned)], "no pixels"),
         ):
-            with pytest.raises(RefusedError, match=why) as refused:
+            with pytest.raises(RefusedError, match=why):
                 section.pieces_deformation(moves)
-            assert refused.value.code == RefusalCode.BAD_ARGUMENT

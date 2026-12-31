@@ -8,6 +8,7 @@ import pytest
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.placement import Placement
 from langslice.core.geometry.transforms import AffineTransform
+from tests.placing import adjusted
 from tests.registration_calls import elastix_bspline
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
@@ -60,18 +61,16 @@ def test_f0031_landmarks_compose_onto_a_script_written_bspline() -> None:
 def test_a_section_write_refuses_a_non_finite_number_and_writes_nothing() -> None:
     import math
 
-    from langslice.core.refusal import RefusalCode, RefusedError
+    from langslice.core.refusal import RefusedError
 
     with slab_job(positions=POSITIONS) as job:
         held = job.section("s0.png").position_mm
         store = job.section("s0.png").reach.run.job
-        with pytest.raises(RefusedError) as refused:
+        with pytest.raises(RefusedError, match="non-finite"):
             store.set_section("s0.png", position_mm=math.nan)
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
         for numpy_nan in (np.float32(math.nan), np.array([math.nan])):
-            with pytest.raises(RefusedError) as numpy_refused:
+            with pytest.raises(RefusedError, match="non-finite"):
                 store.set_section("s0.png", position_mm=numpy_nan)
-            assert numpy_refused.value.code == RefusalCode.BAD_ARGUMENT
         assert job.section("s0.png").position_mm == held
         assert store.set_section("s0.png", position_mm=held + 0.1)
         assert job.section("s0.png").position_mm == pytest.approx(held + 0.1)
@@ -79,7 +78,7 @@ def test_a_section_write_refuses_a_non_finite_number_and_writes_nothing() -> Non
 
 def test_a_section_s_stored_records_are_its_own_copies() -> None:
     with slab_job(positions=POSITIONS) as job:
-        assert job.write([job.section("s0.png").adjusted(rotate_deg=1.0)]).ok
+        assert job.write([adjusted(job.section("s0.png"), rotate_deg=1.0)]).ok
         placed = job.section("s0.png")
         assert job.write([placed.deformation_from(placed.native_xy(), digest=placed.digest)]).ok
         seen = job.section("s0.png").deformation

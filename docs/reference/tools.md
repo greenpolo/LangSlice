@@ -5,18 +5,17 @@ them, not you. Every run has every tool: what the person wants left alone
 reaches the agent as an instruction ([`facts`](settings.md#facts)), never as a
 tool taken away.
 
-The Python library (`job.TOOL(...)`) has every tool, and the built-in agent
-(`langslice linear run`) every one but `export_maps`. The MCP server serves `look`,
-`zoom`, `status`, `machine`, `set_landmarks` and `submit`, beside
-`start_job` and `show_stack`. The agent CLI (`langslice job`) sets a job up
-and checks it: of the tools it runs `status`, `machine`, `export_maps` and
-`review_comments` only. The exact arguments of a tool in a
-given job are printed by `langslice job FOLDER schema TOOL`.
+The Python library (`job.TOOL(...)`) has every tool. The MCP server serves the
+three that read, `look`, `zoom` and `status`, beside `start_job` and
+`show_stack`; every write is made in a script. A refused call raises
+`RefusedError` in a script and answers with the refusal over MCP. The agent CLI
+(`langslice job`) runs no tool: the session that set a job up reads it with the
+library.
 
 ## Summary
 
 The registration agent places, aligns and deforms sections in Python
-scripts on the library (`section.placed_at`, `section.adjusted`,
+scripts on the library (`section.placed_at`, `section.transform_from`,
 `langslice.engines.*`, then `job.write`); the tools are for looking,
 marking, the landmark pair and submitting.
 
@@ -24,14 +23,13 @@ marking, the landmark pair and submitting.
 |---|---|---|
 | [`look`](#look) | no | MCP, library |
 | [`zoom`](#zoom) | no | MCP, library |
-| [`make_image`](#make_image) | yes | library |
-| [`status`](#status) | no | MCP, library, agent CLI |
-| [`machine`](#machine) | no | MCP, library, agent CLI |
-| [`review_comments`](#review_comments) | no | library, agent CLI |
+| [`status`](#status) | no | MCP, library |
+| [`machine`](#machine) | no | library |
+| [`review_comments`](#review_comments) | no | library |
 | [`mark_damage`](#mark_damage) | yes | library |
-| [`submit`](#submit) | yes | MCP, library |
-| [`export_maps`](#export_maps) | files only | library, agent CLI |
-| [`set_landmarks`](#set_landmarks) | yes | MCP, library |
+| [`submit`](#submit) | yes | library |
+| [`export_maps`](#export_maps) | files only | library |
+| [`set_landmarks`](#set_landmarks) | yes | library |
 | [`landmark_triangulation`](#landmark_triangulation) | yes | library |
 
 The Positioning task is `position` in the settings, Linear is `transform` and
@@ -40,18 +38,17 @@ Nonlinear is `nonlinear` ([tasks](settings.md#tasks)).
 ## Which tools a run has
 
 Every run has every tool above, whatever its tasks. The door decides the
-rest: `export_maps` exists only on the agent CLI and in the library, and
-`look`'s `sheet` argument only in the library, never for a model on MCP or
-the built-in agent.
+rest: MCP serves only the tools that read, and `look`'s `sheet` argument
+exists only in the library, never for a model on MCP.
 
 ## Limits per call
 
 | Where | Limit |
 |---|---|
-| The built-in agent and MCP | `look` and `make_image` show at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. |
-| The library and the agent CLI | No picture limit. |
+| MCP | `look` shows at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. |
+| The library | No picture limit. |
 
-A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
+A call over a limit is refused and nothing is done.
 
 ## Conventions every tool uses
 
@@ -73,21 +70,20 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   `"<acronym>:shown_bottom"`. Those halves come from the atlas midline carried
   through the section's placement, never from the tissue, so a mirrored
   placement swaps them. A
-  sagittal plane lies in one hemisphere and has no sides (`PRECONDITION`).
-  Naming the pair of halves a picture does not have is refused
-  (`PRECONDITION`), the message naming the pair to use; a half on a midline
+  sagittal plane lies in one hemisphere and has no sides.
+  Naming the pair of halves a picture does not have is refused, the message naming the pair to use; a half on a midline
   at 45 degrees is refused the same way.
 - **Pictures** are numbered, captioned and saved in the job folder. A
   later tool names a picture by its number, and points on it by `x`, `y`
   pixels from its top-left corner. Picture size changes what is shown, never
-  a fit or a stored transform. Image files are never modified. Where the
-  agent chooses the picture size (the job's
-  [`image_resolution`](settings.md#pictures) is `auto`), every tool that can
-  answer with a picture takes the same optional `resolution`, the long edge
-  in pixels (0, the default, is the job's size): `look`, `zoom`,
-  `mark_damage`, `landmark_triangulation`, every tool
-  with a `view` argument. It
-  is held for the call, so every picture the call draws takes it; a size
+  a fit or a stored transform. Image files are never modified. Every tool
+  that can answer with a picture takes the same optional `resolution`, the
+  long edge in pixels (0, the default, is the job's size): `look`, `zoom`,
+  `mark_damage`, `landmark_triangulation`, every tool with a `view`
+  argument. It counts where the agent chooses the picture size (the job's
+  [`image_resolution`](settings.md#pictures) is `auto`); in a job of one
+  picture size the reply says under `resolution_note` that it was not used.
+  It is held for the call, so every picture the call draws takes it; a size
   outside 128 px to the model's largest image is clamped and the reply says
   so under `resolution_note`. A picture made of two panels (`mark_damage`,
   `set_landmarks`) draws each panel at that size. `resolution` applies to
@@ -123,14 +119,15 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   the result unless called with `view` false. A job with
   [`force_view`](settings.md#pictures) does not offer `view`, so the
   pictures always come.
-- **Saving.** Every write saves `state.json` once, as the call ends.
+- **Saving.** Every write saves the state files of what it changed once, as
+  the call ends: `stack.json` and each changed section's `section.json`.
 - **Calls side by side.** Calls the agent makes together run side by
-  side: reads run together, and a write runs alone under the job folder's
-  lock.
-- **Conflicts.** The long tools (`make_image`, `export_maps`, and the engines'
+  side: reads run together, and a write runs alone. Processes share no lock;
+  of two that save the same section, the later save stands.
+- **Conflicts.** The long tools (`export_maps`, and the engines'
   fits a script writes) compute outside the job's write
-  lock and check their inputs again before they apply: a section whose
-  inputs changed meanwhile is `STALE_INPUT`, and the other sections'
+  block and check their inputs again before they apply: a section whose
+  inputs changed meanwhile is refused, and the other sections'
   results still apply.
 
 ## Common tools
@@ -144,7 +141,7 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `mode` | (required) | `section`: each section alone, as oriented. `atlas`: the atlas plane at each of `positions_mm`, or at each named section's own position and cutting angles. `overlay`: each section under its current registration with atlas borders on it. `positioning`: sections and atlas planes along the slicing axis, as ABBA lays them out, sections joined by a line to their position; at most 6 sections per picture. `planes`: one named section beside the atlas plane at each of `positions_mm` (at most 15), every tile at one scale with the section at its registered size, to choose a section's depth and angles by eye. |
 | `sections` | every section | Filenames. |
 | `positions_mm` | none | Atlas positions to draw (`atlas`, `positioning`, `planes`). |
-| `images` | `preprocessed` | One [section image](#make_image) alone in gray, or up to 6 raw channels together, each in its own colour. |
+| `images` | `preprocessed` | One [section image](#section-images) alone in gray, or up to 6 raw channels together, each in its own colour. |
 | `atlas_layers` | per mode | Atlas images (`template` and any other reference image the atlas ships) and `borders`. Default: borders in `overlay`, template in `atlas` and `positioning`. |
 | `atlas_opacity` | 0.5 | How strongly an atlas image shows under the section in `overlay`. |
 | `warp` | `applied` | `applied` draws each section with its deformation, `none` with its linear placement only. |
@@ -172,16 +169,15 @@ its initial position is `position_source: "initial"` in `status`;
 `look(mode="atlas", sections=[...])` draws one atlas picture per section, at
 that section's own position and cutting angles (captioned `atlas at 5.00 mm
 ... (s0.png's cutting angles)`); `positions_mm` given with `sections` is
-refused `BAD_ARGUMENT` unless it is the sections' own positions.
+refused unless it is the sections' own positions.
 
 
 `images` with several raw channels draws each in its own colour with automatic
 contrast per section: black at the background and full colour at the tissue's
 95th percentile on a dark background, the 1st and 99.5th percentiles on a
 light one. A colour file's `red`, `green` and `blue` drawn together are the
-file in its own colours, unstretched. There are no display settings: a stretched, inverted or
-gamma-corrected view is a made image, which a fit can read too. Every caption
-names the image drawn and what it is (its recipe, a script's note, or how the
+file in its own colours, unstretched. There are no display settings. Every
+caption names the image drawn and what it is (a raw channel, or how the
 opening image was made).
 
 `borders` draws the boundaries between regions at one `depth` of the atlas
@@ -238,90 +234,35 @@ optionally with a side, and uses the saved picture's placement, deformation
 and display settings; the region must occur in that plane. `zoom` on a sheet
 takes the box on the tile holding most of it and zooms that tile's own
 picture (the reply's `sheet` and `box`, the box in that picture's pixels);
-`region` is refused on a sheet, and a box over no tile is `BAD_ARGUMENT`.
+`region` is refused on a sheet, and a box over no tile is refused.
 
-### `make_image`
+### Section images
 
-Makes, replaces or deletes a named section image: a grayscale picture
-of each section that `look` draws and every fit reads by name. A section has
-two kinds of section image. **Raw** images are the planes of the image file
+A section image is a grayscale picture of each section that `look` draws and
+every fit reads by name. **Raw** images are the planes of the image file
 (`red`, `green`, `blue` for a colour file, `gray`, or the channel names a host
-gives, else `ch1`, `ch2`, and so on), never edited. **Made** images are made
-here, by a script, or when the job opens, and saved as
-`sections/<stem>/images/<name>.png`. The sections of a call are made at once;
-`n4` runs in worker processes of eight threads each, as many as the
-processor's cores allow (`LANGSLICE_CPU_CORES` sets the core count), each
-section taking eight cores of the machine's CPU queue, which every LangSlice
-process on the machine shares. The
-images are made beside the agent's other calls and saved together, one
-write; a section whose source images (the made images `weights` names) were
-remade meanwhile is left out and listed under `stale`, and the call is
-refused with `STALE_INPUT` when no section is left.
+gives, else `ch1`, `ch2`, and so on), never edited. `preprocessed` is written
+for every section when the job is created, as
+`sections/<stem>/images/preprocessed.png`: the file as read, in gray, and the
+image every fit and `look` read by default. An image a script computes goes to
+a fit as an array or an `Image` (`register`'s `fixed`), not by name.
 
-`preprocessed` is the made image LangSlice writes for every section when the
-job is created, and the image every fit and `look` read by
-default. With [`preprocess`](settings.md#pictures) `auto` it is each raw
-channel weighted by its squared tissue coverage, CLAHE (clip 4, 8 by 8
-tiles), brightened toward a mid-gray tissue mean; with `none`, the file as
-read, in gray.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `name` | (required) | The image's name; not a raw channel's. An existing name is replaced. |
-| `sections` | every section | Sections to make it for. |
-| `weights` | each raw channel by how much tissue it lights | The images to blend and their weights, by name: `{"dapi": 1, "gfp": 0.3}`. |
-| `cells` | none | The job's cell channels ([cell maps](settings.md#cell-maps)) to make the image from instead, and their weights: `{"nuclei": 1, "TH": 2}`. Takes no `weights` and no `n4`; a channel with no file for a named section refuses the call (`IO_ERROR`): name the sections that have one. |
-| `cell_kernel_um` | 60 | With `cells`: the Gaussian's standard deviation around each cell, 2 to 1000 um. 60 is STalign's own (its `rasterize` at its defaults: 2 x `blur` 1 x `dx` 30 um), so the default image is the one STalign fits. |
-| `clahe_clip` | 4; none with `cells` | Local contrast enhancement (CLAHE) clip limit, 0 (none) to 40. An image made from cells takes none by default: a density is smooth already, and CLAHE turns it into speckle. |
-| `clahe_tiles` | 8 | CLAHE tiles per side, 1 to 32. |
-| `n4` | false | Correct uneven illumination (N4). |
-| `contrast` | none | `[low, high]`, fractions of the blended image's range, stretched to the full range. |
-| `gamma` | 0 (linear) | 0.1 to 10: each value (0 to 1) raised to this power, so below 1 brightens the mid-tones and above 1 darkens them. |
-| `invert` | false | Bright as dark. |
-| `delete` | false | Remove the image. `preprocessed` cannot be deleted. |
-| `view` | true | Return up to 4 sections drawn as `look`'s `section` mode draws the image. |
-
-The steps run in this order on each source: N4, CLAHE; then the
-weighted blend, brightened to a mid-gray tissue mean; then `contrast`,
-`gamma`, `invert`. With `cells` each source is a channel's cell density. An
-image made from cells is how a section with a cell table and no useful stain
-is fitted, or a marker used as an anatomical landmark; a fit on a channel's
-cells makes counting that channel's cells by region circular
-(`export_maps` marks it). Files are never deleted: a name made again with other
-pixels gets a new file (`<name>.2.png`).
-
-
-**Details.** For a job whose host sends preprocessing settings,
-`preprocessed` is the host's channel blend. It is made once on the working
-copy and saved as its file; from then on every reader (the fits, the image
-model, `look`, zooms) reads that file, resized to the size it works
-at, so a fit reply's file and digest are exactly what the engine read.
-`make_image("preprocessed")` with every argument at its default writes the
-same file again. A recipe image is likewise computed once on the working copy
-and read back from its file. `weights` empty is every raw channel by its
-tissue coverage; an image cannot be its own source, and a raw channel's name
-cannot be made. Naming `sections` remakes the image for them alone under the
-same name. One write per call. Through the library
-`view` returns every section. Refusals: `BAD_ARGUMENT`, `NOT_FOUND`,
-`IO_ERROR`.
-
-A script adds an image it computed with
-`job.context.writes.add_image(id, name, array, note="")`
-([library](../developers/library.md#your-own-method)): an `(H, W)` array on
-the section's working grid in the file's orientation, `uint8` or floats from
-0 to 1, or an `Image` of the section's (`section.image()`, `raster()`) with
-grey levels 0..255, read onto that grid; recorded with the note as its
-source, one write.
+`job.section(name).cell_density(channel, kernel_um=60)` draws one of the job's
+cell channels ([cell maps](settings.md#cell-maps)) as a density on the
+section's fixed image grid, placed as `section.image()` is: a Gaussian of
+standard deviation `kernel_um` around each cell (two working-copy pixels on a
+section with no pixel size), the sum scaled to 0..255 at its 99.9th
+percentile. 60 um is STalign's own kernel (its `rasterize` at its defaults:
+2 x `blur` 1 x `dx` 30 um). It is how a section with a cell table and no
+useful stain is fitted, or a marker used as an anatomical landmark. A channel
+the job lacks, or one with no file for the section, is refused.
 
 Every fit reply's `inputs.section_image` is `{name, kind, file, digest}` (for
 a raw channel, the section's image file and no digest); a fit's
-picture is drawn on that image. A fit's
-cache key holds the image's digest, so an image made again while a fit
-computes makes that section `STALE_INPUT`. `status` lists the raw channels
-and the made images (`section_images`: each name with its recipe, a script's
-note or the opening image's recipe, `varies` with the sections that differ,
-and `only` / `except` where it exists on some sections). No image changes
-geometry: every image is held at the working copy's size.
+picture is drawn on that image. `status` lists the raw channels and
+`section_images`: `preprocessed` with how it was made, and `varies` with the
+sections where that differs. No image changes geometry: every image is held
+at the working copy's size.
 
 The job statement says what the section images are and how `preprocessed` was
 made, that a channel whose signal is sparse shows little of the anatomy the
@@ -351,8 +292,7 @@ changed) gives the section's `transform`: its `kind`, the affine parameters (`ro
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with: the
 registration method's parameters and the inputs it was given). A section with landmark pairs carries `landmarks:
-{total, pending, stale, warp}` (`pending` counts moved pairs too; `warp` says
-in words whether the applied warp matches the pairs), and `can_change` names
+{total, stale}` (`stale`: placed against an atlas plane the section has left), and `can_change` names
 the landmark tools. Replies give a transform's values under
 `transform` everywhere.
 
@@ -392,11 +332,10 @@ it, every box outlined in yellow and labelled `#<id>`. The reply lists every
 comment: `id`, `section`, `comment` (the words), `box` (`[x0, y0, x1, y1]`
 fractions of the picture), `state`, and for an open one `picture` (its
 number, which `zoom` takes) and `box_px` (the box in that picture's pixels).
-At most four pictures at the agent tools and MCP; the rest under
-`not_shown`. It is also one of the four tools the command line runs
-(`langslice job FOLDER review-comments`), so the session that set the job up
-can read the comments, look at the pictures and brief a registration agent
-in its own words.
+The session that set the job up reads them the same way
+(`langslice.open_job(FOLDER).review_comments()`, each picture's `path` in
+`pictures`), looks at the pictures and briefs a registration agent in its own
+words.
 
 A job with open comments says so in the statement the MCP door gives (and so
 the prompt `langslice job FOLDER launch` prints) (`A person reviewed this registration ... left 2
@@ -409,8 +348,7 @@ Records the atlas regions a section has lost: regions whose tissue is missing
 from the section, or lies folded over other anatomy, including one
 hemisphere. Every fit made after marking leaves those regions out, so intact
 tissue inside a mark goes unfitted (`deepslice` leaves the section out of its
-vote); `register`, the `stalign` fits and `stackfit.StackImages.read` take
-`damage=False` to compare them. Small tears, bubbles, stains,
+vote); `register` takes `damage=False` to compare them. Small tears, bubbles, stains,
 low contrast and folds within an intact outline are not marked. A section is
 damaged exactly when it has marked regions. A note supplied in the job's
 [`inputs.damaged`](settings.md#inputs) is information for the agent; only
@@ -453,12 +391,11 @@ Arguments: `sections` (default
 every section) and `full_resolution` (default false: the working copy's grid;
 true: the image file's own pixels). Changes no registration. Offered on the
 agent CLI and in the library only. A job with cell maps also gets each
-section's `cells_ccf.csv`; the reply's `circular` lists the sections whose
-registration was fitted on a channel's cells (with `circular_note`), and
-`cells_skipped` each section and channel whose cell file could not be read,
+section's `cells_ccf.csv`; the reply's
+`cells_skipped` lists each section and channel whose cell file could not be read,
 or whose `cells_ccf.csv` could not be written, with the reason. The reply
 also gives `written`, `skipped` (each with its reason), `files` and
-`seconds`; with every section named skipped it is refused `PRECONDITION`.
+`seconds`; with every section named skipped it is refused.
 The layers scripts left are copied to `exports/layers/`. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
@@ -467,16 +404,16 @@ The layers scripts left are copied to `exports/layers/`. See
 
 ### `set_landmarks`
 
-Adds, updates and deletes landmark pairs of one section: each pair is
-a point on the atlas and the point on the section that corresponds to it. It
-applies no deformation; `landmark_triangulation` does.
+Writes the landmark pairs of one section as one list, replaced whole: each
+pair is a point on the atlas and the point on the section that corresponds to
+it. It applies no deformation; `landmark_triangulation` does.
 
 | Argument | Default | What it does |
 |---|---|---|
 | `section` | (required) | Filename. |
-| `pairs` | none | `{atlas: {picture, x, y}, section: {picture, x, y}}`, or either endpoint as coordinates (`{atlas_um: [x, y, z]}`, `{file_px: [x, y]}`); an update adds `id` and either endpoint. At most 4 with `view` true. |
-| `delete` | none | Pair ids, or `["all"]`. |
-| `view` | true | One side-by-side crop per edited pair: atlas template at left, `preprocessed` section at right. |
+| `pairs` | none | `{atlas: {picture, x, y}, section: {picture, x, y}}`, or either endpoint as coordinates (`{atlas_um: [x, y, z]}`, `{file_px: [x, y]}`): the section's whole list, each pair taking the id `L1`, `L2`, ... of its place in it. At most 4 with `view` true. |
+| `delete` | none | `["all"]` clears the pairs. |
+| `view` | true | One side-by-side crop per pair written: atlas template at left, `preprocessed` section at right. |
 
 Endpoints are pixels of a numbered picture: an overlay or section picture for
 the section point, an overlay or `look(mode="atlas", sections=[...])` picture
@@ -488,7 +425,7 @@ micrometres (the atlas's axis order), projected onto the section's atlas
 plane now, its distance off the plane listed as `off_plane_um`. They are
 saved as the same pairs a picture gives (picture 0), with the same bounds
 and off-atlas refusals, the nearest point inside given in atlas
-micrometres. Pair ids are never reused. A change of the
+micrometres. A change of the
 section's position or cutting angles keeps the pairs and marks their atlas
 endpoints stale.
 
@@ -499,29 +436,24 @@ of the whole image, panel offsets included. On a zoom, x,y are the numbers its
 grid prints, so a number read off any grid works whether the call names the
 zoom or the whole picture; a point the zoom does not show is refused with the
 range it covers. An atlas endpoint outside the atlas is refused before
-anything is written (`BAD_ARGUMENT`), naming the pair and giving
+anything is written, naming the pair and giving
 the nearest point 1.5 atlas pixels inside the outline. A generic atlas
 picture drawn by `positions_mm` has no section and cannot supply endpoints.
 When MCP shrinks pictures to fit its reply budget, the delivered sizes get new
 picture numbers with exact geometry; earlier numbers still refer to the
 originals.
 
-Omitted endpoints of an update stay as they were; `delete=["all"]` clears the
-section's pairs as one step. Every reply lists the section's pairs (`id`,
-`atlas` and `section` as `{picture, x, y}`, or as the coordinates they were
-given in, and a `state`) with their counts:
-`applied` (in the landmark warp now applied, with these endpoints), `moved`
-(in it, with other endpoints now), `pending` (saved, not in it) or `stale`
-(placed against an atlas plane the section has left; `stale` wins). A `warp`
-block gives `built_from`, `not_applied`, `deleted_still_in_warp` and a `note`
-that `landmark_triangulation` must run again. A call with no pairs and no
-`delete` writes nothing and returns this listing. The reply names the region
-drawn at each atlas endpoint it placed (`atlas_endpoint_regions`). A refused
-endpoint names the pair (its index and id), the endpoint, the picture and the
-x,y, and says what to do: a point outside the image content gives the
+A call's `pairs` replace the section's pairs; to change or drop one pair,
+send the list again with that pair changed or left out. A pair carrying an
+`id`, or a `delete` other than `["all"]`, is refused. Every reply lists the
+section's pairs (`id`, `atlas` and `section` as `{picture, x, y}`, or as the
+coordinates they were given in); a call with no pairs and no `delete` writes
+nothing and returns them. The reply names the region drawn at each atlas
+endpoint it placed (`atlas_endpoint_regions`). A refused endpoint names the
+pair (its index in `pairs`), the endpoint, the picture and the x,y, and says what to do: a point outside the image content gives the
 picture's content box, a picture without geometry for the section or drawn at
 an earlier atlas plane says which picture to draw again, and
-`BAD_ARGUMENT` says to resend with `view=false` or in calls of
+the refusal says to resend with `view=false` or in calls of
 four.
 
 The `view` crop carries the atlas region borders as `look` draws them. A zoom
@@ -589,8 +521,8 @@ application made (`displacement_note` says so).
 
 The first application composes the landmark warp onto the current
 deformation. Later applications replace that landmark warp on the same
-earlier baseline, so editing or deleting a pair removes its influence. A
+earlier baseline, so changing or leaving out a pair removes its influence. A
 FireANTs fit in between becomes the baseline for the next
 application. A missing baseline inverse or an unreadable deformation is
-refused. Reapplying an unchanged set writes nothing. Editing or deleting
-pairs leaves the current registration in force until the next application.
+refused. Reapplying an unchanged set writes nothing. Writing pairs leaves the
+current registration in force until the next application.

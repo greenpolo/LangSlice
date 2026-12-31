@@ -104,9 +104,15 @@ def render_slice(
 
 @dataclass(frozen=True)
 class _RenderFiles:
-    """Renders up to *largest_edge* pixels are kept as files, the scale in PNG text *scale_key*."""
+    """Renders up to *largest_edge* pixels are kept as files, the scale in PNG text *scale_key*.
 
-    largest_edge: int = 2048
+    Only the :data:`PREVIEW_LONG_EDGE` render every picture and fit starts from is kept. A
+    larger one is rebuilt from the opening image in about 0.1 s (about 1 s from a 6336 px file
+    for a raw look) rather than kept, since a 2 MB file for each size asked fills gigabytes
+    over a long run.
+    """
+
+    largest_edge: int = PREVIEW_LONG_EDGE
     scale_key: str = "langslice_scale"
 
 

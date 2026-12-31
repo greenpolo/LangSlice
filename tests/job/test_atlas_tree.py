@@ -10,7 +10,6 @@ import numpy as np
 
 from langslice.core.atlas.held import HeldAtlas, facts_of
 from langslice.core.atlas.images import atlas_images
-from langslice.core.refusal import RefusalCode
 from tests.allen_slab import ROOT, STR, TH, VL, VS, AllenSlab
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, slab_job
@@ -38,7 +37,7 @@ def test_the_atlas_gives_its_tree_acronyms_and_coarser_volumes() -> None:
         assert atlas.find("lateral ventricle").roots == frozenset({VL})
         assert atlas.acronyms(np.array([[0, STR], [TH, 999]])).tolist() == [["", "STR"], ["TH", ""]]
         assert str(atlas.acronyms(STR)) == "STR" and atlas.acronyms(np.int64(TH)).shape == ()
-        with refused(RefusalCode.BAD_ARGUMENT):
+        with refused():
             atlas.volume("annotation", um=100.0)
 
 

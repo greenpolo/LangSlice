@@ -27,7 +27,7 @@ export function App() {
   // The look follows the slides: a brightfield job's window is light, a darkfield job's
   // dark, and its ground is the slides' own glass (data/ground.ts).
   const [theme, setTheme] = useState(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
-  const ground = groundOf(useRun(s => s.strip?.ground ?? null));
+  const ground = groundOf(useRun(s => s.ground));
   useEffect(() => {
     if (!ground) return;
     const root = document.documentElement;

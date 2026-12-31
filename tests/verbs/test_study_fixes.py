@@ -7,14 +7,12 @@ import pytest
 import torch
 from PIL import Image
 
-from langslice import engines
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.deformable_record import map_folds
-from langslice.job.masks import SectionMask
 from langslice.runtime.slots import gpu_turn, on_gpu
 from tests.allen_slab import STR
 from tests.refusals import refused
-from tests.registration_calls import elastix
+from tests.registration_calls import elastix, fireants
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
@@ -32,7 +30,7 @@ def test_numpy_numbers_and_torch_devices_are_taken() -> None:
 def test_a_unique_start_of_a_filename_names_its_section() -> None:
     with slab_job(positions=POSITIONS) as job:
         assert job.section("s1").id == "s1.png"
-        with refused(RefusalCode.NOT_FOUND):
+        with refused():
             job.section("s")
 
 
@@ -42,9 +40,8 @@ def test_a_region_is_found_by_its_full_name_in_any_case() -> None:
         assert by_acronym.roots == frozenset({STR})
         for spelled in ("Striatum", "striatum", "STRIATUM", "sTrIaTuM"):
             assert job.atlas.regions(spelled).roots == frozenset({STR}), spelled
-        with pytest.raises(RefusedError) as raised:
+        with pytest.raises(RefusedError, match="Unknown atlas structures: Striatumm"):
             job.atlas.regions("Striatumm")
-        assert raised.value.code == RefusalCode.NOT_FOUND
 
 
 def test_sheets_page_any_number_of_pictures() -> None:
@@ -64,33 +61,17 @@ def test_a_map_that_turns_over_is_counted() -> None:
     assert map_folds(folded)["fold_fraction"] > 0.3
 
 
-def test_tissue_seen_background_and_unobserved_split_the_section() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        section = job.section(SECTION)
-        edge = SectionMask.unobserved(section, edge_um=100.0)
-        grey = section.image("preprocessed").array
-        tissue = SectionMask.from_array(section, grey < 200.0)
-        seen = SectionMask.seen_background(section, tissue, edge_um=100.0)
-        assert edge.inside[0].all() and not edge.inside[edge.shape[0] // 2].all()
-        assert tissue.inside.any() and seen.inside.any()
-        assert not (seen.inside & edge.inside).any()
-        assert not (seen.inside & tissue.inside).any()
-        assert not (tissue.inside & edge.inside & seen.inside).any()
-        assert (seen.inside | tissue.inside | edge.inside).all()
-
-
 @pytest.mark.slow
 def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         linear = job.section(SECTION).affine
-        assert job.write(list(engines.stalign(job.section(SECTION), iterations=10))).ok
+        assert job.write(list(fireants(job.section(SECTION)))).ok
         warp = job.section(SECTION).deformation
         assert warp is not None
         assert [step["start"] for step in warp.steps] == ["linear"]
         settings = warp.steps[0]["settings"]
-        assert settings["engine"] == "LDDMMRegistration" and "STalign" in settings["version"]
-        assert "SlideTissueLevels" in settings["preprocess"]
+        assert settings["engine"] == "FireantsSyNRegistration"
         assert job.section(SECTION).affine == linear
         made = elastix(job.section(SECTION))
         assert len(made) == 1 and not made.failed
@@ -124,7 +105,7 @@ def test_a_point_read_off_a_picture_lands_on_the_section_it_was_drawn_from() -> 
         shown = job.pictures.show(saved.gridded(50))[0]
         atlas = shown.atlas_um()
         sought = np.array([[120.0, 90.0], [200.0, 150.0]])
-        wanted = section.to_atlas_um(sought, grid="fixed")
+        wanted = section.transform_points(sought, src="fixed", dst="atlas_um")
         pixels = []
         for target in wanted:
             gap = np.linalg.norm(atlas - target.reshape(1, 1, 3), axis=2)

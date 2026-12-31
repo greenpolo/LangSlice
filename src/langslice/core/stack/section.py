@@ -70,8 +70,8 @@ WRITTEN: PositionSource = "written"
 class SectionRecord(Shape):
     """Hold everything the run knows or proposes about one section image.
 
-    Mutable: the job's live state, written under the job folder's lock and
-    refilled in place when another writer's state is read; its parts are frozen
+    Mutable: the job's live state, written in the job's write block and
+    replaced by a new record when another process saved it; its parts are frozen
     values.
 
     Parameters

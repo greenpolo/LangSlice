@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 
 from langslice.engines.elastix import stopped_message
-from langslice.job.masks import AtlasMask, SectionMask
 from tests.registration_calls import elastix
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
@@ -78,8 +77,8 @@ def test_masks_that_do_not_meet_refuse_the_fit_with_elastixs_reason() -> None:
         right[:, 3 * native.shape[1] // 4 :] = True
         fitted = elastix(
             section,
-            fixed_mask=SectionMask.from_array(section, left),
-            moving_mask=AtlasMask.from_array(section, right),
+            fixed_mask=left,
+            moving_mask=right,
             edges=False,
         )
         assert not fitted and len(fitted.failed) == 1

@@ -37,12 +37,6 @@ def plain(value: object) -> object:
     return "<non-text content>"
 
 
-def call_id(context: object) -> str | None:
-    """The framework's ``function_call_id`` from ADK's *context*, None at a door without one."""
-    identifier: object = getattr(context, "function_call_id", None)
-    return identifier if isinstance(identifier, str) else None
-
-
 def reply_status(reply: object) -> object:
     if not isinstance(reply, dict):
         return None
@@ -56,8 +50,6 @@ def target_ids(state: Stack, name: str, args: Mapping[str, object]) -> list[str]
     every = [record.id for record in state.in_order()]
     sections = args.get("sections")
     if name in _STACK_TOOLS:
-        return every
-    if name == "make_image" and not sections:
         return every
     if name == "look" and not sections and args.get("mode") != "atlas":
         return every

@@ -20,7 +20,7 @@ from PIL import Image
 
 from langslice.core.atlas.ontology import ontology_of
 from langslice.core.sections.native import windowed
-from langslice.job.exports.viewer_borders import detail_levels, ring_points
+from langslice.job.exports.viewer_borders import detail_levels, mask_rings, ring_points
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, jobs_on, slab_job, write_sections
 
@@ -98,7 +98,7 @@ def job_of(write: Callable[[Path], None], **kwargs: Any) -> Iterator[Any]:
         folder = Path(root) / "stack"
         write(folder)
         kwargs.setdefault("tasks", ["position", "transform", "nonlinear"])
-        with langslice.create_job(folder, preprocess="none", **kwargs) as job:
+        with langslice.create_job(folder, **kwargs) as job:
             yield job
 
 
@@ -274,7 +274,6 @@ def test_a_warp_adds_the_linear_layer_and_another_job_a_layer_of_its_own() -> No
         with langslice.create_job(
             images,
             job_dir=other_folder,
-            preprocess="none",
             tasks=["position", "transform", "nonlinear"],
             pixel_size_um=PIXEL_SIZE_UM,
             positions=moved,
@@ -327,3 +326,20 @@ def test_the_detail_levels_end_with_every_region_and_differ_from_each_other() ->
     assert levels[-1].depth is None and len(levels) <= 6
     depths = [level.depth for level in levels[:-1]]
     assert depths == sorted(depths) and len(set(depths)) == len(depths)
+
+
+def corners(ring: list[int]) -> list[tuple[float, float]]:
+    """A stored ring's points, sorted, in display pixels."""
+    return sorted((float(x), float(y)) for x, y in ring_points(ring, 0.25))
+
+
+def test_a_region_s_line_runs_through_the_midpoints_and_its_pixels_touch_only_by_edges() -> None:
+    """A block of pixels is the ring through its edges' midpoints, its corners cut, and two
+    blocks touching only at a corner are two rings."""
+    block = [(4.5, 3.0), (4.5, 4.0), (5.0, 2.5), (5.0, 4.5), (6.0, 2.5), (6.0, 4.5), (6.5, 3.0)]
+    block.append((6.5, 4.0))
+    (ring,) = mask_rings(np.ones((2, 2), dtype=bool), (3, 5), np.eye(3))
+    assert corners(ring) == block
+    corner = np.kron(np.eye(2, dtype=bool), np.ones((2, 2), dtype=bool))
+    traced = sorted(corners(ring) for ring in mask_rings(corner, (3, 5), np.eye(3)))
+    assert traced == [block, sorted((x + 2.0, y + 2.0) for x, y in block)]

@@ -130,7 +130,7 @@ class Fiji:
     sections: tuple[str, ...] = ()
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write the ROI sets (``PRECONDITION`` when no section is placed)."""
+        """Write the ROI sets (refused when no section is placed)."""
         started = time.perf_counter()
         folder = out / FIJI_FOLDER
         chosen = set(self.sections)
@@ -147,17 +147,6 @@ class Fiji:
         if not records:
             raise nothing_placed(skipped)
         layout = placed.job.layout
-        if not placed.persist:
-            return Written(
-                path=str(folder),
-                files=[
-                    (str(folder / f"{layout.section_name(record.id)}.zip"), "fiji_rois")
-                    for record in records
-                ],
-                sections=[record.id for record in records],
-                skipped=skipped,
-                written=False,
-            )
         files: list[tuple[str, str]] = []
         written: list[str] = []
         images: dict[str, str] = {}

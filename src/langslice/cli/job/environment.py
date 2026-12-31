@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from langslice.cli.job.envelope import Envelope
-from langslice.core.refusal import RefusalCode
 from langslice.job import library_copy
 from langslice.job.folder.layout import ENV_DIR, JobLayout
 from langslice.runtime.files import remove_tree
@@ -30,8 +29,7 @@ def command(layout: JobLayout, positional: list[str]) -> Envelope:
     action, packages = (positional[0], positional[1:]) if positional else ("", [])
     removing = action == "remove" and not packages
     if not removing and (action not in ("", "install") or (action == "install" and not packages)):
-        return Envelope.failure(
-            RefusalCode.BAD_ARGUMENT,
+        return Envelope.invalid(
             "env takes nothing, `install PACKAGE [PACKAGE ...]` or `remove`.",
         )
     try:
@@ -43,7 +41,7 @@ def command(layout: JobLayout, positional: list[str]) -> Envelope:
         if packages:
             install(layout, packages)
     except (OSError, subprocess.SubprocessError) as exc:
-        return Envelope.failure(RefusalCode.IO_ERROR, str(exc))
+        return Envelope.failure(str(exc))
     return Envelope(result={**describe(layout), "rebuilt_from_requirements": built})
 
 
@@ -239,7 +237,7 @@ def _parent_paths() -> list[str]:
     return list(dict.fromkeys([own, *_parent_sites()]))
 
 
-PYTHON_USAGE = "langslice job FOLDER python SCRIPT [ARGS ...]"
+PYTHON_USAGE = "langslice job FOLDER python SCRIPT [ARGS ...] | python -c CODE"
 
 
 def script_path(layout: JobLayout, script: str) -> str:
@@ -253,7 +251,8 @@ def script_path(layout: JobLayout, script: str) -> str:
 
 
 def python(folder: str, rest: list[str]) -> int:
-    """``langslice job FOLDER python SCRIPT [ARGS ...]``: *rest* run by the job's python.
+    """``langslice job FOLDER python SCRIPT [ARGS ...]`` or ``python -c CODE``: *rest* run by the
+    job's python.
 
     The environment is made first when missing. Stdout, stderr and exit code are the script's, and
     the call is logged. A call that cannot start the script prints the envelope of its refusal and
@@ -265,20 +264,21 @@ def python(folder: str, rest: list[str]) -> int:
     try:
         layout = JobLayout(find(folder))
     except NoJob as exc:
-        return emit(Envelope.failure(RefusalCode.NOT_FOUND, str(exc)))
-    if not rest or rest[0].startswith("-"):
+        return emit(Envelope.invalid(str(exc)))
+    inline = rest[:1] == ["-c"] and len(rest) >= 2
+    if not rest or (rest[0].startswith("-") and not inline):
         return emit(
-            Envelope.failure(
-                RefusalCode.BAD_ARGUMENT,
-                f"python takes a script and its arguments: {PYTHON_USAGE} "
-                "(no interpreter options).",
+            Envelope.invalid(
+                f"python takes a script and its arguments, or -c and a line of code: "
+                f"{PYTHON_USAGE} (no other interpreter options).",
             )
         )
     try:
         ensure(layout)
     except (OSError, subprocess.SubprocessError) as exc:
-        return emit(Envelope.failure(RefusalCode.IO_ERROR, str(exc)))
-    rest = [script_path(layout, rest[0]), *rest[1:]]
+        return emit(Envelope.failure(str(exc)))
+    if not inline:
+        rest = [script_path(layout, rest[0]), *rest[1:]]
     interpreter = python_of(env_dir(layout))
     sys.stdout.flush()
     sys.stderr.flush()

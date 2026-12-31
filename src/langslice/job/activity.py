@@ -2,22 +2,15 @@
 
 from __future__ import annotations
 
-import functools
 import sys
 import uuid
-from collections.abc import Callable, Sequence
-from contextvars import ContextVar
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
-
-import numpy as np
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from langslice.job.folder.layout import JobLayout
     from langslice.job.section import Section
-
-P = ParamSpec("P")
-R = TypeVar("R")
 
 
 def _layout(section: Section) -> JobLayout:
@@ -86,53 +79,3 @@ class Work:
                 total=self.total,
                 failed=failed,
             )
-
-
-_TELLING: ContextVar[bool] = ContextVar("langslice_telling_work", default=False)
-
-
-def _span(value: Any) -> dict[str, Any]:
-    """The candidate positions a search was given: their count, least and greatest in mm."""
-    try:
-        held = np.asarray(value, dtype=float).ravel()
-    except (TypeError, ValueError):
-        return {}
-    held = held[np.isfinite(held)]
-    if not held.size:
-        return {}
-    return {
-        "positions": int(np.unique(np.round(held, 4)).size),
-        "from_mm": round(float(held.min()), 4),
-        "to_mm": round(float(held.max()), 4),
-    }
-
-
-def reported(engine: str, kind: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Tell the window when a stack call of *engine* starts and ends; nested calls tell nothing."""
-
-    def wrap(function: Callable[P, R]) -> Callable[P, R]:
-        @functools.wraps(function)
-        def told(*args: P.args, **kwargs: P.kwargs) -> R:
-            if _TELLING.get() or not args:
-                return function(*args, **kwargs)
-            sections = list(cast("Sequence[Section]", args[0]))
-            facts = _span(kwargs.get("positions_mm"))
-            angles = kwargs.get("angles")
-            if isinstance(angles, Sequence):
-                facts["angles"] = len(angles)
-            work = Work.start(engine, kind, sections, len(sections), **facts)
-            token = _TELLING.set(True)
-            try:
-                result = function(*args, **kwargs)
-            except BaseException:
-                work.end(failed=len(sections))
-                raise
-            finally:
-                _TELLING.reset(token)
-            work.done = len(sections)
-            work.end()
-            return result
-
-        return told
-
-    return wrap

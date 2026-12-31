@@ -331,8 +331,8 @@ class QuPath:
     sections: tuple[str, ...] = ()
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write the regions, transforms, ontologies and projects (``PRECONDITION`` when no
-        section is placed; ``BAD_ARGUMENT`` for an atlas whose ontology has several roots)."""
+        """Write the regions, transforms, ontologies and projects (refused when no
+        section is placed; refused for an atlas whose ontology has several roots)."""
         started = time.perf_counter()
         own = out / "qupath" / QUPATH_PROJECT_FILE
         chosen = set(self.sections)
@@ -360,10 +360,6 @@ class QuPath:
         if not placed_ids:
             raise nothing_placed(skipped)
         projects = [*back, *([own] if mine else [])]
-        if not placed.persist:
-            return Written(
-                path=str(projects[0]), sections=placed_ids, skipped=skipped, written=False
-            )
         ontology = ontology_record(ontology_of(placed.workspace.atlas), atlas)
         targets: dict[Path, list[tuple[str, int]]] = dict(back)
         if mine:

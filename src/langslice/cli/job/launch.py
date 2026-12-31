@@ -27,28 +27,15 @@ from langslice.verbs.descriptions.door_text import (
     untouched,
 )
 from langslice.verbs.descriptions.statement import StatementFacts, statement
-from langslice.verbs.library_reference import write_library
+from langslice.verbs.library_reference import write_engine_notes
+from langslice.verbs.tools import SERVED
 
 if TYPE_CHECKING:
     from langslice.mcp.server import Session
-    from langslice.verbs.jobs import Opened
 
 ROLE = "register"
 
 _NUMBERED = re.compile(r"^(\d{6})_")
-
-
-def facts(opened: Opened) -> dict[str, Any]:
-    """What ``init`` reports of the CLI job: ``look``'s ``resolution`` range on this door, the
-    smallest, the largest and what 0 gives."""
-    from langslice.core.pictures.sizes import AUTO_RESOLUTION, MIN_RESOLUTION, PICTURE_EDGES
-
-    resolution = {
-        "min": MIN_RESOLUTION,
-        "max": int(opened.max_view_edge),
-        "default": PICTURE_EDGES[AUTO_RESOLUTION][1],
-    }
-    return {"resolution": resolution}
 
 
 def start_folder(session: Session) -> str:
@@ -70,7 +57,7 @@ def statement_facts(session: Session) -> StatementFacts:
         session.spec,
         session.state,
         session.ctx,
-        max_resolution=session.box.max_view_edge,
+        max_resolution=session.tools.run.max_view_edge,
     )
 
 
@@ -98,7 +85,7 @@ def launch_prompt(
     folder names it. The environment's path is written again either way, so its Python imports
     the copy when *own* holds one.
     """
-    from langslice.mcp.server import Brains, open_folder, opening_pages
+    from langslice.mcp.server import Brains, open_folder
 
     def no_job(path: str) -> Any:
         raise ValueError(f"No LangSlice job in {path}")
@@ -111,7 +98,7 @@ def launch_prompt(
     try:
         given_notes: dict[str, str] = {}
         for folder in folders:
-            write_library(Path(folder))
+            write_engine_notes(Path(folder))
             name = brains.add(open_folder(str(folder), no_job, atlas_loader))
             given_notes[name] = (notes or {}).get(Path(folder).name, "")
             if library is not None:
@@ -133,15 +120,14 @@ def launch_prompt(
             role = ONE_ROLE.format(name=named[0][0], folder=start_folder(first))
         lines = [role, "", statement([(name, statement_facts(held)) for name, held in named]), ""]
         for name, session in named:
-            session.pages = session.pages or opening_pages(session)
-            lines.append(opening_line(name, len(session.pages)))
+            lines.append(opening_line(name))
             said = " ".join(part for part in (session.notes, given_notes[name]) if part.strip())
             if said:
                 lines.append(BRAIN_NOTES.format(name=name, notes=said))
             lines += review_lines(name, session.job.layout, session.state)
             if not untouched(session.state):
                 lines += [BRAIN_STATUS.format(name=name), status_and_notes(session.state), ""]
-        served = ["start_job", "show_stack", *first.box.names]
+        served = ["start_job", "show_stack", *SERVED]
         lines += [MCP_SERVED.format(served=f"{', '.join(served[:-1])} and {served[-1]}")]
         lines += ["", paragraph]
         if instructions.strip():

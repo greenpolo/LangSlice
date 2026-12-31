@@ -25,7 +25,7 @@ def no_new_job(folder: str) -> JobSpec:
 def pictures_of(
     client: str, images: Path, arguments: dict[str, Any], edges: list[int]
 ) -> tuple[list[Any], str]:
-    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"):
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM):
         pass
     sessions: dict[str, Session] = {}
     server = build_server(

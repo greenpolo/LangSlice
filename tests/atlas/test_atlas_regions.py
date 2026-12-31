@@ -26,7 +26,7 @@ from langslice.core.atlas.regions import (
     ventricle_ids,
 )
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.allen_slab import CTX, STR, VL, VS, AllenSlab, ids_of
 
 ATLAS = AllenSlab()
@@ -70,7 +70,6 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     ]
     with pytest.raises(RefusedError) as missing:
         RegionSet.of(ATLAS, ["CTX", "CTZ", "12345:left"])
-    assert missing.value.code == RefusalCode.NOT_FOUND
     assert "Unknown atlas structures: CTZ, 12345" in str(missing.value)
     assert "Closest structures:" in str(missing.value) and "CTX" in str(missing.value)
     assert missing.value.facts["unknown"] == ["CTZ", "12345"]
@@ -105,15 +104,6 @@ def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
         assert np.array_equal(regions.masks(labels, placed)[0], left)
     covered = TILTED.sample(regions, order=0)
     assert np.array_equal(covered[0] > 0, left) and np.array_equal(covered[2] > 0, both)
-    areas = TILTED.areas_mm2(regions)
-    assert np.isclose(areas[0] + areas[1], areas[2]) and areas[0] > 0
-    merged = RegionSet.of(ATLAS, ["CTX:left", "STR:left"]).merged("forebrain")
-    assert merged.names == ("forebrain:left",)
-    forebrain = sorted({*ids_of("CTX").tolist(), *ids_of("STR").tolist()})
-    assert merged.entries[0].ids.tolist() == forebrain
-    assert merged.ids.tolist() == forebrain
-    with pytest.raises(ValueError, match="same side"):
-        regions.merged()
 
 
 def test_a_pictures_halves_follow_the_placement() -> None:
@@ -132,12 +122,11 @@ def test_a_pictures_halves_follow_the_placement() -> None:
     assert np.array_equal(restrict(brain, None, None), brain)
     with pytest.raises(RefusedError) as unturned:
         restrict(brain, "shown_left", turned)
-    assert unturned.value.code == RefusalCode.PRECONDITION and "shown_top" in str(unturned.value)
+    assert "shown_top" in str(unturned.value)
     with pytest.raises(ValueError, match="placement"):
         restrict(brain, "shown_left", plane_sides(TILTED))
     with pytest.raises(ValueError, match="picture"):
         TILTED.sample(RegionSet.of(ATLAS, ["CTX:shown_left"]))
-    with pytest.raises(RefusedError, match="sagittal") as on_sagittal:
+    with pytest.raises(RefusedError, match="sagittal"):
         sides_for(["CTX:left"], AtlasPlanes.at(ATLAS, "sagittal", 3.0))
-    assert on_sagittal.value.code == RefusalCode.PRECONDITION
     assert sides_for(["CTX"], TILTED) is None

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -56,10 +55,8 @@ class RegistrationInputs:
     ``initial_transform`` (None: the identity), the masks (None: every
     pixel), ``labels``, the atlas's region ids on the moving image's grid
     (None when no step needs them), and per channel of the images:
-    ``weights`` (None: each 1), ``metric`` (None, or one per channel, None
-    where the method's own) and ``keep_values`` (True where a preparation
-    keeps the channel's own values rather than stretching them). ``report`` is what steps say of
-    what they did (``warnings``: plain sentences) and :func:`~langslice.engines.register` keeps.
+    ``weights`` (None: each 1), and ``metric`` (None, or one per channel, None
+    where the method's own).
     ``moving_initial_transform`` is ITK's: a transform of moving points the moving image was
     already read through (a step that resampled it through a warp sets it), applied after the
     method's transform and not fitted; :func:`~langslice.engines.register` composes the method's
@@ -74,8 +71,6 @@ class RegistrationInputs:
     labels: Image | None = None
     weights: tuple[float, ...] | None = None
     metric: tuple[Metric | None, ...] | None = None
-    keep_values: tuple[bool, ...] = ()
-    report: dict[str, Any] = field(default_factory=dict)
 
 
 Preprocess = Callable[[RegistrationInputs], RegistrationInputs]
@@ -131,18 +126,6 @@ class FixedGrid:
     def field_image(self, displacement: np.ndarray) -> Image:
         """A displacement ``(H, W, 2)`` on this grid as an :class:`Image`."""
         return Image.from_spacing(np.asarray(displacement), self.spacing, self.origin)
-
-
-def moving_scale(initial: Transform, fixed: Image) -> float:
-    """Moving units per fixed unit at the fixed image's centre: the square root of the area a
-    fixed pixel takes there through *initial*, over its own."""
-    centre = fixed.index_to_physical((np.asarray(fixed.shape[::-1], np.float64) - 1.0) / 2.0)
-    step = np.diag(fixed.affine[:2, :2])
-    points = np.stack([centre, centre + [step[0], 0.0], centre + [0.0, step[1]]])
-    moved = initial.transform_points(points)
-    across, down = moved[1] - moved[0], moved[2] - moved[0]
-    area = math.sqrt(max(float(across @ across * (down @ down) - (across @ down) ** 2), 0.0))
-    return math.sqrt(area / abs(float(step[0] * step[1])))
 
 
 def after_initial(initial_transform: Transform | None, step: Transform) -> Transform:

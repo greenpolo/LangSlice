@@ -1,7 +1,7 @@
 """A fit call is estimated before it runs: a trial of the method cut short gives the time of a
 fit and the memory it adds, kept for later calls; a call's real fits refine it, and both serve
 the method's other settings until those have their own; a call estimated past the limit is
-refused before any fit runs, unless the caller allows it. These fits take under a second, so
+warned of before any fit runs, and runs. These fits take under a second, so
 the trial is told to stop once its lengths differ by a tenth of a second, not half of one."""
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from langslice import engines
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import estimates
 from langslice.runtime import executor
 from tests.slab_job import POSITIONS, slab_job
@@ -101,8 +100,8 @@ def test_an_estimate_comes_from_a_trial_then_from_the_kept_trial_then_from_real_
         assert other is not None and other.source == "earlier fits with other settings"
 
 
-def test_a_call_estimated_past_the_limit_is_refused_before_any_fit_runs(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_call_estimated_past_the_limit_is_warned_of_before_any_fit_runs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(estimates.SWITCH_VARIABLE, "on")
     patient = dataclasses.replace(estimates.RULES, least_difference_s=0.1)
@@ -110,14 +109,13 @@ def test_a_call_estimated_past_the_limit_is_refused_before_any_fit_runs(
     method = Timed(iterations=(100, 50), step_s=0.002)
     with slab_job(positions=POSITIONS) as job:
         sections = [job.section(name) for name in SECTIONS]
-        with pytest.raises(RefusedError) as refused:
-            engines.register(sections, method, at_once=1)
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
-        assert "allow_long_fits" in str(refused.value)
-        assert all(run < sum(method.iterations) for run in method.runs)
-        with engines.allow_long_fits():
-            made = engines.register(sections, method, at_once=1)
-        assert len(made) == len(SECTIONS)
+        made = engines.register(sections, method, at_once=1)
+        assert len(made) == len(SECTIONS) and not made.failed
+        said = capsys.readouterr().err.splitlines()
+        warned = [line for line in said if "That is more than" in line]
+        assert len(warned) == 1 and warned[0].startswith("[Timed]")
+        first_fit = next(i for i, line in enumerate(said) if f"/{len(SECTIONS)} " in line)
+        assert said.index(warned[0]) < first_fit
 
 
 @dataclass(frozen=True)

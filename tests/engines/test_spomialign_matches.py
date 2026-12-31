@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core.refusal import RefusalCode
 from langslice.engines.spomialign_fit import engine
 from langslice.engines.spomialign_fit.matching import H, W
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -64,13 +63,17 @@ def test_matches_onto_the_placement_lie_where_the_registration_puts_the_section(
         section_xy, atlas_um, certainty = engines.spomialign_matches(section, device="cpu")
         assert section_xy.shape == (len(certainty), 2) and atlas_um.shape == (len(certainty), 3)
         assert np.all(np.diff(certainty) <= 0)
-        assert np.allclose(atlas_um, section.to_atlas_um(section_xy), atol=1.0)
+        assert np.allclose(
+            atlas_um, section.transform_points(section_xy, src="file", dst="atlas_um"), atol=1.0
+        )
 
         bent = section.deformation_from(section.native_xy(warp="linear") + 4.0)
         assert job.write([bent]).ok
         section = job.section(FIRST)
         section_xy, atlas_um, _ = engines.spomialign_matches(section, device="cpu")
-        assert np.allclose(atlas_um, section.to_atlas_um(section_xy), atol=1.0)
+        assert np.allclose(
+            atlas_um, section.transform_points(section_xy, src="file", dst="atlas_um"), atol=1.0
+        )
 
 
 @pytest.mark.parametrize("fit", ["transform", "warp"])
@@ -127,5 +130,4 @@ def test_a_section_without_its_own_matches_is_matched_and_a_bad_entry_refused(
         assert [registration.id for registration in made] == [FIRST, SECOND]
         assert "own matches" in made[0].note and "own matches" not in made[1].note
         assert [miss.section for miss in made.failed] == [THIRD]
-        assert made.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
         assert "atlas_um" in str(made.failed[0].refusal)

@@ -98,9 +98,6 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
   .check:hover .native:not(:disabled):not(:checked) + .tick { border-color: var(--lavender); }
 }
 
-/* A radio: a ring, and a dot that grows in when it is chosen. */
-.native:checked + .radio::after { opacity: 1; scale: 1; }
-
 /* Buttons. Quiet by default; the one that finishes the page's work is lavender. */
 .button {
   min-height: 36px;  display: inline-flex;

@@ -11,35 +11,36 @@ package note is an `AGENTS.md`; the `CLAUDE.md` beside it holds only
 
 ## Layers
 
-`cli > mcp | agent | gui > verbs > engines > job > core > runtime`: a layer
-imports only the layers below it, and the three ways in of the second level
+`cli > mcp | gui > verbs > engines > job > core > runtime`: a layer
+imports only the layers below it, and the two ways in of the second level
 never import each other. Domain code (`runtime`, `core`, `job`, `engines`)
-never imports `providers`, `google.*`, `litellm`, `openai` or the `mcp` SDK.
+never imports the `mcp` SDK.
 import-linter enforces this
-(`[tool.importlinter]` in `pyproject.toml`, run by `tests/repo/test_import_layers.py`
-and CI) with no exceptions: a violation is fixed by moving code. The script
+(`[tool.importlinter]` in `pyproject.toml`, run by `lint-imports` here and in
+CI) with no exceptions: a violation is fixed by moving code. The script
 API is re-exported by `langslice/__init__.py` (`langslice.LIBRARY` lists its
 names).
 
 | Package | Role |
 |---|---|
 | `core/` | the science and the stack's shapes: `stack/` (the stack, its sections and the stored deformation records), `geometry/` (images, transforms, fields, the arithmetic of fits), `atlas/`, section files and renders, pictures, maps; `refusal.py` |
-| `job/` | the `Job` and its folder: state, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration`, writes, `exchange`, `ToolContext` |
-| `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`lddmm/`, `stackfit/`, `deepslice_fit/`, `spomialign_fit/`, `stalign_fit/`, `emlddmm_fit/`, each named apart from its call); what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
-| `verbs/` | every agent tool, one module each (`<tool>_tool` over a `Run`); the run's tools built over its job (`build.py`, `jobs.py`), the call pipeline (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `open_job`, `create_job`) |
-| `mcp/`, `agent/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent and the LangSlice window |
-| `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
+| `job/` | the `Job` and its folder: state, checkpoint, inputs, exports; the project file (`project.py`); `settings/` (`JobSpec`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
+| `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`deepslice_fit/`, `spomialign_fit/`, each named apart from its call); what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
+| `verbs/` | every agent tool, one module each (a function of a `Run`, its docstring its description); the tools, the ones MCP serves and the wrapper every call goes through (`tools.py`), opening a job (`jobs.py`), the job statement (`descriptions/`), lean replies, the call log and the job folder's reference card; the script door (`handle.py`: `open_job`, `create_job`) |
+| `mcp/`, `gui/` | the ways in: the MCP server and the LangSlice window |
+| `cli/` | the `langslice` command: `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
 | `runtime/` | the machine's CPU and GPU slots (`slots.py`), where a task runs: the engine service, threads or worker processes (`executor.py`), machine facts, the monitor, file writes; imports nothing of LangSlice's |
-| `providers/` | the built-in agent's model access (OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |
+| `examples/` | scripts made from what agents rebuilt on every brain (contact, depth and candidate sheets); they use only the script API and nothing imports them |
 
 `connectors/` holds what is installed into someone else's program: the
-`claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` and `environment.yml` hold the source
-installation.
+`claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` holds the
+wheel's audit, the build and PyPI release steps (its `README.md`) and the
+connector skills' generator.
 
 ## Rules that hold in the code
 
 - Every way in goes through one job folder (`<images>/langslice/`) and its
-  verbs: `langslice linear run`, the agent CLI, the library
+  verbs: the agent CLI, the library
   (`langslice.open_job`, `create_job`) and MCP. A door translates; it holds no
   registration logic.
 - A project (`job/project.py`, `langslice-project.json` in a folder the
@@ -58,21 +59,26 @@ installation.
   instructions, sentences of the job statement with their reason (a task
   left out, `JobSpec.facts`, a project's instructions). Nonlinear needs a
   linear placement first.
-- A tool is one row of `job/settings/tool_table.py`; every run has every tool.
+- A tool is one function in `verbs/` and one row of `verbs/tools.py`'s `TOOLS`;
+  every run has every tool. MCP serves only the tools that read; every write
+  is a script's.
   There is no text macro language and no `tool:option` switch.
-- A script (`job.context`) reads the job through `ctx.atlas`, `ctx.sections` and
-  `ctx.section(name)`, makes changes as `Registration`s (from a section, or
-  `ctx.exchange` for files made elsewhere) and writes job state only through
-  `ctx.writes`.
-- A write sets the state's fields and saves `state.json` once, as the
-  outermost `Job.writing` block ends; there is no history or undo.
+- A script (`langslice.open_job`) reads the job through `job.atlas`,
+  `job.sections` and `job.section(name)`, makes changes as `Registration`s
+  (from a section) and writes job state only through `job.write` and
+  `job.add_layer`.
+- A write sets the state's fields and saves the files of what it changed
+  (`stack.json` and one `sections/<name>/section.json` per section,
+  `job/stack_files.py`) once, as the outermost `Job.writing` block ends; there
+  is no history, undo or folder lock. A folder made by 0.3 holds `state.json`,
+  read once and never deleted.
   `registration.json` (written at submit and by `export_maps`), pictures and
   maps are derived from it and never read back. A write that replaces a
   section's deformation deletes the replaced record unless a review snapshot
   names it; opening a job folder deletes nothing.
-- A refusal is `RefusedError(code, message, **facts)` with one of the ten
-  `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
-  says what to do next.
+- A refusal is `RefusedError(message, **facts)` (`core/refusal.py`), one error
+  type with no codes; each door converts it once. The message says what was
+  wrong and what to do next.
 - Positions are atlas millimetres from the anterior edge of the volume; axis
   conventions are in `core/space.py`; coordinate contracts are in
   `docs/reference/file_formats.md`.
@@ -86,30 +92,39 @@ installation.
   `Frame` (`core/pictures/frame.py`). The core returns a picture, never encodes
   one; the doors package it.
 - LangSlice makes no tissue mask: a fit, search or start compares a mask only
-  where the caller passes one (`SectionMask`, or any bool or 0..1 array on the
-  section's fixed image grid), and only a method that needs one itself (the
+  where the caller passes one (a bool or 0..1 array on the section's fixed
+  image grid), and only a method that needs one itself (the
   EM weights of LDDMM) builds its own.
 - Judge image output by looking at it: open the raw output, describe what is
   anatomically right and wrong, and report a disagreement between the picture
   and a metric as a finding. Metrics are secondary diagnostics.
-- The built-in agent's rules are in `src/langslice/agent/AGENTS.md`,
-  the window's in `src/langslice/gui/AGENTS.md`.
+- The window's rules are in `src/langslice/gui/AGENTS.md`.
 - Names use image registration's own terms, as ANTs, ITK and the
   registration literature use them: fixed and moving image, fixed (reference)
   image space, transform, affine, displacement field, initial transform,
   resample, warp, metric, label image, Jacobian determinant, folding. A name
   is never coined where the field has one; a LangSlice-only idea (a section's
   placement) gets a plain name that says what it is.
-- New code follows `STYLE.md`. ruff (100 columns), basedpyright (standard mode)
-  and import-linter run with no baseline: a finding is fixed in the code, never
-  waived and never answered with a new lint rule where the design is what is
-  wrong.
+- ruff (100 columns), basedpyright (standard mode) and import-linter run with
+  no baseline: a finding is fixed in the code, never waived and never answered
+  with a new lint rule where the design is what is wrong.
 - No code comments and no waivers (`tests/repo/test_no_comments_or_waivers.py`, over
   `src/langslice` and `tests`): only docstrings stay. A name says what a line
   or a constant is, the docstring says why. A `# noqa`, `# type: ignore`,
   `# pyright: ignore`, `# pragma` or `# fmt` switch is never added: the code is
-  changed until the tool has nothing to report. Related constants are grouped
-  in a frozen dataclass whose docstring explains them.
+  changed until the tool has nothing to report. A comment is not replaced by a
+  paragraph: related constants are grouped in a frozen dataclass whose
+  docstring explains them and whose field names carry the unit and the meaning.
+- A bad abstraction is fixed at its root, not lived with through a wrapper.
+  When a clean result needs a refactor, do it or say so. When a new path
+  replaces an old one, the old one is deleted; old job folders still open.
+- One definition of each thing (one settings model, `JobSpec`; one atlas
+  loader, `load_atlas`). A typed object crosses a function boundary, not a
+  `dict[str, Any]`, and untrusted input is checked once, where it enters.
+  Objects are composed, not split into mixin base classes. A call's known
+  exceptions are caught by name.
+- Names are plain words with the unit in them (`spacing_um`, `timeout_s`). A
+  docstring says what a caller needs and nothing about history.
 - No Markdown file is written unless the owner asked for that file: no notes,
   plans, summaries or reports in the repository. The allowed kinds are listed
   in `tests/repo/test_markdown_files.py`, which fails on any other; a new kind is
@@ -127,10 +142,8 @@ installation.
   registration agent loads no skill: what it needs is in the launch prompt
   (`verbs/descriptions/`).
 - Debug output: `<job folder>/logs/events.jsonl` is the one record of a run:
-  every tool call on every door is a `tool_start` / `tool_end` line, every
-  agent CLI command a `call` line, and the built-in agent's turns `model`
-  lines; `langslice linear run --trace-dir` adds a full JSONL trace of the
-  agent session.
+  every tool call on every door is a `tool_start` / `tool_end` line and every
+  agent CLI command a `call` line.
 
 ## Docs
 
@@ -140,15 +153,11 @@ site is the bare minimum a user needs: `index.md`, `getting-started/install.md`,
 pages. The reference for agents and developers stays in the repository, read on
 GitHub and left out of the site (`exclude_patterns`): `docs/agents/`,
 `docs/reference/` (`tools.md`, `settings.md`, `file_formats.md`) and
-`docs/developers/` (`library.md`, `architecture.md`, `gui.md`,
-`builtin.md`).
+`docs/developers/` (`architecture.md`, `gui.md`).
 A site page links to them by their GitHub address. `README.md` and
 `CONTRIBUTING.md` are for people.
 
-The built-in agent (`langslice linear run`) is a fixed loop for
-comparing models on a benchmark: `README.md`, the site and `docs/agents/` do
-not present it, and installation and setup are written for Claude Code,
-Antigravity and Codex.
+Installation and setup are written for Claude Code, Antigravity and Codex.
 
 ## Environment and checks
 

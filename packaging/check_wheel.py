@@ -7,7 +7,6 @@ from pathlib import PurePosixPath
 
 REQUIRED_FILES = frozenset(
     {
-        "langslice/providers/credentials.py",
         "langslice/job/exports/abba.py",
         "langslice/gui/static/index.html",
         "langslice/gui/static/ui.css",

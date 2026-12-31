@@ -3,21 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import TYPE_CHECKING, cast
+from typing import cast
+
+from PIL import Image
 
 from langslice.core.jsonable import Json, JsonObject
 from langslice.job.looking.review import OPEN, ReviewRow, review_pictures
-from langslice.job.run import pictured
-
-if TYPE_CHECKING:
-    from PIL import Image
-
-    from langslice.job.run import Run
+from langslice.job.run import Run, pictured
 
 
-def review_comments_tool(run: Run) -> dict[str, Json | list[Image.Image]]:
-    """Answer with ``status``, ``open`` (how many comments are open), ``comments`` (each
-    :class:`ReviewRow`'s fields) and the pictures.
+def review_comments(run: Run) -> dict[str, Json | list[Image.Image]]:
+    """Read human review comments left in the LangSlice window. Writes nothing.
+
+    Comments stay "open" until the section changes ("revised"). Returns overlays with yellow
+    numbered boxes for open comments (plus box_px for zoom).
+
+    Returns: ``status``, ``open`` (how many comments are open), ``comments`` (each comment's
+      fields) and the pictures.
     """
     reviewed = review_pictures(run.job, run.workspace)
     count = sum(1 for row in reviewed.rows if row.state == OPEN)

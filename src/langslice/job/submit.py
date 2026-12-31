@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import break_ids, normalize_to_atlas_order
 from langslice.job.library_patch import write_library_patch
 from langslice.job.refusal import named_sections
@@ -40,7 +40,6 @@ def clean_breaks(job: Job, values: Any) -> list[int]:
         return []
     if not isinstance(values, (list, tuple)):
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
             message="interval_breaks is a list of filenames.",
         )
     return [record.index_corrected for record in named_sections(job.state, values, unique=False)]

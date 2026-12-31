@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections.abc
 import inspect
 import types
 import typing
@@ -11,10 +12,13 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ConfigDict, with_config
 from typing_extensions import TypedDict, is_typeddict
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.stack.stack import Stack
+
+LISTS = (list, tuple, collections.abc.Sequence)
+"""The origins of a list argument's annotation."""
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -39,9 +43,8 @@ class LandmarkPoint(TypedDict, total=False):
 
 @with_config(ConfigDict(extra="forbid"))
 class LandmarkPair(TypedDict, total=False):
-    """New pair or partial endpoint update of a stable pair ID."""
+    """One pair of the section's list: its atlas and section endpoints."""
 
-    id: str
     atlas: LandmarkPoint
     section: LandmarkPoint
 
@@ -51,7 +54,7 @@ def _typed_dict(annotation: Any) -> tuple[Any, bool] | None:
     if is_typeddict(annotation):
         return annotation, False
     origin = typing.get_origin(annotation)
-    if origin in (list, tuple):
+    if origin in LISTS:
         args = typing.get_args(annotation)
         if args and is_typeddict(args[0]):
             return args[0], True
@@ -68,15 +71,12 @@ def _keys(typed: Any) -> list[str]:
 
 
 def parameters(func: Callable[..., Any]) -> dict[str, Any]:
-    """The tool's arguments as the model sees them, ``{name: annotation}``, without ADK's
-    ``tool_context``.
-    """
+    """The tool's arguments as the model sees them, ``{name: annotation}``."""
     signature = inspect.signature(func, eval_str=True)
     return {
         name: parameter.annotation
         for name, parameter in signature.parameters.items()
-        if name != "tool_context"
-        and parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
+        if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
     }
 
 
@@ -104,9 +104,7 @@ def _text_typed(annotation: Any) -> bool:
 
 
 def _text_list_typed(annotation: Any) -> bool:
-    return typing.get_origin(annotation) in (list, tuple) and typing.get_args(annotation)[:1] == (
-        str,
-    )
+    return typing.get_origin(annotation) in LISTS and typing.get_args(annotation)[:1] == (str,)
 
 
 def _without_nulls(value: Any) -> Any:
@@ -119,7 +117,7 @@ def normalize_arguments(func: Callable[..., Any], args: Mapping[str, Any]) -> di
     """*args* as the native tools read them, in a shape *func*'s schema accepts.
 
     A whole number in a text argument (``id``, ``section``) or a list of text (``slices``)
-    becomes its text, so the tool's own ``NOT_FOUND`` says that sections are named by filename.
+    becomes its text, so the tool's own refusal says that sections are named by filename.
     A null inside a typed-dict argument (``cutting_angles``, each ``sections`` dict) means "not
     given" and is dropped; a null object argument is its default. Nothing else changes: unknown
     keys are :func:`argument_refusal`'s.
@@ -147,7 +145,7 @@ def normalize_arguments(func: Callable[..., Any], args: Mapping[str, Any]) -> di
 
 
 def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> RefusedError | None:
-    """The ``BAD_ARGUMENT`` refusal (``tool``, ``problems``, ``message``) for unknown or misplaced
+    """The refusal (``tool``, ``problems``, ``message``) for unknown or misplaced
     arguments, or None when all are known.
 
     Checks the top-level names against *func*'s signature, and every key of a typed-dict
@@ -156,7 +154,7 @@ def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> Refus
     """
     params = parameters(func)
     problems: list[dict[str, Any]] = []
-    stray = [key for key in args if key not in params and key != "tool_context"]
+    stray = [key for key in args if key not in params]
     if stray:
         notes = [text for key in stray if (text := _note(key, None, params, top_level=True))]
         problems.append(
@@ -216,7 +214,6 @@ def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> Refus
         for problem in problems
     )
     return RefusedError(
-        RefusalCode.BAD_ARGUMENT,
         tool=name,
         problems=problems,
         message=f"{name}: {message} Nothing was done.",
@@ -233,6 +230,4 @@ def asked_angles(state: Stack, given: Mapping[str, Any] | None) -> tuple[float, 
     try:
         return float(given.get("pitch_deg", pitch)), float(given.get("yaw_deg", yaw))
     except (TypeError, ValueError):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, "cutting_angles takes numbers pitch_deg and yaw_deg."
-        ) from None
+        raise RefusedError("cutting_angles takes numbers pitch_deg and yaw_deg.") from None

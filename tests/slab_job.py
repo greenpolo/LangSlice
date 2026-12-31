@@ -25,26 +25,35 @@ under no field: the section drawn at 25 um, shrunk by 0.6 and put on the
 atlas plane at half scale three pixels across."""
 
 
+def state_json(folder: str | Path) -> dict[str, Any]:
+    """The job folder's state as its files hold it, in one stack's JSON form."""
+    from langslice.job.stack_files import stack_to_json, stored_stack
+
+    state = stored_stack(Path(folder))
+    assert state is not None, f"no state in {folder}"
+    return json.loads(json.dumps(stack_to_json(state)))
+
+
 def registered(job: Any) -> Any:
     """What a registration is: every section's record and the cutting angles."""
-    state = json.loads(Path(job.folder, "state.json").read_text(encoding="utf-8"))
+    state = state_json(job.folder)
     return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
 
 
 @contextmanager
 def counted_saves() -> Iterator[list[str]]:
-    """Every ``state.json`` save made inside the block, by any job: one entry (the file's path)
-    per save."""
-    from langslice.job.checkpoint import Checkpoints
+    """Every save of a job's state made inside the block, by any job: one entry (the job
+    folder) per save."""
+    from langslice.job.stack_files import StackFiles
 
-    save = Checkpoints.write
+    save = StackFiles.save
     saves: list[str] = []
 
-    def counted(checkpoints: Checkpoints) -> None:
-        saves.append(checkpoints.path)
-        save(checkpoints)
+    def counted(files: StackFiles, state: Any) -> int:
+        saves.append(str(files.layout.folder))
+        return save(files, state)
 
-    with mock.patch.object(Checkpoints, "write", counted):
+    with mock.patch.object(StackFiles, "save", counted):
         yield saves
 
 
@@ -98,7 +107,7 @@ def slab_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
         write_sections(folder)
         kwargs.setdefault("tasks", ["position", "transform", "nonlinear"])
         kwargs.setdefault("pixel_size_um", PIXEL_SIZE_UM)
-        with langslice.create_job(folder, preprocess="none", **kwargs) as job:
+        with langslice.create_job(folder, **kwargs) as job:
             yield job
 
 

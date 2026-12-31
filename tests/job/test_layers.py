@@ -16,7 +16,7 @@ SECTION = next(iter(POSITIONS))
 def test_a_layer_a_script_leaves_is_kept_drawn_listed_and_exported() -> None:
     with slab_job(positions=POSITIONS) as job:
         points = Layer.points(np.array([[10.0, 12.0], [30.0, 40.0]]), name="cells")
-        ref = job.context.writes.add_layer(SECTION, points)
+        ref = job.add_layer(SECTION, points)
         assert ref.file.startswith("layers/") and ref.name == "cells"
         looked = job.look(mode="section", sections=[SECTION], layers=["cells"])
         assert looked["status"] == "ok" and looked["layers"][0]["drawn"] is True

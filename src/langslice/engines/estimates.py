@@ -12,7 +12,6 @@ on images of about the same size is estimated at once, from its real fits where 
 
 from __future__ import annotations
 
-import contextlib
 import contextvars
 import dataclasses
 import hashlib
@@ -20,7 +19,7 @@ import json
 import math
 import os
 import time
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,7 +27,6 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
-from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.runtime import executor
 from langslice.runtime.files import replace_file
 from langslice.runtime.machine import GIB, free_memory_gib
@@ -40,7 +38,7 @@ SWITCH_VARIABLE = "LANGSLICE_ESTIMATES"
 
 @dataclass(frozen=True)
 class EstimateRules:
-    """How a call is estimated and when it is stopped before it starts.
+    """How a call is estimated and when it is warned of before it starts.
 
     A trial runs the method once at *warm_up_fraction* of its iterations (one a level), so what
     only a first call pays (loading code and models, starting the GPU) stays out of the times.
@@ -54,14 +52,13 @@ class EstimateRules:
     errs long: a fit's start runs mostly on the CPU while others iterate on the GPU.
 
     A call whose estimate passes *longest_s*, or one of whose fits would need more RAM than the
-    computer has free, is refused before any fit runs, unless it runs inside
-    :func:`allow_long_fits`. A kept trial serves a later call whose fixed image has at most
-    *pixel_ratio* times more or fewer pixels and whose method runs at most *iteration_ratio*
-    times more or fewer iterations, its time scaled by both and its memory by the pixels. Those
-    of the method with the same settings serve first; where there are none, those of the same
-    method with other settings do (most settings change a fit's time far less than its size and
-    iterations, and a trial costs about what a short call does). The newest *keep* trials and
-    calls are kept on this computer.
+    computer has free, is warned of before any fit runs. A kept trial serves a later call whose
+    fixed image has at most *pixel_ratio* times more or fewer pixels and whose method runs at most
+    *iteration_ratio* times more or fewer iterations, its time scaled by both and its memory by
+    the pixels. Those of the method with the same settings serve first; where there are none,
+    those of the same method with other settings do (most settings change a fit's time far less
+    than its size and iterations, and a trial costs about what a short call does). The newest
+    *keep* trials and calls are kept on this computer.
     """
 
     warm_up_fraction: float = 0.0
@@ -82,21 +79,6 @@ def switched_on() -> bool:
     """Whether :func:`~langslice.engines.register` estimates each call before it runs
     (``LANGSLICE_ESTIMATES=off`` stops it; :func:`~langslice.engines.estimate` still does)."""
     return os.environ.get(SWITCH_VARIABLE, "on").strip().lower() not in ("off", "0", "false")
-
-
-_ALLOWED: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "langslice_long_fits", default=False
-)
-
-
-@contextlib.contextmanager
-def allow_long_fits() -> Generator[None, None, None]:
-    """Inside the block, a fit call whose estimate passes :data:`RULES`' limits runs anyway."""
-    token = _ALLOWED.set(True)
-    try:
-        yield
-    finally:
-        _ALLOWED.reset(token)
 
 
 @dataclass(frozen=True)
@@ -139,7 +121,7 @@ class FitEstimate:
         return f"[{self.engine}] {fits}: about {took}; {memory}{free} (from {self.source})"
 
     def facts(self) -> dict[str, Any]:
-        """The estimate's numbers, for a refusal and the job's events."""
+        """The estimate's numbers, for the job's events."""
         return {
             "estimate_s": round(self.call_s, 1),
             "estimate_fit_s": round(self.fit_s, 2),
@@ -566,26 +548,20 @@ def observe(plan: Planned, call_s: float) -> None:
         )
 
 
-def checked(estimate: FitEstimate) -> None:
-    """Refuse the call before it starts when *estimate* passes :data:`RULES`' limits, unless
-    inside :func:`allow_long_fits`."""
-    if _ALLOWED.get():
-        return
-    go_ahead = "or run the call inside `with langslice.engines.allow_long_fits():` to go ahead"
+def said(estimate: FitEstimate) -> str:
+    """*estimate* as the line a call says before it runs, with a warning when it passes
+    :data:`RULES`' limits: a call longer than ``longest_s``, a fit needing more RAM than the
+    computer has free."""
+    line = estimate.words()
     if estimate.call_s > RULES.longest_s:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"{estimate.words()}. That is more than {duration(RULES.longest_s)}: fit fewer "
-            "sections or candidates, or fewer iterations, or a faster method, " + go_ahead,
-            status="refused",
-            **estimate.facts(),
+        line += (
+            f". That is more than {duration(RULES.longest_s)}: fewer sections, fewer iterations "
+            "or a faster method take less"
         )
     free = estimate.free_ram_gib
     if free is not None and estimate.ram_gib is not None and estimate.ram_gib > free:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"{estimate.words()}. One fit needs more RAM than the computer has free: fit a "
-            "smaller fixed image or a lighter method, " + go_ahead,
-            status="refused",
-            **estimate.facts(),
+        line += (
+            ". One fit needs more RAM than the computer has free: a smaller fixed image or a "
+            "lighter method needs less"
         )
+    return line

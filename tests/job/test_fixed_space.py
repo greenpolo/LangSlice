@@ -3,10 +3,12 @@ and the registration back as a registration."""
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.slab_job import POSITIONS, slab_job
 
 SECTION = "s1.png"
@@ -108,32 +110,31 @@ def test_unfold_smooths_a_folding_displacement_field_until_it_folds_no_more() ->
         assert unfolded.warp.record.diagnostics["fold_fraction"] == 0
 
 
-def test_masks_of_either_kind_resample_into_the_space() -> None:
-    from langslice.job.masks import AtlasMask, SectionMask
-
+def test_masks_of_either_side_resample_into_the_space() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         space = section.fixed_space(size=96)
         regions = job.atlas.regions(sorted({int(v) for v in np.unique(space.labels) if v})[:1])
-        resampled_mask = space.mask(AtlasMask.from_regions(regions))
+        resampled_mask = space.atlas_mask(section.plane.mask(regions))
         assert resampled_mask.shape == space.shape and resampled_mask.dtype == bool
         assert np.array_equal(resampled_mask, np.isin(space.labels, regions.ids))
-        tissue = space.mask(SectionMask.full(section))
-        assert tissue.shape == space.shape and tissue.mean() > 0.9
         width, height = section.fixed_size
-        assert np.array_equal(space.mask(np.ones((height, width), bool)), tissue)
-        with pytest.raises(RefusedError) as refused:
+        tissue = space.mask(np.ones((height, width), bool))
+        assert tissue.shape == space.shape and tissue.mean() > 0.9
+        with pytest.raises(RefusedError, match="a fixed image grid mask is"):
             space.mask(np.ones((3, 3), bool))
-        assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_a_registration_of_the_wrong_shape_is_refused() -> None:
     with slab_job(positions=POSITIONS) as job:
         space = job.section(SECTION).fixed_space(size=32)
-        for bad in ({}, {"displacement_field": np.zeros((5, 5, 2))}, {"affine": np.eye(4)}):
-            with pytest.raises(RefusedError) as refused:
+        for bad, words in (
+            ({}, "give affine, displacement_field or both"),
+            ({"displacement_field": np.zeros((5, 5, 2))}, "got (5, 5, 2)"),
+            ({"affine": np.eye(4)}, "affine"),
+        ):
+            with pytest.raises(RefusedError, match=re.escape(words)):
                 space.registration(**bad)
-            assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_a_box_space_covers_its_box_and_its_pixels_reach_every_coordinate_space() -> None:
@@ -157,10 +158,9 @@ def test_a_box_space_covers_its_box_and_its_pixels_reach_every_coordinate_space(
             dst=small.reference,
         )
         assert np.allclose(back, [[10.0, 20.0]], atol=1e-6)
-        for bad in ((0, 0, 1, 1), (0, 0, 5)):
-            with pytest.raises(RefusedError) as refused:
+        for bad, words in (((0, 0, 1, 1), "at least 2 pixels"), ((0, 0, 5), "(x0, y0, x1, y1)")):
+            with pytest.raises(RefusedError, match=re.escape(words)):
                 section.fixed_space(box=bad)
-            assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_unfold_leaves_the_field_far_from_a_fold_as_it_was() -> None:

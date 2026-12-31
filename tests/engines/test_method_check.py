@@ -9,7 +9,7 @@ import pytest
 
 import langslice
 from langslice import engines
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.slab_job import POSITIONS, slab_job
 
 FIRST = next(iter(POSITIONS))
@@ -20,9 +20,9 @@ FIRST = next(iter(POSITIONS))
     [
         ("elastix", "got 'elastix'"),
         (langslice.ElastixAffineRegistration, "ElastixAffineRegistration()"),
-        ({FIRST: 3}, "got 3"),
+        ({FIRST: langslice.ElastixAffineRegistration()}, "got dict"),
     ],
-    ids=["a name", "the class", "a dict entry"],
+    ids=["a name", "the class", "a dict"],
 )
 def test_a_method_without_register_is_refused_before_any_fit(method: Any, words: str) -> None:
     with slab_job() as job:
@@ -30,5 +30,4 @@ def test_a_method_without_register_is_refused_before_any_fit(method: Any, words:
         for call in (engines.register, engines.estimate):
             with pytest.raises(RefusedError) as refused:
                 call(section, method)
-            assert refused.value.code == RefusalCode.BAD_ARGUMENT
             assert words in str(refused.value)

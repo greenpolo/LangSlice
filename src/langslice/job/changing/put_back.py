@@ -7,11 +7,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.job.changing.positions import order_by_position
 from langslice.job.looking.compare import placement, read_snapshot
 from langslice.job.refusal import named_sections
-from langslice.job.state_file import stack_from_json
+from langslice.job.stack_files import stack_from_json
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import SectionRecord
@@ -23,20 +23,17 @@ def put_back(job: Job, snapshot_path: str | Path, sections: Sequence[str]) -> li
     angles, orientation, transform and deformation) as ONE write; the stack then runs in the
     order of the positions. One reply row per section; a section the snapshot does not hold,
     or whose deformation is no longer in the job folder, is its own row and the others are
-    written. Refused, nothing written: ``BAD_ARGUMENT`` (no section, or one named twice),
-    ``NOT_FOUND``.
+    written. Refused, nothing written: no section, one named twice, or no such section.
     """
     if not sections:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, "Name the sections to put back.")
+        raise RefusedError("Name the sections to put back.")
     snapshot = read_snapshot(snapshot_path)
     with job.writing():
         named = named_sections(job.state, list(sections), unique=False)
         ids = [record.id for record in named]
         doubled = sorted({name for name in ids if ids.count(name) > 1})
         if doubled:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, duplicate_ids=doubled, message="Name each section once."
-            )
+            raise RefusedError(duplicate_ids=doubled, message="Name each section once.")
         before = job.snapshot()
         rows: list[dict[str, Any]] = []
         written = False
@@ -68,17 +65,16 @@ def put_back(job: Job, snapshot_path: str | Path, sections: Sequence[str]) -> li
 
 
 def _held(job: Job, section: str, held: SectionRecord | None) -> SectionRecord:
-    """*held*, the snapshot's *section*, where it can be put back: ``NOT_FOUND`` when the
-    snapshot holds no such section, ``IO_ERROR`` when its deformation left the job folder."""
+    """*held*, the snapshot's *section*, where it can be put back: Refused when the
+    snapshot holds no such section, refused when its deformation left the job folder."""
     if held is None:
-        raise RefusedError(RefusalCode.NOT_FOUND, f"The snapshot holds no section {section}.")
+        raise RefusedError(f"The snapshot holds no section {section}.")
     deformation = held.deformation
     if (
         deformation is not None
         and not (job.layout.resolve(deformation.record or "") / "record.json").is_file()
     ):
         raise RefusedError(
-            RefusalCode.IO_ERROR,
             f"The deformation {section} held in the snapshot is no longer in the job folder "
             f"({deformation.record}).",
         )

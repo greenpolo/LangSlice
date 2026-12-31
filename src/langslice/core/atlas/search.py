@@ -10,7 +10,7 @@ import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.atlas.tree import ancestry, descendants, path
+from langslice.core.atlas.tree import descendants, path
 from langslice.core.space import Plane
 
 FOUND_LIMIT = 40
@@ -77,8 +77,6 @@ def grep_structures(
             "acronym": acronym[sid],
             "id": sid,
             "name": str(e["name"]),
-            "ancestry": [acronym.get(a, str(a)) for a in ancestry(e)],
-            "n_descendants": len(below.get(sid, [])),
         }
         if present is not None:
             row["in_section"] = sid in present or any(d in present for d in below.get(sid, []))

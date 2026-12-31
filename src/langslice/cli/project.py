@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 from collections.abc import Callable
@@ -14,13 +15,11 @@ from pydantic import ValidationError
 from langslice.cli.converting import ConvertingLines
 from langslice.cli.job.envelope import Envelope, emit, stdout_to_stderr
 from langslice.cli.window import shown
-from langslice.core.refusal import RefusalCode
 from langslice.job import project as projects
 from langslice.job.converting import CONVERTED_DIR, describe_skipped, section_images
 from langslice.job.folder.layout import JobLayout
 from langslice.job.library_copy import make_copy, package_folder
-from langslice.job.project import Project, ProjectReview
-from langslice.job.settings.flags import load_json_arg
+from langslice.job.project import Project
 
 COMMANDS = {
     "new": "make the project in FOLDER (made when missing): new [--name NAME]",
@@ -32,18 +31,46 @@ COMMANDS = {
     "order": "put a brain's images in order: order BRAIN IMAGE [IMAGE ...]",
     "rename": "rename a brain: rename OLD NEW",
     "set": "set the project's settings, or one brain's with --brain NAME: set [--brain NAME] "
-    "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N or JSON] "
-    "[--stain TEXT] [--registration FILE] [--notes TEXT] [--cells JSON] (the last four per "
-    "brain) [--tasks position,transform,nonlinear] [--instructions TEXT] "
-    "[--exports quint,dmc-brainmap,abba,qupath,fiji,napari] "
-    "[--programs claude-code,codex,antigravity] "
-    "[--review MODEL|session|off] [--review-effort E] [--review-rounds N]",
+    "KEY=VALUE [KEY=VALUE ...], each VALUE JSON (a bare word is text; null gives a brain's "
+    "setting back to the project's). The project's: atlas, plane, thickness_um, interval_um, "
+    "pixel_size_um, tasks, instructions, exports, programs, and review "
+    '({"model": M, "effort": E, "rounds": N}, model "" the main session\'s; null: no review). '
+    "A brain's: atlas, plane, "
+    "thickness_um, interval_um, pixel_size_um, stain, registration, notes, cells; pixel_size_um "
+    "and cells also take a JSON file's path",
     "assign": "give a brain to an agent (made when new): assign BRAIN --agent NAME "
     "[--model M] [--effort E]",
     "prepare": "make or continue each brain's job folder from the project",
     "launch": "prepare the agents' brains and write each agent's launch prompt (a brain "
     "no agent has is left out): launch [--agent NAME]",
 }
+
+
+def load_json_arg(value: str | None, flag: str = "JSON argument") -> object | None:
+    """A JSON argument, given inline or as a path to a JSON file.
+
+    An inline object or list (``{...}``, ``[...]``) is parsed as JSON, never tried as a file
+    name. Anything else is a path when that file exists, else inline JSON. Neither is a
+    ``ValueError`` naming *flag*.
+    """
+    if not value:
+        return None
+    path: Path | None = None
+    if not value.lstrip().startswith(("{", "[")):
+        try:
+            candidate = Path(value).expanduser()
+            path = candidate if candidate.is_file() else None
+        except OSError:
+            path = None
+    if path is not None:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"{flag}: could not read JSON from {path}: {exc}") from exc
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{flag}: neither an existing JSON file nor inline JSON ({exc})") from exc
 
 
 def add_project_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -78,22 +105,7 @@ def _parser(command: str) -> argparse.ArgumentParser:
         p.add_argument("new")
     elif command == "set":
         p.add_argument("--brain")
-        p.add_argument("--atlas")
-        p.add_argument("--plane", choices=["coronal", "sagittal", "horizontal"])
-        p.add_argument("--thickness-um", type=float)
-        p.add_argument("--interval-um", type=float)
-        p.add_argument("--pixel-size-um")
-        p.add_argument("--stain")
-        p.add_argument("--registration")
-        p.add_argument("--notes")
-        p.add_argument("--cells")
-        p.add_argument("--tasks")
-        p.add_argument("--instructions")
-        p.add_argument("--exports")
-        p.add_argument("--programs")
-        p.add_argument("--review")
-        p.add_argument("--review-effort")
-        p.add_argument("--review-rounds", type=int)
+        p.add_argument("settings", nargs="+", metavar="KEY=VALUE")
     elif command == "launch":
         p.add_argument("--agent", default="")
     elif command == "assign":
@@ -119,92 +131,42 @@ def pixel_size_warnings(project: Project) -> list[str]:
     """One warning per brain whose files have no pixel size, saying what to ask."""
     return [
         f"brain {name}: {len(files)} of its files give no pixel size ({files[0]}, ...): ask the "
-        "person for the micrometres per pixel of the scans and set --pixel-size-um"
+        "person for the micrometres per pixel of the scans and set pixel_size_um"
         for name, files in projects.unknown_pixel_sizes(project).items()
     ]
 
 
 REVIEW_ROLE = "review"
-SHARED = ("atlas", "plane", "thickness_um", "interval_um", "pixel_size_um")
-BRAIN_ONLY = ("stain", "registration", "notes", "cells")
+JSON_FILE_SETTINGS = ("pixel_size_um", "cells")
+"""The settings whose value may be the path of a JSON file holding it."""
 
 
-def _listed(text: str) -> list[str]:
-    return [item.strip() for item in text.split(",") if item.strip()]
+def setting_value(key: str, text: str) -> object:
+    """The value ``set`` gives *key* from *text*: JSON, else the text itself; for
+    :data:`JSON_FILE_SETTINGS` also a JSON file's path (:func:`load_json_arg`)."""
+    if key in JSON_FILE_SETTINGS:
+        return load_json_arg(text, key)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
 
 
 def _set(project: Project, args: argparse.Namespace) -> Project:
-    """*project* with the settings ``set`` names: the project's, or with ``--brain`` that brain's.
-
-    ``--stain``, ``--registration``, ``--notes`` and ``--cells`` are a brain's only."""
-    shared = {key: getattr(args, key) for key in SHARED if getattr(args, key) is not None}
-    own: dict[str, Any] = {
-        key: getattr(args, key) for key in BRAIN_ONLY if getattr(args, key) is not None
-    }
-    if "cells" in own:
-        own["cells"] = load_json_arg(own["cells"], "--cells")
-    if "pixel_size_um" in shared:
-        shared["pixel_size_um"] = pixel_sizes(shared["pixel_size_um"], brain=bool(args.brain))
+    """*project* with the ``KEY=VALUE`` settings ``set`` names: the project's, or with
+    ``--brain`` that brain's; each checked as the project file checks it."""
+    settings: dict[str, object] = {}
+    for given in args.settings:
+        key, equals, text = given.partition("=")
+        if not equals or not key:
+            raise ValueError(f"set takes KEY=VALUE settings; got {given!r}")
+        settings[key] = setting_value(key, text)
     if args.brain:
-        project = projects.set_brain(project, args.brain, **shared, **own)
-    elif own:
-        raise ValueError(
-            "--stain, --registration, --notes and --cells are a brain's: add --brain NAME"
-        )
-    else:
-        project = projects.set_project(project, **shared)
-    asked: dict[str, Any] = {}
-    if args.tasks is not None:
-        asked["tasks"] = _listed(args.tasks)
-    if args.instructions is not None:
-        asked["instructions"] = args.instructions
-    if args.exports is not None:
-        asked["exports"] = _listed(args.exports)
-    if args.programs is not None:
-        asked["programs"] = _listed(args.programs)
-    review = _review(project, args)
-    if review is not project.review:
-        asked["review"] = review
-    return projects.set_project(project, **asked)
-
-
-REVIEW_OFF = "off"
-REVIEW_SESSION = "session"
-
-
-def _review(project: Project, args: argparse.Namespace) -> ProjectReview | None:
-    """The review ``set`` leaves: ``--review MODEL`` turns it on with that model (``session``:
-    the main session's own), ``off`` turns it off; ``--review-effort`` and ``--review-rounds``
-    change one that is on."""
-    held = project.review
-    if args.review == REVIEW_OFF:
-        if args.review_effort is not None or args.review_rounds is not None:
-            raise ValueError("--review off takes no --review-effort or --review-rounds")
-        return None
-    changes: dict[str, Any] = {}
-    if args.review is not None:
-        changes["model"] = "" if args.review == REVIEW_SESSION else args.review
-    if args.review_effort is not None:
-        changes["effort"] = args.review_effort
-    if args.review_rounds is not None:
-        changes["rounds"] = args.review_rounds
-    if not changes:
-        return held
-    if held is None and args.review is None:
-        raise ValueError("the review is off: turn it on with --review MODEL (or session)")
-    return ProjectReview.model_validate({**(held or ProjectReview()).model_dump(), **changes})
-
-
-def pixel_sizes(text: str, *, brain: bool) -> object:
-    """``--pixel-size-um``: one number, or JSON ``{file name: um}`` when a brain's files differ."""
-    try:
-        return float(text)
-    except ValueError:
-        if not brain:
-            raise ValueError(
-                "--pixel-size-um per file is a brain's: add --brain NAME, or give one number"
-            ) from None
-    return load_json_arg(text, "--pixel-size-um")
+        return projects.set_brain(project, args.brain, **settings)
+    brain_only = sorted(set(settings) & set(projects.BRAIN_FACTS) - set(projects.PROJECT_SETTINGS))
+    if brain_only:
+        raise ValueError(f"{', '.join(brain_only)}: a brain's setting; add --brain NAME")
+    return projects.set_project(project, **settings)
 
 
 def _assign(project: Project, args: argparse.Namespace) -> Project:
@@ -298,17 +260,12 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
 
     found = projects.problems(project)
     if found:
-        return Envelope.failure(
-            RefusalCode.BAD_ARGUMENT, "; ".join(found), result=described(folder, project)
-        )
+        return Envelope.invalid("; ".join(found), result=described(folder, project))
     chosen = [agent] if agent else [name for name, held in project.agents.items() if held.brains]
     if agent and (agent not in project.agents or not project.agents[agent].brains):
-        return Envelope.failure(
-            RefusalCode.NOT_FOUND, f"The project has no agent {agent} with brains."
-        )
+        return Envelope.invalid(f"The project has no agent {agent} with brains.")
     if not chosen:
-        return Envelope.failure(
-            RefusalCode.BAD_ARGUMENT,
+        return Envelope.invalid(
             "No agent has a brain yet: give each agent its brains "
             f"(`langslice project {folder} assign BRAIN --agent NAME`, or in the window).",
         )
@@ -319,7 +276,7 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
     made = prepare(folder, project, atlas_loader=atlas_loader)
     if made["failed"]:
         failed = "; ".join(f"brain {name}: {why}" for name, why in made["failed"].items())
-        return Envelope.failure(RefusalCode.BAD_ARGUMENT, failed, result=made)
+        return Envelope.invalid(failed, result=made)
     agents: dict[str, Any] = {}
     for name in chosen:
         prompt = agent_prompt(folder, project, name, atlas_loader=atlas_loader)
@@ -368,22 +325,21 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     try:
         args = _parser(command).parse_args(rest)
     except (argparse.ArgumentError, SystemExit) as exc:
-        return Envelope.failure(RefusalCode.BAD_ARGUMENT, f"{command}: {exc}")
+        return Envelope.invalid(f"{command}: {exc}")
     if command == "new":
         try:
             project = projects.new_project(where, args.name)
         except FileExistsError as exc:
-            return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
+            return Envelope.invalid(str(exc))
         return Envelope(result=described(where, project))
     try:
         project = projects.read_project(where)
     except FileNotFoundError:
-        return Envelope.failure(
-            RefusalCode.NOT_FOUND,
+        return Envelope.invalid(
             f"No LangSlice project in {where}: make it with `langslice project {where} new`.",
         )
     except ValueError as exc:
-        return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
+        return Envelope.invalid(str(exc))
     if command == "show":
         return Envelope(result={**described(where, project), "window": shown()})
     if command == "launch":
@@ -392,9 +348,7 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     if command == "prepare":
         found = projects.problems(project)
         if found:
-            return Envelope.failure(
-                RefusalCode.BAD_ARGUMENT, "; ".join(found), result=described(where, project)
-            )
+            return Envelope.invalid("; ".join(found), result=described(where, project))
         with stdout_to_stderr():
             made = prepare(where, project, atlas_loader=atlas_loader)
         envelope = Envelope(result={**described(where, project), **made})
@@ -421,13 +375,13 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     try:
         changed = Project.model_validate_json(edits[command]().model_dump_json())
     except KeyError as exc:
-        return Envelope.failure(RefusalCode.NOT_FOUND, f"The project has no brain {exc}.")
+        return Envelope.invalid(f"The project has no brain {exc}.")
     except (ValueError, ValidationError) as exc:
-        return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
+        return Envelope.invalid(str(exc))
     try:
         written = projects.write_project(where, changed)
     except projects.StaleProject as exc:
-        return Envelope.failure(RefusalCode.STALE_INPUT, str(exc))
+        return Envelope.failure(str(exc))
     envelope = Envelope(result=described(where, written))
     envelope.warnings = warnings
     return envelope

@@ -34,6 +34,7 @@ import numpy as np
 from langslice.core.maps.section_maps import section_frame
 from langslice.verbs.handle import opened_behind
 from tests.allen_plates import allen_job, allen_positions, plates
+from tests.placing import adjusted
 from tests.slab_job import POSITIONS, slab_job
 
 GOLDEN = Path(__file__).resolve().parents[1] / "data" / "placement_guard.json.gz"
@@ -84,7 +85,7 @@ def place(job: Any, parameters: dict[str, dict[str, Any]], angles: tuple[float, 
     ).ok
     moved = job.write(
         [
-            job.section(name).adjusted(initial_transform="identity", **held)
+            adjusted(job.section(name), initial_transform="identity", **held)
             for name, held in parameters.items()
         ]
     )
@@ -152,7 +153,7 @@ def points(job: Any, name: str) -> dict[str, Any]:
         "fit_to_native": section.transform_points(on_fit, src="fixed", dst="native"),
         "fit_to_file": on_file,
         "fit_to_atlas_um": atlas_um,
-        "file_to_atlas_um": section.to_atlas_um(on_file, grid="file"),
+        "file_to_atlas_um": section.transform_points(on_file, src="file", dst="atlas_um"),
         "atlas_um_to_fit": section.transform_points(atlas_um[inside], src="atlas_um", dst="fixed"),
         "fit_to_native_matrix": section.fixed_to_moving,
     }

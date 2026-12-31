@@ -1,6 +1,6 @@
 """LangSlice tools for MCP hosts, with job folders and paged pictures.
 
-The host owns its conversation; LangSlice owns validated settings, the tools and checkpoints."""
+The host owns its conversation; LangSlice owns validated settings, the tools and the job's state."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import sys
 import uuid
 from collections.abc import Callable, Mapping
 from contextlib import redirect_stdout
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import partial
 from io import FileIO, TextIOWrapper
 from pathlib import Path
@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from langslice.core.pictures.jpeg import JPEG_QUALITY
 from langslice.core.pictures.opening import CLAUDE_MAX_VIEW_EDGE
 from langslice.core.pictures.sizes import asked_edge, picture_edge
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.folder.layout import JOB_DIRNAME
@@ -36,19 +36,14 @@ from langslice.job.folder.opening import NoJob, find, read_spec
 from langslice.job.job import Job
 from langslice.job.project import safe_name
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import TOOLS
 from langslice.mcp.budget import ANTIGRAVITY_JPEG_QUALITY, PictureBudget, is_antigravity
 from langslice.mcp.pages import opening_pages, result_blocks, save_page
 from langslice.mcp.stdio import protocol_input
 from langslice.verbs.arguments import normalize_arguments
-from langslice.verbs.build import build_tools
-from langslice.verbs.descriptions.description import PICTURE_SIZE_NAME, DescriptionFacts
 from langslice.verbs.descriptions.door_text import read_notes
-from langslice.verbs.descriptions.render import declaration
 from langslice.verbs.events import EventLog, plain
 from langslice.verbs.jobs import Opened, create
-from langslice.verbs.pipeline import ToolBox
-from langslice.verbs.served import SERVED
+from langslice.verbs.tools import PICTURE_SIZE, SERVED, TOOLS, Tools, tools_for
 
 logger = logging.getLogger(__name__)
 
@@ -64,12 +59,13 @@ BRAIN = (
     "than one brain is open."
 )
 
-READ_ONLY_TOOLS = frozenset(name for name, verb in TOOLS.items() if verb.kind == "read")
+SCRIPTS_ONLY = frozenset({"sheet"})
+"""Arguments this door leaves out: a picture sheet is for a script, which shows every picture."""
 
 INSTRUCTIONS = (
     "LangSlice places histology sections in a brain atlas. Your brains come in the message "
-    "that launched you: call `start_job` with each brain's folder first, and finish each brain "
-    "with `submit`."
+    "that launched you: call `start_job` with each brain's folder first. These tools read; "
+    "every write, and `job.submit(...)` that finishes a brain, is made in a script."
 )
 
 
@@ -90,12 +86,11 @@ def untitled(schema: object) -> Any:
 
 @dataclass
 class Session:
-    """One open job as this door holds it: ``opened`` the job as every door opens it, ``box`` the
-    tools this door serves over it (:data:`SERVED`), and the door's own user notes and opening
-    pages."""
+    """One open job as this door holds it: ``opened`` the job as every door opens it, ``tools``
+    the tools over it, and the door's own user notes and opening pages."""
 
     opened: Opened
-    box: ToolBox
+    tools: Tools
     notes: str = ""
     pages: list[list[ContentBlock]] = field(default_factory=list)
 
@@ -132,15 +127,9 @@ def brain_name(session: Session) -> str:
 
 
 def open_job(opened: Opened) -> Session:
-    """The session of a job opened for this door: the tools of :data:`SERVED` over it."""
-    box = build_tools(
-        opened.job,
-        max_view_edge=CLAUDE_MAX_VIEW_EDGE,
-        door="mcp",
-        only=SERVED,
-    )
-    box.answers_crashes = True
-    return Session(opened, box)
+    """The session of a job opened for this door: its tools, capped at Claude's pictures."""
+    tools = tools_for(opened.job, max_view_edge=CLAUDE_MAX_VIEW_EDGE, door="mcp", capped=True)
+    return Session(opened, tools)
 
 
 def arm_opening(session: Session, quality: int = JPEG_QUALITY) -> int:
@@ -219,23 +208,19 @@ class Brains:
         return name
 
     def pick(self, brain: str) -> Session:
-        """The open brain *brain* names, or the only one open; ``BAD_ARGUMENT`` when it is ambiguous
+        """The open brain *brain* names, or the only one open; refused when it is ambiguous
         or not open."""
         if not self.held:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, "Open a brain first: start_job(image_folder=...)."
-            )
+            raise RefusedError("Open a brain first: start_job(image_folder=...).")
         if brain:
             found = self.held.get(brain) or self.named(brain)
             if found is None:
                 raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
                     f"No open brain {brain!r}. Open: {', '.join(self.held)}.",
                 )
             return found
         if len(self.held) > 1:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"Several brains are open ({', '.join(self.held)}): say which with brain=.",
             )
         return next(iter(self.held.values()))
@@ -284,16 +269,6 @@ def listed(
     return Listed(tool, model, {key: annotation for key, (annotation, _) in parameters.items()})
 
 
-def union_facts(variants: list[DescriptionFacts]) -> DescriptionFacts:
-    """The facts a listing declares for brains of these *variants*: an argument any brain offers."""
-    first = variants[0]
-    return replace(
-        first,
-        auto=any(held.auto for held in variants),
-        forced_view=all(held.forced_view for held in variants),
-    )
-
-
 def log_door_call(
     session: Session, name: str, arguments: Mapping[str, Any], *, failed: bool, status: str
 ) -> None:
@@ -308,22 +283,40 @@ def log_door_call(
     log({"kind": "tool_end", **fields, "failed": failed, "response": {"status": status}})
 
 
-def served_listing(name: str, facts: DescriptionFacts) -> Listed:
-    """The toolbox tool *name* as this door lists it, declared for a run of *facts*."""
-    declared = declaration(name, facts)
+def without_arguments(doc: str, names: frozenset[str]) -> str:
+    """*doc* without the ``Args:`` entries of *names* (each its line and the lines indented under
+    it)."""
+    kept: list[str] = []
+    dropping = False
+    for line in doc.split("\n"):
+        entry = line[2:].split(":", 1)[0] if line.startswith("  ") and line[2:3] != " " else None
+        if entry is not None:
+            dropping = entry in names
+        elif not line.startswith("    "):
+            dropping = False
+        if not dropping:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def served_listing(name: str) -> Listed:
+    """The tool *name* as this door lists it: its description and arguments, less
+    :data:`SCRIPTS_ONLY`, and ``brain``."""
+    tool = TOOLS[name]
     parameters: dict[str, tuple[object, object]] = {
         key: (
             parameter.annotation,
             ... if parameter.default is parameter.empty else parameter.default,
         )
-        for key, parameter in declared.signature.parameters.items()
+        for key, parameter in tool.signature.parameters.items()
+        if key not in SCRIPTS_ONLY
     }
     parameters["brain"] = (str, "")
     return listed(
         name,
-        declared.doc + "\n\nbrain: " + BRAIN,
+        without_arguments(tool.doc, SCRIPTS_ONLY) + "\n\nbrain: " + BRAIN,
         parameters,
-        read_only=name in READ_ONLY_TOOLS,
+        read_only=not tool.writes,
     )
 
 
@@ -332,9 +325,9 @@ def checked(
 ) -> dict[str, Any]:
     """*arguments* as the listed schema takes them.
 
-    A JSON text where an object, list or number belongs is read as JSON; with the toolbox *tool*,
+    A JSON text where an object, list or number belongs is read as JSON; with the *tool*,
     a number where a section's filename belongs becomes its text. When some argument is not the
-    tool's they are given back unchecked, for the toolbox to refuse. ``ToolFailed`` when an
+    tool's they are given back unchecked, for the tool to refuse. ``ToolFailed`` when an
     argument does not fit.
     """
     given = dict(arguments)
@@ -358,12 +351,13 @@ def checked(
 
 
 class Door:
-    """The MCP door: a low-level MCP server whose tools are the toolbox's over every brain it holds.
+    """The MCP door: a low-level MCP server whose tools are the reading tools (:data:`SERVED`) over
+    every brain it holds.
 
     It adds its own ``start_job`` and ``show_stack``; every tool is listed from the start, so a
     host that never refreshes its list still sees them, and one called before ``start_job`` is
-    refused naming it. A call is checked against the schema it was
-    listed with and handed to the brain's toolbox. Each call runs in a worker thread of its own.
+    refused naming it. A call is checked against the schema it was listed with and handed to the
+    brain's tools. Each call runs in a worker thread of its own.
     """
 
     def __init__(
@@ -388,10 +382,8 @@ class Door:
                 {"page": (int, ...), "brain": (str, "")},
                 read_only=True,
             ),
-            **{name: served_listing(name, DescriptionFacts()) for name in SERVED},
+            **{name: served_listing(name) for name in SERVED},
         }
-        self.variants: list[DescriptionFacts] = []
-        self.own: dict[tuple[str, DescriptionFacts], Listed] = {}
         self.client = ""
         self.budget = PictureBudget()
         self.server: Server[Any, Any] = Server(SERVER_NAME, instructions=INSTRUCTIONS)
@@ -441,30 +433,21 @@ class Door:
             session = self.brains.pick(brain)
         except RefusedError as refusal:
             return refusal_blocks(refusal)
-        tool = next((held for held in session.box.tools if held.__name__ == name), None)
-        if tool is None:
-            refused = RefusedError(RefusalCode.BAD_ARGUMENT, f"Brain {brain} has no tool {name}.")
-            log_door_call(session, name, arguments, failed=True, status="refused")
-            return refusal_blocks(refused)
         try:
-            given = checked(self.declared_for(name, session), name, arguments, tool)
+            given = checked(entry, name, arguments, TOOLS[name].declared())
         except ToolFailed:
             log_door_call(session, name, arguments, failed=True, status="error")
             raise
         sent = {key: value for key, value in given.items() if key != "brain"}
 
         small = self.antigravity
-        halve = small and not sent.get(PICTURE_SIZE_NAME)
+        halve = small and not sent.get(PICTURE_SIZE)
 
         def invoke() -> object:
             if halve:
                 with asked_edge(picture_edge(session.ctx) // 2):
-                    result: object = tool(**sent)
-            else:
-                result = tool(**sent)
-            if name == "submit" and session.state.submitted:
-                session.job.close()
-            return result
+                    return session.tools.call(name, **sent)
+            return session.tools.call(name, **sent)
 
         result = await to_thread.run_sync(invoke)
         quality = ANTIGRAVITY_JPEG_QUALITY if small else JPEG_QUALITY
@@ -473,27 +456,9 @@ class Door:
             blocks = [*blocks, TextContent(type="text", text=self.budget.line())]
         return blocks
 
-    def declared_for(self, name: str, session: Session) -> Listed:
-        """The tool *name* as the brain of *session* declares it; calls are checked against it."""
-        key = (name, session.box.variant)
-        if key not in self.own:
-            self.own[key] = served_listing(name, session.box.variant)
-        return self.own[key]
-
-    def install(self, session: Session) -> bool:
-        """Hold *session* and list the tools of :data:`SERVED` its toolbox has that none listed yet.
-
-        Returns whether the list grew; another brain's extra arguments widen the listing."""
+    def install(self, session: Session) -> None:
+        """Hold *session*."""
         self.brains.add(session)
-        before = union_facts(self.variants) if self.variants else None
-        self.variants.append(session.box.variant)
-        facts = union_facts(self.variants)
-        grew = False
-        for tool in session.box.tools:
-            if tool.__name__ not in self.listing or facts != before:
-                self.listing[tool.__name__] = served_listing(tool.__name__, facts)
-                grew = True
-        return grew
 
     async def show_stack(self, page: int, brain: str = "") -> list[ContentBlock]:
         """:data:`SHOW_STACK`."""
@@ -521,9 +486,7 @@ class Door:
     async def start_job(self, image_folder: str = "") -> list[ContentBlock]:
         """:data:`START_JOB`: open a brain the launch message names and give its tools."""
         if not image_folder:
-            refusal = RefusedError(
-                RefusalCode.BAD_ARGUMENT, "Name a brain's folder: start_job(image_folder=...)."
-            )
+            refusal = RefusedError("Name a brain's folder: start_job(image_folder=...).")
             return refusal_blocks(refusal)
         wanted = os.path.abspath(os.path.expanduser(image_folder))
         session = self.brains.named(wanted)
@@ -531,8 +494,7 @@ class Door:
             session = await to_thread.run_sync(
                 partial(open_folder, wanted, self.spec_for, self.atlas_loader)
             )
-            if self.install(session):
-                await self.tell_tools_changed()
+            self.install(session)
         name = next(key for key, held in self.brains.held.items() if held is session)
         log_door_call(
             session, "start_job", {"image_folder": image_folder}, failed=False, status="ok"
@@ -541,14 +503,6 @@ class Door:
         return await to_thread.run_sync(
             opened_reply, session, name, len(self.brains.held) - 1, quality
         )
-
-    async def tell_tools_changed(self) -> None:
-        """Tell the host the tool list grew; a call outside a host's request has no host to tell."""
-        try:
-            context = self.server.request_context
-        except LookupError:
-            return
-        await context.session.send_tool_list_changed()
 
 
 def build_server(

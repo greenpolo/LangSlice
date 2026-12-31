@@ -22,7 +22,7 @@ from langslice.core.atlas.regions import (
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.picture import Picture
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections.mask_shapes import Hatch, hatched
 from langslice.core.space import Plane
 
@@ -59,20 +59,19 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
     """Check a section's damage marks against the atlas and return them normalized.
 
     *regions* are acronyms or ids, each optionally with a side
-    (``"<acronym>:left"``). Refuses with ``BAD_ARGUMENT`` (a side that does not
-    exist, an entry naming no region), ``NOT_FOUND`` or ``PRECONDITION`` (a
-    side on a sagittal stack).
+    (``"<acronym>:left"``). Refuses a side that does not exist, an entry
+    naming no region, a region the atlas lacks, or a side
+    on a sagittal stack.
     """
     try:
         names = normalized_entries(regions)
     except ValueError as exc:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
+        raise RefusedError(message=str(exc)) from exc
     if not names:
         return names
     RegionSet.of(atlas, names)
     if plane == UNSIDED_PLANE and has_sides(names):
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             message="A sagittal section lies within one hemisphere, so a "
             "region cannot be limited to one side.",
         )
@@ -87,7 +86,7 @@ def side_pair_refusal(
     ``left`` and ``right`` are the animal's hemispheres and fit every
     placement. ``shown_left`` and ``shown_right`` fit where the placement runs
     the atlas midline closer to vertical, ``shown_top`` and ``shown_bottom``
-    where closer to horizontal. Returns a ``PRECONDITION`` naming the pair to
+    where closer to horizontal. Returns the refusal naming the pair to
     use; None when every side fits or the section has no usable placement.
     """
     from langslice.core.maps.section_maps import section_frame
@@ -111,7 +110,6 @@ def side_pair_refusal(
         if side in SHOWN_TOP_BOTTOM:
             runs = "vertically"
         return RefusedError(
-            RefusalCode.PRECONDITION,
             message=(
                 f"On this section the midline runs {runs}, so its halves "
                 f"are {pair[0]!r} and {pair[1]!r}, not {side!r}: name one "
@@ -202,8 +200,8 @@ def damage_picture(
     atlas borders and strong outlines of the marked regions. Right: the atlas
     template at the section's position and angles, same canvas and lines. Each
     panel is *long_edge* on its long side (512 when None), captioned with the
-    regions and the note. ``PRECONDITION`` for a section without marked
-    regions; ``NOT_FOUND`` and the side refusals pass through.
+    regions and the note. Refused for a section without marked
+    regions; the refusals of an unknown region and of the sides pass through.
     """
     from langslice.core.geometry.calibration import calibrate
     from langslice.core.pictures.canvas import (
@@ -220,7 +218,7 @@ def damage_picture(
 
     entries = list(record.damaged_regions)
     if not entries:
-        raise RefusedError(RefusalCode.PRECONDITION, "The section has no marked regions.")
+        raise RefusedError("The section has no marked regions.")
     look = Look(
         mode="overlay",
         sections=(record.id,),

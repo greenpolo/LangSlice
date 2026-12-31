@@ -6,6 +6,7 @@ is found without an id.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -21,7 +22,6 @@ from filelock import FileLock, Timeout
 
 JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
-STATE_FILE = "state.json"
 _BINARY = getattr(os, "O_BINARY", 0)
 SECTIONS_DIR = "sections"
 VIEWS_DIR = "views"
@@ -73,36 +73,26 @@ def locate_job_folder(
     job_dir: str | os.PathLike[str] | None = None,
     *,
     emit: Callable[[str], None] | None = None,
-    register: bool = True,
 ) -> Path:
     """The job folder for a job on *image_folder*.
 
     *job_dir* given: exactly there. Otherwise ``<images>/langslice``, unless that cannot be
     created or written (a read-only image folder): then ``~/.langslice/jobs/<id>/``, the id
-    fixed by the image folder's path so a reopen finds it, said once through *emit* and, with
-    *register*, recorded in the id's index entry.
+    fixed by the image folder's path so a reopen finds it, said once through *emit*.
     """
-    from langslice.job.folder import index
-
     if job_dir:
         return Path(os.path.abspath(os.path.expanduser(os.fspath(job_dir))))
     images = Path(os.path.abspath(os.fspath(image_folder)))
     folder = job_folder_for(images)
     if writable(folder, images):
         return folder
-    root = index.default_root()
-    job_id = index.folder_id(images)
-    target = root / job_id
-    fallback = {"image_folder": str(images), "reason": f"{folder} cannot be created or written"}
+    job_id = hashlib.sha256(str(images).encode()).hexdigest()[:12]
+    target = Path.home() / ".langslice" / "jobs" / job_id
     if emit is not None:
         emit(
             f"[job] {folder} cannot be created or written; the job folder is {target} "
             f"(job id {job_id})"
         )
-    if register:
-        held = index.lookup(root, job_id)
-        if held is None or held.get("job_folder") != str(target) or "fallback" not in held:
-            index.register(root, job_id, target, fallback=fallback)
     return target
 
 
@@ -218,10 +208,6 @@ class JobLayout:
         return self.folder / JOB_FILE
 
     @property
-    def state_file(self) -> Path:
-        return self.folder / STATE_FILE
-
-    @property
     def sections_dir(self) -> Path:
         return self.folder / SECTIONS_DIR
 
@@ -322,8 +308,6 @@ class JobLayout:
     def relative(self, path: str | os.PathLike[str]) -> str:
         """*path* as job files store it: relative to the job folder (POSIX
         separators) when inside it; an outside path stays absolute."""
-        from langslice.job.state_file import relative_to
-
         return relative_to(self.folder)(os.path.abspath(os.fspath(path)))
 
     def resolve(self, ref: str | os.PathLike[str]) -> Path:
@@ -359,6 +343,26 @@ class JobLayout:
                     os.close(descriptor)
         except (OSError, Timeout):
             pass
+
+
+def relative_to(root: str | os.PathLike[str]) -> Callable[[str], str]:
+    """A path converter: paths inside *root* become relative (POSIX separators), others stay."""
+    bases = list(dict.fromkeys((os.path.abspath(root), os.path.realpath(root))))
+
+    def convert(value: str) -> str:
+        if not os.path.isabs(value):
+            return value
+        for base in bases:
+            for spelled in dict.fromkeys((os.path.abspath(value), os.path.realpath(value))):
+                try:
+                    inside = os.path.commonpath([spelled, base]) == base
+                except ValueError:
+                    continue
+                if inside:
+                    return os.path.relpath(spelled, base).replace(os.sep, "/")
+        return value
+
+    return convert
 
 
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:

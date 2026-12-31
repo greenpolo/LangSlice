@@ -13,14 +13,13 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
 from langslice.core.stack import record_store
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack, initial_positions
-from langslice.job.checkpoint import Checkpoints, Stamp, file_stamp, state_from_file
 from langslice.job.folder import recent
 from langslice.job.folder.layout import (
     JobLayout,
@@ -28,8 +27,8 @@ from langslice.job.folder.layout import (
     locate_job_folder,
     write_job_file,
 )
-from langslice.job.folder.lock import FolderLock
 from langslice.job.folder.records import delete_replaced, held_records
+from langslice.job.gate import StateGate
 from langslice.job.host_inputs import (
     apply_host_inputs,
     changed_inputs,
@@ -38,11 +37,7 @@ from langslice.job.host_inputs import (
     inputs_changed,
 )
 from langslice.job.settings.spec import JobSpec
-from langslice.job.state_file import (
-    read_checkpoint,
-    stack_from_json,
-    stack_to_json,
-)
+from langslice.job.stack_files import StackFiles, stack_to_json
 from langslice.job.views import DiscardedViews, ViewStore
 
 if TYPE_CHECKING:
@@ -91,13 +86,11 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
 class Job:
     """One stack being registered: its state, its rules and its files.
 
-    Build one with :meth:`open` (resume or ingest, then the first checkpoint), or
-    around a state already in hand (``Job(state, spec, layout=...)``: nothing read or
-    written until the first operation; the state file as it stands on disk then counts
-    as already seen, unless *seen* gives its stamp taken before it was read).
-    *persist* False: the job writes nothing at all. *lock* is the folder's write lock
-    (None makes one), *views* the store of the pictures the model was shown (None makes
-    one), *workspace* what the job's sections and atlas are read through.
+    Build one with :meth:`open` (resume or ingest, then the first save) or :meth:`load`;
+    *files* are the folder's state files as they were read (None: none were, and the first
+    save writes every file). *persist* False: the job writes nothing at all. *views* is the
+    store of the pictures the model was shown (None makes one), *workspace* what the job's
+    sections and atlas are read through.
     """
 
     def __init__(
@@ -106,8 +99,7 @@ class Job:
         spec: JobSpec,
         *,
         layout: JobLayout,
-        seen: Stamp = None,
-        lock: FolderLock | None = None,
+        files: StackFiles | None = None,
         persist: bool = True,
         views: ViewStore | None = None,
         workspace: Workspace | None = None,
@@ -116,10 +108,10 @@ class Job:
         self.spec = spec
         self.layout = layout
         self.persist = persist
-        self.lock = lock if lock is not None else FolderLock(layout.folder)
+        self.gate = StateGate()
         self.host_damaged = frozenset(host_damaged_ids(spec))
         self.picture_cap: int | None = None
-        self.checkpoints = Checkpoints(state, layout, self.lock, persist=persist, seen=seen)
+        self.files = files if files is not None else StackFiles(layout)
         self.resumed = False
         self.views: ViewStore = views if views is not None else ViewStore(layout)
         self.workspace: Workspace | None = None
@@ -127,8 +119,6 @@ class Job:
         self._open_writes = 0
         self._save_due = False
         self._saved_records = held_records(layout, state)
-        self._peeked: dict[str, Any] | None = None
-        self._peek_stamp: Stamp = None
         if workspace is not None:
             self.workspace = workspace
             if workspace.job_folder is None:
@@ -148,11 +138,11 @@ class Job:
         ``~/.langslice/jobs/<id>/``).
 
         A folder holding the job of another image folder is refused (``ValueError``), as is
-        a job folder or checkpoint of another format. ``job.json`` gets this spec, then the
-        checkpoint is resumed (``spec.resume``) or the folder ingested, and the first
-        checkpoint written; the open is a line of ``logs/events.jsonl`` and of the recent
-        jobs list. Opening deletes nothing in the folder. A resume whose
-        spec supplies other ``inputs`` than the checkpoint was made from is refused
+        a job folder or state of another format. ``job.json`` gets this spec, then the
+        state is resumed (``spec.resume``) or the folder ingested, and the state saved; the
+        open is a line of ``logs/events.jsonl`` and of the recent jobs list. Opening deletes
+        nothing in the folder. A resume whose spec supplies other ``inputs`` than the state
+        was made from is refused
         (:class:`InputsChanged`, naming the keys and how to start fresh) before anything is
         written.
         """
@@ -164,39 +154,31 @@ class Job:
         layout = JobLayout(Path(os.path.abspath(folder)), images)
         check_owner(layout)
         layout.ensure()
-        lock = FolderLock(layout.folder)
         if workspace.job_folder is None:
             workspace.job_folder = str(layout.folder)
-        with lock.held():
-            state = None
-            resumed = False
-            if spec.resume:
-                read = read_checkpoint(str(layout.state_file))
-                state = None if read is None else state_from_file(read.fields, layout.state_file)
-                changed = [] if state is None else changed_inputs(state.spec, spec)
-                if changed:
-                    raise inputs_changed(layout.folder, changed)
-            write_job_file(layout, spec=spec.to_dict())
-            if state is not None:
-                resumed = True
-                workspace.progress(f"[ingest] resuming from {layout.state_file}")
-                state.spec = spec.to_dict()
-                state.image_folder = str(images)
-                state.submitted = False
-            else:
-                state = ingest(spec, workspace)
-                apply_host_inputs(state, spec)
-                check_damaged_regions(state, spec, workspace)
-            section_images.ensure_opening(workspace, layout, state)
-            job = cls(
-                state,
-                spec,
-                layout=layout,
-                lock=lock,
-                workspace=workspace,
-            )
-            job.resumed = resumed
-            job.checkpoints.write()
+        files = StackFiles(layout)
+        state = None
+        resumed = False
+        if spec.resume:
+            state = files.load()
+            changed = [] if state is None else changed_inputs(state.spec, spec)
+            if changed:
+                raise inputs_changed(layout.folder, changed)
+        write_job_file(layout, spec=spec.to_dict())
+        if state is not None:
+            resumed = True
+            workspace.progress(f"[ingest] resuming from {layout.folder}")
+            state.spec = spec.to_dict()
+            state.image_folder = str(images)
+            state.submitted = False
+        else:
+            state = ingest(spec, workspace)
+            apply_host_inputs(state, spec)
+            check_damaged_regions(state, spec, workspace)
+        section_images.ensure_opening(workspace, layout, state)
+        job = cls(state, spec, layout=layout, files=files, workspace=workspace)
+        job.resumed = resumed
+        job.commit()
         layout.log_event("open", resumed=resumed)
         recent.remember(layout.folder, images, spec.atlas)
         return job
@@ -212,8 +194,8 @@ class Job:
     ) -> Job:
         """Open an existing job folder as it stands, writing nothing.
 
-        The state is the folder's checkpoint as saved (``FileNotFoundError`` without one;
-        a newer one is refused, ``ValueError``); ``job.json`` and the state file are not
+        The state is the folder's state files as saved (``FileNotFoundError`` without them;
+        another format is refused, ``ValueError``); ``job.json`` and the state files are not
         rewritten, so a job loaded beside a running agent changes nothing until its first
         write. A folder holding another image folder's job is refused (``ValueError``).
         *persist* False: the job writes nothing at all (:attr:`persist`).
@@ -223,16 +205,15 @@ class Job:
         check_owner(layout)
         if workspace.job_folder is None:
             workspace.job_folder = str(layout.folder)
-        seen = file_stamp(str(layout.state_file))
-        read = read_checkpoint(str(layout.state_file))
-        if read is None:
+        files = StackFiles(layout)
+        state = files.load()
+        if state is None:
             raise FileNotFoundError(f"No job state in {layout.folder}")
-        state = state_from_file(read.fields, layout.state_file)
         job = cls(
             state,
             spec,
             layout=layout,
-            seen=seen,
+            files=files,
             persist=persist,
             views=None if persist else DiscardedViews(layout),
             workspace=workspace,
@@ -254,31 +235,17 @@ class Job:
             )
 
     def _write_opening(self) -> None:
-        """Write the state with the opening images made, re-read under the lock; nothing if none."""
+        """Save the state with the opening images made, as it now stands; nothing if none."""
         workspace = self.workspace
         assert workspace is not None
-        with self.lock.held():
-            read = read_checkpoint(self.checkpoints.path)
-            if read is not None:
-                self.state.replace_with(state_from_file(read.fields, self.checkpoints.path))
-                self._saved_records = held_records(self.layout, self.state)
-            made = section_images.ensure_opening(workspace, self.layout, self.state)
-            if read is None or made:
-                self.checkpoints.write()
-            else:
-                self.checkpoints.stamp = file_stamp(self.checkpoints.path)
+        with self.writing():
+            if section_images.ensure_opening(workspace, self.layout, self.state):
+                self.commit()
 
     @property
     def folder(self) -> Path:
         """The job folder."""
         return self.layout.folder
-
-    @property
-    def engine_log(self) -> str | None:
-        """Where the registration engines' own output goes while they fit
-        (``logs/engine.log``); None for a job that persists nothing.
-        """
-        return str(self.layout.logs_dir / "engine.log") if self.persist else None
 
     @property
     def deformations(self) -> record_store.RecordStore:
@@ -290,24 +257,23 @@ class Job:
         return self._deformations
 
     @contextlib.contextmanager
-    def writing(self) -> Iterator[dict[str, Any] | None]:
-        """Hold the job folder's write lock and bring the state up to date.
+    def writing(self) -> Iterator[None]:
+        """Be this process's one writer of the state, brought up to date first.
 
-        Every write goes lock -> :meth:`sync` (reload what another writer saved) -> apply
-        -> :meth:`commit` -> unlock, so a running agent, CLI calls and scripts on one
-        folder never overwrite each other. Yields what :meth:`sync` returned. Reentrant in
-        this thread: ``state.json`` is saved once, as the outermost block ends, whatever
-        the writes inside committed (also when the block raises after a commit). A long
-        operation computes outside it, from the state it read, and enters it only to
-        apply: after the sync it checks that each section's inputs are unchanged and
-        refuses a section whose inputs moved (``STALE_INPUT``). The section records are new
-        objects after a reload: resolve them by id inside the block.
+         The outermost block rereads what other processes saved since (:meth:`sync`), and as
+         it ends saves the files of what the writes inside changed (also when it raises after
+         a commit): reentrant in this thread. A long operation computes outside it, from the
+         state it read, and enters it only to apply: after the sync it checks that each
+         section's inputs are unchanged and refuses a section whose inputs moved
+        . A section reread is a new record object: resolve records by id
+         inside the block. Processes take no lock: of two that save the same section, the
+         later save stands.
         """
-        with self.lock.held():
-            synced = self.sync()
+        with self.gate.held():
+            self.sync()
             self._open_writes += 1
             try:
-                yield synced
+                yield
             finally:
                 self._open_writes -= 1
                 if self._open_writes == 0:
@@ -315,75 +281,26 @@ class Job:
 
     @contextlib.contextmanager
     def reading(self) -> Iterator[None]:
-        """For a read: the state brought up to date without waiting for another writer, then
-        read beside this process's other reads; only a thread that writes is kept out.
-        When no other thread holds the job, it is synced first: when another process holds
-        the job folder's lock (a long fit applying) the state is read as that process last
-        saved it. When another thread of this process reads or writes, the state in memory
-        is already its latest.
-        """
-        with self.lock.alone_if_free() as alone:
+        """For a read: the state brought up to date when no other thread of this process
+        holds it (one that does holds its latest already), then read beside this process's
+        other reads; only a thread that writes is kept out."""
+        with self.gate.alone_if_free() as alone:
             if alone:
-                with self.lock.held_if_free() as free:
-                    if free:
-                        self.sync()
-                if not free:
-                    self._peek()
-        with self.lock.shared():
+                self.sync()
+        with self.gate.shared():
             yield
 
-    def _peek(self) -> None:
-        stamp = file_stamp(self.checkpoints.path)
-        if stamp in (self.checkpoints.stamp, self._peek_stamp):
-            return
-        try:
-            read = read_checkpoint(self.checkpoints.path)
-        except (OSError, ValueError):
-            return
-        if read is None:
-            return
-        held = stack_to_json(self.state)
-        loaded = stack_to_json(state_from_file(read.fields, self.checkpoints.path))
-        self._peek_stamp = stamp
-        if loaded == held:
-            return
-        if self._peeked is None:
-            self._peeked = held
-        self.state.replace_with(stack_from_json(loaded))
-
-    def sync(self) -> dict[str, Any] | None:
-        """Reload the state file if it changed on disk since this job last read or wrote it.
-
-        Returns the state as this job held it before a reload, or ``None`` when nothing was
-        reloaded. A file that does not parse (a script mid-write) is left alone and read at
-        the next call.
-        """
-        if self._peeked is not None:
-            self.state.replace_with(stack_from_json(self._peeked))
-            self._peeked, self._peek_stamp = None, None
-        state_stamp = file_stamp(self.checkpoints.path)
-        if state_stamp == self.checkpoints.stamp:
-            return None
-        try:
-            read = read_checkpoint(self.checkpoints.path)
-        except (OSError, ValueError):
-            logger.warning(
-                "State file %s changed but does not read; keeping the job's state",
-                self.checkpoints.path,
-                exc_info=True,
-            )
-            return None
-        self.checkpoints.stamp = state_stamp
-        if read is None:
-            return None
-        held = stack_to_json(self.state)
-        loaded = stack_to_json(state_from_file(read.fields, self.checkpoints.path))
-        if loaded == held:
-            return None
-        self.state.replace_with(stack_from_json(loaded))
+    def sync(self) -> bool:
+        """Reread the state files another process saved since this job last read or wrote
+        them; whether the state changed. Inside a write block nothing is reread, so the
+        block's own changes stand."""
+        if self._open_writes:
+            return False
+        if not self.files.refresh(self.state):
+            return False
         self._saved_records = held_records(self.layout, self.state)
-        logger.info("Reloaded %s: it changed on disk", self.checkpoints.path)
-        return held
+        logger.info("Reread %s: another process saved it", self.layout.folder)
+        return True
 
     def snapshot(self) -> dict[str, Any]:
         """The state as it stands, in its JSON form: what a write that fails part way puts
@@ -393,17 +310,15 @@ class Job:
     def set_section(self, section_id: str, **fields: Any) -> bool:
         """The one door library code writes a section through: under :meth:`writing`, set
         *fields* on the section *section_id* as the state now stands, then :meth:`commit`.
-        Checks only that the numbers written are finite (``BAD_ARGUMENT``, nothing written);
+        Checks only that the numbers written are finite (nothing written);
         False when nothing changed."""
         bad = [name for name, value in fields.items() if not _finite(value)]
         if bad:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"{section_id}: {', '.join(bad)} hold a non-finite number"
-            )
+            raise RefusedError(f"{section_id}: {', '.join(bad)} hold a non-finite number")
         with self.writing():
             record = self.state.by_id(section_id)
             if record is None:
-                raise RefusedError(RefusalCode.NOT_FOUND, f"No section {section_id}")
+                raise RefusedError(f"No section {section_id}")
             changed = False
             for name, value in fields.items():
                 if getattr(record, name) != value:
@@ -415,21 +330,23 @@ class Job:
 
     def commit(self) -> None:
         """The state was changed: save it. Inside :meth:`writing` the save waits for the
-        outermost block to end; outside one it is made now, under the lock."""
-        with self.lock.held():
+        outermost block to end; outside one it is made now."""
+        with self.gate.held():
             self._save_due = True
             if self._open_writes == 0:
                 self._save()
 
     def _save(self) -> None:
-        """Write ``state.json`` when a commit owes it, then delete the deformation records the
-        writes replaced that nothing still names (:mod:`langslice.job.folder.records`)."""
+        """Save the state files a commit changed, each landmark pair's ``stale`` mark brought
+        up to date first, then delete the deformation records the writes replaced that
+        nothing still names (:mod:`langslice.job.folder.records`)."""
         if not self._save_due:
             return
         self._save_due = False
-        self.checkpoints.write()
+        _mark_stale_landmarks(self.state)
         if not self.persist:
             return
+        self.files.save(self.state)
         held = held_records(self.layout, self.state)
         delete_replaced(self.layout, self._saved_records, held)
         self._saved_records = held
@@ -449,6 +366,19 @@ class Job:
     def close(self) -> None:
         """Finish the background writes (the pictures); the job stays usable."""
         self.views.flush()
+
+
+def _mark_stale_landmarks(state: Stack) -> None:
+    """Bring each landmark pair's ``stale`` mark up to date with its section's placement."""
+    from langslice.core.geometry.landmarks import stale
+
+    for section in state.slices:
+        if section.landmarks is not None:
+            pairs = tuple(
+                pair.model_copy(update={"stale": stale(state, section, pair)})
+                for pair in section.landmarks.pairs
+            )
+            section.landmarks = section.landmarks.model_copy(update={"pairs": pairs})
 
 
 def _finite(value: Any) -> bool:

@@ -1,18 +1,18 @@
 """Every library name the model-facing text names is a name the library has.
 
 An agent that reads a name the library no longer has writes its own code
-instead. This reads the text a model is given (the launch prompt and tool
-declarations of ``verbs/descriptions``, the reference card, the job folder's
+instead. This reads the text a model is given (the launch prompt of
+``verbs/descriptions``, each tool's docstring, the reference card, the job folder's
 ``LIBRARY.md``, the connectors' skills and agents and the agent and reference
 docs) and resolves against the live package and classes each
 ``langslice.<dotted.name>``, each ``from langslice... import ...``, each
 attribute of a variable the text uses for a library object (:data:`ROOTS`:
 ``job.``, ``job.section(...).``, ``section.``, ``s.``, ``job.atlas.``,
-``c.`` and ``ctx.`` ...), each attribute of a class ``langslice``,
-``langslice.engines`` or ``langslice.engines.stackfit`` exports
-(``SectionMask.pieces``), and the keywords of each such call written with
+``c.`` and ``ctx.`` ...), each attribute of a class ``langslice`` or
+``langslice.engines`` exports
+(``Registrations.load``), and the keywords of each such call written with
 its parentheses (``register(fixed_mask=...)``). ``job.<tool>`` resolves
-against the tool table.
+against the tools.
 
 Words that are not the library's API are not checked: a part in capitals is
 a placeholder (``job.TOOL``), a last part in :data:`FILE_SUFFIXES` is a file
@@ -38,25 +38,23 @@ import pytest
 import langslice
 from langslice import engines
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.engines import stackfit
 from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.registration import Registration, Registrations
 from langslice.job.section import Section
-from langslice.job.settings.tool_table import TOOLS
 from langslice.verbs.handle import JobHandle
-from langslice.verbs.script_context import ScriptContext
+from langslice.verbs.tools import TOOLS
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "langslice"
 PYTHON_TEXT = (
     *sorted((SOURCE / "verbs" / "descriptions").glob("*.py")),
+    *(SOURCE / "verbs" / f"{name}.py" for name in TOOLS),
     SOURCE / "verbs" / "reference_card.py",
     SOURCE / "verbs" / "library_reference.py",
 )
 MARKDOWN_TEXT = (
     *sorted((ROOT / "connectors").rglob("*.md")),
-    ROOT / "docs" / "developers" / "library.md",
     *sorted((ROOT / "docs" / "agents").glob("*.md")),
     *sorted((ROOT / "docs" / "reference").glob("*.md")),
 )
@@ -65,14 +63,11 @@ NOT_API = frozenset({"atlas.orientation"})
 ROOTS: dict[str, object] = {
     "langslice": langslice,
     "engines": engines,
-    "stackfit": stackfit,
     "job": JobHandle,
     "job.section()": Section,
     "section": Section,
     "s": Section,
     "atlas": Atlas,
-    "c": ScriptContext,
-    "ctx": ScriptContext,
     "planes": AtlasPlanes,
     "picture": Picture,
     "registration": Registration,
@@ -83,7 +78,6 @@ EXPORTED: dict[str, object] = {
     for module, names in (
         (langslice, langslice.LIBRARY),
         (engines, engines.__all__),
-        (stackfit, [name for name in dir(stackfit) if name[:1].isupper()]),
     )
     for name in names
     if name[:1].isupper()
@@ -270,9 +264,8 @@ def test_the_model_facing_text_is_read() -> None:
     assert {
         "langslice.open_job",
         "langslice.register",
-        "job.atlas.reslice",
         "section.registration_from",
-        "SectionMask.pieces",
+        "langslice.pieces",
     } <= every
 
 
@@ -285,9 +278,9 @@ def test_the_model_facing_text_is_read() -> None:
         "job.export_abba()",
         "job.section(name).prepare_fit()",
         "job.atlas.no_such_plane",
-        "job.context.writes.no_such_write(id)",
+        "job.no_such_write(id)",
         "langslice.register(sections, method, restrict_to=regions)",
-        "FireantsAffineRegistration(options=None)",
+        "FireantsSyNRegistration(parameters=None)",
     ],
 )
 def test_a_removed_name_is_caught(written: str) -> None:

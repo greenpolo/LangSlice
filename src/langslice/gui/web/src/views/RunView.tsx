@@ -708,8 +708,8 @@ export function FollowBrain({ taken }: { taken: boolean }) {
   return null;
 }
 
-// Without a project, follow the agent from brain to brain: once the shown job is submitted or
-// fails, the next listed job that runs is shown, unless the person chose a job since. A job
+// Without a project, follow the agent from brain to brain: once the shown job is submitted,
+// the next listed job that runs is shown, unless the person chose a job since. A job
 // only waiting (quiet a while) is still the agent's.
 export function FollowJobs({ taken }: { taken: boolean }) {
   const jobs = useRun(s => s.jobs);
@@ -721,7 +721,7 @@ export function FollowJobs({ taken }: { taken: boolean }) {
     const before = was.current;
     was.current = { job, status };
     if (!before || before.job !== job) left.current = false;
-    else if (before.status && before.status !== 'Submitted' && before.status !== 'Failed' && (status === 'Submitted' || status === 'Failed')) left.current = true;
+    else if (before.status && before.status !== 'Submitted' && status === 'Submitted') left.current = true;
     if (taken || personChose || !jobs || !left.current) return;
     const next = shownJobs(jobs).filter(j => j.index !== job && j.status === 'Running')
       .sort((a, b) => (b.changed_at ?? 0) - (a.changed_at ?? 0))[0];

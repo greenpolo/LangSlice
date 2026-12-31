@@ -6,51 +6,45 @@ imports) holds the rules a change must keep.
 
 ## Layers
 
-Dependencies flow downward: `cli` → `mcp` | `agent` | `gui` → `verbs` →
-`engines` → `job` → `core` → `runtime`. The three ways in of the second level
-never import each other. `providers` sits beside the layers and imports `core`
-and `runtime` only. Import-linter enforces the boundaries without exceptions,
+Dependencies flow downward: `cli` → `mcp` | `gui` → `verbs` →
+`engines` → `job` → `core` → `runtime`. The two ways in of the second level
+never import each other. Import-linter enforces the boundaries without exceptions,
 and nothing reaches a higher layer at run time by importing a module by name.
 The script API is re-exported by the package itself (`langslice/__init__.py`,
 its names listed in `langslice.LIBRARY`).
 
 | Package | Responsibility |
 |---|---|
-| `cli` | The `langslice` command: `linear run`, `mcp`, `gui`, `window`, `session-end`, and the `job` and `project` groups for coding agents (`cli/job/`, `cli/project.py`) |
+| `cli` | The `langslice` command: `mcp`, `gui`, `window`, `session-end`, and the `job` and `project` groups for coding agents (`cli/job/`, `cli/project.py`) |
 | `mcp` | The MCP server a coding agent's host runs |
-| `agent` | LangSlice's own ADK agent (`langslice linear run`), the fixed loop benchmarks compare models with |
 | `gui` | The LangSlice window (`langslice gui`) |
-| `verbs` | Every agent tool, one module each (its body over a `Run`); a run's tools built over its job (`build.py`, `jobs.py`), the call pipeline every way in runs a tool through (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `langslice.open_job`, `create_job` and the job's tool methods; `library_reference.py`: the job folder's `LIBRARY.md` and `ENGINES.md`) |
-| `engines` | Every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`lddmm/`, `stackfit/`, `deepslice_fit/`, `spomialign_fit/`, `stalign_fit/`, `emlddmm_fit/`); what they share beside them, one module each (`candidates.py`, `stain.py`, `blocks.py`, `pixels.py`, ...) |
-| `job` | The `Job` and its folder: checkpoint, inputs, submit and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, QuPath, `registration.json`), imports (`imports/`: registrations made elsewhere, QuPath projects) and the slides converted when images are added (`converting.py`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration`, writes, exchange and the `ToolContext` |
+| `verbs` | Every agent tool, one module each (a function of a `Run`, its docstring its description); the tools and the wrapper every call goes through (`tools.py`), opening a job (`jobs.py`), the job statement (`descriptions/`), lean replies, the call log and the job folder's reference card; the script door (`handle.py`: `langslice.open_job`, `create_job` and the job's tool methods; `library_reference.py`: the worked examples and the job folder's `ENGINES.md`) |
+| `engines` | Every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`deepslice_fit/`, `spomialign_fit/`); what they share beside them, one module each (`stain.py`, `blocks.py`, `pixels.py`, ...) |
+| `job` | The `Job` and its folder: checkpoint, inputs, submit and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, QuPath, `registration.json`), imports (`imports/`: registrations made elsewhere, QuPath projects) and the slides converted when images are added (`converting.py`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
 | `core` | The science and the stack's shapes: the stack and section state and the stored deformation records (`stack/`), geometry with the transform and field arithmetic (`geometry/`), atlas access (`atlas/`), the section files and images (`sections/`, the slide readers and the OME-TIFF writer in `slides.py`), pictures, maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
-| `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts, the monitor and file writes; imports nothing of LangSlice's |
-| `providers` | Model access, keys and the user's settings file, beside the layers; receives no task logic |
+| `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts, a sample of what the machine is doing and file writes; imports nothing of LangSlice's |
 
-`runtime`, `core`, `job` and `engines` import no provider or model SDK.
+`runtime`, `core`, `job` and `engines` import no MCP SDK.
 
 A call that cannot be done raises one exception, `RefusedError` (`core/refusal.py`),
-with a code from the ten of the `RefusalCode` enum (each with its
-meaning), a message that says the specific reason and what to do next, and the
-facts behind it; nothing is written for
-it. The core, the job, the engines and the verbs raise it, and each interface turns it into
-its own answer once: the tool reply `{"status": "error", "error": code, ...}`,
+with a message that says the specific reason and what to do next, and the facts
+behind it; nothing is written for it. The core, the job, the engines and the verbs
+raise it, and each interface turns it into its own answer once: the tool reply
+`{"status": "error", "message": ..., ...}`,
 the agent CLI's envelope with its exit code, the MCP text block, the
 library's reply. `connectors/` contains code installed in another
 program: the Claude Code, Antigravity and Codex plugins.
 
 ## One job through every interface
 
-An interface makes a new job's `JobSpec` with `JobSpec.make` (the commands'
-job flags, `create_job`, `init` and a project's brains alike: absolute
+An interface makes a new job's `JobSpec` with `JobSpec.make` (`create_job`,
+the MCP server and a project's brains alike: absolute
 folders, the supplied inputs read once, the default tasks, a registration
 file's clashes refused) or opens saved settings, then calls operations on a
 `Job`. Every setting is one field of
 `JobSpec` (`job/settings/spec.py`, a frozen Pydantic model): its
-name, type, default, checks, description and the commands' metadata. The
-commands' flags are derived from the fields (`job/settings/walk.py`,
-`job/settings/flags.py`), the agent CLI's `schema init` lists those flags,
-and the `job.json` reader is the model's validation. The job hands the core only the settings it reads, as
+name, type, default, checks and description. The `job.json` reader is the
+model's validation. The job hands the core only the settings it reads, as
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
 host's pixel sizes and channel names, the picture level).
 
@@ -67,53 +61,51 @@ memory divided among the LangSlice processes that keep caches, 16 GB when the
 system does not say how much it has). The one read last is always kept, and a
 section dropped is read from its file again. The window keeps eight of each.
 
-`job/settings/tool_table.py` lists the tools and what each writes, and
-`verbs/build.py` binds them to the operations; each tool's description is
-data in `verbs/descriptions/` (one module per tool family), which `render.py`
-lays out for every door. Every run has every tool: the tasks say what is
+`verbs/tools.py` lists the tools (`TOOLS`), what each writes, the ones MCP
+serves (`SERVED`: the three that read) and the one wrapper every call goes
+through (`Tools.call`: the job's read or write block, the `tool_start` and `tool_end` lines,
+the pictures saved, stale deformations dropped). Each tool is a function of
+its module in `verbs/`, its docstring its description and its signature its
+arguments, as `help(job.TOOL)` and the MCP listing show them; a script's
+call raises a refusal and an MCP call answers with it. Every run has every tool: the tasks say what is
 asked, and what the person wants left alone reaches the agent as an
 instruction in the job statement, never as a tool taken away or a write
 refused. See [tools and options](../reference/tools.md).
 
 Registration is five public stages: the fixed image (`section.image`), the
 moving image (`job.atlas.reslice`), the caller's preprocessing (none by
-default; LangSlice's steps `ResampleToSpacing`, `RescaleMovingIntensity`,
-`MaskMovingImage`, `FootprintMasks`, `WindowFixedIntensity` and
-`EdgeChannel` are in `engines/stain.py`, and `StainPreprocessing`
-is those but `FootprintMasks`, in order (it makes no mask); STalign's `SlideTissueLevels`, `AreaAverage` and
-`SquaredDeviationChannel` are there too, and `StalignPreprocessing` orders them
-after `MaskMovingImage`), `method.register(...)` (a
+default; LangSlice's steps `ResampleToSpacing` and `EdgeChannel` are in
+`engines/stain.py`), `method.register(...)` (a
 `RegistrationResult`, `core/geometry/registration.py`) and
 `section.registration_from(result, plane)`; `engines/registration.py`
 (`langslice.register`) only orders them. Elastix and FireANTs are methods
-on them (`engines/elastix.py`, `engines/fireants.py`,
-`engines/lddmm/engine.py`, LDDMM on `stackfit`'s velocity field); the
+on them (`engines/elastix.py`, `engines/fireants.py`); the
 other engines are one package of `engines/` each, the engine call and the
-call a script makes (`langslice.engines.spomialign`, `stalign`, `emlddmm`,
-`deepslice`); `engines/stackfit/` holds the pieces for fitting a whole stack
-at once. A deformation as LangSlice stores it is `core/stack/`
+call a script makes (`langslice.engines.spomialign`,
+`deepslice`). A deformation as LangSlice stores it is `core/stack/`
 (`deformable_record.py`, `record_store.py`), how a field or a map
 becomes one `record_build.py`, and a record's stored fields `record_fields.py`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
 engine with tools in the tool table; the others are calls a script makes and
-writes with `job.write` (see [the scripting library](library.md)). A script's context
+writes with `job.write` (see `help(langslice)`). A script's context
 (`job/context.py`) writes through the same operations the tools use.
 
-`state.json` is the checkpoint, saved once as the outermost write block
-(`Job.writing`) ends; the derived `registration.json` is written at submit and
+The state is `stack.json` (the stack's settings, interval breaks, notes and section
+ids) and one `sections/<name>/section.json` per section (`job/stack_files.py`), saved
+once as the outermost write block (`Job.writing`) ends, each file only when its content
+changed; the derived `registration.json` is written at submit and
 by `export_maps`. A write that replaces a section's deformation deletes the
 replaced record unless a review snapshot names it (`job/folder/records.py`).
 Source images remain immutable. Processes
-share a file lock and reload changed state before calls; a read never waits
-for another process's writer and reads the state as that process last saved
-it; within one process a read waits only for a thread that is writing. Each agent CLI
-call is a process of its own. Within one process the calls an agent makes
-together run together: reads side by side, each write alone
-(`job/folder/lock.py`); long operations (the engines' fits,
-`make_image`, `export_maps`) compute outside the lock beside the
-other calls, then validate their inputs before applying; conflicting section
-results are refused as `STALE_INPUT`. A write that waits five minutes for
-another process's writer is answered `BUSY` on every interface, with nothing
-written.
+share no lock: each file is replaced whole, a write block first rereads the files
+another process saved since, and of two processes that save the same section the
+later save stands; a read never waits for another process. A folder made by 0.3
+holds its state in `state.json`: it is read as it stands, the first save writes the
+new files beside it, and it is never deleted. Each agent CLI call is a process of its
+own. Within one process the calls an agent makes together run together: reads side by
+side, each write alone (`job/gate.py`); long operations (the engines' fits,
+`export_maps`) compute outside the write block beside the other calls,
+then validate their inputs before applying; conflicting section results are refused as
+stale.
 
 `submit` ends the run and writes the QuickNII and VisuAlign exports; the per-section maps are written only by `export_maps` (CLI and
 Python), with or without submission. The [file contract](../reference/file_formats.md)
@@ -133,17 +125,17 @@ stack and off every `langslice job` call that draws a tilted plane. Planes
 sampled from the cache are identical to planes sampled without it.
 
 The cache also keeps the atlas brain's volume (from which `brain_scale` is
-read), so opening a job does not read the whole annotation, and a mark of
-when BrainGlobe last checked each atlas for a newer version: within a day of
-that check a process opens its local copy without asking the network. With
+read), so opening a job does not read the whole annotation. BrainGlobe never
+checks for a newer version: a process opens its local copy without asking the
+network. With
 those and the bytecode below, `open_job` on a mouse job takes about 2 s
 instead of 5 s on the lab PC.
 
 The cache keeps each atlas's facts as well (`facts/<atlas>.json`: its name,
 orientation, resolution, shape and metadata, its region table without the
 meshes, and the names of its additional reference images), written by the
-process that loads the atlas through BrainGlobe. Within a day of BrainGlobe's
-check for a newer version a process opens the atlas from those facts and the
+process that loads the atlas through BrainGlobe. While the atlas's source
+files are unchanged a process opens the atlas from those facts and the
 cached volumes (`core/atlas/held.py`, `HeldAtlas`) without importing
 `brainglobe_atlasapi`, which takes about 1.5 s and 100 MB off every process
 that opens an atlas. The facts are read only while BrainGlobe's configuration
@@ -196,13 +188,11 @@ new folder; old folders can be deleted at any time.
 
 ## Verification and diagnostics
 
-The tests cover the layer contracts (`tests/repo/test_import_layers.py`), the
-import graph, the state records, the rules on comments and Markdown files and
+The tests cover the import graph, the state records, the rules on comments and Markdown files and
 one registration from start to export on a
 slab of the Allen atlas kept in the repository (`tests/verbs/test_every_tool.py`); it pins no pixel
 and no wording. Picture changes are reviewed by looking at them. Image correctness
 requires inspecting raw output and fitted anatomy, not only metrics.
 
-[Agent traces](builtin.md#logs-and-credentials) record calls and results.
-`LANGSLICE_ADK_CAPTURE_REQUESTS_DIR` additionally writes redacted ADK request
-captures. Credentials belong to user settings, not job or ABBA project files.
+`logs/events.jsonl` records every call and its result
+([file formats](../reference/file_formats.md)).

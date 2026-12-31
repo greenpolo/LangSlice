@@ -10,15 +10,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import tifffile
 from PIL import Image
 
-import langslice
 from langslice.core.maps.section_maps import placement_problem, section_frame
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.sections.images import image_plane
 from langslice.core.space import atlas_space_context
 from langslice.core.stack.record_store import applied
@@ -350,15 +349,7 @@ def natural_key(name: str) -> tuple[str | int, ...]:
 
 
 DMC_FOLDER = "dmc_brainmap"
-EXPORT_RECORD = "langslice_export.json"
 IMAGE_SUFFIX = "_downsampled.tif"
-LINEAR_ONLY_NOTE = (
-    "DMC-BrainMap holds a linear registration only. Each section is "
-    "written with its linear placement (position, cutting angles, in-plane "
-    "affine); a deformation (a warp) applied in LangSlice is left out, so "
-    "the atlas regions DMC-BrainMap assigns on the sections listed under "
-    "warps_left_out differ from LangSlice's own maps."
-)
 
 
 @dataclass(frozen=True)
@@ -389,7 +380,7 @@ def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
             state.plane,
         )
     except ValueError as error:
-        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(error)) from error
+        raise RefusedError(str(error)) from error
 
 
 def _row(
@@ -500,12 +491,11 @@ class DmcBrainmap:
     def write(self, placed: Placed, out: Path) -> Written:
         """Write the animal folder under *out*.
 
-        ``BAD_ARGUMENT`` for a channel DMC-BrainMap does not offer, or an atlas whose axes it
+        Refused for a channel DMC-BrainMap does not offer, or an atlas whose axes it
         cannot read.
         """
         if self.channel not in DMC_CHANNELS:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"channel {self.channel!r} is not a DMC-BrainMap channel; "
                 f"use one of {', '.join(DMC_CHANNELS)}",
             )
@@ -526,7 +516,6 @@ class DmcBrainmap:
             folder / "params.json",
             *(channel_folder / name for name in names),
             channel_folder / "registration.json",
-            folder / EXPORT_RECORD,
         ]
         registered = [row.section for row in rows if row.placement is not None]
         skipped = [{"id": row.section, "reason": row.reason} for row in rows if row.reason]
@@ -535,51 +524,19 @@ class DmcBrainmap:
             "channel": self.channel,
             "section_image": self.section_image,
         }
-        if placed.persist:
-            channel_folder.mkdir(parents=True, exist_ok=True)
-            _remove_stale_images(channel_folder, set(names))
-            for row in rows:
-                if row.image is not None:
-                    tifffile.imwrite(channel_folder / row.filename, row.image)
-            _write_registration(channel_folder / "registration.json", rows, names)
-            _write_params(folder / "params.json", frame, folder.name, self.channel)
-            _write_record(folder / EXPORT_RECORD, placed, facts, rows)
+        channel_folder.mkdir(parents=True, exist_ok=True)
+        _remove_stale_images(channel_folder, set(names))
+        for row in rows:
+            if row.image is not None:
+                tifffile.imwrite(channel_folder / row.filename, row.image)
+        _write_registration(channel_folder / "registration.json", rows, names)
+        _write_params(folder / "params.json", frame, folder.name, self.channel)
         return Written(
             path=str(folder),
             message=f"{len(registered)} sections",
             files=[(str(path), "dmc_brainmap") for path in files],
             sections=registered,
             skipped=skipped,
-            written=placed.persist,
             seconds=time.perf_counter() - started,
             facts=facts,
         )
-
-
-def _write_record(path: Path, placed: Placed, facts: dict[str, Any], rows: list[_Row]) -> None:
-    """Write ``langslice_export.json``: what the export holds and left out."""
-    sections = [
-        {
-            "section": row.section,
-            "file": row.filename,
-            "registered": row.placement is not None,
-        }
-        for row in rows
-        if row.image is not None
-    ]
-    document = {
-        "written_by": f"LangSlice {langslice.__version__}",
-        "job_folder": str(placed.job.layout.folder),
-        "linear_only": True,
-        "note": LINEAR_ONLY_NOTE,
-        "warps_left_out": facts["warps_left_out"],
-        "channel": facts["channel"],
-        "section_image": facts["section_image"],
-        "sections": sections,
-        "not_registered": [
-            {"section": row.section, "reason": row.reason or ""}
-            for row in rows
-            if row.reason is not None
-        ],
-    }
-    write_json_atomic(str(path), document)

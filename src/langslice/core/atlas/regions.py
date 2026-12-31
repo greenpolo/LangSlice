@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,7 +12,7 @@ from langslice.core.atlas.ontology import NO_COLOUR, Ontology, ontology_of
 from langslice.core.atlas.planes import HEMISPHERES, LEFT, AtlasPlanes
 from langslice.core.atlas.search import suggest_structures
 from langslice.core.atlas.tree import structure_table, with_descendants
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.space import atlas_space_context
 
 SHOWN_LEFT_RIGHT: tuple[str, str] = ("shown_left", "shown_right")
@@ -68,19 +68,18 @@ def plane_sides(
     *native_to_display* is the placement's linear part (2x2, or the 3x3/2x3
     matrix; only the first two columns of the first two rows are read) mapping
     native plane pixels to the displayed section frame; *shown* asks for the
-    picture's halves too, which need it. ``PRECONDITION`` for a sagittal plane,
+    picture's halves too, which need it. Refused for a sagittal plane,
     a plane too small to have sides, and, for the picture's halves, a
     degenerate placement, a plane that does not cross the midline and a midline
     at 45 degrees.
     """
     if planes.plane == UNSIDED_PLANE:
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             "A sagittal section lies within one hemisphere, so a "
             "region cannot be limited to one side.",
         )
     if min(planes.grid_shape) < 2:
-        raise RefusedError(RefusalCode.PRECONDITION, "The atlas plane is too small to have sides.")
+        raise RefusedError("The atlas plane is too small to have sides.")
     left = planes.left_hemisphere()
     if not shown:
         return PlaneSides(left=left)
@@ -91,15 +90,12 @@ def plane_sides(
     high = left if planes.left_is_high_index else ~left
     linear = np.asarray(native_to_display, dtype=np.float64)[:2, :2]
     if not np.isfinite(linear).all() or abs(np.linalg.det(linear)) < 1e-12:
-        raise RefusedError(
-            RefusalCode.PRECONDITION, "The placement is degenerate, so it has no sides."
-        )
+        raise RefusedError("The placement is degenerate, so it has no sides.")
     drawn = np.linalg.inv(linear).T @ gradient
     if not np.isfinite(drawn).all() or np.hypot(*drawn) < 1e-9:
-        raise RefusedError(RefusalCode.PRECONDITION, "The atlas plane does not cross the midline.")
+        raise RefusedError("The atlas plane does not cross the midline.")
     if abs(abs(drawn[0]) - abs(drawn[1])) <= DIAGONAL_TOLERANCE * max(abs(drawn[0]), abs(drawn[1])):
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             "This placement turns the midline to 45 degrees, so the picture has "
             f"neither a left and right nor a top and bottom half: name a hemisphere "
             f"({HEMISPHERES[0]} or {HEMISPHERES[1]}).",
@@ -127,7 +123,7 @@ def restrict(mask: np.ndarray, side: str | None, sides: PlaneSides | None) -> np
     """*mask* limited to one side (unchanged for no side).
 
     *sides* is the plane's (:func:`sides_for`); a half the picture does not
-    have is refused (``PRECONDITION``) with the pair it has.
+    have is refused with the pair it has.
     """
     if side is None:
         return mask
@@ -141,7 +137,6 @@ def restrict(mask: np.ndarray, side: str | None, sides: PlaneSides | None) -> np
     if side not in names:
         runs = "vertically" if names == SHOWN_LEFT_RIGHT else "horizontally"
         raise RefusedError(
-            RefusalCode.PRECONDITION,
             f"On this picture the midline runs {runs}, so its "
             f"halves are {names[0]!r} and {names[1]!r}, not {side!r}: name "
             f'one of those (e.g. "<acronym>:{names[0]}"), or a hemisphere '
@@ -204,7 +199,7 @@ class RegionSet:
         a side) resolved against *atlas*.
 
         ``ValueError`` for an unknown side, and :class:`RefusedError`
-        ``NOT_FOUND`` for unknown structures, listing the closest in this
+        refused for unknown structures, listing the closest in this
         atlas.
         """
         table = structure_table(atlas)
@@ -239,7 +234,6 @@ class RegionSet:
             if hints:
                 message += ". Closest structures: " + "; ".join(hints)
             raise RefusedError(
-                RefusalCode.NOT_FOUND,
                 message,
                 unknown=unknown,
                 suggestions=suggestions,
@@ -304,20 +298,6 @@ class RegionSet:
         """The id each entry names, its descendants left out."""
         return frozenset(region.root for region in self.entries)
 
-    def merged(self, name: str = "") -> RegionSet:
-        """The entries as one region, the union of their ids; ``ValueError``
-        unless they share one side. *name* defaults to the entries joined by
-        ``+``.
-        """
-        sides = set(self.sides)
-        if len(sides) != 1:
-            raise ValueError("merging needs at least one region, all on the same side")
-        side = next(iter(sides), None)
-        ids = self.ids
-        called = name or "+".join(region.name for region in self.entries)
-        entry = called if side is None else f"{called}{SEPARATOR}{side}"
-        return RegionSet(self.atlas, (Region(entry, called, side, self.entries[0].root, ids),))
-
     def membership(self, ids: np.ndarray) -> np.ndarray:
         """``(len(ids), R)`` bool: which of *ids* each entry holds, its side
         left aside."""
@@ -367,7 +347,7 @@ class RegionSet:
 
     @property
     def ontology(self) -> Ontology:
-        """The atlas's hierarchy these regions are walked in."""
+        """The atlas's region hierarchy."""
         return ontology_of(self.atlas)
 
     @property
@@ -396,79 +376,11 @@ class RegionSet:
             made.append(Region(entry, acronym, side, root, ontology.with_descendants([root])))
         return RegionSet(self.atlas, tuple(made))
 
-    def _walk(self, step: Callable[[int], Iterable[int]]) -> RegionSet:
-        return self.of_ids(
-            (sid, region.side) for region in self.entries for sid in step(region.root)
-        )
-
-    def children(self) -> RegionSet:
-        """The regions directly below each member, each keeping its member's side."""
-        return self._walk(self.ontology.children)
-
-    def descendants(self) -> RegionSet:
-        """Every region below each member, nearest first."""
-        return self._walk(self.ontology.descendants)
-
-    def parents(self) -> RegionSet:
-        """Each member's parent (the root has none)."""
-        return self._walk(lambda sid: self.ontology.ancestors(sid)[:1])
-
-    def ancestors(self) -> RegionSet:
-        """The regions above each member, nearest first."""
-        return self._walk(self.ontology.ancestors)
-
-    def siblings(self) -> RegionSet:
-        """The other children of each member's parent."""
-        ontology = self.ontology
-        return self._walk(
-            lambda sid: [
-                other for other in ontology.children(ontology.parent.get(sid, 0)) if other != sid
-            ]
-        )
-
-    def leaves(self) -> RegionSet:
-        """The regions with no children within each member (a leaf member is itself)."""
-        return self._walk(self.ontology.leaves)
-
-    def at_depth(self, depth: int) -> RegionSet:
-        """Each member's regions at *depth*: within it when it lies above,
-        its ancestor there when it lies below."""
-        return self._walk(lambda sid: self.ontology.at_depth(sid, depth))
-
-    def cover(self) -> RegionSet:
-        """The minimum tree cover, one side at a time: while every child of a
-        region is a member with the same side, that region takes their place."""
-        sides = list(dict.fromkeys(region.side for region in self.entries))
-        return self.of_ids(
-            (sid, side)
-            for side in sides
-            for sid in self.ontology.cover(r.root for r in self.entries if r.side == side)
-        )
-
-    def referenced(self) -> RegionSet:
-        """The members the annotation volume holds voxels of, at this atlas's
-        resolution (themselves or below them)."""
-        held = self.ontology.referenced
-        return self.of_ids((r.root, r.side) for r in self.entries if r.root in held)
-
-    def present_in(self, labels: np.ndarray) -> RegionSet:
-        """The members with a pixel in the label map *labels*, themselves or below."""
-        present = np.unique(np.asarray(labels))
-        return self.of_ids((r.root, r.side) for r in self.entries if np.isin(r.ids, present).any())
-
-    def partition(self, partition: str) -> RegionSet:
-        """The regions of a partition the atlas publishes (``"major_divisions"``
-        or ``"summary_structures"``) that lie within the members; ``NOT_FOUND``
-        names the atlases that publish one when this atlas does not."""
-        listed = self.ontology.partition(partition)
-        inside = self.ids
-        return self.of_ids((sid, None) for sid in listed if np.isin(sid, inside))
-
     def member_of(self, labels: np.ndarray) -> np.ndarray:
         """*labels* (label ids, any shape) as the number of the member that holds
         each (1 for the first entry, 0 where none does), the most specific one
-        (fewest ids) when several do. A merged member holds every id of its
-        parts. Sides are not applied: mask a side afterwards.
+        (fewest ids) when several do. Sides are not applied: mask a side
+        afterwards.
         """
         held = np.asarray(labels)
         found, back = np.unique(held, return_inverse=True)
@@ -480,34 +392,6 @@ class RegionSet:
             out[inside] = k + 1
             taken |= inside
         return out[back].reshape(held.shape)
-
-    def partition_of(self, labels: np.ndarray) -> np.ndarray:
-        """*labels* (label ids, any shape) with each id replaced by the ``root``
-        of the member that holds it (:meth:`member_of`); 0 where none does.
-        Sides are not applied.
-        """
-        roots = np.array([0, *(region.root for region in self.entries)], dtype=np.int64)
-        return roots[self.member_of(labels)]
-
-    def _key(self, region: Region) -> tuple[str | None, tuple[int, ...]]:
-        return region.side, tuple(region.ids.tolist())
-
-    def _joined(self, regions: Iterable[Region]) -> RegionSet:
-        kept: dict[tuple[str | None, tuple[int, ...]], Region] = {}
-        for region in regions:
-            kept.setdefault(self._key(region), region)
-        return RegionSet(self.atlas, tuple(kept.values()))
-
-    def __or__(self, other: RegionSet) -> RegionSet:
-        return self._joined([*self.entries, *other.entries])
-
-    def __and__(self, other: RegionSet) -> RegionSet:
-        theirs = {self._key(region) for region in other.entries}
-        return self._joined(region for region in self.entries if self._key(region) in theirs)
-
-    def __sub__(self, other: RegionSet) -> RegionSet:
-        theirs = {self._key(region) for region in other.entries}
-        return self._joined(region for region in self.entries if self._key(region) not in theirs)
 
     def __contains__(self, item: object) -> bool:
         if isinstance(item, (int, np.integer)):

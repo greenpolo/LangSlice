@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from langslice.cli.job.parsers import Refusal
+from langslice.cli.job.envelope import Refusal
 from langslice.runtime import machine
 from langslice.runtime.machine import machine_words
 
@@ -17,14 +17,12 @@ PAST_RUN_LESSONS = (
     "In our experience the ends and the hardest-to-read sections are where a line goes wrong",
     "a 3-degree tilt changed a search's score an eighth as much as on two-photon",
     "places only sections imaged like that image",
-    "compare its pictures with the start's before you write it",
     "comparing with neighbours is more reliable than a search over every orientation",
     "an affine shrinks the atlas onto what is left",
     "Generally a coarse mark (a whole region on one side) does as well as the lost subregions",
     "small losses (a frayed edge, a nick) move no fit",
     "marking a region that is mostly there makes the fit worse",
     "often where whole-section warps, B-splines included, cannot",
-    "half an hour or more",
     "Zoom in on those structures and align them",
     "Rohlfing 2012",
     "Registration matches images, so the atlas a fit compares should look like the section",
@@ -75,7 +73,8 @@ def test_launch_gives_the_one_agent_its_prompt() -> None:
         assert machine_words() in prompt
         assert "Your MCP tools are start_job, show_stack, look, zoom" in prompt
         assert "`job.TOOL(...)`" in prompt
-        assert f"{Path(job.folder) / 'LIBRARY.md'}` documents every class and function" in prompt
+        assert "`help(langslice)` says where to find every class and function" in prompt
+        assert f"{Path(job.folder) / 'AGENTS.md'}` ends with worked examples" in prompt
         assert "help(name)" in prompt and "background mode" in prompt
         assert "langslice.gpu_turn" in prompt and "Read depths by eye" in prompt
         for lesson in PAST_RUN_LESSONS:

@@ -2,7 +2,7 @@
 
 Every job keeps everything in one job folder: `langslice/` beside the
 section images. The job stores its settings in `job.json` and its working
-state in `state.json`. `registration.json`, the maps, the exports and the
+state in `stack.json` and one `section.json` per section. `registration.json`, the maps, the exports and the
 pictures are derived from the state and never read back, so editing one does
 not change the registration: change the job through its tools. A
 registration made elsewhere can be imported when the job is created
@@ -17,42 +17,44 @@ The files most readers use are the exports (`exports/quicknii.json`,
 ```text
 <images>/langslice/
   job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`
-  job.lock              the write lock, held while a writer saves
-  state.json            the checkpoint: the truth
+  stack.json            the truth for the whole stack: its image folder, atlas, plane,
+                        interval and thickness, the settings as run (`spec`), interval breaks,
+                        notes, `submitted`, `debrief`, and the section ids in discovered order
+                        (`sections`)
   registration.json     its public rendering, written at submit and by export_maps
-  sections/<name>/      per section (<name>: the filename's stem): its maps
+  sections/<name>/      per section (<name>: the filename's stem): section.json (the
+                        truth for the section: its order, flip and quarter turn, position,
+                        cutting angles, affine, deformation, damage, landmarks, layers and
+                        section images), its maps
                         (written by export_maps), landmarks.json (readable
                         corresponding pairs, written with registration.json),
                         deformation records (deformable/),
-                        its made section images (images/<name>.png), its pictures
+                        its section images (images/<name>.png), its pictures
                         (views/)
   views/                pictures of several sections
   views.jsonl           the picture index: number, tool, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
+  exports/              quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request), fiji/ (an ImageJ ROI set per section, on request), napari/ (an OME-Zarr image with its label image per section, on request), viewer/ (the run viewer's zip and page, on request)
   converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
-  layers/               the layers a script left through job.context (layers.json and the files)
+  layers/               the layers a script left with job.add_layer (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
-                        door, every agent CLI command, the built-in agent's session and model
-                        turns, a script_write line per write a script's job.context landed,
+                        door, every agent CLI command, a script_write line per write a script landed,
                         a script's script_start and script_end),
                         replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
-                        engine.log (what the registration engines printed while they fit),
                         library.patch (written at submit for an agent with its own copy of the
                         library, the one LANGSLICE_LIBRARY or library_copy.json names: the unified
                         diff of its core, job, engines and verbs against the release),
                         library_copy.json (the copy of the agent last launched on the brain),
                         env.lock, held while env/ is made
-  cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
+  cache/renders/        the sections' 512 px renders (the size every picture and fit starts from), named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
   trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
   env/                  the job's own Python environment (`langslice job FOLDER env`), removed when the harness session that submitted the job ends
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds;
                         scratch/review/ the fresh-eyes review's snapshots and blind pairs
   AGENTS.md, CLAUDE.md  the reference card for coding agents (CLAUDE.md imports AGENTS.md)
-  LIBRARY.md            the names a script uses, one line each (written by init and launch)
-  ENGINES.md            what each engine is for, what its paper and LangSlice's tests found (written with LIBRARY.md)
+  ENGINES.md            what each engine is for, what its paper and LangSlice's tests found (written by launch)
 ```
 
 The job folder is `<images>/langslice/` unless [`--job-dir`](settings.md#folders) says otherwise (a
@@ -65,12 +67,21 @@ Windows.
 
 ### Old job folders
 
-LangSlice opens `state.json` at format 10 and `job.json` at format 7, the
-formats of 0.3.0. A job folder of an older format was made by a LangSlice
-older than 0.3.0 and is refused with a message that says to start a new job
-in another folder; one of a newer format says to update LangSlice. A key
-`state.json` does not declare, or a setting no LangSlice wrote, is refused,
+LangSlice writes `stack.json` and `section.json` at format 11 and reads
+`job.json` at format 7. A folder made by 0.3 holds its whole state in one
+`state.json` at format 10 instead: it is read as it stands, the job's first
+save writes `stack.json` and the section files beside it, and `state.json` is
+never deleted (once `stack.json` exists it is not read again). A setting in
+`job.json` that this LangSlice no longer has is left out. A job folder of an
+older format was made by a LangSlice older than 0.3.0 and is refused with a
+message that says to start a new job in another folder; one of a newer format
+says to update LangSlice. A key a state file does not declare is refused,
 naming it.
+
+Each state file is replaced whole (a temporary file and a rename), and a save
+writes only the files whose content changed: two processes that write
+different sections keep each other's writes, and of two that save the same
+section the later save stands.
 
 ## Projects (`langslice-project.json`)
 
@@ -270,8 +281,8 @@ before steps named their method has none and is read as one of these),
 `start` (`linear` or `current`), settings (`fit_section`, `fit_atlas`, `mask`,
 `smoothness_um`, and for a stain fit `metric`, `edges` and `detail`; a step
 saved before these were recorded lacks them) and regions; a landmark
-application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.context`
-([your own method](../developers/library.md#your-own-method)), `{"method": "script", "start": "linear" |
+application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.write`
+(`help(langslice)`), `{"method": "script", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
 the section held, whose steps come first and whose record is its record's
 `parent`; `settings`: the call's), whose record has the
@@ -281,12 +292,11 @@ script gave them (`engine.native_parameters`, `engine.version`), the
 `provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
 `argv0`: the path of the running script); a deformation from
 `section.registration_from` (`langslice.register`) gives the method's name,
-version and runtime with the call's settings under `meta` and the step's
-`settings` (`fixed`, `moving`, `channels`, `preprocess`, `metric`, `weights`,
-`masks`, `position_mm`, `angles`), and the method's own numbers. A transform a script wrote has the `kind` `script`
-(and its `note`; from `section.registration_from`, under `fit` in `state.json`,
+version and runtime under `meta` and as the step's `settings`, and the method's own
+numbers. A transform a script wrote has the `kind` `script`
+(and its `note`; from `section.registration_from`, under `fit` in its `section.json`,
 the method's name, version, runtime and plain parameters (numbers, words and flat
-lists; not Elastix's parameter maps) and the call's settings).
+lists; not Elastix's parameter maps)).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 
@@ -295,7 +305,7 @@ A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 Written only by the `export_maps` verb (CLI and library), for every section
 with a position; never on a write or at `submit` (they are large). The
 library's `job.section_maps(section)` returns the same arrays in memory
-without writing them ([library](../developers/library.md#reading-results)). The grid
+without writing them (`help(langslice)`). The grid
 is the section's working copy (a whole-slide TIFF's smallest pyramid level of at least 1536 px, otherwise the
 file downsampled to at most 3072 px), or with `full_resolution` the file's
 own pixels. A grid pixel `[row, col]` maps to the file by pixel centres
@@ -311,7 +321,7 @@ The maps cover every pixel that maps into the atlas volume.
 | `labels_fiji.tif` | uint16, ImageJ, `(rows, cols)`: a dense index of the section's regions (1..n in the order of their atlas ids, 0 none), with an ImageJ lookup table giving each index its atlas colour (display range 0-255; a section with more than 255 regions shows the rest without their colour). Opens in Fiji as is. |
 | `labels.csv` | `index,id,acronym,name,r,g,b`: the dense index -> atlas id, acronym, name and RGB colour (the atlas structure tree's). |
 | `residual.tif` | only with an applied deformation. float32, ImageJ, axes CYX, `(2, rows, cols)`: `(d_row, d_col)` in grid pixels, defined on the whole grid, such that `atlas_um = pixel_to_atlas_um @ [row + d_row, col + d_col, 1]` (`maps.json`'s matrix). Its source is the deformation record named in `registration.json`. |
-| `cells_ccf.csv` | only for a job with cell maps (`inputs.cells`). One row per cell of every channel: `channel`, `marker`, `cell` (its 0-based row in its table, or its label in its mask), `x_px`, `y_px` (to 0.001 px; the image file's pixels, column and row, centres at integers), `axis0_um`..`axis2_um` (atlas micrometres, empty outside the atlas volume), `region_id` (0 outside), `acronym`, `fitted_on` (`true` when a fit of the section's current registration, its transform or a step of its deformation, read an image made from that channel, directly or through an image blended from one). Cells are placed exactly as the maps place a pixel. `export_maps`'s reply lists the sections and channels with `fitted_on` under `circular`. |
+| `cells_ccf.csv` | only for a job with cell maps (`inputs.cells`). One row per cell of every channel: `channel`, `marker`, `cell` (its 0-based row in its table, or its label in its mask), `x_px`, `y_px` (to 0.001 px; the image file's pixels, column and row, centres at integers), `axis0_um`..`axis2_um` (atlas micrometres, empty outside the atlas volume), `region_id` (0 outside), `acronym`. Cells are placed exactly as the maps place a pixel. |
 | `maps.json` | `format_version` 1, `section`, `grid_size` (`[width, height]`), `full_resolution`, `um_per_px`, `pixel_to_atlas_um` (the grid's), `parameters_digest` (what they were written from; `registration.json` compares it), `deformation_record`, `files`. |
 
 Float maps are deflate-compressed without TIFF's floating-point predictor,
@@ -428,23 +438,17 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
+| `script_write` | a script's write landed (`job.write`, `job.add_layer`) | `property`, `sections`, `notes`, `argv0`, `call` |
 | `script_start` | a script file opened the job through `langslice.open_job` or `create_job` (once per process and job folder) | `script` (its absolute path), `pid`, `source` (the file's text, its first 32,000 characters), `cut` (whether it was longer) |
 | `script_end` | that script's process exits | `pid`, `failed` (whether an uncaught exception ended it) |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `views`, `failed`, `status` |
-| `call` | an agent CLI command, a script run with `langslice job FOLDER python`, or a script the built-in agent runs, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
-| `session` | the built-in agent's session starts | `door`, `agent`, `model` |
-| `model` | one of its model turns | `door`, `turn`, `text`, `thought`, `function_calls`, `usage` |
-| `spend` | its spend estimate passed another step | `door`, `turn`, `text`, `usd`, `threshold` |
-| `error` | the model answered with an error; the session stops | `door`, `message` |
-| `summary` | its session ends | `door`, `tool_calls`, `turns`, `submitted`, `tokens`, `spend` |
-| `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.job.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
+| `call` | an agent CLI command or a script run with `langslice job FOLDER python`, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
+| `work_start` | an engine call starts, from a script or a tool (`langslice.job.activity`) | `call`, `engine`, `work` (`fit`), `sections` (this brain's), `total` (candidates), `argv0` |
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
 
-The tool lines are written for every door (the MCP door's own `start_job` and `show_stack`, and a call it refuses before a tool runs, too): `door` is `agent` (the built-in
-agent and `langslice linear run`), `mcp`, `cli` (the agent
+The tool lines are written for every door (the MCP door's own `start_job` and `show_stack`, and a call it refuses before a tool runs, too): `door` is `mcp`, `cli` (the agent
 CLI) or `library` (a script). `execution_id` pairs a call's two lines.
 `target_ids` are the sections the call names (every section for `status`,
 `submit` and a stack-wide call), as filenames. `args` are the
@@ -456,7 +460,7 @@ the job folder (written in the background: a file can appear shortly after the
 line). `failed` is true when the reply's status is `error` or `refused`, or the
 tool raised; `status` is the reply's status word (`ok` when it has none,
 `error` when the tool raised). The reply itself and picture bytes are never
-written. A dry run (`--dry-run`) writes no line.
+written.
 
 The work lines tell the LangSlice window what a script runs. A call over
 sections of several brains writes its `work_start` and `work_end` into each
@@ -487,7 +491,7 @@ Not part of the state: no tool writes one.
 
 ## Recent jobs (`~/.langslice/recent_jobs.jsonl`)
 
-Outside the job folder: every `Job.open` (a run, `langslice job FOLDER init`,
+Outside the job folder: every `Job.open` (a run, `langslice project`,
 `create_job`, an MCP `start_job` that makes or resumes a job) appends one line
 with `folder` (the job folder), `image_folder`, `atlas` and `at` (UTC, ISO
 8601), so the GUI can list the jobs opened on this computer. Past 256 KB the
@@ -521,31 +525,6 @@ FOLDER show` (`result.window`), so the person and their agent see one picture
 | `brain`, `section` | the brain open and the section the person picked |
 | `shown` | the sections on screen |
 | `says` | all of it as one sentence |
-
-## Settings (`~/.langslice/settings.json`)
-
-Outside the job folder: the built-in agent's model choice
-([built-in agent](../developers/builtin.md)), written by hand. No key is in it.
-
-```json
-{
- "version": 1,
- "connection": "openai-api",
- "agent": {
-  "openai-api": {"model": "gpt-6.1-sol", "reasoning": null},
-  "anthropic-api": {"model": "anthropic-api/claude-opus-5-5", "reasoning": "high"}
- }
-}
-```
-
-`connection` is one of `openai-api`, `anthropic-api`,
-`gemini-api`, or null. `agent` keeps a model per connection, spelled as
-`langslice linear run --model` takes it, and a `reasoning` effort (`low`,
-`medium`, `high`, `xhigh`, `max`, or null for the provider's own).
-`langslice linear run` started without `--model` runs on the chosen
-connection's saved model, with its saved effort unless `--reasoning` is
-given. A value LangSlice does not know reads as
-unset. `LANGSLICE_SETTINGS` names another file, or `off` for none.
 
 ## Exports (`exports/`)
 
@@ -620,7 +599,7 @@ the image file's pixels.
   sheared gets a few markers (a grid of 2 steps along the long edge),
   which carry the shear exactly; one with neither gets none.
 
-### `<image folder>.abba` and `abba_export.json`
+### `<image folder>.abba`
 
 Written only on request, by the window's **Export ‣ ABBA project** or the library's `job.export("abba", landmarks=, warps=)` (`job/exports/abba.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
@@ -645,14 +624,14 @@ spline through at most `landmarks` pairs (16 to 1089, 1089 by default) placed wh
 stores BigWarp's: `srcPts` the atlas side (where the deformation takes each
 point), `tgtPts` the section side (the point as the affine step placed it).
 
-`abba_export.json` beside it: `project`, `rotation_x_rad`, `rotation_y_rad`,
-`sections`, `warped`, `landmarks`, `skipped` (each section left out and why: no
-placement, a file Bio-Formats cannot be told about, a warp whose spline
-folds everywhere), `warp_error_um` (per warped section, the spline's
-distance from the deformation over the atlas overlap: `median`, `p99`,
-`max`) and `note`. A stack whose sections' cutting angles differ, an atlas
+The export's result names the sections written, and under `skipped` each
+section left out and why (no placement, a file Bio-Formats cannot be told
+about, a warp whose spline folds everywhere); its `facts` hold `warped`,
+`landmarks` and `warp_error_um` (per warped section, the spline's distance
+from the deformation over the atlas overlap: `median`, `p99`, `max`). A
+stack whose sections' cutting angles differ, an atlas
 other than the Allen mouse CCFv3 (10, 25, 50 or 100 um) or a plane other
-than coronal is refused (`BAD_ARGUMENT`).
+than coronal is refused.
 
 ### `dmc_brainmap/<animal>/`
 
@@ -881,37 +860,26 @@ points themselves, rounded to 0.1 pixel, with no `unit`; the page reads
 both.) The labels are LangSlice's maps of the section
 (its frame and its warp, as `export_maps` places them) on a grid of the
 image file of a third of an atlas voxel a pixel (never finer than the
-file's pixels, at most 4096 on the long edge). Each region's pixels are
-contoured with marching squares at 0.5 on the mask padded by one empty
-pixel, so two neighbouring regions run through the same points; only
+file's pixels, at most 4096 on the long edge). Each region's line runs
+through the midpoints between its inside and outside grid pixels (its
+pixels four-connected), followed by OpenCV's `findContours` on the mask at
+doubled resolution, so two neighbouring regions run through the same points; only
 exactly collinear points are dropped, and rings of fewer than three points
 or under two grid pixels of area are left out. A grid pixel centre `(c, r)`
 lies at file coordinate `((c + 0.5) * file_w / grid_w, (r + 0.5) * file_h /
 grid_h)`, then turned and flipped into the display.
 
-### `spend.json`
-
-Written by `langslice linear run` after every model
-call, so it holds the account so far while the run goes, and once more when
-the session ends (also when it fails), for the person or agent monitoring the
-run: `provider` and `model`; `tokens`
-(`input_uncached`, `input_cached`, `output`, `reasoning`, the model's reported
-counts summed over the run); `usd_estimate` (list prices times tokens,
-null for a model without a known price); `note`.
-
 ## Importing a registration
 
-Use `langslice job FOLDER init --registration FILE`, `langslice linear run
-FOLDER --registration FILE`, or `langslice.create_job(FOLDER,
-registration=FILE)`. The file's linear placement becomes supplied positions,
+Use `langslice project FOLDER set --brain NAME registration=FILE` or
+`langslice.create_job(FOLDER, registration=FILE)`. The file's linear placement becomes supplied positions,
 cutting angles, orientation and affine transforms. Tasks default to
 `nonlinear`; explicitly enable linear tasks to revise that placement.
 
 | Format | What is read |
 |---|---|
-| QuickNII / VisuAlign JSON or XML | Target atlas and each section's anchoring, dimensions and filename |
-| DeepSlice CSV, JSON or XML | Section anchorings and dimensions; CSV assumes the mouse target (also for jobs on `ccfv3augmented_mouse_25um`, read on the Allen grid) |
-| LangSlice `registration.json` | Each section's `pixel_to_atlas_um` and source image size |
+| QuickNII / VisuAlign JSON | Target atlas and each section's anchoring, dimensions and filename |
+| DeepSlice JSON | Section anchorings and dimensions |
 
 Matching tries the basename first, then the stem ignoring case, then the
 stem without a final `_sNNN` (the image copies a LangSlice export names),
@@ -937,8 +905,11 @@ as a new job's deformation. VisuAlign markers produce a warning.
 
 ## Landmarks
 
-`state.json` stores each section's authoritative `landmarks` object:
-`next_id` and a list of `pairs`. Every pair has a stable `id`,
+Each section's `section.json` stores its authoritative `landmarks` object:
+`next_id` and a list of `pairs`, written whole by each `set_landmarks` write:
+the pairs take the ids `L1`, `L2`, ... in list order and `next_id` is one past
+the last (a job saved by an earlier version may hold other ids; they are read
+as they are). Every pair has an `id`,
 `section_fraction_xy` (edge fractions of the original, unrotated, unflipped
 image) and `atlas_native_xy` (pixel centres in that section's native atlas
 plane). `plane` records atlas, plane, position and cutting angles; `stale`
@@ -947,12 +918,12 @@ and `atlas` include `canonical_xy`, input `picture` number, input `pixel_xy`,
 its `registration_context` and the exact saved `geometry` used to resolve it.
 Appearance does not enter the correspondence's staleness test.
 
-`sections/<stem>/landmarks.json` is a readable derived copy, regenerated on
-every checkpoint. It has `format_version: 1`,
+`sections/<stem>/landmarks.json` is a readable derived copy, written with
+`registration.json`. It has `format_version: 1`,
 `section`, `next_id`, and `pairs`. Editing this file does not change the job.
 A landmark application records its revision in the section's deformation
 reference, with `landmark_pairs` (each applied pair id with a digest of its two
-endpoints, what `applied` / `pending` is read from) and `landmark_folds`
+endpoints) and `landmark_folds`
 (`area_fraction` and the pair ids of each folded triangle, empty when none); the saved `DeformableRecord` includes its source/target vertices
 and mesh connectivity in `engine.native_parameters`, and its full pair set
 in `provenance`; the mesh vertices of `native_parameters` are the four fixed
@@ -988,14 +959,14 @@ pictures use `transport_snapshot` and subsequent zooms crop that snapshot.
 
 ## Layers
 
-A script leaves layers on sections through `job.context`
-([layers](../developers/library.md#layers)). The files go under `layers/`;
+A script leaves layers on sections with `job.add_layer`
+(`help(langslice)`). The files go under `layers/`;
 nothing else of the job is written by it.
 `layers/layers.json` is the manifest of every layer ever made:
 `tool` (`script`), `next` (the number of the next layer file) and `layers`, each with `id`
 (`script/<number>`), `section`, `name`, `kind`, `frame`, `file` (relative to the
 job folder), `tool`, `call` (the call that made it) and `created`. The layers a
-section shows now are its `layers` in `state.json` (the same fields, without
+section shows now are its `layers` in its `section.json` (the same fields, without
 `section`; the key is absent while a section has none).
 
 The files are `layers/<stem>_<NNNN>_<name>.<ext>` (NNNN the layer number, four digits):
@@ -1018,28 +989,25 @@ copies the layers the sections show to `exports/layers/` with a
 
 ## Section images (`sections/<stem>/images/<name>.png`)
 
-One 8-bit gray PNG per made section image a section holds (`make_image`, a
-script's `add_image`, and the opening `preprocessed`; see [`make_image`](tools.md#make_image)):
+One 8-bit gray PNG per section image a section holds (the opening
+`preprocessed`; see [section images](tools.md#section-images)):
 the working copy's size, in the image file's orientation (the quarter turn and
-flip are applied where it is drawn). Files are never deleted: a name made again
-with other pixels gets a new file
-(`<name>.2.png`, ...). `state.json` holds the entry under the section's
-`images`, absent while empty: `source` (`{"recipe": {...}}` with the recipe's
-`weights` (`"auto"` or `{image name: weight}`), `clahe_clip`, `clahe_tiles`,
-`n4`, `contrast` (`[low, high]` or null), `gamma` (or null),
-`invert`; `{"script": note}`; or `{"opening": "adaptive" | "plain"}`,
-with the host's `settings` for `host`), `file`, `digest` (8 hex digits of the
-pixels and their shape), `made` (ISO time) and, for a recipe with automatic
-weights and no `cells`, `weights_used` (the weights it resolved to, by raw
-channel). An image made from cell maps has `cells` (`{channel: weight}`) and
-`cell_kernel_um` in its recipe, `weights` `"auto"`, and no `weights_used`. A section's stored transform records the section
+flip are applied where it is drawn). Files are never deleted: a name written
+again with other pixels gets a new file
+(`<name>.2.png`, ...). The section's `section.json` holds the entry under its
+`images`, absent while empty: `source` (`{"opening": "plain"}`, `"adaptive"` in
+jobs opened before the opening image was always the file in gray), `file`,
+`digest` (8 hex digits of the pixels and their shape) and `made` (ISO time).
+An entry of another name, or with a `{"recipe": {...}}` or `{"script": note}`
+source, is kept as it is: a saved picture that names it is drawn from its file,
+and no fit or `look` reads it by name. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
 `preprocessed` alone (an engine's `section_image` and `extra_images`); a
 `langslice.register` fit with `channels` records each pair (`section_image`,
 `atlas_image`, `weight`, `metric`, `normalize`) under its `fit` (a
 deformation: its step's `settings`). The
-opening `preprocessed` file is the automatic path run on the working copy;
-like every made image, each reader reads the file, resized to its own size.
+opening `preprocessed` file is the working copy in gray;
+like every section image file, each reader reads it, resized to its own size.
 The opening images are made on threads when the job opens: as many files at once
 as the processor's cores (`LANGSLICE_CPU_CORES` sets the core count) and as fit
 in half of the memory free at that moment, counting 12 bytes for each pixel the

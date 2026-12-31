@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image, ImageDraw
 
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
@@ -48,7 +48,7 @@ class Layer:
     ``frame`` says what the coordinates are: ``section_px`` (pixels of the section's image file,
     ``[x, y]``, pixel centres at integers, ``(0, 0)`` the centre of the first pixel; a raster covers
     the whole file whatever its size; a raster computed on a ``section_image`` array is in frame
-    ``oriented``, which ``ctx.writes.add_layer`` turns back to the file's orientation) or
+    ``oriented``, which ``job.add_layer`` turns back to the file's orientation) or
     ``atlas_um`` (``[x, y, z]`` in BrainGlobe atlas micrometres, the atlas's axis order).
     """
 
@@ -133,34 +133,28 @@ class Layer:
         return layer
 
     def check(self) -> None:
-        """``RefusedError`` ``BAD_ARGUMENT`` naming what is wrong."""
+        """``RefusedError`` naming what is wrong."""
         if self.kind not in LAYER_KINDS:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"a layer's kind is one of {', '.join(LAYER_KINDS)}; got {self.kind!r}",
             )
         if self.frame not in KIND_FRAMES[self.kind]:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 f"a {self.kind} layer's frame is "
                 f"{' or '.join(KIND_FRAMES[self.kind])}; got {self.frame!r}",
             )
         if len(self.name) > MAX_LAYER_NAME:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"a layer's name is at most {MAX_LAYER_NAME} characters"
-            )
+            raise RefusedError(f"a layer's name is at most {MAX_LAYER_NAME} characters")
         width = 2 if self.frame == "section_px" else 3
         if self.kind == "points":
             if self.xy is None or self.xy.ndim != 2 or self.xy.shape[1] != width:
-                raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT, f"points in {self.frame} are an (N, {width}) array"
-                )
+                raise RefusedError(f"points in {self.frame} are an (N, {width}) array")
             if not np.isfinite(self.xy).all():
-                raise RefusedError(RefusalCode.BAD_ARGUMENT, "points must be finite")
+                raise RefusedError("points must be finite")
             if self.tags and len(self.tags) != len(self.xy):
-                raise RefusedError(RefusalCode.BAD_ARGUMENT, "points take one label each, or none")
+                raise RefusedError("points take one label each, or none")
             if self.values and len(self.values) != len(self.xy):
-                raise RefusedError(RefusalCode.BAD_ARGUMENT, "points take one value each, or none")
+                raise RefusedError("points take one value each, or none")
         elif self.kind == "lines":
             for coordinates, _closed in self.paths:
                 if (
@@ -170,22 +164,21 @@ class Layer:
                     or not np.isfinite(coordinates).all()
                 ):
                     raise RefusedError(
-                        RefusalCode.BAD_ARGUMENT,
                         f"each line in {self.frame} is a finite "
                         f"(M, {width}) array with at least two points",
                     )
             if self.tags and len(self.tags) != len(self.paths):
-                raise RefusedError(RefusalCode.BAD_ARGUMENT, "lines take one label each, or none")
+                raise RefusedError("lines take one label each, or none")
         elif self.kind in ("labels", "scalar"):
             raster = self.raster
             if raster is None or raster.ndim != 2 or raster.size == 0:
-                raise RefusedError(RefusalCode.BAD_ARGUMENT, f"a {self.kind} layer is a 2-D raster")
+                raise RefusedError(f"a {self.kind} layer is a 2-D raster")
             if self.kind == "labels" and not np.issubdtype(raster.dtype, np.integer):
-                raise RefusedError(RefusalCode.BAD_ARGUMENT, "a labels raster holds integers")
+                raise RefusedError("a labels raster holds integers")
             if self.kind == "labels" and raster.size and int(raster.min()) < 0:
-                raise RefusedError(RefusalCode.BAD_ARGUMENT, "label ids are not negative")
+                raise RefusedError("label ids are not negative")
         elif self.image is None:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "a picture layer holds an image")
+            raise RefusedError("a picture layer holds an image")
 
 
 logger = logging.getLogger(__name__)
@@ -362,7 +355,6 @@ class _Placer:
     def from_section_px(self, xy: np.ndarray) -> np.ndarray:
         if self.frame.section is None:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "this picture has no section to place a section layer on",
             )
         width, height = self.file_size()
@@ -379,7 +371,6 @@ class _Placer:
             return self.frame.from_native(rowcol[:, ::-1])
         if self.frame.section is None:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "this picture shows no plane to place an atlas layer on",
             )
         width, height = held.file_size
@@ -396,7 +387,6 @@ class _Placer:
         """For every content pixel: ``(rows, cols, inside)`` in a raster of *shape*."""
         if self.frame.section is None:
             raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
                 "this picture has no section to place a raster layer on",
             )
         x0, y0, x1, y1 = self.frame.bounds

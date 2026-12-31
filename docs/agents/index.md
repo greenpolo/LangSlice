@@ -22,7 +22,7 @@ registration verbs:
 |---|---|---|
 | Agent CLI | The main session of a coding agent with a shell (Claude Code, Antigravity, Codex): it reads or builds the project, launches the registration agents and checks the result; it runs no registration tool | `langslice project FOLDER COMMAND`, `langslice job FOLDER COMMAND` |
 | MCP | An agent in an MCP host, or a coding agent's `register` subagent | `langslice mcp` |
-| Python | A script: the `register` agent's own, or a coding agent's workflow | [Python library](../developers/library.md) |
+| Python | A script: the `register` agent's own, or a coding agent's workflow | `import langslice` (`help(langslice)`) |
 
 Rules for a main session that sets up a registration (the connectors'
 `register-brain` skill holds them in full):
@@ -30,8 +30,8 @@ Rules for a main session that sets up a registration (the connectors'
 - Never register sections yourself. Read or build the project, launch one
   registration agent per agent of the project, check the result.
 - Put what the user says about one brain in its notes (`set --brain NAME
-  --notes`) and what holds for every brain in the instructions (`set
-  --instructions`). Pass each agent's prompt (`langslice project FOLDER
+  notes=TEXT`) and what holds for every brain in the instructions (`set
+  instructions=TEXT`). Pass each agent's prompt (`langslice project FOLDER
   launch`, `result.agents`) to its registration agent unchanged.
 - Run `launch` again for every launch; it reflects the brains as they stand.
 - Check the result by looking at the saved pictures, not only the agent's

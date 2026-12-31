@@ -19,7 +19,6 @@ from langslice.core.geometry.registration import (
     on_fixed_grid,
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
-from langslice.job.masks import AtlasMask
 from tests.allen_slab import STR
 from tests.registration_calls import elastix, fireants, stain
 from tests.slab_job import POSITIONS, fit_affine, slab_job
@@ -96,11 +95,11 @@ def test_nothing_is_masked_unless_the_caller_gives_a_mask() -> None:
         engines.register(section, bare)
         assert bare.seen[0].fixed_mask is None and bare.seen[0].moving_mask is None
         whole = Shift(0.0, field=True)
-        engines.register(section, whole, preprocess=(stain(section),))
+        engines.register(section, whole, preprocess=stain(section))
         assert whole.seen[0].fixed_mask is None and whole.seen[0].moving_mask is None
         without = Shift(0.0, field=True)
-        striatum = AtlasMask.from_regions(job.atlas.regions(["STR"]))
-        engines.register(section, without, moving_mask=~striatum, preprocess=(stain(section),))
+        striatum = section.plane.mask(job.atlas.regions(["STR"]))
+        engines.register(section, without, moving_mask=~striatum, preprocess=stain(section))
         held = np.asarray(without.seen[0].moving_mask)
         assert held.sum() < held.size and held.sum() > held.size / 2
         labels = job.atlas.reslice(section.slice_plane, "annotation")
@@ -155,7 +154,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
         warped = engines.register(
             section,
             engines.ElastixBSplineRegistration(parameters={"MaximumNumberOfIterations": 20}),
-            preprocess=(stain(section, edges=False, spacing_um=40.0),),
+            preprocess=stain(section, edges=False, spacing_um=40.0),
         )
         assert len(warped) == 1 and not warped.failed, warped.failed
         assert list(working.iterdir()) == []
@@ -166,7 +165,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
         brief = engines.register(
             section,
             engines.FireantsSyNRegistration(iterations=(0, 1)),
-            preprocess=(stain(section, spacing_um=40.0),),
+            preprocess=stain(section, spacing_um=40.0),
         )
         full = fireants(section)
         assert len(brief) == 1 and not brief.failed, brief.failed
@@ -178,21 +177,22 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
 
 
 def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
-    from langslice.job.masks import SectionMask
+    from langslice.job.masks import dilate, region_mask, taper
 
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         regions = job.atlas.regions(["STR"])
-        near = SectionMask.from_regions(section, regions).dilate(100)
-        taper = near.taper(100)
-        assert np.all(taper.weights[near.inside] == 1.0)
-        assert taper.weights.min() == 0.0 and 0.0 < taper.fraction < 1.0
+        um = section.spacing_um
+        near = dilate(region_mask(section, regions), 100, um_per_px=um)
+        weights = taper(near, 100, um_per_px=um)
+        assert np.all(weights[near] == 1.0)
+        assert weights.min() == 0.0 and 0.0 < weights.mean() < 1.0
         native = section.native_xy()
         whole = engines.register(section, Shift(0.1, field=True))[0].map - native
-        faded = engines.register(section, Shift(0.1, field=True), taper=taper)[0].map - native
-        outside = taper.weights == 0.0
-        assert np.allclose(faded[near.inside], whole[near.inside], atol=1e-6)
+        faded = engines.register(section, Shift(0.1, field=True), taper=weights)[0].map - native
+        outside = weights == 0.0
+        assert np.allclose(faded[near], whole[near], atol=1e-6)
         assert np.allclose(faded[outside], 0.0, atol=1e-6)
-        refused = engines.register(section, Shift(0.1, field=False), taper=taper)
-        assert not refused and refused.failed[0].refusal.code == "BAD_ARGUMENT"
+        refused = engines.register(section, Shift(0.1, field=False), taper=weights)
+        assert not refused and "a taper weighs" in refused.failed[0].refusal.message

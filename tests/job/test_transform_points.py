@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from langslice.core.geometry.coordinate_space import CoordinateSpace
-from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.refusal import RefusedError
 from tests.allen_slab import AllenSlab
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
@@ -36,19 +36,6 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
         from_fit = np.linalg.inv(np.diag([to_px, to_px, 1.0]) @ raster.affine)
         expected = (from_fit @ np.c_[fit, np.ones(len(fit))].T).T[:, :2]
         assert np.allclose(on_raster, expected, atol=1e-9)
-        file_points = section.transform_points(fit, src="fixed", dst="file")
-        assert np.allclose(
-            section.transform_points(file_points, src="file", dst="atlas_um"),
-            section.to_atlas_um(file_points, grid="file"),
-            atol=1e-9,
-            equal_nan=True,
-        )
-        assert np.allclose(
-            section.to_atlas_um(fit, grid="fixed"),
-            section.transform_points(fit, src="fixed", dst="atlas_um"),
-            atol=1e-9,
-            equal_nan=True,
-        )
 
 
 def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
@@ -99,20 +86,17 @@ def test_a_registration_carries_the_points_at_its_own_plane() -> None:
         )
         assert not np.allclose(here_um, there_um)
         warp = section.deformation_from(registration.map, digest=frame.digest)
-        with pytest.raises(RefusedError) as refused:
+        with pytest.raises(RefusedError, match="displacement field is not inverted"):
             section.transform_points(here_um, src="atlas_um", dst="fixed", registration=warp)
-        assert refused.value.code == RefusalCode.PRECONDITION
 
 
 def test_an_unknown_frame_or_a_wrong_point_shape_is_refused() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        with pytest.raises(RefusedError) as unknown:
+        with pytest.raises(RefusedError, match="got 'pixels'"):
             section.transform_points(np.zeros((1, 2)), src="pixels", dst="fixed")
-        assert unknown.value.code == RefusalCode.BAD_ARGUMENT
-        with pytest.raises(RefusedError) as shaped:
+        with pytest.raises(RefusedError, match="xy in atlas_um is"):
             section.transform_points(np.zeros((1, 2)), src="atlas_um", dst="fixed")
-        assert shaped.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_a_deformed_section_maps_through_its_deformation_both_ways() -> None:
