@@ -1,5 +1,5 @@
 """A deformation as a record: its fields on the section grid composed onto the record it builds
-on, the atlas labels under it, the placed atlas footprint and the plausibility report.
+on, the atlas labels under it, the footprint of the tissue it places and the plausibility report.
 
 The live deformations are a full map made elsewhere (:func:`record_from_native_map`: an
 engine's proposal, a script's map) and a landmark mesh (``engines/landmarks.py``); both are on
@@ -12,41 +12,18 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-import cv2
 import numpy as np
 
 from langslice.core.atlas.brain_size import brain_scale
 from langslice.core.atlas.regions import structure_acronyms, ventricle_ids
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.geometry.affine import pixel_center_map
 from langslice.core.geometry.bands import joined
 from langslice.core.geometry.inversion import invert_px
 from langslice.core.geometry.placement import Placement
-from langslice.core.sections.mask_shapes import grown
 from langslice.core.space import atlas_space_context
-from langslice.core.stack.deformable_record import (
-    DeformableRecord,
-    diagnose,
-    landmark_base_field,
-)
+from langslice.core.stack.deformable_record import DeformableRecord, diagnose
 from langslice.core.stack.ome_warp import at_storage_precision
 from langslice.core.stack.record_fields import compose_forward, compose_inverse, sample_field
-
-
-@dataclass(frozen=True)
-class Footprint:
-    """The placed atlas footprint a record's report is measured over: the atlas's annotated
-    pixels read on a grid of about ``working_um`` micrometres (times the atlas's brain size, never
-    finer than the section grid, at least ``least_px`` pixels a side), widened by ``margin_mm``
-    (times the brain size).
-    """
-
-    working_um: float = 20.0
-    least_px: int = 8
-    margin_mm: float = 0.2
-
-
-FOOTPRINT = Footprint()
 
 
 @dataclass(frozen=True)
@@ -104,31 +81,6 @@ def _labels_at(
     return joined(band, shape)
 
 
-def _footprint(
-    native: np.ndarray,
-    placement: Placement,
-    size: tuple[int, int],
-    mm_per_px: float,
-    previous: DeformableRecord | None,
-    scale: float,
-) -> np.ndarray:
-    """The placed atlas footprint on the section grid (:class:`Footprint`), through *previous*."""
-    factor = min(1.0, mm_per_px / (FOOTPRINT.working_um * scale / 1000))
-    working = (
-        max(FOOTPRINT.least_px, int(round(size[0] * factor))),
-        max(FOOTPRINT.least_px, int(round(size[1] * factor))),
-    )
-    spacing = (mm_per_px * size[0] / working[0], mm_per_px * size[1] / working[1])
-    to_plane = placement.pixels_to_plane(mm_per_px) @ np.linalg.inv(pixel_center_map(size, working))
-    offset = None
-    if previous is not None:
-        held = cv2.resize(previous.field_mm, working, interpolation=cv2.INTER_LINEAR)
-        offset = np.stack([held[..., 0] / spacing[0], held[..., 1] / spacing[1]], axis=-1)
-    current = _labels_at(native, to_plane, offset, (working[1], working[0]))
-    on_working = grown(current != 0, FOOTPRINT.margin_mm * scale / float(np.mean(spacing))) > 0
-    return cv2.resize(on_working.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
-
-
 def _atlas_facts(atlas: Any, placement: Placement, native: np.ndarray) -> dict[str, Any]:
     plane = placement.on(atlas)
     if min(plane.grid_shape) < 2:
@@ -155,12 +107,20 @@ def deformation_record(
     *,
     previous: DeformableRecord | None = None,
     landmark_warp: bool = False,
+    base_field_mm: np.ndarray | None = None,
+    damage: np.ndarray | None = None,
 ) -> DeformableRecord:
     """The record of *fields* over *placement* (the section grid at *mm_per_px*, the fields'
     size), composed onto *previous* when given (which must share its grid and placement): the
-    labels under the composed warp, the placed footprint and the report (:func:`diagnose`), the
-    composed inverse's consistency. DISPLACEMENT_OUTSIZED counts only what the dense fits add
-    beyond the agent's landmark warp: *landmark_warp* marks this record as that warp.
+    labels under the composed warp, its footprint and the report (:func:`diagnose`), the
+    composed inverse's consistency.
+
+    The footprint is the section pixels the composed warp carries into the annotated atlas,
+    less those it carries into *damage* (bool, the native plane's marked damage): the tissue
+    the warp places, not the ground beside it or what the cut lost; the damaged regions' own
+    flags are left out too. DISPLACEMENT_OUTSIZED counts what the warp adds to what it builds
+    on: *base_field_mm* (the composed field it starts from), or nothing for the agent's landmark
+    warp (*landmark_warp*), which places tissue where the agent said.
     """
     forward = np.asarray(fields.forward_mm).astype(np.float32)
     height, width = forward.shape[:2]
@@ -174,7 +134,6 @@ def deformation_record(
         raise ValueError("A sequential step must use its previous record's section and placement")
     scale = brain_scale(atlas)
     native = placement.on(atlas).sample(ANNOTATION)
-    footprint = _footprint(native, placement, size, mm, previous, scale)
     acronyms = {int(k): v for k, v in structure_acronyms(atlas, np.unique(native)).items()}
     inverse_step = np.asarray(fields.inverse_mm).astype(np.float32)
     if previous is None:
@@ -187,6 +146,12 @@ def deformation_record(
     offset = joined(lambda rows: total[rows] / mm, (height, width))
     warped = _labels_at(native, to_plane, offset, (height, width))
     placed = _labels_at(native, to_plane, None, (height, width))
+    footprint = warped != 0
+    excluded: frozenset[int] = frozenset()
+    if damage is not None and damage.any():
+        lost = _labels_at(damage.astype(np.uint8), to_plane, offset, (height, width)) != 0
+        footprint &= ~lost
+        excluded = frozenset(int(i) for i in np.unique(native[damage]) if i != 0)
     diagnostics = diagnose(
         total,
         mm,
@@ -194,10 +159,10 @@ def deformation_record(
         placed,
         footprint,
         ventricles=ventricle_ids(atlas),
-        excluded=frozenset(),
+        excluded=excluded,
         acronyms=acronyms,
         brain_scale=scale,
-        base_field_mm=total if landmark_warp else landmark_base_field(previous),
+        base_field_mm=total if landmark_warp else base_field_mm,
     )
 
     def disagreement(rows: slice) -> np.ndarray:
@@ -225,7 +190,7 @@ def deformation_record(
         inverse_source=inverse_source,
         labels=warped.astype(native.dtype),
         footprint=footprint,
-        excluded_ids=[],
+        excluded_ids=sorted(excluded),
         engine={
             "name": fields.engine,
             "version": fields.engine_version,
@@ -245,25 +210,12 @@ def deformation_record(
     )
 
 
-def record_from_native_map(
-    atlas: Any,
-    placement: Placement,
-    mm_per_px: float,
-    native_xy: np.ndarray,
-    *,
-    engine: str,
-    engine_version: str = "",
-    native_parameters: dict[str, Any] | None = None,
-) -> DeformableRecord:
-    """The record of a full map made elsewhere: *native_xy* ``(H, W, 2)`` gives, for each pixel
-    centre ``(x, y)`` of the section grid at *mm_per_px*, the native atlas-plane pixel it
-    corresponds to. Stored as every record is, a residual over *placement*; the inverse is the
-    fixed-point inversion :func:`~langslice.core.geometry.inversion.invert_px` makes (its error
-    is the record's ``inverse_consistency_mm``)."""
+def residual_px(placement: Placement, mm_per_px: float, native_xy: np.ndarray) -> np.ndarray:
+    """A full map *native_xy* ``(H, W, 2)`` (section grid pixel centres at *mm_per_px* to native
+    atlas-plane pixels) as the displacement over *placement*, section grid pixels."""
     native = np.asarray(native_xy, dtype=np.float64)
     height, width = native.shape[:2]
-    mm = float(mm_per_px)
-    matrix = placement.plane_to_pixels(mm)
+    matrix = placement.plane_to_pixels(float(mm_per_px))
 
     def residual(rows: slice) -> np.ndarray:
         yy, xx = _pixels(width, rows)
@@ -276,8 +228,40 @@ def record_from_native_map(
             axis=-1,
         )
 
-    forward_px = joined(residual, (height, width))
-    inverse_px = invert_px(forward_px, -forward_px)
+    return joined(residual, (height, width))
+
+
+def record_from_native_map(
+    atlas: Any,
+    placement: Placement,
+    mm_per_px: float,
+    native_xy: np.ndarray,
+    *,
+    engine: str,
+    engine_version: str = "",
+    native_parameters: dict[str, Any] | None = None,
+    inverse_xy: np.ndarray | None = None,
+    base_field_mm: np.ndarray | None = None,
+    damage: np.ndarray | None = None,
+) -> DeformableRecord:
+    """The record of a full map made elsewhere: *native_xy* ``(H, W, 2)`` gives, for each pixel
+    centre ``(x, y)`` of the section grid at *mm_per_px*, the native atlas-plane pixel it
+    corresponds to. Stored as every record is, a residual over *placement*. Its inverse is
+    *inverse_xy* when the method that made the map has it (for each section grid pixel centre,
+    the section grid point the map carries to where *placement* puts that centre), else the
+    fixed-point inversion :func:`~langslice.core.geometry.inversion.invert_px` makes (either
+    one's error is the record's ``inverse_consistency_mm``). *base_field_mm* and *damage* are
+    :func:`deformation_record`'s."""
+    mm = float(mm_per_px)
+    forward_px = residual_px(placement, mm, native_xy)
+    height, width = forward_px.shape[:2]
+    if inverse_xy is None:
+        inverse_px = invert_px(forward_px, -forward_px)
+        source = "fixed-point inversion of the supplied map"
+    else:
+        yy, xx = np.indices((height, width), dtype=np.float64)
+        inverse_px = np.asarray(inverse_xy, dtype=np.float64) - np.stack([xx, yy], axis=-1)
+        source = "the inverse the map's method supplied"
     return deformation_record(
         atlas,
         placement,
@@ -285,9 +269,11 @@ def record_from_native_map(
         Fields(
             forward_mm=(forward_px * mm).astype(np.float32),
             inverse_mm=(inverse_px * mm).astype(np.float32),
-            inverse_source="fixed-point inversion of the supplied map",
+            inverse_source=source,
             engine=engine,
             engine_version=engine_version,
             native_parameters=native_parameters,
         ),
+        base_field_mm=base_field_mm,
+        damage=damage,
     )

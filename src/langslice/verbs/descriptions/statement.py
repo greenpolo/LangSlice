@@ -181,8 +181,7 @@ LANDMARKS = (
 PIECES = (
     "- A piece of tissue that came off whole (a cut-off cerebellum, a drifted hippocampus) can "
     "be fitted on its own against its own regions and joined back with "
-    "`section.pieces_deformation` (LIBRARY.md ends with the example); the ground between "
-    "pieces can fold, so judge it by the overlay."
+    "`section.pieces_deformation` (LIBRARY.md ends with the example)."
 )
 NARRATE = (
     "- Before each step, write one plain sentence on what you are about to do, to which "

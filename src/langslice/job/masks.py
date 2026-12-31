@@ -10,8 +10,8 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.regions import RegionSet
-from langslice.core.geometry.bands import at_once, joined
 from langslice.core.geometry.coordinate_space import CoordinateSpace
+from langslice.core.geometry.inversion import invert_px
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.mask_shapes import (
     brush_mask,
@@ -808,8 +808,6 @@ def pieces_deformation(
     section: Section,
     moves: list[tuple[Any, Any]],
     *,
-    power: float = 2.0,
-    soften_px: float = 1.0,
     note: str = "",
 ) -> Proposal:
     """A deformation that carries each tissue piece by its own map, as a proposal, not
@@ -817,56 +815,108 @@ def pieces_deformation(
     :meth:`SectionMask.pieces` makes, or a fixed image grid array) with its map from fixed image
     grid pixels to native atlas pixels: a 2x3 matrix (the form ``section.transform_from``
     takes), or an ``(H, W, 2)`` map on the fixed image grid (a deformation proposal's ``map``,
-    a field of your own). Between the pieces each pixel takes every piece's map weighed
-    by one over (its distance to the piece in fixed image grid pixels plus *soften_px*) to the
-    *power*; inside a piece its own map holds. The result is one smooth map that a torn
-    or displaced piece needs and a diffeomorphic warp cannot make. A piece is drawn where
-    its map carries it, past the section's linear placement too.
+    a field of your own). Inside a piece its own map holds. The ground between is a
+    log-Euclidean polyaffine transform (:mod:`langslice.core.geometry.polyaffine`): each piece's
+    affine (an ``(H, W, 2)`` map's own least-squares affine over the piece) is turned along its
+    logarithm and the ground follows the flow that blends them, so the pieces' affines never
+    fold the ground between and the inverse is that flow run backwards; what an ``(H, W, 2)``
+    map adds to its affine is blended in before the flow by the same weights. A piece is drawn
+    where its map carries it, past the section's linear placement too. DISPLACEMENT_OUTSIZED
+    counts only what the maps add to the pieces' affines: a piece moved on purpose is not
+    outsized. ``BAD_ARGUMENT`` for a map of another shape, not finite, or one that mirrors a
+    piece or turns it by half a turn (a flow cannot), and for an empty piece.
     """
-    from scipy import ndimage
+    from langslice.core.geometry.polyaffine import Polyaffine
+    from langslice.job.proposal import map_proposal
 
     if not moves:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "give at least one (piece, map) pair")
     height, width = _shape(section)
+    to_native = np.vstack([np.asarray(section.fixed_to_moving, dtype=np.float64), [0, 0, 1]])
+    to_section = np.linalg.inv(to_native)
+    grid = _grid_points(width, height)
     insides: list[np.ndarray] = []
-    maps: list[np.ndarray] = []
+    affines: list[np.ndarray] = []
+    rests: list[np.ndarray | None] = []
     for piece, move in moves:
-        insides.append(as_section_mask(piece, section).inside)
-        held = np.asarray(move, dtype=np.float64)
-        if held.shape not in ((2, 3), (3, 3), (height, width, 2)):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                "each map is a 2x3 matrix or an (H, W, 2) map from fixed image grid pixels to "
-                f"native atlas pixels, the fixed image grid being {(height, width)}; "
-                f"got {held.shape}",
-            )
-        if not np.isfinite(held).all():
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, "a piece's map is not finite")
-        maps.append(held)
-    distances = at_once(lambda inside: np.asarray(ndimage.distance_transform_edt(~inside)), insides)
+        inside = as_section_mask(piece, section).inside
+        held = _checked_move(move, (height, width))
+        insides.append(inside)
+        if held.ndim == 2:
+            affines.append(to_section @ _homogeneous(held))
+            rests.append(None)
+            continue
+        on_section = held @ to_section[:2, :2].T + to_section[:2, 2]
+        affine = _fitted_affine(grid[inside], on_section[inside])
+        affines.append(affine)
+        undone = np.linalg.inv(affine)
+        rests.append(on_section @ undone[:2, :2].T + undone[:2, 2] - grid)
+    try:
+        flow = Polyaffine.of(insides, affines)
+    except ValueError as exc:
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+    started = grid
+    rest_inverse: np.ndarray | None = None
+    if any(rest is not None for rest in rests):
+        added = np.zeros_like(grid)
+        for share, rest in zip(flow.weights(grid), rests, strict=True):
+            if rest is not None:
+                added += share[..., None] * rest
+        started = grid + added
+        rest_inverse = invert_px(added, -added)
+    carried = flow.carry(started)
+    back = flow.carry(grid, inverse=True)
+    if rest_inverse is not None:
+        back = back + _read_at(rest_inverse, back)
+    affine_only = carried if rest_inverse is None else flow.carry(grid)
+    return map_proposal(
+        section.reach,
+        section.reach.records.get(section.id),
+        carried @ to_native[:2, :2].T + to_native[:2, 2],
+        note=note or "per-piece maps",
+        inverse_xy=back,
+        initial_xy=affine_only @ to_native[:2, :2].T + to_native[:2, 2],
+    )
 
-    def blended(rows: slice) -> np.ndarray:
-        y, x = np.mgrid[rows, 0:width].astype(np.float64)
-        total = np.zeros((*x.shape, 2))
-        weight_sum = np.zeros(x.shape)
-        for inside, held, distance in zip(insides, maps, distances, strict=True):
-            mapped = held[rows]
-            if held.ndim == 2:
-                mapped = np.stack(
-                    [
-                        held[0, 0] * x + held[0, 1] * y + held[0, 2],
-                        held[1, 0] * x + held[1, 1] * y + held[1, 2],
-                    ],
-                    axis=-1,
-                )
-            weight = 1.0 / np.power(distance[rows] + float(soften_px), float(power))
-            weight = np.where(inside[rows], 1e12, weight)
-            total += weight[..., None] * mapped
-            weight_sum += weight
-        return total / weight_sum[..., None]
 
-    native = joined(blended, (height, width))
-    return section.deformation_from(native, from_grid="fixed", note=note or "per-piece maps")
+def _checked_move(move: Any, shape: tuple[int, int]) -> np.ndarray:
+    held = np.asarray(move, dtype=np.float64)
+    if held.shape not in ((2, 3), (3, 3), (*shape, 2)):
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            "each map is a 2x3 matrix or an (H, W, 2) map from fixed image grid pixels to "
+            f"native atlas pixels, the fixed image grid being {shape}; got {held.shape}",
+        )
+    if not np.isfinite(held).all():
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "a piece's map is not finite")
+    return held
+
+
+def _homogeneous(matrix: np.ndarray) -> np.ndarray:
+    return np.vstack([matrix[:2], [0.0, 0.0, 1.0]])
+
+
+def _fitted_affine(source: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """The 3x3 least-squares affine from *source* ``(n, 2)`` to *target* points."""
+    design = np.column_stack([source, np.ones(len(source))])
+    solved = np.linalg.lstsq(design, target, rcond=None)[0]
+    return _homogeneous(solved.T)
+
+
+def _read_at(field: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """*field* ``(H, W, 2)`` read bilinearly at *points* ``(H, W, 2)``, its edge held past it."""
+    import cv2
+
+    return np.asarray(
+        cv2.remap(
+            field.astype(np.float32),
+            points[..., 0].astype(np.float32),
+            points[..., 1].astype(np.float32),
+            cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE,
+        ),
+        dtype=np.float64,
+    )
 
 
 def masks_picture(

@@ -126,8 +126,8 @@ class Proposal:
 
     @property
     def summary(self) -> dict[str, Any]:
-        """The deformation's numbers (``displacement_mm`` max and median over the placed
-        atlas footprint, ``fold_fraction``, ``flags``); empty without a deformation.
+        """The deformation's numbers (``displacement_mm`` max and median over the tissue it
+        places, ``fold_fraction``, ``flags`` when it raised any); empty without a deformation.
         """
         return {} if self.stored.warp is None else copy.deepcopy(self.stored.warp.numbers)
 
@@ -430,9 +430,13 @@ def map_proposal(
     digest: str | None = None,
     position_mm: float | None = None,
     angles: tuple[float, float] | None = None,
+    inverse_xy: Any = None,
+    initial_xy: Any = None,
 ) -> Proposal:
     """The full map *native_xy* as the deformation LangSlice stores: the residual over the
-    section's linear placement (moved to a candidate plane if given), with its inverse.
+    section's linear placement (moved to a candidate plane if given), with its inverse
+    (*inverse_xy* and *initial_xy* as :func:`~langslice.job.changing.warps.warp_from_map`
+    takes them).
     """
     import json
 
@@ -469,6 +473,8 @@ def map_proposal(
         engine_version=str(engine_version or ""),
         position_mm=position_mm,
         angles=angles,
+        inverse_xy=inverse_xy,
+        initial_xy=initial_xy,
     )
     return Proposal(
         id=record.id,

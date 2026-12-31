@@ -11,11 +11,11 @@ from __future__ import annotations
 import re
 import threading
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from PIL import Image
@@ -27,8 +27,8 @@ from langslice.core.sections import images
 from langslice.core.stack.affine import affine_fields
 from langslice.core.stack.deformable_record import DeformableRecord, displacement_in
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.flags import SECTION_FLAGS, FitFlag
-from langslice.core.stack.record_build import record_from_native_map
+from langslice.core.stack.flags import FitFlag
+from langslice.core.stack.record_build import record_from_native_map, residual_px
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -41,8 +41,6 @@ FIT_LONG_EDGE = 1536
 """The long edge, in pixels, of the render a section image is read from for a fit."""
 CACHE_BASE = 8
 """Records a store keeps in memory per step of the machine's memory (:func:`memory_scaled`)."""
-MAX_FLAGS = 12
-"""Flags a :func:`summary` lists; the rest are counted in ``more_flags``."""
 _STORE_LOCK = threading.Lock()
 
 
@@ -204,7 +202,9 @@ def applied(state: Stack, section: SectionRecord) -> DeformationRef | None:
 
 
 def summary(record: DeformableRecord, previous: DeformableRecord | None) -> dict[str, Any]:
-    """Compact per-candidate numbers: displacement, folds, flags."""
+    """Compact numbers of a deformation: displacement over its footprint (and, with *previous*,
+    the change from it), fold fraction, and ``flags`` when it raised any, one entry per code
+    with its numbers (:func:`flag_words` puts them in a line)."""
     footprint = record.footprint
     magnitude = displacement_in(record.field_mm, footprint)
     result: dict[str, Any] = {
@@ -220,56 +220,67 @@ def summary(record: DeformableRecord, previous: DeformableRecord | None) -> dict
             "max": round(float(step.max()), 3) if step.size else 0.0,
             "median": round(float(np.median(step)), 3) if step.size else 0.0,
         }
-    flags: list[dict[str, Any]] = []
-    for flag in sorted(
-        record.diagnostics.get("flags", []), key=lambda item: item.get("code") not in SECTION_FLAGS
-    ):
-        if flag.get("code") == FitFlag.FOLDS:
-            fold = cast("float", flag["fold_fraction"])
-            flags.append({"code": FitFlag.FOLDS, "fold_fraction": round(fold, 5)})
-            continue
-        if flag.get("code") == FitFlag.DISPLACEMENT_OUTSIZED:
-            flags.append(
-                {
-                    "code": FitFlag.DISPLACEMENT_OUTSIZED,
-                    **{
-                        key: round(float(flag[key]), 3)
-                        for key in ("max_mm", "median_mm", "max_limit_mm", "median_limit_mm")
-                    },
-                }
-            )
-            continue
-        ratio = flag.get("area_ratio")
-        flags.append(
-            {
-                "code": flag["code"],
-                "region": flag.get("acronym"),
-                "area_ratio": None if ratio is None else round(float(ratio), 2),
-            }
-        )
-    result["flags"] = flags[:MAX_FLAGS]
-    if len(flags) > MAX_FLAGS:
-        result["more_flags"] = len(flags) - MAX_FLAGS
+    flags = _flags_by_code(record.diagnostics.get("flags", []))
+    if flags:
+        result["flags"] = flags
     return result
 
 
-def flag_words(summary: dict[str, Any]) -> str:
-    """A fit's flags (:func:`summary`'s ``flags`` and ``more_flags``) in a line.
+def _flags_by_code(raised: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The report's flags, one entry per code: FOLDS with its fold fraction,
+    DISPLACEMENT_OUTSIZED with its max and median and their limits (mm), a region flag with its
+    regions' acronyms."""
+    found: dict[str, dict[str, Any]] = {}
+    for flag in raised:
+        code = str(flag.get("code"))
+        if code == FitFlag.FOLDS:
+            found[code] = {"code": code, "fold_fraction": round(float(flag["fold_fraction"]), 5)}
+        elif code == FitFlag.DISPLACEMENT_OUTSIZED:
+            found[code] = {
+                "code": code,
+                **{
+                    key: round(float(flag[key]), 3)
+                    for key in ("max_mm", "median_mm", "max_limit_mm", "median_limit_mm")
+                },
+            }
+        else:
+            entry = found.setdefault(code, {"code": code, "regions": []})
+            entry["regions"].append(str(flag.get("acronym") or flag.get("id")))
+    return list(found.values())
 
-    Each code appears once, in order, a region flag with its regions
-    (``FOLDS, REGION_VANISHED (CA1, DG), REGION_FOLDED (VL)``); "none" when
-    there are none.
-    """
+
+SHOWN_REGIONS = 3
+"""Regions :func:`flag_words` names per flag; the rest are counted."""
+
+
+def flag_words(summary: Mapping[str, Any]) -> str:
+    """A deformation's flags (:func:`summary`'s ``flags``) in one short line, empty when it
+    raised none: ``FOLDS 0.4%; DISPLACEMENT_OUTSIZED max 1.20 mm; REGION_VANISHED CA1, DG``."""
+    words: dict[str, str] = {}
     regions: dict[str, list[str]] = {}
     for flag in summary.get("flags") or []:
-        named = regions.setdefault(str(flag.get("code")), [])
-        if flag.get("region") and str(flag["region"]) not in named:
-            named.append(str(flag["region"]))
-    words = [f"{code} ({', '.join(named)})" if named else code for code, named in regions.items()]
-    more = int(summary.get("more_flags") or 0)
-    if more:
-        words.append(f"{more} more")
-    return ", ".join(words) or "none"
+        code = str(flag.get("code"))
+        if code == FitFlag.FOLDS and flag.get("fold_fraction") is not None:
+            words[code] = f"{code} {float(flag['fold_fraction']):.1%}"
+        elif code == FitFlag.DISPLACEMENT_OUTSIZED and flag.get("max_mm") is not None:
+            words[code] = f"{code} max {float(flag['max_mm']):.2f} mm"
+        else:
+            named = regions.setdefault(code, [])
+            for region in [*(flag.get("regions") or []), flag.get("region")]:
+                if region and str(region) not in named:
+                    named.append(str(region))
+            words[code] = code
+    for code, named in regions.items():
+        shown = ", ".join(named[:SHOWN_REGIONS])
+        more = f" and {len(named) - SHOWN_REGIONS} more" if len(named) > SHOWN_REGIONS else ""
+        words[code] = f"{code} {shown}{more}" if named else code
+    return "; ".join(words.values())
+
+
+def residual_mm(frame: SectionFrame, native_xy: np.ndarray) -> np.ndarray:
+    """A full map *native_xy* (fixed image grid pixel centres to native atlas pixels) as the
+    displacement field over *frame*'s linear placement that a record stores, mm."""
+    return residual_px(frame.placement, frame.spacing_mm, native_xy) * frame.spacing_mm
 
 
 def reference(
@@ -310,6 +321,9 @@ def record_from_map(
     provenance: dict[str, Any],
     native_parameters: dict[str, Any] | None = None,
     engine_version: str = "",
+    inverse_xy: np.ndarray | None = None,
+    base_field_mm: np.ndarray | None = None,
+    damage: np.ndarray | None = None,
 ) -> DeformableRecord:
     """A deformation made elsewhere as an applied record on the fixed image grid of *frame*.
 
@@ -318,7 +332,8 @@ def record_from_map(
     stored as the residual over the frame's linear placement. The record's
     engine is *method*, with *native_parameters* (what the engine ran at, in
     its own units) and *engine_version*; its provenance is *provenance* with
-    the section's linear frame.
+    the section's linear frame. *inverse_xy*, *base_field_mm* and *damage* are as
+    :func:`~langslice.core.stack.record_build.record_from_native_map` takes them.
     """
     outcome = record_from_native_map(
         ctx.atlas,
@@ -328,6 +343,9 @@ def record_from_map(
         engine=method,
         native_parameters=native_parameters,
         engine_version=engine_version,
+        inverse_xy=inverse_xy,
+        base_field_mm=base_field_mm,
+        damage=damage,
     )
     outcome.provenance = {
         **provenance,

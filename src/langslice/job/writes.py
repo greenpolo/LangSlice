@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any, Self, cast
 
 import numpy as np
 
-from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.section_layers import Layer
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.stack import record_store
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.part import Written
 from langslice.job.caller import SCRIPT_CALLER
@@ -253,7 +253,8 @@ class Writes:
         The answer has one row per proposal, in the order given: ``ok``, or why that
         proposal was not written while the others were: ``STALE_INPUT`` (the section
         changed since the proposal's digest), ``NOT_FOUND``, ``PRECONDITION``. A
-        deformation's row carries the numbers of ``Proposal.summary``. The call is refused
+        deformation that raised flags says ``flagged`` on its row, its codes in one line
+        (their numbers are ``Proposal.summary``'s ``flags``). The call is refused
         whole, nothing written, for angles given with the positions of only some sections.
 
         A batch an engine returned (:class:`~langslice.job.proposals.Proposals`) writes its
@@ -558,7 +559,9 @@ def _warp_row(applied: WarpApplied) -> Written:
     if applied.refusal is not None:
         return refused_row(applied.id, applied.refusal)
     row: Written = {"id": applied.id, "status": "ok"}
-    row.update(to_jsonable(applied.numbers or {}))
+    flagged = record_store.flag_words(applied.numbers or {})
+    if flagged:
+        row["flagged"] = flagged
     return row
 
 
