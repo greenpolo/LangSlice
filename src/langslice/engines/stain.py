@@ -394,16 +394,16 @@ class EdgeChannel:
 class StainPreprocessing:
     """LangSlice's stain-fit preparation: :attr:`steps`, run in order, the same as
     ``preprocess=StainPreprocessing().steps``: :class:`RescaleMovingIntensity`,
-    :class:`MaskMovingImage`, :class:`ResampleToSpacing` (*spacing_um*), :class:`FootprintMasks`
-    (*margin_um*), :class:`WindowFixedIntensity` (*percentiles*) and, with
+    :class:`MaskMovingImage`, :class:`ResampleToSpacing` (*spacing_um*),
+    :class:`WindowFixedIntensity` (*percentiles*) and, with
     *edges*, :class:`EdgeChannel` (*edge_sigma_um*, *edge_weight*). It takes a section image as the
     fixed image, the atlas plane as the moving one, the atlas's region ids there (``labels``) and
-    an affine initial transform. The distances are the adult mouse brain's; :meth:`scaled` gives
-    them for a brain of another size.
+    an affine initial transform. It adds no fit mask: a mask the caller passes is the only one
+    (:class:`FootprintMasks` is a step a caller may add). The distances are the adult mouse
+    brain's; :meth:`scaled` gives them for a brain of another size.
     """
 
     spacing_um: float = 20.0
-    margin_um: float = 200.0
     edges: bool = True
     edge_sigma_um: float = 30.0
     edge_weight: float = 1.0
@@ -415,7 +415,6 @@ class StainPreprocessing:
         return replace(
             self,
             spacing_um=self.spacing_um * scale,
-            margin_um=self.margin_um * scale,
             edge_sigma_um=self.edge_sigma_um * scale,
         )
 
@@ -426,7 +425,6 @@ class StainPreprocessing:
             RescaleMovingIntensity(),
             MaskMovingImage(),
             ResampleToSpacing(self.spacing_um),
-            FootprintMasks(self.margin_um),
             WindowFixedIntensity(self.percentiles),
         )
         if self.edges:

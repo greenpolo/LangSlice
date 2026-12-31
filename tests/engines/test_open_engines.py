@@ -95,14 +95,14 @@ def test_nothing_is_masked_unless_the_caller_gives_a_mask() -> None:
         bare = Shift(0.0, field=True)
         engines.register(section, bare)
         assert bare.seen[0].fixed_mask is None and bare.seen[0].moving_mask is None
+        whole = Shift(0.0, field=True)
+        engines.register(section, whole, preprocess=(stain(section),))
+        assert whole.seen[0].fixed_mask is None and whole.seen[0].moving_mask is None
         without = Shift(0.0, field=True)
         striatum = AtlasMask.from_regions(job.atlas.regions(["STR"]))
         engines.register(section, without, moving_mask=~striatum, preprocess=(stain(section),))
-        whole = Shift(0.0, field=True)
-        engines.register(section, whole, preprocess=(stain(section),))
-        held, kept = without.seen[0], whole.seen[0]
-        assert held.moving_mask.sum() < kept.moving_mask.sum()
-        assert held.moving_mask.sum() > kept.moving_mask.sum() / 2
+        held = np.asarray(without.seen[0].moving_mask)
+        assert held.sum() < held.size and held.sum() > held.size / 2
         labels = job.atlas.reslice(section.slice_plane, "annotation")
         assert (np.asarray(labels.array) == STR).any()
 

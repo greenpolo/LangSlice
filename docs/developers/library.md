@@ -1052,9 +1052,9 @@ transform maps fixed points to moving points (ITK's convention):
    to 0 to 1 between those percentiles inside the fixed mask;
    `EdgeChannel(sigma_um=30, weight=1)` adds a gradient-magnitude channel
    after the first on both sides, at its own weight and the first channel's
-   metric. `StainPreprocessing(spacing_um=20, margin_um=200,
-   edges=True, edge_sigma_um=30, edge_weight=1)` is
-   LangSlice's stain preparation, those six in that order
+   metric. `StainPreprocessing(spacing_um=20, edges=True, edge_sigma_um=30,
+   edge_weight=1)` is LangSlice's stain preparation, those but `FootprintMasks`
+   in that order, so it makes no mask
    (`StainPreprocessing().steps`); `.scaled(brain_scale)` sizes its distances
    to another brain. STalign's preparation, `StalignPreprocessing()`, is
    `MaskMovingImage(keep_mask=False)` (the masked atlas pixels set to 0 and the

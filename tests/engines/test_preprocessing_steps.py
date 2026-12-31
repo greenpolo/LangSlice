@@ -78,7 +78,6 @@ def test_stain_preparation_is_its_steps_in_order(moving_mask: bool) -> None:
         "RescaleMovingIntensity",
         "MaskMovingImage",
         "ResampleToSpacing",
-        "FootprintMasks",
         "WindowFixedIntensity",
         "EdgeChannel",
     ]

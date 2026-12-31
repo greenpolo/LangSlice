@@ -80,7 +80,7 @@ moving image (`job.atlas.reslice`), the caller's preprocessing (none by
 default; LangSlice's steps `ResampleToSpacing`, `RescaleMovingIntensity`,
 `MaskMovingImage`, `FootprintMasks`, `WindowFixedIntensity` and
 `EdgeChannel` are in `engines/stain.py`, and `StainPreprocessing`
-is those six in order; STalign's `SlideTissueLevels`, `AreaAverage` and
+is those but `FootprintMasks`, in order (it makes no mask); STalign's `SlideTissueLevels`, `AreaAverage` and
 `SquaredDeviationChannel` are there too, and `StalignPreprocessing` orders them
 after `MaskMovingImage`), `method.register(...)` (a
 `RegistrationResult`, `core/geometry/registration.py`) and
