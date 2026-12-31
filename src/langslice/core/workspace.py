@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from PIL import Image
+from pydantic import TypeAdapter
 
 from langslice.core.atlas.load import get_position_range_mm, load_atlas
 from langslice.core.pictures.frame import Rendered
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PLANES_MEMORY_SHARE = 0.0625
+_NAMES = TypeAdapter(list[str])
 
 
 @dataclass(frozen=True)
@@ -78,40 +80,30 @@ class Workspace:
 
     settings: ImageSettings
     image_folder: str
-    images: dict[str, str] = field(default_factory=dict[str, str])
-    originals: dict[str, OriginalScene] = field(default_factory=dict[str, OriginalScene])
+    images: dict[str, str] = field(default_factory=dict)
+    originals: dict[str, OriginalScene] = field(default_factory=dict)
     emit: Callable[[str], None] | None = None
     atlas_loader: Callable[[str], Any] = load_atlas
     render_cache: dict[tuple[str, bool, int, int, str], Image.Image] = field(
-        default_factory=dict[tuple[str, bool, int, int, str], Image.Image], repr=False
+        default_factory=dict, repr=False
     )
-    channel_cache: OrderedDict[str, WorkingCopy] = field(
-        default_factory=OrderedDict[str, WorkingCopy], repr=False
-    )
-    intensity_cache: dict[str, dict[str, IntensityRange]] = field(
-        default_factory=dict[str, dict[str, IntensityRange]], repr=False
-    )
-    frame_cache: OrderedDict[tuple[Any, ...], Any] = field(
-        default_factory=OrderedDict[tuple[Any, ...], Any], repr=False
-    )
+    channel_cache: OrderedDict[str, WorkingCopy] = field(default_factory=OrderedDict, repr=False)
+    intensity_cache: dict[str, dict[str, IntensityRange]] = field(default_factory=dict, repr=False)
+    frame_cache: OrderedDict[tuple[Any, ...], Any] = field(default_factory=OrderedDict, repr=False)
     plane_cache: OrderedDict[tuple[float, str, float, float, bool], Rendered] = field(
-        default_factory=OrderedDict[tuple[float, str, float, float, bool], Rendered], repr=False
+        default_factory=OrderedDict, repr=False
     )
     image_cache: OrderedDict[tuple[str, str], np.ndarray] = field(
-        default_factory=OrderedDict[tuple[str, str], np.ndarray], repr=False
+        default_factory=OrderedDict, repr=False
     )
-    cell_cache: dict[tuple[str, int, int], Any] = field(
-        default_factory=dict[tuple[str, int, int], Any], repr=False
-    )
+    cell_cache: dict[tuple[str, int, int], Any] = field(default_factory=dict, repr=False)
     job_folder: str | None = None
     _atlas: Any = field(default=None, repr=False)
     _range: tuple[float, float] | None = field(default=None, repr=False)
-    _pixel_sizes: dict[str, float | None] = field(
-        default_factory=dict[str, float | None], repr=False
-    )
+    _pixel_sizes: dict[str, float | None] = field(default_factory=dict, repr=False)
     _kept_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _working_sizes: dict[str, tuple[tuple[int, int], float]] = field(
-        default_factory=dict[str, tuple[tuple[int, int], float]], repr=False
+        default_factory=dict, repr=False
     )
 
     def progress(self, message: str) -> None:
@@ -175,9 +167,7 @@ class Workspace:
         path = self.kept_file(slice_id, "channel names", ".json")
         if path is not None and path.exists():
             with contextlib.suppress(OSError, ValueError):
-                listed: object = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(listed, list) and all(isinstance(name, str) for name in listed):
-                    return tuple(str(name) for name in listed)
+                return tuple(_NAMES.validate_json(path.read_bytes()))
         names = self.working_copy(slice_id).names
         if path is not None:
             with contextlib.suppress(OSError), atomic_file(path) as handle:
@@ -254,8 +244,8 @@ class Workspace:
 
     @property
     def species(self) -> str:
-        metadata = getattr(self.atlas, "metadata", None)
-        return str((metadata or {}).get("species", "mouse"))
+        metadata: dict[str, object] = getattr(self.atlas, "metadata", None) or {}
+        return str(metadata.get("species", "mouse"))
 
 
 def _planes_bytes(held: WorkingCopy) -> int:
