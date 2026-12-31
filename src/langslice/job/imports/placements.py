@@ -95,21 +95,6 @@ class ImportedPlacement:
             "note": f"imported from {self.source_filename}",
         }
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "section_id": self.section_id,
-            "source_filename": self.source_filename,
-            "match": self.match,
-            "nr": self.nr,
-            **self.placement.to_dict(),
-            "pixel_size_um": self.pixel_size_um,
-            "pixel_size_source": self.pixel_size_source,
-            "pixel_to_atlas_um": self.pixel_to_atlas_um.tolist(),
-            "markers": self.markers,
-            "markers_raw": self.markers_raw,
-            "problems": list(self.problems),
-        }
-
 
 @dataclass(frozen=True)
 class ImportResult:
@@ -127,21 +112,6 @@ class ImportResult:
     refused: dict[str, str]
     pixel_size_um: float | None
     pixel_size_source: str
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "path": self.source.path,
-            "format": self.source.format,
-            "target": self.source.target,
-            "aligner": self.source.aligner,
-            "notes": list(self.source.notes),
-            "placements": [placement.to_dict() for placement in self.placements],
-            "unmatched": list(self.unmatched),
-            "missing": list(self.missing),
-            "refused": dict(self.refused),
-            "pixel_size_um": self.pixel_size_um,
-            "pixel_size_source": self.pixel_size_source,
-        }
 
 
 def _fraction_map_from_anchoring(
@@ -191,12 +161,11 @@ def _entry_fraction_map(
                 f"registered to {held['name']}, which has no common QuickNII "
                 f"target with the job's atlas {atlas['name']}"
             )
-        vector = to_target_grid(
+        anchoring: Sequence[float] = to_target_grid(
             anchoring_from_pixel_map(entry.pixel_to_atlas_um, entry.size[0], entry.size[1], held),
             str(held["name"]),
             held["resolution_um"],
         )
-        anchoring: Sequence[float] = vector.to_list()
     else:
         if entry.anchoring is None:
             raise ValueError(entry.problem or "no anchoring")
@@ -427,13 +396,11 @@ class RegistrationInputs:
     :data:`~langslice.core.maps.imported.ANGLE_EPSILON_DEG`; else per section), ``orientation``,
     ``transforms`` and, when neither the caller nor the files give a pixel size,
     ``pixel_size_um``. ``report`` is what the caller is told (the file, the sections placed and
-    how each matched, what did not match, the refused sections, ``warnings``); ``result`` the
-    full :class:`ImportResult`.
+    how each matched, what did not match, the refused sections, ``warnings``).
     """
 
     inputs: dict[str, Any]
     report: dict[str, Any]
-    result: ImportResult
 
 
 def _plural(count: int, one: str, many: str) -> str:
@@ -563,4 +530,4 @@ def registration_inputs(
         "markers_imported": False,
         "warnings": warnings,
     }
-    return RegistrationInputs(inputs=inputs, report=report, result=result)
+    return RegistrationInputs(inputs=inputs, report=report)

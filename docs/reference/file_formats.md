@@ -634,12 +634,11 @@ DMC-BrainMap animal folder (written against napari-dmc-brainmap 0.2.0b2),
 | `params.json` | `general` (`animal_id`, `chans_imaged`: the channel) and `atlas_info` (`atlas`, `orientation`: the plane, `resolution`: the atlas plane's `[x, y]` voxels, `xyz_dict`: each axis's BrainGlobe name, voxel count and micrometres), as DMC-BrainMap's params widget writes them |
 | `sharpy_track/<channel>/<name>_downsampled.tif` | every section's image (`section_image`, by default `preprocessed`), 8-bit gray, resized to the atlas plane's `x` by `y` voxels; `<name>` as for `sections/<name>/`. Images an earlier export left that this one does not write are removed |
 | `sharpy_track/<channel>/registration.json` | SHARPy-track's registration, keyed by each image's place in the folder's natural-sorted `*.tif` listing: `imgName` every image; `atlasLocation` (`[x_angle_deg, y_angle_deg, z_mm]`), `atlasDots` and `sampleDots` (`[x, y]` pairs on the atlas plane and on the resized image) for each placed section |
-| `langslice_export.json` | `linear_only` (true), `note`, `warps_left_out` (the sections whose applied deformation was not written), `sections` (each section's file and whether it is registered), `not_registered` (each section written without a registration and why: no position, or a plane DMC-BrainMap refuses), `channel`, `section_image`, `job_folder`, `written_by` |
 
 DMC-BrainMap holds a linear registration only. Each section is written with
 its linear placement, and an applied deformation is left out and listed under
-`warps_left_out`: on those sections, the regions DMC-BrainMap assigns differ
-from LangSlice's own maps by what the warp moved.
+the export's `facts["warps_left_out"]`: on those sections, the regions
+DMC-BrainMap assigns differ from LangSlice's own maps by what the warp moved.
 
 How the linear placement is written. DMC-BrainMap fits one projective
 transform from at least five point pairs, so the pairs (a 5 x 5 grid over the

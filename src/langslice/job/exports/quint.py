@@ -12,7 +12,7 @@ import os
 import re
 import time
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -70,56 +70,6 @@ def _on_allen_grid(atlas: dict[str, Any]) -> tuple[dict[str, Any], np.ndarray]:
     return {**atlas, "name": "allen_mouse_25um", "shape": list(_CCFV3_25UM_SHAPE)}, shift
 
 
-@dataclass
-class AnchoringVector:
-    """Nine-element anchoring vector used by QuickNII / VisuAlign / Nutil."""
-
-    ox: float
-    oy: float
-    oz: float
-    ux: float
-    uy: float
-    uz: float
-    vx: float
-    vy: float
-    vz: float
-
-    def to_list(self) -> list[float]:
-        return [
-            self.ox,
-            self.oy,
-            self.oz,
-            self.ux,
-            self.uy,
-            self.uz,
-            self.vx,
-            self.vy,
-            self.vz,
-        ]
-
-
-@dataclass
-class SliceExport:
-    """Single slice entry in a QUINT JSON."""
-
-    filename: str
-    anchoring: AnchoringVector
-    width: int
-    height: int
-    nr: int = 1
-    markers: list[Any] = field(default_factory=list)
-
-
-@dataclass
-class QUINTExport:
-    """Top-level QUINT / ABBA JSON structure."""
-
-    target: str
-    slices: list[SliceExport]
-    name: str = ""
-    aligner: str = f"langslice_{__version__}"
-
-
 def quicknii_target(atlas_name: str) -> str:
     """The QuickNII ``.cutlas`` target a BrainGlobe atlas is exported to."""
     if atlas_name in _KNOWN_TARGETS:
@@ -128,8 +78,8 @@ def quicknii_target(atlas_name: str) -> str:
 
 
 def to_target_grid(
-    anchoring: AnchoringVector, atlas_name: str, resolution_um: Sequence[float]
-) -> AnchoringVector:
+    anchoring: list[float], atlas_name: str, resolution_um: Sequence[float]
+) -> list[float]:
     """*anchoring* in the atlas's voxel space, in its QuickNII target's voxel space."""
     target = _TARGET_RESOLUTION_UM.get(quicknii_target(atlas_name))
     sizes = {float(value) for value in resolution_um}
@@ -138,27 +88,7 @@ def to_target_grid(
     if len(sizes) != 1:
         raise ValueError(f"{atlas_name}: anisotropic voxels cannot be exported to its target")
     factor = sizes.pop() / target
-    return AnchoringVector(*(round(float(value) * factor, 6) for value in anchoring.to_list()))
-
-
-def export_to_dict(export: QUINTExport) -> dict[str, Any]:
-    """Serialise a :class:`QUINTExport` to a JSON-ready dict."""
-    return {
-        "name": export.name,
-        "target": export.target,
-        "aligner": export.aligner,
-        "slices": [
-            {
-                "filename": s.filename,
-                "anchoring": s.anchoring.to_list(),
-                "height": s.height,
-                "width": s.width,
-                "nr": s.nr,
-                "markers": s.markers,
-            }
-            for s in export.slices
-        ],
-    }
+    return [round(float(value) * factor, 6) for value in anchoring]
 
 
 QUICKNII_ORIGIN = "lpi"
@@ -226,7 +156,7 @@ def anchoring_from_pixel_map(
     width: int,
     height: int,
     atlas: dict[str, Any],
-) -> AnchoringVector:
+) -> list[float]:
     """The QuickNII anchoring of an image whose pixel ``[row, col, 1]`` maps by *pixel_to_atlas_um*.
 
     QuickNII measures the image from its top-left CORNER as fractions of width and height:
@@ -238,16 +168,16 @@ def anchoring_from_pixel_map(
     down = corner + matrix[:, 0] * float(height)
     o, top_right, bottom_left = atlas_um_to_quicknii_points(np.stack([corner, right, down]), atlas)
     u, v = top_right - o, bottom_left - o
-    return AnchoringVector(*(round(float(value), 6) for value in (*o, *u, *v)))
+    return [round(float(value), 6) for value in (*o, *u, *v)]
 
 
 SHEAR_TOLERANCE_PX = 0.01
 SHEAR_MARKER_DIVISIONS = 2
 
 
-def perpendicular_anchoring(anchoring: AnchoringVector) -> AnchoringVector:
+def perpendicular_anchoring(anchoring: Sequence[float]) -> list[float]:
     """Make an anchoring's ``u`` and ``v`` perpendicular, as near as can be."""
-    values = np.asarray(anchoring.to_list(), dtype=np.float64)
+    values = np.asarray(anchoring, dtype=np.float64)
     origin, u, v = values[:3], values[3:6], values[6:]
     u1 = float(np.linalg.norm(u))
     if u1 == 0.0:
@@ -268,7 +198,7 @@ def perpendicular_anchoring(anchoring: AnchoringVector) -> AnchoringVector:
     new_origin = origin + (u + v - new_u - new_v) / 2.0
     numbers = np.concatenate([new_origin, new_u, new_v])
     values = cast("list[float]", numbers.tolist())
-    return AnchoringVector(*(round(value, 6) for value in values))
+    return [round(value, 6) for value in values]
 
 
 def _dot(a: npt.NDArray[np.float64], b: npt.NDArray[np.float64]) -> float:
@@ -277,14 +207,14 @@ def _dot(a: npt.NDArray[np.float64], b: npt.NDArray[np.float64]) -> float:
 
 
 def anchoring_pixel_map(
-    source: AnchoringVector,
-    target: AnchoringVector,
+    source: Sequence[float],
+    target: Sequence[float],
     width: int,
     height: int,
 ) -> np.ndarray:
     """Map an image point under one anchoring to the point under another."""
-    old = np.asarray(source.to_list(), dtype=np.float64)
-    new = np.asarray(target.to_list(), dtype=np.float64)
+    old = np.asarray(source, dtype=np.float64)
+    new = np.asarray(target, dtype=np.float64)
     new_axes = np.column_stack([new[3:6] / width, new[6:] / height])
     old_affine = np.column_stack([old[3:6] / width, old[6:] / height, old[:3] - new[:3]])
     change = np.linalg.pinv(new_axes) @ old_affine
@@ -293,8 +223,8 @@ def anchoring_pixel_map(
 
 def markers_on_anchoring(
     markers: Sequence[Sequence[float]],
-    exact: AnchoringVector,
-    anchoring: AnchoringVector,
+    exact: Sequence[float],
+    anchoring: Sequence[float],
     size: tuple[int, int],
 ) -> list[list[float]]:
     """Carry VisuAlign markers from one anchoring onto another."""
@@ -341,7 +271,7 @@ def job_export(
         The atlas record of ``registration.json``.
     """
     atlas_name = cast("str", atlas["name"])
-    slices: list[SliceExport] = []
+    slices: list[dict[str, Any]] = []
     resolution = cast("list[float]", atlas["resolution_um"])
     for entry in sections:
         size = cast("tuple[int, int]", (entry["width"], entry["height"]))
@@ -357,16 +287,21 @@ def job_export(
             markers = markers_on_anchoring(given, exact, anchoring, size)
         filename = cast("str", entry["filename"])
         slices.append(
-            SliceExport(
-                filename=os.path.basename(filename),
-                anchoring=anchoring,
-                width=size[0],
-                height=size[1],
-                nr=cast("int", entry["nr"]),
-                markers=markers,
-            )
+            {
+                "filename": os.path.basename(filename),
+                "anchoring": anchoring,
+                "height": size[1],
+                "width": size[0],
+                "nr": cast("int", entry["nr"]),
+                "markers": markers,
+            }
         )
-    return export_to_dict(QUINTExport(target=quicknii_target(atlas_name), slices=slices, name=name))
+    return {
+        "name": name,
+        "target": quicknii_target(atlas_name),
+        "aligner": f"langslice_{__version__}",
+        "slices": slices,
+    }
 
 
 QUICKNII_FILE = "quicknii.json"

@@ -30,7 +30,6 @@ from langslice.core.maps.section_maps import section_frame
 from langslice.job.exports.abba import abba_placement, atlas_um_to_world, rotations
 from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
 from langslice.job.exports.quint import (
-    AnchoringVector,
     anchoring_from_pixel_map,
     atlas_um_to_quicknii_points,
     from_target_grid,
@@ -140,10 +139,10 @@ def quicknii_voxels(points_um: Any, orientation: str, shape: Any, voxel_um: Any)
     return np.column_stack(columns)
 
 
-def at(anchoring: AnchoringVector, x: Any, y: Any, size: tuple[int, int]) -> np.ndarray:
+def at(anchoring: list[float], x: Any, y: Any, size: tuple[int, int]) -> np.ndarray:
     """The atlas point an anchoring gives the image point ``(x, y)``, in
     continuous pixels from the image's top-left corner."""
-    values = np.asarray(anchoring.to_list())
+    values = np.asarray(anchoring)
     across = np.multiply.outer(np.asarray(x, dtype=float) / size[0], values[3:6])
     down = np.multiply.outer(np.asarray(y, dtype=float) / size[1], values[6:])
     return values[:3] + across + down
@@ -284,7 +283,7 @@ def test_an_anchoring_changes_grid_by_the_ratio_of_the_voxels(
     25 um grid and read back from it; another atlas keeps its own grid."""
     name = f"{family}_{voxel_um:g}um"
     sizes = [voxel_um] * 3
-    written = to_target_grid(AnchoringVector(*numbers), name, sizes).to_list()
+    written = to_target_grid(list(numbers), name, sizes)
     factor = voxel_um / QUICKNII_TARGET_UM if family == "allen_mouse" else 1.0
     assert np.allclose(written, np.asarray(numbers) * factor, atol=1e-6)
     assert np.allclose(from_target_grid(written, name, sizes), numbers, atol=1e-5)
@@ -317,7 +316,7 @@ def test_an_anchoring_names_the_atlas_point_of_every_pixel(
     assert np.allclose(named, quicknii_voxels(mapped, orientation, ALLEN.shape, 100.0), atol=1e-4)
 
 
-def sheared(numbers: list[float], long: float, short: float, slant: float) -> AnchoringVector:
+def sheared(numbers: list[float], long: float, short: float, slant: float) -> list[float]:
     """An anchoring whose ``u`` is *long*, whose ``v`` is *short* and leans
     *slant* of its length along ``u``, in the plane two of *numbers* span."""
     origin, first, second = (np.asarray(numbers[start : start + 3]) for start in (0, 3, 6))
@@ -326,12 +325,12 @@ def sheared(numbers: list[float], long: float, short: float, slant: float) -> An
     down = second - (second @ across) * across
     assume(np.linalg.norm(down) > 1.0)
     down = down / np.linalg.norm(down)
-    return AnchoringVector(*origin, *(long * across), *(short * (down + slant * across)))
+    return [*origin, *(long * across), *(short * (down + slant * across))]
 
 
-def miss(exact: AnchoringVector, other: AnchoringVector) -> float:
+def miss(exact: list[float], other: list[float]) -> float:
     """The squared distance of two anchorings' axes."""
-    return float(np.sum((np.asarray(exact.to_list()) - np.asarray(other.to_list()))[3:] ** 2))
+    return float(np.sum((np.asarray(exact) - np.asarray(other))[3:] ** 2))
 
 
 @given(nine, lengths, lengths, slants, turns)
@@ -344,7 +343,7 @@ def test_the_perpendicular_anchoring_is_the_nearest_one(
     an unsheared section's is its own."""
     exact = sheared(numbers, long, short, slant)
     written = perpendicular_anchoring(exact)
-    given_values, values = np.asarray(exact.to_list()), np.asarray(written.to_list())
+    given_values, values = np.asarray(exact), np.asarray(written)
     origin, u, v = given_values[:3], given_values[3:6], given_values[6:]
     new_origin, new_u, new_v = values[:3], values[3:6], values[6:]
     normal = np.cross(u, v) / np.linalg.norm(np.cross(u, v))
@@ -360,7 +359,7 @@ def test_the_perpendicular_anchoring_is_the_nearest_one(
     angle = math.radians(turn)
     one = math.cos(angle) * first + math.sin(angle) * second
     other = math.cos(angle) * second - math.sin(angle) * first
-    rival = AnchoringVector(*origin, *((one @ u) * one), *((other @ v) * other))
+    rival = [*origin, *((one @ u) * one), *((other @ v) * other)]
     assert miss(exact, written) <= miss(exact, rival) + 1e-3
 
 
@@ -516,7 +515,7 @@ def test_the_exported_anchorings_name_the_atlas_points_of_the_maps(
             entry = marked[name]
             assert linear[name]["anchoring"] == entry["anchoring"]
             assert linear[name]["markers"] == []
-            anchoring = AnchoringVector(*entry["anchoring"])
+            anchoring = list(entry["anchoring"])
             on_target_grid = ALLEN.resolution[0] / QUICKNII_TARGET_UM
             markers = np.asarray(entry["markers"], dtype=float).reshape(-1, 4)
             if len(markers):

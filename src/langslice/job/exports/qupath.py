@@ -360,10 +360,6 @@ class QuPath:
         if not placed_ids:
             raise nothing_placed(skipped)
         projects = [*back, *([own] if mine else [])]
-        if not placed.persist:
-            return Written(
-                path=str(projects[0]), sections=placed_ids, skipped=skipped, written=False
-            )
         ontology = ontology_record(ontology_of(placed.workspace.atlas), atlas)
         targets: dict[Path, list[tuple[str, int]]] = dict(back)
         if mine:
