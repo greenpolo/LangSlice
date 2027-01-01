@@ -1,9 +1,6 @@
-"""LangSlice's own Python carries no comment and no waiver.
-
-A name says what a line is and a docstring says why. A ``noqa``, a
-``type: ignore``, a ``pyright: ignore``, a ``pragma`` and a ``fmt`` switch
-are comments too, so one rule covers them all.
-"""
+"""LangSlice's own Python carries no comment and no waiver: a name says what a line is and a
+docstring says why. A ``noqa``, ``type: ignore``, ``pyright: ignore``, ``pragma`` or ``fmt``
+switch is a comment too, so one rule covers them all."""
 
 from __future__ import annotations
 
@@ -11,27 +8,19 @@ import tokenize
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-CHECKED = (REPO / "src" / "langslice", REPO / "tests")
-
-
-def comments_of(path: Path) -> list[str]:
-    with tokenize.open(path) as source:
-        return [
-            f"{path.relative_to(REPO).as_posix()}:{token.start[0]}: {token.string}"
-            for token in tokenize.generate_tokens(source.readline)
-            if token.type == tokenize.COMMENT
-            and not (token.start[0] == 1 and token.string.startswith("#!"))
-        ]
+SOURCES = sorted([*(REPO / "src" / "langslice").rglob("*.py"), *(REPO / "tests").rglob("*.py")])
 
 
 def test_no_file_carries_a_comment_or_a_waiver() -> None:
-    carried = [
-        comment
-        for folder in CHECKED
-        for path in sorted(folder.rglob("*.py"))
-        for comment in comments_of(path)
-    ]
-    assert not carried, (
-        "Delete these; change the code until no waiver is needed and say the "
-        "rest in a name or a docstring:\n" + "\n".join(carried)
+    carried: list[str] = []
+    for path in SOURCES:
+        with tokenize.open(path) as source:
+            carried += [
+                f"{path.relative_to(REPO).as_posix()}:{token.start[0]}: {token.string}"
+                for token in tokenize.generate_tokens(source.readline)
+                if token.type == tokenize.COMMENT
+                and not (token.start[0] == 1 and token.string.startswith("#!"))
+            ]
+    assert not carried, "Delete these and say the rest in a name or a docstring:\n" + "\n".join(
+        carried
     )

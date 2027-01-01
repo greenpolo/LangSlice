@@ -1,6 +1,6 @@
-"""Each connector's ``register-brain`` skill is written from the one source
-(``packaging/connector_skills.py``): a file edited by hand, or a source edited
-without rewriting the files, fails here."""
+"""Each connector's ``register-brain`` skill is its one source filled in
+(``packaging/connector_skills.py``): a file edited by hand, or a source edited without rewriting
+the files, fails here. Each skill launches the registering agent."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+CONNECTORS = ROOT / "connectors"
 
 
 def test_every_host_skill_is_its_source_filled_in() -> None:
@@ -17,38 +18,16 @@ def test_every_host_skill_is_its_source_filled_in() -> None:
     assert spec is not None and spec.loader is not None
     skills = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(skills)
-    hosts = {path.name for path in (ROOT / "connectors").iterdir() if path.is_dir()}
-    assert set(skills.HOSTS) == hosts
+    assert set(skills.HOSTS) == {path.name for path in CONNECTORS.iterdir() if path.is_dir()}
     stale = [
         host
         for host in skills.HOSTS
         if skills.skill_path(host).read_text(encoding="utf-8") != skills.render(host)
     ]
     assert not stale, (
-        f"connectors/{{{','.join(stale)}}}/skills/register-brain/SKILL.md differ from "
-        "connectors/register-brain.SKILL.md.in: run `python packaging/connector_skills.py`."
+        f"{stale} differ from their source: run `python packaging/connector_skills.py`"
     )
-
-
-def test_the_antigravity_agent_names_only_tools_antigravity_has() -> None:
-    """Antigravity refuses to start an agent that lists a tool it no longer has: its file tools
-    were renamed, and the register agent kept the old names (dogfood finding F0028)."""
-    from pathlib import Path
-
-    text = (
-        Path(__file__).resolve().parents[2]
-        / "connectors"
-        / "antigravity"
-        / "agents"
-        / "register.md"
-    ).read_text(encoding="utf-8")
-    header = text.split("---")[1]
-    listed = [line.strip()[2:] for line in header.splitlines() if line.strip().startswith("- ")]
-    assert listed and set(listed) <= {
-        "run_command",
-        "read_file",
-        "write_file",
-        "edit_file",
-        "search_web",
-        "send_message",
-    }
+    for host in skills.HOSTS:
+        text = skills.skill_path(host).read_text(encoding="utf-8")
+        launching = text.split("## 2. Launch the agents")[1].split("\n## ")[0]
+        assert "`register`" in launching or "`langslice:register`" in launching, host

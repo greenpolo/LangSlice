@@ -4,7 +4,6 @@ size and with an edge channel, made here and given to ``register`` as a script m
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -171,18 +170,20 @@ def registered(
 def elastix(
     sections: Any, *, transform: Any = "affine", parameters: Any = None, **given: Any
 ) -> Registrations:
-    """The Elastix affine on the prepared sections."""
+    """The Elastix affine (or the *transform* it names) on the prepared sections."""
     method = ElastixAffineRegistration(transform=transform, parameters=parameters)
     return registered(sections, method, **given)
 
 
-def fireants(sections: Any, *, coarse: bool = True, **given: Any) -> Registrations:
-    """FireANTs SyN on the prepared sections, coarse by default."""
+def fireants(sections: Any, **given: Any) -> Registrations:
+    """FireANTs SyN on the prepared sections, at a coarse spacing and few iterations."""
     scale = float(sections_of(sections)[0].reach.run.workspace.brain_scale)
-    method = FireantsSyNRegistration(smoothness_um=80.0 * scale, correlation_radius_um=80.0 * scale)
-    if coarse:
-        method = dataclasses.replace(method, iterations=COARSE_ITERATIONS)
-    return registered(sections, method, spacing_um=COARSE_UM if coarse else 20.0, **given)
+    method = FireantsSyNRegistration(
+        smoothness_um=80.0 * scale,
+        correlation_radius_um=80.0 * scale,
+        iterations=COARSE_ITERATIONS,
+    )
+    return registered(sections, method, spacing_um=COARSE_UM, **given)
 
 
 def elastix_bspline(sections: Any, **given: Any) -> Registrations:

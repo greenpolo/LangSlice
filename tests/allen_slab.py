@@ -1,17 +1,12 @@
-"""A slab of the real Allen mouse atlas held in the repository, and sections
-cut from it under a KNOWN residual field.
+"""A slab of the real Allen mouse atlas held in the repository, and sections cut from it under a
+KNOWN residual field.
 
-``tests/data/allen/atlas_50um_slab.npz`` is 40 coronal planes (50 um voxels,
-5.0 to 7.0 mm from the front of the volume: the back of the striatum and the
-front of the thalamus) of the Allen CCFv3 template and annotation with BrainGlobe's
-structure table (``atlas.json`` holds Allen's terms, the citation and how it
-was made). The tests open it as the atlas of their jobs, with no download:
-the planes differ along the slab (the striatum shrinks, the thalamus grows),
-so a section says which plane it was cut at and a wrong depth fits worse.
-
-A section is made by pushing the linearly placed atlas through a chosen field
-``u`` in the documented convention: section pixel p shows the placed-atlas
-point ``p + u(p)`` (u in millimetres), rendered as a brightfield stain.
+``tests/data/allen/atlas_50um_slab.npz`` is 40 coronal planes (50 um voxels, 5.0 to 7.0 mm from
+the front: the back of the striatum and the front of the thalamus) of the Allen CCFv3 template
+and annotation with BrainGlobe's structure table (``atlas.json`` holds Allen's terms, the
+citation and how it was made). The planes differ along the slab, so a section says which plane it
+was cut at. Section pixel p shows the linearly placed atlas point ``p + u(p)`` (u in mm),
+rendered as a brightfield stain.
 """
 
 from __future__ import annotations
@@ -122,15 +117,10 @@ def render_section(
     atlas: BrainAtlas,
     field_mm: np.ndarray,
     *,
-    remove: np.ndarray | None = None,
     seed: int = 0,
     plane: int = REFERENCE_PLANE,
 ) -> tuple[Image.Image, np.ndarray]:
-    """(brightfield RGB section, its true leaf labels) of atlas plane *plane*
-    under *field_mm*.
-
-    *remove* blanks section pixels to slide background (missing tissue).
-    """
+    """(brightfield RGB section, its true leaf labels) of atlas plane *plane* under *field_mm*."""
     width, height = SECTION_SIZE
     yy, xx = np.indices((height, width), dtype=np.float64)
     qx = xx + field_mm[..., 0] / SECTION_MM_PER_PX
@@ -148,9 +138,6 @@ def render_section(
     values = cv2.remap(template, nx, ny, cv2.INTER_LINEAR, borderValue=0)
     brightness = 236.0 - 0.85 * values
     brightness[labels == 0] = 236.0
-    if remove is not None:
-        brightness[remove] = 236.0
-        labels = np.where(remove, 0, labels)
     rng = np.random.default_rng(seed)
     brightness = np.clip(brightness + rng.normal(0, 2.0, brightness.shape), 0, 255)
     gray = brightness.astype(np.uint8)

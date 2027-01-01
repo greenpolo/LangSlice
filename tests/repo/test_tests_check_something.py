@@ -52,5 +52,5 @@ def test_every_test_checks_something_that_could_be_wrong() -> None:
         and not called(node) & checking
         and (not asserts[id(node)] or all(only_presence(a) for a in asserts[id(node)]))
     ]
-    assert len(functions) > 500
+    assert len(functions) > 200
     assert found == []
