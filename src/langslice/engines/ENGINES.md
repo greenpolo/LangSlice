@@ -43,8 +43,8 @@ its own. A failed section is in `.failed` with its refusal, which says why.
     metric's 1 pulls the tissue's edge onto the atlas outline.
   - *ignore_atlas_beyond_um*: everything further than this from the tissue at the start is
     left out on both sides: empty slide, and the atlas of lost tissue, which otherwise pulls the
-    tissue's edge out over the hole. In FireANTs a fixed mask alone does not do this, because
-    SyN warps the fixed mask too.
+    tissue's edge out over the hole. Both sides matter in FireANTs, because SyN warps a fixed
+    mask with the tissue. Lost atlas nearer the tissue than this still counts.
   - *landmarks*: rows `[x, y, atlas_x, atlas_y]`, or with a weight after them: a fixed image
     grid pixel and the native atlas pixel it belongs at, pulled together inside the fit. Each
     method adds weight times distance (mm), summed and divided by N, to its metric. Elastix
@@ -52,6 +52,15 @@ its own. A failed section is in `.failed` with its refusal, which says why.
     FireANTs pulls the tissue within `landmark_radius_um` (500 µm) of each landmark over as one.
     A method of your own gets them as `landmarks=` (a `langslice.Landmarks` of physical points)
     only when some are given.
+  - Check (2027-01-01, by eye, one start per section from an agent's placement, 7 damaged
+    sections of PV rat 25205 and PV mouse 81266): the B-spline with `edge_pull=3` and
+    `ignore_atlas_beyond_um=300` left lost cerebellum empty with the edge on the outline, and
+    came closest to the agent's own warp on 4 of 7. SyN with the same terms stretched tissue
+    over lost cerebellum on 4 of 7: its smooth warp carries the edge pull across the lost atlas
+    inside the 300 µm. On three of those four, `edge_pull=0` left the lost area empty, 1
+    filled a little of it, and a 200 µm `smoothness_um` filled more. No setting emptied a
+    narrow notch with tissue on three sides, all of it within 300 µm of tissue. Neither term
+    helps a piece that moved (a forebrain split in two).
   - `FireantsSyNRegistration(loss=...)` adds a loss of your own, `loss(moved, fixed, mask)` on
     the images' channels warped to SyN's midpoint, to the fit's.
 

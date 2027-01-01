@@ -111,12 +111,16 @@ SyN, from a tissue mask you make (LangSlice makes none):
   pixel `[x, y]` it belongs at (a look picture's `frame.to_native` gives
   them; here two points moved a few pixels from the linear placement), and a
   weight.
+- SyN gets `edge_pull=1.0`: its smooth warp carried a pull of 3 across lost
+  atlas near the tissue, where the B-spline at 3 left it empty (`ENGINES.md`).
 - FireANTs' `loss=` is a loss of your own, added to the fit's on the images'
   channels warped to SyN's midpoint (`(1, C, H, W)` tensors and the compared
   pixels); `landmark_radius_um` is how much tissue around each landmark is
   pulled over with it.
 
 ```python
+import dataclasses
+
 import numpy as np
 from scipy import ndimage
 
@@ -148,7 +152,7 @@ syn = langslice.register(
     [section],
     langslice.FireantsSyNRegistration(correlation_radius_um=300.0, loss=outline_overlap),
     metric="local_correlation",
-    terms=terms,
+    terms=dataclasses.replace(terms, edge_pull=1.0),
 )
 for fitted in (bspline, syn):
     print(job.pictures.show(fitted[0].picture())[0].path)
