@@ -90,6 +90,7 @@ def _pair(
     stain: np.ndarray,
     picture: np.ndarray,
     weights: np.ndarray | None,
+    *,
     applied: np.ndarray | None,
     smoothness_um: float,
     max_match_shift_um: float | None,
@@ -103,24 +104,20 @@ def _pair(
         zone = damage_mask(section, margin_um=damage_margin_um(section))
     placed = np.linalg.inv(np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]]))
     plane_um = float(np.mean(section.plane.px_um))
+    rows, cols = (picture if applied is None else applied).shape[:2]
+    k = max(1, round(CANVAS_EDGE / max(rows, cols)))
+    size = (cols * k, rows * k)
+    scale = engine.resize_map((cols, rows), size)
     inside: np.ndarray | None
     if applied is not None:
-        gh, gw = int(applied.shape[0]), int(applied.shape[1])
-        k = max(1, round(CANVAS_EDGE / max(gh, gw)))
-        size = (gw * k, gh * k)
         xs, ys = applied[..., 0], applied[..., 1]
         plate = _read(picture, xs, ys, fill=255.0)
         damage = _read(zone.astype(np.uint8), xs, ys, fill=0.0, nearest=True)
         source = cv2.resize(stain, size, interpolation=cv2.INTER_LINEAR)
         inside = None if weights is None else cv2.resize(weights, size) >= 0.5
-        scale = engine.resize_map((gw, gh), size)
         to_canvas = scale
         um_per_px = plane_um / float(np.sqrt(abs(np.linalg.det(placed[:2, :2])))) / k
     else:
-        h, w = picture.shape[:2]
-        k = max(1, round(CANVAS_EDGE / max(h, w)))
-        size = (w * k, h * k)
-        scale = engine.resize_map((w, h), size)
         to_grid = (placed @ np.linalg.inv(scale))[:2]
         border = np.concatenate([stain[0], stain[-1], stain[:, 0], stain[:, -1]])
         source = cv2.warpAffine(
@@ -147,11 +144,14 @@ def _pair(
         to_canvas = scale @ np.linalg.inv(placed)
         um_per_px = plane_um / k
     work_um = um_per_px * float(np.mean([size[0] / engine.W, size[1] / engine.H]))
-    keep = ~cv2.resize(damage, size, interpolation=cv2.INTER_NEAREST).astype(bool)
-    shift = None if max_match_shift_um is None else max_match_shift_um / um_per_px
-    target = np.asarray(cv2.resize(plate, size, interpolation=cv2.INTER_LINEAR), np.uint8)
-    canvas = np.asarray(source, np.uint8)
-    pair = EnginePair(target, canvas, keep, smoothness_um / work_um, inside, shift)
+    pair = EnginePair(
+        np.asarray(cv2.resize(plate, size, interpolation=cv2.INTER_LINEAR), np.uint8),
+        np.asarray(source, np.uint8),
+        ~cv2.resize(damage, size, interpolation=cv2.INTER_NEAREST).astype(bool),
+        smoothness_um / work_um,
+        inside,
+        None if max_match_shift_um is None else max_match_shift_um / um_per_px,
+    )
     return Pair(pair, to_canvas, np.linalg.inv(scale), applied)
 
 
@@ -214,6 +214,25 @@ def _check_matching(initial_transform: str, max_match_shift_um: float | None, ma
         raise RefusedError(f"matches is at least {engine.MIN_MATCHES}")
 
 
+def _able(held: Sequence[Section], fit: Mode) -> tuple[list[Section], list[Failed]]:
+    """The sections *fit* can start from, and the others refused saying why."""
+    refused: list[Failed] = []
+    able: list[Section] = []
+    for section in held:
+        if section.affine is None:
+            why = "SPOmiAlign starts from the section's placement: give it a transform first"
+        elif fit != "warp" and section.deformation:
+            why = (
+                "this fit would write a new transform, which clears the section's deformation; "
+                'fit "warp" to build on it'
+            )
+        else:
+            able.append(section)
+            continue
+        refused.append(Failed(section.id, None, None, RefusedError(why)))
+    return able, refused
+
+
 @plain_numbers
 def spomialign(
     sections: Section | Sequence[Section],
@@ -243,20 +262,7 @@ def spomialign(
         raise RefusedError("smoothness_um is above 0")
     window = (float(atlas_window[0]), float(atlas_window[1]))
     shift_um = None if max_match_shift_um is None else float(max_match_shift_um)
-    refused: list[Failed] = []
-    able: list[Section] = []
-    for section in held:
-        if section.affine is None:
-            why = "SPOmiAlign starts from the section's placement: give it a transform first"
-        elif fit != "warp" and section.deformation:
-            why = (
-                "this fit would write a new transform, which clears the section's deformation; "
-                'fit "warp" to build on it'
-            )
-        else:
-            able.append(section)
-            continue
-        refused.append(Failed(section.id, None, None, RefusedError(why)))
+    able, refused = _able(held, fit)
     if not able:
         return Registrations((), refused)
     name = type(atlas_image).__name__
@@ -281,9 +287,9 @@ def spomialign(
             _section_rgb(section, section_image),
             _atlas_picture(section, atlas_image, np.asarray(labels.array), window),
             None if mask is None else mask_weights(mask, section),
-            applied,
-            float(smoothness_um),
-            shift_um,
+            applied=applied,
+            smoothness_um=float(smoothness_um),
+            max_match_shift_um=shift_um,
         )
         match _run(fit, int(matches), device, pair):
             case engine.NoFit(error=error):

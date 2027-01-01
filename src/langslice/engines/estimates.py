@@ -143,9 +143,11 @@ def _counts(method: object) -> tuple[int, ...]:
     return counts if sum(counts) else ()
 
 
-def _shortened(method: Any, fraction: float) -> Any:
+def _shortened(method: object, fraction: float) -> object:
     """*method* with each level's iterations cut to *fraction*, at least one."""
-    value: object = method.iterations
+    if not dataclasses.is_dataclass(method) or isinstance(method, type):
+        return method
+    value: object = getattr(method, "iterations", None)
     cut = [max(1, round(count * fraction)) for count in _counts(method)]
     return dataclasses.replace(
         method, iterations=tuple(cut) if isinstance(value, tuple) else cut[0]
@@ -186,6 +188,16 @@ def _together(run: Callable[[Any], object], short: object, side: int) -> float:
     return time.perf_counter() - begun
 
 
+def _line(fractions: list[float], times: list[float]) -> tuple[float, float]:
+    """The least-squares line through *times* over *fractions*: its seconds at none, and its
+    seconds a whole run adds; a line that falls is flat at the mean."""
+    mean_f, mean_t = sum(fractions) / len(fractions), sum(times) / len(times)
+    spread = sum((f - mean_f) ** 2 for f in fractions)
+    rise = sum((f - mean_f) * (t - mean_t) for f, t in zip(fractions, times, strict=True))
+    slope = rise / spread if spread > 0 else 0.0
+    return (max(0.0, mean_t - mean_f * slope), slope) if slope > 0 else (mean_t, 0.0)
+
+
 def _trial(method: object, run: Callable[[Any], object], pixels: int, side: int) -> _Trial:
     """Run :data:`RULES`' trial of *method* with ``run(short)``."""
     full = sum(_counts(method))
@@ -214,13 +226,7 @@ def _trial(method: object, run: Callable[[Any], object], pixels: int, side: int)
         elif fraction >= 1:
             break
         fraction *= 2
-    mean_f, mean_t = sum(fractions) / len(fractions), sum(times) / len(times)
-    spread = sum((f - mean_f) ** 2 for f in fractions)
-    rise = sum((f - mean_f) * (t - mean_t) for f, t in zip(fractions, times, strict=True))
-    slope = rise / spread if spread > 0 else 0.0
-    fixed_s, iterations_s = (
-        (max(0.0, mean_t - mean_f * slope), slope) if slope > 0 else (mean_t, 0.0)
-    )
+    fixed_s, iterations_s = _line(fractions, times)
     within = [i for i, alone in enumerate(times) if alone * side <= RULES.most_side_s]
     slowdown = 1.0 if side == 1 else float(side)
     if side > 1 and within:

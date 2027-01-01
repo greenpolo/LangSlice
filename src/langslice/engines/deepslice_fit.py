@@ -36,7 +36,6 @@ ATLASES = ("allen_mouse_*um", "ccfv3augmented_mouse_25um")
 """The atlases DeepSlice's networks were trained on (name patterns), cut coronally."""
 TARGET = "ABA_Mouse_CCFv3_2017_25um.cutlas"
 NOTE = "DeepSlice in-plane fit"
-BUCKET = "https://data-proxy.ebrains.eu/api/v1/buckets/deepslice/weights"
 WEIGHTS = (
     (
         "xception_weights_tf_dim_ordering_tf_kernels.h5",
@@ -69,16 +68,19 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def fetch(url: str, sha256: str, path: Path, *, timeout_s: float) -> None:
-    """Fetch *url* to *path* once, checked against *sha256* before it is renamed into place
-    (DeepSlice's own download keeps whatever the server answers). ``ValueError`` for another
-    digest, ``OSError`` when it cannot be fetched or written."""
+def fetch(name: str, sha256: str, path: Path, *, timeout_s: float) -> None:
+    """Fetch DeepSlice's weight file *name* to *path* once, checked against *sha256* before it
+    is renamed into place (DeepSlice's own download keeps whatever the server answers).
+    ``ValueError`` for another digest, ``OSError`` when it cannot be fetched or written."""
     if path.is_file() and _sha256(path) == sha256:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(f"{path.name}.{os.getpid()}.part")
     try:
-        opened: IO[bytes] = urllib.request.urlopen(url, timeout=timeout_s)
+        opened: IO[bytes] = urllib.request.urlopen(
+            f"https://data-proxy.ebrains.eu/api/v1/buckets/deepslice/weights/{name}",
+            timeout=timeout_s,
+        )
         with opened as response, partial.open("wb") as out:
             shutil.copyfileobj(response, out, 1 << 20)
     except OSError:
@@ -87,7 +89,7 @@ def fetch(url: str, sha256: str, path: Path, *, timeout_s: float) -> None:
     fetched = _sha256(partial)
     if fetched != sha256:
         partial.unlink()
-        raise ValueError(f"the file fetched from {url} has SHA-256 {fetched}, not {sha256}")
+        raise ValueError(f"the weight file {name} fetched has SHA-256 {fetched}, not {sha256}")
     partial.replace(path)
 
 
@@ -98,7 +100,7 @@ def fetched_weights() -> None:
     folder = Path(metadata_loader.__file__).parent / "weights"
     try:
         for name, digest in WEIGHTS:
-            fetch(f"{BUCKET}/{name}", digest, folder / name, timeout_s=DOWNLOAD_TIMEOUT_S)
+            fetch(name, digest, folder / name, timeout_s=DOWNLOAD_TIMEOUT_S)
     except (OSError, ValueError) as error:
         raise RefusedError(
             f"DeepSlice cannot run here: its weights could not be fetched into {folder} "
@@ -121,29 +123,21 @@ def run_deepslice(
 ) -> list[Anchored]:
     """DeepSlice on *images* (section id, file) here: ordered by the names' index when
     *numbered*, *bad_sections* out of the vote; refused for a failure of DeepSlice or torch."""
-    from DeepSlice import DSModel
     from DeepSlice.neural_network.neural_network import get_device
 
     sections = {path.name: section for section, path in images}
     bad = [bad_pattern(k) for k, (section, _) in enumerate(images) if section in bad_sections]
     with contextlib.redirect_stdout(io.StringIO()), gpu_turn(get_device()):
         try:
-            model = DSModel("mouse")
-            model.predict(
-                image_list=[str(path) for _, path in images],
+            rows = _predictions(
+                [path for _, path in images],
+                numbered=numbered,
+                bad=bad,
+                interval_um=interval_um,
                 ensemble=ensemble,
-                section_numbers=numbered,
             )
-            if bad:
-                model.set_bad_sections(bad_sections=bad)
-            model.propagate_angles()
-            if numbered and interval_um is not None:
-                model.enforce_index_spacing(section_thickness=float(interval_um))
-            elif numbered:
-                model.enforce_index_spacing()
         except ENGINE_FAILURES as error:
             raise RefusedError(f"DeepSlice: {type(error).__name__}: {error}") from error
-    rows = _records(model)
     return [
         Anchored(
             id=sections[str(row["Filenames"])],
@@ -156,8 +150,28 @@ def run_deepslice(
     ]
 
 
-def _records(model: Any) -> list[dict[str, Any]]:
-    """DeepSlice's final table, a row a section."""
+def _predictions(
+    paths: list[Path],
+    *,
+    numbered: bool,
+    bad: list[str],
+    interval_um: float | None,
+    ensemble: bool,
+) -> list[dict[str, Any]]:
+    """DeepSlice's final table for the images at *paths*, a row a section."""
+    from DeepSlice import DSModel
+
+    model: Any = DSModel("mouse")
+    model.predict(
+        image_list=[str(path) for path in paths], ensemble=ensemble, section_numbers=numbered
+    )
+    if bad:
+        model.set_bad_sections(bad_sections=bad)
+    model.propagate_angles()
+    if numbered and interval_um is not None:
+        model.enforce_index_spacing(section_thickness=float(interval_um))
+    elif numbered:
+        model.enforce_index_spacing()
     return model.predictions.to_dict("records")
 
 
@@ -179,24 +193,14 @@ def _placements(
     )
 
 
-@plain_numbers
-def deepslice(
-    sections: Section | Sequence[Section],
-    *,
-    order: Sequence[str] = (),
-    bad_sections: Sequence[str] | None = None,
-    ensemble: bool = True,
-    long_edge: int = 3072,
-) -> Registrations:
-    """DeepSlice's answer for *sections* in one run, as registrations not written, each at
-    DeepSlice's plane (its position, the stack's voted angles) with the in-plane transform read
-    there; a section placed nowhere is in ``.failed``. The arguments are in ``ENGINES.md``.
-    """
-    from langslice.core.sections.images import FileColours
-    from langslice.core.sections.renders import render_slice
-
-    held = sections_of(sections)
-    reach = held[0].reach
+def _checked(
+    reach: Reach,
+    held: Sequence[Section],
+    order: Sequence[str],
+    bad_sections: Sequence[str] | None,
+) -> tuple[list[str], list[str], list[str]]:
+    """The sections run, the order asked and the bad sections; refused for an atlas or plane
+    DeepSlice does not know, or an order or bad section that does not fit the sections run."""
     atlas, plane = reach.run.spec.atlas, str(reach.run.spec.plane)
     if plane != "coronal" or not any(fnmatch.fnmatchcase(atlas, name) for name in ATLASES):
         raise RefusedError(
@@ -222,6 +226,22 @@ def deepslice(
         raise RefusedError(
             "every section is a bad section; DeepSlice needs at least one section to vote"
         )
+    return run, ordered, bad
+
+
+def _answers(
+    reach: Reach,
+    run: list[str],
+    *,
+    ordered: list[str],
+    bad: list[str],
+    ensemble: bool,
+    long_edge: int,
+) -> list[Anchored]:
+    """DeepSlice's anchorings of the sections *run*, drawn at *long_edge*, in another process."""
+    from langslice.core.sections.images import FileColours
+    from langslice.core.sections.renders import render_slice
+
     interval = reach.run.spec.position.interval_um
     fetched_weights()
     rank = {section: k + 1 for k, section in enumerate(ordered)}
@@ -241,7 +261,11 @@ def deepslice(
             interval_um=-float(interval) if ordered and interval else None,
             ensemble=ensemble,
         )
-        answers = executor.run(task, cost=executor.Cost(cpu=0))
+        return executor.run(task, cost=executor.Cost(cpu=0))
+
+
+def _registrations(reach: Reach, answers: list[Anchored]) -> Registrations:
+    """DeepSlice's *answers* as registrations at its planes, the stack's median angles."""
     read = RegistrationFile(
         path="deepslice",
         format="quicknii-json",
@@ -279,3 +303,23 @@ def deepslice(
             refusal = RefusedError(f"DeepSlice placed {answer.id} nowhere: {why}")
             failed.append(Failed(answer.id, None, None, refusal))
     return Registrations(made, failed)
+
+
+@plain_numbers
+def deepslice(
+    sections: Section | Sequence[Section],
+    *,
+    order: Sequence[str] = (),
+    bad_sections: Sequence[str] | None = None,
+    ensemble: bool = True,
+    long_edge: int = 3072,
+) -> Registrations:
+    """DeepSlice's answer for *sections* in one run, as registrations not written, each at
+    DeepSlice's plane (its position, the stack's voted angles) with the in-plane transform read
+    there; a section placed nowhere is in ``.failed``. The arguments are in ``ENGINES.md``.
+    """
+    held = sections_of(sections)
+    reach = held[0].reach
+    run, ordered, bad = _checked(reach, held, order, bad_sections)
+    answers = _answers(reach, run, ordered=ordered, bad=bad, ensemble=ensemble, long_edge=long_edge)
+    return _registrations(reach, answers)
