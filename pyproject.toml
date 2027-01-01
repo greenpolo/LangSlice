@@ -52,7 +52,7 @@ dependencies = [
     # reads them only through imagecodecs.
     "imagecodecs",
     # ImageJ ROI sets (.zip) of a section's atlas regions, the Fiji export
-    # (langslice.job.exports.fiji).
+    # (langslice.job.exports.outlines).
     "roifile",
     # Windowed and pyramid-level TIFF reads (langslice.core.sections.native) go through
     # tifffile's zarr store; an older deformation record's arrays are an OME-Zarr
