@@ -30,7 +30,10 @@ def test_the_launch_paragraph_points_at_help_the_examples_and_the_engine_notes(
     assert written is not None and written.read_text(encoding="utf-8") == engines_text()
     for several in (False, True):
         paragraph = scripting(several=several).format(
-            **folder_slots("F", "B"), python="py", machine="a GPU", slots=2
+            **folder_slots("F", "B"),
+            python="py",
+            machine="a GPU",
+            slots=", up to 2 fits on the GPU at once",
         )
         assert "`help(langslice)` says where to find every class and function" in paragraph
         assert f"`{Path('B') / 'AGENTS.md'}` ends with worked examples" in paragraph
