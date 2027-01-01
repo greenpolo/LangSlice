@@ -112,8 +112,9 @@ SyN, from a tissue mask you make (LangSlice makes none):
   them; here two points moved a few pixels from the linear placement), and a
   weight.
 - `lost_atlas_falloff_um=150.0` weighs the atlas where there is no tissue by a
-  Gaussian of its distance to the tissue, so lost tissue's atlas nearer than
-  the cutoff pulls less the further it lies.
+  Gaussian of its distance to the tissue, and draws the outline the edge is
+  pulled to in with it, so lost tissue's atlas nearer than the cutoff pulls
+  less the further it lies.
 - FireANTs' `loss=` is a loss of your own, added to the fit's on the images'
   channels warped to SyN's midpoint (`(1, C, H, W)` tensors and the compared
   pixels); `landmark_radius_um` is how much tissue around each landmark is

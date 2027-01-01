@@ -238,8 +238,8 @@ class FitTerms:
     on the moving side the atlas there (lost tissue's atlas, which would otherwise pull the
     tissue's edge out over it). *lost_atlas_falloff_um* weighs, on the moving side, the atlas
     where the section has no tissue at the start by a Gaussian of its distance to the tissue
-    (this sigma), so lost tissue's atlas counts less the further it lies from what is there; a
-    method with binary masks (Elastix) keeps the atlas weighed 0.5 or more, the atlas within
+    (this sigma), so lost tissue's atlas counts less the further it lies from what is there,
+    and the outline *edge_pull* pulls to draws in with it; a method with binary masks (Elastix) keeps the atlas weighed 0.5 or more, the atlas within
     1.18 sigmas. *landmarks* rows are ``[x, y, atlas_x, atlas_y]`` or with a
     weight after them: a fixed image grid pixel and the native atlas pixel it belongs at (the
     coordinates of ``native_xy`` and ``landmark_warp``), pulled together inside the fit."""

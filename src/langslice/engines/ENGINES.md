@@ -55,12 +55,12 @@ its own. A failed section is in `.failed` with its refusal, which says why.
     only when some are given.
   - *lost_atlas_falloff_um*: on the moving side, the atlas's brain where the section has no
     tissue at the start is weighed by a Gaussian of its distance to the tissue (this sigma), so
-    lost tissue's atlas counts less the further it lies from the tissue. FireANTs weighs every
-    pixel by its mask's value; Elastix's masks are binary, so it keeps the atlas within 1.18
-    sigmas of the tissue.
-  - Inside *ignore_atlas_beyond_um*, *edge_pull* still pulls the tissue's edge toward lost
-    atlas next to it, and how far the tissue follows is the method's stiffness: SyN's smoothed
-    updates carry it further than the B-spline's bending penalty does.
+    lost tissue's atlas counts less the further it lies from the tissue, and the atlas
+    outline *edge_pull* pulls to draws in with it. FireANTs weighs every pixel by its mask's
+    value; Elastix's masks are binary, so it keeps the atlas within 1.18 sigmas of the tissue.
+  - Inside *ignore_atlas_beyond_um* and without a falloff, *edge_pull* still pulls the tissue's
+    edge toward lost atlas next to it, and how far the tissue follows is the method's
+    stiffness: SyN's smoothed updates carry it further than the B-spline's bending penalty.
   - `FireantsSyNRegistration(loss=...)` adds a loss of your own, `loss(moved, fixed, mask)` on
     the images' channels warped to SyN's midpoint, to the fit's.
 
