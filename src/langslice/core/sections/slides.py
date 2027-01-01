@@ -665,6 +665,17 @@ _held: collections.OrderedDict[tuple[int, str, int, int], tuple[SlideReader, thr
 _held_lock = threading.Lock()
 
 
+def close_held_slides() -> None:
+    """Close every slide held open for reads, so its file can be moved or deleted (Windows keeps
+    an open file in place); the next read opens it again."""
+    with _held_lock:
+        held = list(_held.values())
+        _held.clear()
+    for reader, lock in held:
+        with lock:
+            reader.close()
+
+
 @contextlib.contextmanager
 def held_slide(original: OriginalScene) -> Generator[tuple[SlideReader, Scene]]:
     """The open slide of *original* (the :data:`OPEN_SLIDES` read last stay open) and its scene,

@@ -32,13 +32,29 @@ print(os.environ.get("OPENBLAS_NUM_THREADS"), counts)
 """
 
 
-@pytest.mark.parametrize(("given", "printed"), [(None, "1 [1]"), ("2", "2 [2]")])
+KEPT_COUNT = """
+import os
+import numpy as np
+import langslice
+from threadpoolctl import threadpool_info
+counts = sorted({entry["num_threads"] for entry in threadpool_info()
+                 if entry["internal_api"] == "openblas"})
+print(os.environ.get("OPENBLAS_NUM_THREADS"), counts)
+"""
+
+
+@pytest.mark.parametrize(
+    ("script", "given", "printed"),
+    [(THREADED_PRODUCTS, None, "1 [1]"), (KEPT_COUNT, "2", "2 [2]")],
+)
 def test_openblas_runs_one_thread_unless_the_person_set_a_count(
-    given: str | None, printed: str
+    script: str, given: str | None, printed: str
 ) -> None:
+    """The threaded products run only on the one thread LangSlice sets: with a count the
+    person set, several threads at once are the crash this guards against."""
     environment = {key: value for key, value in os.environ.items() if key != "OPENBLAS_NUM_THREADS"}
     environment |= {} if given is None else {"OPENBLAS_NUM_THREADS": given}
-    run = [sys.executable, "-c", THREADED_PRODUCTS]
+    run = [sys.executable, "-c", script]
     done = subprocess.run(run, capture_output=True, text=True, env=environment, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == printed

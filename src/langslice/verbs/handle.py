@@ -20,6 +20,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import DEFAULT_EDGE_PX, clamp_resolution
 from langslice.core.refusal import RefusedError
+from langslice.core.sections.slides import close_held_slides
 from langslice.core.stack.status import Angles, StatusRow
 from langslice.core.workspace import Workspace
 from langslice.job.atlas import Atlas
@@ -612,7 +613,9 @@ class JobHandle:
         )
 
     def close(self) -> None:
-        """Nothing to release: every write is on disk when its call returns."""
+        """Close the slides held open for full-resolution reads; every write is on disk when
+        its call returns."""
+        close_held_slides()
 
     def __enter__(self) -> Self:
         return self

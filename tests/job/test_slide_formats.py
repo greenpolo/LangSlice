@@ -24,6 +24,7 @@ from langslice.core.sections.reading import read_pixel_size_um, working_copy
 from langslice.core.sections.slides import (
     Pyramid,
     Scene,
+    close_held_slides,
     is_slide,
     level_sizes,
     open_slide,
@@ -323,6 +324,7 @@ def test_a_large_ome_tiff_scene_keeps_a_working_copy_read_from_the_slide(tmp_pat
         starmap(np.array_equal, zip(window.pages, planes[0][:, 20:180, 2900:3150], strict=True))
     )
     assert np.array_equal(full_resolution(full_copy(found[0]))[0], planes[0])
+    close_held_slides()
     (slides / "wide.ome.tif").rename(tmp_path / "moved.ome.tif")
     with pytest.raises(RefusedError, match="wide.ome.tif"):
         read_original(wide, (0, 0, 10, 10))
@@ -349,6 +351,7 @@ def test_an_uncompressed_nd2_keeps_a_working_copy_a_compressed_one_a_full_copy(
     window = read_original(plain, (3000, 10, 3290, 230))
     assert np.array_equal(np.stack(window.pages, axis=-1), frame[10:230, 3000:3290])
     assert np.array_equal(full_resolution(full_copy(found[1]))[0], frame.transpose(2, 0, 1))
+    close_held_slides()
     (slides / "plain.nd2").rename(tmp_path / "moved.nd2")
     with pytest.raises(RefusedError, match="plain.nd2"):
         read_original(plain, (0, 0, 10, 10))

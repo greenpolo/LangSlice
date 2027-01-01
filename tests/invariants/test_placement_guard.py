@@ -229,7 +229,7 @@ def readable_file(name: str, data: bytes, folder: str) -> Any:
         return image_facts(np.asarray(Image.open(io.BytesIO(data))))
     if suffix == ".roi":
         return roi_facts(data)
-    text = data.decode("utf-8")
+    text = data.decode("utf-8").replace(Path(folder).as_uri(), "file://<root>")
     spellings = [folder.replace("\\", "\\" * times) for times in ESCAPES]
     for spelled in sorted({*spellings, folder.replace("\\", "/")}, key=len, reverse=True):
         text = text.replace(spelled, "<root>")
