@@ -107,14 +107,8 @@ def region_outlines(
     plane: Plane = "coronal",
     pitch_deg: float = 0.0,
     yaw_deg: float = 0.0,
-    smooth_window: int = 9,
-    min_area_px: float = 24.0,
 ) -> list[np.ndarray]:
     """Polylines of every region at ontology *depth*, in atlas-native pixels."""
     labels = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
-    contours = region_contours(
-        atlas.ontology.at_depth(labels, depth),
-        smooth_window=smooth_window,
-        min_area_px=min_area_px,
-    )
+    contours = region_contours(atlas.ontology.at_depth(labels, depth))
     return [poly for _uid, polys in sorted(contours.items()) for poly in polys]

@@ -105,14 +105,10 @@ class CanvasGeometry:
 
 
 def canvas_geometry(
-    section_size: tuple[int, int],
-    section_um_per_px: float,
-    planes: AtlasPlanes,
-    *,
-    margin: float = WORKING_MARGIN,
+    section_size: tuple[int, int], section_um_per_px: float, planes: AtlasPlanes
 ) -> CanvasGeometry:
     """The atlas plane *planes* cuts on a section's frame at true scale (never fitted), centred,
-    the canvas holding the larger of section and anatomy plus *margin* on every side."""
+    the canvas holding the larger of section and anatomy plus ``WORKING_MARGIN`` on every side."""
     ann = planes.sample(ANNOTATION)
     scale = atlas_um_per_px(planes.atlas) / float(section_um_per_px)
     ys, xs = np.nonzero(ann)
@@ -123,8 +119,8 @@ def canvas_geometry(
     else:
         cx, cy = ann.shape[1] / 2.0, ann.shape[0] / 2.0
         extent = (float(ann.shape[1]), float(ann.shape[0]))
-    width = int(np.ceil(max(section_size[0], extent[0] * scale) * (1.0 + 2.0 * margin)))
-    height = int(np.ceil(max(section_size[1], extent[1] * scale) * (1.0 + 2.0 * margin)))
+    width = int(np.ceil(max(section_size[0], extent[0] * scale) * (1.0 + 2.0 * WORKING_MARGIN)))
+    height = int(np.ceil(max(section_size[1], extent[1] * scale) * (1.0 + 2.0 * WORKING_MARGIN)))
     return CanvasGeometry(
         size=(width, height),
         um_per_px=float(section_um_per_px),
