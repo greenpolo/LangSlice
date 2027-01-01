@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING, Protocol
 from PIL import Image
 
 from langslice.core.pictures.requests import MAX_OVERLAY_CHANNELS
-from langslice.core.sections.channels import colour_page
 from langslice.core.sections.images import (
     Channels,
     FileColours,
     OneImage,
     SectionLook,
+    colour_page,
     raw_names,
+    render_slice,
 )
-from langslice.core.sections.renders import render_slice
 
 if TYPE_CHECKING:
     from langslice.core.stack.record_store import RecordStore

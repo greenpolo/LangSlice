@@ -50,7 +50,7 @@ def moving_image_from(value: MovingGiven, section: Section, plane: SlicePlane) -
 
     if isinstance(value, Image):
         return value
-    atlas = Atlas(section.reach.run, section.reach.records)
+    atlas = Atlas(section.reach)
     if isinstance(value, str):
         return atlas.reslice(plane, value)
     array = np.asarray(value)
@@ -84,7 +84,7 @@ def moving_on_plane(value: MovingGiven, section: Section, plane: SlicePlane) -> 
     image = moving_image_from(value, section, plane)
     if not isinstance(value, Image):
         return image
-    grid = Atlas(section.reach.run, section.reach.records).reslice(plane, "annotation")
+    grid = Atlas(section.reach).reslice(plane, "annotation")
     if image.shape[:2] != grid.shape[:2] or not np.allclose(image.affine, grid.affine):
         raise RefusedError(f"the moving image is on the plane's native pixels {grid.shape[:2]}")
     return image

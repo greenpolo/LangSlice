@@ -13,7 +13,7 @@ import contextlib
 import hashlib
 import os
 import re
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -139,7 +139,9 @@ Wanted = WholeSlide | QuPathImage
 def converted_folder(into: Path, group: Path) -> Path:
     """The folder under *into* for the files of *group* (a source folder or a QuPath project's
     folder): its name, then a short digest of its full path."""
-    digest = hashlib.sha1(os.path.normcase(str(group.resolve())).encode()).hexdigest()[:8]
+    digest = hashlib.sha1(
+        os.path.normcase(str(group.resolve())).encode(), usedforsecurity=False
+    ).hexdigest()[:8]
     name = _UNSAFE.sub("_", group.name).strip("._") or "images"
     return into / f"{name}-{digest}"
 
@@ -208,7 +210,7 @@ def full_copy(path: str | os.PathLike[str]) -> Path:
                 "it again.",
                 path=held.source,
             )
-        with _opened(held.source) as reader:
+        with contextlib.closing(open_slide(held.source)) as reader:
             (scene,) = [scene for scene in reader.scenes if scene.index == held.scene]
             write_scene(reader, scene, out, pixel_size_um=held.pixel_size_um)
     return out
@@ -230,7 +232,7 @@ def _wanted(paths: list[str], skipped: list[Skipped]) -> list[str | Wanted]:
     """Each section image as it is (a path) or to convert, in the order given."""
     out: list[str | Wanted] = []
     for given in paths:
-        path = Path(os.path.abspath(os.path.expanduser(given)))
+        path = Path(os.path.normpath(Path(given).expanduser().absolute()))
         project = qupath_project_file(path)
         if project is not None:
             try:
@@ -253,9 +255,9 @@ def _wanted(paths: list[str], skipped: list[Skipped]) -> list[str | Wanted]:
         elif _converts(path):
             out.append(WholeSlide(str(path), path.parent))
         elif path.is_dir():
-            listed = [path / name for name in sorted(os.listdir(path), key=natural_key)]
+            listed = sorted((str(item) for item in path.iterdir()), key=natural_key)
             out += _wanted(
-                [str(item) for item in listed if _converts(item) or _image(item)], skipped
+                [item for item in listed if _converts(Path(item)) or _image(Path(item))], skipped
             )
         elif _image(path):
             out.append(str(path))
@@ -266,7 +268,7 @@ def has_slides(paths: list[str]) -> bool:
     """Whether *paths* (files or folders) name a slide or a QuPath project to convert, from
     their names and headers alone."""
     for given in paths:
-        path = Path(os.path.abspath(os.path.expanduser(given)))
+        path = Path(given).expanduser()
         if qupath_project_file(path) is not None or _converts(path):
             return True
         if path.is_dir() and any(_converts(entry) for entry in path.iterdir()):
@@ -350,7 +352,7 @@ class _Converter:
                 pass
         if known is not None and all(self.current(name, wanted, stamp) for name in known):
             return [str(self.listed(name)) for name in known]
-        with _opened(wanted.source) as reader:
+        with contextlib.closing(open_slide(wanted.source)) as reader:
             scenes = section_scenes(reader.scenes)
             if isinstance(wanted, QuPathImage) and wanted.series is not None:
                 scenes = [scene for scene in reader.scenes if scene.index == wanted.series]
@@ -365,15 +367,6 @@ class _Converter:
             sources = {**self.record.sources, wanted.source: made}
             self._keep(self.record.model_copy(update={"sources": sources}))
         return written
-
-
-@contextlib.contextmanager
-def _opened(source: str) -> Generator[SlideReader]:
-    reader = open_slide(source)
-    try:
-        yield reader
-    finally:
-        reader.close()
 
 
 def section_images(

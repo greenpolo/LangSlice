@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 DAMAGE_HATCH = Hatch(colour=(255, 64, 160), spacing_px=9, width_px=2, alpha=0.8)
 
 
-def _distinct(entries: Iterable[str | int], canonical: bool) -> list[str]:
+def _distinct(entries: Iterable[str | int], *, canonical: bool) -> list[str]:
     """*entries* stripped, blanks and repeats (same region, any case, same side) dropped: as
     written, or *canonical* (``region:side``, the side lowercased)."""
     out: dict[tuple[str, str | None], str] = {}
@@ -163,7 +163,7 @@ def damage_picture(
     )
     from langslice.core.pictures.captions import caption
     from langslice.core.pictures.requests import OverlayRequest
-    from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
+    from langslice.core.sections.images import PREVIEW_LONG_EDGE, render_slice
 
     entries = list(record.damaged_regions)
     if not entries:

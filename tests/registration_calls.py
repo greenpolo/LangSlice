@@ -89,7 +89,7 @@ def prepared(
     scale = float(section.reach.run.workspace.brain_scale)
     plane = section.slice_plane if plane is None else plane
     native = moving_image_from(moving, section, plane)
-    labels = Atlas(section.reach.run, section.reach.records).reslice(plane, "annotation")
+    labels = Atlas(section.reach).reslice(plane, "annotation")
     brain = np.asarray(labels.array) > 0
     scaled = []
     for layer in np.moveaxis(channels(native), -1, 0):

@@ -44,9 +44,13 @@ from langslice.core.pictures.requests import (
 )
 from langslice.core.refusal import RefusedError
 from langslice.core.sections import images as images_
-from langslice.core.sections.channels import colour_words
+from langslice.core.sections.images import (
+    PREVIEW_LONG_EDGE,
+    colour_words,
+    render_scale,
+    render_slice,
+)
 from langslice.core.sections.native import framed_window
-from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_scale, render_slice
 from langslice.core.stack.images import OpeningSource, RecipeSource, ScriptSource
 from langslice.core.stack.landmarks import PairPlane
 from langslice.core.stack.section import Angles, SectionRecord
@@ -110,7 +114,7 @@ def _image_words(
     if images_.kind_of(ws, record, image) == images_.RAW:
         what = "raw channel, as the file holds it"
     else:
-        entry = images_.entry_of(record, image)
+        entry = record.images.get(image)
         match images_.OPENING_SOURCE if entry is None else entry.source:
             case RecipeSource():
                 what = "made from the channels by a stored recipe"

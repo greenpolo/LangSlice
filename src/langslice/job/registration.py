@@ -86,7 +86,7 @@ class _Made:
     def matrix(self) -> np.ndarray:
         """2x3: fixed image grid pixels to native atlas pixels under the linear placement."""
         held = _as_registration(self)
-        record = self.reach.records.get(self.id)
+        record = self.reach.record(self.id)
         stored = held.transform if isinstance(held, AffineFit) else record.transform
         return placement_matrix(
             self.reach, record, stored, position_mm=held.position_mm, angles=held.angles

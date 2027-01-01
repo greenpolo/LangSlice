@@ -281,8 +281,8 @@ def anchored(state: Stack, workspace: Workspace) -> None:
     from langslice.core.geometry.affine import pixel_center_map, turned
     from langslice.core.geometry.linear_placement import anchoring_of
     from langslice.core.maps.section_maps import physical_of, section_frame
+    from langslice.core.sections.images import PREVIEW_LONG_EDGE
     from langslice.core.sections.reading import prepared_size
-    from langslice.core.sections.renders import PREVIEW_LONG_EDGE
     from langslice.core.stack.record_store import linear_key
 
     for record in state.slices:

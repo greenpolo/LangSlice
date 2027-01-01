@@ -35,7 +35,7 @@ from langslice.job.pictures import Pictures
 from langslice.job.registration import Registration
 from langslice.job.run import Run
 from langslice.job.script_run import log_script_start
-from langslice.job.section import Reach, Records, Section, section_of
+from langslice.job.section import Reach, Section
 from langslice.job.settings.spec import JobSpec
 from langslice.job.submit import Submitted
 from langslice.job.writes import WriteResult, Writes
@@ -171,9 +171,8 @@ class JobHandle:
         self.run = Run(
             job=job, workspace=self.workspace, spec=job.spec, max_view_edge=max_view_edge
         )
-        records = Records(self.run)
-        self._reach = Reach(self.run, records)
-        self._atlas = Atlas(self.run, records)
+        self._reach = Reach(self.run)
+        self._atlas = Atlas(self._reach)
         self._writes = Writes(self._reach)
         self._pictures = Pictures(self._reach)
 
@@ -200,8 +199,8 @@ class JobHandle:
     def sections(self) -> list[Section]:
         """Every section as it stands now, in stack order
         (:class:`~langslice.job.section.Section`)."""
-        self._reach.records.fresh()
-        return [section_of(self._reach, record) for record in self.job.state.in_order()]
+        self.job.sync()
+        return [Section(self._reach, record.id) for record in self.job.state.in_order()]
 
     def section(self, name: SectionName) -> Section:
         """One section as it stands now, by filename (the extension may be left off): its facts,

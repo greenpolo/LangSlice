@@ -21,12 +21,9 @@ from langslice.core.atlas.atlas import BrainAtlas, get_position_range_mm, load_a
 from langslice.core.pictures.frame import Rendered
 from langslice.core.sections.reading import (
     IntensityRange,
-    TiffSeries,
     WorkingCopy,
-    file_size,
     read_pixel_size_um,
     section_file,
-    within_edge,
     working_copy,
     working_size,
 )
@@ -118,7 +115,9 @@ class Workspace:
     def file_size(self, slice_id: str) -> tuple[int, int]:
         """The section's full-resolution ``(width, height)``: its slide scene's, else its file's."""
         original = self.originals.get(slice_id)
-        return original.size if original is not None else file_size(self.image_path(slice_id))
+        return (
+            original.size if original is not None else section_file(self.image_path(slice_id)).size
+        )
 
     def working_size(self, slice_id: str) -> tuple[tuple[int, int], float]:
         """``((width, height), file pixels per working pixel)`` of a section's working copy,
@@ -128,10 +127,7 @@ class Workspace:
             held = working_size(self.image_path(slice_id))
             original = self.originals.get(slice_id)
             if original is not None:
-                found = section_file(self.image_path(slice_id))
-                plain = isinstance(found, TiffSeries) and found.plain
-                size = held[0] if plain else within_edge(original.size)
-                held = (size, original.size[0] / float(size[0]))
+                held = (held[0], original.size[0] / float(held[0][0]))
             self._working_sizes[slice_id] = held
         return held
 

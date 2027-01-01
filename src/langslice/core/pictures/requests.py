@@ -16,13 +16,14 @@ from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.refusal import RefusedError
 from langslice.core.sections import images as images_
-from langslice.core.sections.channels import channel_colors, colour_page
 from langslice.core.sections.images import (
     PREPROCESSED,
     Channels,
     FileColours,
     OneImage,
     SectionLook,
+    channel_colors,
+    colour_page,
 )
 from langslice.core.stack.section import SectionRecord
 from langslice.core.workspace import Workspace

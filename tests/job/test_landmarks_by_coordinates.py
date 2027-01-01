@@ -24,12 +24,12 @@ ENDS.append(((160.0, 150.0), (172.0, 158.0)))
 def _annotation(section: Any) -> Image:
     """The annotation at the section's plane, on the plane's native pixels."""
     reach = section.reach
-    return Atlas(reach.run, reach.records).reslice(section.slice_plane, "annotation")
+    return Atlas(reach).reslice(section.slice_plane, "annotation")
 
 
 def _coordinates(section: Any) -> list[dict[str, Any]]:
     """The section's saved pairs as coordinates, read through the library's own maps."""
-    record = section.reach.records.get(section.id)
+    record = section.reach.record(section.id)
     width, height = section.fixed_size
     fractions = [pair.section_fraction_xy for pair in record.pairs]
     fixed_px = (
@@ -61,7 +61,7 @@ def test_pairs_given_as_coordinates_are_the_pairs_a_picture_gives() -> None:
         ]
         assert job.set_landmarks(section=SECTION, pairs=drawn, view=False).result.written
         section = job.section(SECTION)
-        before = section.reach.records.get(section.id).pairs
+        before = section.reach.record(section.id).pairs
         drawn_warp = job.landmark_triangulation(section=SECTION, view=False)
         assert drawn_warp.result.written, drawn_warp
         drawn_map = job.section(SECTION).native_xy()
@@ -76,7 +76,7 @@ def test_pairs_given_as_coordinates_are_the_pairs_a_picture_gives() -> None:
         assert abs(listed.atlas.to_json()["off_plane_um"]) < 1e-6
 
         section = job.section(SECTION)
-        after = section.reach.records.get(section.id).pairs
+        after = section.reach.record(section.id).pairs
         for old, new in zip(before, after, strict=True):
             assert np.allclose(old.atlas_native_xy, new.atlas_native_xy, atol=1e-6)
             assert np.allclose(old.section_fraction_xy, new.section_fraction_xy, atol=1e-9)
@@ -101,4 +101,4 @@ def test_a_coordinate_endpoint_it_cannot_read_or_off_the_atlas_is_refused() -> N
         ):
             with refused(words):
                 job.set_landmarks(section=SECTION, pairs=[pair], view=False)
-        assert not job.section(SECTION).reach.records.get(SECTION).pairs
+        assert not job.section(SECTION).reach.record(SECTION).pairs

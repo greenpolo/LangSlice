@@ -28,13 +28,13 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import turned
 from langslice.core.maps.section_maps import placement_problem, section_frame, section_grid
 from langslice.core.refusal import RefusedError
-from langslice.core.sections.channels import auto_limits, channel_colors
+from langslice.core.sections.images import auto_limits, channel_colors
 from langslice.core.sections.native import MAX_READ_PIXELS, section_region, window_planes, windowed
 from langslice.core.sections.reading import (
     RGB_CHANNEL_NAMES,
     IntensityRange,
-    page_count,
     read_pages,
+    section_file,
 )
 from langslice.core.space import atlas_facts
 from langslice.core.stack.section import SectionRecord
@@ -194,7 +194,7 @@ class Shown:
                 tuple(workspace.channel_names(record.id)),
                 workspace.intensity_ranges(record.id),
             )
-            size, pages = workspace.file_size(record.id), page_count(path)
+            size, pages = workspace.file_size(record.id), section_file(path).pages
         except IMAGE_FAILURES as exc:
             return Skipped(record.id, f"the image cannot be read: {exc}")
         orientation = Orientation.of(size, int(record.rotation_deg), flip=bool(record.flip))

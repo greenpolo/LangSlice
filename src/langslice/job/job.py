@@ -28,7 +28,6 @@ from langslice.job.host_inputs import (
     apply_host_inputs,
     changed_inputs,
     check_damaged_regions,
-    host_damaged_ids,
     inputs_changed,
 )
 from langslice.job.settings.spec import JobSpec
@@ -95,7 +94,7 @@ class Job:
         self.files = files
         self.layout = files.layout
         self.persist = persist
-        self.host_damaged = frozenset(host_damaged_ids(spec))
+        self.host_damaged = frozenset(spec.inputs.named("damaged"))
         self.picture_cap: int | None = None
         self.views = ViewStore(self.layout, persist=persist)
         self.workspace: Workspace | None = workspace
@@ -119,7 +118,7 @@ class Job:
     def open(cls, spec: JobSpec, workspace: Workspace, *, folder: str | os.PathLike[str]) -> Job:
         """Open the job folder, resume (``spec.resume``) or ingest, and save; refused before any
         write for another image folder's job, another format (``ValueError``) or a resume with
-        other ``inputs`` (:class:`InputsChanged`)."""
+        other ``inputs`` (:class:`InputsChangedError`)."""
         files = _files(folder, workspace)
         layout = files.layout
         layout.ensure()

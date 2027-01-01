@@ -14,7 +14,7 @@ from langslice.core.pictures.borders import atlas_um_per_px
 from langslice.core.pictures.captions import angles_label, caption
 from langslice.core.pictures.look import framed_um_per_px
 from langslice.core.pictures.picture import encode_jpeg
-from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_scale, render_slice
+from langslice.core.sections.images import PREVIEW_LONG_EDGE, render_scale, render_slice
 from langslice.core.stack.section import INITIAL, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace

@@ -115,13 +115,16 @@ def library_patch(copy: Path, release: Path) -> str:
         old, new = _lines_of(theirs.get(name)), _lines_of(mine.get(name))
         if old == new:
             continue
-        for line in difflib.unified_diff(
+        lines = difflib.unified_diff(
             old,
             new,
             fromfile="/dev/null" if name not in theirs else f"a/langslice/{name}",
             tofile="/dev/null" if name not in mine else f"b/langslice/{name}",
-        ):
-            parts.append(line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n")
+        )
+        parts.extend(
+            line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n"
+            for line in lines
+        )
     return "".join(parts)
 
 

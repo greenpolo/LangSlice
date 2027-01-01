@@ -26,8 +26,8 @@ from langslice.core.geometry.transforms import (
     Transform,
 )
 from langslice.core.pictures.canvas import canvas_geometry
+from langslice.core.sections.images import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.sections.reading import prepared_size
-from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.space import AtlasFacts, atlas_facts
 from langslice.core.stack.affine import PhysicalAffine, StoredAffine
 from langslice.core.stack.record_store import FIT_LONG_EDGE

@@ -173,7 +173,7 @@ def _placements(
     """DeepSlice's anchorings as placements of *names*, at the file's planes or *planes*."""
     from langslice.job.imports.placements import import_placements
 
-    reach.records.fresh()
+    reach.run.job.sync()
     return import_placements(
         read,
         reach.run.workspace,
@@ -198,8 +198,7 @@ def deepslice(
     DeepSlice's plane (its position, the stack's voted angles) with the in-plane transform read
     there; a section placed nowhere is in ``.failed``. The arguments are in ``ENGINES.md``.
     """
-    from langslice.core.sections.images import FileColours
-    from langslice.core.sections.renders import render_slice
+    from langslice.core.sections.images import FileColours, render_slice
 
     held = sections_of(sections)
     reach = held[0].reach
@@ -236,7 +235,7 @@ def deepslice(
         for k, section in enumerate(run):
             number = rank.get(section)
             path = Path(folder) / f"{bad_pattern(k)}{f's{number}' if number else ''}.png"
-            record, look = reach.records.get(section), FileColours()
+            record, look = reach.record(section), FileColours()
             render_slice(reach.run.workspace, record, long_edge=long_edge, look=look).save(path)
             images.append((section, path))
         answers: list[Anchored] = executor.run(

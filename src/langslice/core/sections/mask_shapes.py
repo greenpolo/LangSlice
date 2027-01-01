@@ -28,7 +28,7 @@ HATCH = Hatch()
 
 def disk(radius_px: float) -> np.ndarray:
     """The ``uint8`` disk masks are widened or narrowed by, of side ``2 * round(radius_px) + 1``."""
-    side = 2 * int(round(radius_px)) + 1
+    side = 2 * round(radius_px) + 1
     return np.asarray(cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side)), dtype=np.uint8)
 
 

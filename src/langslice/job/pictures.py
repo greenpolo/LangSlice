@@ -67,7 +67,7 @@ def overlay_picture(
             what = ", ".join(named + ["angles"] * (registration.angles is not None))
         case FieldFit():
             what = "deformation"
-    record = reach.records.get(section)
+    record = reach.record(section)
     state, store = reach.run.state, reach.run.job.deformations
     edge = int(resolution) if resolution else None
     try:
@@ -110,7 +110,7 @@ class Pictures:
 
     def __init__(self, reach: Reach) -> None:
         self._run = reach.run
-        self._records = reach.records
+        self._reach = reach
 
     def planes(
         self,
@@ -124,7 +124,7 @@ class Pictures:
         with the section at its registered size (``look`` mode ``planes``): one picture per
         ``(pitch_deg, yaw_deg)`` in *angles* (one pair, several, or None: the section's own).
         Not saved (:meth:`show` saves them)."""
-        name = self._records.get(getattr(section, "id", section)).id
+        name = self._reach.record(getattr(section, "id", section)).id
         pairs: list[tuple[float, float] | None] = [None]
         if angles is not None:
             table = np.asarray(angles, dtype=np.float64)

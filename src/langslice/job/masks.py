@@ -6,11 +6,13 @@ resample them; numpy, scipy and OpenCV do the rest."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
+import numpy.typing as npt
 
 from langslice.core.atlas.regions import RegionSet
+from langslice.core.geometry.affine import affine_grid
 from langslice.core.geometry.inversion import invert_px
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.mask_shapes import disk, grown
@@ -27,17 +29,12 @@ DAMAGE_MARGIN_MM = 0.1
 """The margin around marked damage the damage-aware fits leave out, mm at mouse size."""
 
 
-def _grid_points(width: int, height: int) -> np.ndarray:
-    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
-    return np.stack([x, y], axis=-1)
-
-
 def _shape(section: Section) -> tuple[int, int]:
     width, height = section.fixed_size
     return int(height), int(width)
 
 
-def mask_weights(mask: Any, section: Section) -> np.ndarray:
+def mask_weights(mask: npt.ArrayLike, section: Section) -> np.ndarray:
     """*mask* (a bool or 0..1 ``(rows, cols)`` array on *section*'s fixed image grid) as float32
     weights in 0..1; refused for anything else."""
     try:
@@ -84,7 +81,7 @@ def damage_mask(
     fits leave out ``damage_mask(s, margin_um=damage_margin_um(s))``."""
     held = section.plane if planes is None else planes
     run = section.reach.run
-    record = section.reach.records.get(section.id)
+    record = section.reach.record(section.id)
     try:
         marked = marked_on_plane(run.state, run.workspace, record, held)
     except ValueError as exc:
@@ -105,7 +102,7 @@ def damage_margin_um(section: Section) -> float:
     )
 
 
-def dilate(mask: Any, um: float, *, um_per_px: float) -> np.ndarray:
+def dilate(mask: npt.ArrayLike, um: float, *, um_per_px: float) -> np.ndarray:
     """*mask* (``(rows, cols)``) widened by *um* micrometres at *um_per_px* (negative erodes);
     a bool mask comes back bool, weights as float32 weights."""
     held = np.asarray(mask)
@@ -115,7 +112,7 @@ def dilate(mask: Any, um: float, *, um_per_px: float) -> np.ndarray:
 
 def pieces(
     section: Section,
-    tissue: Any,
+    tissue: npt.ArrayLike,
     *,
     min_area_mm2: float = 0.5,
     split_um: float = 0.0,
@@ -168,7 +165,7 @@ def _split_pieces(inside: np.ndarray, radius_px: float, least_px: float) -> tupl
 
 def pieces_deformation(
     section: Section,
-    moves: list[tuple[Any, Any]],
+    moves: list[tuple[npt.ArrayLike, npt.ArrayLike]],
     *,
     note: str = "",
 ) -> Registration:
@@ -185,7 +182,7 @@ def pieces_deformation(
     height, width = _shape(section)
     to_native = np.vstack([np.asarray(section.fixed_to_moving, dtype=np.float64), [0, 0, 1]])
     to_section = np.linalg.inv(to_native)
-    grid = _grid_points(width, height)
+    grid = affine_grid(np.eye(3), (width, height))
     insides: list[np.ndarray] = []
     affines: list[np.ndarray] = []
     rests: list[np.ndarray | None] = []
@@ -218,11 +215,11 @@ def pieces_deformation(
     carried = flow.carry(started)
     back = flow.carry(grid, inverse=True)
     if rest_inverse is not None:
-        back = back + _read_at(rest_inverse, back)
+        back += _read_at(rest_inverse, back)
     affine_only = carried if rest_inverse is None else flow.carry(grid)
     return map_registration(
         section.reach,
-        section.reach.records.get(section.id),
+        section.reach.record(section.id),
         carried @ to_native[:2, :2].T + to_native[:2, 2],
         note=note or "per-piece maps",
         inverse_xy=back,
@@ -230,7 +227,7 @@ def pieces_deformation(
     )
 
 
-def _checked_move(move: Any, shape: tuple[int, int]) -> np.ndarray:
+def _checked_move(move: npt.ArrayLike, shape: tuple[int, int]) -> np.ndarray:
     held = np.asarray(move, dtype=np.float64)
     if held.shape not in ((2, 3), (3, 3), (*shape, 2)):
         raise RefusedError(
