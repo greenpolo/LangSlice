@@ -21,7 +21,7 @@ fitting the section to the atlas, with the registration tools pictured below
 or fitting scripts of their own.
 
 <p align="center">
-  <img alt="Section images go to LangSlice agents running in Claude Code, Codex or Antigravity, which drive DeepSlice, STalign, emlddmm, FireANTs, elastix and SPOmiAlign; out come the same sections with atlas region outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/readme_figure.png" width="780">
+  <img alt="Section images go to LangSlice agents running in Claude Code, Codex or Antigravity, which use DeepSlice, FireANTs, elastix and SPOmiAlign and ideas from STalign and emlddmm; out come the same sections with atlas region outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/readme_figure.png" width="780">
   <br>
   <sub>Sections: Allen Mouse Brain Connectivity Atlas, Allen Institute for Brain Science (<a href="https://connectivity.brain-map.org">connectivity.brain-map.org</a>).</sub>
 </p>
