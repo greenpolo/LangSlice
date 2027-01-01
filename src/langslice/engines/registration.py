@@ -293,8 +293,11 @@ def _edge_images(
     native: Image,
     terms: FitTerms,
     section: Section,
+    lost_weight: Image | None,
 ) -> tuple[Image, Image]:
-    """*fixed* and *moving* with the outline channel last (:class:`FitTerms`)."""
+    """*fixed* and *moving* with the outline channel last (:class:`FitTerms`); the atlas's
+    brain in it times *lost_weight* (on the native plane), so the outline the tissue's edge is
+    pulled to draws in with the falloff."""
     grid = _fixed_grid(section)
     if fixed.shape[:2] != grid.shape or not np.allclose(fixed.affine, grid.affine):
         raise RefusedError(f"edge_pull needs the fixed image on the fixed image grid {grid.shape}")
@@ -302,7 +305,9 @@ def _edge_images(
         raise RefusedError(
             f"edge_pull needs the moving image on the plane's native pixels {native.shape[:2]}"
         )
-    brain = _brain(native, terms)
+    brain = _brain(native, terms).astype(np.float32)
+    if lost_weight is not None:
+        brain *= np.asarray(lost_weight.array, np.float32)
     native_um = float(min(section.plane.px_um))
     sigma_um = float(terms.edge_sigma_um)
     tissue_edge = _blurred(tissue, sigma_um / 1000.0 / section.spacing_mm)
@@ -449,20 +454,28 @@ def _inputs(section: Section, given: _Given) -> _Inputs:
     moving_mask = _moving_mask(given.moving_mask, section, native, damage=given.damage)
     metric, weights = given.metric, given.weights
     tissue = _tissue(terms, section)
+    lost_weight = None
+    if tissue is not None and terms.lost_atlas_falloff_um is not None:
+        weight = _falloff(tissue, native, initial, terms, section)
+        lost_weight = _on_native(weight, initial, native)
+        moving_mask = _times(moving_mask, lost_weight)
     if tissue is not None and terms.edge_pull > 0:
         count = channels(fixed).shape[-1]
         metric = (*per_channel(given.metric, count), "mean_squares")
         weights = (*(given.weights or (1.0,) * count), float(terms.edge_pull))
         fixed, moving = _edge_images(
-            fixed=fixed, moving=moving, tissue=tissue, native=native, terms=terms, section=section
+            fixed=fixed,
+            moving=moving,
+            tissue=tissue,
+            native=native,
+            terms=terms,
+            section=section,
+            lost_weight=lost_weight,
         )
     if tissue is not None and terms.ignore_atlas_beyond_um is not None:
         near = _near_tissue(tissue, float(terms.ignore_atlas_beyond_um), section)
         fixed_mask = _times(fixed_mask, near)
         moving_mask = _times(moving_mask, _on_native(near, initial, native))
-    if tissue is not None and terms.lost_atlas_falloff_um is not None:
-        weight = _falloff(tissue, native, initial, terms, section)
-        moving_mask = _times(moving_mask, _on_native(weight, initial, native))
     landmarks = None if terms.landmarks is None else _landmarks(terms.landmarks, section, native)
     return _Inputs(fixed, moving, initial, fixed_mask, moving_mask, metric, weights, landmarks)
 
