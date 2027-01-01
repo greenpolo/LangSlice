@@ -20,7 +20,7 @@ its names listed in `langslice.LIBRARY`).
 | `gui` | The LangSlice window (`langslice gui`) |
 | `verbs` | The script door (`handle.py`: `langslice.open_job`, `create_job` and `JobHandle`, whose methods are the tools, each answering a typed reply); the tool names and the one context manager every call goes through (`events.py`); the launch prompt and job statement (`prompt.py`); the job folder's reference card, its worked examples and its `ENGINES.md` (`reference_card.py`) |
 | `engines` | Every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `deepslice_fit.py`), a folder where it is big (`spomialign_fit/`); what they share beside them (`registration.py`, `estimates.py`) |
-| `job` | The `Job` and its folder: checkpoint, inputs, submit and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, QuPath, `registration.json`), imports (`imports/`: registrations made elsewhere, QuPath projects) and the slides converted when images are added (`converting.py`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
+| `job` | The `Job` and its folder: checkpoint, inputs, submit and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, QuPath, `registration.json`), imports (`imports/`: registrations made elsewhere, QuPath projects) and the slides converted when images are added (`converting.py`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Registration` and writes |
 | `core` | The science and the stack's shapes: the stack and section state and the stored deformation records (`stack/`), geometry with the transform and field arithmetic (`geometry/`), atlas access (`atlas/`), the section files and images (`sections/`, the slide readers and the OME-TIFF writer in `slides.py`), pictures, maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
 | `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts and file writes; imports nothing of LangSlice's |
 
@@ -87,11 +87,8 @@ call a script makes (`langslice.engines.spomialign`,
 (`deformable_record.py`, which also builds one from a field or a map, and
 `record_store.py`), the arithmetic of stored fields
 `core/geometry/warp_fields.py`, and what older versions saved is read once by
-`core/stack/legacy.py`. The landmark pairs (`job/landmarks.py`, stored in
-`core/stack/landmarks.py`, drawn by `core/pictures/landmarks.py`) are the one
-deformation with tools in the tool table (`set_landmarks`,
-`landmark_triangulation`); the engines are calls a script makes and writes with
-`job.write` (see `help(langslice)`). A script's sections
+`core/stack/legacy.py`. A landmark warp (`Section.landmark_warp`) and the engines
+are calls a script makes and writes with `job.write` (see `help(langslice)`). A script's sections
 (`job/section.py`) write through the same operations the tools use.
 
 The state is `stack.json` (the stack's atlas, plane, interval breaks, notes and section

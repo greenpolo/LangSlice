@@ -10,9 +10,13 @@ from PIL import Image
 
 from langslice.core.atlas.planes import ANNOTATION
 from langslice.core.atlas.regions import (
+    HEMISPHERES,
     SEPARATOR,
     SHOWN_TOP_BOTTOM,
     UNSIDED_PLANE,
+    Hemisphere,
+    PictureHalf,
+    PlaneSides,
     RegionSet,
     has_sides,
     is_shown,
@@ -83,6 +87,43 @@ def checked_entries(atlas: BrainAtlas, regions: Sequence[str | int], plane: Plan
     return names
 
 
+def _placed_sides(
+    state: Stack, workspace: Workspace, section: SectionRecord, names: Sequence[str]
+) -> PlaneSides | None:
+    """The sides *names* need on *section*'s plane under its placement now; None without a
+    usable placement or a sided name."""
+    from langslice.core.maps.section_maps import section_frame
+
+    if section.transform is None:
+        return None
+    try:
+        frame = section_frame(state, workspace, section)
+    except ValueError:
+        return None
+    placement = frame.placement
+    return sides_for(
+        names, placement.on(workspace.atlas), placement.plane_to_pixels(frame.spacing_mm)
+    )
+
+
+def hemispheres_shown(
+    state: Stack, workspace: Workspace, section: SectionRecord
+) -> dict[Hemisphere, PictureHalf]:
+    """The half of *section*'s picture each hemisphere of the animal lies on under its
+    placement now (the animal's left is often the picture's right); empty without a placement
+    or where the picture has no halves."""
+    try:
+        sides = _placed_sides(state, workspace, section, [f"root{SEPARATOR}shown_left"])
+    except RefusedError:
+        return {}
+    if sides is None or sides.halves is None:
+        return {}
+    first, second = sides.halves.names
+    left_first = (sides.left & sides.halves.first).sum() >= (sides.left & ~sides.halves.first).sum()
+    left, right = (first, second) if left_first else (second, first)
+    return dict(zip(HEMISPHERES, (left, right), strict=True))
+
+
 def side_pair_refusal(
     state: Stack, workspace: Workspace, section: SectionRecord, names: Sequence[str]
 ) -> RefusedError | None:
@@ -94,18 +135,7 @@ def side_pair_refusal(
     where closer to horizontal. Returns the refusal naming the pair to
     use; None when every side fits or the section has no usable placement.
     """
-    from langslice.core.maps.section_maps import section_frame
-
-    if section.transform is None:
-        return None
-    try:
-        frame = section_frame(state, workspace, section)
-    except ValueError:
-        return None
-    placement = frame.placement
-    sides = sides_for(
-        names, placement.on(workspace.atlas), placement.plane_to_pixels(frame.spacing_mm)
-    )
+    sides = _placed_sides(state, workspace, section, names)
     pair = None if sides is None or sides.halves is None else sides.halves.names
     for name in names:
         region, side = split_side(name)

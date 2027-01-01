@@ -20,7 +20,7 @@ library.
 The registration agent places, aligns and deforms sections in Python
 scripts on the library (`section.placed_at`, `section.transform_from`,
 `langslice.engines.*`, then `job.write`); the tools are for looking,
-marking, the landmark pair and submitting.
+marking and submitting; a landmark warp is a script's call too.
 
 | Tool | Writes | Where |
 |---|---|---|
@@ -30,8 +30,6 @@ marking, the landmark pair and submitting.
 | [`mark_damage`](#mark_damage) | yes | library |
 | [`submit`](#submit) | yes | library |
 | [`export_maps`](#export_maps) | files only | library |
-| [`set_landmarks`](#set_landmarks) | yes | library |
-| [`landmark_triangulation`](#landmark_triangulation) | yes | library |
 
 The Positioning task is `position` in the settings, Linear is `transform` and
 Nonlinear is `nonlinear` ([tasks](settings.md#tasks)).
@@ -80,11 +78,9 @@ A call over a limit is refused and nothing is done.
   a fit or a stored transform. Image files are never modified. Every tool
   that can answer with a picture takes the same optional `resolution`, the
   long edge in pixels (0, the default, is 1024 px): `look`,
-  `mark_damage`, `landmark_triangulation`, every tool with a `view`
-  argument. It is held for the call, so every picture the call draws takes it; a size
+  `mark_damage`. It is held for the call, so every picture the call draws takes it; a size
   outside 128 px to the model's largest image is clamped and `look`'s reply
-  says so under `resolution_note`. A picture made of two panels (`mark_damage`,
-  `set_landmarks`) draws each panel at that size. `resolution` applies to
+  says so under `resolution_note`. A picture made of two panels (`mark_damage`) draws each panel at that size. `resolution` applies to
   every mode: a section is never drawn past its source pixels, an atlas
   plane at most four times past its voxels. The footer of a picture drawn at other than canvas
   pixels gives both scales: `canvas` (micrometres per canvas pixel) and
@@ -197,8 +193,7 @@ file, at the file's own resolution where it can be read (else from the working
 copy); an atlas zoom is drawn up to four times past the atlas voxels. The zoomed
 picture's caption starts `zoom xN`, its magnification. Its saved recipe holds
 the window as `args.zoom`, `[x0, y0, x1, y1]` fractions of the unzoomed
-picture. A zoomed picture's own pixels are what `set_landmarks` endpoints on it
-name. `region` takes one acronym or numeric id, descendants included,
+picture. `region` takes one acronym or numeric id, descendants included,
 optionally with a side; a region the overlay's plane does not hold is refused.
 A box with no area inside the picture is refused.
 
@@ -261,9 +256,7 @@ changed) gives the section's `transform`: its `kind`, the affine parameters (`ro
 `translate_x_mm`, `translate_y_mm`) and `mirrored`; and the
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with: the
-registration method's parameters and the inputs it was given). A section with landmark pairs carries `landmarks:
-{total, stale}` (`stale`: placed against an atlas plane the section has left; null
-without pairs). Replies give a transform's values under
+registration method's parameters and the inputs it was given). Replies give a transform's values under
 `transform` everywhere.
 
 ### `review_comments`
@@ -311,12 +304,16 @@ damaged exactly when it has marked regions. A note supplied in the job's
 | `note` | empty | What is wrong with the tissue. A note the user gave stays first. |
 
 Returns a picture of the marked regions shaded on the section beside the same
-regions on the atlas.
+regions on the atlas, and `shown_as`: for each mark on one hemisphere of the
+animal, the half of the section's picture it lies on now (`{"CTX:left":
+"shown_right"}`; the animal's left is often the picture's right). A mark that
+already names a half of the picture (`":shown_left"`) has no entry. The caption
+says the same.
 
 
 **Details.** Its description tells the agent to leave intact tissue shifted
 near its place unmarked, for the warp to fit; to move tissue shifted further
-with landmarks; and that marking a whole large region when most of it is
+with `section.landmark_warp`; and that marking a whole large region when most of it is
 missing keeps the surrounding anatomy safe.
 
 ### `submit`
@@ -349,122 +346,16 @@ also gives `written`, `skipped` (each with its reason), `files` and
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
 
-## Nonlinear tools
+## Warp by hand
 
-### `set_landmarks`
+A landmark warp is a script's call, not a tool: `section.landmark_warp(source_xy, target_xy,
+hold_xy=..., kernel="thin_plate_spline", smoothing=0.0, epsilon=None, warp="applied",
+unfold=True, note="")` returns a `Registration` that `job.write` writes. Its points are native
+atlas plane pixels `[x, y]`, as `section.native_xy` gives them; a look picture's
+`frame.to_native` turns its pixels into them. The tissue the section's map (`warp`: `applied`,
+its deformation included, or `linear`) puts at each source point goes to its target, each hold
+point stays, and the moves between are SciPy's `RBFInterpolator` with `kernel`, `smoothing`
+and `epsilon`. The moved map replaces the deformation, unfolded when `unfold`. Points that are
+not `(N, 2)` finite numbers, source and target lists of different lengths, and landmarks the
+kernel cannot interpolate (two on one point) are refused and nothing is written.
 
-Writes the landmark pairs of one section as one list, replaced whole: each
-pair is a point on the atlas and the point on the section that corresponds to
-it. It applies no deformation; `landmark_triangulation` does.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `section` | (required) | Filename. |
-| `pairs` | none | `{atlas: {picture, x, y}, section: {picture, x, y}}`, or either endpoint as coordinates (`{atlas_um: [x, y, z]}`, `{file_px: [x, y]}`): the section's whole list, each pair taking the id `L1`, `L2`, ... of its place in it. At most 4 with `view` true. |
-| `delete` | none | `["all"]` clears the pairs. |
-| `view` | true | One side-by-side crop per pair written: atlas template at left, `preprocessed` section at right. |
-
-Endpoints are pixels of a numbered picture: an overlay or section picture for
-the section point, an overlay or `look(mode="atlas", sections=[...])` picture
-for the atlas point. An atlas endpoint outside the atlas is refused with the
-nearest point inside it. An endpoint can instead be given as coordinates: a
-section endpoint `{"file_px": [x, y]}` in the pixels of the section's image
-file as stored, an atlas endpoint `{"atlas_um": [x, y, z]}` in atlas
-micrometres (the atlas's axis order), projected onto the section's atlas
-plane now, its distance off the plane listed as `off_plane_um`. They are
-saved as pairs like those a picture gives, with the same bounds
-and off-atlas refusals, the nearest point inside given in atlas
-micrometres. A change of the
-section's position or cutting angles keeps the pairs and marks their atlas
-endpoints stale.
-
-**Needs:** `landmark_triangulation` to apply the pairs.
-
-**Details.** Endpoints are x,y pixels of a numbered picture, from the top-left
-of the whole image, panel offsets included; on a zoomed picture, its own
-pixels. An atlas endpoint outside the atlas is refused before
-anything is written, naming the pair and giving
-the nearest point 1.5 atlas pixels inside the outline. A generic atlas
-picture drawn by `positions_mm` has no section and cannot supply endpoints.
-When MCP shrinks pictures to fit its reply budget, the delivered sizes get new
-picture numbers with exact geometry; earlier numbers still refer to the
-originals.
-
-A call's `pairs` replace the section's pairs; to change or drop one pair,
-send the list again with that pair changed or left out. A pair carrying an
-`id`, or a `delete` other than `["all"]`, is refused. Every reply lists the
-section's pairs (`id`, `atlas` and `section` as `{picture, x, y}`, or as the
-coordinates they were given in); a call with no pairs and no `delete` writes
-nothing and returns them. The reply names the region drawn at each atlas
-endpoint it placed (`atlas_endpoint_regions`). A refused endpoint names the
-pair (its index in `pairs`), the endpoint, the picture and the x,y, and says what to do: a point outside the image content gives the
-picture's content box, a picture without geometry for the section or drawn at
-an earlier atlas plane says which picture to draw again, and
-the refusal says to resend with `view=false` or in calls of
-four.
-
-The `view` crop carries the atlas region borders as `look` draws them. Later section views
-show open-centre circles, atlas views diamonds, and overlays both, with
-matching ids, outlined in white and black. Markers are drawn after
-compositing and never enter fit images; older pictures
-keep their original markers. Appearance changes leave pairs valid; section endpoints are stored in the
-original image's normalized frame and survive orientation changes, and
-linear transform changes keep both endpoints.
-
-The tool's description advises placing both endpoints of a pair on one
-overlay (or a zoomed overlay) where possible, the atlas point where a border is
-drawn and the section point where that border belongs; after a warp, an
-overlay shows the section warped onto the fixed atlas and a point placed
-there is read through the warp. Endpoints are best read off a close zoom.
-Pairs are spread over the outline and the
-internal anatomy (the midline, a ventricle, a fibre tract). An atlas region
-with no tissue on the section takes no pair (`mark_damage` records it); a
-region only partly present keeps its pairs on the part that is present;
-tissue with no atlas counterpart takes none.
-
-### `landmark_triangulation`
-
-Applies the section's saved landmark pairs as a piecewise affine warp, built
-as [VisuAlign](https://www.nitrc.org/projects/visualign/) builds it: a
-Delaunay triangulation of the pairs' section points plus four fixed corners
-10% outside the image. Needs at least three pairs and a linear placement.
-Each pair moves the tissue around it out to the neighbouring pairs and the
-corners, so tissue that is already right takes pairs too: a pair with both
-endpoints on one point of an overlay keeps that spot where it is. Folded
-triangles are applied, as VisuAlign applies them, and reported. The warp is
-composed onto the current deformation; a later application replaces the
-earlier landmark warp.
-
-Arguments: `section` (required), `view` (default true) and `resolution`.
-
-**Needs:** the pairs `set_landmarks` writes.
-
-**Details.** The triangulation is of the pairs' section points in their pixel
-aspect ratio, with the four corners 10% outside the frame, and a piecewise
-affine pull-back to the matching atlas points (`core/geometry/triangulation.py`). A
-pair whose two endpoints are one point of an overlay corresponds to that spot
-against the baseline the warp is applied on, so it keeps it where it is. A
-pair on the outline with no pair beside it drags distant anatomy through the
-large triangles that reach the corners. LangSlice adds no points of its own. A
-state whose landmark warp carries automatic holds (`landmark_holds`, fold
-vertices named `~K`) still opens: those fields are ignored. The inverse uses
-the same triangles. Repeated section points (the reply names the pairs) and
-zero-area source triangles are refused.
-
-A triangle whose atlas points wind the other way from its section points (a
-fold) is applied and the forward map is unchanged. Where target triangles
-overlap, the inverse takes the unfolded triangles first and then the folded
-ones, each in mesh order, so the result is deterministic. The result reports
-`folds`: `area_fraction` (the share of the frame covered by folded
-triangles) and `triangles` (each folded triangle's pair ids); the result
-picture outlines each folded triangle in magenta. It lists `built_from` and
-its `summary`: `displacement_mm` is the whole deformation now applied,
-`step_displacement_mm` the change this application made.
-
-The first application composes the landmark warp onto the current
-deformation. Later applications replace that landmark warp on the same
-earlier baseline, so changing or leaving out a pair removes its influence. A
-FireANTs fit in between becomes the baseline for the next
-application. A missing baseline inverse or an unreadable deformation is
-refused. Reapplying an unchanged set writes nothing. Writing pairs leaves the
-current registration in force until the next application.

@@ -25,8 +25,10 @@ import langslice
 from langslice.job.folder.layout import JOB_FORMAT_VERSION, JobLayout, read_job_file
 from langslice.job.stack_files import (
     FORMAT_KEY,
+    FORMAT_VERSION,
     OLD_STACK_VERSION,
     OLD_STATE_VERSION,
+    PAIRS_STACK_VERSION,
     SECTION_FILE,
     STACK_FILE,
     stored_stack,
@@ -148,13 +150,30 @@ def test_format_11_files_open_and_the_first_save_rewrites_them(images: Path) -> 
     assert state_json(folder) == before
     with langslice.open_job(folder) as job:
         assert job.write([job.section(OLD_SECTION).placed_at(0.2)]).ok
-    assert read(folder / STACK_FILE)[FORMAT_KEY] == OLD_STACK_VERSION + 1
+    assert read(folder / STACK_FILE)[FORMAT_KEY] == FORMAT_VERSION
     for path in (folder / "sections").glob(f"*/{SECTION_FILE}"):
         held = read(path)
-        assert held[FORMAT_KEY] == OLD_STACK_VERSION + 1 and "caveats" not in held
+        assert held[FORMAT_KEY] == FORMAT_VERSION and "caveats" not in held
     rows = {row["id"]: row for row in state_json(folder)["slices"]}
     assert rows[OLD_SECTION]["position_mm"] == pytest.approx(0.2)
     assert all(rows[row["id"]] == row for row in before["slices"] if row["id"] != OLD_SECTION)
+
+
+def test_format_12_files_holding_landmark_pairs_open_without_them(images: Path) -> None:
+    folder = make_job(images)
+    before = state_json(folder)
+    pair = {"id": "L1", "atlas": {"atlas_um": [1, 2, 3]}, "section": {"file_px": [4, 5]}}
+    for path in [folder / STACK_FILE, *(folder / "sections").glob(f"*/{SECTION_FILE}")]:
+        held = {**read(path), FORMAT_KEY: PAIRS_STACK_VERSION}
+        if path.name == SECTION_FILE:
+            held["landmarks"] = {"next_id": 2, "pairs": [pair]}
+        path.write_text(json.dumps(held), encoding="utf-8")
+    assert state_json(folder) == before
+    with langslice.open_job(folder) as job:
+        assert job.write([job.section(OLD_SECTION).placed_at(0.2)]).ok
+    for path in (folder / "sections").glob(f"*/{SECTION_FILE}"):
+        held = read(path)
+        assert held[FORMAT_KEY] == FORMAT_VERSION and "landmarks" not in held
 
 
 def test_a_setting_an_older_langslice_wrote_is_left_out(images: Path) -> None:

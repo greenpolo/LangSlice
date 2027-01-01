@@ -72,19 +72,6 @@ class PiecewiseAffine:
         a, b = triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
         return a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
 
-    def folded_triangles(self) -> np.ndarray:
-        """Vertex indices of each folded triangle, shape (n, 3)."""
-        return self.simplices[self.folded]
-
-    def folded_fraction(self, points: np.ndarray) -> float:
-        """The fraction of *points* (section pixels) in a folded triangle of the mesh."""
-        flat = np.asarray(points, dtype=np.float64).reshape(-1, 2)
-        if not flat.size or not self.folded.any() or self.delaunay is None:
-            return 0.0
-        found = self.delaunay.find_simplex(flat)
-        hit = found >= 0
-        return float(np.mean(hit & self.folded[np.where(hit, found, 0)]))
-
     def _map(
         self, points: np.ndarray, source: np.ndarray, target: np.ndarray, *, inverse: bool = False
     ) -> np.ndarray:
@@ -129,15 +116,3 @@ class PiecewiseAffine:
 
     def inverse(self, points: np.ndarray) -> np.ndarray:
         return self._map(points, self.target, self.source, inverse=True)
-
-
-def visualign_mesh(
-    source_xy: np.ndarray, target_xy: np.ndarray, *, size: tuple[int, int]
-) -> PiecewiseAffine:
-    """Source-domain triangulation in pixels, four fixed corners 10% outside the grid."""
-    fractions = np.array([[-0.1, -0.1], [1.1, -0.1], [-0.1, 1.1], [1.1, 1.1]])
-    corners = fractions * np.asarray(size, dtype=np.float64) - 0.5
-    source, target = np.asarray(source_xy), np.asarray(target_xy)
-    if np.any(source <= corners.min(axis=0)) or np.any(source >= corners.max(axis=0)):
-        raise ValueError("Section landmarks must lie inside the fixed mesh corners")
-    return PiecewiseAffine(np.vstack([corners, source]), np.vstack([corners, target]))

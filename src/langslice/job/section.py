@@ -7,6 +7,7 @@ import math
 import operator
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import starmap
 from typing import TYPE_CHECKING, Literal, SupportsIndex, TypedDict, Unpack
 
 import numpy as np
@@ -44,6 +45,18 @@ Space = Literal["file", "fixed", "native", "atlas_um"]
 oriented, at the size the fits run at), the native atlas plane's pixels and atlas micrometres."""
 
 SPACES: tuple[Space, ...] = ("file", "fixed", "native", "atlas_um")
+
+LandmarkKernel = Literal[
+    "thin_plate_spline",
+    "linear",
+    "cubic",
+    "quintic",
+    "multiquadric",
+    "inverse_multiquadric",
+    "inverse_quadratic",
+    "gaussian",
+]
+"""SciPy ``RBFInterpolator``'s kernels, which :meth:`Section.landmark_warp` takes."""
 
 
 def linear_frame(
@@ -84,6 +97,16 @@ def _as_result(given: object, method: str) -> RegistrationResult:
                 "result is a RegistrationResult (method.register's) or a Transform from the "
                 f"section's millimetres to atlas micrometres; got {type(given).__name__}",
             )
+
+
+def _points(value: npt.ArrayLike, name: str) -> np.ndarray:
+    """*value* as ``(N, 2)`` finite float points (none for an empty sequence)."""
+    held = np.asarray(value, dtype=np.float64)
+    if held.size == 0:
+        return np.zeros((0, 2))
+    if held.ndim != 2 or held.shape[1] != 2 or not np.isfinite(held).all():
+        raise RefusedError(f"{name} is (N, 2) finite [x, y] points; got shape {held.shape}")
+    return held
 
 
 def _whole(value: object, name: str) -> int:
@@ -738,6 +761,50 @@ class Section:
         from langslice.job.masks import pieces_deformation
 
         return pieces_deformation(self, list(moves), note=note)
+
+    def landmark_warp(
+        self,
+        source_xy: npt.ArrayLike,
+        target_xy: npt.ArrayLike,
+        *,
+        hold_xy: npt.ArrayLike = (),
+        kernel: LandmarkKernel = "thin_plate_spline",
+        smoothing: float = 0.0,
+        epsilon: float | None = None,
+        warp: Literal["applied", "linear"] = "applied",
+        unfold: bool = True,
+        note: str = "",
+    ) -> Registration:
+        """A deformation moving the tissue the section's map (*warp*, as :meth:`native_xy`)
+        puts at each native atlas pixel ``[x, y]`` of *source_xy* to the one of *target_xy*,
+        *hold_xy* staying where they are (ring the tissue with them to keep the move local), the
+        moves between interpolated by SciPy's ``RBFInterpolator`` (*kernel*, *smoothing*,
+        *epsilon*). A look picture's ``frame.to_native`` gives its pixels in these coordinates.
+        The map replaces the deformation, unfolded when *unfold*. ``RefusedError`` for shapes
+        that are not ``(N, 2)`` finite numbers or landmarks the kernel cannot interpolate."""
+        from scipy.interpolate import RBFInterpolator
+
+        source, target, hold = starmap(
+            _points, ((source_xy, "source_xy"), (target_xy, "target_xy"), (hold_xy, "hold_xy"))
+        )
+        if len(source) != len(target) or not len(source):
+            raise RefusedError(
+                f"source_xy and target_xy are one point per landmark; got {len(source)} and "
+                f"{len(target)}"
+            )
+        mapped = self.native_xy(warp=warp)
+        try:
+            moves = RBFInterpolator(
+                np.concatenate([source, hold]),
+                np.concatenate([target - source, np.zeros_like(hold)]),
+                kernel=kernel,
+                smoothing=smoothing,
+                epsilon=epsilon,
+            )(mapped.reshape(-1, 2))
+        except (ValueError, np.linalg.LinAlgError) as exc:
+            raise RefusedError(f"the landmarks cannot be interpolated: {exc}") from exc
+        moved = mapped + moves.reshape(mapped.shape)
+        return self.deformation_from(moved.astype(np.float32), note=note, unfold=unfold)
 
     def overlay(
         self,

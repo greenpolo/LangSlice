@@ -122,8 +122,8 @@ DAMAGE = (
 )
 LANDMARKS = (
     "- Where a warp leaves one structure beside its outline, or a flap of tissue drooping, "
-    "`set_landmarks` with anchors (pairs whose two ends are one point) on the tissue around it, "
-    "then `landmark_triangulation`, moves that tissue alone, often where whole-section warps, "
+    "`section.landmark_warp` from where the tissue shows to where it belongs, with hold points "
+    "ringing the tissue around it, moves that tissue alone, often where whole-section warps, "
     "B-splines included, cannot."
 )
 PIECES = (
@@ -227,7 +227,8 @@ SCRIPT_LIBRARY = (
     "examples. `{engines_doc}` says what each engine is built for, what its paper and "
     "LangSlice's tests found it does well and badly, and how long it takes. The engines are "
     "optional: a fit you write yourself, in torch or any other package, is as much a route, "
-    "and the atlas planes and the sampler are there for it."
+    "and `job.atlas.volume` (a whole atlas volume as an array, for torch's `grid_sample`) and "
+    "the atlas planes are there for it."
 )
 SCRIPT_OWN_LIBRARY = (
     "- The library in `{library}` was built and extended by agents doing this same task before "

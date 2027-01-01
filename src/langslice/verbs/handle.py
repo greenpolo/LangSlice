@@ -11,12 +11,11 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Generic, Literal, Self, TypeVar
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import ConfigDict, JsonValue, with_config
 from typing_extensions import TypedDict, Unpack
 
-from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import DEFAULT_EDGE_PX, clamp_resolution
 from langslice.core.refusal import RefusedError
@@ -46,7 +45,6 @@ if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
     from langslice.job.exports.maps import SectionMaps
     from langslice.job.exports.placed import Progress, Skipped, Written
-    from langslice.job.landmarks import LandmarksApplied, LandmarksEdited
     from langslice.job.looking.review import ReviewRow
 
 logger = logging.getLogger(__name__)
@@ -54,7 +52,6 @@ logger = logging.getLogger(__name__)
 OPEN_MAX_VIEW_EDGE = 1 << 15
 Warp = Literal["applied", "none"]
 SectionName = str | Section
-T = TypeVar("T")
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -81,8 +78,8 @@ class LookOptions(TypedDict, total=False):
 
 @dataclass(frozen=True, kw_only=True)
 class Reply:
-    """A tool's answer: the pictures it drew, each saved (``path`` the file to open, ``number``
-    what ``set_landmarks`` names, ``image``, ``caption``)."""
+    """A tool's answer: the pictures it drew, each saved (``path`` the file to open, ``number``,
+    ``image``, ``caption``)."""
 
     pictures: tuple[Picture, ...] = ()
 
@@ -114,14 +111,6 @@ class ReviewReply(Reply):
     open: int
     comments: tuple[ReviewRow, ...]
     not_shown: tuple[NotShown, ...] = ()
-
-
-@dataclass(frozen=True, kw_only=True)
-class Shown(Reply, Generic[T]):
-    """A landmark tool's answer: what it did, its pictures, and why they could not be drawn."""
-
-    result: T
-    render_failed: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -254,7 +243,8 @@ class JobHandle:
         **options: Unpack[LookOptions],
     ) -> LookReply:
         """Draw pictures of sections or the atlas. Writes nothing. A caption states position,
-        angles, scale and image; job.set_landmarks names a picture by its number.
+        angles, scale and image; a picture's frame.to_native gives its pixels as native atlas
+        plane pixels.
 
         Args:
           mode: "section" (the oriented image), "atlas" (at positions_mm, or at the named
@@ -277,9 +267,9 @@ class JobHandle:
             mode, section or position and resolution), drawn again in more detail, from the
             image file where it can be. One section (atlas: one position).
           region: Atlas acronym or id on one overlay, descendants included ("X:left"/"X:right":
-            one hemisphere of the animal; "X:shown_left"/"X:shown_right"/"X:shown_top"/
-            "X:shown_bottom": that half as the picture shows it), drawn whole with only its
-            border. Not with zoom.
+            the animal's hemisphere, often drawn on the picture's other side; "X:shown_left"/
+            "X:shown_right"/"X:shown_top"/"X:shown_bottom": that half as the picture shows it),
+            drawn whole with only its border. Not with zoom.
 
         Returns: The pictures: all in a script; over MCP 4, the rest in not_shown.
         """
@@ -366,18 +356,20 @@ class JobHandle:
         (``register(damage=False)`` keeps them; deepslice leaves the section out of its vote),
         and ``langslice.damage_mask(section, planes)`` gives the marks to a fit of your own.
         Mark only large lost or folded regions, never small tears, holes, low contrast or intact
-        tissue that moved (landmarks move that).
+        tissue that moved (section.landmark_warp moves that).
 
         Args:
           section: Filename.
-          regions: Acronyms, names or ids, descendants included ("X:left"/"X:right": one
-            hemisphere of the animal, wherever the placement turns it; "X:shown_left"/
-            "X:shown_right"/"X:shown_top"/"X:shown_bottom": that half as the section's picture
-            shows it). Replaces the marks; empty clears them.
+          regions: Acronyms, names or ids, descendants included. "X:left"/"X:right" is the
+            animal's hemisphere, often drawn on the picture's other side (the reply's shown_as
+            names the half each such mark lies on); "X:shown_left"/"X:shown_right"/
+            "X:shown_top"/"X:shown_bottom" is that half as the section's picture shows it, so
+            shown_as has no entry for it. Replaces the marks; empty clears them.
           note: Damage note (a person's note stays first).
           resolution: Long edge px (0: default).
 
-        Returns: What was marked, with the section and the atlas side by side, marks shaded.
+        Returns: What was marked, with the section and the atlas side by side, marks shaded,
+        and shown_as.
         """
         from langslice.job.changing.damage import mark_damage
 
@@ -393,119 +385,15 @@ class JobHandle:
             done = mark_damage(
                 self.job, self.workspace, name, regions, note, picture_edge=edge or DEFAULT_EDGE_PX
             )
+            sides = "".join(f"; {entry} is its {half}" for entry, half in done.shown_as.items())
             caption = (
                 f"{done.id}: marked damage regions {', '.join(done.regions)} shaded on the "
-                "section under its current registration (left) and on the atlas (right)"
+                f"section under its current registration (left) and on the atlas (right){sides}"
             )
             drawn = [replace(picture, caption=caption) for picture in done.pictures]
             saved = self.job.views.write(tool="mark_damage", pictures=drawn, arguments=arguments)
             call.shown(saved)
             return replace(done, pictures=saved)
-
-    def set_landmarks(
-        self,
-        section: SectionName,
-        pairs: Sequence[Mapping[str, Mapping[str, object]]] = (),
-        delete: Sequence[str] = (),
-        *,
-        view: bool = True,
-        resolution: int = 0,
-    ) -> Shown[LandmarksEdited]:
-        """Set a section's landmark pairs, each an atlas endpoint and the section endpoint that
-        belongs on it: *pairs* is the whole list, ids L1, L2, ... in its order. Applies no warp
-        (landmark_triangulation does). One write; neither pairs nor delete lists the pairs.
-
-        An endpoint is {"picture": n, "x": x, "y": y}, whole pixels from the top-left of a
-        picture look drew (panel offsets included; a zoom in its own pixels; a warped overlay
-        maps back to the section), or a section endpoint {"file_px": [x, y]} on the image file,
-        or an atlas endpoint {"atlas_um": [x, y, z]}, projected onto the section's plane
-        (off_plane_um says how far). An atlas endpoint lies inside the atlas outline, a section
-        endpoint on the section's image; an atlas picture is look(mode="atlas",
-        sections=[section]). Equal endpoints on an overlay anchor that tissue. A plane change
-        leaves the pairs stale.
-
-        Args:
-          section: Filename.
-          pairs: Every pair of the section: {"atlas": endpoint, "section": endpoint}; at most
-            4 with view.
-          delete: ["all"] clears the pairs.
-          view: Return the atlas template and section crops of each pair.
-          resolution: Long edge px (0: default).
-        """
-        from langslice.core.pictures.landmarks import pair_picture
-        from langslice.job.landmarks import MAX_PAIR_PICTURES
-        from langslice.job.landmarks import set_landmarks as edited_landmarks
-
-        name = _name(section)
-        arguments: dict[str, object] = {
-            "section": name,
-            "pairs": [dict(pair) for pair in pairs],
-            "delete": list(delete),
-            "view": view,
-            "resolution": resolution,
-        }
-        with self._call("set_landmarks", [name], arguments) as call:
-            edge, _note = self._edge(resolution)
-            if view and len(pairs) > MAX_PAIR_PICTURES:
-                raise RefusedError(
-                    f"view draws a picture per pair, at most {MAX_PAIR_PICTURES}; nothing was "
-                    f"written. Send the {len(pairs)} pairs with view=False."
-                )
-            edited = edited_landmarks(self.job, self.workspace, name, pairs, delete)
-            record = self.job.state.by_id(edited.section)
-            if not view or not edited.changed or record is None:
-                return Shown(result=edited)
-            held = () if record.landmarks is None else record.landmarks.pairs
-            try:
-                drawn = [
-                    pair_picture(
-                        self.workspace,
-                        self.job.state,
-                        record,
-                        pair,
-                        store=self.job.deformations,
-                        long_edge=edge or DEFAULT_EDGE_PX,
-                    )
-                    for pair in held
-                    if pair.id in edited.changed
-                ]
-            except (RefusedError, *IMAGE_FAILURES) as exc:
-                return Shown(result=edited, render_failed=str(exc))
-            pictures = self.job.views.write(tool="set_landmarks", pictures=drawn, arguments={})
-            call.shown(pictures)
-            return Shown(result=edited, pictures=tuple(pictures))
-
-    def landmark_triangulation(
-        self, section: SectionName, *, view: bool = True, resolution: int = 0
-    ) -> Shown[LandmarksApplied]:
-        """Apply a section's landmark pairs as VisuAlign's piecewise affine warp: a Delaunay
-        mesh over the section points and four fixed corners 10% outside the image, composed
-        onto the current deformation (run again, it replaces its own step). Needs 3 pairs and a
-        linear placement; refuses repeated section points, zero-area triangles and stale pairs.
-        Pairs with equal endpoints around the tissue keep the move local. Folded triangles are
-        applied and outlined in magenta.
-
-        Args:
-          section: Filename.
-          view: Return the overlay.
-          resolution: Long edge px (0: default).
-        """
-        from langslice.job.landmarks import landmark_triangulation
-        from langslice.job.looking.look import show_result
-
-        name = _name(section)
-        arguments: dict[str, object] = {"section": name, "view": view, "resolution": resolution}
-        with self._call("landmark_triangulation", [name], arguments) as call:
-            edge, _note = self._edge(resolution)
-            applied = landmark_triangulation(self.job, self.workspace, name)
-            if not view:
-                return Shown(result=applied)
-            shown = show_result(
-                self.job, self.workspace, "landmark_triangulation", [name], resolution=edge
-            )
-            call.shown(shown.pictures)
-            failed = "; ".join(entry["message"] for entry in shown.failed)
-            return Shown(result=applied, pictures=tuple(shown.pictures), render_failed=failed)
 
     def submit(
         self, summary: str, notes: Sequence[str] = (), interval_breaks: Sequence[str] = ()

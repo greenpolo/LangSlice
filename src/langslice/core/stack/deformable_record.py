@@ -3,7 +3,6 @@ at float16, the footprint) and ``record.json`` (the rest, written last)."""
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -16,7 +15,7 @@ from langslice.core.atlas.planes import ANNOTATION, SlicePlane
 from langslice.core.geometry.bands import in_bands, joined
 from langslice.core.geometry.inversion import invert_px
 from langslice.core.geometry.placement import Placement
-from langslice.core.geometry.warp_fields import compose_forward, compose_inverse, sample_field
+from langslice.core.geometry.warp_fields import sample_field
 from langslice.core.space import Plane
 from langslice.core.stack.deformation import FitFlag, FoldsFlag, OutsizedFlag, RegionFlag
 from langslice.core.stack.part import Part, Shape
@@ -350,37 +349,6 @@ def _inverse_gap(
     if not error.size:
         return InverseGap(p99=0.0, max=0.0)
     return InverseGap(p99=float(np.percentile(error, 99)), max=float(error.max()))
-
-
-def landmark_record(
-    atlas: BrainAtlas,
-    frame: SectionFrame,
-    fields_mm: tuple[np.ndarray, np.ndarray],
-    *,
-    method: str,
-    inverse_source: str,
-    facts: dict[str, JsonValue],
-    previous: DeformableRecord | None,
-    damage: np.ndarray | None,
-) -> DeformableRecord:
-    """A landmark warp's record: *fields_mm* (forward, inverse) over *frame*'s placement,
-    composed onto *previous* when given; it counts no DISPLACEMENT_OUTSIZED."""
-    placement, mm = frame.placement, float(frame.spacing_mm)
-    total, inverse = (np.asarray(field_mm).astype(np.float32) for field_mm in fields_mm)
-    if previous is not None:
-        if (
-            previous.section_size != (total.shape[1], total.shape[0])
-            or not math.isclose(previous.mm_per_px, mm, rel_tol=1e-12)
-            or not previous.placement.same(placement)
-        ):
-            raise ValueError("A step on another must keep its section grid and placement")
-        total = compose_forward(total, previous.field_mm, mm)
-        inverse = compose_inverse(inverse, previous.inverse_field_mm, mm)
-        below = previous.inverse_source.removeprefix("composed: ")
-        inverse_source = f"composed: {below} then {inverse_source}"
-    total, inverse = at_storage_precision(total), at_storage_precision(inverse)
-    report = _report(atlas, placement, mm, (total, inverse), damage=damage, added_mm=None)
-    return DeformableRecord(placement, mm, total, inverse, *report, method, inverse_source, facts)
 
 
 def _residual_px(placement: Placement, mm_per_px: float, native_xy: np.ndarray) -> np.ndarray:

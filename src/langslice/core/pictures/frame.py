@@ -147,23 +147,6 @@ class Frame:
         size = np.asarray(view.render_size, dtype=np.float64)
         return _apply(view.orientation, (self.to_render(xy, warp) + 0.5) / size)
 
-    def from_section(
-        self, fractions: npt.ArrayLike, warp: DeformableRecord | None = None
-    ) -> np.ndarray:
-        """Fractions of the section's image file ``(N, 2)`` as picture pixels, through *warp*."""
-        view = self._section()
-        held = np.asarray(fractions, dtype=np.float64).reshape(-1, 2)
-        size = np.asarray(view.render_size, dtype=np.float64)
-        point = _apply(np.linalg.inv(view.orientation), held) * size - 0.5
-        if warp is not None:
-            from langslice.core.geometry.warp_fields import sample_field
-
-            scaled = (point + 0.5) * np.asarray(warp.section_size) / size - 0.5
-            shift = sample_field(warp.field_mm, scaled)
-            point += shift / warp.mm_per_px * size / np.asarray(warp.section_size)
-        local = _apply(np.linalg.inv(view.grid.affine), point)
-        return local + np.asarray(self.origin, dtype=np.float64)
-
     def of_section(self, section_id: str) -> Frame:
         """This frame with its atlas plane named *section_id*'s own."""
         if self.atlas is None:

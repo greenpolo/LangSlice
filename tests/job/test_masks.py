@@ -11,7 +11,7 @@ import numpy as np
 
 import langslice
 from langslice.job.masks import damage_margin_um
-from tests.slab_job import POSITIONS, slab_job
+from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
 
@@ -68,6 +68,18 @@ def test_marked_damage_is_an_atlas_mask_widened_by_its_margin() -> None:
         grown = langslice.dilate(marked, margin_um, um_per_px=min(plane.px_um))
         assert zone.sum() > marked.sum() and np.array_equal(zone, grown)
         assert np.array_equal(langslice.damage_mask(section, plane), marked)
+
+
+def test_a_hemisphere_mark_says_which_half_of_the_picture_it_lies_on() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [SECTION])
+        marked = job.mark_damage(SECTION, ["CTX:left"], note="lost")
+        half = marked.shown_as["CTX:left"]
+        assert half in {"shown_left", "shown_right", "shown_top", "shown_bottom"}
+        assert half in marked.pictures[0].caption
+        by_hemisphere = langslice.damage_mask(job.section(SECTION))
+        job.mark_damage(SECTION, [f"CTX:{half}"], note="lost")
+        assert np.array_equal(langslice.damage_mask(job.section(SECTION)), by_hemisphere)
 
 
 def test_tissue_is_widened_and_split_into_pieces_keeping_every_pixel() -> None:

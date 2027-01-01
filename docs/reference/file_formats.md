@@ -23,7 +23,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   registration.json     its public rendering, written at submit and by export_maps
   sections/<name>/      per section (<name>: the filename's stem): section.json (the
                         truth for the section: its order, flip and quarter turn, position,
-                        cutting angles, affine, deformation, damage, landmarks and
+                        cutting angles, affine, deformation, damage and
                         section images), its maps
                         (written by export_maps),
                         deformation records (deformable/),
@@ -63,15 +63,16 @@ Windows.
 
 ### Old job folders
 
-LangSlice writes `stack.json` and `section.json` at format 12 and reads
+LangSlice writes `stack.json` and `section.json` at format 13 and reads
 `job.json` at format 7. It also reads, once, what older versions saved
 (`core/stack/legacy.py`): a folder made by 0.3 holds its whole state in one
 `state.json` at format 10 (the shared cutting angles written once, on the
 stack), and a folder made since holds `stack.json` and `section.json` at
 format 11 (with the settings, image folder, interval and thickness in
 `stack.json`, and in each section its original index, caveats and its
-transform's `mirrored` and `stale`). Those keys are dropped as they are read;
-the job's first save writes every state file at format 12, and `state.json`
+transform's `mirrored` and `stale`), or at format 12 (with each section's
+landmark `pairs` and its landmark warp's `landmark` facts). Those keys are dropped as they
+are read; the job's first save writes every state file at format 13, and `state.json`
 is never deleted (once `stack.json` exists it is not read again). A setting in
 `job.json` that this LangSlice no longer has is left out. A job folder of an
 older format was made by a LangSlice older than 0.3.0 and is refused with a
@@ -305,7 +306,7 @@ Each of its `steps` says how a step was made: a native fit's `method`
 before steps named their method has none and is read as one of these),
 `start` (`linear` or `current`), settings (`fit_section`, `fit_atlas`, `mask`,
 `smoothness_um`, and for a stain fit `metric`, `edges` and `detail`; a step
-saved before these were recorded lacks them) and regions; a landmark
+saved before these were recorded lacks them) and regions; an older landmark
 application's `method` `landmark_triangulation` (settings `landmark_count`); a deformation a script wrote through the library's `job.write`
 (`help(langslice)`), `{"method": "script", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
@@ -351,8 +352,8 @@ tens of MB; at full resolution of a whole-slide scan, hundreds.
 
 ## Deformation records (`sections/<name>/deformable/<key>/`)
 
-The deformation a section holds (a fit, a landmark application or a script's
-warp; `<key>` the first 24 hex digits of the record's input digest) is a
+The deformation a section holds (a fit or a script's warp,
+a landmark warp among them; `<key>` the first 24 hex digits of the record's input digest) is a
 folder, saved when the write applies it. Each record is the whole
 deformation, composed onto every step it was made on. The section's
 deformation names its record and those it was composed on (`records`, its
@@ -378,7 +379,7 @@ reads. Opening a job deletes nothing. It holds:
   native atlas-plane pixel centres to fixed image grid pixel centres,
   `section_mm_per_px`), `method`, `inverse_source`, `report`
   (`fold_fraction`, `flags` and `inverse_consistency_mm` `p99` and `max`)
-  and `facts`, what the record's maker recorded (a landmark application's
+  and `facts`, what the record's maker recorded (an older landmark application's
   `mesh`; a script's `start`, `note`, `linear_key` and `fit`).
 
 A record of format 3, saved by 0.3 (`warp.ome.zarr`, a Zarr v3 store with
@@ -399,7 +400,8 @@ under `views/` (several sections) or `sections/<name>/views/` (one;
 picture's recipe is `renderer` `look`, `args` (its request: `kind` `section`,
 `overlay`, `atlas` or `planes` and that kind's fields; a zoom's `zoom` is the
 window it shows, `[x0, y0, x1, y1]` fractions of the unzoomed picture), `shown`
-(the content's size in pixels), `frames` and `registration_context`. A sheet a
+(the content's size in pixels) and `frames` (a recipe an earlier LangSlice saved may also hold
+`registration_context`). A sheet a
 script tiles (`pictures.sheet`) is a picture of mode `sheet` with no recipe. A
 picture a script saves (`pictures.show`) is tool
 `script` (`<number>_script_overlay`, `<number>_script_planes`,
@@ -408,6 +410,24 @@ saying `NOT written`, no recipe, and `arguments.unwritten` naming what it shows.
 LangSlice wrote may also hold `labels.tif`, `borders.png` or `residual.tif`,
 and its recipe other keys (`state`, `base`, `um_per_px`, a `crop` renderer);
 nothing reads them.
+
+Saved look recipes carry `frames`, one per content area of the
+picture: its `size` and `origin` in the picture's pixels, and the spaces it
+shows. `atlas` (the plane: `plane`, `position_mm`, `pitch_deg`, `yaw_deg`,
+`native_size`, `pixel_to_native` and the `section` whose own plane it is)
+and `section` (`id`, `render_size`, `pixel_to_render` onto the section's
+oriented render, `orientation` from the render's fractions to the image
+file's, and `warp_key`, the applied deformation drawn). The matrices act on
+a content pixel `[x, y, 1]` (pixel centres at integers, the content's
+top-left pixel `(0, 0)`); they are separate from the `[row, col, 1]`
+convention of public atlas maps. Side-by-side pictures keep each frame's
+origin.
+
+When MCP shrinks a numbered picture to fit its reply budget, the delivered
+JPEG gets a new picture number and geometry at its delivered size. The
+original picture remains unchanged; `extra.transport_source_picture` names
+it. Look pictures keep their recipe; other resized pictures get a
+`transport_snapshot` one.
 
 ## Events (`logs/events.jsonl`)
 
@@ -880,54 +900,6 @@ read as 0.
 transforms, angles or orientation. Only the linear placement is imported:
 VisuAlign markers and saved LangSlice residual deformations are not applied
 as a new job's deformation. VisuAlign markers produce a warning.
-
-
-## Landmarks
-
-Each section's `section.json` stores its `landmarks` object: `next_id` and the
-list of `pairs`, written whole by each `set_landmarks` write: the pairs take
-the ids `L1`, `L2`, ... in list order and `next_id` is one past the last (a job
-saved by an earlier version may hold other ids; they are read as they are).
-Every pair has an `id`, its `atlas` and `section` endpoints as given
-(`{picture, x, y}`, or `{atlas_um, off_plane_um}` and `{file_px}`),
-`section_fraction_xy` (edge fractions of the original, unrotated, unflipped
-image) and `atlas_native_xy` (pixel centres in the section's native atlas
-plane). `plane` holds the `atlas`, `plane`, `position_mm` and `angles` the pair
-was placed against; a pair is stale while it differs from the section's
-plane now. Appearance does not enter the staleness test. A pair saved by an
-earlier version (endpoints with `canonical_xy`, `pixel_xy`,
-`registration_context` and `geometry`) is read into this form.
-
-A landmark application's deformation holds `landmark`: the pairs' `revision`
-and, when the mesh folds, `folds` (`area_fraction` and the pair ids of each
-folded triangle). Its record's `facts` hold the `mesh` (`source_xy`,
-`target_xy` and `simplices`; the vertices are the four fixed corners, then the
-pairs). Its last step is the landmark step and its second record, when it has
-one, is the deformation it was composed on: a later application replaces the
-landmark step on that one. A 0.3 reference keeps these as `landmark_`-prefixed
-keys and may carry automatic holds (`landmark_holds`, `hold_count`,
-`automatic_holds_xy`, fold vertices named `~K`); they are read and the holds
-dropped. Maps and exports consume the composed field through the same path as
-other applied deformations.
-
-Saved look recipes carry `frames`, one per content area of the
-picture: its `size` and `origin` in the picture's pixels, and the spaces it
-shows. `atlas` (the plane: `plane`, `position_mm`, `pitch_deg`, `yaw_deg`,
-`native_size`, `pixel_to_native` and the `section` whose own plane it is)
-and `section` (`id`, `render_size`, `pixel_to_render` onto the section's
-oriented render, `orientation` from the render's fractions to the image
-file's, and `warp_key`, the applied deformation drawn). The matrices act on
-a content pixel `[x, y, 1]` (pixel centres at integers, the content's
-top-left pixel `(0, 0)`); they are separate from the `[row, col, 1]`
-convention of public atlas maps. `registration_context` holds the atlas
-`plane` a picture of a section was drawn at. Side-by-side pictures keep each frame's
-origin.
-
-When MCP shrinks a numbered picture to fit its reply budget, the delivered
-JPEG gets a new picture number and geometry at its delivered size. The
-original picture remains unchanged; `extra.transport_source_picture` names
-it. Look pictures keep their recipe; other resized pictures get a
-`transport_snapshot` one.
 
 ## Section images (`sections/<stem>/images/<name>.png`)
 

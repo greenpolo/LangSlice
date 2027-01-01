@@ -5,7 +5,7 @@
 (`langslice.verbs.events.MCP_TOOLS`). None of them writes. The agent does every write
 in Python scripts on the library (`langslice.open_job(FOLDER)`,
 `job.section(name).placed_at(...)`, `langslice.register(...)`, `job.write(...)`,
-`job.mark_damage(...)`, `job.set_landmarks(...)`, `job.submit(...)`), so a host needs
+`job.mark_damage(...)`, `job.submit(...)`), so a host needs
 a shell as well as MCP: Claude Code, Antigravity and Codex.
 
 ## Configure a host

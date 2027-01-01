@@ -61,8 +61,8 @@ class _Request(BaseModel):
 
 
 class AtlasRequest(_Request):
-    """The atlas plane at *position_mm*: at *section*'s own plane (its landmarks marked), else
-    at *cutting_angles* (None: the stack's)."""
+    """The atlas plane at *position_mm*: at *section*'s own plane, else at *cutting_angles*
+    (None: the stack's)."""
 
     kind: Literal["atlas"] = "atlas"
     position_mm: float

@@ -1,5 +1,6 @@
 """A job folder LangSlice 0.3 left, its deformations a script's warp and a landmark warp composed
-on it (record format 3, ``warp.ome.zarr``), opens and draws both as they were."""
+on it (record format 3, ``warp.ome.zarr``), opens and draws both as they were; an older
+section's landmark pairs and landmark warp facts are read away."""
 
 from __future__ import annotations
 
@@ -12,20 +13,18 @@ import numpy as np
 import zarr
 
 import langslice
+from langslice.core.geometry.triangulation import PiecewiseAffine
 from langslice.core.stack.deformable_record import FIELDS_FILE, RECORD_FILE
-from langslice.core.stack.deformation import LandmarkWarp
-from langslice.core.stack.landmarks import AtlasPoint, PairPlane, PicturePoint
 from langslice.core.stack.legacy import OLD_FIELDS, OLD_RECORD_VERSION, OLD_STORE, whole_stack
 from langslice.core.stack.stack import Stack
 from tests.job.test_old_job_folders import made_old
 from tests.slab_job import POSITIONS, place_affine, slab_job
 
 SECTION = "s0.png"
-ENDS = [
-    ((100.0, 100.0), (104.0, 102.0)),
-    ((200.0, 120.0), (198.0, 123.0)),
-    ((160.0, 150.0), (162.0, 154.0)),
-]
+MESH_CORNERS = np.array([[-0.1, -0.1], [1.1, -0.1], [-0.1, 1.1], [1.1, 1.1]])
+"""0.3's landmark mesh corners, in fractions of the fixed image grid."""
+SOURCE_FRACTIONS = np.array([[0.4, 0.4], [0.6, 0.45], [0.5, 0.6]])
+MOVE_PX = np.array([3.0, 2.0])
 
 
 def read(path: Path) -> dict[str, Any]:
@@ -41,13 +40,28 @@ def write_old_store(folder: Path, arrays: dict[str, np.ndarray]) -> None:
         root.create_array(OLD_FIELDS[name], data=held)
 
 
-def made_old_record(folder: Path, parent: str | None) -> None:
-    """*folder*'s record as 0.3 saved it: a landmark mesh over *parent* when its maker kept the
-    mesh, else its whole fields."""
+def old_mesh(size: tuple[int, int]) -> tuple[dict[str, Any], np.ndarray, np.ndarray]:
+    """A landmark mesh as 0.3 stored it on a grid of *size*: its four corners and three landmarks
+    on whole pixels moved by ``MOVE_PX``; and the landmarks' source and target pixels."""
+    scale = np.asarray(size, dtype=np.float64)
+    source = np.round(SOURCE_FRACTIONS * scale)
+    target = source + MOVE_PX
+    corners = MESH_CORNERS * scale - 0.5
+    mesh = PiecewiseAffine(np.vstack([corners, source]), np.vstack([corners, target]))
+    held = {
+        "source_xy": mesh.source.tolist(),
+        "target_xy": mesh.target.tolist(),
+        "simplices": mesh.simplices.tolist(),
+    }
+    return held, source, target
+
+
+def made_old_record(folder: Path, parent: str | None, mesh: dict[str, Any] | None = None) -> None:
+    """*folder*'s record as 0.3 saved it: *mesh* over *parent* when given, else its whole
+    fields."""
     meta = read(folder / RECORD_FILE)
     with np.load(folder / FIELDS_FILE) as arrays:
         held = {name: np.asarray(arrays[name]) for name in ("field", "inverse", "footprint")}
-    mesh = meta["facts"].get("mesh")
     height, width = held["field"].shape[:2]
     old = {
         "version": OLD_RECORD_VERSION,
@@ -72,11 +86,8 @@ def made_old_record(folder: Path, parent: str | None) -> None:
 def old_deformation(row: dict[str, Any], record: str) -> dict[str, Any]:
     """A deformation as 0.3's ``state.json`` held it: its record's folder by path, its landmark
     warp's facts flattened onto it."""
-    held = {key: value for key, value in row.items() if key not in ("records", "landmark")}
-    held["record"] = record
-    for name, value in (row.get("landmark") or {}).items():
-        held[f"landmark_{name}"] = value
-    return held
+    held = {key: value for key, value in row.items() if key != "records"}
+    return {**held, "record": record, "landmark_revision": "r", "landmark_folds": {}}
 
 
 def test_a_script_warp_and_a_landmark_warp_on_it_open_from_0_3_and_draw_as_before() -> None:
@@ -86,17 +97,8 @@ def test_a_script_warp_and_a_landmark_warp_on_it_open_from_0_3_and_draw_as_befor
         written = job.write([section.deformation_from(section.native_xy(warp="linear") + 0.5)])
         assert written.ok, written
         script_warp = job.section(SECTION).native_xy()
-        picture = job.look(mode="overlay", sections=[SECTION]).pictures[0].number
-        pairs = [
-            {
-                "atlas": {"picture": picture, "x": atlas[0], "y": atlas[1]},
-                "section": {"picture": picture, "x": end[0], "y": end[1]},
-            }
-            for atlas, end in ENDS
-        ]
-        assert job.set_landmarks(section=SECTION, pairs=pairs, view=False).result.written
-        assert job.landmark_triangulation(section=SECTION).result.written
-        landmark_warp = job.section(SECTION).native_xy()
+        on_it = job.section(SECTION).native_xy() + 0.25
+        assert job.write([section.deformation_from(on_it, initial_transform="current")]).ok
         held = job.section(SECTION).deformation
         assert held is not None and len(held.records) == 2
         folder = Path(job.folder)
@@ -108,7 +110,9 @@ def test_a_script_warp_and_a_landmark_warp_on_it_open_from_0_3_and_draw_as_befor
         shutil.copytree(folder, copied)
         own, below = (copied / path.relative_to(folder) for path in (own, below))
         made_old_record(below, None)
-        made_old_record(own, below.name)
+        height, width = script_warp.shape[:2]
+        mesh, source, target = old_mesh((width, height))
+        made_old_record(own, below.name, mesh)
         old = made_old(copied)
         state = read(old)
         for row in state["slices"]:
@@ -121,13 +125,15 @@ def test_a_script_warp_and_a_landmark_warp_on_it_open_from_0_3_and_draw_as_befor
             opened = again.section(SECTION)
             assert opened.deformation is not None
             assert opened.deformation.records == (own.name, below.name)
-            assert np.abs(opened.native_xy() - landmark_warp).max() < 0.05
-            assert np.abs(opened.native_xy() - script_warp).max() > 0.5
+            landmark_warp = opened.native_xy()
+            for (x, y), (tx, ty) in zip(source.astype(int), target.astype(int), strict=True):
+                assert np.allclose(landmark_warp[y, x], script_warp[ty, tx], atol=0.05)
+            assert np.abs(landmark_warp - script_warp).max() > 0.5
             drawn = again.look(mode="overlay", sections=[SECTION])
             assert drawn.pictures
 
 
-def test_an_older_pair_and_landmark_warp_read_as_today_s() -> None:
+def test_an_older_section_s_pairs_and_landmark_warp_facts_are_read_away() -> None:
     old_end = {"canonical_xy": [1, 2], "registration_context": {}, "geometry": {"size": [4, 4]}}
     plane = {"atlas": "x", "plane": "coronal", "position_mm": 5, "angles": [0, 0]}
     pair = {
@@ -158,8 +164,6 @@ def test_an_older_pair_and_landmark_warp_read_as_today_s() -> None:
         },
     }
     section = Stack.from_json(whole_stack({"slices": [row]}, None)).slices[0]
-    assert section.pairs[0].atlas == AtlasPoint(atlas_um=(1, 2, 3))
-    assert section.pairs[0].section == PicturePoint(picture=4, x=10, y=20.5)
-    assert section.pairs[0].plane == PairPlane.model_validate(plane)
-    assert section.deformation is not None
-    assert section.deformation.landmark == LandmarkWarp(revision="r")
+    assert "landmarks" not in section.to_json()
+    assert section.deformation is not None and section.deformation.records == ("k",)
+    assert "landmark" not in section.deformation.to_json()
