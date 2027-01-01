@@ -1,7 +1,7 @@
 """Slides are converted when images are added: each scene becomes a pyramidal OME-TIFF with its
-pixel size and the original is never touched. A format read a window at a time keeps a working
-copy and reads full resolution from the slide; the others keep a full copy. The readers of the
-other formats are checked on real files by ``tests/real/test_slide_files.py``."""
+pixel size and the original is never touched. A slide whose reader reads a window at a time
+keeps a working copy and reads full resolution from the slide; the others keep a full copy. The
+readers of the other formats are checked on real files by ``tests/real/test_slide_files.py``."""
 
 from __future__ import annotations
 
@@ -228,6 +228,27 @@ def test_a_large_svs_keeps_a_working_copy_and_reads_full_resolution_from_the_sli
     assert read_pixel_size_um(copy) == pytest.approx(0.499)
     held = converted_from(path)
     assert held is not None and held.resolution == "working" and converted_from(copy) is not None
+
+
+def test_a_large_ome_tiff_scene_keeps_a_working_copy_read_from_the_slide(tmp_path: Path) -> None:
+    """A multi-image OME-TIFF's large scene keeps a working copy whose full-resolution windows
+    are the slide's own pixels, and its full copy is a full conversion; a small scene is
+    written as a full copy. A slide moved away is refused, naming it."""
+    slides = tmp_path / "slides"
+    slides.mkdir()
+    planes = write_ome_slide(slides / "wide.ome.tif", [(200, 3200), (120, 150)], ["wide", "small"])
+    found = section_images([str(slides)], tmp_path / CONVERTED_DIR).images
+    assert [Path(path).parent.name == WORKING_DIR for path in found] == [True, False]
+    wide = original_scene(found[0])
+    assert wide is not None and wide.size == (3200, 200)
+    window = read_original(wide, (2900, 20, 3150, 180))
+    assert all(
+        starmap(np.array_equal, zip(window.pages, planes[0][:, 20:180, 2900:3150], strict=True))
+    )
+    assert np.array_equal(full_resolution(full_copy(found[0]))[0], planes[0])
+    (slides / "wide.ome.tif").rename(tmp_path / "moved.ome.tif")
+    with pytest.raises(RefusedError, match="wide.ome.tif"):
+        read_original(wide, (0, 0, 10, 10))
 
 
 def test_a_job_of_a_slide_reads_its_sections_at_the_slide_s_resolution(tmp_path: Path) -> None:
