@@ -24,6 +24,7 @@ from langslice.core.geometry.inversion import invert_normalized
 from langslice.core.geometry.registration import (
     FIT,
     FixedGrid,
+    Landmarks,
     Metric,
     RegistrationResult,
     after_initial,
@@ -161,10 +162,31 @@ def _invert(displacement: torch.Tensor) -> torch.Tensor:
     return invert_normalized(displacement, -displacement, (width, height))
 
 
-def _channel_loss(terms: Sequence[tuple[Metric, float]], kernel_px: int) -> torch.nn.Module:
+OwnLoss = Callable[["torch.Tensor", "torch.Tensor", "torch.Tensor"], "torch.Tensor"]
+"""A loss of the caller's: ``loss(moved, fixed, mask)`` on the images' channels ``(1, C, H, W)``
+and the compared pixels ``(1, 1, H, W)``, both images warped to SyN's midpoint, returning a
+scalar tensor that is added to the fit's loss."""
+
+LANDMARK_CHANNELS = 3
+"""The channels landmarks add before the mask: the target x and y in millimetres on the fixed
+side (the moving side's own coordinates), and the landmark weights."""
+LANDMARK_EPSILON_MM2 = 1e-6
+"""Added under the square root of a landmark distance, so its gradient stays finite at 0."""
+
+
+def _channel_loss(
+    terms: Sequence[tuple[Metric, float]],
+    kernel_px: int,
+    *,
+    landmarks: bool = False,
+    extra: OwnLoss | None = None,
+) -> torch.nn.Module:
     """ANTs' multivariate metric: one metric and weight per channel, every term under one mask
     (the last channel); a local-correlation window counts only mask pixels, and mutual
-    information scales each image to 0..1 by its own range over the compared pixels."""
+    information scales each image to 0..1 by its own range over the compared pixels. With
+    *landmarks*, the three channels before the mask add the weighted landmark distance (in the
+    weights' proportion to the metrics', as Elastix's metric weights stand); *extra* is added
+    as it is."""
     import torch
     from fireants.losses.cc import separable_filtering
     from fireants.losses.mi import GlobalMutualInformationLoss
@@ -209,22 +231,87 @@ def _channel_loss(terms: Sequence[tuple[Metric, float]], kernel_px: int) -> torc
         "mean_squares": mean_squares,
     }
 
+    count = len(terms)
+    scale = 1.0 / total_weight if total_weight > 0 else 1.0
+
+    def landmark_distance(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        moved = pred[:, count : count + 2]
+        aimed = target[:, count : count + 2]
+        weight = target[:, count + 2 : count + 3]
+        apart = ((moved - aimed) ** 2).sum(1, keepdim=True) + LANDMARK_EPSILON_MM2
+        return (weight * apart.sqrt()).sum()
+
     class ChannelLoss(torch.nn.Module):
         def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
             mask = (pred[:, -1:] * target[:, -1:]).detach()
             loss = pred.new_zeros(())
             for k, (metric, weight) in enumerate(terms):
                 value = term[metric](pred[:, k : k + 1], target[:, k : k + 1], mask)
-                loss += (weight / total_weight) * value
+                loss += (weight * scale) * value
+            if landmarks:
+                loss += scale * landmark_distance(pred, target)
+            if extra is not None:
+                loss += extra(pred[:, :count], target[:, :count], mask)
             return loss
 
     return ChannelLoss()
 
 
+def _coordinates(grid: FixedGrid) -> tuple[np.ndarray, np.ndarray]:
+    """Every fixed grid pixel's physical x and y, ``(H, W)`` each."""
+    height, width = grid.fixed.shape[:2]
+    x = grid.origin[0] + grid.spacing[0] * np.arange(width, dtype=np.float64)
+    y = grid.origin[1] + grid.spacing[1] * np.arange(height, dtype=np.float64)
+    return np.broadcast_to(x[None, :], (height, width)), np.broadcast_to(
+        y[:, None], (height, width)
+    )
+
+
+def landmark_channels(
+    grid: FixedGrid, landmarks: Landmarks, radius_um: float
+) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """The fixed and moving sides' landmark channels (:data:`LANDMARK_CHANNELS`). Each fixed
+    pixel within *radius_um* of a landmark's fixed point (the nearest one's) aims at the moving
+    point shifted as far as the pixel is from the fixed point, so the window around each landmark
+    is pulled over as one; its weight is a Gaussian (sigma half the radius) summing to the
+    landmark's weight over N. A landmark whose window holds no pixel keeps its nearest one. The
+    moving side holds its own coordinates."""
+    x, y = _coordinates(grid)
+    radius_mm = radius_um / 1000.0
+    apart = np.stack([np.hypot(x - px, y - py) for px, py in landmarks.fixed_points])
+    nearest = np.argmin(apart, axis=0)
+    inside = np.take_along_axis(apart, nearest[None], 0)[0] <= radius_mm
+    aim_x, aim_y = np.array(x), np.array(y)
+    weight = np.zeros(x.shape, dtype=np.float64)
+    count = len(landmarks.weights)
+    for k in range(count):
+        window = inside & (nearest == k)
+        if not window.any():
+            window = np.zeros(x.shape, dtype=bool)
+            window[np.unravel_index(np.argmin(apart[k]), x.shape)] = True
+        shift = landmarks.moving_points[k] - landmarks.fixed_points[k]
+        aim_x[window] += shift[0]
+        aim_y[window] += shift[1]
+        gauss = np.exp(-0.5 * (apart[k][window] / max(radius_mm / 2.0, 1e-12)) ** 2)
+        weight[window] = landmarks.weights[k] * gauss / (gauss.sum() * count)
+    moving_side = [np.array(x), np.array(y), np.zeros_like(weight)]
+    return (
+        [one.astype(np.float32) for one in (aim_x, aim_y, weight)],
+        [one.astype(np.float32) for one in moving_side],
+    )
+
+
 def _batched(
-    grid: FixedGrid, images: np.ndarray, mask: np.ndarray | None, device: str, *, own: bool
+    grid: FixedGrid,
+    images: np.ndarray,
+    mask: np.ndarray | None,
+    device: str,
+    *,
+    own: bool,
+    extra: Sequence[np.ndarray] = (),
 ) -> BatchedImages:
-    """The channels on FireANTs' grid: the mask a last channel for the own loss, else applied."""
+    """The channels on FireANTs' grid: for the own loss, *extra* channels and then the mask as
+    the last channel; else the mask applied to each."""
     import SimpleITK
     import torch
     from fireants.io.image import BatchedImages
@@ -232,7 +319,7 @@ def _batched(
 
     kept = np.ones(images.shape[:2], np.float32) if mask is None else mask.astype(np.float32)
     layers = [images[..., k] for k in range(images.shape[-1])]
-    stack = np.stack([*layers, kept] if own else [layer * kept for layer in layers], -1)
+    stack = np.stack([*layers, *extra, kept] if own else [layer * kept for layer in layers], -1)
     itk = SimpleITK.GetImageFromArray(stack.astype(np.float64), isVector=True)
     itk.SetSpacing([float(v) for v in grid.spacing])
     itk.SetOrigin([float(v) for v in grid.origin])
@@ -244,15 +331,20 @@ class FireantsSyNRegistration:
     """FireANTs' ``SyNRegistration``, a symmetric diffeomorphic deformation: SGD with ANTs' step
     rule at *learning_rate*, *iterations* steps at each level of *scales* (coarse to fine;
     halving per level by default), each update smoothed by *smoothness_um* and the whole warp by
-    a quarter of it, *correlation_radius_um* a local correlation's window radius. *options* sets
-    any argument of FireANTs' registration over these (``{"smooth_grad_sigma": 1.0}``; sigmas in
-    grid pixels)."""
+    a quarter of it, *correlation_radius_um* a local correlation's window radius. Landmarks pull
+    the tissue within *landmark_radius_um* of each over as one piece (a small window pinches the
+    tissue around the point). *loss* is a loss of the caller's added to the fit's
+    (:data:`OwnLoss`). *options* sets any argument of FireANTs' registration over these
+    (``{"smooth_grad_sigma": 1.0}``; sigmas in grid pixels); landmarks and *loss* need
+    LangSlice's own loss, so a ``loss_type`` there refuses them."""
 
     smoothness_um: float = 80.0
     iterations: tuple[int, ...] = (100, 70, 50, 25)
     scales: tuple[int, ...] | None = None
     learning_rate: float = 0.8
     correlation_radius_um: float = 80.0
+    landmark_radius_um: float = 500.0
+    loss: OwnLoss | None = field(default=None, hash=False, compare=False)
     options: Mapping[str, object] | None = field(default=None, hash=False)
 
     @property
@@ -270,8 +362,10 @@ class FireantsSyNRegistration:
         moving_mask: Image | np.ndarray | None = None,
         metric: Metric | Sequence[Metric] | None = None,
         weights: Sequence[float] | None = None,
+        landmarks: Landmarks | None = None,
     ) -> RegistrationResult:
-        """Register *moving* to *fixed* (``RegistrationMethod``)."""
+        """Register *moving* to *fixed* (``RegistrationMethod``); *landmarks* pull the fixed
+        points onto the moving ones, weighed as ``Landmarks`` says."""
         grid = on_fixed_grid(
             fixed,
             moving,
@@ -279,6 +373,7 @@ class FireantsSyNRegistration:
             fixed_mask=fixed_mask,
             moving_mask=moving_mask,
             weights=weights,
+            landmarks=landmarks,
         )
         metrics = per_channel(metric, grid.channels)
         task = functools.partial(_run_warp, self, grid, metrics)
@@ -304,6 +399,16 @@ def _run_warp(
     radius_px = max(1, round(method.correlation_radius_um / 1000.0 / voxel_mm))
     overrides = dict(method.options or {})
     own = overrides.get("loss_type", MASKED_LOSS) == MASKED_LOSS
+    if not own and (grid.landmarks is not None or method.loss is not None):
+        raise ValueError(
+            "landmarks and loss= need LangSlice's own loss: leave loss_type out of options"
+        )
+    fixed_extra: list[np.ndarray] = []
+    moving_extra: list[np.ndarray] = []
+    if grid.landmarks is not None:
+        fixed_extra, moving_extra = landmark_channels(
+            grid, grid.landmarks, method.landmark_radius_um
+        )
     levels = len(method.iterations)
     scales = method.scales or tuple(2**k for k in range(levels - 1, -1, -1))
     height, width = grid.fixed.shape[:2]
@@ -316,7 +421,10 @@ def _run_warp(
                 "iterations": list(method.iterations),
                 "loss_type": MASKED_LOSS,
                 "custom_loss": _channel_loss(
-                    list(zip(metrics, grid.weights, strict=True)), 2 * radius_px + 1
+                    list(zip(metrics, grid.weights, strict=True)),
+                    2 * radius_px + 1,
+                    landmarks=grid.landmarks is not None,
+                    extra=method.loss,
                 ),
                 "optimizer": "SGD",
                 "optimizer_lr": method.learning_rate,
@@ -328,8 +436,12 @@ def _run_warp(
                 **overrides,
             }
             registration: Any = SyNRegistration(
-                fixed_images=_batched(grid, grid.fixed, grid.fixed_mask, device, own=own),
-                moving_images=_batched(grid, grid.moving, grid.moving_mask, device, own=own),
+                fixed_images=_batched(
+                    grid, grid.fixed, grid.fixed_mask, device, own=own, extra=fixed_extra
+                ),
+                moving_images=_batched(
+                    grid, grid.moving, grid.moving_mask, device, own=own, extra=moving_extra
+                ),
                 **arguments,
             )
             if arguments["optimizer"] == "SGD":

@@ -21,6 +21,7 @@ from langslice.core.geometry.inversion import invert_px
 from langslice.core.geometry.registration import (
     FIT,
     FixedGrid,
+    Landmarks,
     Metric,
     RegistrationResult,
     after_initial,
@@ -52,6 +53,13 @@ TRANSFORM_NAMES: dict[ElastixTransform, str] = {
     "similarity": "SimilarityTransform",
     "rigid": "EulerTransform",
 }
+POINTS_METRIC = "CorrespondingPointsEuclideanDistanceMetric"
+"""Elastix's landmark metric: the mean distance between the transformed fixed points and the
+moving points. Elastix needs it last among the metrics."""
+LANDMARK_REPEATS = 10
+"""Elastix weighs every point of its landmark metric alike, so a landmark's weight is carried by
+repeating it: the heaviest ten times, the others in proportion (a landmark under a twentieth of
+the heaviest's weight drops out)."""
 PER_IMAGE_PAIR = ("FixedImagePyramid", "MovingImagePyramid", "Interpolator")
 """The entries Elastix's default map holds once and a fit of several image pairs repeats."""
 
@@ -143,6 +151,7 @@ class _Job:
     parameters: ParameterMap
     pairs: int
     grid: FixedGrid
+    points: tuple[np.ndarray, np.ndarray] | None = None
 
 
 def _images(
@@ -154,6 +163,23 @@ def _images(
         image.SetSpacing([float(v) for v in grid.spacing])
         image.SetOrigin([float(v) for v in grid.origin])
     return images
+
+
+def _write_points(path: Path, points: np.ndarray) -> str:
+    """*points* ``(N, 2)`` in Elastix's point set file of physical points; its path."""
+    rows = "\n".join(f"{x!r} {y!r}" for x, y in np.asarray(points, np.float64).tolist())
+    path.write_text(f"point\n{len(points)}\n{rows}\n", encoding="utf-8")
+    return str(path)
+
+
+def _repeated(landmarks: Landmarks) -> tuple[np.ndarray, np.ndarray, float]:
+    """The landmarks' points repeated by weight (:data:`LANDMARK_REPEATS`) and the metric
+    weight that makes Elastix's mean the landmarks' weighted mean distance."""
+    unit = float(landmarks.weights.max()) / LANDMARK_REPEATS
+    repeats = np.rint(landmarks.weights / unit).astype(int)
+    fixed = np.repeat(landmarks.fixed_points, repeats, axis=0)
+    moving = np.repeat(landmarks.moving_points, repeats, axis=0)
+    return fixed, moving, unit * float(repeats.sum()) / len(landmarks.weights)
 
 
 def _registered(itk: Itk, job: _Job) -> tuple[Any, Any]:
@@ -185,6 +211,13 @@ def _registered(itk: Itk, job: _Job) -> tuple[Any, Any]:
             (method.AddMovingMask if k else method.SetMovingMask)(masks[1])
     method.SetParameterObject(parameter_object)
     with scratch_folder("langslice-elastix-") as scratch:
+        if job.points is not None:
+            method.SetFixedPointSetFileName(
+                _write_points(Path(scratch) / "fixed.txt", job.points[0])
+            )
+            method.SetMovingPointSetFileName(
+                _write_points(Path(scratch) / "moving.txt", job.points[1])
+            )
         method.LogToConsoleOff()
         method.LogToFileOn()
         method.SetOutputDirectory(str(scratch))
@@ -296,12 +329,19 @@ def _job(
     *,
     penalty: tuple[str, float] | None = None,
 ) -> _Job:
-    """The run of *method*: a metric per channel (and *penalty*), *own* and ``parameters`` over."""
+    """The run of *method*: a metric per channel (then *penalty*, then the grid's landmarks),
+    *own* and ``parameters`` over."""
     metrics = [METRIC_NAMES[one] for one in per_channel(metric, grid.channels)]
     weights = list(grid.weights)
     if penalty is not None:
         metrics.append(penalty[0])
         weights.append(penalty[1])
+    points = None
+    if grid.landmarks is not None:
+        fixed_points, moving_points, weight = _repeated(grid.landmarks)
+        points = (fixed_points, moving_points)
+        metrics.append(POINTS_METRIC)
+        weights.append(weight)
     held: ParameterMap = {
         "Metric": tuple(metrics),
         "NumberOfResolutions": (str(method.resolutions),),
@@ -325,7 +365,7 @@ def _job(
         held["GridSpacingSchedule"] = tuple(
             repr(float(2 ** (levels - 1 - level))) for level in range(levels)
         )
-    return _Job(kind, held, 1 if grid.channels == 1 else len(held["Metric"]), grid)
+    return _Job(kind, held, 1 if grid.channels == 1 else len(held["Metric"]), grid, points)
 
 
 @dataclass(frozen=True)
@@ -359,8 +399,10 @@ class ElastixAffineRegistration:
         moving_mask: Image | np.ndarray | None = None,
         metric: Metric | Sequence[Metric] | None = None,
         weights: Sequence[float] | None = None,
+        landmarks: Landmarks | None = None,
     ) -> RegistrationResult:
-        """Register *moving* to *fixed* (``RegistrationMethod``)."""
+        """Register *moving* to *fixed* (``RegistrationMethod``); *landmarks* add Elastix's
+        corresponding-points metric, weighed as ``Landmarks`` says."""
         if self.transform not in TRANSFORM_NAMES:
             raise ValueError(
                 f"transform is one of {', '.join(TRANSFORM_NAMES)}; got {self.transform!r}"
@@ -372,6 +414,7 @@ class ElastixAffineRegistration:
             fixed_mask=fixed_mask,
             moving_mask=moving_mask,
             weights=weights,
+            landmarks=landmarks,
         )
         own: dict[str, ParameterValue] = {
             "Transform": TRANSFORM_NAMES[self.transform],
@@ -420,8 +463,10 @@ class ElastixBSplineRegistration:
         moving_mask: Image | np.ndarray | None = None,
         metric: Metric | Sequence[Metric] | None = None,
         weights: Sequence[float] | None = None,
+        landmarks: Landmarks | None = None,
     ) -> RegistrationResult:
-        """Register *moving* to *fixed* (``RegistrationMethod``)."""
+        """Register *moving* to *fixed* (``RegistrationMethod``); *landmarks* add Elastix's
+        corresponding-points metric, weighed as ``Landmarks`` says."""
         grid = on_fixed_grid(
             fixed,
             moving,
@@ -429,6 +474,7 @@ class ElastixBSplineRegistration:
             fixed_mask=fixed_mask,
             moving_mask=moving_mask,
             weights=weights,
+            landmarks=landmarks,
         )
         own = {"FinalGridSpacingInPhysicalUnits": repr(float(self.grid_spacing_um) / 1000.0)}
         penalty = (self.penalty, self.bending_weight)
