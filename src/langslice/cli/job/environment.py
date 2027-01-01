@@ -17,7 +17,7 @@ from langslice.cli.job.envelope import Envelope, Failed, Ok, emit, invalid
 from langslice.job import library_copy
 from langslice.job.folder.events import CliCall
 from langslice.job.folder.layout import ENV_DIR, JobLayout
-from langslice.job.folder.opening import NoJob, find
+from langslice.job.folder.opening import NoJobError, find
 from langslice.runtime.processes import build, module_command, start_detached
 
 PARENT_PTH = "_langslice_parent.pth"
@@ -128,7 +128,7 @@ def python(folder: str, rest: list[str]) -> int:
     logged. A call that cannot start prints its refusal's envelope."""
     try:
         layout = JobLayout(find(folder))
-    except NoJob as exc:
+    except NoJobError as exc:
         return emit(invalid(str(exc)))
     inline = rest[:1] == ["-c"] and len(rest) >= 2
     if not rest or (rest[0].startswith("-") and not inline):

@@ -35,7 +35,7 @@ from langslice.core.pictures.requests import DEFAULT_EDGE_PX, MAX_IMAGES_PER_CAL
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.status import Angles, StatusRow
 from langslice.job.folder.layout import JOB_DIRNAME
-from langslice.job.folder.opening import NoJob, find, read_spec
+from langslice.job.folder.opening import NoJobError, find, read_spec
 from langslice.job.looking.look import LookMode
 from langslice.job.project import safe_name
 from langslice.mcp.pages import opening_pages, result_blocks, save_page
@@ -179,7 +179,7 @@ class Session:
 
 def open_folder(path: str, atlas_loader: Callable[[str], BrainAtlas] | None) -> Session:
     """The brain of the folder the host names, an image folder or its job folder, capped at
-    Claude's pictures; ``NoJob``, saying how to make one, for a folder without a job."""
+    Claude's pictures; ``NoJobError``, saying how to make one, for a folder without a job."""
     folder = find(path)
     handle = create(
         read_spec(folder),
@@ -474,7 +474,7 @@ class Door:
         if session is None:
             try:
                 session = await to_thread.run_sync(partial(open_folder, wanted, self.atlas_loader))
-            except NoJob as exc:
+            except NoJobError as exc:
                 return refusal_blocks(RefusedError(str(exc)))
             self.brains.add(session)
         name = next(key for key, held in self.brains.held.items() if held is session)

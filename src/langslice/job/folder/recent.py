@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -54,14 +55,10 @@ def recent_projects_file() -> Path | None:
     return home_file(RECENT_PROJECTS_ENV, "recent_projects.jsonl")
 
 
-def remember(
-    folder: str | os.PathLike[str], image_folder: str | os.PathLike[str] | None, atlas: str | None
-) -> None:
+def remember(folder: Path, image_folder: Path | None, atlas: str) -> None:
     """Append the job *folder* to the jobs list."""
-    entry = _entry(folder)
-    entry["atlas"] = atlas
-    entry["image_folder"] = None if image_folder is None else _absolute(image_folder)
-    _append(recent_file(), entry)
+    images = None if image_folder is None else _absolute(image_folder)
+    _append(recent_file(), {**_entry(folder), "image_folder": images, "atlas": atlas})
 
 
 def remember_project(folder: str | os.PathLike[str]) -> None:
@@ -70,8 +67,7 @@ def remember_project(folder: str | os.PathLike[str]) -> None:
 
 
 def _absolute(path: str | os.PathLike[str]) -> str:
-    text: str = os.fspath(path)
-    return os.path.abspath(text)
+    return os.path.normpath(Path(path).absolute())
 
 
 def _entry(folder: str | os.PathLike[str]) -> RecentEntry:
@@ -79,6 +75,8 @@ def _entry(folder: str | os.PathLike[str]) -> RecentEntry:
 
 
 def _append(path: Path | None, record: RecentEntry) -> None:
+    """Append *record*, keeping each folder's newest line once the file passes
+    :data:`KEEP_BYTES`."""
     if path is None:
         return
     try:
@@ -86,15 +84,18 @@ def _append(path: Path | None, record: RecentEntry) -> None:
         with path.open("a", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(record) + "\n")
         if path.stat().st_size > KEEP_BYTES:
-            newest: dict[str, RecentEntry] = {}
-            for entry in read(path):
-                newest.pop(entry["folder"], None)
-                newest[entry["folder"]] = entry
-            kept = list(newest.values())[-KEEP_JOBS:]
-            with atomic_file(path, "w") as handle:
-                handle.writelines(json.dumps(entry) + "\n" for entry in kept)
+            _keep_newest(path)
     except OSError:
         logger.warning("Could not add %s to %s", record["folder"], path, exc_info=True)
+
+
+def _keep_newest(path: Path) -> None:
+    newest: dict[str, RecentEntry] = {}
+    for entry in read(path):
+        newest.pop(entry["folder"], None)
+        newest[entry["folder"]] = entry
+    with atomic_file(path, "w") as handle:
+        handle.writelines(json.dumps(entry) + "\n" for entry in list(newest.values())[-KEEP_JOBS:])
 
 
 def read(path: Path | None = None) -> list[RecentEntry]:
@@ -106,8 +107,6 @@ def read(path: Path | None = None) -> list[RecentEntry]:
         return []
     out: list[RecentEntry] = []
     for line in lines:
-        try:
+        with contextlib.suppress(ValidationError):
             out.append(ENTRY.validate_json(line))
-        except ValidationError:
-            continue
     return out

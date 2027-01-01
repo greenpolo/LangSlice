@@ -22,13 +22,7 @@ from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack, initial_positions
 from langslice.job.folder import recent
 from langslice.job.folder.events import JobOpen
-from langslice.job.folder.layout import (
-    JobLayout,
-    check_owner,
-    locate_job_folder,
-    read_job_file,
-    write_job_file,
-)
+from langslice.job.folder.layout import JobLayout, check_owner, read_job_file, write_job_file
 from langslice.job.host_inputs import (
     apply_host_inputs,
     changed_inputs,
@@ -66,14 +60,11 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
     return Stack(atlas=spec.atlas, plane=as_plane(spec.plane), slices=sections, notes=[note])
 
 
-def _layout(folder: str | os.PathLike[str], workspace: Workspace) -> JobLayout:
-    """The job folder's layout; refused when it holds another image folder's job."""
-    images = Path(os.path.abspath(workspace.image_folder))
-    layout = JobLayout(Path(os.path.abspath(folder)), images)
+def _files(folder: str | os.PathLike[str], workspace: Workspace) -> StackFiles:
+    """The job folder's files; refused when it holds another image folder's job."""
+    layout = JobLayout(Path(folder).absolute(), Path(workspace.image_folder).absolute())
     check_owner(layout)
-    if workspace.job_folder is None:
-        workspace.job_folder = str(layout.folder)
-    return layout
+    return StackFiles(layout)
 
 
 def _finite(value: object) -> bool:
@@ -92,31 +83,22 @@ class _Here(threading.local):
 
 
 class Job:
-    """One stack being registered: its state, its rules and its files. It publishes one stack
-    (:attr:`state`) and never changes it in place: a write block works on a copy and publishes
-    it on a commit; a read block keeps the stack it began with. *persist* False writes nothing.
-    """
+    """One stack being registered: its published state (never changed in place), its rules and
+    its files; *persist* False writes nothing."""
 
     def __init__(
-        self,
-        state: Stack,
-        spec: JobSpec,
-        *,
-        layout: JobLayout,
-        files: StackFiles | None = None,
-        persist: bool = True,
-        workspace: Workspace | None = None,
+        self, state: Stack, spec: JobSpec, files: StackFiles, workspace: Workspace, *, persist: bool
     ) -> None:
         self._published = state
         self.spec = spec
-        self.layout = layout
+        self.files = files
+        self.layout = files.layout
         self.persist = persist
         self.host_damaged = frozenset(host_damaged_ids(spec))
         self.picture_cap: int | None = None
-        self.files = files if files is not None else StackFiles(layout)
-        self.views = ViewStore(layout, persist=persist)
-        self.workspace = workspace
-        self.deformations = record_store.RecordStore(layout.deformable_dir)
+        self.views = ViewStore(self.layout, persist=persist)
+        self.workspace: Workspace | None = workspace
+        self.deformations = record_store.RecordStore(self.layout.deformable_dir)
         self._lock = threading.RLock()
         self._here = _Here()
         self._save_due = False
@@ -124,8 +106,7 @@ class Job:
 
     @property
     def state(self) -> Stack:
-        """The stack as this thread sees it: its write block's copy, its read block's stack,
-        else the one published now."""
+        """This thread's write block's copy, else its read block's stack, else the published."""
         return self._here.draft or self._here.pinned or self._published
 
     @property
@@ -134,19 +115,13 @@ class Job:
         return self.layout.folder
 
     @classmethod
-    def open(
-        cls, spec: JobSpec, workspace: Workspace, *, folder: str | os.PathLike[str] | None = None
-    ) -> Job:
-        """Open the job folder (default :func:`locate_job_folder`), resume (``spec.resume``) or
-        ingest, and save; refused before any write for another image folder's job, another
-        format (``ValueError``) or a resume with other ``inputs`` (:class:`InputsChanged`)."""
-        if folder is None:
-            folder = locate_job_folder(
-                workspace.image_folder, spec.job_dir, emit=workspace.progress
-            )
-        layout = _layout(folder, workspace)
+    def open(cls, spec: JobSpec, workspace: Workspace, *, folder: str | os.PathLike[str]) -> Job:
+        """Open the job folder, resume (``spec.resume``) or ingest, and save; refused before any
+        write for another image folder's job, another format (``ValueError``) or a resume with
+        other ``inputs`` (:class:`InputsChanged`)."""
+        files = _files(folder, workspace)
+        layout = files.layout
         layout.ensure()
-        files = StackFiles(layout)
         state = files.load() if spec.resume else None
         if state is not None:
             changed = changed_inputs((read_job_file(layout) or {}).get("spec"), spec)
@@ -161,7 +136,7 @@ class Job:
             state = ingest(spec, workspace)
             apply_host_inputs(state, spec)
             check_damaged_regions(state, spec, workspace)
-        job = cls(state, spec, layout=layout, files=files, workspace=workspace)
+        job = cls(state, spec, files, workspace, persist=True)
         job.commit()
         layout.log(JobOpen(resumed=resumed))
         recent.remember(layout.folder, layout.image_folder, spec.atlas)
@@ -178,19 +153,16 @@ class Job:
     ) -> Job:
         """Open an existing job folder as it stands, writing nothing until its first write;
         ``FileNotFoundError`` without state, ``ValueError`` for another format or image folder."""
-        layout = _layout(folder, workspace)
-        files = StackFiles(layout)
+        files = _files(folder, workspace)
         state = files.load()
         if state is None:
-            raise FileNotFoundError(f"No job state in {layout.folder}")
-        return cls(state, spec, layout=layout, files=files, persist=persist, workspace=workspace)
+            raise FileNotFoundError(f"No job state in {files.layout.folder}")
+        return cls(state, spec, files, workspace, persist=persist)
 
     @contextlib.contextmanager
     def writing(self) -> Generator[None]:
-        """Be this process's one writer: the outermost block rereads what other processes saved
-        (:meth:`sync`), works on a copy and, as it ends, publishes and saves it when a commit
-        was made in it. Reentrant in this thread. A long operation computes outside, then
-        enters to apply, refusing a section whose inputs moved."""
+        """Be this process's one writer (reentrant): the outermost block syncs, works on a copy
+        and, as it ends, publishes and saves it when a commit was made in it."""
         with self._lock:
             if self._here.draft is not None:
                 yield
@@ -209,8 +181,7 @@ class Job:
 
     @contextlib.contextmanager
     def reading(self) -> Generator[None]:
-        """For a read: the state brought up to date when no thread writes it, then kept as it
-        is for this thread until the block ends."""
+        """Sync when no thread writes, then keep this thread's state as it is until the end."""
         if self._lock.acquire(blocking=False):
             try:
                 self.sync()
@@ -226,8 +197,7 @@ class Job:
                 self._here.pinned = None
 
     def sync(self) -> bool:
-        """Reread what another process saved since this job last read or wrote, and publish it;
-        whether the state changed. Inside a write block nothing is reread."""
+        """Publish what another process saved since (not inside a write block); whether it did."""
         with self._lock:
             if self._here.draft is not None:
                 return False
@@ -240,8 +210,8 @@ class Job:
         return True
 
     def set_section(self, section_id: str, **fields: object) -> bool:
-        """Set *fields* on section *section_id* in one write; refused for a non-finite number;
-        whether anything changed."""
+        """Set *fields* on section *section_id* in one write (refused when not finite); whether
+        anything changed."""
         bad = [name for name, value in fields.items() if not _finite(value)]
         if bad:
             raise RefusedError(f"{section_id}: {', '.join(bad)} hold a non-finite number")
@@ -257,8 +227,7 @@ class Job:
             return bool(changed)
 
     def commit(self) -> None:
-        """The state was changed: save it when the outermost write block ends (now, outside
-        one)."""
+        """Save the changed state as the outermost write block ends (now, outside one)."""
         with self._lock:
             self._save_due = True
             if self._here.draft is None:
@@ -267,21 +236,9 @@ class Job:
     def _save(self) -> None:
         """Save the files a commit changed, then delete the records it replaced that nothing
         still names (:func:`delete_replaced`)."""
-        if not self._save_due:
-            return
         self._save_due = False
-        if not self.persist:
-            return
-        state = self._published
-        self.files.save(state)
-        held = held_records(state)
-        delete_replaced(self.layout, self._saved_records, held)
-        self._saved_records = held
-
-    def clear_stale_deformations(self) -> list[str]:
-        """Drop the deformations whose linear placement changed, in one write; their ids."""
-        with self.writing():
-            cleared = record_store.clear_stale(self.state)
-            if cleared:
-                self.commit()
-        return cleared
+        if self.persist:
+            self.files.save(self._published)
+            held = held_records(self._published)
+            delete_replaced(self.layout, self._saved_records, held)
+            self._saved_records = held

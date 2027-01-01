@@ -22,7 +22,7 @@ from langslice.core.maps.section_maps import render_sizes, section_frame
 from langslice.core.pictures.frame import Frame, frames_of
 from langslice.core.refusal import RefusedError
 from langslice.core.stack import record_store
-from langslice.core.stack.deformable_record import deformation_record
+from langslice.core.stack.deformable_record import landmark_record
 from langslice.core.stack.deformation import DeformationRef, FitSummary, Folds, LandmarkWarp, Step
 from langslice.core.stack.landmarks import (
     AtlasEnd,
@@ -441,12 +441,10 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         forward_mm, inverse_mm = mesh_fields(mesh, size, mm)
         if not (np.isfinite(forward_mm).all() and np.isfinite(inverse_mm).all()):
             raise ValueError("The mesh does not cover the full section frame")
-        result = deformation_record(
+        result = landmark_record(
             workspace.atlas,
-            frame.placement,
-            mm,
-            forward_mm,
-            inverse_mm,
+            frame,
+            (forward_mm, inverse_mm),
             method=METHOD,
             inverse_source="exact inverse on the same landmark triangles",
             facts={
@@ -457,7 +455,6 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
                 }
             },
             previous=previous,
-            landmark_warp=True,
             damage=damage_on_plane(job.state, workspace, record, frame),
         )
     except (ValueError, OSError) as exc:

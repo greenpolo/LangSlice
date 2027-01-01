@@ -1,12 +1,8 @@
-"""The stack: what the state files hold, the result, and what every tool writes.
-
-Corrections are data (``flip``, ``rotation_deg``, ``index_corrected``); the image files are never
-modified.
-"""
+"""The stack: what the state files hold and every write changes; corrections are data
+(``flip``, ``rotation_deg``, ``index_corrected``) and the image files are never modified."""
 
 from __future__ import annotations
 
-import os
 import statistics
 from collections.abc import Callable, Iterable, Sequence
 
@@ -15,7 +11,7 @@ from pydantic import Field
 from langslice.core.refusal import RefusedError
 from langslice.core.space import Plane
 from langslice.core.stack.part import Flag, Shape, Whole
-from langslice.core.stack.section import FLAT, Angles, MixedAngles, SectionRecord
+from langslice.core.stack.section import FLAT, Angles, MixedAnglesError, SectionRecord
 
 NAMES_LISTED = 8
 
@@ -45,7 +41,7 @@ def filename_stem(name: str) -> str:
 class Stack(Shape):
     """The whole stack: the atlas and plane a position is on, its sections (in discovered
     order), the gaps the agent concluded are real (*interval_breaks*, corrected indices), the
-    job's notes and whether it was submitted. The job never changes a published stack."""
+    job's notes and whether it was submitted."""
 
     atlas: str = ""
     plane: Plane = "coronal"
@@ -86,7 +82,9 @@ class Stack(Shape):
         stems = {s.id: filename_stem(s.id) for s in self.slices}
         if len(stems) < 2:
             return stems
-        shared = os.path.commonprefix(list(stems.values()))
+        low, high = min(stems.values()), max(stems.values())
+        same = [a == b for a, b in zip(low, high, strict=False)]
+        shared = low[: same.index(False) if False in same else len(same)]
         cut = max(shared.rfind(mark) for mark in "_-. ") + 1
         shorts = {sid: stem[cut:] for sid, stem in stems.items()}
         if not all(shorts.values()) or len(set(shorts.values())) < len(shorts):
@@ -100,11 +98,11 @@ class Stack(Shape):
 
     @property
     def stack_angles(self) -> Angles:
-        """The one ``(pitch, yaw)`` every section shares (flat when empty); :class:`MixedAngles`
-        when they differ."""
+        """The ``(pitch, yaw)`` every section shares (flat when empty);
+        :class:`MixedAnglesError` when they differ."""
         planes = {section.angles for section in self.slices}
         if len(planes) > 1:
-            raise MixedAngles(
+            raise MixedAnglesError(
                 "The sections of this stack have different cutting angles; "
                 "read each section's own (SectionRecord.angles)."
             )
@@ -158,23 +156,21 @@ def unknown_sections(state: Stack, refs: Sequence[object]) -> RefusedError:
     listed = names[:NAMES_LISTED]
     shared = [ref for ref in unknown if sum(filename_stem(n) == ref.strip() for n in names) > 1]
     words = [
-        f"No section is named {', '.join(repr(ref) for ref in unknown)}. Sections are "
-        "named by filename (or the filename without its extension, when no other "
-        "section shares it)."
+        (
+            f"No section is named {', '.join(repr(ref) for ref in unknown)}. Sections are named "
+            "by filename (or the filename without its extension, when no other section shares it)."
+        )
     ]
     if any(ref.strip().lstrip("-").isdigit() for ref in unknown):
         words.append("Sections have no numbers to name them by.")
     if shared:
         words.append(
-            f"{', '.join(repr(ref) for ref in shared)}: more than one file has "
-            "this name without its extension; give the whole filename."
+            f"{', '.join(repr(ref) for ref in shared)}: more than one file has this name "
+            "without its extension; give the whole filename."
         )
     more = len(names) - len(listed)
-    words.append(
-        "Section ids (status, look and submit use these): "
-        + ", ".join(listed)
-        + (f" and {more} more (status lists every id)." if more > 0 else ".")
-    )
+    tail = f" and {more} more (status lists every id)." if more > 0 else "."
+    words.append(f"Section ids (status, look and submit use these): {', '.join(listed)}{tail}")
     return RefusedError(" ".join(words), unknown=unknown, filenames=listed)
 
 

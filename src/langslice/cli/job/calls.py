@@ -33,7 +33,7 @@ from langslice.core.refusal import RefusedError
 from langslice.job import library_copy
 from langslice.job.folder.events import CliCall
 from langslice.job.folder.layout import JobLayout
-from langslice.job.folder.opening import NoJob, find
+from langslice.job.folder.opening import NoJobError, find
 from langslice.verbs.handle import JobHandle
 
 if TYPE_CHECKING:
@@ -142,7 +142,7 @@ def execute(
         envelope = Failed(message=f"{type(exc).__name__}: {exc}", exit=EXIT_INTERNAL)
     try:
         layout = JobLayout(find(folder))
-    except (NoJob, OSError, ValueError):
+    except (NoJobError, OSError, ValueError):
         return envelope
     match envelope:
         case Failed(message=message):
@@ -187,7 +187,7 @@ def _execute(
 
     try:
         handle = open_folder(folder, atlas_loader=atlas_loader, emit=progress, door="cli")
-    except NoJob as exc:
+    except NoJobError as exc:
         raise Refusal(invalid(str(exc))) from exc
     except (FileNotFoundError, ValueError) as exc:
         raise Refusal(Failed(message=str(exc))) from exc
@@ -201,7 +201,7 @@ def progress(message: str) -> None:
 def _layout(folder: str) -> JobLayout:
     try:
         return JobLayout(find(folder))
-    except NoJob as exc:
+    except NoJobError as exc:
         raise Refusal(invalid(str(exc))) from exc
 
 

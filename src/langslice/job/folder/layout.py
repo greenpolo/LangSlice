@@ -3,12 +3,13 @@ job travels with its images and is found without an id."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
 import tempfile
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,14 +34,13 @@ IMAGES_ARE_PARENT = ".."
 JOB_FORMAT_VERSION = 7
 FORMAT_KEY = "format_version"
 _JSON_OBJECT: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
-_BINARY = getattr(os, "O_BINARY", 0)
 _UNSAFE = re.compile(r"[\x00-\x1f/\\:*?\"<>|]")
 _RESERVED = re.compile(r"CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]", re.IGNORECASE)
 
 
 def job_folder_for(image_folder: str | os.PathLike[str]) -> Path:
     """``<image_folder>/langslice`` (absolute)."""
-    return Path(os.path.abspath(os.fspath(image_folder))) / JOB_DIRNAME
+    return Path(image_folder).absolute() / JOB_DIRNAME
 
 
 def locate_job_folder(
@@ -52,34 +52,30 @@ def locate_job_folder(
     """*job_dir* when given; else ``<images>/langslice``, or, when that cannot be written,
     ``~/.langslice/jobs/<id>/`` (the id fixed by the image folder's path), said through *emit*."""
     if job_dir:
-        return Path(os.path.abspath(os.path.expanduser(os.fspath(job_dir))))
-    images = Path(os.path.abspath(os.fspath(image_folder)))
-    folder = job_folder_for(images)
+        return Path(job_dir).expanduser().absolute()
+    images = Path(image_folder).absolute()
+    folder = images / JOB_DIRNAME
     try:
         handle, probe = tempfile.mkstemp(dir=folder if folder.exists() else images)
-        os.close(handle)
-        os.unlink(probe)
-        return folder
     except OSError:
-        pass
-    job_id = hashlib.sha256(str(images).encode()).hexdigest()[:12]
-    target = Path.home() / ".langslice" / "jobs" / job_id
-    if emit is not None:
-        emit(
-            f"[job] {folder} cannot be created or written; the job folder is {target} "
-            f"(job id {job_id})"
-        )
-    return target
+        job_id = hashlib.sha256(str(images).encode()).hexdigest()[:12]
+        target = Path.home() / ".langslice" / "jobs" / job_id
+        if emit is not None:
+            emit(f"[job] {folder} cannot be written; the job folder is {target} (id {job_id})")
+        return target
+    os.close(handle)
+    Path(probe).unlink()
+    return folder
 
 
-def held_image_folder(folder: Path, held: dict[str, Any]) -> Path | None:
+def held_image_folder(folder: Path, held: Mapping[str, Any]) -> Path | None:
     """The image folder a ``job.json`` record names, as an absolute path, or None."""
-    spec: dict[str, Any] = held["spec"] if isinstance(held.get("spec"), dict) else {}
+    spec: Mapping[str, Any] = held["spec"] if isinstance(held.get("spec"), dict) else {}
     value: object = held.get("image_folder") or spec.get("image_folder")
     if not isinstance(value, str) or not value:
         return None
     path = Path(value)
-    return path if path.is_absolute() else Path(os.path.normpath(os.path.abspath(folder) / path))
+    return path if path.is_absolute() else Path(os.path.normpath(folder.absolute() / path))
 
 
 def check_owner(layout: JobLayout) -> None:
@@ -89,9 +85,7 @@ def check_owner(layout: JobLayout) -> None:
     if held is None or layout.image_folder is None:
         return
     owner = held_image_folder(layout.folder, held)
-    if owner is None or not owner.is_dir():
-        return
-    if os.path.realpath(owner) != os.path.realpath(layout.image_folder):
+    if owner is not None and owner.is_dir() and owner.resolve() != layout.image_folder.resolve():
         raise ValueError(
             f"{layout.folder} already holds the job of {owner}, not of {layout.image_folder}. "
             "Choose another job folder (--job-dir) for this one."
@@ -149,7 +143,6 @@ class JobLayout:
         self.views_dir = self.folder / VIEWS_DIR
         self.views_index = self.folder / VIEWS_INDEX
         self.exports_dir = self.folder / "exports"
-        self.scripts_dir = self.folder / "scripts"
         self.scratch_dir = self.folder / "scratch"
         self.logs_dir = self.folder / LOGS_DIR
         self.partial_dir = self.logs_dir / "partial"
@@ -157,26 +150,22 @@ class JobLayout:
         self.trace_dir = self.folder / "trace"
         self.review_file = self.folder / REVIEW_FILE
 
-    def _siblings(self) -> list[str]:
-        """The section names ``job.json`` lists (a project's brain), else the image folder's."""
-        try:
-            held = read_job_file(self) or {}
-        except (OSError, ValueError):
-            held = {}
-        spec: dict[str, Any] = held["spec"] if isinstance(held.get("spec"), dict) else {}
-        images: dict[str, object] = spec.get("images") or {}
-        if images:
-            return [str(name) for name in images]
-        if self.image_folder is None or not self.image_folder.is_dir():
-            return []
-        from langslice.core.sections.discovery import discover_slices
-
-        return [os.path.basename(path) for path in discover_slices(str(self.image_folder))]
-
     def section_name(self, section_id: str) -> str:
-        """The folder name of *section_id* under ``sections/``."""
+        """The folder name of *section_id* under ``sections/``: among the images ``job.json``
+        lists (a project's brain), else among the image folder's."""
         if self._names is None:
-            self._names = section_dirnames(self._siblings())
+            try:
+                held = read_job_file(self) or {}
+            except (OSError, ValueError):
+                held = {}
+            spec: dict[str, Any] = held.get("spec") or {}
+            images: dict[str, object] = spec.get("images") or {}
+            siblings = list(images)
+            if not siblings and self.image_folder is not None and self.image_folder.is_dir():
+                from langslice.core.sections.discovery import discover_slices
+
+                siblings = [Path(path).name for path in discover_slices(str(self.image_folder))]
+            self._names = section_dirnames(siblings)
         return self._names.get(Path(section_id).name) or section_dirname(section_id)
 
     def section_dir(self, section_id: str) -> Path:
@@ -194,27 +183,25 @@ class JobLayout:
     def relative(self, path: str | os.PathLike[str]) -> str:
         """*path* as job files store it: relative to the job folder (POSIX separators) when
         inside it, else absolute."""
-        text: str = os.fspath(path)
-        value = os.path.abspath(text)
-        for base in dict.fromkeys((os.path.abspath(self.folder), os.path.realpath(self.folder))):
+        value = os.path.normpath(Path(path).absolute())
+        base = os.path.normpath(self.folder.absolute())
+        for root in dict.fromkeys((base, os.path.realpath(base))):
             for spelled in dict.fromkeys((value, os.path.realpath(value))):
-                try:
-                    if os.path.commonpath([spelled, base]) == base:
-                        return os.path.relpath(spelled, base).replace(os.sep, "/")
-                except ValueError:
-                    continue
+                with contextlib.suppress(ValueError):
+                    if os.path.commonpath([spelled, root]) == root:
+                        return os.path.relpath(spelled, root).replace(os.sep, "/")
         return value
 
     def resolve(self, ref: str | os.PathLike[str]) -> Path:
         """A stored path as a real one: relative ones are under the job folder."""
-        path = Path(os.fspath(ref))
+        path = Path(ref)
         return path if path.is_absolute() else self.folder / path
 
     def ensure(self) -> None:
         """Create the job folder and its fixed subfolders."""
         for folder in (self.sections_dir, self.views_dir, self.exports_dir, self.logs_dir):
             folder.mkdir(parents=True, exist_ok=True)
-        self.scripts_dir.mkdir(exist_ok=True)
+        (self.folder / "scripts").mkdir(exist_ok=True)
         self.scratch_dir.mkdir(exist_ok=True)
 
     def log(self, event: Event) -> None:
@@ -223,16 +210,10 @@ class JobLayout:
         at = datetime.now(UTC).isoformat(timespec="seconds")
         line = (event.model_copy(update={"at": at}).model_dump_json() + "\n").encode("utf-8")
         events = self.logs_dir / EVENTS_FILE
-        try:
+        with contextlib.suppress(OSError, Timeout):
             self.logs_dir.mkdir(parents=True, exist_ok=True)
-            with FileLock(str(events) + ".lock", timeout=30):
-                descriptor = os.open(events, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _BINARY)
-                try:
-                    os.write(descriptor, line)
-                finally:
-                    os.close(descriptor)
-        except (OSError, Timeout):
-            pass
+            with FileLock(f"{events}.lock", timeout=30), events.open("ab", buffering=0) as out:
+                out.write(line)
 
 
 def versioned(path: Path, readable: tuple[int, ...]) -> tuple[int, dict[str, Any]]:
@@ -257,8 +238,7 @@ def versioned(path: Path, readable: tuple[int, ...]) -> tuple[int, dict[str, Any
 
 
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
-    """``job.json``, or None when the folder has none; ``ValueError`` for one of another
-    format."""
+    """``job.json``, or None when the folder has none; ``ValueError`` for another format."""
     try:
         _version, held = versioned(layout.job_file, (JOB_FORMAT_VERSION,))
     except FileNotFoundError:
@@ -266,10 +246,11 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     return {**held, FORMAT_KEY: JOB_FORMAT_VERSION}
 
 
-def write_job_file(layout: JobLayout, **fields: Any) -> None:
-    """Write ``job.json``: *fields* over what it holds (``created_at`` and any field not given
-    kept), at the current format version."""
-    record = {**(read_job_file(layout) or {}), **fields, FORMAT_KEY: JOB_FORMAT_VERSION}
+def write_job_file(layout: JobLayout, spec: dict[str, Any]) -> None:
+    """Write ``job.json`` with *spec* (``created_at`` and the other fields kept), at the
+    current format version."""
+    record: dict[str, Any] = {**(read_job_file(layout) or {}), "spec": spec}
+    record[FORMAT_KEY] = JOB_FORMAT_VERSION
     record.setdefault("created_at", datetime.now(UTC).isoformat(timespec="seconds"))
     if layout.image_folder is not None:
         same = layout.folder == job_folder_for(layout.image_folder)

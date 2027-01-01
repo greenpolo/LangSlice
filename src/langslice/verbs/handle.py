@@ -692,7 +692,7 @@ def open_folder(
     max_view_edge: int = OPEN_MAX_VIEW_EDGE,
 ) -> JobHandle:
     """Open the job *path* names (the job folder or its image folder) as it stands on disk;
-    ``NoJob`` for a folder without one. *persist* False writes nothing, the reference card
+    ``NoJobError`` for a folder without one. *persist* False writes nothing, the reference card
     included."""
     folder = find(path)
     spec = read_spec(folder)
