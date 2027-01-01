@@ -1,12 +1,11 @@
 """Each shortcut in reading a section gives the pixels of the plain read: a file read at working
-size is its whole image stretched to 8 bits, made RGB and only then shrunk; its header gives the
-size that copy has; pictures are the same with the images kept in memory or dropped; and a job
-opened again draws from its kept renders until the image file changes."""
+size is its whole image stretched to 8 bits, made RGB and only then shrunk, and its header gives
+the size that copy has; pictures are the same with the images kept in memory or dropped; and a
+job opened again draws from its kept renders until the image file changes."""
 
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -22,7 +21,9 @@ from langslice.core.sections.reading import read_working_image, working_copy, wo
 from langslice.core.workspace import KEPT_FILES
 from tests.slab_job import POSITIONS, slab_job
 
-LANCZOS = Image.Resampling.LANCZOS
+GREY = {"grey8.tif": np.uint8, "grey16.tif": np.uint16, "signed.tif": np.int32}
+GREY |= {"float.tif": np.float32, "deep.png": np.uint16}
+COLOURED = {"colour.png": "RGB", "clear.png": "RGBA", "palette.png": "P"}
 
 
 def noise(shape: tuple[int, ...], dtype: Any, seed: int = 0) -> np.ndarray:
@@ -39,9 +40,8 @@ def noise(shape: tuple[int, ...], dtype: Any, seed: int = 0) -> np.ndarray:
 
 
 def stretched(values: np.ndarray) -> np.ndarray:
-    as_float = np.asarray(values).astype(np.float32)
-    low, high = float(as_float.min()), float(as_float.max())
-    return ((as_float - low) / (high - low) * 255.0).astype(np.uint8)
+    held = np.asarray(values).astype(np.float32)
+    return ((held - held.min()) / (held.max() - held.min()) * 255.0).astype(np.uint8)
 
 
 def shrunk(image: Image.Image, max_edge: int) -> Image.Image:
@@ -49,51 +49,31 @@ def shrunk(image: Image.Image, max_edge: int) -> Image.Image:
         return image
     scale = max_edge / float(max(image.size))
     size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
-    return image.resize(size, LANCZOS, reducing_gap=3.0)
+    return image.resize(size, Image.Resampling.LANCZOS, reducing_gap=3.0)
 
 
-def grey(kind: Any) -> Callable[[Path], np.ndarray]:
-    def write(path: Path) -> np.ndarray:
-        page = noise((900, 1250), kind, seed=4)
-        if path.suffix == ".tif":
-            tifffile.imwrite(path, page)
-        else:
-            Image.fromarray(page).save(path)
-        return page if kind == np.uint8 else stretched(page)
-
-    return write
-
-
-def coloured(mode: str) -> Callable[[Path], np.ndarray]:
-    def write(path: Path) -> np.ndarray:
-        Image.fromarray(noise((900, 1250, 3), np.uint8, seed=6)).convert(mode).save(path)
+def written(path: Path) -> np.ndarray:
+    """A noisy image written to *path* as its name says; its pixels as a plain read gives them."""
+    if path.name in COLOURED:
+        Image.fromarray(noise((900, 1250, 3), np.uint8, 6)).convert(COLOURED[path.name]).save(path)
         with Image.open(path) as handle:
             return np.asarray(handle.convert("RGB"))
-
-    return write
-
-
-FILES = {
-    "grey8.tif": grey(np.uint8),
-    "grey16.tif": grey(np.uint16),
-    "signed.tif": grey(np.int32),
-    "float.tif": grey(np.float32),
-    "deep.png": grey(np.uint16),
-    "colour.png": coloured("RGB"),
-    "clear.png": coloured("RGBA"),
-    "palette.png": coloured("P"),
-}
+    page = noise((900, 1250), GREY[path.name], seed=4)
+    if path.suffix == ".tif":
+        tifffile.imwrite(path, page)
+    else:
+        Image.fromarray(page).save(path)
+    return page if page.dtype == np.uint8 else stretched(page)
 
 
 @pytest.mark.parametrize("max_edge", [3072, 300])
-@pytest.mark.parametrize("name", list(FILES))
+@pytest.mark.parametrize("name", [*GREY, *COLOURED])
 def test_a_file_read_at_working_size_is_its_plain_read_made_rgb_and_shrunk(
     tmp_path: Path, name: str, max_edge: int
 ) -> None:
     path = tmp_path / name
-    plain = FILES[name](path)
+    expected = shrunk(Image.fromarray(written(path)).convert("RGB"), max_edge)
     image, factor = read_working_image(path, max_edge=max_edge)
-    expected = shrunk(Image.fromarray(plain).convert("RGB"), max_edge)
     assert image.mode == "RGB" and image.tobytes() == expected.tobytes()
     assert factor == 1250 / image.width
     assert working_size(path, max_edge=max_edge) == (image.size, factor)
@@ -105,27 +85,19 @@ def test_the_pages_of_a_stack_are_its_channels_stretched_and_shrunk(tmp_path: Pa
     stack = np.stack([noise((1050, 1100), np.uint16, seed) for seed in (11, 12, 13)])
     tifffile.imwrite(tmp_path / "channels.tif", stack, photometric="minisblack")
     held = working_copy(tmp_path / "channels.tif", max_edge=400)
+    assert len(held.planes) == 3 and held.factor == 1100 / held.planes[0].shape[1]
     for page, channel in zip(held.planes, stack, strict=True):
         assert np.array_equal(page, np.asarray(shrunk(Image.fromarray(stretched(channel)), 400)))
-    assert len(held.planes) == 3 and held.factor == 1100 / held.planes[0].shape[1]
 
 
 def drawn(job: Any) -> list[bytes]:
-    names = list(POSITIONS)
-    looked = [
-        *job.look(mode="overlay", sections=names).pictures,
-        *job.look(mode="section", sections=names).pictures,
-    ]
-    return [np.asarray(picture.image).tobytes() for picture in looked]
-
-
-def no_memory(_share: float) -> int:
-    return 0
+    looked = [job.look(mode=mode, sections=list(POSITIONS)) for mode in ("overlay", "section")]
+    return [np.asarray(picture.image).tobytes() for held in looked for picture in held.pictures]
 
 
 def test_pictures_are_the_same_with_the_images_kept_or_dropped_and_drawn_again() -> None:
     with (
-        mock.patch.object(workspace_module, "memory_share_bytes", no_memory),
+        mock.patch.object(workspace_module, "memory_share_bytes", return_value=0),
         slab_job(positions=POSITIONS) as job,
     ):
         dropped = drawn(job)
