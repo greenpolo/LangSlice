@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
+from pydantic import TypeAdapter
 
 from langslice.core.geometry.triangulation import PiecewiseAffine
 from langslice.core.geometry.warp_fields import compose_forward, compose_inverse, mesh_fields
@@ -41,10 +42,12 @@ OLD_FIELDS = {
 }
 
 Row = dict[str, Any]
+_ROW: TypeAdapter[Row] = TypeAdapter(Row)
+_ITEMS: TypeAdapter[list[object]] = TypeAdapter(list[object])
 
 
-def _object(value: object) -> Mapping[str, Any]:
-    return cast("Mapping[str, Any]", value) if isinstance(value, Mapping) else {}
+def _object(value: object) -> Row:
+    return _ROW.validate_python(value) if isinstance(value, Mapping) else {}
 
 
 def whole_stack(data: Mapping[str, Any], job_folder: Path | None) -> dict[str, JsonValue]:
@@ -171,7 +174,7 @@ def _flags(given: object) -> list[FitFlag]:
     """Older flags, one entry per region, as one flag per code."""
     flags: list[FitFlag] = []
     regions: dict[str, list[str]] = {}
-    for item in cast("list[object]", given) if isinstance(given, list) else []:
+    for item in _ITEMS.validate_python(given) if isinstance(given, list) else []:
         flag = _object(item)
         code = str(flag.get("code"))
         if code == "FOLDS":

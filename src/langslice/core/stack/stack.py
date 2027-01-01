@@ -119,6 +119,10 @@ class Stack(Shape):
             float(statistics.median(s.yaw_deg for s in self.slices)),
         )
 
+    def drawn_at_median(self, angles: Angles) -> bool:
+        """Whether a picture at *angles* is drawn at the differing sections' median plane."""
+        return self.mixed_angles and (float(angles[0]), float(angles[1])) == self.view_angles
+
     def set_angles(self, angles: Angles) -> None:
         """Set every section's cutting angles to ``(pitch, yaw)`` degrees."""
         for section in self.slices:
