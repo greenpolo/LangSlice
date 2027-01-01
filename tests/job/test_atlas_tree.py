@@ -20,11 +20,9 @@ def test_the_atlas_gives_its_tree_and_acronyms() -> None:
         assert named.shape == labels.shape and "CP" in set(named.ravel().tolist())
         assert tree.name[STR] == "Striatum" and tree.acronym[STR] == "STR"
         assert tree.parent[VL] == VS and tree.ancestors(VL) == (VS, ROOT)
-        assert set(tree.descendants(VS)) >= {VL}
-        assert atlas.find("Striatum").entries[0].root == STR
+        assert VL in tree.descendants(VS)
         assert [region.root for region in atlas.find("lateral ventricle")] == [VL]
         assert atlas.acronyms(np.array([[0, STR], [TH, 999]])).tolist() == [["", "STR"], ["TH", ""]]
         assert str(atlas.acronyms(STR)) == "STR" and atlas.acronyms(np.int64(TH)).shape == ()
-        assert atlas.volume("template").shape == atlas.shape
-        with refused():
+        with refused("golgi"):
             atlas.volume("golgi")

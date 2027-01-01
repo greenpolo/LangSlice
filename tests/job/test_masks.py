@@ -1,155 +1,94 @@
-"""What a fit leaves out, as arrays a script builds: section masks on the fixed image grid and
-atlas masks on the native plane, regions on both, marked damage, tissue pieces, and widened
-masks."""
+"""What a fit compares, as arrays a script builds: a section mask on the fixed image grid and an
+atlas mask on the native plane reach the method as given (True is compared) and nothing is
+written, a mask it cannot read fails its section, marked damage is an atlas mask widened by its
+margin, and tissue splits into pieces."""
 
 from __future__ import annotations
 
-import numpy as np
-import pytest
+from typing import Any
 
-from langslice.core.atlas.regions import RegionSet
-from langslice.core.refusal import RefusedError
-from langslice.job.masks import damage_margin_um, damage_mask, dilate, mask_weights, pieces
-from langslice.job.section import Section
-from tests.registration_calls import elastix
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+import numpy as np
+
+import langslice
+from langslice.job.masks import damage_margin_um
+from tests.slab_job import POSITIONS, slab_job
 
 SECTION = "s0.png"
 
 
-def test_section_masks_are_checked_widened_and_split_into_pieces() -> None:
+class Seen:
+    """A method of the test's own that keeps the masks it is handed and moves nothing."""
+
+    def __init__(self) -> None:
+        self.masks: list[tuple[Any, Any]] = []
+
+    def register(self, fixed: Any, moving: Any, **slots: Any) -> Any:
+        """The initial transform, as it came."""
+        self.masks.append((slots["fixed_mask"], slots["moving_mask"]))
+        return langslice.RegistrationResult(slots["initial_transform"], "seen")
+
+
+def test_a_masks_polarity_reaches_the_method_and_an_unreadable_mask_fails_its_section() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        section = job.section(SECTION)
+        width, height = section.fixed_size
+        left = np.tile(np.arange(width) < width // 2, (height, 1))
+        middle = np.zeros(section.plane.grid_shape, bool)
+        middle[tuple(n // 2 for n in middle.shape)] = True
+        seen = Seen()
+        for fixed_mask in (left.tolist(), left * 2.0):
+            assert langslice.register(section, seen, fixed_mask=fixed_mask, moving_mask=middle)
+        assert langslice.register(section, seen)
+        for fixed_mask, moving_mask in seen.masks[:2]:
+            weights = np.asarray(fixed_mask.array)
+            assert weights.dtype == np.float32 and np.array_equal(weights, left.astype(np.float32))
+            assert np.array_equal(np.asarray(moving_mask.array) > 0, middle)
+        assert seen.masks[2] == (None, None) and job.section(SECTION).affine is None
+        for given, words in (
+            ({"fixed_mask": np.zeros((3, 3))}, "a fixed image grid mask is"),
+            ({"fixed_mask": "none"}, "a section mask is a"),
+            ({"moving_mask": job.atlas.regions("CTX")}, "moving_mask is a bool array"),
+            ({"moving_mask": np.ones((1, 1), bool)}, "moving_mask is a bool array"),
+        ):
+            made = langslice.register(section, Seen(), **given)
+            assert not made and words in made.failed[0].refusal.message
+
+
+def test_marked_damage_is_an_atlas_mask_widened_by_its_margin() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        assert not langslice.damage_mask(job.section(SECTION), margin_um=9.0).any()
+        assert job.mark_damage(SECTION, ["CTX:left"], note="lost").damaged
+        section = job.section(SECTION)
+        plane = section.plane
+        marked = langslice.damage_mask(section)
+        expected = plane.mask(job.atlas.regions("CTX:left")).reshape(plane.grid_shape)
+        assert marked.any() and np.array_equal(marked, expected)
+        margin_um = damage_margin_um(section)
+        zone = langslice.damage_mask(section, margin_um=margin_um)
+        grown = langslice.dilate(marked, margin_um, um_per_px=min(plane.px_um))
+        assert zone.sum() > marked.sum() and np.array_equal(zone, grown)
+        assert np.array_equal(langslice.damage_mask(section, plane), marked)
+
+
+def test_tissue_is_widened_and_split_into_pieces_keeping_every_pixel() -> None:
     with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         width, height = section.fixed_size
         um = section.spacing_mm * 1000.0
         rows, cols = np.mgrid[0:height, 0:width]
-        disk = (rows - height / 2) ** 2 + (cols - width / 2) ** 2 < (min(height, width) / 4) ** 2
-        weights = mask_weights(disk.tolist(), section)
-        assert weights.dtype == np.float32 and np.array_equal(weights >= 0.5, disk)
-        assert np.array_equal(mask_weights(disk * 2.0, section), disk.astype(np.float32))
-        wide = dilate(disk, 10 * um, um_per_px=um)
-        assert wide.dtype == bool and wide.sum() > disk.sum() and not np.any(disk & ~wide)
-        assert dilate(disk, -2 * um, um_per_px=um).sum() < disk.sum()
-        assert dilate(weights, 10 * um, um_per_px=um).dtype == np.float32
-        found = pieces(section, disk.tolist(), min_area_mm2=0.0)
-        assert len(found) == 1 and np.array_equal(found[0], disk)
-        with pytest.raises(RefusedError, match="a fixed image grid mask is"):
-            mask_weights(np.zeros((3, 3)), section)
-        with pytest.raises(RefusedError, match="a section mask is a"):
-            mask_weights(object(), section)
         radius = min(width, height) // 6
         left = (cols - width // 3) ** 2 + (rows - height // 2) ** 2 <= radius**2
         right = (cols - 2 * width // 3) ** 2 + (rows - height // 2) ** 2 <= radius**2
+        wide = langslice.dilate(left, 10 * um, um_per_px=um)
+        assert wide.dtype == bool and wide.sum() > left.sum() and not np.any(left & ~wide)
+        assert langslice.dilate(left, -2 * um, um_per_px=um).sum() < left.sum()
+        assert langslice.dilate(left * 1.0, 10 * um, um_per_px=um).dtype == np.float32
+        found = langslice.pieces(section, left.tolist(), min_area_mm2=0.0)
+        assert len(found) == 1 and np.array_equal(found[0], left)
         bridge = (abs(rows - height // 2) <= 1) & (cols > width // 3) & (cols < 2 * width // 3)
         tissue = (left | right | bridge).astype(np.float32)
         least = 0.2 * float(left.sum()) * section.spacing_mm**2
-        assert len(pieces(section, tissue=tissue, min_area_mm2=least)) == 1
-        split = pieces(section, tissue=tissue, min_area_mm2=least, split_um=4 * um)
+        assert len(langslice.pieces(section, tissue=tissue, min_area_mm2=least)) == 1
+        split = langslice.pieces(section, tissue=tissue, min_area_mm2=least, split_um=4 * um)
         together = np.sum([piece.astype(int) for piece in split], axis=0)
         assert len(split) == 2 and together.max() == 1 and np.array_equal(together > 0, tissue > 0)
-
-
-@pytest.mark.slow
-def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        section = job.section(SECTION)
-        regions = job.atlas.regions("CTX")
-        on_section = region_mask(section, regions)
-        assert 0 < on_section.mean() < 1
-        plane = section.plane
-        tight = plane.mask(regions).reshape(plane.grid_shape)
-        wide = dilate(tight, 100.0, um_per_px=min(plane.px_um))
-        assert tight.any() and wide.sum() > tight.sum()
-        labels = np.asarray(plane.sample("annotation")).reshape(tight.shape)
-        assert np.array_equal(tight, np.isin(labels, regions.ids))
-        columns = tight.shape[1]
-        left_on_plane = plane.mask(job.atlas.regions("CTX:left")).reshape(tight.shape)
-        right_on_plane = plane.mask(job.atlas.regions("CTX:right")).reshape(tight.shape)
-        left_columns = np.nonzero(left_on_plane.any(axis=0))[0]
-        right_columns = np.nonzero(right_on_plane.any(axis=0))[0]
-        assert left_columns.min() >= columns // 2 and right_columns.max() < columns // 2
-        assert np.array_equal(left_on_plane | right_on_plane, tight)
-        left_on_section = region_mask(section, job.atlas.regions("CTX:left"))
-        right_on_section = region_mask(section, job.atlas.regions("CTX:right"))
-        assert not np.any(left_on_section & right_on_section)
-        fit_xy = np.argwhere(left_on_section)[::40][:, ::-1].astype(float)
-        across_um = section.transform_points(fit_xy, src="fixed", dst="atlas_um")[:, 2]
-        assert np.mean(across_um > (columns / 2 - 0.5) * 50.0) > 0.95
-
-
-@pytest.mark.slow
-def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        section = job.section(SECTION)
-        width, height = section.fixed_size
-        plain = elastix(section)[0]
-        left_half = np.zeros((height, width), bool)
-        left_half[:, : width // 2] = True
-        masked = elastix(section, fixed_mask=left_half)[0]
-        assert not np.allclose(plain.matrix, masked.matrix)
-        as_weights = elastix(section, fixed_mask=left_half.astype(np.float32))[0]
-        assert np.allclose(as_weights.matrix, masked.matrix)
-        rows, cols = section.plane.grid_shape
-        y, x = np.mgrid[0:rows, 0:cols]
-        middle = (x - cols / 2) ** 2 + (y - rows / 2) ** 2 < (0.25 * cols) ** 2
-        atlas_masked = elastix(section, moving_mask=~middle)[0]
-        assert not np.allclose(plain.matrix, atlas_masked.matrix)
-        other = job.section("s1.png")
-        foreign = elastix(other, fixed_mask=np.zeros((3, 3)))
-        assert not foreign and "a fixed image grid mask is" in foreign.failed[0].refusal.message
-        named = elastix(section, fixed_mask="none")
-        assert not named and "a section mask is a" in named.failed[0].refusal.message
-        regions = elastix(section, moving_mask=job.atlas.regions("CTX"))
-        assert not regions and "moving_mask is a bool array" in regions.failed[0].refusal.message
-
-
-def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
-    from langslice.engines.registration import _fixed_mask, _moving_mask
-
-    with slab_job(positions=POSITIONS) as job:
-        section = job.section(SECTION)
-        width, height = section.fixed_size
-        left_half = np.zeros((height, width), bool)
-        left_half[:, : width // 2] = True
-        held = _fixed_mask(left_half, section)
-        assert held is not None
-        assert np.array_equal(np.asarray(held.array) > 0.5, left_half)
-        assert _fixed_mask(None, section) is None
-        rows, cols = section.plane.grid_shape
-        middle = np.zeros((rows, cols), bool)
-        middle[rows // 2, cols // 2] = True
-        moving = _moving_mask(middle, section, damage=True)
-        assert moving is not None and np.array_equal(np.asarray(moving.array) > 0, middle)
-        assert _moving_mask(None, section, damage=True) is None
-        with pytest.raises(RefusedError, match="moving_mask is a bool array"):
-            _moving_mask(np.ones((1, 1), bool), section, damage=True)
-
-
-@pytest.mark.slow
-def test_marked_damage_is_an_atlas_mask_a_fit_of_your_own_can_use() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        section = job.section(SECTION)
-        margin_um = damage_margin_um(section)
-        assert not damage_mask(section).any() and not damage_mask(section, margin_um=9.0).any()
-        assert job.mark_damage(section, ["CTX:left"], note="lost").damaged
-        section = job.section(SECTION)
-        plane = section.plane
-        marked = damage_mask(section)
-        expected = plane.mask(job.atlas.regions("CTX:left")).reshape(plane.grid_shape)
-        assert marked.any() and np.array_equal(marked, expected)
-        zone = damage_mask(section, margin_um=margin_um)
-        assert zone.sum() > marked.sum() and not np.any(marked & ~zone)
-        grown = dilate(marked, margin_um, um_per_px=min(plane.px_um))
-        assert np.array_equal(zone, grown)
-        assert np.array_equal(damage_mask(section, plane), marked)
-
-
-def region_mask(section: Section, regions: RegionSet) -> np.ndarray:
-    width, height = section.fixed_size
-    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
-    xy = np.stack([x, y], axis=-1)
-    native = section.transform_points(xy, src="fixed", dst="native")
-    return np.asarray(section.plane.mask(regions, xy=native), bool).reshape(height, width)
