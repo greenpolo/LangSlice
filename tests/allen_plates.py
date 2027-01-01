@@ -1,19 +1,11 @@
 """Six real Nissl plates of the Allen Reference Atlas, with Allen's answer.
 
-``tests/data/allen`` holds six coronal plates of the brain the Allen
-Reference Atlas was drawn on (olfactory bulb to cerebellum), shrunk to 800
-pixels, and for each the alignment Allen made of it to CCFv3
-(``plates.json``; its ``terms`` and ``citation`` are Allen's). That
-alignment is an exact affine, so every pixel's atlas point is known: a
-position, a pair of cutting angles and an in-plane fit are each scored
-against it. The tissue is real: stain, folds, and a brain that is not the
-average the atlas is.
-
-The atlas (``allen_mouse_25um``) is read from BrainGlobe's folder on this
-machine and never downloaded by a test: :func:`atlas_or_skip` skips, by
-name, where it is not installed. What LangSlice derives from it once
-(``ATLAS_CACHE``) is kept in the machine's temporary folder, apart from the
-user's own cache.
+``tests/data/allen`` holds six coronal plates of the brain the Allen Reference Atlas was drawn on
+(olfactory bulb to cerebellum), shrunk to 800 pixels, and for each Allen's exact affine alignment
+to CCFv3 (``plates.json``; its ``terms`` and ``citation`` are Allen's), so every pixel's atlas
+point is known. The atlas (``allen_mouse_25um``) is read from BrainGlobe's folder and never
+downloaded by a test (:func:`atlas_or_skip`); what LangSlice derives from it is kept in
+``ATLAS_CACHE``, apart from the user's own cache.
 """
 
 from __future__ import annotations
@@ -21,7 +13,7 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
@@ -112,7 +104,7 @@ def allen_positions() -> dict[str, float]:
 
 
 @contextmanager
-def allen_job(**kwargs: Any) -> Iterator[Any]:
+def allen_job(**kwargs: Any) -> Generator[Any, None, None]:
     """A job on the six plates in a folder of its own, on the real atlas."""
     import langslice
 
@@ -139,11 +131,8 @@ def error_um(job: Any, plate: Plate, registration: Any = None) -> dict[str, floa
     slicing axis, micrometres."""
     pixels = plate.tissue_pixels()
     truth = plate.atlas_um(pixels)
-    section = job.section(plate.name)
     found = np.asarray(
-        section.transform_points(pixels, src="file", dst="atlas_um")
-        if registration is None
-        else section.transform_points(
+        job.section(plate.name).transform_points(
             pixels, src="file", dst="atlas_um", registration=registration
         ),
         dtype=np.float64,

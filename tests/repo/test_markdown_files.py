@@ -1,9 +1,6 @@
-"""Every Markdown file in the repository is of a kind the guide allows.
-
-A Markdown file is written only where one of ``ALLOWED`` says so (the
-root ``AGENTS.md``); a new kind is the owner's decision,
-made by adding its pattern here.
-"""
+"""Every Markdown file in the repository is of a kind ``ALLOWED`` names (the root ``AGENTS.md``
+says so); a new kind is the owner's decision, made by adding its pattern here. Each
+``CLAUDE.md`` holds only ``@AGENTS.md``."""
 
 from __future__ import annotations
 
@@ -14,30 +11,22 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-
-ALLOWED = (
-    r"README\.md",
-    r"CONTRIBUTING\.md",
-    r"(.+/)?(CLAUDE|AGENTS)\.md",
-    r"docs/.+\.md",
-    r"(connectors|packaging)/([^/]+/)?README\.md",
-    r"(connectors/[^/]+/)?skills/[^/]+/SKILL\.md",
-    r"connectors/[^/]+/agents/[^/]+\.md",
-    r"src/langslice/engines/ENGINES\.md",
+ALLOWED = re.compile(
+    r"README\.md|CONTRIBUTING\.md|(.+/)?(CLAUDE|AGENTS)\.md|docs/.+\.md"
+    r"|(connectors|packaging)/([^/]+/)?README\.md|(connectors/[^/]+/)?skills/[^/]+/SKILL\.md"
+    r"|connectors/[^/]+/agents/[^/]+\.md|src/langslice/engines/ENGINES\.md"
 )
 
 
 def test_every_claude_file_imports_the_agents_file_beside_it() -> None:
     notes = [
-        agents
-        for agents in ROOT.rglob("AGENTS.md")
-        if ".venv" not in agents.parts and "node_modules" not in agents.parts
+        path for path in ROOT.rglob("AGENTS.md") if not {".venv", "node_modules"} & set(path.parts)
     ]
     wrong = [
-        str(agents.relative_to(ROOT))
-        for agents in notes
-        if not (agents.parent / "CLAUDE.md").is_file()
-        or (agents.parent / "CLAUDE.md").read_text(encoding="utf-8") != "@AGENTS.md\n"
+        str(path.relative_to(ROOT))
+        for path in notes
+        if not (path.parent / "CLAUDE.md").is_file()
+        or (path.parent / "CLAUDE.md").read_text(encoding="utf-8") != "@AGENTS.md\n"
     ]
     assert notes and not wrong, f"CLAUDE.md beside these is not '@AGENTS.md': {wrong}"
 
@@ -53,9 +42,5 @@ def test_every_markdown_file_is_of_an_allowed_kind() -> None:
         ).stdout.split("\n")
     except (OSError, subprocess.CalledProcessError):
         pytest.skip("not a git checkout")
-    allowed = re.compile("|".join(f"(?:{pattern})" for pattern in ALLOWED))
-    stray = [path for path in listed if path and not allowed.fullmatch(path)]
-    assert not stray, (
-        f"Markdown files of no allowed kind: {stray}. Delete them, or have the "
-        "owner add their kind to ALLOWED in tests/repo/test_markdown_files.py."
-    )
+    stray = [path for path in listed if path and not ALLOWED.fullmatch(path)]
+    assert not stray, f"Markdown files of no allowed kind: {stray}: delete them, or ask the owner."
