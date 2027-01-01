@@ -28,14 +28,8 @@ def test_an_unguarded_script_runs_once_however_many_workers(tmp_path: Path) -> N
     script = tmp_path / "unguarded.py"
     script.write_text(UNGUARDED, encoding="utf-8")
     environment = {**os.environ, "LANGSLICE_CPU_CORES": "6"}
-    done = subprocess.run(
-        [sys.executable, str(script)],
-        capture_output=True,
-        text=True,
-        env=environment,
-        timeout=300,
-        check=True,
-    )
+    run = [sys.executable, str(script)]
+    done = subprocess.run(run, capture_output=True, text=True, env=environment, check=True)
     assert done.stdout.count("script ran") == 1
     assert "[1, 2, 3, 4, 5, 6]\n[7, 8]" in done.stdout
 

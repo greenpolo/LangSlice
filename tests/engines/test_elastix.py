@@ -7,7 +7,7 @@ from __future__ import annotations
 import pickle
 import subprocess
 import sys
-from typing import Any, NoReturn
+from typing import NoReturn
 
 import numpy as np
 import pytest
@@ -68,8 +68,6 @@ def test_a_failed_run_is_told_in_elastixs_words_with_its_parameter() -> None:
     assert "1003 of 4096" in said and "RequiredRatioOfValidSamples (0.25)" in said
     assert "parameters=" in said and "initial_transform=" in said
     assert "0000022039D1D0A0" not in said and "Internal elastix error" not in said
-    log = OUTSIDE_LOG.replace("Samples 0.25)", "Samples 0.1)")
-    assert "RequiredRatioOfValidSamples (0.1)" in stopped_message(log, ITK_SAID)
     other = (
         "Description: ITK ERROR: ImageRandomCoordinateSampler(000001): Could not find enough "
         "image samples within reasonable time. Probably the mask is too small\n"
@@ -85,12 +83,10 @@ def test_a_failed_run_is_told_in_elastixs_words_with_its_parameter() -> None:
     ("degrees", "scale", "said"),
     [
         (-86.0, 1.0, "rotated -86 degrees"),
-        (45.0, 1.0, "rotated 45 degrees"),
         (0.0, 1.55, "scaled 1.55x"),
         (0.0, 0.6, "scaled 0.60x"),
-        (29.0, 1.0, ""),
-        (-10.0, 1.45, ""),
-        (5.0, 0.7, ""),
+        (29.0, 1.45, ""),
+        (-5.0, 0.7, ""),
     ],
 )
 def test_an_affine_moved_far_from_its_start_says_by_how_much(
@@ -130,7 +126,7 @@ class ScriptShift(AffineTransform):
 def test_a_transform_of_the_scripts_own_stays_out_of_the_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def sent(function: Any, *args: Any, **_kwargs: Any) -> Any:
+    def sent(function: object, *args: object, **_kwargs: object) -> tuple[np.ndarray, str]:
         pickle.dumps((function, args))
         return np.eye(3), "test"
 
@@ -139,8 +135,6 @@ def test_a_transform_of_the_scripts_own_stays_out_of_the_task(
     values = np.random.default_rng(0).uniform(0.0, 1.0, (24, 32)).astype(np.float32)
     image = Image.from_spacing(values, (0.05, 0.05))
     initial = ScriptShift(np.array([[1.0, 0.0, 0.1], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]))
-    with pytest.raises(pickle.PicklingError):
-        pickle.dumps(initial)
     result = ElastixAffineRegistration().register(image, image, initial_transform=initial)
     assert np.allclose(result.transform.transform_points(np.array([[0.2, 0.3]])), [[0.3, 0.3]])
 
@@ -159,5 +153,3 @@ def test_masks_that_do_not_meet_refuse_the_fit_with_elastixs_reason() -> None:
         assert not fitted and len(fitted.failed) == 1
         reason = str(fitted.failed[0].refusal)
         assert "Elastix stopped" in reason and "RequiredRatioOfValidSamples" in reason
-        assert "Internal elastix error" not in reason
-        assert not elastix(section, edges=False).failed

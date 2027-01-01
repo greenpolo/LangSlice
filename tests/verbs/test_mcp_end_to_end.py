@@ -1,5 +1,6 @@
-"""One registration through the MCP door: ``start_job``, ``look`` and ``status`` called by name as
-a host calls them, and the writes and ``submit`` made by a script on the library."""
+"""One registration through the MCP door: ``start_job``, ``show_stack``, ``look`` and ``status``
+called by name as a host calls them, and the writes and ``submit`` made by an agent's script on
+the library in a process of its own."""
 
 from __future__ import annotations
 
@@ -8,7 +9,6 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
 import anyio
 from mcp.types import ImageContent, TextContent
@@ -16,53 +16,33 @@ from mcp.types import ImageContent, TextContent
 import langslice
 from langslice.mcp.server import Session, build_server
 from tests.allen_slab import AllenSlab
-from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, state_json
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
-WRITES_THE_REGISTRATION = """
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = """
 import langslice
 from tests.allen_slab import allen_slab
 from tests.slab_job import POSITIONS, moved_placement
 
 with langslice.open_job({folder!r}, atlas_loader=allen_slab) as job:
-    placed = job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()])
-    assert placed.ok, placed
-    turned = job.write(
-        [job.section(name).transform_from(moved_placement(job.section(name), rotate_deg=1.0))
-         for name in POSITIONS]
-    )
-    assert turned.ok, turned
-"""
-
-SUBMITS = """
-import langslice
-from tests.allen_slab import allen_slab
-
-with langslice.open_job({folder!r}, atlas_loader=allen_slab) as job:
-    print(job.submit(summary="Registered.", notes=[], interval_breaks=[]).summary)
+    assert job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()]).ok
+    turned = [job.section(name).transform_from(moved_placement(job.section(name), rotate_deg=1.0))
+              for name in POSITIONS]
+    assert job.write(turned).ok
+    {last}
 """
 
 
-def called(server: Any, name: str, arguments: dict[str, Any]) -> list[Any]:
-    blocks = anyio.run(server.call_tool, name, arguments)
-    return list(blocks[0] if isinstance(blocks, tuple) else blocks)
-
-
-def reply_of(blocks: list[Any]) -> dict[str, Any]:
-    texts = [block.text for block in blocks if isinstance(block, TextContent)]
-    return json.loads(texts[0])
-
-
-def script(text: str, folder: str) -> str:
-    """Run *text* for the job in *folder* as an agent's script; what it printed."""
-    repo = str(Path(__file__).resolve().parents[2])
+def script(folder: str, last: str = "") -> str:
+    """Run the agent's script for the job in *folder*, ending with *last*; what it printed."""
     done = subprocess.run(
-        [sys.executable, "-c", text.format(folder=folder)],
+        [sys.executable, "-c", SCRIPT.format(folder=folder, last=last)],
         capture_output=True,
         text=True,
-        cwd=repo,
+        cwd=ROOT,
         check=False,
         timeout=300,
-        env={**os.environ, "PYTHONPATH": os.pathsep.join([str(Path(repo, "src")), repo])},
+        env={**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(ROOT)])},
     )
     assert done.returncode == 0, done.stderr[-2000:]
     return done.stdout.strip()
@@ -73,26 +53,35 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
         pass
     sessions: dict[str, Session] = {}
     server = build_server(str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
+    session = next(iter(sessions.values()))
+
+    def called(name: str, arguments: dict[str, object]) -> list[object]:
+        return list(anyio.run(server.call_tool, name, arguments))
+
+    def reply(blocks: list[object]) -> dict[str, object]:
+        return json.loads(next(block.text for block in blocks if isinstance(block, TextContent)))
+
     try:
-        folder = str(next(iter(sessions.values())).handle.job.folder)
-        opened = called(server, "start_job", {"image_folder": str(images)})
-        assert opened and all(isinstance(block, TextContent) for block in opened)
-        assert "show_stack" in " ".join(block.text for block in opened)
-        called(server, "show_stack", {"page": 1})
-        pages = len(next(iter(sessions.values())).pages)
-        for page in range(2, pages + 1):
-            called(server, "show_stack", {"page": page})
-        looked = called(server, "look", {"mode": "section", "sections": list(POSITIONS)})
+        folder = str(session.handle.job.folder)
+        opened = called("start_job", {"image_folder": str(images)})
+        assert all(isinstance(block, TextContent) for block in opened)
+        assert "show_stack" in str(opened)
+        called("show_stack", {"page": 1})
+        for page in range(2, len(session.pages) + 1):
+            called("show_stack", {"page": page})
+        looked = called("look", {"mode": "section", "sections": list(POSITIONS)})
         assert any(isinstance(block, ImageContent) for block in looked)
-        assert "status" not in reply_of(looked) and reply_of(looked)["pictures"]
-        assert script(WRITES_THE_REGISTRATION, folder) == ""
-        rows = reply_of(called(server, "status", {}))["rows"]
+        assert "status" not in reply(looked) and reply(looked)["pictures"]
+        assert script(folder) == ""
+        rows = reply(called("status", {}))["rows"]
+        assert isinstance(rows, list)
         assert {row["id"]: row["position_mm"] for row in rows} == {
             name.removesuffix(".png"): mm for name, mm in POSITIONS.items()
         }
-        assert script(SUBMITS, folder) == "Registered."
-        with langslice.open_job(folder, atlas_loader=lambda _name: AllenSlab()) as again:
-            assert len(again.status().rows) == len(POSITIONS)
-        assert state_json(folder)["submitted"] is True
+        summary = 'print(job.submit(summary="Registered.", notes=[], interval_breaks=[]).summary)'
+        assert script(folder, summary) == "Registered."
+        registration = json.loads(Path(folder, "registration.json").read_text(encoding="utf-8"))
+        assert registration["submitted"] is True
+        assert len(registration["sections"]) == len(POSITIONS)
     finally:
-        next(iter(sessions.values())).handle.close()
+        session.handle.close()

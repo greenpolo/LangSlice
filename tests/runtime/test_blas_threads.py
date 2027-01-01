@@ -24,10 +24,8 @@ def products():
         float((points @ affine[:2, :2].T + affine[:2, 2]).sum())
 
 threads = [threading.Thread(target=products) for _ in range(4)]
-for thread in threads:
-    thread.start()
-for thread in threads:
-    thread.join()
+[thread.start() for thread in threads]
+[thread.join() for thread in threads]
 counts = sorted({entry["num_threads"] for entry in threadpool_info()
                  if entry["internal_api"] == "openblas"})
 print(os.environ.get("OPENBLAS_NUM_THREADS"), counts)
@@ -39,15 +37,8 @@ def test_openblas_runs_one_thread_unless_the_person_set_a_count(
     given: str | None, printed: str
 ) -> None:
     environment = {key: value for key, value in os.environ.items() if key != "OPENBLAS_NUM_THREADS"}
-    if given is not None:
-        environment["OPENBLAS_NUM_THREADS"] = given
-    done = subprocess.run(
-        [sys.executable, "-c", THREADED_PRODUCTS],
-        capture_output=True,
-        text=True,
-        env=environment,
-        timeout=600,
-        check=False,
-    )
+    environment |= {} if given is None else {"OPENBLAS_NUM_THREADS": given}
+    run = [sys.executable, "-c", THREADED_PRODUCTS]
+    done = subprocess.run(run, capture_output=True, text=True, env=environment, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == printed
