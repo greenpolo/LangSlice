@@ -171,7 +171,7 @@ def prepare(
 
     A brain whose job was made from other settings is remade when its job holds no
     registration yet; with one, the refusal stands."""
-    from langslice.job.host_inputs import InputsChanged
+    from langslice.job.host_inputs import InputsChangedError
     from langslice.verbs.handle import create, with_registration
 
     made: dict[str, Any] = {}
@@ -186,7 +186,7 @@ def prepare(
                 )
             try:
                 opened = create(spec, atlas_loader=atlas_loader, door="cli")
-            except InputsChanged:
+            except InputsChangedError:
                 if not projects.nothing_registered(folder, name):
                     raise
                 fresh = spec.with_changes(resume=False)

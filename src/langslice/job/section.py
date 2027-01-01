@@ -4,9 +4,10 @@ fixed image grid and its points in the atlas."""
 from __future__ import annotations
 
 import math
+import operator
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, SupportsIndex, TypedDict, Unpack
 
 import numpy as np
 import numpy.typing as npt
@@ -48,7 +49,7 @@ SPACES: tuple[Space, ...] = ("file", "fixed", "native", "atlas_um")
 def linear_frame(
     reach: Reach,
     record: SectionRecord,
-    transform: StoredAffine | None | Literal["held"] = "held",
+    transform: StoredAffine | Literal["held"] | None = "held",
     *,
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
@@ -57,7 +58,7 @@ def linear_frame(
     at its own plane or the candidate one; refused when it cannot be placed there."""
     from langslice.core.maps.section_maps import section_frame
 
-    update: dict[str, Any] = {"deformation": None}
+    update: dict[str, object] = {"deformation": None}
     if not isinstance(transform, str):
         update["transform"] = transform
     if position_mm is not None:
@@ -68,6 +69,21 @@ def linear_frame(
         return section_frame(reach.run.state, reach.run.workspace, record.model_copy(update=update))
     except ValueError as exc:
         raise RefusedError(f"{record.id}: {exc}") from exc
+
+
+def _as_result(given: object, method: str) -> RegistrationResult:
+    """A script's *given* result as a registration result, a bare ``Transform`` under *method*;
+    refused for anything else."""
+    match given:
+        case Transform():
+            return RegistrationResult(given, method=method)
+        case RegistrationResult():
+            return given
+        case _:
+            raise RefusedError(
+                "result is a RegistrationResult (method.register's) or a Transform from the "
+                f"section's millimetres to atlas micrometres; got {type(given).__name__}",
+            )
 
 
 def _whole(value: object, name: str) -> int:
@@ -88,6 +104,23 @@ def _native(planes: AtlasPlanes) -> Image:
     """The native plane *planes*' pixel grid in atlas micrometres."""
     to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
     return Image.grid(planes.grid_shape, homogeneous(to_um[:, :2], to_um[:, 2]))
+
+
+class OverlayLook(TypedDict, total=False):
+    """What :meth:`Section.overlay` draws with: ``look``'s overlay fields, and ``image`` (one
+    section image) for a section-space overlay."""
+
+    image: str
+    images: Sequence[str]
+    depth: int
+    atlas_layers: Sequence[str]
+    atlas_opacity: float
+    warp: Literal["applied", "none"]
+    highlight: Sequence[str]
+    highlight_only: bool
+    border_color: str
+    border_thickness: float
+    zoom: Sequence[float]
 
 
 @dataclass(frozen=True)
@@ -292,8 +325,8 @@ class Section:
         ``(rows, cols)`` per channel. A slide section is read from its slide."""
         from langslice.core.sections.native import section_region
 
-        given = list(box)
-        corners = [int(value) for value in given if isinstance(value, (int, np.integer))]
+        given = list[object](box)
+        corners = [operator.index(value) for value in given if isinstance(value, SupportsIndex)]
         if len(corners) != 4 or len(given) != 4:
             raise RefusedError(f"box is four whole numbers (x0, y0, x1, y1); got {box!r}")
         width, height = self.file_size
@@ -595,17 +628,7 @@ class Section:
             matrix_registration,
         )
 
-        given: object = result
-        match given:
-            case Transform():
-                result = RegistrationResult(given, method=SCRIPT_KIND)
-            case RegistrationResult():
-                result = given
-            case _:
-                raise RefusedError(
-                    "result is a RegistrationResult (method.register's) or a Transform from the "
-                    f"section's millimetres to atlas micrometres; got {type(given).__name__}",
-                )
+        result = _as_result(result, SCRIPT_KIND)
         record = self._record()
         position_mm, angles = (None, None) if plane is None else (plane.position_mm, plane.angles)
         native = _native(self._planes(self.slice_plane if plane is None else plane))
@@ -717,7 +740,7 @@ class Section:
         *,
         resolution: int | None = None,
         space: Literal["atlas", "section"] = "atlas",
-        **look: Any,
+        **look: Unpack[OverlayLook],
     ) -> Picture:
         """The section with the atlas borders on it, as it stands or with *registration* drawn
         and not written; *resolution* is the long edge. *space* ``atlas`` draws ``look``'s
@@ -726,7 +749,7 @@ class Section:
         from langslice.job.pictures import overlay_picture, section_overlay
 
         if space == "atlas":
-            return overlay_picture(self._at, self.id, registration, resolution, look)
+            return overlay_picture(self._at, self.id, registration, resolution, dict(look))
         if space != "section":
             raise RefusedError(f"space is atlas or section; got {space!r}")
         unknown = sorted(set(look) - {"image", "images", "depth"})

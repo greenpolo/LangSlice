@@ -42,6 +42,7 @@ _UNTURN = {
     180: Image.Transpose.ROTATE_180,
     270: Image.Transpose.ROTATE_90,
 }
+Box = tuple[int, int, int, int]
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,7 @@ class Region:
         return rx, ry
 
 
-def _clamped(box: tuple[int, int, int, int], size: tuple[int, int]) -> tuple[int, int, int, int]:
+def _clamped(box: Box, size: tuple[int, int]) -> Box:
     width, height = size
     x0, y0, x1, y1 = (int(v) for v in box)
     x0, x1 = max(0, min(x0, width - 1)), max(1, min(x1, width))
@@ -79,18 +80,16 @@ def _stride(pixels: int, step: int) -> int:
     return stride
 
 
-def read_region(path: str | Path, box: tuple[int, int, int, int], step: int = 1) -> Region:
+def read_region(path: str | Path, box: Box, step: int = 1) -> Region:
     """The file pixels in *box* ``(x0, y0, x1, y1)``, one read pixel per about *step*: a TIFF's
     tiles or strips from its coarsest level still that fine, any other file decoded whole."""
     step = max(1, int(step))
-    if Path(path).suffix.lower() in (".tif", ".tiff"):
-        try:
-            found = _read_tiff_region(path, box, step)
-        except IMAGE_FAILURES as exc:
-            logger.debug("windowed read of %s failed (%s); decoding it whole", path, exc)
-            found = None
-        if found is not None:
-            return found
+    try:
+        found = section_file(path)
+        if isinstance(found, TiffSeries):
+            return _read_tiff_region(path, found, box, step)
+    except IMAGE_FAILURES as exc:
+        logger.debug("windowed read of %s failed (%s); decoding it whole", path, exc)
     pages = read_pages(path)
     height, width = pages[0].shape[:2]
     x0, y0, x1, y1 = _clamped(box, (width, height))
@@ -100,7 +99,35 @@ def read_region(path: str | Path, box: tuple[int, int, int, int], step: int = 1)
     )
 
 
-def read_original(original: OriginalScene, box: tuple[int, int, int, int], step: int = 1) -> Region:
+def _read_tiff_region(path: str | Path, found: TiffSeries, box: Box, step: int) -> Region:
+    import tifffile
+    import zarr
+
+    chosen, downsample = 0, 1.0
+    for index in range(len(found.shapes)):
+        ratio = found.size[0] / float(found.level_size(index)[0])
+        if downsample <= ratio <= step + 1e-6:
+            chosen, downsample = index, ratio
+    x0, y0, x1, y1 = _clamped(box, found.size)
+    lx0, ly0 = math.floor(x0 / downsample), math.floor(y0 / downsample)
+    lx1, ly1 = math.ceil(x1 / downsample), math.ceil(y1 / downsample)
+    planes = found.pages if found.axes == "CYX" else 1
+    stride = _stride((lx1 - lx0) * (ly1 - ly0) * planes, max(1, int(step / downsample)))
+    rows, cols = slice(ly0, ly1, stride), slice(lx0, lx1, stride)
+    with tifffile.TiffFile(path) as handle:
+        store = handle.series[0].aszarr(level=chosen)
+        try:
+            array = zarr.open_array(store, mode="r")
+            if found.axes == "CYX":
+                pages = [np.asarray(plane) for plane in np.asarray(array[:, rows, cols])]
+            else:
+                pages = [np.asarray(array[rows, cols])]
+        finally:
+            store.close()
+    return Region(pages, found.size, (lx0, ly0), stride, downsample)
+
+
+def read_original(original: OriginalScene, box: Box, step: int = 1) -> Region:
     """:func:`read_region` of a working copy's slide, area averaged by the largest power of two
     at most *step* (as a pyramid level is), a strip of rows at a time."""
     step = max(1, int(step))
@@ -109,11 +136,10 @@ def read_original(original: OriginalScene, box: tuple[int, int, int, int], step:
     x0, y0 = x0 // down * down, y0 // down * down
     cols, rows = math.ceil((x1 - x0) / down), math.ceil((y1 - y0) / down)
     with held_slide(original) as (reader, scene):
-        planes = 1 if scene.rgb else max(1, len(scene.channels))
-        stride = _stride(cols * rows * planes, max(1, step // down))
+        stride = _stride(cols * rows * scene.planes, max(1, step // down))
         strip = max(down, MAX_READ_PIXELS // max(1, x1 - x0) // down * down)
         pages: list[np.ndarray] = []
-        for plane in range(planes):
+        for plane in range(scene.planes):
             parts: list[np.ndarray] = []
             for top in range(y0, y1, strip):
                 bottom = min(y1, top + strip)
@@ -126,9 +152,7 @@ def read_original(original: OriginalScene, box: tuple[int, int, int, int], step:
     return Region(pages, original.size, (x0 // down, y0 // down), stride, float(down))
 
 
-def section_region(
-    ws: Workspace, slice_id: str, box: tuple[int, int, int, int], step: int = 1
-) -> Region:
+def section_region(ws: Workspace, slice_id: str, box: Box, step: int = 1) -> Region:
     """:func:`read_region` of a section: from its slide when its file is a working copy."""
     original = ws.originals.get(slice_id)
     if original is not None:
@@ -142,39 +166,6 @@ def windowed(path: str | Path) -> bool:
         return isinstance(section_file(path), TiffSeries)
     except IMAGE_FAILURES:
         return False
-
-
-def _read_tiff_region(path: str | Path, box: tuple[int, int, int, int], step: int) -> Region | None:
-    import tifffile
-    import zarr
-
-    found = section_file(path)
-    if not isinstance(found, TiffSeries):
-        return None
-    full = found.size
-    chosen, downsample = 0, 1.0
-    for index in range(len(found.shapes)):
-        ratio = full[0] / float(found.level_size(index)[0])
-        if ratio <= step + 1e-6 and ratio >= downsample:
-            chosen, downsample = index, ratio
-    x0, y0, x1, y1 = _clamped(box, full)
-    lx0, ly0 = int(math.floor(x0 / downsample)), int(math.floor(y0 / downsample))
-    lx1, ly1 = int(math.ceil(x1 / downsample)), int(math.ceil(y1 / downsample))
-    many = found.axes == "CYX"
-    planes = found.pages if many else 1
-    stride = _stride((lx1 - lx0) * (ly1 - ly0) * planes, max(1, int(step / downsample)))
-    rows, cols = slice(ly0, ly1, stride), slice(lx0, lx1, stride)
-    with tifffile.TiffFile(path) as handle:
-        store = handle.series[0].aszarr(level=chosen)
-        try:
-            array = zarr.open_array(store, mode="r")
-            if many:
-                pages = [np.asarray(plane) for plane in np.asarray(array[:, rows, cols])]
-            else:
-                pages = [np.asarray(array[rows, cols])]
-        finally:
-            store.close()
-    return Region(pages, full, (lx0, ly0), stride, downsample)
 
 
 def _mapped(page: np.ndarray, held: IntensityRange) -> np.ndarray:
@@ -201,9 +192,8 @@ def window_planes(
     planes: list[np.ndarray] = []
     for page, name in zip(pages, names, strict=False):
         mapped = _mapped(page if page.ndim == 2 else page[..., :3], ranges[name]) / 255.0
-        if mapped.ndim == 3:
-            mapped = mapped @ np.array(LUMINANCE, dtype=np.float32)
-        planes.append(mapped.astype(np.float32))
+        plane = mapped @ np.array(LUMINANCE, dtype=np.float32) if mapped.ndim == 3 else mapped
+        planes.append(plane.astype(np.float32))
     return planes
 
 
@@ -242,7 +232,7 @@ def channel_look(ws: Workspace, record: SectionRecord, look: SectionLook) -> Cha
                 colour[index] += np.asarray(rgb, dtype=np.float32)
         case OneImage(name=name) if name in names:
             colour[names.index(name)] = 255.0
-        case OneImage(name=name) if name != PREPROCESSED or record.images.get(name) is not None:
+        case OneImage(name=name) if name != PREPROCESSED or name in record.images:
             return None
         case FileColours() if coloured:
             colour[...] = np.eye(3) * 255.0
@@ -275,6 +265,38 @@ class NativePixels:
     enlarged: float
 
 
+def _remapped(plane: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """*plane* read bilinearly at ``(x, y)``, its edge held past it."""
+    return np.asarray(
+        cv2.remap(
+            np.ascontiguousarray(plane, dtype=np.float32),
+            x.astype(np.float32),
+            y.astype(np.float32),
+            cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
+    )
+
+
+def _read_window(
+    ws: Workspace, record: SectionRecord, box: Box, spacing: float, at: tuple[np.ndarray, ...]
+) -> np.ndarray:
+    """The raw channels ``(..., k)`` at file points *at* ``(px, py)``, read from *box* of the
+    file *spacing* file pixels apart (area averaged first when the read is finer)."""
+    region = section_region(ws, record.id, box, max(1, math.floor(spacing)))
+    names = tuple(ws.channel_names(record.id))
+    raw = window_planes(region.pages, names, ws.intensity_ranges(record.id))
+    rx, ry = region.to_read(at[0], at[1])
+    shrink = spacing / (region.downsample * region.stride)
+    if shrink > 1.5:
+        rows, cols = raw[0].shape[:2]
+        size = (max(1, round(cols / shrink)), max(1, round(rows / shrink)))
+        raw = [cv2.resize(plane, size, interpolation=cv2.INTER_AREA) for plane in raw]
+        rx = (rx + 0.5) * size[0] / float(cols) - 0.5
+        ry = (ry + 0.5) * size[1] / float(rows) - 0.5
+    return np.stack([_remapped(plane, rx, ry) for plane in raw], axis=-1)
+
+
 def section_pixels(
     ws: Workspace,
     record: SectionRecord,
@@ -287,7 +309,7 @@ def section_pixels(
     """The section in *look* at unturned working-copy points ``(x, y)`` (pixel centres at
     integers), read from the file at its own resolution (*shown*: its :func:`channel_look`
     when the caller holds it); a made image is enlarged from the working copy."""
-    (width, height), _factor = ws.working_size(record.id)
+    width, height = ws.working_size(record.id)[0]
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     inside = (x >= -0.5) & (x <= width - 0.5) & (y >= -0.5) & (y <= height - 0.5)
@@ -297,55 +319,45 @@ def section_pixels(
     fx, fy = file_w / float(width), file_h / float(height)
     px, py = (x + 0.5) * fx - 0.5, (y + 0.5) * fy - 0.5
     spacing = _spacing(px, py, inside)
-    enlarged = 1.0 / max(spacing, 1e-9)
     shown = shown if shown is not None else channel_look(ws, record, look)
     if shown is None:
-        drawn = cv2.remap(
-            working_look(ws, record, look),
-            x.astype(np.float32),
-            y.astype(np.float32),
-            cv2.INTER_LINEAR,
-            borderMode=cv2.BORDER_REPLICATE,
-        )
+        drawn = _remapped(working_look(ws, record, look), x, y)
         rgb = (np.clip(drawn, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
-        return NativePixels(rgb, inside, enlarged)
-    xs, ys = np.extract(inside, x), np.extract(inside, y)
-    bx0 = max(0, int(math.floor(float(xs.min()))) - READ_MARGIN)
-    by0 = max(0, int(math.floor(float(ys.min()))) - READ_MARGIN)
-    bx1 = min(width, int(math.ceil(float(xs.max()))) + READ_MARGIN + 1)
-    by1 = min(height, int(math.ceil(float(ys.max()))) + READ_MARGIN + 1)
-    box = (
-        int(math.floor(bx0 * fx)) - 2,
-        int(math.floor(by0 * fy)) - 2,
-        int(math.ceil(bx1 * fx)) + 2,
-        int(math.ceil(by1 * fy)) + 2,
+        return NativePixels(rgb, inside, 1.0 / max(spacing, 1e-9))
+    box = _file_box(x[inside], y[inside], (width, height), (fx, fy))
+    fine = _read_window(ws, record, box, spacing, (px, py))
+    return NativePixels(shown.rgb(fine), inside, 1.0 / max(spacing, 1e-9))
+
+
+def _file_box(
+    xs: np.ndarray, ys: np.ndarray, size: tuple[int, int], scale: tuple[float, float]
+) -> Box:
+    """The file pixels (*scale* per working pixel) under working points *xs*, *ys*, with a
+    margin, the working copy being *size*."""
+    bx0 = max(0, math.floor(float(xs.min())) - READ_MARGIN)
+    by0 = max(0, math.floor(float(ys.min())) - READ_MARGIN)
+    bx1 = min(size[0], math.ceil(float(xs.max())) + READ_MARGIN + 1)
+    by1 = min(size[1], math.ceil(float(ys.max())) + READ_MARGIN + 1)
+    return (
+        math.floor(bx0 * scale[0]) - 2,
+        math.floor(by0 * scale[1]) - 2,
+        math.ceil(bx1 * scale[0]) + 2,
+        math.ceil(by1 * scale[1]) + 2,
     )
-    region = section_region(ws, record.id, box, max(1, int(math.floor(spacing))))
-    names = tuple(ws.channel_names(record.id))
-    raw = window_planes(region.pages, names, ws.intensity_ranges(record.id))
-    rx, ry = region.to_read(px, py)
-    shrink = spacing / (region.downsample * region.stride)
-    if shrink > 1.5:
-        rows, cols = raw[0].shape[:2]
-        size = (max(1, round(cols / shrink)), max(1, round(rows / shrink)))
-        raw = [cv2.resize(plane, size, interpolation=cv2.INTER_AREA) for plane in raw]
-        rx = (rx + 0.5) * size[0] / float(cols) - 0.5
-        ry = (ry + 0.5) * size[1] / float(rows) - 0.5
-    mx, my = rx.astype(np.float32), ry.astype(np.float32)
-    fine = np.stack(
-        [
-            cv2.remap(
-                np.ascontiguousarray(plane, dtype=np.float32),
-                mx,
-                my,
-                cv2.INTER_LINEAR,
-                borderMode=cv2.BORDER_REPLICATE,
-            )
-            for plane in raw
-        ],
-        axis=-1,
-    )
-    return NativePixels(shown.rgb(fine), inside, enlarged)
+
+
+def _window_size(
+    ws: Workspace, record: SectionRecord, corners: np.ndarray, long_edge: int
+) -> tuple[int, int]:
+    """``(cols, rows)`` of a picture *long_edge* long of the file between *corners* (fractions
+    of the unturned file), at the file's own aspect."""
+    file_w, file_h = ws.file_size(record.id)
+    native_w = abs(corners[1, 0] - corners[0, 0]) * file_w
+    native_h = abs(corners[1, 1] - corners[0, 1]) * file_h
+    if int(record.rotation_deg) % 180:
+        native_w, native_h = native_h, native_w
+    scale = long_edge / max(native_w, native_h, 1e-9)
+    return max(1, round(native_w * scale)), max(1, round(native_h * scale))
 
 
 def framed_window(
@@ -357,23 +369,16 @@ def framed_window(
 ) -> tuple[Rendered, float]:
     """``(picture, enlarged)`` of *window* ``[x0, y0, x1, y1]`` (fractions of the section's
     whole picture, turned and flipped as shown) read from the file in *look*, *long_edge* long."""
-    (width, height), _factor = ws.working_size(record.id)
+    width, height = ws.working_size(record.id)[0]
     x0, y0, x1, y1 = (float(v) for v in window)
     to_file = AffineTransform(
         np.linalg.inv(orientation_fractions(record.rotation_deg, record.flip))
     )
     corners = to_file.transform_points([[x0, y0], [x1, y1]])
-    file_w, file_h = ws.file_size(record.id)
-    native_w = abs(corners[1, 0] - corners[0, 0]) * file_w
-    native_h = abs(corners[1, 1] - corners[0, 1]) * file_h
-    if int(record.rotation_deg) % 180:
-        native_w, native_h = native_h, native_w
-    scale = long_edge / max(native_w, native_h, 1e-9)
-    cols, rows = max(1, round(native_w * scale)), max(1, round(native_h * scale))
+    cols, rows = _window_size(ws, record, corners, long_edge)
     fx = x0 + (np.arange(cols, dtype=np.float64) + 0.5) / cols * (x1 - x0)
     fy = y0 + (np.arange(rows, dtype=np.float64) + 0.5) / rows * (y1 - y0)
-    grid_x, grid_y = np.meshgrid(fx, fy)
-    on_file = to_file.transform_points(np.stack([grid_x, grid_y], axis=-1))
+    on_file = to_file.transform_points(np.stack(np.meshgrid(fx, fy), axis=-1))
     found = section_pixels(
         ws, record, look, on_file[..., 0] * width - 0.5, on_file[..., 1] * height - 0.5
     )

@@ -29,8 +29,8 @@ from langslice.core.sections.reading import PLAIN_DTYPES, WORKING_MIN_EDGE
 from langslice.runtime.files import scratch_folder
 
 if TYPE_CHECKING:
-    import dask.array as da
     from bioio import BioImage
+    from bioio_base.dimensions import Dimensions
 
 Reader = Literal[
     "bioio-czi",
@@ -164,6 +164,17 @@ class SlideReader(Protocol):
     def close(self) -> None: ...
 
 
+class _LazyPlane(Protocol):
+    """A plane bioio reads lazily (a dask array, which dask leaves untyped)."""
+
+    @property
+    def chunks(self) -> tuple[tuple[int, ...], ...]: ...
+
+    def __getitem__(self, rows_cols: tuple[slice, slice], /) -> _LazyPlane: ...
+
+    def compute(self) -> np.ndarray: ...
+
+
 @dataclass(frozen=True)
 class BioFormatsCache:
     """Bio-Formats' libraries are ``envs/ome/formats-gpl/<key>`` under scyjava's cache, a
@@ -220,25 +231,41 @@ class BioioSlide:
         self.scenes: list[Scene] = []
         for index, scene_id in enumerate(self.image.scenes):
             self.image.set_scene(index)
-            dims = self.image.dims
-            rgb = "S" in dims.order and int(dims.S) in {3, 4}
+            dims = self._dims()
+            rgb = "S" in dims.order and dims.S in {3, 4}
             channels = tuple(str(name) for name in self.image.channel_names or ())
-            size_x = self.image.physical_pixel_sizes.X
+            size_x = self._pixel_size_x()
             self.scenes.append(
                 Scene(
                     index=index,
                     name=names[index] if index < len(names) and names[index] else str(scene_id),
                     size=(int(dims.X), int(dims.Y)),
-                    channels=RGB_SCENE if rgb else channels[: int(dims.C)],
+                    channels=RGB_SCENE if rgb else channels[: dims.C],
                     dtype=str(self.image.dtype),
                     pixel_size_um=float(size_x) if size_x else None,
                 )
             )
 
-    def _data(self, scene: Scene, plane: int) -> da.Array:
+    def _dims(self) -> Dimensions:
+        """The current scene's dimensions (bioio's own annotation of them does not resolve)."""
+        from bioio_base.dimensions import Dimensions
+
+        if not isinstance(self.image.dims, Dimensions):
+            raise TypeError("bioio gave no dimensions for the scene")
+        return self.image.dims
+
+    def _pixel_size_x(self) -> float | None:
+        from bioio_base.types import PhysicalPixelSizes
+
+        if not isinstance(self.image.physical_pixel_sizes, PhysicalPixelSizes):
+            return None
+        return self.image.physical_pixel_sizes.X
+
+    def _data(self, scene: Scene, plane: int) -> _LazyPlane:
         self.image.set_scene(scene.index)
-        order = self.image.dims.order
-        selected = {"T": 0, "Z": int(self.image.dims.Z) // 2 if "Z" in order else 0}
+        dims = self._dims()
+        order = dims.order
+        selected = {"T": 0, "Z": dims.Z // 2 if "Z" in order else 0}
         selected = {axis: at for axis, at in selected.items() if axis in order}
         if "C" in order:
             selected["C"] = 0 if scene.rgb else plane
@@ -246,7 +273,7 @@ class BioioSlide:
 
     def block_rows(self, scene: Scene, /) -> int:
         chunks = self._data(scene, 0).chunks
-        return int(max(chunks[0])) if chunks and chunks[0] else PYRAMID.tile_px
+        return max(chunks[0]) if chunks and chunks[0] else PYRAMID.tile_px
 
     def window(self, scene: Scene, plane: int, box: Box, /) -> np.ndarray:
         x0, y0, x1, y1 = box

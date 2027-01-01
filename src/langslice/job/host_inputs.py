@@ -24,11 +24,6 @@ START_FRESH = (
 _OBJECT: TypeAdapter[dict[str, object]] = TypeAdapter(dict[str, object])
 
 
-def host_damaged_ids(spec: JobSpec) -> set[str]:
-    """Sections the host gave a damage note (``inputs.damaged``), kept first in ``damage_note``."""
-    return spec.inputs.named("damaged")
-
-
 def _section(state: Stack, key: str, name: str) -> SectionRecord:
     """The section *name* of ``inputs.<key>``; ``ValueError`` for one not here."""
     section = state.by_id(name)
@@ -105,7 +100,7 @@ def check_damaged_regions(state: Stack, spec: JobSpec, workspace: Workspace) -> 
             raise ValueError(f"inputs.damaged_regions[{name!r}]: {refusal.message}") from None
 
 
-class InputsChanged(ValueError):
+class InputsChangedError(ValueError):
     """A job folder's state was made from other supplied inputs than the spec opening it."""
 
 
@@ -126,9 +121,9 @@ def changed_inputs(saved_spec: object, spec: JobSpec) -> list[str]:
     return sorted(key for key in set(old) | set(new) if old.get(key) != new.get(key))
 
 
-def inputs_changed(folder: str | os.PathLike[str], changed: list[str]) -> InputsChanged:
+def inputs_changed(folder: str | os.PathLike[str], changed: list[str]) -> InputsChangedError:
     """The refusal for resuming the job in *folder* with other *changed* inputs."""
-    return InputsChanged(
+    return InputsChangedError(
         f"The job in {folder} was made from other supplied inputs "
         f"({', '.join(changed)} differ); resuming it would ignore the new "
         f"ones. Open it with the inputs it was made from, or {START_FRESH}."
