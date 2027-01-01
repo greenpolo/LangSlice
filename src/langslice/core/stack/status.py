@@ -8,8 +8,7 @@ from typing import Literal, TypedDict
 from langslice.core.jsonable import JsonValue
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.landmarks import stale
-from langslice.core.stack.section import INITIAL, PositionSource, SectionRecord
+from langslice.core.stack.section import INITIAL, PositionSource
 from langslice.core.stack.stack import Stack
 
 PER_SECTION: Literal["per section"] = "per section"
@@ -46,13 +45,6 @@ class DeformationRow(TypedDict):
     settings: dict[str, JsonValue]
 
 
-class LandmarkCounts(TypedDict):
-    """A section's landmark pairs: all of them, and those placed against another atlas plane."""
-
-    total: int
-    stale: int
-
-
 class StatusRow(TypedDict):
     """One section of the status table (see :func:`status_rows`)."""
 
@@ -69,7 +61,6 @@ class StatusRow(TypedDict):
     damage_by_user: bool
     transform: AffineRow | None
     deformation: DeformationRow | None
-    landmarks: LandmarkCounts | None
 
 
 def stack_angles_entry(state: Stack) -> Angles | Literal["per section"]:
@@ -104,13 +95,6 @@ def _deformation(deformation: DeformationRef | None) -> DeformationRow | None:
     return {"method": method, "steps": steps, "settings": settings}
 
 
-def _landmarks(state: Stack, section: SectionRecord) -> LandmarkCounts | None:
-    pairs = section.pairs
-    if not pairs:
-        return None
-    return {"total": len(pairs), "stale": sum(stale(state, section, pair) for pair in pairs)}
-
-
 def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> list[StatusRow]:
     """One row per section in corrected order: ``position_source`` says who set the position,
     ``delta_to_next_mm`` is the signed gap to the next (null for the last), ``damage_by_user``
@@ -138,7 +122,6 @@ def status_rows(state: Stack, host_damaged: frozenset[str] = frozenset()) -> lis
                 "damage_by_user": section.id in host_damaged,
                 "transform": _transform(section.transform),
                 "deformation": _deformation(section.deformation),
-                "landmarks": _landmarks(state, section),
             }
         )
     return rows

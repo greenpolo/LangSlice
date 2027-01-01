@@ -89,24 +89,10 @@ def flag_words(summary: FitSummary) -> str:
     return "; ".join(words)
 
 
-class Folds(Part):
-    """A landmark warp's folded triangles: their share of the grid and each one's pair ids."""
-
-    area_fraction: float
-    triangles: tuple[tuple[str, ...], ...]
-
-
-class LandmarkWarp(Part):
-    """What a landmark warp was built from: its pairs' *revision* and its *folds*."""
-
-    revision: str
-    folds: Folds | None = Field(default=None, exclude_if=operator.not_)
-
-
 class DeformationRef(Part):
     """A section's reference to its deformation: the record's *key*, the *linear_key* of the
     placement it was fitted on, the record folders it is made of (*records*, its own first),
-    the *steps* that made it, its *summary*, and *landmark* for a landmark warp."""
+    the *steps* that made it and its *summary*."""
 
     key: str
     linear_key: str
@@ -114,4 +100,3 @@ class DeformationRef(Part):
     records: tuple[str, ...] = ()
     summary: FitSummary | None = None
     inverse_source: str = ""
-    landmark: LandmarkWarp | None = Field(default=None, exclude_if=operator.not_)

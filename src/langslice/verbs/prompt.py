@@ -122,8 +122,8 @@ DAMAGE = (
 )
 LANDMARKS = (
     "- Where a warp leaves one structure beside its outline, or a flap of tissue drooping, "
-    "`set_landmarks` with anchors (pairs whose two ends are one point) on the tissue around it, "
-    "then `landmark_triangulation`, moves that tissue alone, often where whole-section warps, "
+    "`section.landmark_warp` from where the tissue shows to where it belongs, with hold points "
+    "ringing the tissue around it, moves that tissue alone, often where whole-section warps, "
     "B-splines included, cannot."
 )
 PIECES = (

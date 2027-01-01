@@ -236,9 +236,9 @@ class Pictures:
     ) -> list[Picture]:
         """Save *pictures* (one or several pictures, PIL images or arrays) as numbered pictures
         of the job, as the tool ``script``, written before this returns: each comes back with
-        its ``path`` and the ``number`` ``set_landmarks`` names. *caption* adds a caption band
-        to each; *sections* (filenames) says what a picture of your own shows. A registration's
-        picture says in a band that it is NOT written; a saved picture comes back as it is."""
+        its ``path`` and ``number``. *caption* adds a caption band to each; *sections*
+        (filenames) says what a picture of your own shows. A registration's picture says in a
+        band that it is NOT written; a saved picture comes back as it is."""
         one = isinstance(pictures, (Picture, Image.Image, np.ndarray))
         given = [as_picture(item) for item in ([pictures] if one else pictures)]
         ready: list[Picture] = []

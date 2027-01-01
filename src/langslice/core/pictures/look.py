@@ -27,7 +27,6 @@ from langslice.core.pictures.canvas import (
 )
 from langslice.core.pictures.captions import angles_label, caption, view_angles_label
 from langslice.core.pictures.frame import Frame, FrameModel, Recipe, Rendered, section_frame
-from langslice.core.pictures.landmarks import Landmarks
 from langslice.core.pictures.lines import zoom_box
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import (
@@ -52,7 +51,6 @@ from langslice.core.sections.images import (
 )
 from langslice.core.sections.native import framed_window
 from langslice.core.stack.images import OpeningSource, RecipeSource, ScriptSource
-from langslice.core.stack.landmarks import PairPlane
 from langslice.core.stack.section import Angles, SectionRecord
 from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.core.workspace import Workspace
@@ -79,7 +77,6 @@ SECTION_FIELDS = (
     "transform",
     "deformation",
     "damaged_regions",
-    "landmarks",
     "images",
 )
 logger = logging.getLogger(__name__)
@@ -158,20 +155,11 @@ def _zoom_tag(window: Sequence[float] | None, base: Sequence[float], shown: Sequ
     return f"zoom x{max(shown) / _zoom_extent(window, base):.1f}  " if window else ""
 
 
-def _recipe(
-    request: PictureRequest,
-    shown: tuple[int, int],
-    frame: Frame | None = None,
-    record: SectionRecord | None = None,
-    state: Stack | None = None,
-) -> Recipe:
-    """The saved recipe: the request as ``args``, the content size, the frame and, for a picture
-    of a section, the atlas plane it was drawn at."""
+def _recipe(request: PictureRequest, shown: tuple[int, int], frame: Frame | None = None) -> Recipe:
+    """The saved recipe: the request as ``args``, the content size and the frame."""
     extra: dict[str, Any] = {}
     if frame is not None:
         extra["frames"] = (FrameModel.of(frame),)
-    if record is not None and state is not None:
-        extra["registration_context"] = {"plane": PairPlane.of(state, record).to_json()}
     args = request.model_dump(mode="json")
     return Recipe(renderer=RENDERER, args=args, shown=(shown[0], shown[1]), **extra)
 
@@ -235,12 +223,10 @@ def _section_picture(ws: Workspace, state: Stack, request: SectionRequest) -> tu
         f"{_where(record)}; {um:.1f} um/px{UNCALIBRATED if source == 'uncalibrated' else ''}; "
         f"{full}" + (f";{FROM_FILE}" if enlarged.startswith(FROM_FILE) else "")
     )
-    drawn = picture.image.copy()
-    Landmarks(state, record).paint(drawn, picture.frame)
     shown = Picture(
-        image=caption(drawn, label, min_width=edge if window else 0),
+        image=caption(picture.image, label, min_width=edge if window else 0),
         caption=text,
-        recipe=_recipe(request, picture.size, picture.frame, record, state),
+        recipe=_recipe(request, picture.size, picture.frame),
         sections=(record.id,),
         mode="section",
         frame=picture.frame,
@@ -310,11 +296,10 @@ def _overlay_picture(
         + (f";{FROM_FILE}" if canvas.from_file is not None else "")
     )
     image = compose_view(canvas)
-    Landmarks(state, record, canvas.warp).paint(image, frame)
     return Picture(
         image=image,
         caption=text,
-        recipe=_recipe(request, frame.size, frame, record, state),
+        recipe=_recipe(request, frame.size, frame),
         sections=(record.id,),
         mode="overlay",
         frame=frame,
@@ -401,12 +386,10 @@ def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> tuple[
     frame, drawn = picture.frame, picture.image
     if section is not None:
         frame = frame.of_section(section.id)
-        drawn = drawn.copy()
-        Landmarks(state, section).paint(drawn, frame)
     shown = Picture(
         image=caption(drawn, label),
         caption=text,
-        recipe=_recipe(request, picture.size, frame if section else None, section, state),
+        recipe=_recipe(request, picture.size, frame if section else None),
         sections=(section.id,) if section else (),
         mode="atlas",
         frame=frame,

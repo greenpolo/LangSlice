@@ -10,15 +10,12 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
-    SerializerFunctionWrapHandler,
     TypeAdapter,
-    WrapSerializer,
 )
 
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.images import ImageRef
-from langslice.core.stack.landmarks import Landmarks, Pair
 from langslice.core.stack.part import Flag, Number, Shape, Whole
 
 ROTATIONS = (0, 90, 180, 270)
@@ -40,17 +37,10 @@ def _angles_in(value: object) -> object:
     return value
 
 
-def _landmarks_out(value: Landmarks | None, handler: SerializerFunctionWrapHandler) -> object:
-    return {} if value is None else handler(value)
-
-
 CuttingAngles = Annotated[
     tuple[Number, Number],
     BeforeValidator(_angles_in),
     PlainSerializer(lambda angles: {"pitch": angles[0], "yaw": angles[1]}),
-]
-SectionLandmarks = Annotated[
-    Landmarks | None, BeforeValidator(lambda value: value or None), WrapSerializer(_landmarks_out)
 ]
 
 
@@ -75,7 +65,6 @@ class SectionRecord(Shape):
     position_source: PositionSource = INITIAL
     transform: StoredAffine | None = None
     deformation: DeformationRef | None = None
-    landmarks: SectionLandmarks = None
     images: dict[str, ImageRef] = Field(default_factory=dict[str, ImageRef])
     angles: CuttingAngles = Field(default=FLAT, alias="cutting_angles_deg")
 
@@ -83,11 +72,6 @@ class SectionRecord(Shape):
     def damaged(self) -> bool:
         """Whether the section has damaged regions (a note alone is not damage)."""
         return bool(self.damaged_regions)
-
-    @property
-    def pairs(self) -> tuple[Pair, ...]:
-        """The section's landmark pairs, in list order."""
-        return () if self.landmarks is None else self.landmarks.pairs
 
     @property
     def deformation_key(self) -> str | None:

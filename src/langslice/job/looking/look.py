@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from pydantic import TypeAdapter, ValidationError
 
-from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.jsonable import JsonValue
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.picture import Picture
@@ -183,25 +182,3 @@ def look_pictures(
     else:
         drawn = looks.look_all(workspace, job.state, requests, store=job.deformations)
     return _shown(job, LOOK_TOOL, drawn, dict(arguments))
-
-
-def show_result(
-    job: Job, workspace: Workspace, tool: str, sections: Sequence[str], *, resolution: int | None
-) -> Looked:
-    """The overlays a change tool shows of the *sections* it wrote, at *resolution* (None: the
-    default size); at most ``Job.picture_cap`` shown, the rest ``not_shown``, failures
-    ``failed``."""
-    drawn: list[Picture] = []
-    failed: list[dict[str, str]] = []
-    for section in sections:
-        request = OverlayRequest(section=section, long_edge=resolution)
-        try:
-            drawn.append(looks.look(workspace, job.state, request, store=job.deformations))
-        except RefusedError as refusal:
-            failed.append({"id": section, "message": str(refusal)})
-        except IMAGE_FAILURES as exc:
-            message = f"{exc}; check the section file opens, then try again."
-            failed.append({"id": section, "message": message})
-    arguments: dict[str, JsonValue] = {"mode": "overlay", "sections": list(sections)}
-    looked = _shown(job, tool, drawn, arguments)
-    return Looked(looked.pictures, looked.not_shown, failed)

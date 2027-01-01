@@ -13,14 +13,19 @@ from typing import Any
 from pydantic import ValidationError
 
 from langslice.core.jsonable import JsonValue
-from langslice.core.stack.legacy import OLD_STACK_VERSION, OLD_STATE_VERSION, whole_stack
+from langslice.core.stack.legacy import (
+    OLD_STACK_VERSION,
+    OLD_STATE_VERSION,
+    PAIRS_STACK_VERSION,
+    whole_stack,
+)
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import FORMAT_KEY, JobLayout, versioned
 from langslice.runtime.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 
-FORMAT_VERSION = 12
+FORMAT_VERSION = 13
 STACK_FILE = "stack.json"
 SECTION_FILE = "section.json"
 OLD_STATE_FILE = "state.json"
@@ -30,7 +35,7 @@ SNAPSHOT = "snapshot"
 Stamp = tuple[int, int, int] | None
 Held = dict[str, tuple[str, ...]]
 
-__all__ = ["FORMAT_KEY", "OLD_STACK_VERSION", "OLD_STATE_VERSION"]
+__all__ = ["FORMAT_KEY", "OLD_STACK_VERSION", "OLD_STATE_VERSION", "PAIRS_STACK_VERSION"]
 
 
 def file_stamp(path: Path) -> Stamp:
@@ -67,8 +72,9 @@ def snapshot_json(state: Stack) -> dict[str, JsonValue]:
 def snapshot_stack(path: Path, job_folder: Path) -> Stack:
     """The stack a :func:`snapshot_json` file holds (or one saved before snapshots had a
     format); ``ValueError`` for one that does not load."""
-    version, fields = versioned(path, (0, FORMAT_VERSION))
-    return Stack.from_json(fields if version else whole_stack(fields, job_folder))
+    version, fields = versioned(path, (0, PAIRS_STACK_VERSION, FORMAT_VERSION))
+    current = version == FORMAT_VERSION
+    return Stack.from_json(fields if current else whole_stack(fields, job_folder))
 
 
 class StackFiles:
@@ -95,7 +101,8 @@ class StackFiles:
         path = top if self.stamps[top] is not None else old
         if self.stamps[path] is None:
             return None
-        readable = (OLD_STACK_VERSION, FORMAT_VERSION) if path == top else (OLD_STATE_VERSION,)
+        stacks = (OLD_STACK_VERSION, PAIRS_STACK_VERSION, FORMAT_VERSION)
+        readable = stacks if path == top else (OLD_STATE_VERSION,)
         try:
             version, fields = versioned(path, readable)
             if version != OLD_STATE_VERSION:

@@ -37,9 +37,9 @@ Marks atlas regions a section has lost.
 
 ## Warp by hand
 
-### `set_landmarks`, `landmark_triangulation`
+### `section.landmark_warp`
 
-Warps a section by matching points.
+Warps a section by moving points to where they belong.
 
 ## Finish
 
