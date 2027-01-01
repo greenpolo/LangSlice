@@ -172,8 +172,9 @@ def _initial(value: object, section: Section) -> Transform:
     if value == "current":
         return section.transform(deformation=True)
     raise RefusedError(
-        "initial_transform is None, a Transform, a registration of the section "
-        f'(section.transform_from(matrix)) or "current"; got {type(value).__name__}'
+        "initial_transform is None, a Transform, a registration of the section (an affine "
+        "as section.transform_from(matrix) makes, or a displacement field not yet written, "
+        f'such as section.pieces_deformation gives) or "current"; got {type(value).__name__}'
     )
 
 

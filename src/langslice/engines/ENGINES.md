@@ -23,8 +23,9 @@ its own. A failed section is in `.failed` with its refusal, which says why.
   should compare (an edge channel, intensities brought to 0..1, a coarser grid) is an image or
   array you make and give here.
 - *initial_transform*: None (the section's placement), a `Transform` (`langslice.AffineTransform`),
-  a registration holding a transform (`section.transform_from(matrix)`), or `"current"`
-  (placement and deformation).
+  a registration holding a transform (`section.transform_from(matrix)`), a displacement field
+  registration at the section's own plane, written or not (`section.pieces_deformation`
+  gives one), or `"current"` (placement and deformation).
 - *fixed_mask*: a fixed image grid array (bool, or weights in 0..1, which FireANTs weighs by
   and Elastix keeps at 0.5 or more) or an `Image`;
   *moving_mask*: a bool array on the section's native plane (`section.plane.mask(regions)`) or
