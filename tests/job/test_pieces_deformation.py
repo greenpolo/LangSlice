@@ -1,14 +1,19 @@
-"""Pieces of tissue each carried by its own map, the ground between by a flow that never folds;
-a warp's flags, measured over the tissue it places and against what it builds on; and tissue a
-warp carries past the placement's grid, drawn where the warp puts it."""
+"""Pieces of tissue each carried by its own map, the ground between by a flow that never folds,
+and a fit started from them before they are written; a warp's flags, measured over the tissue it
+places and against what it builds on; and tissue a warp carries past the placement's grid, drawn
+where the warp puts it."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 from scipy import ndimage
 
+from langslice import engines
+from langslice.core.geometry.image import Image
+from langslice.core.geometry.registration import RegistrationResult
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, TRUE_PLACEMENT, place_affine, slab_job
 
@@ -73,6 +78,46 @@ def test_pieces_turned_5_and_93_degrees_apart_hold_their_affines_never_fold_and_
         fixed = grid(section)[left][::50, :2]
         native = section.transform_points(fixed, src="fixed", dst="native")
         assert np.abs(section.transform_points(native, src="native", dst="fixed") - fixed).max() < 1
+
+
+@dataclass
+class Handed:
+    """A method that keeps the initial transform it is handed and moves nothing past it."""
+
+    starts: list[Any] = field(default_factory=list)
+    parallel_fits: int = 1
+
+    def register(self, fixed: Image, moving: Image, **slots: Any) -> RegistrationResult:
+        self.starts.append(slots["initial_transform"])
+        return RegistrationResult(slots["initial_transform"], "Handed")
+
+
+def test_a_fit_starts_from_pieces_not_yet_written_as_from_the_same_pieces_written() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        section, to_native = placed(job)
+        left, right, centres = ellipses(section)
+        pieces = section.pieces_deformation(
+            [
+                (left, (to_native @ turned(12.0, centres[0]))[:2]),
+                (right, (to_native @ turned(-8.0, centres[1]))[:2]),
+            ]
+        )
+        method = Handed()
+        unwritten = engines.register(section, method, initial_transform=pieces)
+        assert not unwritten.failed
+        made = np.asarray(unwritten[0].map)
+        both = left | right
+        assert np.abs(made - np.asarray(pieces.map))[both].max() < 0.05
+        start = method.starts[0]
+        inside = grid(section)[both][::40, :2] * section.spacing_mm
+        back = start.inverse().transform_points(start.transform_points(inside))
+        assert np.abs(back - inside).max() < 0.01
+        assert job.write([pieces]).ok
+        written = engines.register(job.section(SECTION), Handed(), initial_transform="current")
+        assert np.abs(np.asarray(written[0].map) - made)[both].max() < 0.05
+        other = job.section(next(name for name in POSITIONS if name != SECTION))
+        with refused("a registration of"):
+            other.transform(initial_transform=pieces)
 
 
 def test_a_piece_carried_by_its_own_map_keeps_it_bad_moves_are_refused_and_none_is_outsized() -> (

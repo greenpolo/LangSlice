@@ -161,12 +161,55 @@ for fitted in (bspline, syn):
 """
 
 
+SPLIT_EXAMPLE = """## Worked example: tissue split into pieces that moved apart
+
+A section cut into pieces that drifted apart on the slide: each piece is
+registered with an Elastix affine on its own, that piece as the fixed mask and
+as the tissue whose outline is pulled onto the atlas's, the pieces are joined
+by `pieces_deformation`, and a B-spline over the whole tissue starts from the
+joined pieces before anything is written. The section, the tissue threshold
+(tissue bright; `<` on a white slide), the smallest piece and the split width
+are this example's. Look at both pictures before writing one with
+`job.write`.
+
+```python
+from scipy import ndimage
+from skimage import filters
+
+import langslice
+
+job = langslice.open_job(r"{folder}")
+section = job.section("s050")
+grey = section.image("preprocessed").array
+tissue = ndimage.binary_fill_holes(grey > filters.threshold_otsu(grey))
+moves = []
+for piece in langslice.pieces(section, tissue, min_area_mm2=0.2, split_um=100):
+    fitted = langslice.register(
+        [section],
+        langslice.ElastixAffineRegistration(),
+        fixed_mask=piece,
+        terms=langslice.FitTerms(tissue_mask=piece, edge_pull=3.0, ignore_atlas_beyond_um=300.0),
+    )
+    moves.append((piece, fitted[0].matrix))
+joined = section.pieces_deformation(moves, note="each piece's own affine")
+warped = langslice.register(
+    [section],
+    langslice.ElastixBSplineRegistration(bending_weight=0.2),
+    initial_transform=joined,
+    terms=langslice.FitTerms(tissue_mask=tissue, edge_pull=3.0, ignore_atlas_beyond_um=300.0),
+)
+for made in (joined, warped[0]):
+    print(job.pictures.show(made.picture())[0].path)
+```
+"""
+
+
 def card_text(layout: JobLayout) -> str:
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
     served = ", ".join(f"`{name}`" for name in MCP_TOOLS)
     examples = "\n".join(
         example.replace("{folder}", str(layout.folder))
-        for example in (OWN_FIT_EXAMPLE, PIECE_EXAMPLE, TERMS_EXAMPLE)
+        for example in (OWN_FIT_EXAMPLE, PIECE_EXAMPLE, TERMS_EXAMPLE, SPLIT_EXAMPLE)
     )
     return f"""# LangSlice job folder
 

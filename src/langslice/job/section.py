@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from langslice.core.sections.native import Region
     from langslice.core.stack.affine import StoredAffine
     from langslice.core.stack.deformation import DeformationRef
-    from langslice.job.registration import Registration
+    from langslice.job.registration import FieldFit, Registration
     from langslice.job.run import Run
 
 Space = Literal["file", "fixed", "native", "atlas_um"]
@@ -589,11 +589,14 @@ class Section:
     ) -> Transform:
         """The section's placement from its millimetres to atlas micrometres, a registration's
         initial transform: at *plane* (its own by default) under its written transform, or
-        *initial_transform* (an affine registration or a 2x3 / 3x3 fixed-to-native matrix);
-        *deformation* adds the one it holds (own plane)."""
-        from langslice.job.registration import REGISTRATIONS, AffineFit, placement_matrix
+        *initial_transform* (an affine registration, a 2x3 / 3x3 fixed-to-native matrix, or a
+        displacement field registration at the own plane, written or not, such as
+        ``pieces_deformation`` gives); *deformation* adds the one it holds (own plane)."""
+        from langslice.job.registration import REGISTRATIONS, AffineFit, FieldFit, placement_matrix
 
         record = self._record()
+        if isinstance(initial_transform, FieldFit):
+            return self._field_start(initial_transform, plane)
         here = self.slice_plane if plane is None else plane
         own = here == self.slice_plane
         to_um = AffineTransform(_native(self._planes(here)).affine)
@@ -623,6 +626,22 @@ class Section:
         to_px = 1.0 / self.spacing_mm
         to_fit = AffineTransform(np.diag([to_px, to_px, 1.0]))
         return to_um @ AffineTransform(np.vstack([matrix, [0.0, 0.0, 1.0]])) @ to_fit
+
+    def _field_start(self, registration: FieldFit, plane: SlicePlane | None) -> Transform:
+        """*registration*'s displacement field, with its inverse, from the section's millimetres
+        to atlas micrometres; refused for another section's or another plane's."""
+        if registration.id != self.id:
+            raise RefusedError(
+                f"initial_transform is a registration of {self.id}; got one of {registration.id}",
+            )
+        candidate = registration.position_mm is not None or registration.angles is not None
+        if candidate or (plane is not None and plane != self.slice_plane):
+            raise RefusedError(
+                "a displacement field starts a fit at the section's own plane; this one holds on "
+                "another plane"
+            )
+        to_um = AffineTransform(_native(self.plane).affine)
+        return to_um @ self._frame().to_native(registration.warp.record)
 
     @plain_numbers
     def placed_at(self, position_mm: float, *, digest: str | None = None) -> Registration:
