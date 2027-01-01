@@ -25,7 +25,7 @@ def test_a_registration_carries_the_points_at_its_own_plane() -> None:
         shifted = section.transform_points(
             fit, src="fixed", dst="native", registration=registration
         )
-        assert np.allclose(shifted, native + [3, 0])
+        assert np.allclose(shifted, native + np.array([3, 0]))
         elsewhere = registration.at(position_mm=POSITIONS[SECTION] + 0.1)
         here_um = section.transform_points(
             fit, src="fixed", dst="atlas_um", registration=registration

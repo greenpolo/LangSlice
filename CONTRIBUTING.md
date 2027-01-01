@@ -55,7 +55,7 @@ at the pictures.
 ## The style
 
 The code style is in `AGENTS.md` ("Rules that hold in the code"). ruff (100
-columns), basedpyright (standard mode) and import-linter check what a program
+columns), basedpyright (strict mode) and import-linter check what a program
 can decide, with no baseline and no waiver: a finding is fixed in the code.
 
 ## Pull requests

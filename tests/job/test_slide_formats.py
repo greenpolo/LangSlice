@@ -6,9 +6,9 @@ other formats are checked on real files by ``tests/real/test_slide_files.py``.""
 from __future__ import annotations
 
 import json
-import os
-import xml.etree.ElementTree as ElementTree
+from itertools import starmap
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import pytest
@@ -120,9 +120,9 @@ def test_each_scene_of_a_slide_becomes_a_section_reused_until_the_slide_changes(
         held = converted_from(path)
         assert held is not None and Path(held.source) == slide
     assert slide.read_bytes() == before
-    stamps = [os.stat(path).st_mtime_ns for path in found.images]
+    stamps = [Path(path).stat().st_mtime_ns for path in found.images]
     again = section_images([str(slide)], tmp_path / CONVERTED_DIR).images
-    assert again == found.images and [os.stat(path).st_mtime_ns for path in again] == stamps
+    assert again == found.images and [Path(path).stat().st_mtime_ns for path in again] == stamps
     write_ome_slide(slide, [(130, 170), (100, 140)], ["a", "b"])
     changed = section_images([str(slide)], tmp_path / CONVERTED_DIR).images
     assert full_resolution(changed[0])[0].shape == (2, 130, 170)
@@ -213,7 +213,7 @@ def test_a_large_svs_keeps_a_working_copy_and_reads_full_resolution_from_the_sli
         reader.close()
     expected = working_copy(tmp_path / "full.ome.tif").planes
     kept = working_copy(path).planes
-    assert all(np.array_equal(a, b) for a, b in zip(kept, expected, strict=True))
+    assert all(starmap(np.array_equal, zip(kept, expected, strict=True)))
     original = original_scene(path)
     assert original is not None and original.size == (3200, 2400)
     assert original.pixel_size_um == pytest.approx(0.499)

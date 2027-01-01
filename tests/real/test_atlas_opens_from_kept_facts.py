@@ -42,6 +42,7 @@ def opened(cache: Path) -> dict[str, object]:
         capture_output=True,
         text=True,
         timeout=300,
+        check=False,
         env=env,
     )
     assert result.returncode == 0, result.stdout + result.stderr

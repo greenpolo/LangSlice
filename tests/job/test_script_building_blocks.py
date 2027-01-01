@@ -108,8 +108,10 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -
         moved[0, 2] += 3.0
         registration = section.transform_from(moved, note="shifted", digest=section.digest)
         assert np.allclose(registration.matrix, moved, atol=1e-6)
-        assert np.allclose(section.native_xy(registration.matrix), here + [3.0, 0.0], atol=1e-6)
-        assert np.allclose(registration.map, here + [3.0, 0.0], atol=1e-6)
+        assert np.allclose(
+            section.native_xy(registration.matrix), here + np.array([3.0, 0.0]), atol=1e-6
+        )
+        assert np.allclose(registration.map, here + np.array([3.0, 0.0]), atol=1e-6)
         turned = registration.transform
         assert turned.fraction_to_plane_mm is not None and turned.note == "shifted"
         again = section.transform_from(registration.matrix, note="shifted")

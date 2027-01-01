@@ -210,16 +210,44 @@ line-length = 100
 include = ["src/langslice/**/*.py", "tests/**/*.py"]
 
 [tool.ruff.lint]
+preview = true
 select = [
-    "E", "F", "I", "B", "UP", "BLE001", "ERA001", "SLF001", "T201", "PLW0603", "RUF100", "PT011",
-    "D101", "D102", "D103",
+    "E", "F", "I", "B", "UP", "ANN", "PL", "TRY", "PTH", "RUF", "S", "FBT", "C90", "N", "FURB",
+    "ARG", "SIM", "PERF", "RET", "A", "ISC", "C4", "PYI", "BLE", "ERA", "SLF", "T20", "PGH", "PIE",
+    "FIX", "TD", "DTZ", "G", "LOG", "FLY", "NPY", "PT", "D101", "D102", "D103",
 ]
+ignore = [
+    "PLR2004", "TRY003", "PLC0415", "PLR6301", "E501", "PLR0904", "PLW1514", "S404", "PLR6201",
+    "PLC1901", "PT018", "RUF067",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.pylint]
+max-args = 11
+max-positional-args = 5
+max-branches = 14
+max-returns = 8
+max-statements = 60
+max-locals = 20
+allow-dunder-method-names = ["__array__"]
 
 [tool.ruff.lint.flake8-pytest-style]
 raises-require-match-for = ["langslice.core.refusal.RefusedError"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/langslice/cli/**/*.py" = ["T201"]
+"tests/**/*.py" = [
+    "S101", "ARG001", "ARG002", "PLR0913", "PLR0917", "S603", "S607", "ANN401", "FBT", "PLR0914",
+    "PLR0915", "RUF043", "RUF069", "PLC2701", "N802", "UP052", "S301", "S314", "S403", "S405",
+]
+"src/langslice/{cli,runtime}/**/*.py" = ["S603", "S607", "T201"]
+"src/langslice/runtime/executor.py" = ["S403"]
+"src/langslice/gui/**/*.py" = [
+    "A", "ANN", "C90", "FBT", "FURB", "N", "PERF", "PTH", "S", "SIM", "TRY", "PLR0911", "PLR0917",
+    "PLW0717", "RUF001", "RUF005", "RUF031",
+]
+"tests/gui/**/*.py" = ["ISC", "RUF059"]
 "!src/langslice/{__init__.py,verbs/handle.py,job/{atlas,picture,pictures,registration,section,writes}.py}" = [
     "D1",
 ]
@@ -229,4 +257,9 @@ include = ["src/langslice"]
 exclude = ["**/__pycache__"]
 extraPaths = ["src"]
 pythonVersion = "3.11"
-typeCheckingMode = "standard"
+typeCheckingMode = "strict"
+reportMissingTypeStubs = false
+reportUnknownMemberType = false
+executionEnvironments = [
+    { root = "src/langslice/gui", extraPaths = ["src"], reportUnknownArgumentType = false, reportUnknownLambdaType = false, reportUnknownVariableType = false },
+]

@@ -85,11 +85,11 @@ def read_snapshot(path: str | Path, job: Job) -> Stack:
         snapshot = snapshot_stack(where, job.layout.folder)
         if job.workspace is not None:
             anchored(snapshot, job.workspace)
-        return snapshot
     except FileNotFoundError:
         raise RefusedError(f"No snapshot file {where}.") from None
     except (OSError, ValueError, TypeError) as exc:
         raise RefusedError(f"{where} is not a snapshot of this job: {exc}") from None
+    return snapshot
 
 
 def placement(record: SectionRecord) -> JsonObject:

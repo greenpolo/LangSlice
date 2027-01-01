@@ -25,7 +25,7 @@ def test_the_card_ends_with_the_examples_for_its_job(tmp_path: Path) -> None:
     for example in (OWN_FIT_EXAMPLE, PIECE_EXAMPLE):
         assert example.replace("{folder}", str(tmp_path)) in text
     assert text.rstrip().endswith(PIECE_EXAMPLE.replace("{folder}", str(tmp_path)).rstrip())
-    for code in re.findall(r"```python\n(.*?)```", text, re.S):
+    for code in re.findall(r"```python\n(.*?)```", text, re.DOTALL):
         assert f'langslice.open_job(r"{tmp_path}")' in code
         ast.parse(code)
 

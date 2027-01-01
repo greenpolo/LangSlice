@@ -100,13 +100,11 @@ class StackFiles:
             version, fields = versioned(path, readable)
             if version != OLD_STATE_VERSION:
                 fields["slices"] = [self._row(str(sid), version) for sid in fields.pop("sections")]
-            if version == FORMAT_VERSION:
-                state = Stack.from_json(fields)
-            else:
-                state = Stack.from_json(whole_stack(fields, self.layout.folder))
+            current = version == FORMAT_VERSION
+            state = Stack.from_json(fields if current else whole_stack(fields, self.layout.folder))
         except (KeyError, TypeError, ValidationError) as exc:
             raise ValueError(f"{path}: {exc}") from exc
-        if version == FORMAT_VERSION:
+        if current:
             self._held = {self._path(s.id): s.to_json() for s in state.slices}
             self._held[top] = _stack_fields(state)
         if self.anchor is not None:

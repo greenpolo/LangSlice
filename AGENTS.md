@@ -104,7 +104,7 @@ connector skills' generator.
   resample, warp, metric, label image, Jacobian determinant, folding. A name
   is never coined where the field has one; a LangSlice-only idea (a section's
   placement) gets a plain name that says what it is.
-- ruff (100 columns), basedpyright (standard mode) and import-linter run with
+- ruff (100 columns), basedpyright (strict mode) and import-linter run with
   no baseline: a finding is fixed in the code, never waived and never answered
   with a new lint rule where the design is what is wrong.
 - No code comments and no waivers (`tests/repo/test_no_comments_or_waivers.py`, over

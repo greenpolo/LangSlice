@@ -36,7 +36,7 @@ def _atlas() -> BrainAtlas:
         )
         for acronym, (sid, _parent) in ALLEN_SLICE.items()
     )
-    annotation = np.array([[_ids("PVT", "RE", "P") + [0]]], dtype=np.uint32)
+    annotation = np.array([[[*_ids("PVT", "RE", "P"), 0]]], dtype=np.uint32)
     return toy_atlas(annotation.astype(np.float32), annotation, structures=records)
 
 
@@ -58,7 +58,8 @@ def test_the_tree_walks_from_a_region_to_its_children_descendants_and_ancestors(
     ontology = _atlas().ontology
     mtn = ALLEN_SLICE["MTN"][0]
     assert _acronyms(ontology, ontology.children(mtn)) == {"PVT", "PT", "RE", "Xi"}
-    assert _acronyms(ontology, ontology.ancestors(mtn)) == {*"DORpm TH IB BS grey root".split()}
+    above = {"DORpm", "TH", "IB", "BS", "grey", "root"}
+    assert _acronyms(ontology, ontology.ancestors(mtn)) == above
     assert ontology.ancestors(mtn)[0] == ALLEN_SLICE["DORpm"][0]
     assert ontology.with_descendants([mtn]).tolist() == sorted(_ids("MTN", "PVT", "PT", "RE", "Xi"))
     assert ontology.depth[mtn] == 6 and mtn in ontology and 12345 not in ontology

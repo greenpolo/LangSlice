@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+import operator
 import zipfile
 from collections.abc import Callable
 from dataclasses import replace
@@ -90,7 +91,7 @@ nine = st.lists(coordinates, min_size=9, max_size=9)
 lengths = st.floats(min_value=50.0, max_value=600.0)
 turns = st.floats(min_value=-179.0, max_value=179.0)
 angles = st.floats(min_value=0.0, max_value=10.0)
-tilts = st.one_of(st.just(0.0), angles, angles.map(lambda angle: -angle))
+tilts = st.one_of(st.just(0.0), angles, angles.map(operator.neg))
 slants = st.one_of(st.just(0.0), st.floats(min_value=-0.6, max_value=0.6))
 fractions = st.floats(min_value=0.0, max_value=1.0)
 image_sizes = st.tuples(st.integers(16, 4000), st.integers(16, 4000))
@@ -251,7 +252,7 @@ def test_the_augmented_atlas_is_the_allen_grid_fourteen_planes_on(
     allen = AtlasFacts("allen_mouse_25um", None, "asr", (528, 320, 456), (25.0, 25.0, 25.0))
     augmented = replace(allen, name=AUGMENTED_ATLAS, shape=(542, 320, 456))
     on_allen = np.asarray(points) * 20.0
-    on_augmented = on_allen + [FRONT_EXTENSION_PLANES * 25.0, 0.0, 0.0]
+    on_augmented = on_allen + np.array([FRONT_EXTENSION_PLANES * 25.0, 0.0, 0.0])
     voxels = atlas_um_to_quicknii_points(on_augmented, augmented)
     assert np.allclose(voxels, atlas_um_to_quicknii_points(on_allen, allen), atol=1e-6)
     assert np.allclose(voxels, quicknii_voxels(on_allen, "asr", allen.shape, 25.0), atol=1e-6)
@@ -305,7 +306,7 @@ def sheared(numbers: list[float], long: float, short: float, slant: float) -> li
     across = first / np.linalg.norm(first)
     down = second - (second @ across) * across
     assume(np.linalg.norm(down) > 1.0)
-    down = down / np.linalg.norm(down)
+    down /= np.linalg.norm(down)
     return [*origin, *(long * across), *(short * (down + slant * across))]
 
 

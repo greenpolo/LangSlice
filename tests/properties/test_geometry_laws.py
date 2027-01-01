@@ -250,7 +250,9 @@ def test_two_warps_compose_through_the_second_at_the_first_ones_target(
     rows, cols = np.indices((height, width), dtype=np.float64)
     pixels = np.stack([cols, rows], axis=-1)
 
-    def chained(first: np.ndarray, second: np.ndarray, linear: np.ndarray, shift: np.ndarray):
+    def chained(
+        first: np.ndarray, second: np.ndarray, linear: np.ndarray, shift: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
         landing = pixels + first / mm_per_px
         inside = (
             (landing >= 0).all(axis=-1)

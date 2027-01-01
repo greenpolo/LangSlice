@@ -36,6 +36,6 @@ def test_every_tool_is_declared_everywhere_once() -> None:
     """Invariant: ``TOOL_NAMES`` is the one list of tools: each is a method of the job with its
     label and its description, and nothing else has a label."""
     assert set(labels.TOOL_LABELS) == set(TOOL_NAMES)
-    assert WRITING_TOOLS <= set(TOOL_NAMES)
+    assert set(TOOL_NAMES) >= WRITING_TOOLS
     for name in TOOL_NAMES:
         assert doc(name).strip(), name

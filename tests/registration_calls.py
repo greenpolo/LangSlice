@@ -122,6 +122,23 @@ def prepared(
     return working.with_array(_stacked(fixed_layers)), moving_image, initial
 
 
+def _registered_one(
+    section: Section,
+    method: RegistrationMethod,
+    plane: SlicePlane | None,
+    preparing: dict[str, Any],
+    given: dict[str, Any],
+) -> Registrations:
+    """One prepared section registered by ``register``, or fitted by *method* at *plane*."""
+    fixed, moving, initial = prepared(section, plane=plane, **preparing)
+    if plane is None:
+        return engines.register(
+            section, method, fixed=fixed, moving=moving, initial_transform=initial, **given
+        )
+    result = method.register(fixed, moving, initial_transform=initial)
+    return Registrations([section.registration_from(result, plane)])
+
+
 def registered(
     sections: Section | Sequence[Section],
     method: RegistrationMethod,
@@ -136,19 +153,11 @@ def registered(
     made: list[Registration] = []
     failed: list[Failed] = []
     preparing = {key: given.pop(key) for key in PREPARING if key in given}
+    preparing |= {"spacing_um": spacing_um, "edges": edges}
     for section in sections_of(sections):
         plane = at.get(section.id) if isinstance(at, Mapping) else at
         try:
-            fixed, moving, initial = prepared(
-                section, plane=plane, spacing_um=spacing_um, edges=edges, **preparing
-            )
-            if plane is None:
-                one = engines.register(
-                    section, method, fixed=fixed, moving=moving, initial_transform=initial, **given
-                )
-            else:
-                result = method.register(fixed, moving, initial_transform=initial)
-                one = Registrations([section.registration_from(result, plane)])
+            one = _registered_one(section, method, plane, preparing, given)
         except (RefusedError, RuntimeError, ValueError) as exc:
             refusal = exc if isinstance(exc, RefusedError) else RefusedError(str(exc))
             where = (None, None) if plane is None else (plane.position_mm, plane.angles)

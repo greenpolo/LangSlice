@@ -30,6 +30,7 @@ import re
 import sys
 import textwrap
 import typing
+from itertools import starmap
 from pathlib import Path
 from types import ModuleType
 
@@ -281,7 +282,7 @@ def test_the_model_facing_text_is_read() -> None:
     ],
 )
 def test_a_removed_name_is_caught(written: str) -> None:
-    assert any(problem(root, parts, keywords) for root, parts, keywords in named(written))
+    assert any(starmap(problem, named(written)))
 
 
 def test_every_library_name_in_the_model_facing_text_resolves() -> None:

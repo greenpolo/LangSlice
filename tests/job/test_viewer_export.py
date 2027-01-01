@@ -25,14 +25,38 @@ from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, jobs_on, slab_job, write_se
 ENLARGE = 4
 TILE = 512
 OVERLAP = 1
-RUN_KEYS = set(
-    "format version title created langslice atlas plane tile image levels layers regions"
-    " sections".split()
-)
-SECTION_KEYS = set(
-    "key id file size levels um_per_px position_mm pitch_deg yaw_deg rotation_deg flip stage"
-    " layers damage channel_limits".split()
-)
+RUN_KEYS = {
+    "format",
+    "version",
+    "title",
+    "created",
+    "langslice",
+    "atlas",
+    "plane",
+    "tile",
+    "image",
+    "levels",
+    "layers",
+    "regions",
+    "sections",
+}
+SECTION_KEYS = {
+    "key",
+    "id",
+    "file",
+    "size",
+    "levels",
+    "um_per_px",
+    "position_mm",
+    "pitch_deg",
+    "yaw_deg",
+    "rotation_deg",
+    "flip",
+    "stage",
+    "layers",
+    "damage",
+    "channel_limits",
+}
 TURNED = {
     "s0.png": {"rotation_deg": 0, "flip": False},
     "s1.png": {"rotation_deg": 90, "flip": False},

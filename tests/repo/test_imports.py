@@ -47,7 +47,7 @@ def test_every_module_imports() -> None:
 def test_no_engine_call_shares_its_name_with_a_module() -> None:
     """``import langslice.engines.<package>.<module>`` reaches the module only when no
     function of ``langslice.engines`` has the package's name."""
-    import langslice.engines as engines
+    from langslice import engines
 
     modules = {found.name for found in pkgutil.iter_modules(engines.__path__)}
     calls = {name for name in dir(engines) if callable(getattr(engines, name))}

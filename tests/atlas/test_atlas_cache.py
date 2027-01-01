@@ -95,7 +95,9 @@ def test_an_atlas_read_through_the_cache_is_the_atlas_brainglobe_gave(
 
 CHANGES: dict[str, Callable[[tuple[str, ...], pytest.MonkeyPatch], object]] = {
     "edited": lambda held, _: Path(held[1]).write_text("edited since, longer", encoding="utf-8"),
-    "touched": lambda held, _: os.utime(held[2], ns=(0, os.stat(held[2]).st_mtime_ns + 2 * 10**9)),
+    "touched": lambda held, _: os.utime(
+        held[2], ns=(0, Path(held[2]).stat().st_mtime_ns + 2 * 10**9)
+    ),
     "versioned": lambda held, _: (Path(held[3]) / "1_1").mkdir(),
     "moved": lambda _, patch: patch.setenv("BRAINGLOBE_CONFIG_DIR", "somewhere/else"),
 }

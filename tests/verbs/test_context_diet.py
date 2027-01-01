@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import starmap
+
 from langslice.mcp.server import status_body
 from tests.refusals import refused
 from tests.slab_job import POSITIONS, place_affine, slab_job
@@ -39,7 +41,7 @@ def test_set_landmarks_replaces_the_whole_list_and_answers_with_it_not_the_table
             section=SECTION, pairs=[pair(*ENDS[0]), pair(*ENDS[1])], view=False
         )
         assert [pair.id for pair in first.result.pairs] == ["L1", "L2"]
-        every = job.set_landmarks(section=SECTION, pairs=[pair(*end) for end in ENDS], view=False)
+        every = job.set_landmarks(section=SECTION, pairs=list(starmap(pair, ENDS)), view=False)
         assert [pair.id for pair in every.result.pairs] == ["L1", "L2", "L3"]
         one = job.set_landmarks(section=SECTION, pairs=[pair(*ENDS[2])], view=False)
         assert one.result.written and len(one.result.pairs) == 1

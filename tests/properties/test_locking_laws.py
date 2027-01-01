@@ -49,8 +49,10 @@ def test_threads_writing_different_sections_each_land_every_write() -> None:
 
         def turn(handle: Any, name: str) -> None:
             go.wait(WAIT_S)
-            for matrix in turns[name]:
-                landed.append(handle.write([handle.section(name).transform_from(matrix)]).ok)
+            landed.extend(
+                handle.write([handle.section(name).transform_from(matrix)]).ok
+                for matrix in turns[name]
+            )
 
         threads = [
             threading.Thread(target=turn, args=pair) for pair in zip(handles, SECTIONS, strict=True)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from itertools import starmap
 from pathlib import Path
 
 import numpy as np
@@ -103,7 +104,7 @@ def test_a_real_slide_s_smallest_section_converts_to_what_its_reader_reads(
     original = original_scene(converted[index])
     if original is not None:
         read = read_original(original, (0, 0, *scene.size)).pages
-        assert all(np.array_equal(a, b) for a, b in zip(read, expected, strict=True))
+        assert all(starmap(np.array_equal, zip(read, expected, strict=True)))
     with tifffile.TiffFile(full_copy(converted[index])) as tif:
         written = tif.series[0].levels[0].asarray()
     expected = expected[0] if scene.rgb or planes == 1 else expected

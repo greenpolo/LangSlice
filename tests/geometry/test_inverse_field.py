@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
-import torch.nn.functional as F
+from torch.nn import functional
 
 from langslice.core.geometry.inversion import FIXED_POINT, invert_normalized
 
@@ -30,14 +30,14 @@ def _every_pixel_to_the_end(displacement: torch.Tensor) -> tuple[torch.Tensor, i
     width, height = SIZE
     to_px = torch.tensor([(width - 1) / 2.0, (height - 1) / 2.0])
     u = displacement.permute(0, 3, 1, 2)
-    base = F.affine_grid(torch.eye(2, 3)[None], list(u.shape), align_corners=True)
+    base = functional.affine_grid(torch.eye(2, 3)[None], list(u.shape), align_corners=True)
     v = -displacement
     for count in range(1, FIXED_POINT.max_iterations + 1):
-        read = F.grid_sample(
+        read = functional.grid_sample(
             u, base + v, mode="bilinear", padding_mode="border", align_corners=True
         )
         step = FIXED_POINT.relaxation * (-read.permute(0, 2, 3, 1) - v)
-        v = v + step
+        v += step
         if float((step.abs() * to_px).max()) < FIXED_POINT.tolerance_px:
             return v, count
     return v, FIXED_POINT.max_iterations

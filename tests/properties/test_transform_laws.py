@@ -100,7 +100,7 @@ def test_labels_read_nearest_keep_every_id_and_move_by_whole_voxels(labels: np.n
     volume = Image.from_spacing(labels, spacing=(25.0, 25.0, 25.0))
     index = volume.index_grid()
     assert np.array_equal(volume.values(index, order=0), labels)
-    moved = volume.values(index + [1.0, 0.0, 0.0], order=0, fill=0)
+    moved = volume.values(index + np.array([1.0, 0.0, 0.0]), order=0, fill=0)
     assert moved.dtype == np.uint32
     assert np.array_equal(moved[:, :, :-1], labels[:, :, 1:]) and not moved[:, :, -1].any()
     plane = Image(labels[0], np.eye(3))
