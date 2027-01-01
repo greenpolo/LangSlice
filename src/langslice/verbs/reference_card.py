@@ -168,20 +168,21 @@ registered with an Elastix affine on its own, that piece as the fixed mask and
 as the tissue whose outline is pulled onto the atlas's, the pieces are joined
 by `pieces_deformation`, and a B-spline over the whole tissue starts from the
 joined pieces before anything is written. The section, the tissue threshold
-(tissue bright; `<` on a white slide), the smallest piece and the split width
-are this example's. Look at both pictures before writing one with
-`job.write`.
+(tissue darker than a white slide; `>` for bright tissue on black), the
+smallest piece and the split width are this example's; a piece Elastix
+refuses (too small to sample) is left out and said. Look at both pictures
+before writing one with `job.write`.
 
 ```python
+import numpy as np
 from scipy import ndimage
-from skimage import filters
 
 import langslice
 
 job = langslice.open_job(r"{folder}")
 section = job.section("s050")
-grey = section.image("preprocessed").array
-tissue = ndimage.binary_fill_holes(grey > filters.threshold_otsu(grey))
+grey = ndimage.gaussian_filter(section.image("preprocessed").array.astype(np.float32), 2)
+tissue = ndimage.binary_opening(grey < np.percentile(grey, 99) - 9, iterations=3)
 moves = []
 for piece in langslice.pieces(section, tissue, min_area_mm2=0.2, split_um=100):
     fitted = langslice.register(
@@ -190,6 +191,9 @@ for piece in langslice.pieces(section, tissue, min_area_mm2=0.2, split_um=100):
         fixed_mask=piece,
         terms=langslice.FitTerms(tissue_mask=piece, edge_pull=3.0, ignore_atlas_beyond_um=300.0),
     )
+    if not fitted:
+        print("piece left out:", fitted.failed[0].refusal)
+        continue
     moves.append((piece, fitted[0].matrix))
 joined = section.pieces_deformation(moves, note="each piece's own affine")
 warped = langslice.register(
