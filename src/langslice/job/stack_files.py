@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import logging
 import shutil
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,24 @@ SECTION_FILE = "section.json"
 OLD_STATE_FILE = "state.json"
 SNAPSHOT = "snapshot"
 """A review snapshot is ``scratch/review/snapshot-<time>.json``."""
+
+
+@dataclass(frozen=True)
+class MidSaveRereads:
+    """A read that finds a section file newer than ``stack.json`` caught another process between
+    the two (a save writes the sections first, ``stack.json`` last): it reads again, *tries*
+    times *wait_s* apart."""
+
+    tries: int = 40
+    wait_s: float = 0.05
+
+
+MID_SAVE = MidSaveRereads()
+
+
+class _MidSaveError(Exception):
+    """A section file is of a newer format than the ``stack.json`` read with it."""
+
 
 Stamp = tuple[int, int, int] | None
 Held = dict[str, tuple[str, ...]]
@@ -96,6 +116,17 @@ class StackFiles:
         """The stack the folder holds, read now (an older format through
         :func:`~langslice.core.stack.legacy.whole_stack`); None when it holds none.
         ``ValueError`` naming the file for another format or one that does not load."""
+        for _ in range(MID_SAVE.tries - 1):
+            try:
+                return self._load_once()
+            except _MidSaveError:
+                time.sleep(MID_SAVE.wait_s)
+        try:
+            return self._load_once()
+        except _MidSaveError as exc:
+            raise ValueError(str(exc)) from exc
+
+    def _load_once(self) -> Stack | None:
         top, old = self.layout.folder / STACK_FILE, self.layout.folder / OLD_STATE_FILE
         self._held, self.stamps = {}, {top: file_stamp(top), old: file_stamp(old)}
         path = top if self.stamps[top] is not None else old
@@ -123,7 +154,13 @@ class StackFiles:
         self.stamps[path] = file_stamp(path)
         if self.stamps[path] is None:
             raise ValueError(f"{path} is missing: the stack lists section {section_id}")
-        return versioned(path, (version,))[1]
+        found, fields = versioned(path, (version, FORMAT_VERSION))
+        if found != version:
+            raise _MidSaveError(
+                f"{path} is of format {found} and {STACK_FILE} of format {version}: another "
+                f"process left {STACK_FILE} unwritten after its sections"
+            )
+        return fields
 
     def changed(self) -> bool:
         """Whether a file changed since this job last read or wrote it (True before a read)."""

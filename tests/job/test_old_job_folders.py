@@ -176,6 +176,32 @@ def test_format_12_files_holding_landmark_pairs_open_without_them(images: Path) 
         assert held[FORMAT_KEY] == FORMAT_VERSION and "landmarks" not in held
 
 
+def test_a_read_between_another_process_s_sections_and_its_stack_file_reads_again(
+    images: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process upgrading format 12 files writes every section first and ``stack.json`` last:
+    a read in between finds sections newer than the stack file and reads again once the stack
+    file is written, where it refused before."""
+    from langslice.job import stack_files
+
+    folder = make_job(images)
+    top = folder / STACK_FILE
+    with langslice.open_job(folder) as job:
+        assert job.write([job.section(OLD_SECTION).placed_at(0.2)]).ok
+    written = top.read_text(encoding="utf-8")
+    top.write_text(json.dumps({**read(top), FORMAT_KEY: PAIRS_STACK_VERSION}), encoding="utf-8")
+    waits: list[float] = []
+
+    def stack_written(seconds: float) -> None:
+        waits.append(seconds)
+        top.write_text(written, encoding="utf-8")
+
+    monkeypatch.setattr(stack_files.time, "sleep", stack_written)
+    stack = stored_stack(folder)
+    assert waits and stack is not None
+    assert {s.id: s.position_mm for s in stack.slices}[OLD_SECTION] == pytest.approx(0.2)
+
+
 def test_a_setting_an_older_langslice_wrote_is_left_out(images: Path) -> None:
     folder = make_job(images)
     held = read(folder / "job.json")

@@ -33,11 +33,13 @@ def disk(radius_px: float) -> np.ndarray:
 
 
 def grown(mask: np.ndarray, radius_px: float) -> np.ndarray:
-    """*mask* (bool or weights) widened by a disk of *radius_px* (float32); negative shrinks it."""
+    """*mask* (bool or weights) widened by a disk of *radius_px* (float32); negative shrinks it.
+    A radius past the mask's diagonal acts as the diagonal, which already reaches every pixel."""
     values = np.asarray(mask, dtype=np.float32)
     if abs(radius_px) < 0.5:
         return values
-    shape = disk(max(1.0, abs(radius_px)))
+    diagonal_px = float(np.hypot(*values.shape[:2])) + 1.0
+    shape = disk(min(max(1.0, abs(radius_px)), diagonal_px))
     if radius_px > 0:
         return np.asarray(cv2.dilate(values, shape), dtype=np.float32)
     return np.asarray(cv2.erode(values, shape), dtype=np.float32)

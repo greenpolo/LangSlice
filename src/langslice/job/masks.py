@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 DAMAGE_MARGIN_MM = 0.1
 """The margin around marked damage the damage-aware fits leave out, mm at mouse size."""
+PIECE_LEAST_PX = 3
+"""The fewest pixels a piece holds: an affine needs three points."""
 
 
 def _shape(section: Section) -> tuple[int, int]:
@@ -56,8 +58,10 @@ def mask_weights(mask: npt.ArrayLike, section: Section) -> np.ndarray:
 def marked_on_plane(
     state: Stack, workspace: Workspace, record: SectionRecord, planes: AtlasPlanes
 ) -> np.ndarray | None:
-    """The damage marked on *record*, bool on the native plane *planes* (its sides read through
-    the section's identity placement); None while nothing is marked."""
+    """The damage marked on *record*, bool on the native plane *planes*; None while nothing is
+    marked. A picture's half (``shown_left``...) is read through the section's placement now, as
+    the damage picture and ``shown_as`` read it, so a turned or mirrored section loses the half
+    its picture shows."""
     from langslice.core.atlas.planes import ANNOTATION
     from langslice.core.maps.section_maps import section_frame
     from langslice.core.sections.damage import marked_entries
@@ -66,9 +70,9 @@ def marked_on_plane(
     if not marked:
         return None
     lost = RegionSet.of(workspace.atlas, marked)
-    unturned = record.model_copy(update={"transform": None, "deformation": None})
-    identity = section_frame(state, workspace, unturned)
-    to_fit = identity.placement.plane_to_pixels(identity.spacing_mm)
+    placed = record.model_copy(update={"deformation": None})
+    frame = section_frame(state, workspace, placed)
+    to_fit = frame.placement.plane_to_pixels(frame.spacing_mm)
     labels = np.asarray(planes.sample(ANNOTATION, order=0)).reshape(planes.grid_shape)
     return np.asarray(lost.mask(labels, lost.sides_on(planes, to_fit)), dtype=bool)
 
@@ -186,8 +190,8 @@ def pieces_deformation(
     insides: list[np.ndarray] = []
     affines: list[np.ndarray] = []
     rests: list[np.ndarray | None] = []
-    for piece, move in moves:
-        inside = mask_weights(piece, section) >= 0.5
+    for number, (piece, move) in enumerate(moves):
+        inside = _piece_inside(piece, number, section)
         held = _checked_move(move, (height, width))
         insides.append(inside)
         if held.ndim == 2:
@@ -196,8 +200,13 @@ def pieces_deformation(
             continue
         on_section = held @ to_section[:2, :2].T + to_section[:2, 2]
         affine = _fitted_affine(grid[inside], on_section[inside])
+        try:
+            undone = np.linalg.inv(affine)
+        except np.linalg.LinAlgError as exc:
+            raise RefusedError(
+                f"piece {number}'s map flattens it to a line or a point: no affine fits it"
+            ) from exc
         affines.append(affine)
-        undone = np.linalg.inv(affine)
         rests.append(on_section @ undone[:2, :2].T + undone[:2, 2] - grid)
     try:
         flow = Polyaffine.of(insides, affines)
@@ -227,8 +236,25 @@ def pieces_deformation(
     )
 
 
+def _piece_inside(piece: npt.ArrayLike, number: int, section: Section) -> np.ndarray:
+    inside = mask_weights(piece, section) >= 0.5
+    count = int(np.count_nonzero(inside))
+    if count < PIECE_LEAST_PX:
+        raise RefusedError(
+            f"piece {number} holds {count or 'no'} pixels at 0.5 or more: a piece is a fixed "
+            f"image grid mask of at least {PIECE_LEAST_PX} pixels"
+        )
+    return inside
+
+
 def _checked_move(move: npt.ArrayLike, shape: tuple[int, int]) -> np.ndarray:
-    held = np.asarray(move, dtype=np.float64)
+    try:
+        held = np.asarray(move, dtype=np.float64)
+    except (TypeError, ValueError) as exc:
+        raise RefusedError(
+            "each map is a 2x3 matrix or an (H, W, 2) map, not a "
+            f"{type(move).__name__}: a registration's .matrix or .map gives one"
+        ) from exc
     if held.shape not in ((2, 3), (3, 3), (*shape, 2)):
         raise RefusedError(
             "each map is a 2x3 matrix or an (H, W, 2) map from fixed image grid pixels to "
