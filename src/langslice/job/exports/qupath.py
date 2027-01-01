@@ -177,19 +177,7 @@ def section_transform(
     if error.max > MAX_SPLINE_ERROR_UM:
         reason = f"its warp as a spline is up to {error.max:.0f} \N{MICRO SIGN}m from LangSlice's"
         return NoTransform(frame.section_id, reason, error)
-    spline: JsonObject = {
-        "type": "ThinplateSplineTransform",
-        "srcPts": np.asarray(marks.target_mm).T.tolist(),
-        "tgtPts": np.asarray(marks.source_mm).T.tolist(),
-    }
-    wrapped: JsonObject = {
-        "type": "InvertibleWrapped2DTransformAs3D",
-        "wrappedTransform": {
-            "type": "WrappedIterativeInvertibleRealTransform",
-            "wrappedTransform": spline,
-        },
-    }
-    steps = [_affine(plane.to_plane), wrapped, _affine(plane.plane_to_pixel())]
+    steps = [_affine(plane.to_plane), marks.spline(), _affine(plane.plane_to_pixel())]
     return Transform(_sequence(steps), error_um=error)
 
 

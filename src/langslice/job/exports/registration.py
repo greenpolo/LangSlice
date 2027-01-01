@@ -92,15 +92,15 @@ def section_entry(stack: Placed, record: SectionRecord) -> SectionEntry:
     )
 
 
-def registration_doc(stack: Placed) -> RegistrationDoc:
-    """``registration.json`` of *stack*."""
+def write_registration(stack: Placed) -> Written:
+    """Write ``registration.json`` of *stack* atomically."""
     state, layout = stack.state, stack.job.layout
     try:
         atlas: AtlasFacts | None = atlas_facts(stack.workspace.atlas)
     except (OSError, ValueError, KeyError):
         atlas = None
     images = stack.workspace.image_folder
-    return RegistrationDoc(
+    doc = RegistrationDoc(
         format_version=REGISTRATION_FORMAT_VERSION,
         written_by=f"LangSlice {langslice.__version__}",
         atlas=atlas,
@@ -109,11 +109,6 @@ def registration_doc(stack: Placed) -> RegistrationDoc:
         submitted=bool(state.submitted),
         sections=[section_entry(stack, record) for record in state.in_order()],
     )
-
-
-def write_registration(stack: Placed) -> Written:
-    """Write ``registration.json`` atomically."""
-    path = stack.job.layout.folder / REGISTRATION_FILE
-    write_json_atomic(str(path), asdict(registration_doc(stack)))
-    sections = [record.id for record in stack.state.in_order()]
-    return Written(path=path, files=[path], sections=sections)
+    path = layout.folder / REGISTRATION_FILE
+    write_json_atomic(str(path), asdict(doc))
+    return Written(path=path, files=[path], sections=[record.id for record in state.in_order()])

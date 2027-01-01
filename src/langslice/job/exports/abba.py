@@ -311,20 +311,9 @@ def _slice_entry(item: AbbaSlice, first: int) -> JsonObject:
         _register("AffineRegistration", affine, compact, f"LangSlice affine [{name}]"),
     ]
     if item.warp is not None:
-        spline: JsonObject = {
-            "type": "ThinplateSplineTransform",
-            "srcPts": item.warp.target_mm.T.tolist(),
-            "tgtPts": item.warp.source_mm.T.tolist(),
-        }
         transform: JsonObject = {
             "type": "BoundedRealTransform",
-            "realTransform": {
-                "type": "InvertibleWrapped2DTransformAs3D",
-                "wrappedTransform": {
-                    "type": "WrappedIterativeInvertibleRealTransform",
-                    "wrappedTransform": spline,
-                },
-            },
+            "realTransform": item.warp.spline(),
             "interval_min": [-WARP_REACH_MM, -WARP_REACH_MM, at_mm - WARP_HALF_DEPTH_MM],
             "interval_max": [WARP_REACH_MM, WARP_REACH_MM, at_mm + WARP_HALF_DEPTH_MM],
         }
@@ -403,11 +392,8 @@ def abba_slice(stack: Placed, angles: tuple[float, float], section: SectionRecor
     if record is not None:
         to_world = (placement.file_to_world, placement.native_to_world)
         marks = world_landmarks(frame, record, *to_world)
-    width, height = frame.file_size
-    size = (int(width), int(height))
-    return AbbaSlice(
-        path.resolve(), size, channels, rgb, placement, marks, stack.stored(section) or ""
-    )
+    record_path = stack.stored(section) or ""
+    return AbbaSlice(path.resolve(), frame.file_size, channels, rgb, placement, marks, record_path)
 
 
 def write_abba(stack: Placed) -> Written:

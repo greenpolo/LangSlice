@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 from langslice.core.geometry.affine import pixel_center_map
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.geometry.transforms import AffineTransform, Transform
+from langslice.core.jsonable import JsonObject
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame
@@ -77,6 +78,20 @@ class WarpLandmarks:
     source_mm: FloatArray
     target_mm: FloatArray
     error: ErrorStats
+
+    def spline(self) -> JsonObject:
+        """The pairs as imglib2's invertible thin-plate spline from atlas to section, the
+        transform ABBA and its QuPath extension read."""
+        spline: JsonObject = {
+            "type": "ThinplateSplineTransform",
+            "srcPts": self.target_mm.T.tolist(),
+            "tgtPts": self.source_mm.T.tolist(),
+        }
+        iterative: JsonObject = {
+            "type": "WrappedIterativeInvertibleRealTransform",
+            "wrappedTransform": spline,
+        }
+        return {"type": "InvertibleWrapped2DTransformAs3D", "wrappedTransform": iterative}
 
 
 @dataclass(frozen=True)
