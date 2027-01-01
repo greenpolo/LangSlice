@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -15,11 +14,6 @@ from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.refusal import RefusedError
 from langslice.core.space import Plane
 from langslice.job.section import Reach, Section
-
-if TYPE_CHECKING:
-    import torch
-
-    from langslice.core.atlas.sampler import AtlasSampler
 
 Values = float | Sequence[float] | np.ndarray
 
@@ -149,21 +143,3 @@ class Atlas:
         named = self.tree.acronym
         words = np.array([named.get(int(region), "") for region in found.tolist()], dtype=object)
         return words[back.reshape(-1)].reshape(held.shape)
-
-    def sampler(
-        self, *, images: Sequence[str] = ("template",), device: str | torch.device | None = None
-    ) -> AtlasSampler:
-        """The atlas as a differentiable function of points in atlas micrometres
-        (:class:`~langslice.core.atlas.sampler.AtlasSampler`): *images* scaled to about
-        ``[0, 1]`` and ``inside`` the brain, on *device* (the GPU when torch sees one)."""
-        import torch
-
-        from langslice.core.atlas.sampler import AtlasSampler
-
-        try:
-            for name in images:
-                self._atlas.image_name(name)
-        except ValueError as exc:
-            raise RefusedError(str(exc)) from exc
-        chosen = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        return AtlasSampler(self._atlas, images, torch.device(chosen))
