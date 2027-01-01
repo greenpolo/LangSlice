@@ -205,7 +205,7 @@ def _pyramid(ws: Workspace, record: SectionRecord, layers: PlacementLayers) -> P
     width, height = layers.frame.size
     centre = np.array([[width / 2.0, height / 2.0]])
     corners = layers.frame.to_section(
-        np.concatenate([centre, centre + [[1.0, 0.0]], centre + [[0.0, 1.0]]])
+        np.concatenate([centre, centre + np.array([[1.0, 0.0]]), centre + np.array([[0.0, 1.0]])])
     )
     file_w, file_h = ws.file_size(record.id)
     steps = (corners[1:] - corners[0]) * np.array([file_w, file_h], dtype=np.float64)

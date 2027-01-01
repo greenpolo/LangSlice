@@ -192,12 +192,12 @@ def _section_picture(ws: Workspace, state: Stack, request: SectionRequest) -> tu
                 exc_info=True,
             )
     if picture is None and not window:
-        picture = Rendered(whole, section_frame(record.id, record.rotation_deg, record.flip, base))
+        picture = Rendered(whole, section_frame(record, base))
     elif picture is None:
         x0, y0, x1, y1 = cut = zoom_fractions(_zoom_pixels(window, base), base)
-        larger_edge = int(math.ceil(edge / min(1.0, max(abs(x1 - x0), abs(y1 - y0), 1e-3))))
+        larger_edge = math.ceil(edge / min(1.0, max(abs(x1 - x0), abs(y1 - y0), 1e-3)))
         larger = render_slice(ws, record, long_edge=larger_edge, look=seen)
-        frame = section_frame(record.id, record.rotation_deg, record.flip, larger.size)
+        frame = section_frame(record, larger.size)
         box = zoom_box(cut, larger.size)
         picture = Rendered(larger, frame).cropped(larger.crop(box), box)
     working = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)

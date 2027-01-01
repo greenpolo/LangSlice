@@ -160,11 +160,13 @@ def opening_items(
             "position (the job's start and spacing), set by no one."
         )
     items: list[str | Image.Image] = [
-        f"The {len(ordered)} sections of the stack follow in {len(strips)} "
-        f"strip{'s' if len(strips) != 1 else ''}, in their current order, "
-        "left to right and strip after strip. Each section is labelled "
-        "by its filename below it and drawn with any rotation and flip "
-        f"already applied.{beneath}"
+        (
+            f"The {len(ordered)} sections of the stack follow in {len(strips)} "
+            f"strip{'s' if len(strips) != 1 else ''}, in their current order, "
+            "left to right and strip after strip. Each section is labelled "
+            "by its filename below it and drawn with any rotation and flip "
+            f"already applied.{beneath}"
+        )
     ]
     bounds = [first for first, _strip in strips] + [len(ordered)]
     for number, (first, strip) in enumerate(strips):

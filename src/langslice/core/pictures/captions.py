@@ -137,10 +137,10 @@ class ScaleBar:
         image.paste(Image.fromarray(pixels, mode="RGB"))
 
 
-def scale_bar(shape: tuple[int, ...], um_per_px: float, dark: bool) -> ScaleBar | None:
+def scale_bar(shape: tuple[int, ...], um_per_px: float, *, dark: bool) -> ScaleBar | None:
     """The 1 mm bar on a picture of *shape* at *um_per_px*, or None when it does not fit."""
     height, width = int(shape[0]), int(shape[1])
-    length = int(round(1000.0 / float(um_per_px)))
+    length = round(1000.0 / float(um_per_px))
     if length < BAR_STYLE.min_px or length > width:
         return None
     thickness = max(1, round(min(height, width) / 400))

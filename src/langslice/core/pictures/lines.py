@@ -68,7 +68,7 @@ def line_coverage(
 ) -> np.ndarray:
     """How much of each pixel of *shape* the closed polylines cover, float32 in [0, 1]."""
     rows, cols = int(shape[0]), int(shape[1])
-    target = np.zeros((rows * SUPERSAMPLE, cols * SUPERSAMPLE), dtype=np.uint8)
+    ink = np.zeros((rows * SUPERSAMPLE, cols * SUPERSAMPLE), dtype=np.uint8)
     width = max(1, round(thickness * SUPERSAMPLE))
     origin = (float(at.origin[0]), float(at.origin[1]))
     for poly in polys:
@@ -78,8 +78,10 @@ def line_coverage(
             * SUPERSAMPLE
             * 16.0
         ).astype(np.int32)
-        cv2.polylines(target, [points], True, 255, width, cv2.LINE_AA, 4)
-    return cv2.resize(target, (cols, rows), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+        cv2.polylines(
+            ink, [points], isClosed=True, color=255, thickness=width, lineType=cv2.LINE_AA, shift=4
+        )
+    return cv2.resize(ink, (cols, rows), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
 
 
 def cased_coverage(

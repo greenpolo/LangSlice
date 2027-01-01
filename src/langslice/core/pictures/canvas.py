@@ -347,15 +347,8 @@ def _content_frame(
         [[factor, 0.0, -bx * factor], [0.0, factor, -by * factor], [0.0, 0.0, 1.0]]
     )
     placed = canvas_to_content @ (_shift(geometry.section_offset) @ _as_3x3(on.matrix))
-    section_part = section_view(
-        record.id,
-        record.rotation_deg,
-        record.flip,
-        size,
-        np.linalg.inv(placed),
-        on.shown.size,
-        None if deformation is None else deformation.key or "",
-    )
+    warp_key = None if deformation is None else deformation.key or ""
+    section_part = section_view(record, size, np.linalg.inv(placed), on.shown.size, warp_key)
     return Frame(size, (0, 0), atlas_view, section_part)
 
 
@@ -646,7 +639,9 @@ def canvas_layers(
         border_color=_line_colour(look, drawn, outlines, geometry),
         um_per_px=shown.um_per_px,
         from_file=shown.from_file,
-        scale_bar=scale_bar(shown.pixels.shape[:2], shown.um_per_px, is_dark_background(on.shown)),
+        scale_bar=scale_bar(
+            shown.pixels.shape[:2], shown.um_per_px, dark=is_dark_background(on.shown)
+        ),
         caption=text,
         caption_width=shown.content if shown.zoomed else 0,
         warp=None if record.deformation is None else warp,

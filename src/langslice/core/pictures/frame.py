@@ -18,6 +18,7 @@ from langslice.core.space import Plane
 if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.stack.deformable_record import DeformableRecord
+    from langslice.core.stack.section import SectionRecord
 
 Matrix = tuple[tuple[float, float, float], ...]
 
@@ -64,20 +65,18 @@ class SectionView:
 
 
 def section_view(
-    section_id: str,
-    rotation_deg: int,
-    flip: bool,
+    record: SectionRecord,
     size: tuple[int, int],
     to_render: npt.ArrayLike,
     render_size: tuple[int, int],
     warp_key: str | None = None,
 ) -> SectionView:
-    """The view of a section turned *rotation_deg* and *flip*-ped, through *to_render* (3x3)."""
+    """The view of *record* turned and flipped as it is, through *to_render* (3x3)."""
     return SectionView(
-        section_id,
+        record.id,
         _grid(size, to_render),
         (int(render_size[0]), int(render_size[1])),
-        np.linalg.inv(orientation_fractions(rotation_deg, flip)),
+        np.linalg.inv(orientation_fractions(record.rotation_deg, record.flip)),
         warp_key,
     )
 
@@ -161,7 +160,7 @@ class Frame:
 
             scaled = (point + 0.5) * np.asarray(warp.section_size) / size - 0.5
             shift = sample_field(warp.field_mm, scaled)
-            point = point + shift / warp.mm_per_px * size / np.asarray(warp.section_size)
+            point += shift / warp.mm_per_px * size / np.asarray(warp.section_size)
         local = _apply(np.linalg.inv(view.grid.affine), point)
         return local + np.asarray(self.origin, dtype=np.float64)
 
@@ -310,10 +309,10 @@ def atlas_frame(slicing_plane: Plane, plane: SlicePlane, size: tuple[int, int]) 
     return Frame(held, atlas=AtlasView(slicing_plane, plane, _grid(held, np.eye(3)), held))
 
 
-def section_frame(section_id: str, rotation_deg: int, flip: bool, size: tuple[int, int]) -> Frame:
-    """The frame of a whole oriented section render of *size*."""
+def section_frame(record: SectionRecord, size: tuple[int, int]) -> Frame:
+    """The frame of a whole oriented render of *record* of *size*."""
     held = (int(size[0]), int(size[1]))
-    return Frame(held, section=section_view(section_id, rotation_deg, flip, held, np.eye(3), held))
+    return Frame(held, section=section_view(record, held, np.eye(3), held))
 
 
 def frames_of(recipe: Recipe | None) -> list[Frame]:
